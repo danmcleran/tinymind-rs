@@ -1,0 +1,11 @@
+frames:                         799 (768 windows of 32 frames)
+step() outputs differing from TFLM:    0 of 1536
+forward() outputs differing from TFLM: 0 of 1536
+false alarms:                   0 of 269 healthy windows
+fault detected:                 415 of 499 faulty windows
+first alarm:                    6.04 s (severity 1%)
+first alarm held for 0.5 s:     8.16 s (severity 27%)
+memory, forward():              512 B input window + 896 B arena
+memory, step():                 16 B frame + 24 B arena + 560 B state
+weights:                        1936 bytes, shared by both
+wrote tflite_streaming_int8.csv and tflite_streaming_int8_summary.csv

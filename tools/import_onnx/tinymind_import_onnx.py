@@ -1088,40 +1088,66 @@ MEAN_FN = [
 ]
 
 
-def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int):
-    """The plan constants and the body of `forward(&Input, &mut Arena)` for
-    emit_rust_module's arena option: tinymind (C++)'s plan_memory over the
-    same byte sizes its generator uses (elements times `elem`, alignment 4,
-    element-wise layers in place), then one block per layer that splits the
-    arena around the layer's output and views its inputs below or above it.
-    The last layer writes the returned value, as the C++ writes the caller's
-    output buffer."""
+# Map-reading records: the window of their first input they read, as
+# (InputHeight, InputWidth, InputChannels) in their geometry.
+_MAP_READERS = ("Conv", "DepthwiseConv", "AveragePool", "MaxPool", "AvgPool2D", "Mean")
+
+
+def _flat(expr: str, is_map: bool) -> str:
+    return f"{expr}.as_flattened().as_flattened()" if is_map else f"&{expr}[..]"
+
+
+def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int, grids, stream=None):
+    """The plan constants and the per-layer code of an arena module (see
+    emit_rust_module's arena and streaming options): tinymind (C++)'s
+    plan_memory over the same byte sizes its generator uses (elements times
+    `elem`, alignment 4, element-wise layers in place; a streaming model's
+    history tensors live in the state instead), then one block per layer
+    that splits the arena (or the state) around the layer's output and views
+    its inputs below or above it. The last layer writes `output`, as the C++
+    writes the caller's output buffer.
+
+    Returns (plan lines, per-layer code blocks, per-layer output slices for
+    the hook)."""
     import numpy as np
 
     cg = _codegen()
     n = len(layers)
+    last = n - 1
     sizes = {j: int(np.prod(shapes[j][1:])) for j in [-1] + list(range(n))}
-    plan = cg.plan_memory(layers, {j: v * elem for j, v in sizes.items()}, alignment=4, in_place=True)
+    hist = stream.history if stream is not None else {}
+    plan = cg.plan_memory(layers, {j: v * elem for j, v in sizes.items()}, alignment=4, in_place=True,
+                          skip=frozenset(hist))
     cg.check_plan(plan)
     buffer_of = {i: b for b in plan.buffers for i in b.layers}
+    inp = "frame" if stream is not None else "input"
 
-    def region(j):
-        return plan.offsets[j] // elem, sizes[j]
+    def dims(j, reader=None):
+        """The dimensions tensor j is read with (by `reader`) or written with."""
+        if reader is not None and layers[reader].op_type in _MAP_READERS and layers[reader].sources[0] == j:
+            g = layers[reader].geometry
+            return ("map", g["InputHeight"], g["InputWidth"], g["InputChannels"])
+        return shapes[j]
 
-    def dims(j):
-        return ", ".join(str(d) for d in shapes[j][1:])
+    def loc(j, reader=None):
+        """(buffer, start, count) of tensor j as `reader` reads it, or where
+        its layer writes it (reader None); buffer is "arena", "state" or the
+        input."""
+        if j in hist:
+            k, f, off = hist[j], stream.frame_size[j], stream.state_offset[j]
+            w = stream.window[reader] if reader is not None and layers[reader].sources[0] == j else 1
+            return "state", off + (k - w) * f, w * f
+        if j < 0:
+            return inp, 0, sizes[-1]
+        return "arena", plan.offsets[j] // elem, sizes[j]
 
-    def typed(j, s, mut=False):
-        f = ("view" if shapes[j][0] == "map" else "view1") + ("_mut" if mut else "")
-        return f"{f}::<_, {dims(j)}>({s})"
-
-    def flat_input(count):
-        if shapes[-1][0] == "map":
-            return f"input.as_flattened().as_flattened().first_chunk::<{count}>().expect(\"{count} values\")"
-        return "input"
+    def typed(d, s, mut=False):
+        f = ("view" if d[0] == "map" else "view1") + ("_mut" if mut else "")
+        return f"{f}::<_, {', '.join(str(v) for v in d[1:])}>({s})"
 
     names = [sanitize(l.name) for l in layers]
-    lines = ["/// Bytes of activation memory `forward` uses: tinymind (C++)'s arena plan for",
+    lines = [f"/// Bytes of activation memory `{'step' if stream is not None else 'forward'}` uses: "
+             "tinymind (C++)'s arena plan for",
              f"/// this model ({len(plan.buffers)} buffers; {plan.unshared_size} bytes if every output had its own,",
              f"/// {plan.lower_bound} live during the busiest layer, so no plan needs fewer).",
              f"pub const ARENA_BYTES: usize = {plan.arena_size};",
@@ -1131,11 +1157,17 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
              f"pub const UNSHARED_BYTES: usize = {plan.unshared_size};",
              "/// Bytes live during the busiest layer: no plan needs fewer.",
              f"pub const PEAK_LIVE_BYTES: usize = {plan.lower_bound};",
-             "/// The activation arena `forward` takes.",
+             f"/// The activation arena `{'step' if stream is not None else 'forward'}` takes.",
              (f"pub type Arena = [{act}; ARENA_BYTES];" if elem == 1 else
               f"pub type Arena = [{act}; ARENA_BYTES / {elem}];"),
-             "/// The model's layers, in the order `forward` runs them.",
+             f"/// The model's layers, in the order `{'step' if stream is not None else 'forward'}` runs them.",
              f"pub const LAYER_NAMES: [&str; {n}] = [{', '.join(repr(x).replace(chr(39), chr(34)) for x in names)}];",
+             "/// Values each layer writes (what a hook's `after` receives).",
+             f"pub const LAYER_OUTPUT_SIZES: [usize; {n}] = [{', '.join(str(sizes[i]) for i in range(n))}];",
+             "/// Scale of each layer's output grid.",
+             f"pub const LAYER_OUTPUT_SCALES: [f32; {n}] = [{', '.join(_f32_literal(s) for s, _ in grids)}];",
+             "/// Zero point of each layer's output grid.",
+             f"pub const LAYER_OUTPUT_ZERO_POINTS: [i32; {n}] = [{', '.join(str(int(z)) for _, z in grids)}];",
              "/// Bytes of weights the layers read (int4 layers count their packed bytes).",
              f"pub const WEIGHT_BYTES: usize = {weight_bytes};",
              "/// One region of the arena: the bytes it spans and the layers whose output",
@@ -1162,53 +1194,60 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
                      f"last_layer: {b.last}, outputs: \"{outs}\" }},")
     lines += ["];", ""]
 
-    body: list[str] = []
-    last = n - 1
+    chunks: dict[int, list[str]] = {}
+    out_slices: dict[int, str] = {}
     for i, kind, call, extra in steps:
         layer = layers[i]
         srcs = layer.sources
+        code: list[str] = []
+        if i in hist:
+            k, f, off = hist[i], stream.frame_size[i], stream.state_offset[i]
+            code.append(f"// Slide {names[i]}'s history one frame back.")
+            code.append(f"state.copy_within({off + f}..{off + k * f}, {off});")
         if i == last:
-            def read(j):
-                if j < 0:
+            if i in hist:
+                raise ValueError(f"{layer.name}: the model's output cannot keep a history")
+
+            def read(j, reader=i):
+                b, a, m = loc(j, reader)
+                if b == "input":
                     return "input"
-                o, m = region(j)
-                return typed(j, f"&arena[{o}..{o + m}]")
+                return typed(dims(j, reader), f"&{b}[{a}..{a + m}]")
 
             def read_flat(j, count):
-                if j < 0:
-                    return flat_input(count)
-                o, _ = region(j)
-                return f"view1::<_, {count}>(&arena[{o}..{o + count}])"
+                b, a, m = loc(j, i)
+                if b == "input":
+                    return _flat_input(shapes, count)
+                return f"view1::<_, {count}>(&{b}[{a}..{a + count}])"
 
-            out_zeros = _zeros(shapes[i][1:], act)
             if kind == "value":
-                code = call.replace("{x0}", read(srcs[0]))
-                if "{x0flat}" in code:
-                    code = code.replace("{x0flat}", read_flat(srcs[0], extra))
-                body.append("    " + code)
+                value = call.replace("{x0}", read(srcs[0]))
+                if "{x0flat}" in value:
+                    value = value.replace("{x0flat}", read_flat(srcs[0], extra))
+                code.append(f"*output = {value};")
             elif kind == "into":
-                body += [f"    let mut out = {out_zeros};",
-                         "    " + call.replace("{x0}", read(srcs[0])).replace("{y}", "&mut out") + ";",
-                         "    out"]
+                code.append(call.replace("{x0}", read(srcs[0])).replace("{y}", "output") + ";")
             elif kind == "add":
-                body += [f"    let mut out = {out_zeros};",
-                         f"    {call}.forward({read(srcs[0])}, {read(srcs[1])}, &mut out);",
-                         "    out"]
+                code.append(f"{call}.forward({read(srcs[0])}, {read(srcs[1])}, output);")
             else:  # elementwise
-                body += [f"    let mut out = *{read(srcs[0])};",
-                         "    for x in out" + (".as_flattened_mut().as_flattened_mut()"
-                                                 if shapes[i][0] == "map" else ".iter_mut()") + " {",
-                         f"        *x = {extra('*x')};",
-                         "    }",
-                         "    out"]
+                code.append(f"*output = *{read(srcs[0])};")
+                code.append("for x in " + ("output.as_flattened_mut().as_flattened_mut()"
+                                           if shapes[i][0] == "map" else "output.iter_mut()") + " {")
+                code.append(f"    *x = {extra('*x')};")
+                code.append("}")
+            out_slices[i] = _flat("output", shapes[i][0] == "map")
+            chunks[i] = code
             continue
 
-        o, m = region(i)
+        tb, o, m = loc(i)
         used = set()
 
-        def part(j, o=o, m=m, used=used):
-            """Slice of the arena holding value j, from the halves around [o, o + m)."""
-            oj, mj = region(j)
+        def part(j, tb=tb, o=o, m=m, used=used, reader=i):
+            """Slice holding tensor j as `reader` reads it: from the halves of
+            the target buffer around [o, o + m), or from another buffer."""
+            b, oj, mj = loc(j, reader)
+            if b != tb:
+                return None if b == "input" else f"&{b}[{oj}..{oj + mj}]"
             if oj + mj <= o:
                 used.add("lo")
                 return f"&lo[{oj}..{oj + mj}]"
@@ -1216,51 +1255,66 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
             used.add("hi")
             return f"&hi[{oj - o - m}..{oj - o - m + mj}]"
 
-        def read(j):
-            return "input" if j < 0 else typed(j, part(j))
+        def read(j, reader=i):
+            s = part(j)
+            if s is None:
+                return "input"
+            return typed(dims(j, reader), s)
 
         def read_flat(j, count):
-            if j < 0:
-                return flat_input(count)
-            return f"view1::<_, {count}>({part(j)})"
+            s = part(j)
+            if s is None:
+                return _flat_input(shapes, count)
+            return f"view1::<_, {count}>({s})"
 
-        in_place = [j for j in srcs if j >= 0 and buffer_of.get(j) is buffer_of[i]]
+        in_place = [j for j in srcs if j >= 0 and j in buffer_of and i in buffer_of
+                    and buffer_of[j] is buffer_of[i]]
+        y = typed(shapes[i], "y", mut=True)
         if kind == "into":
-            code = call.replace("{x0}", read(srcs[0])).replace("{y}", typed(i, "y", mut=True)) + ";"
+            stmt = call.replace("{x0}", read(srcs[0])).replace("{y}", y) + ";"
         elif kind == "value":
             value = call.replace("{x0}", read(srcs[0]))
             if "{x0flat}" in value:
                 value = value.replace("{x0flat}", read_flat(srcs[0], extra))
-            code = f"*{typed(i, 'y', mut=True)} = {value};"
+            stmt = f"*{y} = {value};"
         elif kind == "add":
             a, b = srcs
             if in_place and in_place[0] == a:
-                code = f"{call}.forward_in_place({typed(i, 'y', mut=True)}, {read(b)});"
+                stmt = f"{call}.forward_in_place({y}, {read(b)});"
             elif in_place:
-                code = f"{call}.forward_in_place_b({read(a)}, {typed(i, 'y', mut=True)});"
+                stmt = f"{call}.forward_in_place_b({read(a)}, {y});"
             else:
-                code = f"{call}.forward({read(a)}, {read(b)}, {typed(i, 'y', mut=True)});"
+                stmt = f"{call}.forward({read(a)}, {read(b)}, {y});"
         else:  # elementwise: flat, in place or from its input
             x = srcs[0]
             if in_place:
-                code = f"for x in y.iter_mut() {{ *x = {extra('*x')}; }}"
+                stmt = f"for x in y.iter_mut() {{ *x = {extra('*x')}; }}"
             else:
-                src = ("input.as_flattened().as_flattened()" if x < 0 and shapes[-1][0] == "map"
-                       else "input" if x < 0 else part(x))
-                code = f"for (y, &x) in y.iter_mut().zip({src}) {{ *y = {extra('x')}; }}"
+                src = part(x)
+                if src is None:
+                    src = "input.as_flattened().as_flattened()" if shapes[-1][0] == "map" else "input"
+                stmt = f"for (y, &x) in y.iter_mut().zip({src}) {{ *y = {extra('x')}; }}"
         lo = "lo" if "lo" in used else "_"
         hi = "hi" if "hi" in used else "_"
-        body += ["    {",
-                 f"        let ({lo}, rest) = arena.split_at_mut({o});",
-                 f"        let (y, {hi}) = rest.split_at_mut({m});",
-                 f"        {code}",
-                 "    }"]
-    return lines, body
+        code += ["{",
+                 f"    let ({lo}, rest) = {tb}.split_at_mut({o});",
+                 f"    let (y, {hi}) = rest.split_at_mut({m});",
+                 f"    {stmt}",
+                 "}"]
+        out_slices[i] = f"&{tb}[{o}..{o + m}]"
+        chunks[i] = code
+    return lines, [chunks[i] for i in range(n)], [out_slices[i] for i in range(n)], plan
 
+
+def _flat_input(shapes, count):
+    if shapes[-1][0] == "map":
+        return f"input.as_flattened().as_flattened().first_chunk::<{count}>().expect(\"{count} values\")"
+    return "input"
 
 def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
-                     activation_bits: int = 8, arena: bool = False, source: str = "onnx") -> None:
+                     activation_bits: int = 8, arena: bool = False, source: str = "onnx",
+                     streaming: bool = False) -> None:
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -1306,7 +1360,24 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     does: QAvgPool2D / QGlobalAvgPool2D with the clamp, TFLite's integer
     MEAN as a window sum through one requantizer, and the record's own table.
     None of them has an int16 form (activation_bits=16 refuses them, as the
-    C++ generator does)."""
+    C++ generator does).
+
+    Every arena module also has, as tinymind (C++)'s generated model.hpp:
+    a `Hook` trait (`before(layer)` and `after(layer, output)` around every
+    layer, for timing layers or tracing activations; `NoHook` does nothing and
+    compiles away) taken by `forward_with_hook`, `forward_layer(i, ..)`, which
+    runs one layer so the work can be spread across ticks, and the grids of
+    every layer's output (LAYER_OUTPUT_SIZES, LAYER_OUTPUT_SCALES,
+    LAYER_OUTPUT_ZERO_POINTS).
+
+    streaming (needs arena, int8, int8 weights): the module runs a model over
+    a window of frames one new frame per call, as tinymind (C++)'s generator
+    does with the same option (plan_stream, verbatim in
+    tinymind_model_codegen.py): `step(&frame, &mut state, &mut arena)` gives
+    the whole-window model's output for the window that ends with that frame,
+    bit for bit, from the RECEPTIVE_FRAMES-th frame after `reset(&mut state)`
+    on. The state (STATE_BYTES) keeps, between calls, the last frames of every
+    tensor a layer reads several frames of; each layer computes one frame."""
     import numpy as np
 
     if source not in ("onnx", "tflite"):
@@ -1327,6 +1398,16 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                                  "(a TFLite pool, mean, fixed-point activation table, softmax beta or "
                                  "fused-activation clamp)")
     uses_mean = False
+    stream = None
+    if streaming:
+        if not arena:
+            raise ValueError("streaming needs the arena option")
+        if wide or int4_dense or int4_conv:
+            raise ValueError("streaming covers int8 activations with int8 weights")
+        for i, layer in enumerate(layers):
+            if any(j >= i for j in layer.sources):
+                raise ValueError(f"{layer.name}: reads a layer that runs after it")
+        layers, stream = _codegen().plan_stream(layers)
 
     decls: list[str] = []
     body: list[str] = []
@@ -1367,7 +1448,13 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         buffer_of[i] = len(buffers) - 1
         return f"b{len(buffers) - 1}"
 
+    if stream is not None:
+        # One frame in per call; plan_stream has checked every windowed read.
+        shapes[-1] = ("vec", stream.frame_size[-1])
+
     def reads(layer: OnnxQuantizedLayer, j: int, shape, what: str) -> None:
+        if stream is not None and (j < 0 or j in stream.history):
+            return
         if j < 0 and -1 not in shapes:
             shapes[-1] = shape
         if shapes[j] != shape:
@@ -1711,7 +1798,15 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         body.append(f"    {last}")
     body = [f"    let mut b{k} = {_zeros(shape[1:], act)};" for k, (shape, _) in enumerate(buffers)] + body
     if arena:
-        plan_lines, body = _arena_forward(layers, steps, shapes, act, 2 if wide else 1, weight_bytes)
+        def grid(i):
+            if layers[i].op_type == "Softmax":
+                return (cg.SOFTMAX16_OUTPUT_SCALE, 0) if wide else (1.0 / 256.0, -128)
+            if wide:
+                return (cg.int16_grid(layers[i].output_scale, layers[i].output_zp).scale, 0)
+            return (layers[i].output_scale, layers[i].output_zp)
+
+        plan_lines, chunks, out_slices, plan = _arena_forward(
+            layers, steps, shapes, act, 2 if wide else 1, weight_bytes, [grid(i) for i in range(n)], stream)
 
     in_shape, shape = shapes[-1], shapes[n - 1]
     first = layers[0]
@@ -1748,11 +1843,17 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
               "",
               "use tinymind::int16x8::*;" if wide else "use tinymind::int8::*;",
               ""]
-    if in_shape[0] == "map":
+    if stream is not None:
+        lines.append(f"/// One input frame: {stream.frame_size[-1]} values ({'a row' if stream.time_axis == 'H' else 'a column'}"
+                     " of the whole-window model's input, NHWC).")
+        lines.append(f"pub const FRAME_SIZE: usize = {stream.frame_size[-1]};")
+        lines.append(f"/// One input frame, the values `step` takes.\npub type Frame = [{act}; FRAME_SIZE];")
+    elif in_shape[0] == "map":
         lines.append(f"/// The input: {_shape_text(in_shape)} (height x width x channels, NHWC).")
     else:
         lines.append("/// The input vector.")
-    lines.append(f"pub type Input = {_rust_type(in_shape[1:], act)};")
+    if stream is None:
+        lines.append(f"pub type Input = {_rust_type(in_shape[1:], act)};")
     lines.append("/// The output vector." if shape[0] == "vec" else
                  f"/// The output: {_shape_text(shape)} (NHWC).")
     lines.append(f"pub type Output = {_rust_type(shape[1:], act)};")
@@ -1766,14 +1867,109 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
               ""]
     if arena:
         lines += plan_lines
+    if stream is not None:
+        lines += [f"/// Frames the whole-window model's input spans (time along {stream.time_axis}).",
+                  f"pub const WINDOW_FRAMES: usize = {stream.frames[-1]};",
+                  "/// Input frames the newest output depends on: `step`'s output is the whole-window",
+                  "/// model's from this many frames after `reset` on.",
+                  f"pub const RECEPTIVE_FRAMES: usize = {stream.receptive_frames};",
+                  "/// Bytes of state `step` keeps between calls: the last frames of every tensor a",
+                  "/// layer reads several frames of, at these offsets:"]
+        for j in sorted(stream.history):
+            nmj = "input" if j < 0 else sanitize(layers[j].name)
+            lines.append(f"///   {stream.state_offset[j]}: {stream.history[j]} frames x {stream.frame_size[j]} "
+                         f"values of {nmj}")
+        lines += [f"pub const STATE_BYTES: usize = {stream.state_size};",
+                  "/// The state `step` keeps; `reset` it before the first frame.",
+                  f"pub type State = [{act}; STATE_BYTES];",
+                  ""]
+    elif arena:
+        input_last = max(i for i, l in enumerate(layers) if -1 in l.sources)
+        lines += ["/// The last layer that reads the input: `forward_layer` needs the input until it has",
+                  "/// run.",
+                  f"pub const INPUT_LAST_READER: usize = {input_last};",
+                  ""]
     lines += decls
     if uses_mean:
         lines += MEAN_FN
     if arena:
         lines += ARENA_VIEWS
-        lines += ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
-                  "/// activation in `arena` (its contents need not be kept between calls).",
-                  "pub fn forward(input: &Input, arena: &mut Arena) -> Output {"] + body + ["}"]
+        lines += [f"/// Called around every layer of `{'step' if stream is not None else 'forward'}_with_hook`: "
+                  "`before(layer)` before layer",
+                  "/// `layer` (an index into `LAYER_NAMES`), `after(layer, output)` after it, with its",
+                  "/// output (`LAYER_OUTPUT_SIZES[layer]` values on the grid `LAYER_OUTPUT_SCALES[layer]`",
+                  "/// / `LAYER_OUTPUT_ZERO_POINTS[layer]`). Use it to time layers or to trace",
+                  "/// activations.",
+                  "pub trait Hook {",
+                  "    /// Before layer `layer`.",
+                  "    fn before(&mut self, _layer: usize) {}",
+                  "    /// After layer `layer`, with its output.",
+                  f"    fn after(&mut self, _layer: usize, _output: &[{act}]) {{}}",
+                  "}",
+                  "/// The hook that does nothing (it compiles away).",
+                  "pub struct NoHook;",
+                  "impl Hook for NoHook {}",
+                  ""]
+
+        def indent(code, pad):
+            return [pad + c if c else c for c in code]
+
+        hooked = []
+        for i in range(n):
+            hooked.append(f"    hook.before({i});")
+            hooked += indent(chunks[i], "    ")
+            hooked.append(f"    hook.after({i}, {out_slices[i]});")
+        out_zeros = _zeros(shapes[n - 1][1:], act)
+        if stream is None:
+            lines += ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
+                      "/// activation in `arena` (its contents need not be kept between calls).",
+                      "pub fn forward(input: &Input, arena: &mut Arena) -> Output {",
+                      "    forward_with_hook(input, arena, &mut NoHook)",
+                      "}",
+                      "",
+                      "/// [`forward`], calling `hook` around every layer.",
+                      "pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H) -> Output {",
+                      f"    let mut out = {out_zeros};",
+                      "    let output = &mut out;"] + hooked + ["    out", "}", ""]
+            lines += ["/// Run one layer of [`forward`]: calling it for layer 0, 1, ..., `LAYER_NAMES.len() - 1`",
+                      "/// in turn computes what `forward` does, the last layer writing `output`, so the",
+                      "/// work can be spread across ticks or between other tasks. `arena` must be left",
+                      "/// alone between the calls, and `input` must stay the same until layer",
+                      "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.",
+                      "pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mut Output) {",
+                      "    match layer {"]
+            for i in range(n):
+                lines += [f"        {i} => {{"] + indent(chunks[i], "            ") + ["        }"]
+            lines += ["        _ => {}", "    }", "}"]
+        else:
+            in_hist = -1 in stream.history
+            reset = []
+            for j in sorted(stream.history):
+                zp = in_zp if j < 0 else layers[j].output_zp
+                a = stream.state_offset[j]
+                reset.append(f"    state[{a}..{a + stream.history[j] * stream.frame_size[j]}].fill({zp});")
+            lines += ["/// Clear the state: every history frame becomes the real value 0 (its tensor's",
+                      "/// zero point). Call it before the first `step`.",
+                      "pub fn reset(state: &mut State) {"] + reset + ["}", ""]
+            first = []
+            if in_hist:
+                k, f, off = stream.history[-1], stream.frame_size[-1], stream.state_offset[-1]
+                first = ["    // Slide the input history one frame back and append the new frame.",
+                         f"    state.copy_within({off + f}..{off + k * f}, {off});",
+                         f"    state[{off + (k - 1) * f}..{off + k * f}].copy_from_slice(frame);"]
+            lines += ["/// Feed one input frame (in the `INPUT` grid) and compute the output for the window",
+                      "/// of `RECEPTIVE_FRAMES` frames that ends with it: the whole-window model's output for",
+                      "/// that window, bit for bit, from the `RECEPTIVE_FRAMES`-th frame after [`reset`] on.",
+                      "/// `state` carries the history between calls; `arena` is scratch.",
+                      "pub fn step(frame: &Frame, state: &mut State, arena: &mut Arena) -> Output {",
+                      "    step_with_hook(frame, state, arena, &mut NoHook)",
+                      "}",
+                      "",
+                      "/// [`step`], calling `hook` around every layer.",
+                      "pub fn step_with_hook<H: Hook>(frame: &Frame, state: &mut State, arena: &mut Arena, "
+                      "hook: &mut H) -> Output {"] + first + [
+                      f"    let mut out = {out_zeros};",
+                      "    let output = &mut out;"] + hooked + ["    out", "}"]
     else:
         lines += [f"/// Run the network on an {'int16' if wide else 'int8'} input in the `INPUT` grid.",
                   "pub fn forward(input: &Input) -> Output {"] + body + ["}"]

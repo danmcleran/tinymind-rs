@@ -85,23 +85,24 @@ class Graph:
         self.ops.append((self.opcodes.index(code), list(inputs), list(outputs), options_type, options))
 
     def conv(self, x: int, filters: int, k: int, padding: str = "same", act: str = "none",
-             stride: int = 1) -> int:
-        """CONV_2D, per-channel weights."""
+             stride: int = 1, kw: int = None) -> int:
+        """CONV_2D, per-channel weights; a k x kw kernel (kw defaults to k)."""
         _, H, W, C = self.tensors[x].shape
-        w = self.rng.integers(-127, 128, (filters, k, k, C)).astype(np.int8)
+        kh, kw = k, k if kw is None else kw
+        w = self.rng.integers(-127, 128, (filters, kh, kw, C)).astype(np.int8)
         ws = (self.rng.uniform(0.005, 0.03, filters)).astype(np.float32)
         s_in, _ = self._q(x)
         b = self.rng.integers(-2000, 2000, filters).astype(np.int32)
         bs = (np.float64(s_in) * ws.astype(np.float64)).astype(np.float32)
         wt = self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * filters, w, 0, "w"))
         bt = self._add(_Tensor(b.shape, _INT32, [float(v) for v in bs], [0] * filters, b, 0, "b"))
-        xr = self._pad_same(self._real(x), k, stride) if padding == "same" else self._real(x)
-        OH, OW = (xr.shape[1] - k) // stride + 1, (xr.shape[2] - k) // stride + 1
+        xr = self._pad_same(self._real(x), kh, stride, kw) if padding == "same" else self._real(x)
+        OH, OW = (xr.shape[1] - kh) // stride + 1, (xr.shape[2] - kw) // stride + 1
         wf = w.astype(np.float64) * ws[:, None, None, None]
         y = np.zeros((xr.shape[0], OH, OW, filters))
         for i in range(OH):
             for j in range(OW):
-                win = xr[:, i * stride:i * stride + k, j * stride:j * stride + k, :]
+                win = xr[:, i * stride:i * stride + kh, j * stride:j * stride + kw, :]
                 y[:, i, j, :] = np.einsum("nhwc,fhwc->nf", win, wf)
         y += b * bs.astype(np.float64)
         # A fused activation's output is calibrated over the values before it,
@@ -114,21 +115,23 @@ class Graph:
         return out
 
     @staticmethod
-    def _pad_same(xr: np.ndarray, k: int, stride: int) -> np.ndarray:
-        """TFLite's SAME padding of a [N, H, W, C] float map (extra row and
-        column at the bottom and right)."""
+    def _pad_same(xr: np.ndarray, k: int, stride: int, kw: int = None) -> np.ndarray:
+        """TFLite's SAME padding of a [N, H, W, C] float map for a k x kw
+        kernel (extra row and column at the bottom and right)."""
         pads = []
-        for size in xr.shape[1:3]:
+        for size, k in zip(xr.shape[1:3], (k, k if kw is None else kw)):
             out = (size + stride - 1) // stride
             total = max((out - 1) * stride + k - size, 0)
             pads.append((total // 2, total - total // 2))
         return np.pad(xr, ((0, 0), pads[0], pads[1], (0, 0)))
 
     def depthwise(self, x: int, k: int, padding: str = "same", act: str = "none", stride: int = 1,
-                  per_channel: bool = True) -> int:
-        """DEPTHWISE_CONV_2D, depth multiplier 1."""
+                  per_channel: bool = True, kw: int = None) -> int:
+        """DEPTHWISE_CONV_2D, depth multiplier 1; a k x kw kernel (kw defaults
+        to k)."""
         _, H, W, C = self.tensors[x].shape
-        w = self.rng.integers(-127, 128, (1, k, k, C)).astype(np.int8)
+        kh, kw = k, k if kw is None else kw
+        w = self.rng.integers(-127, 128, (1, kh, kw, C)).astype(np.int8)
         n_scales = C if per_channel else 1
         ws = (self.rng.uniform(0.01, 0.05, n_scales)).astype(np.float32)
         s_in, _ = self._q(x)
@@ -136,13 +139,13 @@ class Graph:
         bs = (np.float64(s_in) * np.resize(ws, C).astype(np.float64)).astype(np.float32)
         wt = self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * n_scales, w, 3, "dw_w"))
         bt = self._add(_Tensor(b.shape, _INT32, [float(v) for v in bs], [0] * C, b, 0, "dw_b"))
-        xr = self._pad_same(self._real(x), k, stride) if padding == "same" else self._real(x)
-        OH, OW = (xr.shape[1] - k) // stride + 1, (xr.shape[2] - k) // stride + 1
+        xr = self._pad_same(self._real(x), kh, stride, kw) if padding == "same" else self._real(x)
+        OH, OW = (xr.shape[1] - kh) // stride + 1, (xr.shape[2] - kw) // stride + 1
         wf = w[0].astype(np.float64) * np.resize(ws, C)[None, None, :]
         y = np.zeros((xr.shape[0], OH, OW, C))
         for i in range(OH):
             for j in range(OW):
-                win = xr[:, i * stride:i * stride + k, j * stride:j * stride + k, :]
+                win = xr[:, i * stride:i * stride + kh, j * stride:j * stride + kw, :]
                 y[:, i, j, :] = np.einsum("nhwc,hwc->nc", win, wf)
         y += b * bs.astype(np.float64)
         out = self._activation(_apply_act(y, act), "dwconv", cover=y)
@@ -186,30 +189,33 @@ class Graph:
         self._op(tflite.BuiltinOperator.ADD, [a, b], [out], tflite.BuiltinOptions.AddOptions, {"act": _ACT[act]})
         return out
 
-    def _pool(self, code: int, x: int, k: int, stride: int, act: str, reduce) -> int:
+    def _pool(self, code: int, x: int, k: int, stride: int, act: str, reduce, kw: int = None) -> int:
         xr = self._real(x)
         n, H, W, C = xr.shape
-        OH, OW = (H - k) // stride + 1, (W - k) // stride + 1
+        kh, kw = k, k if kw is None else kw
+        OH, OW = (H - kh) // stride + 1, (W - kw) // stride + 1
         y = np.zeros((n, OH, OW, C))
         for i in range(OH):
             for j in range(OW):
-                y[:, i, j, :] = reduce(xr[:, i * stride:i * stride + k, j * stride:j * stride + k, :])
+                y[:, i, j, :] = reduce(xr[:, i * stride:i * stride + kh, j * stride:j * stride + kw, :])
         s, z = self._q(x)
         out = self._add(_Tensor((1, OH, OW, C), _INT8, [float(s)], [z], name="pool"))
         self.values[out] = _apply_act(y, act)
         self._op(code, [x], [out], tflite.BuiltinOptions.Pool2DOptions,
-                 {"k": k, "stride": stride, "act": _ACT[act]})
+                 {"kh": kh, "kw": kw, "stride": stride, "act": _ACT[act]})
         return out
 
-    def max_pool(self, x: int, k: int, stride: int = None) -> int:
-        """MAX_POOL_2D, VALID; the output keeps the input's quantization."""
+    def max_pool(self, x: int, k: int, stride: int = None, kw: int = None) -> int:
+        """MAX_POOL_2D, VALID, a k x kw window (kw defaults to k); the output
+        keeps the input's quantization."""
         return self._pool(tflite.BuiltinOperator.MAX_POOL_2D, x, k, stride or k, "none",
-                          lambda win: win.max(axis=(1, 2)))
+                          lambda win: win.max(axis=(1, 2)), kw)
 
-    def avg_pool(self, x: int, k: int, stride: int = None, act: str = "none") -> int:
-        """AVERAGE_POOL_2D, VALID; the output keeps the input's quantization."""
+    def avg_pool(self, x: int, k: int, stride: int = None, act: str = "none", kw: int = None) -> int:
+        """AVERAGE_POOL_2D, VALID, a k x kw window (kw defaults to k); the
+        output keeps the input's quantization."""
         return self._pool(tflite.BuiltinOperator.AVERAGE_POOL_2D, x, k, stride or k, act,
-                          lambda win: win.mean(axis=(1, 2)))
+                          lambda win: win.mean(axis=(1, 2)), kw)
 
     def mean(self, x: int, keep_dims: bool = False) -> int:
         """MEAN over H and W, as Keras' GlobalAveragePooling2D converts."""
@@ -399,8 +405,8 @@ class Graph:
                 tflite.Pool2DOptionsAddPadding(b, tflite.Padding.VALID)
                 tflite.Pool2DOptionsAddStrideW(b, o["stride"])
                 tflite.Pool2DOptionsAddStrideH(b, o["stride"])
-                tflite.Pool2DOptionsAddFilterWidth(b, o["k"])
-                tflite.Pool2DOptionsAddFilterHeight(b, o["k"])
+                tflite.Pool2DOptionsAddFilterWidth(b, o["kw"])
+                tflite.Pool2DOptionsAddFilterHeight(b, o["kh"])
                 tflite.Pool2DOptionsAddFusedActivationFunction(b, o["act"])
                 opt = tflite.Pool2DOptionsEnd(b)
             elif otype == tflite.BuiltinOptions.ReducerOptions:

@@ -48,6 +48,20 @@ pub type Arena = [i16; ARENA_BYTES / 2];
 pub const LAYER_NAMES: [&str; 7] = [
     "c1_Conv", "c2_Conv", "Add", "MaxPool", "dw_Conv", "pw_Conv", "fc_Gemm",
 ];
+/// Values each layer writes (what a hook's `after` receives).
+pub const LAYER_OUTPUT_SIZES: [usize; 7] = [512, 512, 512, 128, 128, 256, 10];
+/// Scale of each layer's output grid.
+pub const LAYER_OUTPUT_SCALES: [f32; 7] = [
+    0.00013977318,
+    0.00043738834,
+    0.00047176747,
+    0.00047176747,
+    0.0005882445,
+    0.00052471005,
+    0.0017428638,
+];
+/// Zero point of each layer's output grid.
+pub const LAYER_OUTPUT_ZERO_POINTS: [i32; 7] = [0, 0, 0, 0, 0, 0, 0];
 /// Bytes of weights the layers read (int4 layers count their packed bytes).
 pub const WEIGHT_BYTES: usize = 3408;
 /// One region of the arena: the bytes it spans and the layers whose output
@@ -104,6 +118,10 @@ pub const BUFFERS: [ArenaBuffer; 5] = [
         outputs: "MaxPool",
     },
 ];
+
+/// The last layer that reads the input: `forward_layer` needs the input until it has
+/// run.
+pub const INPUT_LAST_READER: usize = 0;
 
 /// `c1_Conv` (Conv, reads the input): 3x3 convolution, stride 1x1, padding 1/1/1/1 (top/bottom/left/right), 8x8x1 -> 8x8x8.
 static CONV0_WEIGHTS: [[[[i8; 1]; 3]; 3]; 8] = [
@@ -924,38 +942,119 @@ fn view1_mut<T, const N: usize>(s: &mut [T]) -> &mut [T; N] {
         .expect("the arena plan gives every vector its size")
 }
 
+/// Called around every layer of `forward_with_hook`: `before(layer)` before layer
+/// `layer` (an index into `LAYER_NAMES`), `after(layer, output)` after it, with its
+/// output (`LAYER_OUTPUT_SIZES[layer]` values on the grid `LAYER_OUTPUT_SCALES[layer]`
+/// / `LAYER_OUTPUT_ZERO_POINTS[layer]`). Use it to time layers or to trace
+/// activations.
+pub trait Hook {
+    /// Before layer `layer`.
+    fn before(&mut self, _layer: usize) {}
+    /// After layer `layer`, with its output.
+    fn after(&mut self, _layer: usize, _output: &[i16]) {}
+}
+/// The hook that does nothing (it compiles away).
+pub struct NoHook;
+impl Hook for NoHook {}
+
 /// Run the network on an input in the `INPUT` grid, with every intermediate
 /// activation in `arena` (its contents need not be kept between calls).
 pub fn forward(input: &Input, arena: &mut Arena) -> Output {
+    forward_with_hook(input, arena, &mut NoHook)
+}
+
+/// [`forward`], calling `hook` around every layer.
+pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H) -> Output {
+    let mut out = [0i16; 10];
+    let output = &mut out;
+    hook.before(0);
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, _) = rest.split_at_mut(512);
         CONV0.forward(input, view_mut::<_, 8, 8, 8>(y));
     }
+    hook.after(0, &arena[0..512]);
+    hook.before(1);
     {
         let (lo, rest) = arena.split_at_mut(512);
         let (y, _) = rest.split_at_mut(512);
         CONV1.forward(view::<_, 8, 8, 8>(&lo[0..512]), view_mut::<_, 8, 8, 8>(y));
     }
+    hook.after(1, &arena[512..1024]);
+    hook.before(2);
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, hi) = rest.split_at_mut(512);
         ADD2.forward_in_place(view_mut::<_, 8, 8, 8>(y), view::<_, 8, 8, 8>(&hi[0..512]));
     }
+    hook.after(2, &arena[0..512]);
+    hook.before(3);
     {
         let (lo, rest) = arena.split_at_mut(512);
         let (y, _) = rest.split_at_mut(128);
         MAXPOOL3.forward(view::<_, 8, 8, 8>(&lo[0..512]), view_mut::<_, 4, 4, 8>(y));
     }
+    hook.after(3, &arena[512..640]);
+    hook.before(4);
     {
         let (_, rest) = arena.split_at_mut(256);
         let (y, hi) = rest.split_at_mut(128);
         DW4.forward(view::<_, 4, 4, 8>(&hi[128..256]), view_mut::<_, 4, 4, 8>(y));
     }
+    hook.after(4, &arena[256..384]);
+    hook.before(5);
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, hi) = rest.split_at_mut(256);
         CONV5.forward(view::<_, 4, 4, 8>(&hi[0..128]), view_mut::<_, 4, 4, 16>(y));
     }
-    FC6.forward(view1::<_, 256>(&arena[0..256]))
+    hook.after(5, &arena[0..256]);
+    hook.before(6);
+    *output = FC6.forward(view1::<_, 256>(&arena[0..256]));
+    hook.after(6, &output[..]);
+    out
+}
+
+/// Run one layer of [`forward`]: calling it for layer 0, 1, ..., `LAYER_NAMES.len() - 1`
+/// in turn computes what `forward` does, the last layer writing `output`, so the
+/// work can be spread across ticks or between other tasks. `arena` must be left
+/// alone between the calls, and `input` must stay the same until layer
+/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.
+pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mut Output) {
+    match layer {
+        0 => {
+            let (_, rest) = arena.split_at_mut(0);
+            let (y, _) = rest.split_at_mut(512);
+            CONV0.forward(input, view_mut::<_, 8, 8, 8>(y));
+        }
+        1 => {
+            let (lo, rest) = arena.split_at_mut(512);
+            let (y, _) = rest.split_at_mut(512);
+            CONV1.forward(view::<_, 8, 8, 8>(&lo[0..512]), view_mut::<_, 8, 8, 8>(y));
+        }
+        2 => {
+            let (_, rest) = arena.split_at_mut(0);
+            let (y, hi) = rest.split_at_mut(512);
+            ADD2.forward_in_place(view_mut::<_, 8, 8, 8>(y), view::<_, 8, 8, 8>(&hi[0..512]));
+        }
+        3 => {
+            let (lo, rest) = arena.split_at_mut(512);
+            let (y, _) = rest.split_at_mut(128);
+            MAXPOOL3.forward(view::<_, 8, 8, 8>(&lo[0..512]), view_mut::<_, 4, 4, 8>(y));
+        }
+        4 => {
+            let (_, rest) = arena.split_at_mut(256);
+            let (y, hi) = rest.split_at_mut(128);
+            DW4.forward(view::<_, 4, 4, 8>(&hi[128..256]), view_mut::<_, 4, 4, 8>(y));
+        }
+        5 => {
+            let (_, rest) = arena.split_at_mut(0);
+            let (y, hi) = rest.split_at_mut(256);
+            CONV5.forward(view::<_, 4, 4, 8>(&hi[0..128]), view_mut::<_, 4, 4, 16>(y));
+        }
+        6 => {
+            *output = FC6.forward(view1::<_, 256>(&arena[0..256]));
+        }
+        _ => {}
+    }
 }

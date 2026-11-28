@@ -115,6 +115,7 @@ cargo run --release --features std --example logmel_vibration   # args: [out_dir
 cargo run --release --features std --example vibration_anomaly  # args: [out_dir]
 cargo run --release --example onnx_digits_int8   # args: [out_dir] [test set, default data/optdigits.tes]; needs Rust 1.88
 cargo run --release --example tflite_digits_int8 # args as onnx_digits_int8; exits 1 if any output differs from TFLite Micro's
+cargo run --release --example tflite_streaming_int8 # args: [out_dir]; step() and forward(); exits 1 on any difference from TFLite Micro
 cargo test --all-features           # unit tests + golden tests against the C++ outputs (int8 needs std)
 cargo clippy --all-targets --all-features -- -D warnings
 cargo fmt --check
@@ -181,6 +182,7 @@ The third column is the notes file in `.claude/rules/`.
 | `tools/import_tflite/tflite_translator.py`, `mlperf.py`, `test_translator.py`, `bench/src/mlperf.rs` | `benchmarks/framework_comparison_f411/gen/make_mlperf.py` | `importers.md` |
 | `tools/import_tflite/tinymind_import_tflite.py`, `tflite_flatbuffer.py`, `test_import_tflite.py`, `tflite_build.py` | `apps/import_tflite/tinymind_import_tflite.py` (front end verbatim), `tflite_flatbuffer.py` (verbatim) + the C++ code generator's record handling | `importers.md` |
 | `examples/tflite_digits_int8.rs`, `examples/common/tflite_digits_{driver,model,reference}.rs`, `tools/import_tflite/example_digits.py`, `tests/tflite_digits_golden.rs` | `examples/tflite_digits_int8` (its `models/digits_int8.tflite` through our importer; `reference.hpp` extracted) | `importers.md` |
+| `examples/tflite_streaming_int8.rs`, `examples/common/tflite_streaming_{driver,model,step_model,reference}.rs`, `tools/import_tflite/example_streaming.py`, `tests/tflite_streaming_golden.rs`; streaming, hooks and `forward_layer` in `tools/import_onnx/tinymind_import_onnx.py` | `examples/tflite_streaming_int8`; `apps/import_onnx/tinymind_model_codegen.py` (`plan_stream` verbatim; `step()`, hooks, `forwardLayer`, #315) | `importers.md` |
 | `tools/import_pytorch` conv support (4D), `examples/imported_cnn.rs`, `examples/common/imported_cnn{,_flat}_model.rs`, `examples/common/imported_cnn_driver.rs`, `scripts/cpp/imported_cnn.cpp`, `tools/import_pytorch/{example_cnn,torch_cnn}.py` | (tinymind importer's Conv2D descriptor + C++ runtime) | `importers.md` |
 | `tools/import_pytorch` LSTM support, `examples/imported_lstm.rs`, `examples/common/imported_lstm{,_i8}_model.rs`, `examples/common/imported_lstm_driver.rs`, `scripts/cpp/imported_lstm.cpp`, `tools/import_pytorch/{example_lstm,torch_lstm}.py` | (none in tinymind's importer; checked against `cpp/qlstm.hpp` + `buildQLSTMParams`/`quantizeQLSTMBiases`) | `importers.md` |
 | `examples/imported_mlp.rs`, `examples/common/imported_{mlp,classifier}_model.rs`, `examples/common/imported_mlp_driver.rs`, `scripts/cpp/imported_mlp.cpp` | (tinymind importer + C++ runtime) | `importers.md` |

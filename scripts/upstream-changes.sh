@@ -55,6 +55,7 @@ PORTED=(
   examples/vibration_anomaly
   examples/onnx_digits_int8
   examples/tflite_digits_int8
+  examples/tflite_streaming_int8
   benchmarks/tier1_onboard
   examples/pytorch_quant/xor
   apps/import_pytorch

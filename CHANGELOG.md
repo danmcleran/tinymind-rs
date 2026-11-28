@@ -29,6 +29,22 @@ break the API).
   in a 1,536-byte arena. All 17,970 outputs on the UCI optical digits test set
   equal TFLite Micro's, and the output files are byte-identical to the C++
   example's. Needs Rust 1.88, as `onnx_digits_int8` does.
+- Streaming, ported from tinymind (C++) v20.0's code generator: the TFLite
+  importer's `--streaming` writes `step(&frame, &mut state, &mut arena)`,
+  which runs a model over a window of frames one new frame per call, keeping
+  in a caller-owned state the last frames each layer still needs; from
+  `RECEPTIVE_FRAMES` frames after `reset` on, its output is the whole-window
+  model's for the window ending at that frame, bit for bit.
+- Every arena module (TFLite and ONNX importers) now has a `Hook` trait,
+  called by `forward_with_hook` / `step_with_hook` around every layer with
+  its output and grid (`LAYER_OUTPUT_SIZES`, `LAYER_OUTPUT_SCALES`,
+  `LAYER_OUTPUT_ZERO_POINTS`), and `forward_layer`, which runs one layer.
+- The `tflite_streaming_int8` example, a port of tinymind (C++)'s: a 1D CNN
+  that detects a bearing fault in a machine's vibration, from the `.tflite`
+  file that example commits, run with `forward` over whole windows and with
+  `step` one 20 ms frame at a time (16-byte frame, 24-byte arena, 560 bytes of
+  state). All 1,536 outputs of each equal TFLite Micro's, and the output files
+  are byte-identical to the C++ example's. Needs Rust 1.88.
 
 ### Changed
 
