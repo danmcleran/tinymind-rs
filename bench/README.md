@@ -85,8 +85,8 @@ samples, so the numbers sit next to the tinymind (C++) ones.
   tinymind (C++)'s, which TFLM also produces. **`kws-profile`**: the same with
   per-layer timing.
 - **`mlperf-kws`** (F411 only): the MLPerf Tiny keyword-spotting reference model
-  (DS-CNN, 49x10 MFCC input, 12 classes), translated from its `.tflite` by
-  `tools/import_tflite`. Generate it first with `python3 -I
+  (DS-CNN, 49x10 MFCC input, 12 classes), translated from its `.tflite` by the
+  TFLite translator (`tools/import_tflite/tflite_translator.py`). Generate it first with `python3 -I
   tools/import_tflite/mlperf.py kws --out bench/src/gen/mlperf_kws.rs --data
   bench/src/gen/mlperf_kws_data.rs` (a Python with `tflite`; the model is
   downloaded, Apache-2.0, not committed), then `WORKLOADS="mlperf-kws"
@@ -209,11 +209,13 @@ sensitive to placement (see below).
 | Digits CNN from ONNX, int8 / int4 / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x4C676A3B`) | match | match |
 | MLPerf Tiny DS-CNN (translated from TFLite) output hash = tinymind (C++)'s (`0xF623A166`) | match | - |
 | MLPerf Tiny ResNet-8 (translated from TFLite) output hash = tinymind (C++)'s (`0x8897F6ED`) | match | - |
+| MLPerf Tiny streaming wake word (imported from TFLite), `forward` and `step`: output hash = tinymind (C++)'s (`0x9D79D229`) | match | - |
 | MLP accuracy | 346/360 (96.11%) | 31/32 (96.88%) |
 
 Every tinymind (C++) and TFLM figure below is from tinymind (C++)'s `-O3` builds
 (`benchmarks/framework_comparison_f411`, its `results/raw_*_O3.txt`), as
-re-measured for tinymind (C++) v18.2. Its summary
+re-measured for tinymind (C++) v18.2 (the MLPerf and tier1 digits figures are
+from its v20.0 results, as their sections say). Its summary
 reports list RAM as the larger of the `-O2` and `-O3` builds, so the RAM figures
 here are recomputed from the `-O3` raw results.
 

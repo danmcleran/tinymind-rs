@@ -13,7 +13,7 @@ The crate has been run on two microcontroller boards, with the same boards, cloc
 | NUCLEO-F411RE | Cortex-M4F | 100 MHz |
 | NUCLEO-L031K6 | Cortex-M0+ (no DSP extension, no hardware divide; 32 KB flash, 8 KB RAM) | 32 MHz |
 
-The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2026-11-14, the real-input FFT's on 2026-11-15, and the log-mel, anomaly-score and digits figures on 2026-11-25, with the same compiler.
+The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2026-11-14, the real-input FFT's on 2026-11-15, the log-mel, anomaly-score and digits figures on 2026-11-25, and the streaming wake word figures on 2026-11-28, with the same compiler.
 
 ## Exactness
 
@@ -38,7 +38,7 @@ The int8 MLP is tinymind (C++)'s 64-32-16-10 digits classifier with per-channel 
 
 ## int8 MLP
 
-Cycles are the median of 33 warm inferences; code + weights excludes the harness and the test data; RAM is static data plus peak stack above the harness's own. Every tinymind (C++) and TFLM figure on this page is from tinymind (C++)'s `-O3` builds, as re-measured for its v18.2 release; its summary reports list RAM as the larger of its `-O2` and `-O3` builds, so the RAM figures here are recomputed from the `-O3` raw results.
+Cycles are the median of 33 warm inferences; code + weights excludes the harness and the test data; RAM is static data plus peak stack above the harness's own. Every tinymind (C++) and TFLM figure on this page is from tinymind (C++)'s `-O3` builds, as re-measured for its v18.2 release (the MLPerf and digits figures: its v20.0 results); its summary reports list RAM as the larger of its `-O2` and `-O3` builds, so the RAM figures here are recomputed from the `-O3` raw results.
 
 **Cortex-M4F (F411, 360 test samples, 96.11% accuracy)**
 
@@ -90,7 +90,7 @@ The Rust port takes 26% fewer cycles than tinymind (C++)'s portable build on the
 
 ## MLPerf Tiny keyword spotting (DS-CNN)
 
-The MLPerf Tiny keyword-spotting reference model (49x10 MFCC input, a 10x4 convolution, four depthwise-separable blocks, global average pooling, a 12-way softmax), translated from its int8 `.tflite` by `tools/import_tflite`. The output hash over 8 seeded random inputs equals tinymind (C++)'s, which TFLite's reference kernels also produce. C++ and TFLM figures are tinymind (C++)'s, measured on the same board. These are not MLPerf results: there is no accuracy run or energy measurement, and MLCommons has not verified them.
+The MLPerf Tiny keyword-spotting reference model (49x10 MFCC input, a 10x4 convolution, four depthwise-separable blocks, global average pooling, a 12-way softmax), translated from its int8 `.tflite` by the TFLite translator (`tools/import_tflite/tflite_translator.py`). The output hash over 8 seeded random inputs equals tinymind (C++)'s, which TFLite's reference kernels also produce. C++ and TFLM figures are tinymind (C++)'s, measured on the same board. These are not MLPerf results: there is no accuracy run or energy measurement, and MLCommons has not verified them.
 
 | F411, 100 MHz | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|

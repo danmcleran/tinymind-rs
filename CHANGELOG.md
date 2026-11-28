@@ -38,7 +38,15 @@ break the API).
 - Every arena module (TFLite and ONNX importers) now has a `Hook` trait,
   called by `forward_with_hook` / `step_with_hook` around every layer with
   its output and grid (`LAYER_OUTPUT_SIZES`, `LAYER_OUTPUT_SCALES`,
-  `LAYER_OUTPUT_ZERO_POINTS`), and `forward_layer`, which runs one layer.
+  `LAYER_OUTPUT_ZERO_POINTS`), and, outside streaming modules,
+  `forward_layer`, which runs one layer (`INPUT_LAST_READER`: the last layer
+  that reads the input).
+- In the repository: the board benchmark's `mlperf-sww` workload and
+  `tools/import_tflite/mlperf.py sww`, the MLPerf Tiny streaming wake word
+  model through the TFLite importer, with tinymind (C++)'s output hash both
+  ways: on the Cortex-M4F 3,554,643 cycles over a window and 285,102 per
+  `step`, 35% and 18% fewer than tinymind (C++)'s portable build. Verified
+  against tinymind (C++) v20.0 (`TINYMIND_REF` dd53070).
 - The `tflite_streaming_int8` example, a port of tinymind (C++)'s: a 1D CNN
   that detects a bearing fault in a machine's vibration, from the `.tflite`
   file that example commits, run with `forward` over whole windows and with

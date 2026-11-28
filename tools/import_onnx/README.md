@@ -102,8 +102,14 @@ or Tanh writes over an input that dies there, through
 `QAdd::forward_in_place`). The arena and its plan are the ones
 tinymind (C++)'s generated `model.hpp` uses: the module exports `ARENA_BYTES`,
 `BUFFERS` (offset, size, live layers and outputs of each region),
-`UNSHARED_BYTES`, `PEAK_LIVE_BYTES`, `LAYER_NAMES` and `WEIGHT_BYTES`. A
-residual network needs about half the activation memory of the default
+`UNSHARED_BYTES`, `PEAK_LIVE_BYTES`, `LAYER_NAMES` and `WEIGHT_BYTES`. Every
+arena module also has a `Hook` trait with `NoHook`, `forward_with_hook`,
+`forward_layer`, `INPUT_LAST_READER` and the layers' output grids
+(`LAYER_OUTPUT_SIZES`, `_SCALES`, `_ZERO_POINTS`), as tinymind (C++)'s
+generated models have (see tools/import_tflite/README.md). The TFLite importer
+writes its modules through this back end, which also takes the fused-activation
+clamps, average pools, MEAN, softmax beta and LOGISTIC / TANH tables of TFLite
+records, and a streaming `step`. A residual network needs about half the activation memory of the default
 buffers. Each layer splits the arena around its output (`split_at_mut`)
 and views the parts as tensors with `as_chunks`, so the module needs Rust
 1.88 (the crate builds on 1.85). It combines with the int4 and 16x8 options
@@ -161,7 +167,8 @@ Two results differ from ONNX Runtime's by design:
 - `tinymind_import_onnx.py`: the importer (`import_onnx_model(model, out, name)`,
   or the command line above).
 - `tinymind_model_codegen.py`: tinymind (C++)'s code generator's int4 and
-  16x8 helpers, verbatim (CI checks they still are).
+  16x8 helpers, its arena planner (`plan_memory`) and its streaming planner
+  (`plan_stream`), verbatim (CI checks both ranges).
 - `tinymind_qat.py`: tinymind (C++)'s int4 quantization-aware training for
   PyTorch models, verbatim (CI checks it still is).
 - `example_digits.py`: writes `examples/common/onnx_digits_*_model.rs`, the

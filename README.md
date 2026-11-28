@@ -75,7 +75,7 @@ built for the same boards with the same models, inputs and compiler settings:
   portable build.
 
 On the M4F, tinymind (C++)'s build with the Cortex-M4's DSP instructions (SMLAD)
-is faster than the Rust on all five inference models (the digits CNN in int8:
+is faster than the Rust on all six inference models (the digits CNN in int8:
 166,055 cycles). Compiler settings matter
 on the M4F: tuning for the core (`-C target-cpu=cortex-m4`, set by your
 application) makes the int8 networks up to a third faster but small Q16.16
@@ -295,8 +295,8 @@ set.
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
 | `tools/import_pytorch/` | `apps/import_pytorch/tinymind_import.py`: the PyTorch importer, emitting Rust |
-| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`; with `apps/import_onnx/tinymind_model_codegen.py`'s int4 and 16x8 helpers (unchanged), the same model with int4 weights or int16 activations; `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
-| `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf models come from |
+| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`; with `apps/import_onnx/tinymind_model_codegen.py`'s int4 and 16x8 helpers and its arena and streaming planners (unchanged), the same model with int4 weights or int16 activations, in a planned arena; `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
+| `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
 | `tools/import_trees/` | `apps/import_trees/tinymind_import_trees.py`: the scikit-learn / XGBoost / LightGBM tree importer (scikit-learn's `IsolationForest` as a path-length ensemble), emitting Rust |
 | `examples/imported_trees.rs` | two models written by that importer, checked against tinymind (C++)'s importer + C++ runtime |
 | `examples/imported_cnn.rs` | two convolutional models written by the PyTorch importer, checked against tinymind (C++)'s importer + C++ runtime |
@@ -489,7 +489,10 @@ the int8 quantization tiers, SIMD backends, and so on.
   softmax's beta ignored, a history slid one value short, the state reset to
   0, a hook given the wrong layer's output, `forward_layer` skipping a layer)
   each fail it. `mlperf.py --importer` runs the MLPerf Tiny DS-CNN and ResNet-8
-  through it against tinymind (C++)'s hashes, and the script checks that the
+  through it against tinymind (C++)'s hashes; `mlperf.py sww` imports the
+  MLPerf Tiny streaming wake word model both ways, `forward` over 8 windows and
+  `step` frame by frame, and both must give tinymind (C++)'s hash
+  (`0x9D79D229`); and the script checks that the
   flatbuffer reader and the parser are tinymind (C++)'s, unchanged.
 - The TFLite translator (`tools/import_tflite/tflite_translator.py`, run by
   `scripts/compare-with-cpp.sh`): `mlperf.py kws` and `mlperf.py ic` translate
@@ -530,7 +533,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   addition, the log-mel spectrogram, the anomaly scores and the k-means
   trainer never panic.
 - `ci/panic-never` is a Cortex-M firmware image that calls every public function
-  and every generated example model's `forward`, and whose panic handler is an undefined symbol, so CI fails to link it if any
+  and every generated example model's `forward` (and the streaming model's
+  `reset` and `step`, the hooks and `forward_layer`), and whose panic handler is an undefined symbol, so CI fails to link it if any
   panic path survives optimisation (M0+ and M4F, three optimisation levels).
 - `scripts/qemu-bench.sh` runs the on-board checks in `bench/` under QEMU, on a
   Cortex-M4 and a Cortex-M0 (the boards' instruction sets), at three

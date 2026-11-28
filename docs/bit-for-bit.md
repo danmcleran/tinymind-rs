@@ -24,7 +24,7 @@ As of 0.3.9:
 - LSTM networks with one hidden layer (`LstmNetwork`, module `recurrent`), trained one step back in time, in fixed or floating point, with tinymind (C++)'s activity-recognition and air-quality forecasting examples.
 - Head-only fine-tuning (module `head`): a trainable dense head (`DenseHead`) and a nearest-class-mean head (`PrototypeHead`) that adapt a frozen model on the device, with tinymind (C++)'s gas sensor drift example.
 - Quantized decision trees and gradient-boosted ensembles (`QDecisionTree`, `QGbdt`) over a node pool that can live in flash, with int8, uint8 or int16 thresholds.
-- Four tools (in the repository, not the crate) that write `no_std` Rust modules: an importer for a trained PyTorch `nn.Sequential` (dense, convolutional, or starting with an `nn.LSTM`), one for int8 ONNX models quantized by ONNX Runtime (which can also write a model with int4 weights or int16 activations, in one planned activation arena), one for scikit-learn, XGBoost and LightGBM tree models, and a translator for int8 TensorFlow Lite models.
+- Five tools (in the repository, not the crate) that write `no_std` Rust modules: an importer for a trained PyTorch `nn.Sequential` (dense, convolutional, or starting with an `nn.LSTM`), one for int8 ONNX models quantized by ONNX Runtime (which can also write a model with int4 weights or int16 activations, in one planned activation arena), one for scikit-learn, XGBoost and LightGBM tree models, an importer for int8 TensorFlow Lite models (a port of tinymind (C++)'s, which computes TensorFlow Lite Micro's outputs bit for bit in one planned arena and can write a streaming `step` that takes one frame per call), and a translator for int8 TensorFlow Lite models (the MLPerf benchmark's). Every arena module has per-layer hooks and runs one layer at a time on request.
 
 The library is `no_std`, allocation-free, has no required dependencies (`libm` is optional), and is `#![forbid(unsafe_code)]`.
 
@@ -82,7 +82,7 @@ int8 MLP, one inference:
 | STM32F411 | 19,149 cycles | 21,002 cycles | 6,236 B |
 | STM32L031 | 35,711 cycles | 32,644 cycles | 5,948 B |
 
-TensorFlow Lite Micro does not fit in the L031's 32 KB at all. The method and the full tables are on [On-board results]({{ site.baseurl }}/benchmarks). On the F411, one Q16.16 XOR training step takes 1,232 cycles, about 12 microseconds. The C++ build is faster on the F411 when it uses the Cortex-M4's SMLAD instruction. Arm DSP intrinsics are not available in stable Rust, so the port has no SMLAD path of its own; only its multi-channel convolutions reach SMLAD, through LLVM, when built with an opt-in LLVM option. Convolutional networks are faster than the C++'s portable build even without it: the KWS-shaped CNN by 12-26%, the MLPerf Tiny DS-CNN and ResNet-8 by 31% each (full tables on [On-board results]({{ site.baseurl }}/benchmarks)).
+TensorFlow Lite Micro does not fit in the L031's 32 KB at all. The method and the full tables are on [On-board results]({{ site.baseurl }}/benchmarks). On the F411, one Q16.16 XOR training step takes 1,232 cycles, about 12 microseconds. The C++ build is faster on the F411 when it uses the Cortex-M4's SMLAD instruction. Arm DSP intrinsics are not available in stable Rust, so the port has no SMLAD path of its own; only its multi-channel convolutions reach SMLAD, through LLVM, when built with an opt-in LLVM option. Convolutional networks are faster than the C++'s portable build even without it: the KWS-shaped CNN by 12-26%, the MLPerf Tiny DS-CNN and ResNet-8 by 31% each, and the MLPerf Tiny streaming wake word model, imported from TensorFlow Lite, by 35% over a window and 18% per `step` (full tables on [On-board results]({{ site.baseurl }}/benchmarks)).
 
 ## Shipping a trained network
 
@@ -130,7 +130,7 @@ mod my_model;
 let y = my_model::forward(&input); // [i8; N] -> [i8; M]
 ```
 
-CI imports the same example models with both importers, runs them on the C++ and the Rust runtimes, and checks that the outputs match byte for byte. An int8 model quantized by ONNX Runtime goes through `tools/import_onnx` the same way, and its outputs match tinymind (C++)'s ONNX importer and C++ layers byte for byte.
+CI imports the same example models with both importers, runs them on the C++ and the Rust runtimes, and checks that the outputs match byte for byte. An int8 model quantized by ONNX Runtime goes through `tools/import_onnx` the same way, and its outputs match tinymind (C++)'s ONNX importer and C++ layers byte for byte. An int8 TensorFlow Lite model goes through `tools/import_tflite`, and its outputs equal those of tinymind (C++)'s TFLite importer and of TensorFlow Lite Micro.
 
 ## What it is not
 

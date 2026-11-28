@@ -6,7 +6,7 @@ nav_order: 16
 
 # Streaming from TensorFlow Lite: one frame per call, bit for bit
 
-The `tflite_streaming_int8` example is a port of tinymind (C++)'s [TFLite streaming example](https://danmcleran.github.io/tinymind/examples/tflite_streaming_int8.html): a 1D CNN that detects a bearing fault in a machine's vibration, trained in Keras, converted to an int8 TensorFlow Lite model by TFLiteConverter, and run from two Rust modules that the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) generated from that one `.tflite` file.
+The `tflite_streaming_int8` example is a port of tinymind (C++)'s [TFLite streaming example](https://danmcleran.github.io/tinymind/examples/tflite_streaming_int8.html): a 1D CNN that detects a bearing fault in a machine's vibration, trained in Keras, converted to an int8 TensorFlow Lite model by TFLiteConverter, and run from two Rust modules that the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) generated from that one `.tflite` file (`tools/import_tflite/example_streaming.py` writes both).
 
 ## How it works
 

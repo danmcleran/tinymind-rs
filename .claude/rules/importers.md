@@ -154,6 +154,7 @@ Dense over the whole history) vs C++ step (frame by frame, 30 frames) and vs
 our forward per window. Builder gained kw (non-square kernels/pools). Plants
 that fail it: history slid one value short, reset to 0, hook given the
 previous layer's output, forward_layer skipping a layer; a no-op control
-passes. Not done: board timing of step() (the C++'s MLPerf streaming wake
-word, be_tinymind_sww) and #317's single-output depthwise path.
+passes. Board timing of step(): bench `mlperf-sww` (bench.md, 2026-11-28).
+Not done: #317's single-output depthwise path (depthwise is not the step's
+cost: 76k of 285k cycles).
 
