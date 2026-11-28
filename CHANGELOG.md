@@ -7,6 +7,36 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- A TFLite importer, `tools/import_tflite/tinymind_import_tflite.py` (in the
+  repository, not the published crate), ported from tinymind (C++) v20.0's
+  `apps/import_tflite`: an int8 `.tflite` model, as TFLiteConverter writes it
+  with full-integer quantization, becomes a Rust module in one activation
+  arena planned by tinymind (C++)'s planner, `forward(&input, &mut arena)`
+  (`--no-arena`: local buffers). Every constant is derived as TensorFlow Lite
+  for Microcontrollers' kernels derive it, so the module computes TFLite
+  Micro's outputs bit for bit. It takes CONV_2D, DEPTHWISE_CONV_2D,
+  FULLY_CONNECTED, ADD, MAX_POOL_2D, AVERAGE_POOL_2D, MEAN over height and
+  width, SOFTMAX, LOGISTIC, TANH, RELU, reshapes, the fused activations RELU,
+  RELU6 and RELU_N1_TO_1, and float inputs and outputs behind QUANTIZE /
+  DEQUANTIZE. Its flatbuffer reader (numpy only, no TensorFlow) and parser are
+  tinymind (C++)'s, unchanged; the ONNX importer's Rust back end writes the
+  module, and now also runs those records' clamps, average pools, MEAN,
+  softmax beta and tables.
+- The `tflite_digits_int8` example, a port of tinymind (C++)'s: a residual
+  int8 CNN trained in Keras, from the `.tflite` file that example commits,
+  in a 1,536-byte arena. All 17,970 outputs on the UCI optical digits test set
+  equal TFLite Micro's, and the output files are byte-identical to the C++
+  example's. Needs Rust 1.88, as `onnx_digits_int8` does.
+
+### Changed
+
+- The MLPerf benchmark translator is now
+  `tools/import_tflite/tflite_translator.py` (it was
+  `tinymind_import_tflite.py`, the name tinymind (C++)'s importer, ported
+  above, uses).
+
 ## [0.3.9] - 2026-11-25
 
 ### Added

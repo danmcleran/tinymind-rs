@@ -18,722 +18,709 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+TensorFlow Lite int8 model -> tinymind (Rust) module.
+
+A port of tinymind (C++)'s apps/import_tflite/tinymind_import_tflite.py with a
+Rust back end. It reads an int8 model, as TensorFlow's TFLiteConverter writes
+it with full-integer quantization, into the layer records the ONNX importer
+produces (tools/import_onnx), and that importer's Rust back end writes a
+`no_std`, integer-only module: the weights, biases and requantizers as statics,
+an activation arena planned by tinymind (C++)'s planner, and
+`forward(&Input, &mut Arena) -> Output`. The module computes what tinymind
+(C++)'s generated model.hpp computes for the same file, which is what TensorFlow
+Lite for Microcontrollers computes, bit for bit.
+
+Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
+code, unchanged (scripts/compare-with-cpp.sh checks it): the TFLite Micro
+integer arithmetic every constant is derived with, and `parse_tflite_model`,
+which supports CONV_2D, DEPTHWISE_CONV_2D (depth multiplier 1),
+FULLY_CONNECTED, ADD (no broadcasting), MAX_POOL_2D and AVERAGE_POOL_2D (no
+padding), MEAN over H and W, SOFTMAX (the model's output), LOGISTIC, TANH,
+RELU, RESHAPE / SQUEEZE / EXPAND_DIMS, QUANTIZE / DEQUANTIZE at a float input
+or output, and the SHAPE arithmetic Keras' Flatten emits, with the fused
+activations NONE, RELU, RELU6 and RELU_N1_TO_1, and refuses anything else
+with an error naming the operator. tflite_flatbuffer.py (tinymind (C++)'s,
+unchanged) reads the flatbuffer with numpy alone, so importing needs no
+TensorFlow.
+
+A model with a float input and output (QUANTIZE first, DEQUANTIZE last) is
+imported from the int8 tensors behind them: quantize the input with the
+module's INPUT_SCALE / INPUT_ZERO_POINT and read the output on OUTPUT_SCALE /
+OUTPUT_ZERO_POINT.
+
+    python3 tinymind_import_tflite.py model.tflite model.rs model
+
+The module needs Rust 1.88 (its arena views use `as_chunks`); --no-arena
+writes the form with local buffers, `forward(&Input) -> Output`, which builds
+on the crate's MSRV.
 """
 
-"""
-TFLite int8 model -> tinymind (Rust) module.
+from __future__ import annotations
 
-A port of tinymind's benchmarks/framework_comparison_f411/gen/make_mlperf.py,
-which translates an int8 .tflite graph into tinymind's C++ layers, with a Rust
-back end. The arithmetic is tinymind's, unchanged: each layer reuses the model's
-own int8 weights and int32 biases, and the requantizer multipliers are derived
-from its float scales as TFLite Micro derives them (quantize_multiplier,
-act_range, rq and the softmax parameters below are copied), so the generated
-module computes the same integers as tinymind's translation and as TFLM.
-
-Differences from tinymind's script:
-  * the model is read with the `tflite` package (flatbuffer bindings of the
-    TFLite schema, numpy only) instead of TensorFlow's interpreter;
-  * the output is a `no_std` Rust module with a `forward` function. Feature
-    maps live in typed buffers, one per shape and as many as are live at once
-    (tinymind plans one byte arena instead; typed arrays of different shapes
-    cannot share storage without `unsafe`); SAME padding goes into the layers'
-    padding parameters, which have no band limit in the crate (tinymind adds a
-    QPad2D pass for wide layers: same values).
-
-Supported operators: CONV_2D, DEPTHWISE_CONV_2D (depth multiplier 1),
-AVERAGE_POOL_2D (global only, as tinymind), FULLY_CONNECTED, SOFTMAX (one row),
-RESHAPE, ADD and MUL (same shapes, no broadcasting), PAD (height and width)
-and CONCATENATION (two maps along channels, quantized as the output); fused NONE / RELU / RELU6
-activations; int8 activations and weights, per-tensor or per-channel. The graph
-may branch (residual connections): each operator reads any tensor written
-before it.
-"""
-
+import argparse
 import math
 import os
-import shutil
-import subprocess
 import sys
+from typing import Optional
 
 import numpy as np
-import tflite
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "import_onnx"))
+
+import tflite_flatbuffer as fb  # noqa: E402
+import tinymind_import_onnx as ti  # noqa: E402
+import tinymind_model_codegen as cg  # noqa: E402
+
+GENERATOR = "tinymind_import_tflite"
+
+INT32_MIN = -(1 << 31)
+INT32_MAX = (1 << 31) - 1
 
 
-# ---------------------------------------------------------------- tinymind's
-# helpers, unchanged (gen/make_mlperf.py)
+# ----------------------------------------------------------------------------
+# TFLite (TFLM) integer arithmetic, mirrored exactly.
+# ----------------------------------------------------------------------------
 
 
-def quantize_multiplier(m):
-    """TFLite QuantizeMultiplier: m = q * 2^(shift - 31), shift > 0 = left."""
-    if m == 0.0:
+def tflite_round(x: float) -> int:
+    """TfLiteRound / std::round: ties away from zero."""
+    return ti.lround(x)
+
+
+def quantize_multiplier_tflite(real: float) -> tuple[int, int]:
+    """TFLM QuantizeMultiplier: real = q * 2^(shift - 31), shift > 0 = left.
+    Returns (q, shift) with TFLite's sign convention."""
+    if real == 0.0:
         return 0, 0
-    frac, exp = math.frexp(m)
-    q = int(round(frac * (1 << 31)))
+    frac, shift = math.frexp(real)
+    q = tflite_round(frac * float(1 << 31))
     if q == (1 << 31):
         q //= 2
-        exp += 1
-    if exp < -31:
+        shift += 1
+    if shift < -31:
         return 0, 0
-    return q, exp
+    if shift > 30:
+        return INT32_MAX, 30
+    return int(q), int(shift)
 
 
-def f64(x):
-    return float(np.float64(np.float32(x)))
+def _wrap32(x: int) -> int:
+    return ((x + (1 << 31)) & 0xFFFFFFFF) - (1 << 31)
 
 
-def act_range(act, scale, zp):
-    """TFLite CalculateActivationRangeQuantized for int8."""
-    qmin, qmax = -128, 127
-    if act == tflite.ActivationFunctionType.RELU:
-        qmin = max(qmin, zp)
-    elif act == tflite.ActivationFunctionType.RELU6:
-        qmin = max(qmin, zp)
-        qmax = min(qmax, zp + int(round(6.0 / f64(scale))))
-    elif act != tflite.ActivationFunctionType.NONE:
-        raise ValueError(f"unsupported fused activation {act}")
-    return qmin, qmax
+def _srdhm(a: int, b: int) -> int:
+    """SaturatingRoundingDoublingHighMul (int32)."""
+    if a == b == INT32_MIN:
+        return INT32_MAX
+    ab = a * b
+    nudge = (1 << 30) if ab >= 0 else 1 - (1 << 30)
+    v = ab + nudge
+    q = abs(v) >> 31
+    return q if v >= 0 else -q
 
 
-def rq(in_scale, w_scale, out_scale, out_zp, qmin, qmax):
-    """The requantizer (multiplier, shift, zero point, qmin, qmax). Conv/FC
-    effective scale as TFLM computes it: in double from float scales. The
-    crate's shift > 0 means right shift (opposite of TFLite), as tinymind's."""
-    mult, shift = quantize_multiplier(f64(in_scale) * f64(w_scale) / f64(out_scale))
-    return (mult, -shift, out_zp, qmin, qmax)
+def _rdbpot(x: int, exponent: int) -> int:
+    """RoundingDivideByPOT (int32)."""
+    if exponent == 0:
+        return x
+    mask = (1 << exponent) - 1
+    remainder = x & mask
+    threshold = (mask >> 1) + (1 if x < 0 else 0)
+    return (x >> exponent) + (1 if remainder > threshold else 0)
 
 
-def add_params(sa, sb, so):
-    """ADD's ((mult_a, shift_a), (mult_b, shift_b), (mult_out, shift_out)) in
-    the crate's shift convention, as make_mlperf.py computes them."""
-    # TFLM add.cc: left shift 20, twice the larger input scale (in float).
-    twice_max = f64(np.float32(2) * max(np.float32(sa), np.float32(sb)))
-    ma, ea = quantize_multiplier(f64(sa) / twice_max)
-    mb, eb = quantize_multiplier(f64(sb) / twice_max)
-    mo, eo = quantize_multiplier(twice_max / f64(np.float32((1 << 20) * np.float32(so))))
-    return (ma, -ea), (mb, -eb), (mo, -eo)
+def _srmbpot(x: int, exponent: int) -> int:
+    """SaturatingRoundingMultiplyByPOT<exponent> (int32)."""
+    if exponent == 0:
+        return x
+    if exponent < 0:
+        return _rdbpot(x, -exponent)
+    threshold = (1 << (31 - exponent)) - 1
+    if x > threshold:
+        return INT32_MAX
+    if x < -threshold:
+        return INT32_MIN
+    return _wrap32(x << exponent)
 
 
-def same_pads(in_size, k, stride):
-    out = (in_size + stride - 1) // stride
-    total = max((out - 1) * stride + k - in_size, 0)
-    return total // 2, total - total // 2, out
+def multiply_by_quantized_multiplier(x: int, multiplier: int, shift: int) -> int:
+    """TFLM MultiplyByQuantizedMultiplier (int32 x, TFLite shift sign)."""
+    left = shift if shift > 0 else 0
+    right = -shift if shift < 0 else 0
+    return _rdbpot(_srdhm(_wrap32(x * (1 << left)), multiplier), right)
 
 
-def softmax_params(beta, in_scale):
-    """TFLM PreprocessSoftmaxScaling (5 integer bits) and CalculateInputRadius:
-    (input_multiplier, input_left_shift, diff_min)."""
-    real = min(f64(beta) * f64(in_scale) * (1 << 26), (1 << 31) - 1.0)
-    mult, left = quantize_multiplier(real)
-    assert left >= 0
-    diff_min = -int(math.floor(31.0 * (1 << 26) / (1 << left)))
-    return mult, left, diff_min
+# gemmlowp-style fixed point (tensorflow/lite/micro/kernels/internal/
+# fixedpoint.h) on raw int32 values; a value with I integer bits has 31 - I
+# fractional bits. Products of an I-bit and a J-bit value have I + J bits.
+
+def _fp_mul(a: int, b: int) -> int:
+    return _srdhm(a, b)
 
 
-def fnv1a(data):
-    h = 0x811C9DC5
-    for b in data:
-        h ^= b
-        h = (h * 0x01000193) & 0xFFFFFFFF
-    return h
+def _fp_one(integer_bits: int) -> int:
+    return INT32_MAX if integer_bits == 0 else 1 << (31 - integer_bits)
 
 
-# ---------------------------------------------------------------- reading
+def _rounding_half_sum(a: int, b: int) -> int:
+    s = a + b
+    sign = 1 if s >= 0 else -1
+    v = s + sign
+    q = abs(v) // 2
+    return q if v >= 0 else -q
 
 
-_OP_NAMES = {v: k for k, v in vars(tflite.BuiltinOperator).items() if not k.startswith("_")}
-_INT8 = tflite.TensorType.INT8
-_INT32 = tflite.TensorType.INT32
+def _exp_on_interval_between_negative_one_quarter_and_0_excl(a: int) -> int:
+    constant_term = 1895147668        # exp(-1/8), 0 integer bits
+    constant_1_over_3 = 715827883
+    x = _wrap32(a + (1 << 28))        # a + 1/8
+    x2 = _fp_mul(x, x)
+    x3 = _fp_mul(x2, x)
+    x4 = _fp_mul(x2, x2)
+    x4_over_4 = _srmbpot(x4, -2)
+    poly = _srmbpot(_wrap32(_fp_mul(_wrap32(x4_over_4 + x3), constant_1_over_3) + x2), -1)
+    return _wrap32(constant_term + _fp_mul(constant_term, _wrap32(x + poly)))
 
 
-class Tensor:
-    def __init__(self, model, sub, idx):
-        t = sub.Tensors(idx)
-        self.index = idx
-        self.name = t.Name().decode() if t.Name() else f"t{idx}"
-        self.shape = [int(v) for v in t.ShapeAsNumpy()] if t.ShapeLength() else []
-        self.type = t.Type()
-        q = t.Quantization()
-        self.scales = (np.asarray(q.ScaleAsNumpy(), np.float32)
-                       if q is not None and q.ScaleLength() else np.zeros(0, np.float32))
-        self.zero_points = (np.asarray(q.ZeroPointAsNumpy(), np.int64)
-                            if q is not None and q.ZeroPointLength() else np.zeros(0, np.int64))
-        buf = model.Buffers(t.Buffer())
-        self.data = bytes(buf.DataAsNumpy().tobytes()) if buf is not None and buf.DataLength() else None
-
-    def array(self):
-        """The constant data as a numpy array of the tensor's shape."""
-        if self.data is None:
-            raise ValueError(f"tensor {self.name!r} has no constant data")
-        dtype = {_INT8: np.int8, _INT32: np.int32}.get(self.type)
-        if dtype is None:
-            raise ValueError(f"tensor {self.name!r}: type {self.type} is not supported")
-        return np.frombuffer(self.data, dtype=np.dtype(dtype).newbyteorder("<")).reshape(self.shape)
-
-    def scale(self):
-        return float(self.scales[0])
-
-    def zp(self):
-        return int(self.zero_points[0]) if self.zero_points.size else 0
+_EXP_BARREL = ((-2, 1672461947), (-1, 1302514674), (0, 790015084), (1, 290630308),
+               (2, 39332535), (3, 720401), (4, 242))
 
 
-def _options(op, cls):
-    table = op.BuiltinOptions()
-    x = cls()
-    x.Init(table.Bytes, table.Pos)
+def _exp_on_negative_values(a: int, integer_bits: int) -> int:
+    """exp(a) for a <= 0 with `integer_bits` integer bits; result 0 bits."""
+    frac_bits = 31 - integer_bits
+    one_quarter = 1 << (frac_bits - 2)
+    mask = one_quarter - 1
+    a_mod = _wrap32((a & mask) - one_quarter)
+    result = _exp_on_interval_between_negative_one_quarter_and_0_excl(
+        _srmbpot(a_mod, integer_bits))   # Rescale<0>
+    remainder = _wrap32(a_mod - a)
+    for exponent, multiplier in _EXP_BARREL:
+        if integer_bits > exponent:
+            shift = frac_bits + exponent
+            if remainder & (1 << shift):
+                result = _fp_mul(result, multiplier)
+    if integer_bits > 5:
+        if a < -(1 << (36 - integer_bits)):
+            result = 0
+    if a == 0:
+        result = INT32_MAX
+    return result
+
+
+def _newton_reciprocal_loop(half_denominator: int) -> int:
+    """The three Newton-Raphson steps shared by one_over_one_plus_x and
+    one_minus_x_over_one_plus_x; returns x with 2 integer bits."""
+    c48_17 = 1515870810
+    c_neg32_17 = -1010580540
+    x = _wrap32(c48_17 + _fp_mul(half_denominator, c_neg32_17))
+    one_f2 = _fp_one(2)
+    for _ in range(3):
+        half_denominator_times_x = _fp_mul(half_denominator, x)
+        one_minus = _wrap32(one_f2 - half_denominator_times_x)
+        x = _wrap32(x + _srmbpot(_fp_mul(x, one_minus), 2))   # Rescale<2> from 4 bits
     return x
 
 
-# ---------------------------------------------------------------- translation
+def _one_over_one_plus_x_for_x_in_0_1(a: int) -> int:
+    x = _newton_reciprocal_loop(_rounding_half_sum(a, INT32_MAX))
+    return _srmbpot(x, 1)                 # Rescale<0>(ExactMulByPot<-1>(x)): 1 bit -> 0
 
 
-def _rust_nested(a: np.ndarray) -> str:
-    if a.ndim == 1:
-        return "[" + ", ".join(str(int(v)) for v in a.tolist()) + "]"
-    return "[" + ", ".join(_rust_nested(sub) for sub in a) + "]"
+def _one_minus_x_over_one_plus_x_for_x_in_0_1(a: int) -> int:
+    x = _newton_reciprocal_loop(_rounding_half_sum(a, INT32_MAX))
+    return _srmbpot(_wrap32(x - _fp_one(2)), 2)
 
 
-def _rust_type(shape, elem="i8") -> str:
-    t = elem
-    for d in reversed(shape):
-        t = f"[{t}; {d}]"
-    return t
+def fixed_point_logistic(a: int, integer_bits: int) -> int:
+    """logistic(a) for a raw value with `integer_bits` integer bits; raw
+    result with 0 integer bits."""
+    if a == 0:
+        return 1 << 30
+    abs_input = a if a > 0 else _wrap32(-a)
+    positive = _one_over_one_plus_x_for_x_in_0_1(_exp_on_negative_values(_wrap32(-abs_input), integer_bits))
+    return positive if a > 0 else _wrap32(INT32_MAX - positive)
 
 
-def _zeros(shape) -> str:
-    t = "0i8"
-    for d in reversed(shape):
-        t = f"[{t}; {d}]"
-    return t
+def fixed_point_tanh(a: int, integer_bits: int) -> int:
+    """tanh(a), raw in and out as fixed_point_logistic."""
+    if a == 0:
+        return 0
+    n = a if a < 0 else _wrap32(-a)
+    # neg_tanh_on_negative_values: ExactMulByPot<1> keeps the raw value and
+    # adds one integer bit.
+    t = _one_minus_x_over_one_plus_x_for_x_in_0_1(_exp_on_negative_values(n, integer_bits + 1))
+    return _wrap32(-t) if a < 0 else t
 
 
-def _f32_literal(x: float) -> str:
-    """The shortest decimal that round-trips the float32 value."""
-    s = np.format_float_positional(np.float32(x), unique=True, trim="0")
-    return s + "0" if s.endswith(".") else s
+def _input_params_q4(input_scale: float) -> tuple[int, int, int]:
+    """TFLM's int8 LOGISTIC / TANH input parameters: (multiplier, left
+    shift, input range radius) for 4 integer bits."""
+    real = float(np.float32(input_scale)) * float(1 << (31 - 4))
+    frac, left = math.frexp(real)
+    multiplier = tflite_round(frac * float(1 << 31))
+    max_rescaled = 1.0 * ((1 << 4) - 1) * float(1 << (31 - 4)) / float(1 << left) if left >= 0 \
+        else 1.0 * ((1 << 4) - 1) * float(1 << (31 - 4)) * float(1 << -left)
+    return multiplier, left, int(math.floor(max_rescaled))
 
 
-def add_literal(a, b, y, act) -> str:
-    """A `QAdd` literal for inputs and output `(scale, zero point)` `a`, `b`, `y`
-    and fused activation `act`."""
-    (ma, sa), (mb, sb), (mo, so) = add_params(a[0], b[0], y[0])
-    qmin, qmax = act_range(act, y[0], y[1])
-    return (f"QAdd {{ input_a_zero_point: {a[1]}, input_b_zero_point: {b[1]}, left_shift: 20, "
-            f"input_a_multiplier: {ma}, input_a_shift: {sa}, input_b_multiplier: {mb}, "
-            f"input_b_shift: {sb}, output_requantizer: {_rq_literal((mo, so, y[1], qmin, qmax))} }}")
+def logistic_lut(input_scale: float, input_zero_point: int) -> list:
+    """TFLM's int8 LOGISTIC (output scale 1/256, zero point -128) for every
+    int8 input; entry k is the output for input k - 128."""
+    multiplier, left, radius = _input_params_q4(input_scale)
+    lut = []
+    for q in range(-128, 128):
+        x = q - input_zero_point
+        if x <= -radius:
+            lut.append(-128)
+        elif x >= radius:
+            lut.append(127)
+        else:
+            q4 = multiply_by_quantized_multiplier(x, multiplier, left)
+            out = _rdbpot(fixed_point_logistic(q4, 4), 31 - 8) - 128
+            lut.append(max(-128, min(127, out)))
+    return lut
 
 
-def _rq_literal(r) -> str:
-    return ("Requantizer { multiplier: %d, shift: %d, zero_point: %d, qmin: %d, qmax: %d }"
-            % tuple(int(v) for v in r))
+def tanh_lut(input_scale: float, input_zero_point: int) -> list:
+    """TFLM's int8 TANH (output scale 1/128, zero point 0), as logistic_lut."""
+    multiplier, left, radius = _input_params_q4(input_scale)
+    lut = []
+    for q in range(-128, 128):
+        x = q - input_zero_point
+        if x <= -radius:
+            lut.append(-128)
+        elif x >= radius:
+            lut.append(127)
+        else:
+            q4 = multiply_by_quantized_multiplier(x, multiplier, left)
+            out = _rdbpot(fixed_point_tanh(q4, 4), 31 - 7)
+            lut.append(max(-128, min(127, out)))
+    return lut
 
 
-class Translation:
-    """The model's operators as crate layers: `decls` (statics) and `steps`,
-    each reading tensors written by earlier steps (or the input)."""
+def activation_range(act: int, scale: float, zero_point: int, label: str) -> tuple[int, int]:
+    """TFLite CalculateActivationRangeQuantized for an int8 output."""
+    qmin, qmax = -128, 127
 
-    def __init__(self, blob: bytes, name: str):
-        self.name = name
-        self.model = tflite.Model.GetRootAsModel(blob, 0)
-        if self.model.SubgraphsLength() != 1:
-            raise ValueError("only single-subgraph models are supported")
-        self.sub = self.model.Subgraphs(0)
-        if self.sub.InputsLength() != 1 or self.sub.OutputsLength() != 1:
-            raise ValueError("only models with one input and one output are supported")
-        self.input = self.tensor(self.sub.Inputs(0))
-        self.output = self.tensor(self.sub.Outputs(0))
-        for t in (self.input, self.output):
-            if t.type != _INT8:
-                raise ValueError(f"tensor {t.name!r}: only int8 inputs and outputs are supported")
-        self.decls: list[str] = []
-        # (kind, code, input tensors, output tensor, output shape)
-        self.steps: list[tuple] = []
-        self.ops: list[str] = []
-        self.n = 0
-        # The shape of every tensor written so far, ("map", h, w, c) or ("vec", n),
-        # and the tensors that are another's value under a new name (a RESHAPE
-        # that moves nothing).
-        self.shapes = {self.input.index: self._shape_of(self.input)}
-        self.alias: dict[int, int] = {}
+    def q(v: float) -> int:
+        return zero_point + tflite_round(v / float(np.float32(scale)))
 
-    def tensor(self, idx):
-        return Tensor(self.model, self.sub, idx)
+    if act == fb.ACT_NONE:
+        return qmin, qmax
+    if act == fb.ACT_RELU:
+        return max(qmin, q(0.0)), qmax
+    if act == fb.ACT_RELU6:
+        return max(qmin, q(0.0)), min(qmax, q(6.0))
+    if act == fb.ACT_RELU_N1_TO_1:
+        return max(qmin, q(-1.0)), min(qmax, q(1.0))
+    raise ValueError(f"{label}: fused activation {fb.ACT_NAMES.get(act, act)} is not supported")
 
-    def _shape_of(self, t):
-        s = t.shape
-        if len(s) == 4 and s[0] == 1:
-            return ("map", s[1], s[2], s[3])
-        if len(s) == 2 and s[0] == 1:
-            return ("vec", s[1])
-        if len(s) == 1:
-            return ("vec", s[0])
-        raise ValueError(f"tensor {t.name!r}: shape {s} is not supported (batch 1, NHWC or a vector)")
 
-    def _src(self, idx: int) -> int:
-        return self.alias.get(idx, idx)
+def mean_requantizer(input_scale: float, output_scale: float, count: int) -> tuple[int, int]:
+    """TFLM's int8 MEAN: the input / output multiplier with 1 / count folded
+    in (reference_ops::QuantizedMeanOrSum). Returns (multiplier, shift) in
+    tinymind's sign (shift > 0 shifts right)."""
+    multiplier, shift = quantize_multiplier_tflite(float(np.float32(input_scale)) / float(np.float32(output_scale)))
+    k = count.bit_length() - 1
+    k = min(k, 32)
+    k = min(k, 31 + shift)
+    multiplier = (multiplier << k) // count
+    return int(multiplier), -(shift - k)
 
-    def _reads(self, t):
-        """The shape of `t`, which an earlier operator (or the input) wrote."""
-        i = self._src(t.index)
-        if i not in self.shapes:
-            raise ValueError(f"operator reads {t.name!r} before any operator writes it")
-        return self.shapes[i]
 
-    def _step(self, kind: str, code: str, ins, out_tensor, out_shape):
-        """kind "buffer": `code` writes a feature map through `{y}`, a
-        `&mut` view of its place in the arena; kind "value": `code` is an expression, or, with `{y}`,
-        statements that fill the new value `{y}`. In both, `{x0}`, `{x1}` are
-        references to the inputs and `{n0}` the first input's variable."""
-        self.steps.append((kind, code, [self._src(t.index) for t in ins], out_tensor.index, out_shape))
-        self.shapes[out_tensor.index] = out_shape
+# ----------------------------------------------------------------------------
+# Model -> layer records.
+# ----------------------------------------------------------------------------
 
-    def translate(self):
-        for k in range(self.sub.OperatorsLength()):
-            op = self.sub.Operators(k)
-            oc = self.model.OperatorCodes(op.OpcodeIndex())
-            code = max(oc.BuiltinCode(), oc.DeprecatedBuiltinCode())
-            name = _OP_NAMES.get(code, str(code))
-            self.ops.append(name)
-            ins = [self.tensor(i) if i >= 0 else None for i in op.InputsAsNumpy()]
-            out = self.tensor(int(op.OutputsAsNumpy()[0]))
-            if name == "CONV_2D":
-                self.conv(op, ins, out, depthwise=False)
-            elif name == "DEPTHWISE_CONV_2D":
-                self.conv(op, ins, out, depthwise=True)
-            elif name == "AVERAGE_POOL_2D":
-                self.avgpool(op, ins, out)
-            elif name == "FULLY_CONNECTED":
-                self.fully_connected(op, ins, out)
-            elif name == "SOFTMAX":
-                self.softmax(op, ins, out)
-            elif name == "RESHAPE":
-                self.reshape(ins, out)
-            elif name == "ADD":
-                self.add(op, ins, out)
-            elif name == "MUL":
-                self.mul(op, ins, out)
-            elif name == "PAD":
-                self.pad(ins, out)
-            elif name == "CONCATENATION":
-                self.concat(op, ins, out)
+_SHAPE_OPS = ("SHAPE", "STRIDED_SLICE", "PACK", "CONCATENATION")
+_NAME_STEM = {"CONV_2D": "conv", "DEPTHWISE_CONV_2D": "dwconv", "FULLY_CONNECTED": "fc", "ADD": "add",
+              "MAX_POOL_2D": "maxpool", "AVERAGE_POOL_2D": "avgpool", "MEAN": "mean", "SOFTMAX": "softmax",
+              "LOGISTIC": "sigmoid", "TANH": "tanh", "RELU": "relu"}
+
+
+def _same_pads(in_size: int, kernel: int, stride: int) -> tuple[int, int, int]:
+    out = (in_size + stride - 1) // stride
+    total = max((out - 1) * stride + kernel - in_size, 0)
+    return total // 2, total - total // 2, out
+
+
+def parse_tflite_model(model) -> list:
+    """Parse a .tflite model (path, bytes or a decoded TfliteModel) into
+    tinymind layer records (tinymind_import_onnx.OnnxQuantizedLayer)."""
+    m = model if isinstance(model, fb.TfliteModel) else fb.read_tflite(model)
+    if m.subgraph_count != 1:
+        raise ValueError(f"the model has {m.subgraph_count} subgraphs; only single-subgraph models are supported")
+    if len(m.inputs) != 1 or len(m.outputs) != 1:
+        raise ValueError(f"the model has {len(m.inputs)} inputs and {len(m.outputs)} outputs; "
+                         "only one of each is supported")
+    T = m.tensors
+    ops = m.operators
+
+    consumers: dict[int, list] = {}
+    for op in ops:
+        for t in op.inputs:
+            if t >= 0:
+                consumers.setdefault(t, []).append(op)
+
+    model_in, model_out = m.inputs[0], m.outputs[0]
+    skip: set[int] = set()
+
+    # A float boundary: QUANTIZE right after the input, DEQUANTIZE right
+    # before the output. The int8 tensor behind each one is the boundary.
+    if T[model_in].type == fb.FLOAT32:
+        users = consumers.get(model_in, [])
+        if len(users) != 1 or users[0].op != "QUANTIZE" or T[users[0].outputs[0]].type != fb.INT8:
+            raise ValueError("the model's input is float and is not quantized to int8 by a single QUANTIZE")
+        skip.add(users[0].index)
+        model_in = users[0].outputs[0]
+    if T[model_out].type == fb.FLOAT32:
+        producer = [op for op in ops if model_out in op.outputs]
+        if len(producer) != 1 or producer[0].op != "DEQUANTIZE":
+            raise ValueError("the model's output is float and is not produced by a DEQUANTIZE")
+        skip.add(producer[0].index)
+        model_out = producer[0].inputs[0]
+
+    # Run-time shape computations (Keras' Flatten): int32 tensors derived
+    # from SHAPE that feed only a RESHAPE's shape operand.
+    shape_tensors: set[int] = set()
+    for op in ops:
+        if op.index in skip:
+            continue
+        if op.op == "SHAPE" or (op.op in _SHAPE_OPS and all(
+                t < 0 or t in shape_tensors or T[t].data is not None for t in op.inputs)
+                and all(T[t].type == fb.INT32 for t in op.outputs)):
+            if op.op == "SHAPE" or any(t in shape_tensors for t in op.inputs):
+                shape_tensors.update(op.outputs)
+                skip.add(op.index)
+
+    layers: list = []
+    origin: dict[int, int] = {model_in: -1}   # tensor -> producing record (-1: model input)
+
+    def qparams(t: int, label: str) -> tuple[float, int]:
+        tensor = T[t]
+        if tensor.type == fb.INT16:
+            raise ValueError(f"{label}: int16 activations (TFLite's 16x8 models) are not supported yet")
+        if tensor.type != fb.INT8:
+            raise ValueError(f"{label}: tensor {tensor.name!r} is {tensor.type_name}; only int8 activations "
+                             "are supported (convert with full-integer int8 quantization)")
+        if len(tensor.scales) != 1 or len(tensor.zero_points) != 1:
+            raise ValueError(f"{label}: tensor {tensor.name!r} needs one scale and zero point, "
+                             f"has {len(tensor.scales)}")
+        return float(tensor.scales[0]), int(tensor.zero_points[0])
+
+    def source(t: int, label: str) -> int:
+        if t not in origin:
+            if T[t].data is not None:
+                raise ValueError(f"{label}: a constant activation operand ({T[t].name!r}) is not supported")
+            raise ValueError(f"{label}: reads tensor {T[t].name!r}, which no supported layer produced")
+        return origin[t]
+
+    def nhwc(t: int, label: str) -> tuple[int, int, int]:
+        shape = T[t].shape
+        if len(shape) != 4 or shape[0] != 1:
+            raise ValueError(f"{label}: expected a [1, H, W, C] tensor, {T[t].name!r} has shape {shape}")
+        return shape[1], shape[2], shape[3]
+
+    def weights(t: int, label: str):
+        tensor = T[t]
+        if tensor.data is None:
+            raise ValueError(f"{label}: weights {tensor.name!r} are not a constant")
+        if tensor.type != fb.INT8:
+            raise ValueError(f"{label}: weights {tensor.name!r} are {tensor.type_name}, not int8")
+        if any(z != 0 for z in tensor.zero_points):
+            raise ValueError(f"{label}: weights {tensor.name!r} have a nonzero zero point; tinymind weights "
+                             "are symmetric")
+        if not tensor.scales:
+            raise ValueError(f"{label}: weights {tensor.name!r} are not quantized")
+        return tensor.data, [float(s) for s in tensor.scales], tensor.quantized_dimension
+
+    def bias(op, label: str, count: int):
+        if len(op.inputs) < 3 or op.inputs[2] < 0:
+            return None
+        tensor = T[op.inputs[2]]
+        if tensor.data is None or tensor.type != fb.INT32:
+            raise ValueError(f"{label}: bias {tensor.name!r} is not an int32 constant")
+        b = tensor.data.reshape(-1).astype(np.int32)
+        if b.size != count:
+            raise ValueError(f"{label}: bias has {b.size} values for {count} outputs")
+        return b
+
+    def requantizers(in_scale: float, w_scales: list, out_scale: float) -> tuple[list, list]:
+        mults, shifts = [], []
+        for s in w_scales:
+            q, sh = quantize_multiplier_tflite(in_scale * s / out_scale)
+            mults.append(q)
+            shifts.append(-sh)
+        return mults, shifts
+
+    def add_record(op, rec) -> None:
+        origin[op.outputs[0]] = len(layers)
+        layers.append(rec)
+
+    for op in ops:
+        if op.index in skip:
+            continue
+        name = f"{_NAME_STEM.get(op.op, op.op.lower())}{op.index}"
+        label = f"operator {op.index} ({op.op})"
+        o = op.options
+
+        if op.op in ("RESHAPE", "SQUEEZE", "EXPAND_DIMS"):
+            src = op.inputs[0]
+            if src not in origin:
+                raise ValueError(f"{label}: reshapes a tensor no supported layer produced")
+            if T[op.outputs[0]].type != T[src].type:
+                raise ValueError(f"{label}: changes the tensor type")
+            if len(op.inputs) > 1 and op.inputs[1] >= 0:
+                st = op.inputs[1]
+                if st not in shape_tensors and T[st].data is None:
+                    raise ValueError(f"{label}: its shape operand is computed by an unsupported op")
+            in_q, out_q = qparams(src, label), qparams(op.outputs[0], label)
+            if in_q != out_q:
+                raise ValueError(f"{label}: requantizes ({in_q} -> {out_q})")
+            origin[op.outputs[0]] = origin[src]
+            continue
+
+        if op.op in ("CONV_2D", "DEPTHWISE_CONV_2D"):
+            x, wt, y = op.inputs[0], op.inputs[1], op.outputs[0]
+            depthwise = op.op == "DEPTHWISE_CONV_2D"
+            if o["dilation_w_factor"] != 1 or o["dilation_h_factor"] != 1:
+                raise ValueError(f"{label}: dilated convolutions are not supported")
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            h, w, c = nhwc(x, label)
+            oh_t, ow_t, f = nhwc(y, label)
+            wq, ws, qdim = weights(wt, label, )
+            if depthwise:
+                if wq.shape[0] != 1 or wq.shape[3] != c:
+                    raise ValueError(f"{label}: depth multiplier {wq.shape[3] // max(c, 1)} is not supported; "
+                                     "only 1")
+                kh, kw = wq.shape[1], wq.shape[2]
+                if len(ws) > 1 and qdim != 3:
+                    raise ValueError(f"{label}: per-channel scales on axis {qdim}, expected 3")
+                tm_w = np.ascontiguousarray(np.transpose(wq[0], (2, 0, 1)))
+                n_out = c
             else:
-                raise ValueError(f"unsupported operator {name}")
-        if self._src(self.output.index) not in self.shapes:
-            raise ValueError("no operator writes the model's output")
-        return self
-
-    def conv(self, op, ins, y, depthwise):
-        x, w, b = ins[0], ins[1], ins[2] if len(ins) > 2 else None
-        if self._reads(x)[0] != "map":
-            raise ValueError("convolution of a vector")
-        o = _options(op, tflite.DepthwiseConv2DOptions if depthwise else tflite.Conv2DOptions)
-        if o.DilationHFactor() != 1 or o.DilationWFactor() != 1:
-            raise ValueError("dilated convolution is not supported")
-        _, H, W, C = x.shape
-        _, OH, OW, F = y.shape
-        W8 = w.array()
-        B32 = b.array() if b is not None else None
-        z_in, z_out = x.zp(), y.zp()
-        qmin, qmax = act_range(o.FusedActivationFunction(), y.scale(), z_out)
-        sh, sw = o.StrideH(), o.StrideW()
-        if depthwise:
-            if o.DepthMultiplier() != 1 or W8.shape[0] != 1:
-                raise ValueError("depthwise convolution: only depth multiplier 1 is supported")
-        KH, KW = W8.shape[1], W8.shape[2]
-        s_w = w.scales
-        if len(s_w) == 1:
-            s_w = np.repeat(s_w, F)
-        rqs = [rq(x.scale(), s, y.scale(), z_out, qmin, qmax) for s in s_w]
-        if o.Padding() == tflite.Padding.SAME:
-            pt, pb, oh = same_pads(H, KH, sh)
-            pl, pr, ow = same_pads(W, KW, sw)
-            assert (oh, ow) == (OH, OW)
-        else:
-            pt = pb = pl = pr = 0
-            assert ((H - KH) // sh + 1, (W - KW) // sw + 1) == (OH, OW)
-
-        i = self.n
-        self.n += 1
-        pointwise = not depthwise and KH == KW == 1 and sh == sw == 1 and pt == pb == pl == pr == 0
-        tag = ("DW" if depthwise else ("PW" if pointwise else "CONV")) + str(i)
-        what = "depthwise convolution" if depthwise else ("pointwise convolution" if pointwise else "convolution")
-        self.decls.append(f"/// `{y.name}`: {KH}x{KW} {what}, stride {sh}x{sw}, padding "
-                          f"{pt}/{pb}/{pl}/{pr} (top/bottom/left/right), {H}x{W}x{C} -> {OH}x{OW}x{F}.")
-        if depthwise:
-            wt = np.transpose(W8[0], (2, 0, 1))  # [KH][KW][C] -> [C][KH][KW]
-            self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((C, KH, KW))} = {_rust_nested(wt)};")
-        elif pointwise:
-            self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((F, C))} = {_rust_nested(W8[:, 0, 0, :])};")
-        else:
-            self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((F, KH, KW, C))} = {_rust_nested(W8)};")
-        biases = "None"
-        if B32 is not None:
-            self.decls.append(f"static {tag}_BIASES: [i32; {F}] = {_rust_nested(B32)};")
-            biases = f"Some(&{tag}_BIASES)"
-        self.decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {F}] = "
-                          f"[{', '.join(_rq_literal(r) for r in rqs)}];")
-        if depthwise:
-            ty = f"QDepthwiseConv2D<'static, {C}, {KH}, {KW}, {sh}, {sw}, {pt}, {pb}, {pl}, {pr}>"
-            init = "QDepthwiseConv2D"
-        elif pointwise:
-            ty = f"QPointwiseConv2DPerChannel<'static, {C}, {F}>"
-            init = "QPointwiseConv2DPerChannel"
-        else:
-            ty = f"QConv2DPerChannel<'static, {C}, {KH}, {KW}, {F}, {sh}, {sw}, {pt}, {pb}, {pl}, {pr}>"
-            init = "QConv2DPerChannel"
-        self.decls.append(f"static {tag}: {ty} = {init} {{ weights: &{tag}_WEIGHTS, biases: {biases}, "
-                          f"input_zero_point: {z_in}, requantizers: &{tag}_REQUANTIZERS }};\n")
-        self._step("buffer", f"{tag}.forward({{x0}}, {{y}})", [x], y, ("map", OH, OW, F))
-
-    def avgpool(self, op, ins, y):
-        x = ins[0]
-        if self._reads(x)[0] != "map":
-            raise ValueError("average pool of a vector")
-        o = _options(op, tflite.Pool2DOptions)
-        _, H, W, C = x.shape
-        if not (o.FilterHeight() == H and o.FilterWidth() == W and o.Padding() == tflite.Padding.VALID):
-            raise ValueError("only a global average pool is supported")
-        assert np.isclose(x.scale(), y.scale()) and x.zp() == y.zp(), "avgpool requantizes"
-        qmin, qmax = act_range(o.FusedActivationFunction(), y.scale(), y.zp())
-        i = self.n
-        self.n += 1
-        tag = f"AVGPOOL{i}"
-        self.decls.append(f"/// `{y.name}`: global average pool, {H}x{W}x{C} -> {C}.")
-        self.decls.append(f"static {tag}: QGlobalAvgPool2D = QGlobalAvgPool2D {{ qmin: {qmin}, qmax: {qmax} }};\n")
-        self._step("value", f"{tag}.forward({{x0}})", [x], y, ("vec", C))
-
-    def fully_connected(self, op, ins, y):
-        x, w, b = ins[0], ins[1], ins[2] if len(ins) > 2 else None
-        if self._reads(x)[0] != "vec":
-            raise ValueError("FULLY_CONNECTED on a feature map: RESHAPE it to a vector first")
-        o = _options(op, tflite.FullyConnectedOptions)
-        W8 = w.array()
-        n_out, n_in = W8.shape
-        if len(w.scales) != 1:
-            raise ValueError("per-channel FULLY_CONNECTED is not supported (tinymind's translator "
-                             "asserts per-tensor)")
-        qmin, qmax = act_range(o.FusedActivationFunction(), y.scale(), y.zp())
-        i = self.n
-        self.n += 1
-        tag = f"FC{i}"
-        self.decls.append(f"/// `{y.name}`: fully connected, {n_in} -> {n_out}.")
-        self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((n_out, n_in))} = {_rust_nested(W8)};")
-        biases = "None"
-        if b is not None:
-            self.decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(b.array())};")
-            biases = f"Some(&{tag}_BIASES)"
-        r = rq(x.scale(), w.scale(), y.scale(), y.zp(), qmin, qmax)
-        self.decls.append(f"static {tag}: QDense<'static, {n_in}, {n_out}> = QDense {{ weights: &{tag}_WEIGHTS, "
-                          f"biases: {biases}, input_zero_point: {x.zp()}, requantizer: {_rq_literal(r)} }};\n")
-        self._step("value", f"{tag}.forward({{x0}})", [x], y, ("vec", n_out))
-
-    def softmax(self, op, ins, y):
-        x = ins[0]
-        shape = self._reads(x)
-        if shape[0] != "vec":
-            raise ValueError("only a softmax over one row is supported")
-        beta = _options(op, tflite.SoftmaxOptions).Beta()
-        assert np.float32(y.scale()) == np.float32(1.0 / 256) and y.zp() == -128
-        mult, left, diff_min = softmax_params(beta, x.scale())
-        i = self.n
-        self.n += 1
-        tag = f"SOFTMAX{i}"
-        self.decls.append(f"/// `{y.name}`: softmax over {shape[1]} logits.")
-        self.decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
-                          f"input_left_shift: {left}, diff_min: {diff_min} }};\n")
-        self._step("value", f"{tag}.forward({{x0}})", [x], y, shape)
-
-    def reshape(self, ins, y):
-        x = ins[0]
-        shape = self._reads(x)
-        new = self._shape_of(y)
-        if new == shape or (new[0] == "vec" and shape[0] == "vec"):
-            self.alias[y.index] = self._src(x.index)  # same memory, nothing to do
-            return
-        if shape[0] == "map" and new[0] == "vec":
-            # NHWC is the vector's order already: copy the elements.
-            n = new[1]
-            self._step("value", f"let mut {{y}} = [0i8; {n}]; for (o, &v) in {{y}}.iter_mut()"
-                       f".zip({{n0}}.iter().flatten().flatten()) {{ *o = v; }}", [x], y, new)
-            return
-        raise ValueError(f"RESHAPE from {shape} to {new} is not supported")
-
-    def add(self, op, ins, y):
-        a, b = ins[0], ins[1]
-        shape = self._reads(a)
-        if self._reads(b) != shape or self._shape_of(y) != shape:
-            raise ValueError("ADD: only inputs and output of one shape are supported (no broadcasting)")
-        for t in (a, b, y):
-            if t.scales.size != 1:
-                raise ValueError(f"ADD: tensor {t.name!r} is not quantized per tensor")
-        act = _options(op, tflite.AddOptions).FusedActivationFunction()
-        i = self.n
-        self.n += 1
-        tag = f"ADD{i}"
-        dims = " x ".join(str(d) for d in shape[1:])
-        self.decls.append(f"/// `{y.name}`: elementwise addition, {dims}.")
-        self.decls.append(f"static {tag}: QAdd = "
-                          f"{add_literal((a.scale(), a.zp()), (b.scale(), b.zp()), (y.scale(), y.zp()), act)};\n")
-        if shape[0] == "map":
-            self._step("buffer", f"{tag}.forward({{x0}}, {{x1}}, {{y}})", [a, b], y, shape)
-        else:
-            self._step("value", f"let mut {{y}} = [0i8; {shape[1]}]; "
-                       f"{tag}.forward({{x0}}, {{x1}}, &mut {{y}});", [a, b], y, shape)
-
-    def mul(self, op, ins, y):
-        a, b = ins[0], ins[1]
-        shape = self._reads(a)
-        if self._reads(b) != shape or self._shape_of(y) != shape:
-            raise ValueError("MUL: only inputs and output of one shape are supported (no broadcasting)")
-        for t in (a, b, y):
-            if t.scales.size != 1:
-                raise ValueError(f"MUL: tensor {t.name!r} is not quantized per tensor")
-        act = _options(op, tflite.MulOptions).FusedActivationFunction()
-        qmin, qmax = act_range(act, y.scale(), y.zp())
-        # TFLite mul.cc: scale_a * scale_b / scale_out in double, as rq() computes it.
-        r = rq(a.scale(), b.scale(), y.scale(), y.zp(), qmin, qmax)
-        i = self.n
-        self.n += 1
-        tag = f"MUL{i}"
-        dims = " x ".join(str(d) for d in shape[1:])
-        self.decls.append(f"/// `{y.name}`: elementwise multiplication, {dims}.")
-        self.decls.append(f"static {tag}: QMul = QMul {{ input_a_zero_point: {a.zp()}, "
-                          f"input_b_zero_point: {b.zp()}, requantizer: {_rq_literal(r)} }};\n")
-        if shape[0] == "map":
-            self._step("buffer", f"{tag}.forward({{x0}}, {{x1}}, {{y}})", [a, b], y, shape)
-        else:
-            self._step("value", f"let mut {{y}} = [0i8; {shape[1]}]; "
-                       f"{tag}.forward({{x0}}, {{x1}}, &mut {{y}});", [a, b], y, shape)
-
-    def pad(self, ins, y):
-        x, paddings = ins[0], ins[1]
-        shape = self._reads(x)
-        if shape[0] != "map":
-            raise ValueError("PAD: only feature maps are supported")
-        p = paddings.array().reshape(-1, 2).tolist()
-        if len(p) != 4 or p[0] != [0, 0] or p[3] != [0, 0]:
-            raise ValueError("PAD: only height and width padding is supported")
-        if np.float32(x.scale()) != np.float32(y.scale()) or x.zp() != y.zp():
-            raise ValueError("PAD: input and output quantization differ")
-        (pt, pb), (pl, pr) = p[1], p[2]
-        _, H, W, C = shape
-        out_shape = ("map", H + pt + pb, W + pl + pr, C)
-        if self._shape_of(y) != out_shape:
-            raise ValueError("PAD: output shape does not match the padding")
-        i = self.n
-        self.n += 1
-        tag = f"PAD{i}"
-        self.decls.append(f"/// `{y.name}`: padding {pt}/{pb}/{pl}/{pr} (top/bottom/left/right) with the "
-                          f"zero point, {H}x{W}x{C} -> {out_shape[1]}x{out_shape[2]}x{C}.")
-        # TFLite pads with the output zero point (a real 0.0).
-        self.decls.append(f"static {tag}: QPad2D<{pt}, {pb}, {pl}, {pr}> = QPad2D {{ pad_value: {y.zp()} }};\n")
-        self._step("buffer", f"{tag}.forward({{x0}}, {{y}})", [x], y, out_shape)
-
-    def concat(self, op, ins, y):
-        if len(ins) != 2:
-            raise ValueError("CONCATENATION: only two inputs are supported")
-        a, b = ins
-        sa, sb = self._reads(a), self._reads(b)
-        o = _options(op, tflite.ConcatenationOptions)
-        axis = o.Axis() + (4 if o.Axis() < 0 else 0)
-        if sa[0] != "map" or sb[0] != "map" or axis != 3 or sa[1:3] != sb[1:3]:
-            raise ValueError("CONCATENATION: only two feature maps along the channel axis are supported")
-        if o.FusedActivationFunction() != tflite.ActivationFunctionType.NONE:
-            raise ValueError("CONCATENATION: a fused activation is not supported")
-        # TFLite's int8 kernel copies when every input has the output's
-        # quantization and rescales in float otherwise, which no integer
-        # requantizer reproduces bit for bit: only the first case is taken.
-        for t in (a, b):
-            if np.float32(t.scale()) != np.float32(y.scale()) or t.zp() != y.zp():
-                raise ValueError(f"CONCATENATION: input {t.name!r} is not quantized as the output")
-        out_shape = ("map", sa[1], sa[2], sa[3] + sb[3])
-        if self._shape_of(y) != out_shape:
-            raise ValueError("CONCATENATION: output shape does not match the inputs")
-        r = _rq_literal(rq(y.scale(), 1.0, y.scale(), y.zp(), -128, 127))
-        i = self.n
-        self.n += 1
-        tag = f"CONCAT{i}"
-        self.decls.append(f"/// `{y.name}`: channel concatenation, {sa[3]} + {sb[3]} channels.")
-        self.decls.append(f"static {tag}: QConcat = QConcat {{ input_a_zero_point: {a.zp()}, "
-                          f"input_b_zero_point: {b.zp()}, requantizer_a: {r}, requantizer_b: {r} }};\n")
-        self._step("buffer", f"{tag}.forward({{x0}}, {{x1}}, {{y}})", [a, b], y, out_shape)
-
-    def emit(self, path: str, model_note: str = ""):
-        """Write the Rust module: constants, layers and `forward`."""
-        in_t, out_t = self.input, self.output
-        in_shape = self._shape_of(in_t)
-        out_src = self._src(out_t.index)
-        out_shape = self.shapes[out_src]
-        lines = [f"//! `{self.name}`: generated by tinymind-rs tools/import_tflite/tinymind_import_tflite.py",
-                 "//! from an int8 TFLite model. Do not edit; regenerate from the model instead."]
-        if model_note:
-            lines += [f"//! {line}" for line in model_note.splitlines()]
-        lines += ["//!",
-                  "//! Integer-only and `no_std`: int8 input in the `INPUT` grid, int8 output in the",
-                  "//! `OUTPUT` grid (real value = `SCALE * (q - ZERO_POINT)`). Feature maps are NHWC",
-                  "//! without the batch axis: `[row][column][channel]`.",
-                  "",
-                  "// Not every program uses every constant.",
-                  "#![allow(dead_code)]",
-                  "",
-                  "use tinymind::int8::*;",
-                  ""]
-        if in_shape[0] == "map":
-            lines.append(f"/// The input: {in_shape[1]} x {in_shape[2]} x {in_shape[3]} (NHWC).")
-            lines.append(f"pub type Input = {_rust_type(in_shape[1:])};")
-        else:
-            lines.append(f"/// The input vector.\npub type Input = [i8; {in_shape[1]}];")
-        if out_shape[0] == "vec":
-            lines.append(f"/// The output vector.\npub type Output = [i8; {out_shape[1]}];")
-        else:
-            lines.append(f"/// The output feature map.\npub type Output = {_rust_type(out_shape[1:])};")
-        lines += [f"/// Scale of the input tensor.\npub const INPUT_SCALE: f32 = {_f32_literal(in_t.scale())};",
-                  f"/// Zero point of the input tensor.\npub const INPUT_ZERO_POINT: i8 = {in_t.zp()};",
-                  f"/// Scale of the output tensor.\npub const OUTPUT_SCALE: f32 = {_f32_literal(out_t.scale())};",
-                  f"/// Zero point of the output tensor.\npub const OUTPUT_ZERO_POINT: i8 = {out_t.zp()};",
-                  ""]
-        lines += self.decls
-        # Feature maps live in one byte arena, planned as tinymind's translator
-        # plans its arena: each map is placed first-fit at the lowest offset
-        # that overlaps no map still to be read, so maps of every shape share
-        # the same bytes (ResNet-8: 49,152 B). Layers take typed tensors: a
-        # step splits the arena around its output (`split_at_mut`) and views
-        # each part as an NHWC array (`view`/`view_mut`, safe: `as_chunks` and
-        # `first_chunk`). Vectors are values.
-        last_use = {}
-        for k, (_, _, ins, _, _) in enumerate(self.steps):
-            for t in ins:
-                last_use[t] = k
-        last_use[out_src] = len(self.steps)
-        place: dict[int, tuple] = {}  # map tensor -> (offset, length, dims)
-        live: list[int] = []
-        arena = 0
-        for k, (kind, _, _, out, shape) in enumerate(self.steps):
-            if kind != "buffer":
-                continue
-            live = [t for t in live if last_use.get(t, -1) >= k]
-            dims = tuple(shape[1:])
-            need = int(np.prod(dims))
-            off = 0
-            for t in sorted(live, key=lambda t: place[t][0]):
-                o, n, _ = place[t]
-                if off + need <= o:
-                    break
-                off = max(off, o + n)
-            place[out] = (off, need, dims)
-            live.append(out)
-            arena = max(arena, off + need)
-
-        def dims_args(dims):
-            return ", ".join(str(d) for d in dims)
-
-        def read(t, part=None):
-            """Expression for tensor t: a reference (`input`, a view, `&v`)."""
-            if t == in_t.index:
-                return "input"
-            if t in place:
-                o, n, dims = place[t]
-                if part is None:
-                    return f"view::<{dims_args(dims)}>(&arena[{o}..{o + n}])"
-                name, base = part(o, n)
-                return f"view::<{dims_args(dims)}>(&{name}[{o - base}..{o - base + n}])"
-            return f"&{var[t]}"
-
-        body: list[str] = []
-        if place:
-            body.append(f"    let mut arena = [0i8; {arena}];")
-        var = {in_t.index: "input"}  # tensor -> the variable holding it (vectors)
-        for k, (kind, code, ins, out, shape) in enumerate(self.steps):
-            if kind == "buffer":
-                o, n, dims = place[out]
-                used = set()
-
-                def part(to, tn, o=o, n=n, used=used):
-                    if to + tn <= o:
-                        used.add("lo")
-                        return "lo", 0
-                    used.add("hi")
-                    return "hi", o + n
-
-                refs = [read(t, part) for t in ins]
-                for j, r in enumerate(refs):
-                    code = code.replace("{x%d}" % j, r)
-                code = code.replace("{y}", f"view_mut::<{dims_args(dims)}>(y)")
-                lo = "lo" if "lo" in used else "_"
-                hi = "hi" if "hi" in used else "_"
-                body += ["    {",
-                         f"        let ({lo}, rest) = arena.split_at_mut({o});",
-                         f"        let (y, {hi}) = rest.split_at_mut({n});",
-                         f"        {code};",
-                         "    }"]
+                f_w, kh, kw, wc = wq.shape
+                if wc != c or f_w != f:
+                    raise ValueError(f"{label}: weights {list(wq.shape)} do not match input channels {c} "
+                                     f"and output channels {f}")
+                if len(ws) > 1 and qdim != 0:
+                    raise ValueError(f"{label}: per-channel scales on axis {qdim}, expected 0")
+                tm_w = np.ascontiguousarray(wq)
+                n_out = f
+            if len(ws) not in (1, n_out):
+                raise ValueError(f"{label}: {len(ws)} weight scales for {n_out} output channels")
+            sh, sw = o["stride_h"], o["stride_w"]
+            if o["padding"] == fb.PADDING_SAME:
+                pt, pb, oh = _same_pads(h, kh, sh)
+                pl, pr, ow = _same_pads(w, kw, sw)
             else:
-                refs = [read(t) for t in ins]
-                bare = refs[0][1:] if refs[0].startswith("&") else refs[0]
-                code = code.replace("{n0}", bare)
-                for j, r in enumerate(refs):
-                    code = code.replace("{x%d}" % j, r)
-                y = f"v{k}"
-                if "{y}" in code:
-                    body.append("    " + code.replace("{y}", y))
-                else:
-                    body.append(f"    let {y} = {code};")
-                var[out] = y
-        if out_src in place:
-            body.append(f"    *{read(out_src)}")
-        else:
-            cur = var[out_src]
-            # The last value is the function's value (clippy::let_and_return).
-            last = body[-1]
-            if last.startswith(f"    let {cur} = ") and last.endswith(";"):
-                body[-1] = "    " + last[len(f"    let {cur} = "):-1]
+                pt = pb = pl = pr = 0
+                oh, ow = (h - kh) // sh + 1, (w - kw) // sw + 1
+            if (oh, ow) != (oh_t, ow_t):
+                raise ValueError(f"{label}: computed output {oh}x{ow}, the model says {oh_t}x{ow_t}")
+            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label)
+            mults, shifts = requantizers(s_in, ws, s_out)
+            geometry = {"InputHeight": h, "InputWidth": w, "InputChannels": c, "KernelHeight": kh,
+                        "KernelWidth": kw, "StrideH": sh, "StrideW": sw, "NumFilters": n_out,
+                        "PadTop": pt, "PadLeft": pl, "PadBottom": pb, "PadRight": pr,
+                        "OutputHeight": oh, "OutputWidth": ow}
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="DepthwiseConv" if depthwise else "Conv", name=name, input_name=T[x].name,
+                input_scale=s_in, input_zp=z_in, output_scale=s_out, output_zp=z_out, output_name=T[y].name,
+                weight=tm_w.astype(np.int8), weight_scale=ws[0], weight_scales=ws, per_channel=len(ws) > 1,
+                bias=bias(op, label, n_out), bias_scale=s_in * ws[0], multipliers=mults, shifts=shifts,
+                geometry=geometry, sources=[source(x, label)], act_min=act_min, act_max=act_max))
+            continue
+
+        if op.op == "FULLY_CONNECTED":
+            x, wt, y = op.inputs[0], op.inputs[1], op.outputs[0]
+            if o["weights_format"] != 0:
+                raise ValueError(f"{label}: shuffled weights are not supported")
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            wq, ws, qdim = weights(wt, label)
+            if wq.ndim != 2:
+                raise ValueError(f"{label}: weights have shape {list(wq.shape)}, expected [out, in]")
+            n_out, n_in = wq.shape
+            if int(np.prod(T[x].shape)) != n_in:
+                raise ValueError(f"{label}: input {T[x].shape} is not one row of {n_in} values (batch 1)")
+            if len(ws) not in (1, n_out) or (len(ws) > 1 and qdim != 0):
+                raise ValueError(f"{label}: {len(ws)} weight scales on axis {qdim} for {n_out} outputs")
+            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label)
+            mults, shifts = requantizers(s_in, ws, s_out)
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Dense", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name,
+                weight=np.ascontiguousarray(wq).astype(np.int8), weight_scale=ws[0], weight_scales=ws,
+                per_channel=len(ws) > 1, bias=bias(op, label, n_out), bias_scale=s_in * ws[0],
+                multipliers=mults, shifts=shifts, geometry={"NumInputs": n_in, "NumOutputs": n_out},
+                sources=[source(x, label)], act_min=act_min, act_max=act_max))
+            continue
+
+        if op.op == "ADD":
+            a, b, y = op.inputs[0], op.inputs[1], op.outputs[0]
+            if not (T[a].shape == T[b].shape == T[y].shape):
+                raise ValueError(f"{label}: broadcasting ({T[a].shape} + {T[b].shape}) is not supported")
+            sa, za = qparams(a, label)
+            sb, zb = qparams(b, label)
+            so, zo = qparams(y, label)
+            act_min, act_max = activation_range(o["fused_activation_function"], so, zo, label)
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Add", name=name, input_name=T[a].name, input_scale=sa, input_zp=za,
+                output_scale=so, output_zp=zo, output_name=T[y].name, input_b_name=T[b].name,
+                input_b_scale=sb, input_b_zp=zb, sources=[source(a, label), source(b, label)],
+                act_min=act_min, act_max=act_max))
+            continue
+
+        if op.op in ("MAX_POOL_2D", "AVERAGE_POOL_2D"):
+            x, y = op.inputs[0], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            if np.float32(s_in) != np.float32(s_out) or z_in != z_out:
+                raise ValueError(f"{label}: pooling that changes the grid is not supported")
+            h, w, c = nhwc(x, label)
+            oh_t, ow_t, _ = nhwc(y, label)
+            kh, kw, sh, sw = o["filter_height"], o["filter_width"], o["stride_h"], o["stride_w"]
+            if o["padding"] == fb.PADDING_SAME:
+                pads = _same_pads(h, kh, sh)[:2] + _same_pads(w, kw, sw)[:2]
+                if any(pads):
+                    raise ValueError(f"{label}: padded pooling is not supported")
+            oh, ow = (h - kh) // sh + 1, (w - kw) // sw + 1
+            if (oh, ow) != (oh_t, ow_t):
+                raise ValueError(f"{label}: computed output {oh}x{ow}, the model says {oh_t}x{ow_t}")
+            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label)
+            geometry = {"InputHeight": h, "InputWidth": w, "InputChannels": c, "KernelHeight": kh,
+                        "KernelWidth": kw, "StrideH": sh, "StrideW": sw, "OutputHeight": oh, "OutputWidth": ow}
+            if op.op == "MAX_POOL_2D" and (act_min, act_max) != (-128, 127):
+                # Max pooling commutes with the clamp; keep it exact by refusing
+                # what QMaxPool2D cannot clamp.
+                raise ValueError(f"{label}: a fused activation that clamps a max pool is not supported")
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="MaxPool" if op.op == "MAX_POOL_2D" else "AvgPool2D", name=name, input_name=T[x].name,
+                input_scale=s_in, input_zp=z_in, output_scale=s_out, output_zp=z_out, output_name=T[y].name,
+                geometry=geometry, sources=[source(x, label)], act_min=act_min, act_max=act_max))
+            continue
+
+        if op.op == "MEAN":
+            x, ax, y = op.inputs[0], op.inputs[1], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            h, w, c = nhwc(x, label)
+            if T[ax].data is None:
+                raise ValueError(f"{label}: the axes are not a constant")
+            axes = sorted(int(v) % 4 for v in T[ax].data.reshape(-1))
+            if axes != [1, 2]:
+                raise ValueError(f"{label}: MEAN over axes {axes} is not supported; only over H and W (1, 2)")
+            mult, shift = mean_requantizer(s_in, s_out, h * w)
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Mean", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name,
+                multipliers=[mult], shifts=[shift],
+                geometry={"InputHeight": h, "InputWidth": w, "InputChannels": c},
+                sources=[source(x, label)]))
+            continue
+
+        if op.op == "SOFTMAX":
+            x, y = op.inputs[0], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            if np.float32(s_out) != np.float32(1.0 / 256) or z_out != -128:
+                raise ValueError(f"{label}: an int8 softmax output must have scale 1/256 and zero point -128")
+            shape = T[x].shape
+            if int(np.prod(shape[:-1])) != 1:
+                raise ValueError(f"{label}: softmax over more than one row ({shape}) is not supported")
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Softmax", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name, sources=[source(x, label)],
+                beta=float(o["beta"])))
+            continue
+
+        if op.op in ("LOGISTIC", "TANH"):
+            x, y = op.inputs[0], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            if op.op == "LOGISTIC":
+                if np.float32(s_out) != np.float32(1.0 / 256) or z_out != -128:
+                    raise ValueError(f"{label}: an int8 LOGISTIC output must have scale 1/256 and zero point -128")
+                lut = logistic_lut(s_in, z_in)
             else:
-                body.append(f"    {cur}")
-        if place:
-            lines += ["/// Feature map `[..; H]` of `[..; W]` of `[i8; C]` stored at `s` (its first",
-                      "/// `H * W * C` bytes), as an NHWC tensor.",
-                      "fn view<const H: usize, const W: usize, const C: usize>(s: &[i8]) -> &[[[i8; C]; W]; H] {",
-                      "    let (pixels, _) = s.as_chunks::<C>();",
-                      "    let (rows, _) = pixels.as_chunks::<W>();",
-                      "    rows.first_chunk::<H>().expect(\"the arena plan gives every map its size\")",
-                      "}",
-                      "",
-                      "/// [`view`], writable.",
-                      "fn view_mut<const H: usize, const W: usize, const C: usize>(s: &mut [i8]) -> &mut [[[i8; C]; W]; H] {",
-                      "    let (pixels, _) = s.as_chunks_mut::<C>();",
-                      "    let (rows, _) = pixels.as_chunks_mut::<W>();",
-                      "    rows.first_chunk_mut::<H>().expect(\"the arena plan gives every map its size\")",
-                      "}",
-                      ""]
-        lines += ["/// Run the network on an int8 input in the `INPUT` grid.",
-                  "pub fn forward(input: &Input) -> Output {"] + body + ["}"]
-        text = "\n".join(lines) + "\n"
-        with open(path, "w") as f:
-            f.write(text)
-        rustfmt = shutil.which("rustfmt")
-        if rustfmt:
-            subprocess.run([rustfmt, "--edition", "2024", path], check=True)
-        else:
-            print("tinymind_import_tflite: rustfmt not found; the module is valid but unformatted",
-                  file=sys.stderr)
+                if np.float32(s_out) != np.float32(1.0 / 128) or z_out != 0:
+                    raise ValueError(f"{label}: an int8 TANH output must have scale 1/128 and zero point 0")
+                lut = tanh_lut(s_in, z_in)
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Sigmoid" if op.op == "LOGISTIC" else "Tanh", name=name, input_name=T[x].name,
+                input_scale=s_in, input_zp=z_in, output_scale=s_out, output_zp=z_out, output_name=T[y].name,
+                sources=[source(x, label)], lut=lut))
+            continue
+
+        if op.op == "RELU":
+            x, y = op.inputs[0], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            if np.float32(s_in) != np.float32(s_out) or z_in != z_out:
+                raise ValueError(f"{label}: a RELU that changes the grid is not supported")
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Relu", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name, sources=[source(x, label)]))
+            continue
+
+        if op.op in ("QUANTIZE", "DEQUANTIZE"):
+            raise ValueError(f"{label}: a {op.op} inside the graph (a change of grid between layers) is not "
+                             "supported; only at a float input or output")
+        raise ValueError(f"{label}: unsupported operator {op.op}")
+
+    if not layers:
+        raise ValueError("the model has no supported layers")
+    if model_out not in origin or origin[model_out] != len(layers) - 1:
+        raise ValueError("the model's output is not written by its last layer")
+    return layers
 
 
-def translate(tflite_path: str, output_path: str, name: str, model_note: str = "") -> Translation:
-    """Translate the int8 model at `tflite_path` into a Rust module at
-    `output_path`. Returns the translation (operators, input and output
-    tensors)."""
-    with open(tflite_path, "rb") as f:
-        blob = f.read()
-    t = Translation(blob, name).translate()
-    t.emit(output_path, model_note)
-    return t
+def model_io(model) -> dict:
+    """The tensors at the model's boundary: whether the input / output are
+    float (behind QUANTIZE / DEQUANTIZE) and their int8 grids."""
+    m = model if isinstance(model, fb.TfliteModel) else fb.read_tflite(model)
+    return {"float_input": m.tensors[m.inputs[0]].type == fb.FLOAT32,
+            "float_output": m.tensors[m.outputs[0]].type == fb.FLOAT32}
 
 
-def _repo_root() -> str:
-    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+def import_tflite_model(model_path: str, output_path: str, name: str, model_note: str = "",
+                        arena: bool = True, int4_dense: bool = False, int4_conv: bool = False) -> list:
+    """Parse a .tflite model and write its Rust module (options as
+    tinymind_import_onnx.emit_rust_module; arena by default, as tinymind
+    (C++)'s model.hpp). int4_dense / int4_conv requantize those layers'
+    weights to packed int4 as for an ONNX model (the result then no longer
+    matches TFLite Micro bit for bit). Returns the records."""
+    layers = parse_tflite_model(model_path)
+    ti.emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
+                        arena=arena, source="tflite")
+    return layers
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Import an int8 .tflite model into a tinymind Rust module "
+                                             "(layers, arena plan, forward()).")
+    ap.add_argument("model", help="the .tflite file")
+    ap.add_argument("output", help="the Rust module to write")
+    ap.add_argument("name", help="the module's name, for its header")
+    ap.add_argument("--no-arena", action="store_true",
+                    help="local buffers instead of a caller-owned arena: forward(&Input) -> Output")
+    ap.add_argument("--int4-dense", action="store_true", help="requantize dense layers to packed int4")
+    ap.add_argument("--int4-conv", action="store_true", help="requantize convolutions to packed int4")
+    args = ap.parse_args(argv)
+    layers = import_tflite_model(args.model, args.output, args.name, arena=not args.no_arena,
+                                 int4_dense=args.int4_dense, int4_conv=args.int4_conv)
+    io = model_io(args.model)
+    print(f"wrote {args.output}: {len(layers)} layers ({', '.join(layer.op_type for layer in layers)})"
+          + (", float input quantized by the caller" if io["float_input"] else "")
+          + (", float output dequantized by the caller" if io["float_output"] else ""))
+    return 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("usage: tinymind_import_tflite.py <model.tflite> <out.rs> <name>")
-    tr = translate(sys.argv[1], sys.argv[2], sys.argv[3])
-    print(f"wrote {sys.argv[2]}: {len(tr.ops)} operators ({', '.join(sorted(set(tr.ops)))})")
+    sys.exit(main())

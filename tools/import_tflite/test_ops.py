@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mlperf  # noqa: E402
 import tflite_build as tb  # noqa: E402
-import tinymind_import_tflite as tt  # noqa: E402
+import tflite_translator as tt  # noqa: E402
 from ai_edge_litert.interpreter import Interpreter, OpResolverType  # noqa: E402
 
 

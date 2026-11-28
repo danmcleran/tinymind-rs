@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build tinymind's C++ examples and their Rust ports (xor in Q16.16 and Q8.8,
-# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8), plus
+# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8), plus
 # the C++ programs in scripts/cpp/ (deep networks, inference-only networks, the
 # fine-tuning heads, the int8 softmax, FFT, int4, 16x8, log-mel and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
 # tinymind checkout (default ../tinymind). Set KEEP_CPP_OUTPUT=dir to keep the
@@ -987,6 +987,65 @@ for f in onnx_digits_model.rs onnx_digits_int4_model.rs onnx_digits_16x8_model.r
   fi
 done
 
+echo "== tflite_digits_int8 (TFLite importer)"
+# tinymind's example runs the model.hpp its train.py generated from the
+# .tflite file it commits; ours runs the module
+# tools/import_tflite/example_digits.py generates from the same file. Flags
+# from examples/tflite_digits_int8/Makefile's release target. The C++ reads its
+# test set from ../../optical_digits, relative to where it runs, and exits
+# with 1 if any output differs from TFLite Micro's.
+mkdir -p "$TMP/tflite_digits/optical_digits" "$TMP/tflite_digits/run/cpp" "$TMP/tflite_digits/rust"
+cp "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" "$TMP/tflite_digits/optical_digits/"
+g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/tflite_digits/tflite_digits_int8" \
+  "$TINYMIND_DIR/examples/tflite_digits_int8/tflite_digits_int8.cpp" -I"$TINYMIND_DIR/examples/tflite_digits_int8" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=0 -DTINYMIND_ENABLE_STD=0
+if ! (cd "$TMP/tflite_digits/run/cpp" && ../../tflite_digits_int8 > stdout.txt); then
+  echo "DIFFERENT  tflite_digits_int8: the C++ example's outputs differ from TFLite Micro's"
+  status=1
+fi
+if ! "$ROOT/target/release/examples/tflite_digits_int8" "$TMP/tflite_digits/rust" \
+  "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" > "$TMP/tflite_digits/rust/stdout.txt"; then
+  echo "DIFFERENT  tflite_digits_int8: the Rust example's outputs differ from TFLite Micro's"
+  status=1
+fi
+for f in stdout.txt tflite_digits_int8.csv tflite_digits_int8_plan.csv tflite_digits_int8_summary.csv; do
+  if cmp -s "$TMP/tflite_digits/run/cpp/$f" "$TMP/tflite_digits/rust/$f"; then
+    same "tflite_digits_int8 $f"
+  else
+    echo "DIFFERENT  tflite_digits_int8 $f"
+    status=1
+  fi
+done
+mkdir -p "$TMP/tflite_digits/gen"
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/example_digits.py" "$TMP/tflite_digits/gen" >/dev/null
+for f in tflite_digits_model.rs tflite_digits_reference.rs; do
+  if cmp -s "$TMP/tflite_digits/gen/$f" "$ROOT/examples/common/$f"; then
+    same "tflite_digits_int8 examples/common/$f (regenerated)"
+  else
+    echo "DIFFERENT  tflite_digits_int8 examples/common/$f (regenerated)"
+    status=1
+  fi
+done
+# The importer's front end is tinymind's, unchanged: tflite_flatbuffer.py
+# whole, and tinymind_import_tflite.py from its `from __future__` line to the
+# end of model_io (the TFLite Micro arithmetic and parse_tflite_model).
+if cmp -s "$TINYMIND_DIR/apps/import_tflite/tflite_flatbuffer.py" "$ROOT/tools/import_tflite/tflite_flatbuffer.py"; then
+  same "import_tflite tflite_flatbuffer.py (tinymind's flatbuffer reader, verbatim)"
+else
+  echo "DIFFERENT  import_tflite tflite_flatbuffer.py vs tinymind's apps/import_tflite"
+  status=1
+fi
+tflite_front() { awk '/^from __future__/{p=1} /^def import_tflite_model\(/{exit} p' "$1"; }
+if [ -n "$(tflite_front "$TINYMIND_DIR/apps/import_tflite/tinymind_import_tflite.py")" ] && \
+   cmp -s <(tflite_front "$TINYMIND_DIR/apps/import_tflite/tinymind_import_tflite.py") \
+          <(tflite_front "$ROOT/tools/import_tflite/tinymind_import_tflite.py"); then
+  same "import_tflite parser (tinymind's TFLM arithmetic and parse_tflite_model, verbatim)"
+else
+  echo "DIFFERENT  import_tflite parser vs tinymind's apps/import_tflite/tinymind_import_tflite.py"
+  status=1
+fi
+
 echo "== import_tflite (TFLite translator)"
 # Needs tflite and flatbuffers in PYTHON. The MLPerf Tiny keyword-spotting and
 # image-classification models are downloaded at tinymind's pinned commit
@@ -1022,6 +1081,34 @@ else
   echo "DIFFERENT  TFLite translator PAD, MUL, CONCATENATION"
   status=1
 fi
+
+echo "== import_tflite (TFLite importer)"
+# The port of tinymind's apps/import_tflite on every operator it supports:
+# small models from tools/import_tflite/tflite_build.py, imported by ours
+# (arena and local-buffer forms) and by tinymind's importer (model.hpp, built
+# here), every output byte equal; with tflite-micro in PYTHON (Python 3.12)
+# also equal to TFLite Micro's. Then the MLPerf models through our importer,
+# against tinymind's hashes.
+if TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_import_tflite.py" \
+     > "$TMP/tflite_import.txt" 2>&1; then
+  same "TFLite importer, every supported operator: output = tinymind's importer (model.hpp)"
+else
+  cat "$TMP/tflite_import.txt"
+  echo "DIFFERENT  TFLite importer operator models vs tinymind's importer"
+  status=1
+fi
+for m in kws ic; do
+  label="keyword spotting (DS-CNN)"
+  [ "$m" = ic ] && label="image classification (ResNet-8)"
+  if "$PYTHON" -I -B "$ROOT/tools/import_tflite/mlperf.py" "$m" --importer --target-dir "$TMP/tflite_target" \
+       > "$TMP/tflite_import_$m.txt"; then
+    same "MLPerf Tiny $label through the TFLite importer: output hash = tinymind's"
+  else
+    cat "$TMP/tflite_import_$m.txt"
+    echo "DIFFERENT  MLPerf Tiny $label through the TFLite importer"
+    status=1
+  fi
+done
 
 echo "== imported_trees (tree importer)"
 # Needs scikit-learn in PYTHON; XGBoost and LightGBM for all of test_parity.py.
