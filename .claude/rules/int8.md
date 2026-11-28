@@ -503,3 +503,15 @@ Feature `std`. Draws from `std::mt19937(42)` + libstdc++'s `uniform_real_distrib
 C++ source: `examples/pytorch_quant/xor/xor_quant.cpp`, `weights.hpp`
 
 Weights and scales copied from `weights.hpp` (the goldens catch any mistake)
+
+**Single-pixel pointwise** (2026-11-28, `pointwise_pixel` in conv.rs): for
+H*W == 1 and C >= PAIR_MIN_CHANNELS, x - zp widened to `[i32; C]` once, four
+filter rows per pass (acc[0..4]), remainder per output; shorter rows keep the
+per-output `dot_with_zero_point` loop (measured worse on KWS's 16-in head).
+MLPerf streaming wake word step 386,669 -> 285,102 on the F411 (see bench.md).
+Unit test `one_pixel_pointwise_equals_dense` (vs QDensePerChannel, C 8..128,
+F with every remainder, random requantizers incl. negative shifts; plants: row
+1 reading row 0's weights, remainder bias index stuck, zp added: all fail).
+panic-never: 1-pixel C=32 F=5 instance (both types), 3/s/z both cores. No new
+Kani harness (no new arithmetic; the pointwise harnesses cover multi-pixel).
+

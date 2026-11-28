@@ -1162,6 +1162,17 @@ for m in kws ic; do
     status=1
   fi
 done
+# The MLPerf Tiny streaming wake word model (v1.3), as tinymind's
+# make_mlperf.py runs it: forward() over 8 windows of seeded frames and step()
+# fed the frames one at a time must both give tinymind's hash.
+if "$PYTHON" -I -B "$ROOT/tools/import_tflite/mlperf.py" sww --target-dir "$TMP/tflite_target" \
+     > "$TMP/tflite_sww.txt"; then
+  same "MLPerf Tiny streaming wake word, forward() and step(): output hash = tinymind's"
+else
+  cat "$TMP/tflite_sww.txt"
+  echo "DIFFERENT  MLPerf Tiny streaming wake word"
+  status=1
+fi
 
 echo "== imported_trees (tree importer)"
 # Needs scikit-learn in PYTHON; XGBoost and LightGBM for all of test_parity.py.

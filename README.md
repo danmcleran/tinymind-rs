@@ -69,6 +69,10 @@ built for the same boards with the same models, inputs and compiler settings:
   16x8, 10% fewer on the M4F and the same on the M0+.
 - A 256-sample log-mel frame with 32 bands: 43,645 cycles on the M4F and
   156,410 on the M0+, 7% and 16% fewer than the C++.
+- On the F411, the MLPerf Tiny streaming wake word model imported from
+  TFLite: the C++'s output hash both ways, 3,554,643 cycles over a whole
+  window and 285,102 per frame with `step`, 35% and 18% fewer than the C++'s
+  portable build.
 
 On the M4F, tinymind (C++)'s build with the Cortex-M4's DSP instructions (SMLAD)
 is faster than the Rust on all five inference models (the digits CNN in int8:
@@ -497,7 +501,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_streaming_int8, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (161 checks today, including
+  example does, runs both sides, and compares every output file (162 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

@@ -33,7 +33,7 @@ for core in ${CORES:-m4 m0}; do
   esac
   default="mlp profile xor-q16 xor-q8 anomaly fft head features trees kws kws-profile digits-int8 digits-int4 digits-16x8 sweeps"
   if [ "$core" = m4 ]; then
-    for wl in mlperf-kws mlperf-ic; do
+    for wl in mlperf-kws mlperf-ic mlperf-sww; do
       [ -f "src/gen/${wl//-/_}.rs" ] && default="$default $wl"
     done
   fi

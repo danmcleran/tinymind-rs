@@ -32,6 +32,7 @@ The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2
 | digits CNN generated from ONNX, int8, int4 and 16x8: hashes equal tinymind (C++)'s | match | match |
 | MLPerf Tiny keyword spotting (DS-CNN), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit |
 | MLPerf Tiny image classification (ResNet-8), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit |
+| MLPerf Tiny streaming wake word, imported from TFLite, whole window and one frame per `step`: output hash equals tinymind (C++)'s | match | does not fit |
 
 The int8 MLP is tinymind (C++)'s 64-32-16-10 digits classifier with per-channel requantizers (`QDensePerChannel`). tinymind (C++) and TensorFlow Lite for Microcontrollers produce the same output hash on these boards, so the Rust port matches both. For training, the board hashes the exact bytes of the weight trajectory the xor example writes, every weight after every step.
 
@@ -167,6 +168,20 @@ tinymind (C++)'s on-board digits benchmark: the residual CNN of its ONNX digits 
 
 The int8 model takes 40% fewer cycles than the C++ on the M4F and 5% fewer on the M0+, the int4 one 33% and 5% fewer, the 16x8 one 10% fewer on the M4F and the same on the M0+, where the 64-bit requantizer runs in 32-bit arithmetic. tinymind (C++)'s Arm DSP build (SMLAD intrinsics) runs int8 in 166,055 cycles on the M4F; this crate uses no `unsafe`, so no intrinsics.
 
+## MLPerf Tiny streaming wake word
+
+The MLPerf Tiny v1.3 streaming wake word reference model (a 1D DS-CNN over 30 frames of 40 log-mel values, 3 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) twice, as tinymind (C++)'s benchmark does: `forward` over the whole window, which the reference firmware reruns every 32 ms, and `step`, which takes one new frame per call and keeps the frames each layer still needs in its state. Timed as tinymind (C++)'s benchmark times it: `forward` on 8 windows of seeded quiet frames, `step` on each window's newest frame after an untimed replay of the frames before it. Both give tinymind (C++)'s output hash. Same caveats as above. Measured 2026-11-28 (Rust 1.100.0); C++ and TFLM figures are tinymind (C++)'s v20.0 results.
+
+| F411, 100 MHz, cycles | `forward`, one window | `step`, one frame |
+|---|---:|---:|
+| **tinymind-rs** | **3,554,643** (35.5 ms) | **285,102** (2.85 ms) |
+| tinymind (C++), scalar | 5,477,628 | 348,939 |
+| tinymind (C++), +SMLAD | 2,121,407 | 170,473 |
+| TFLM int8 (CMSIS-NN), whole window | 2,917,973 | – |
+| TFLM int8 (reference kernels), whole window | 14,480,446 | – |
+
+`forward` takes 35% fewer cycles than tinymind (C++)'s portable build, and `step` 18% fewer; `step` needs 10 times fewer cycles than TFLM with CMSIS-NN rerunning the window. `forward` runs in a 6,656-byte arena; `step` in a 160-byte arena and 3,960 bytes of state, as tinymind (C++)'s. Most of a step is pointwise layers on a single frame, which are dense layers: from 32 input channels on, those widen the input minus its zero point once and run four filters per pass (128 x 128: 120,769 cycles, 7.4 per product, before; 77,059, 4.7 per product, after).
+
 ## Fine-tuning heads
 
 The [fine-tuning heads]({{ site.baseurl }}/fine-tuning) of the gas sensor example, `DenseHead<Q16_16, 32, 6>` and `PrototypeHead<Q16_16, 32, 6>`, on 30 labelled 32-value embeddings (6 classes, 5 each). tinymind (C++)'s figures come from its own benchmark harness and board code running its heads on the same data, gcc `-O3`; every hash matches. tinymind (C++) measured 2026-11-13, the Rust figures 2026-11-14 (Rust 1.100.0).
@@ -255,7 +270,7 @@ The crate cannot choose compiler settings for you: `-C target-cpu` and `-C llvm-
 ## What these show
 
 - Exactness holds on both cores: int8 inference and every training step match the C++ (and, for the anomaly demo, the host run) bit for bit on the chips themselves, not only on a desktop.
-- Against tinymind (C++)'s portable C++ the Rust MLP takes 9% fewer cycles on the Cortex-M4F and is 9–13% slower on the Cortex-M0+; the KWS-shaped network takes 12-26% fewer cycles, the MLPerf DS-CNN 31% and ResNet-8 31% fewer on the M4F; the digits CNN from ONNX 40% (M4F) and 5% (M0+) fewer in int8, and 10% fewer and the same in 16x8; the log-mel frame 7% and 16% fewer. It has no SMLAD backend of its own: the Arm DSP intrinsics are not available in stable Rust, and inline assembly would give up the crate's no-`unsafe` guarantee; only the 16-bit pairs of multi-channel convolutions reach `SMLAD`, through LLVM, with the opt-in option above.
+- Against tinymind (C++)'s portable C++ the Rust MLP takes 9% fewer cycles on the Cortex-M4F and is 9–13% slower on the Cortex-M0+; the KWS-shaped network takes 12-26% fewer cycles, the MLPerf DS-CNN 31% and ResNet-8 31% fewer on the M4F, the streaming wake word 35% fewer over a window and 18% fewer per `step`; the digits CNN from ONNX 40% (M4F) and 5% (M0+) fewer in int8, and 10% fewer and the same in 16x8; the log-mel frame 7% and 16% fewer. It has no SMLAD backend of its own: the Arm DSP intrinsics are not available in stable Rust, and inline assembly would give up the crate's no-`unsafe` guarantee; only the 16-bit pairs of multi-channel convolutions reach `SMLAD`, through LLVM, with the opt-in option above.
 - These are two boards, one model per task and one compiler version. Tuning for the core moves workloads both ways: on the F411, `target-cpu=cortex-m4` makes the int8 networks faster and the anomaly demo's training step 35% slower; see [Settings for your own build](#settings-for-your-own-build).
 - F411 timings are taken with every loop aligned to 16 bytes, so they do not move when unrelated code changes shift the hot loops in flash (without it, a 10-byte shift once made the MLPerf DS-CNN 11% slower). The alignment padding costs 0-2% on most workloads, up to 7.8% on the tree walks and 12% at `opt-level = "s"`. The L031 figures, without it, stay sensitive to placement.
 

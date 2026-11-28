@@ -48,6 +48,12 @@ break the API).
 
 ### Changed
 
+- A faster `QPointwiseConv2D` / `QPointwiseConv2DPerChannel` on a single
+  pixel with 32 or more input channels, same results: the input minus its
+  zero point is widened once and four filters run per pass. A streaming
+  model's `step` is mostly such layers: the MLPerf Tiny streaming wake word
+  model's `step` went from 386,669 to 285,102 cycles on the Cortex-M4F, 18%
+  fewer than tinymind (C++)'s portable build.
 - The MLPerf benchmark translator is now
   `tools/import_tflite/tflite_translator.py` (it was
   `tinymind_import_tflite.py`, the name tinymind (C++)'s importer, ported

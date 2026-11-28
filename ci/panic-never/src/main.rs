@@ -857,6 +857,26 @@ fn int8_conv() {
     }
     .forward(&wide_input, &mut wide_out);
     black_box(&wide_out);
+    // One pixel with 32 channels: the widened four-filter path (5 filters
+    // leave one for the per-output loop).
+    let mut pixel_out = [[[0i8; 5]; 1]; 1];
+    let pixel_input: [[[i8; 32]; 1]; 1] = black_box([[[1; 32]; 1]; 1]);
+    QPointwiseConv2D {
+        weights: &wide_weights,
+        biases: wide_bias(),
+        input_zero_point: zp,
+        requantizer: rq,
+    }
+    .forward(&pixel_input, &mut pixel_out);
+    black_box(&pixel_out);
+    QPointwiseConv2DPerChannel {
+        weights: &wide_weights,
+        biases: wide_bias(),
+        input_zero_point: zp,
+        requantizers: &wide_rqs,
+    }
+    .forward(&pixel_input, &mut pixel_out);
+    black_box(&pixel_out);
 
     let mut out = [[[0i8; 2]; 3]; 3];
     QMaxPool2D::<2, 2>.forward(&input, &mut out);

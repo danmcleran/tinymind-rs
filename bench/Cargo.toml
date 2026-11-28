@@ -55,6 +55,10 @@ kws-profile = ["kws"]
 # bench/src/gen/mlperf_{kws,ic}*.rs with tools/import_tflite/mlperf.py first).
 mlperf-kws = []
 mlperf-ic = []
+# The MLPerf Tiny streaming wake word model through the TFLite importer:
+# forward() over the window and step() over one frame (F411 only; generate
+# bench/src/gen/mlperf_sww*.rs with tools/import_tflite/mlperf.py sww first).
+mlperf-sww = []
 # tinymind (C++)'s tier1 digits workloads: the generated onnx_digits_int8
 # model (examples/common/onnx_digits_*), one variant per image as the C++.
 digits-int8 = []
