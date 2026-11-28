@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-11-28
+
 ### Added
 
 - A TFLite importer, `tools/import_tflite/tinymind_import_tflite.py` (in the
@@ -807,7 +809,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.9...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.10...HEAD
+[0.3.10]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.9...v0.3.10
 [0.3.9]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.6...v0.3.7
