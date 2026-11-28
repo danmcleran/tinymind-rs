@@ -95,7 +95,7 @@ The MLPerf Tiny keyword-spotting reference model (49x10 MFCC input, a 10x4 convo
 |---|---:|---:|---:|---:|
 | **tinymind-rs** | **10,806,923** | **108.1 ms** | **46,952 B** | **16,812 B** |
 | tinymind (C++), scalar | 15,677,563 | 156.8 ms | 53,072 B | 17,288 B |
-| tinymind (C++), +SMLAD | 8,011,750 | 80.1 ms | 53,452 B | 17,276 B |
+| tinymind (C++), +SMLAD | 7,970,167 | 79.7 ms | 53,416 B | 17,268 B |
 | TFLM int8 (CMSIS-NN) | 9,583,099 | 95.8 ms | 148,864 B | 24,288 B |
 | TFLM int8 (reference kernels) | 67,484,238 | 674.8 ms | 101,944 B | 23,764 B |
 
@@ -110,7 +110,7 @@ The MLPerf Tiny image-classification reference model (32x32x3 CIFAR-10 input, a 
 | **tinymind-rs** | **58,755,508** | **587.6 ms** | **128,160 B** | **57,428 B** |
 | tinymind-rs, `-C llvm-args=-arm-parallel-dsp-load-limit=512` | 38,519,503 | 385.2 ms | 123,216 B | 57,428 B |
 | tinymind (C++), scalar | 85,326,662 | 853.3 ms | 124,140 B | 54,352 B |
-| tinymind (C++), +SMLAD | 26,368,775 | 263.7 ms | 112,352 B | 54,400 B |
+| tinymind (C++), +SMLAD | 26,373,751 | 263.7 ms | 112,884 B | 54,440 B |
 | TFLM int8 (CMSIS-NN) | 37,372,049 | 373.7 ms | 191,212 B | 56,464 B |
 | TFLM int8 (reference kernels) | 191,555,451 | 1,915.6 ms | 155,412 B | 55,372 B |
 
@@ -157,15 +157,15 @@ A frame every 128 samples at 3.2 kHz leaves 40 ms: the front end takes about 0.5
 
 ## Digits model from ONNX
 
-tinymind (C++)'s on-board digits benchmark: the residual CNN of its ONNX digits example ([Digits from ONNX]({{ site.baseurl }}/onnx-digits)), in int8, with int4 weights and with int16 activations (16x8), each running in the arena tinymind (C++)'s planner gives it, on 8 test digits; every hash matches tinymind (C++)'s. tinymind (C++)'s figures come from its own benchmark (gcc `-O3`, scalar kernels). Measured 2026-11-25 (Rust 1.100.0).
+tinymind (C++)'s on-board digits benchmark: the residual CNN of its ONNX digits example ([Digits from ONNX]({{ site.baseurl }}/onnx-digits)), in int8, with int4 weights and with int16 activations (16x8), each running in the arena tinymind (C++)'s planner gives it, on 8 test digits; every hash matches tinymind (C++)'s. tinymind (C++)'s figures come from its own benchmark at v20.0 (gcc `-O3`, scalar kernels). Measured 2026-11-25 (Rust 1.100.0).
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
 |---|---:|---:|---:|---:|
-| int8 | **287,802** (2.88 ms) | 479,524 | **719,369** (22.5 ms) | 760,608 |
-| int4 weights | **304,367** | 454,157 | **742,524** | 778,803 |
+| int8 | **287,802** (2.88 ms) | 477,010 | **719,369** (22.5 ms) | 755,739 |
+| int4 weights | **304,367** | 454,288 | **742,524** | 778,803 |
 | 16x8 (int16 activations) | **408,880** | 452,807 | **854,511** | 853,668 |
 
-The int8 model takes 40% fewer cycles than the C++ on the M4F and 5% fewer on the M0+, the int4 one 33% and 5% fewer, the 16x8 one 10% fewer on the M4F and the same on the M0+, where the 64-bit requantizer runs in 32-bit arithmetic. tinymind (C++)'s Arm DSP build (SMLAD intrinsics) runs int8 in 171,384 cycles on the M4F; this crate uses no `unsafe`, so no intrinsics.
+The int8 model takes 40% fewer cycles than the C++ on the M4F and 5% fewer on the M0+, the int4 one 33% and 5% fewer, the 16x8 one 10% fewer on the M4F and the same on the M0+, where the 64-bit requantizer runs in 32-bit arithmetic. tinymind (C++)'s Arm DSP build (SMLAD intrinsics) runs int8 in 166,055 cycles on the M4F; this crate uses no `unsafe`, so no intrinsics.
 
 ## Fine-tuning heads
 
