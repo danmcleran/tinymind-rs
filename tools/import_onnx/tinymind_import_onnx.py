@@ -103,6 +103,11 @@ COPYRIGHT_BLOCK = """/**
 */"""
 
 
+def copyright_block(generator: str = "tinymind_import_onnx") -> str:
+    """COPYRIGHT_BLOCK naming the tool that writes the file."""
+    return COPYRIGHT_BLOCK.replace("tinymind_import_onnx.", generator + ".")
+
+
 # ----------------------------------------------------------------------------
 # Parsed model representation.
 # ----------------------------------------------------------------------------
@@ -142,6 +147,13 @@ class OnnxQuantizedLayer:
     input_b_name / input_b_scale / input_b_zp : an Add's second input.
     sources      : the index of the layer each input comes from (input, then
                    input_b for an Add); -1 for the model's input.
+    act_min / act_max : the output clamp of a requantizing layer (Conv,
+                   DepthwiseConv, Dense, Add, AvgPool2D), -128 / 127 unless a
+                   fused activation narrows it (TFLite's fused RELU / RELU6).
+    lut          : Sigmoid / Tanh only: the 256 outputs, indexed by input + 128,
+                   when the source runtime defines them (TFLite's fixed-point
+                   kernels) rather than tinymind's float-built tables.
+    beta         : Softmax only: the softmax's beta.
     """
 
     op_type: str
@@ -165,6 +177,10 @@ class OnnxQuantizedLayer:
     input_b_scale: float = 0.0
     input_b_zp: int = 0
     sources: list = field(default_factory=list)
+    act_min: int = -128
+    act_max: int = 127
+    lut: object = None
+    beta: float = 1.0
 
 
 # The weight an average pool's depthwise record gives every tap. With weight

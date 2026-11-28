@@ -321,21 +321,21 @@ reports: session scratchpad `bench-features/`.
 
 tinymind (C++)'s tier1 digits workloads, median cycles over 33 calls cycling
 through 8 test digits, every hash matching; tinymind (C++)'s figures are its
-`benchmarks/tier1_onboard/results/raw_{int8,int4,16x8}_*_O3*.txt` (gcc `-O3`,
+`benchmarks/tier1_onboard/results/raw_{int8,int4,16x8}_*_O3*.txt` at v20.0 (gcc `-O3`,
 scalar kernels; its Arm DSP build, SMLAD intrinsics, has no counterpart
 here). Image text and the stack the workload used, beside the C++'s text,
 static RAM and stack. Measured 2026-11-25 (rustc 1.100.0).
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
 |---|---:|---:|---:|---:|
-| int8 | **287,802** (2.88 ms) | 479,524 | **719,369** (22.5 ms) | 760,608 |
-| int4 weights | **304,367** | 454,157 | **742,524** | 778,803 |
+| int8 | **287,802** (2.88 ms) | 477,010 | **719,369** (22.5 ms) | 755,739 |
+| int4 weights | **304,367** | 454,288 | **742,524** | 778,803 |
 | 16x8 (int16 activations) | **408,880** | 452,807 | **854,511** | 853,668 |
 
 | Memory (B) | F411 Rust text / stack | F411 C++ text / static / stack | L031 Rust text / stack | L031 C++ text / static / stack |
 |---|---|---|---|---|
-| int8 | 30,312 / 4,688 | 36,120 / 3,128 / 844 | 29,036 / 5,160 | 26,232 / 1,684 / 1,788 |
-| int4 | 32,424 / 5,864 | 22,620 / 3,128 / 1,560 | 31,240 / 6,264 | 24,320 / 1,684 / 2,292 |
+| int8 | 30,312 / 4,688 | 25,096 / 3,128 / 828 | 29,036 / 5,160 | 22,016 / 1,684 / 1,620 |
+| int4 | 32,424 / 5,864 | 22,612 / 3,128 / 1,552 | 31,240 / 6,264 | 22,656 / 1,684 / 2,292 |
 | 16x8 | 29,344 / 4,104 | 35,384 / 5,192 / 1,232 | 32,648 / 4,628 | 24,632 / 3,228 / 1,732 |
 
 The Rust images keep the arena and the eight inputs on the stack, the C++
@@ -548,7 +548,7 @@ Per layer (cycles, each layer timed separately; C++ scalar `-O3` in brackets):
 
 ### MLPerf Tiny keyword spotting (DS-CNN), translated from TFLite
 
-C++ and TFLM figures are tinymind (C++)'s (`results/REPORT_mlperf.md`, `-O3`).
+C++ and TFLM figures are tinymind (C++)'s (`results/REPORT_mlperf.md` at v20.0, `-O3`).
 These are not MLPerf results: no accuracy run, no energy measurement, not
 verified by MLCommons. Code + weights = image - baseline image - test inputs
 (3,920 B); RAM = static data plus peak stack above the baseline's (TFLM's
@@ -558,7 +558,7 @@ includes its tensor arena).
 |---|---:|---:|---:|---:|
 | **tinymind-rs** | **10,806,923** | **108.1 ms** | **46,952 B** | **16,812 B** |
 | tinymind (C++), scalar | 15,677,563 | 156.8 ms | 53,072 B | 17,288 B |
-| tinymind (C++), +SMLAD | 8,011,750 | 80.1 ms | 53,452 B | 17,276 B |
+| tinymind (C++), +SMLAD | 7,970,167 | 79.7 ms | 53,416 B | 17,268 B |
 | TFLM int8 (CMSIS-NN) | 9,583,099 | 95.8 ms | 148,864 B | 24,288 B |
 | TFLM int8 (reference kernels) | 67,484,238 | 674.8 ms | 101,944 B | 23,764 B |
 
@@ -591,7 +591,7 @@ Same method and caveats. Test inputs are 24,576 B.
 | **tinymind-rs** | **58,755,508** | **587.6 ms** | **128,160 B** | **57,428 B** |
 | tinymind-rs, `-C llvm-args=-arm-parallel-dsp-load-limit=512` | 38,519,503 | 385.2 ms | 123,216 B | 57,428 B |
 | tinymind (C++), scalar | 85,326,662 | 853.3 ms | 124,140 B | 54,352 B |
-| tinymind (C++), +SMLAD | 26,368,775 | 263.7 ms | 112,352 B | 54,400 B |
+| tinymind (C++), +SMLAD | 26,373,751 | 263.7 ms | 112,884 B | 54,440 B |
 | TFLM int8 (CMSIS-NN) | 37,372,049 | 373.7 ms | 191,212 B | 56,464 B |
 | TFLM int8 (reference kernels) | 191,555,451 | 1,915.6 ms | 155,412 B | 55,372 B |
 

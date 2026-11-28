@@ -81,14 +81,17 @@ def _align(n: int, alignment: int) -> int:
 IN_PLACE_OPS = ("Relu", "Sigmoid", "Tanh", "Add")
 
 
-def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True) -> MemoryPlan:
+def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
+                skip: frozenset = frozenset()) -> MemoryPlan:
     """Give every intermediate output an offset into one arena.
 
     A layer's output is live from the layer that writes it to the last layer
     that reads it, both included, so a layer's inputs and output never share
     bytes unless the layer is element-wise and its input dies there (then the
     output takes over the input's buffer, which IN_PLACE_OPS lists). The last
-    record writes the caller's output buffer and is not planned.
+    record writes the caller's output buffer and is not planned, and neither
+    are the records in skip (a streaming model keeps their outputs in its
+    state, see plan_stream).
 
     Placement is TFLite Micro's greedy-by-size: the largest buffer first,
     each at the lowest aligned offset that overlaps no buffer it is live
@@ -105,6 +108,8 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True) 
     owner: dict[int, PlannedBuffer] = {}
     buffers: list[PlannedBuffer] = []
     for i, layer in enumerate(layers[:-1]):
+        if i in skip:
+            continue
         target = None
         if in_place and layer.op_type in IN_PLACE_OPS:
             for j in layer.sources:
@@ -136,7 +141,7 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True) 
 
     arena = max((b.offset + b.size for b in buffers), default=0)
     lower = max((sum(b.size for b in buffers if b.first <= t <= b.last) for t in range(n)), default=0)
-    unshared = sum(_align(sizes[i], alignment) for i in range(n - 1))
+    unshared = sum(_align(sizes[i], alignment) for i in range(n - 1) if i not in skip)
     offsets = {i: owner[i].offset for i in owner}
     return MemoryPlan(buffers=buffers, offsets=offsets, arena_size=arena,
                       unshared_size=unshared, lower_bound=lower, alignment=alignment)
@@ -388,8 +393,10 @@ def output_size(layer, sizes: dict) -> int:
     g = layer.geometry
     if layer.op_type in ("Conv", "DepthwiseConv", "AveragePool"):
         return g["OutputHeight"] * g["OutputWidth"] * g["NumFilters"]
-    if layer.op_type == "MaxPool":
+    if layer.op_type in ("MaxPool", "AvgPool2D"):
         return g["OutputHeight"] * g["OutputWidth"] * g["InputChannels"]
+    if layer.op_type == "Mean":
+        return g["InputChannels"]
     if layer.op_type == "Dense":
         return g["NumOutputs"]
     return sizes[layer.sources[0]]
@@ -404,8 +411,8 @@ def input_size(layer) -> Optional[int]:
     return None
 
 
-def _rq(m: int, s: int, zp: int) -> str:
-    return f"{{{m}, {s}, {zp}, -128, 127}}"
+def _rq(m: int, s: int, zp: int, qmin: int = -128, qmax: int = 127) -> str:
+    return f"{{{m}, {s}, {zp}, {qmin}, {qmax}}}"
 
 
 @dataclass
