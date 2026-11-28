@@ -53,7 +53,9 @@ OUTPUT_ZERO_POINT.
 
 The module needs Rust 1.88 (its arena views use `as_chunks`); --no-arena
 writes the form with local buffers, `forward(&Input) -> Output`, which builds
-on the crate's MSRV.
+on the crate's MSRV. --streaming writes `step(&frame, &mut state, &mut
+arena)`, which runs a model over a window of frames one new frame per call,
+as tinymind (C++)'s importer's --streaming does.
 """
 
 from __future__ import annotations
@@ -690,15 +692,18 @@ def model_io(model) -> dict:
 
 
 def import_tflite_model(model_path: str, output_path: str, name: str, model_note: str = "",
-                        arena: bool = True, int4_dense: bool = False, int4_conv: bool = False) -> list:
+                        arena: bool = True, int4_dense: bool = False, int4_conv: bool = False,
+                        streaming: bool = False) -> list:
     """Parse a .tflite model and write its Rust module (options as
     tinymind_import_onnx.emit_rust_module; arena by default, as tinymind
     (C++)'s model.hpp). int4_dense / int4_conv requantize those layers'
     weights to packed int4 as for an ONNX model (the result then no longer
-    matches TFLite Micro bit for bit). Returns the records."""
+    matches TFLite Micro bit for bit). streaming: the module runs one input
+    frame per `step` call (see the code generator's plan_stream). Returns the
+    records."""
     layers = parse_tflite_model(model_path)
     ti.emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
-                        arena=arena, source="tflite")
+                        arena=arena, source="tflite", streaming=streaming)
     return layers
 
 
@@ -712,9 +717,12 @@ def main(argv=None) -> int:
                     help="local buffers instead of a caller-owned arena: forward(&Input) -> Output")
     ap.add_argument("--int4-dense", action="store_true", help="requantize dense layers to packed int4")
     ap.add_argument("--int4-conv", action="store_true", help="requantize convolutions to packed int4")
+    ap.add_argument("--streaming", action="store_true",
+                    help="write step(), which takes one input frame per call, instead of forward()")
     args = ap.parse_args(argv)
     layers = import_tflite_model(args.model, args.output, args.name, arena=not args.no_arena,
-                                 int4_dense=args.int4_dense, int4_conv=args.int4_conv)
+                                 int4_dense=args.int4_dense, int4_conv=args.int4_conv,
+                                 streaming=args.streaming)
     io = model_io(args.model)
     print(f"wrote {args.output}: {len(layers)} layers ({', '.join(layer.op_type for layer in layers)})"
           + (", float input quantized by the caller" if io["float_input"] else "")

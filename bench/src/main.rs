@@ -5,8 +5,12 @@
 #![no_std]
 #![no_main]
 
-#[cfg(all(feature = "mlperf-kws", feature = "mlperf-ic"))]
-compile_error!("one MLPerf model per image: enable mlperf-kws or mlperf-ic, not both");
+#[cfg(any(
+    all(feature = "mlperf-kws", feature = "mlperf-ic"),
+    all(feature = "mlperf-kws", feature = "mlperf-sww"),
+    all(feature = "mlperf-ic", feature = "mlperf-sww")
+))]
+compile_error!("one MLPerf model per image: enable one of mlperf-kws, mlperf-ic, mlperf-sww");
 
 #[cfg(any(
     all(feature = "digits-int8", feature = "digits-int4"),
@@ -44,6 +48,7 @@ mod kws;
     feature = "kws",
     feature = "mlperf-kws",
     feature = "mlperf-ic",
+    feature = "mlperf-sww",
     feature = "sweeps-a",
     feature = "sweeps-b",
     feature = "digits-int8",
@@ -55,6 +60,8 @@ mod mlp;
 mod mlperf;
 #[cfg(any(feature = "sweeps-a", feature = "sweeps-b"))]
 mod sweeps;
+#[cfg(feature = "mlperf-sww")]
+mod sww;
 #[cfg(feature = "trees")]
 mod trees;
 #[cfg(any(feature = "xor-q16", feature = "xor-q8"))]
@@ -94,6 +101,7 @@ fn main() -> ! {
         feature = "kws",
         feature = "mlperf-kws",
         feature = "mlperf-ic",
+        feature = "mlperf-sww",
         feature = "sweeps-a",
         feature = "sweeps-b",
         feature = "digits-int8",
@@ -111,6 +119,8 @@ fn main() -> ! {
     kws::run(&mut out);
     #[cfg(any(feature = "mlperf-kws", feature = "mlperf-ic"))]
     mlperf::run(&mut out);
+    #[cfg(feature = "mlperf-sww")]
+    sww::run(&mut out);
     #[cfg(feature = "trees")]
     trees::run(&mut out);
     #[cfg(any(feature = "sweeps-a", feature = "sweeps-b"))]

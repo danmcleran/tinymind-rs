@@ -35,8 +35,8 @@ the integer parameters the int8 and 16x8 layers use, and the math (`tanh`, `exp`
 floating-point activations, optimizers and fine-tuning head's softmax; the optional `libm` feature provides
 that math without `std`, from the `libm` crate (not bit-identical to glibc).
 
-The minimum supported Rust version is 1.85; the `onnx_digits_int8` and
-`tflite_digits_int8` examples need 1.88 (their generated modules use the
+The minimum supported Rust version is 1.85; the `onnx_digits_int8`,
+`tflite_digits_int8` and `tflite_streaming_int8` examples need 1.88 (their generated modules use the
 importers' activation arena). CI builds the library for Cortex-M4F
 (`thumbv7em-none-eabihf`) and Cortex-M0+ (`thumbv6m-none-eabi`).
 
@@ -69,9 +69,13 @@ built for the same boards with the same models, inputs and compiler settings:
   16x8, 10% fewer on the M4F and the same on the M0+.
 - A 256-sample log-mel frame with 32 bands: 43,645 cycles on the M4F and
   156,410 on the M0+, 7% and 16% fewer than the C++.
+- On the F411, the MLPerf Tiny streaming wake word model imported from
+  TFLite: the C++'s output hash both ways, 3,554,643 cycles over a whole
+  window and 285,102 per frame with `step`, 35% and 18% fewer than the C++'s
+  portable build.
 
 On the M4F, tinymind (C++)'s build with the Cortex-M4's DSP instructions (SMLAD)
-is faster than the Rust on all five inference models (the digits CNN in int8:
+is faster than the Rust on all six inference models (the digits CNN in int8:
 166,055 cycles). Compiler settings matter
 on the M4F: tuning for the core (`-C target-cpu=cortex-m4`, set by your
 application) makes the int8 networks up to a third faster but small Q16.16
@@ -104,7 +108,8 @@ models, through ONNX), and `tools/import_tflite` for int8 TensorFlow Lite
 models: a port of tinymind (C++)'s TFLite importer that reads the `.tflite`
 file with numpy alone, derives every constant as TensorFlow Lite for
 Microcontrollers does, and writes a module in one planned activation arena
-that computes TFLite Micro's outputs bit for bit.
+that computes TFLite Micro's outputs bit for bit, or, for a model over a
+window of frames, a `step` function that takes one new frame per call.
 
 ## Quick start
 
@@ -122,6 +127,7 @@ cargo run --release --features std --example imported_lstm   # two int8 LSTM seq
 cargo run --release --example imported_onnx                  # five int8 models quantized by ONNX Runtime (two residual), and four int4/16x8 variants, via the ONNX importer
 cargo run --release --example onnx_digits_int8 -- output     # a residual digit classifier from tinymind (C++)'s ONNX models, int8/int4/16x8, in planned arenas
 cargo run --release --example tflite_digits_int8 -- output   # a Keras digit classifier from tinymind (C++)'s .tflite file: TFLite Micro's outputs, bit for bit
+cargo run --release --example tflite_streaming_int8 -- output # a fault detector run one 20 ms frame per step(), and over whole windows: TFLite Micro's outputs
 cargo run --release --features std --example gbdt_tabular_int8 -- output   # int8 gradient-boosted trees
 cargo run --release --features std --example kws_cortex_m_int8   # keyword-spotting shaped int8 CNN, per-layer report
 cargo run --release --example imported_trees                 # scikit-learn tree models via the tree importer
@@ -208,7 +214,15 @@ the module `tools/import_tflite` writes from that example's committed
 `.tflite` file, in a 1,536-byte arena, and checks all 10 outputs of every test
 digit against TensorFlow Lite Micro's (all 17,970 are equal); it writes
 `tflite_digits_int8.csv`, `tflite_digits_int8_plan.csv` and
-`tflite_digits_int8_summary.csv` (same arguments, also Rust 1.88). The `int8_xor` example (feature
+`tflite_digits_int8_summary.csv` (same arguments, also Rust 1.88). The
+`tflite_streaming_int8` example runs tinymind (C++)'s streaming fault detector,
+a 1D CNN over 32 frames of a machine's vibration, from two modules
+`tools/import_tflite` writes from that example's `.tflite` file: `forward` over
+a whole window and `step`, which takes one new 20 ms frame per call and keeps
+560 bytes of state. It feeds a 16-second recording to both and checks every
+output against TensorFlow Lite Micro's (all 1,536 of each are equal); it writes
+`tflite_streaming_int8.csv` and `tflite_streaming_int8_summary.csv`
+(argument `[output_dir]`, Rust 1.88). The `int8_xor` example (feature
 `std`) runs a PyTorch-trained, int8-quantized 2-4-1 network and writes
 `xor_decision_surface.csv`. The `gbdt_tabular_int8` example (feature `std`)
 quantizes a five-tree ensemble onto an int8 feature grid, compares it with the
@@ -262,6 +276,7 @@ set.
 | `examples/vibration_anomaly.rs` | `examples/vibration_anomaly/vibration_anomaly.cpp` |
 | `examples/onnx_digits_int8.rs` | `examples/onnx_digits_int8/onnx_digits_int8.cpp`, its `model.hpp`, `model_int4.hpp` and `model_int16x8.hpp` (regenerated here from its `models/*.onnx` by `tools/import_onnx`) and `reference.hpp` |
 | `examples/tflite_digits_int8.rs` | `examples/tflite_digits_int8/tflite_digits_int8.cpp`, its `model.hpp` (regenerated here from its `models/digits_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
+| `examples/tflite_streaming_int8.rs` | `examples/tflite_streaming_int8/tflite_streaming_int8.cpp`, its `model.hpp` and `model_stream.hpp` (regenerated here from its `models/streaming_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
 | `examples/anomaly.rs` | no counterpart: an on-device anomaly-detection demo built from the ported parts |
 | `src/int8.rs` | `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qpointwiseconv2d.hpp`, `cpp/qactivations.hpp`, `cpp/qsoftmax_fixedpoint.hpp`: requantizer, int8 dense layer (per-tensor and per-channel), quantized ReLU, activation tables, softmax |
 | `src/int8/conv.rs` | `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpointwiseconv2d.hpp`: int8 2D convolution (per-tensor and per-channel), depthwise and pointwise convolution, with zero-point padding |
@@ -280,8 +295,8 @@ set.
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
 | `tools/import_pytorch/` | `apps/import_pytorch/tinymind_import.py`: the PyTorch importer, emitting Rust |
-| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`; with `apps/import_onnx/tinymind_model_codegen.py`'s int4 and 16x8 helpers (unchanged), the same model with int4 weights or int16 activations; `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
-| `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf models come from |
+| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`; with `apps/import_onnx/tinymind_model_codegen.py`'s int4 and 16x8 helpers and its arena and streaming planners (unchanged), the same model with int4 weights or int16 activations, in a planned arena; `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
+| `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
 | `tools/import_trees/` | `apps/import_trees/tinymind_import_trees.py`: the scikit-learn / XGBoost / LightGBM tree importer (scikit-learn's `IsolationForest` as a path-length ensemble), emitting Rust |
 | `examples/imported_trees.rs` | two models written by that importer, checked against tinymind (C++)'s importer + C++ runtime |
 | `examples/imported_cnn.rs` | two convolutional models written by the PyTorch importer, checked against tinymind (C++)'s importer + C++ runtime |
@@ -321,9 +336,11 @@ the int8 quantization tiers, SIMD backends, and so on.
   `tests/imported_lstm_golden.rs` for the PyTorch importer's models, and
   `tests/imported_onnx_golden.rs` for the ONNX importer's, and
   `tests/onnx_digits_golden.rs` for onnx_digits_int8 against
-  `tests/golden/onnx_digits/` and `tests/tflite_digits_golden.rs` for
-  tflite_digits_int8 against `tests/golden/tflite_digits/` (their models need
-  Rust 1.88; CI's MSRV job skips them). `TINYMIND_REF`
+  `tests/golden/onnx_digits/`, `tests/tflite_digits_golden.rs` for
+  tflite_digits_int8 against `tests/golden/tflite_digits/` and
+  `tests/tflite_streaming_golden.rs` for tflite_streaming_int8 against
+  `tests/golden/tflite_streaming/` (their models need Rust 1.88; CI's MSRV job
+  skips them). `TINYMIND_REF`
   records the tinymind (C++) commit they were last verified against. The int8, GBDT and
   PyTorch-importer tests need the `std` feature: run `cargo test --all-features`.
 - `tests/deep_mlp.rs` checks networks with one, two and three hidden layers
@@ -460,14 +477,22 @@ the int8 quantization tiers, SIMD backends, and so on.
   `scripts/compare-with-cpp.sh`): `test_import_tflite.py` builds small int8
   models that use every operator and fused activation it takes (stride 2,
   SAME and VALID padding, per-channel and per-tensor weights, MEAN with and
-  without kept dimensions, a softmax with beta 0.5, float inputs and outputs)
-  and imports each with this importer and with tinymind (C++)'s, whose
-  `model.hpp` it builds; every output byte must be equal, and, with the
-  `tflite-micro` package installed (Python 3.12), equal to TFLite Micro's.
-  Planted defects (a clamp dropped from a per-channel requantizer, an average
-  pool or an addition, MEAN's zero point added, the softmax's beta ignored)
+  without kept dimensions, a softmax with beta 0.5, float inputs and outputs,
+  two models streaming over time) and imports each with this importer and
+  with tinymind (C++)'s, whose `model.hpp` it builds; every output byte must
+  be equal, every layer's output too (through the hooks), `forward_layer`
+  must give `forward`'s output, `step` must give tinymind (C++)'s `step`
+  outputs frame by frame and `forward`'s over each window, and, with the
+  `tflite-micro` package installed (Python 3.12), the outputs must equal
+  TFLite Micro's. Planted defects (a clamp dropped from a per-channel
+  requantizer, an average pool or an addition, MEAN's zero point added, the
+  softmax's beta ignored, a history slid one value short, the state reset to
+  0, a hook given the wrong layer's output, `forward_layer` skipping a layer)
   each fail it. `mlperf.py --importer` runs the MLPerf Tiny DS-CNN and ResNet-8
-  through it against tinymind (C++)'s hashes, and the script checks that the
+  through it against tinymind (C++)'s hashes; `mlperf.py sww` imports the
+  MLPerf Tiny streaming wake word model both ways, `forward` over 8 windows and
+  `step` frame by frame, and both must give tinymind (C++)'s hash
+  (`0x9D79D229`); and the script checks that the
   flatbuffer reader and the parser are tinymind (C++)'s, unchanged.
 - The TFLite translator (`tools/import_tflite/tflite_translator.py`, run by
   `scripts/compare-with-cpp.sh`): `mlperf.py kws` and `mlperf.py ic` translate
@@ -477,9 +502,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++)'s on 504 and 48 calibrations; `test_ops.py` checks PAD, MUL and
   CONCATENATION on generated models against TFLite's reference kernels (LiteRT).
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
-  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, int8 xor, GBDT) with the flags their
+  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_streaming_int8, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (154 checks today, including
+  example does, runs both sides, and compares every output file (162 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -508,7 +533,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   addition, the log-mel spectrogram, the anomaly scores and the k-means
   trainer never panic.
 - `ci/panic-never` is a Cortex-M firmware image that calls every public function
-  and every generated example model's `forward`, and whose panic handler is an undefined symbol, so CI fails to link it if any
+  and every generated example model's `forward` (and the streaming model's
+  `reset` and `step`, the hooks and `forward_layer`), and whose panic handler is an undefined symbol, so CI fails to link it if any
   panic path survives optimisation (M0+ and M4F, three optimisation levels).
 - `scripts/qemu-bench.sh` runs the on-board checks in `bench/` under QEMU, on a
   Cortex-M4 and a Cortex-M0 (the boards' instruction sets), at three

@@ -13,6 +13,9 @@ paths:
   - "examples/tflite_digits_int8.rs"
   - "examples/common/tflite_digits_*.rs"
   - "tests/tflite_digits_golden.rs"
+  - "examples/tflite_streaming_int8.rs"
+  - "examples/common/tflite_streaming_*.rs"
+  - "tests/tflite_streaming_golden.rs"
 ---
 
 # Importers (PyTorch, TFLite, trees) and their examples
@@ -121,5 +124,37 @@ fail it: per-channel clamp dropped, avg pool clamp dropped, add clamp dropped
 mean zp added, softmax beta ignored. Equivalent: the record's TFLM table vs
 `build_lut` (equal on 444 grids, 400 random). Softmax/logistic outputs given
 spread by `gain` on the dense before them (2 distinct values before).
-Not ported yet: streaming `step()`, per-layer hooks, `forwardLayer` (#315).
+
+## Streaming `step()`, hooks, `forward_layer` (tinymind #315), `examples/tflite_streaming_int8.rs`, `examples/common/tflite_streaming_*`, `tools/import_tflite/example_streaming.py`, `tests/tflite_streaming_golden.rs`
+
+2026-11-28 at `dd53070`. `plan_stream` (+ StreamPlan, WINDOWED_OPS,
+PER_FRAME_OPS, _out_shape) copied verbatim into tinymind_model_codegen.py as a
+second checked range ("Streaming: one new input frame per call." banner to
+`return out, plan`). `emit_rust_module(streaming=True)` (arena, int8 only):
+records rewritten by plan_stream; history tensors live in `State` (plan_memory
+`skip`), the input history too; a history layer's chunk starts with
+`state.copy_within(off+f..off+k*f, off)` and writes the newest slot; readers
+view the last `w` frames (`loc(j, reader)`), with the reader's own geometry as
+the view dims (`_MAP_READERS`), so `reads()` skips history/input checks in
+streaming. `Frame = [i8; FRAME_SIZE]` (flat; views coerce). `reset` fills each
+history with its zero point. `_arena_forward` now returns per-layer chunks;
+the last layer writes `output: &mut Output`; every arena module (ONNX too)
+gets `Hook` (default no-op methods, `_layer`/`_output` names), `NoHook`,
+`forward_with_hook`, `forward_layer` (match over chunks), INPUT_LAST_READER,
+LAYER_OUTPUT_SIZES/SCALES/ZERO_POINTS (softmax 1/256 / 2^-15 grid, 16x8
+int16 grids). The digits modules regenerated (+~100 lines each), outputs
+unchanged. Example: every output file byte-identical first run; step 0 and
+forward 0 of 1,536 differ from TFLM; arena 24 / state 560 / whole arena 896
+= C++. Golden: stdout + summary committed, per-frame CSV hashed (54,076 B,
+800 lines, FNV 0x059750dd0840d601). test_import_tflite.py: hook traces (FNV
+over layer index + every output byte) vs a C++ hook; forward_layer loop ==
+forward (assert in the Rust program, arena prefilled 0x5A); stream_h (time
+along H, ADD of two branches, MEAN) and stream_w (along W, max/avg pools,
+Dense over the whole history) vs C++ step (frame by frame, 30 frames) and vs
+our forward per window. Builder gained kw (non-square kernels/pools). Plants
+that fail it: history slid one value short, reset to 0, hook given the
+previous layer's output, forward_layer skipping a layer; a no-op control
+passes. Board timing of step(): bench `mlperf-sww` (bench.md, 2026-11-28).
+Not done: #317's single-output depthwise path (depthwise is not the step's
+cost: 76k of 285k cycles).
 

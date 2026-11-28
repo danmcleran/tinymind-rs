@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build tinymind's C++ examples and their Rust ports (xor in Q16.16 and Q8.8,
-# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8), plus
+# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_streaming_int8), plus
 # the C++ programs in scripts/cpp/ (deep networks, inference-only networks, the
 # fine-tuning heads, the int8 softmax, FFT, int4, 16x8, log-mel and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
 # tinymind checkout (default ../tinymind). Set KEEP_CPP_OUTPUT=dir to keep the
@@ -1027,6 +1027,7 @@ for f in tflite_digits_model.rs tflite_digits_reference.rs; do
     status=1
   fi
 done
+
 # The importer's front end is tinymind's, unchanged: tflite_flatbuffer.py
 # whole, and tinymind_import_tflite.py from its `from __future__` line to the
 # end of model_io (the TFLite Micro arithmetic and parse_tflite_model).
@@ -1043,6 +1044,58 @@ if [ -n "$(tflite_front "$TINYMIND_DIR/apps/import_tflite/tinymind_import_tflite
   same "import_tflite parser (tinymind's TFLM arithmetic and parse_tflite_model, verbatim)"
 else
   echo "DIFFERENT  import_tflite parser vs tinymind's apps/import_tflite/tinymind_import_tflite.py"
+  status=1
+fi
+
+echo "== tflite_streaming_int8 (TFLite importer, step())"
+# tinymind's example runs the model.hpp (forward over a window) and
+# model_stream.hpp (step, one frame per call) its train.py generated from the
+# .tflite file it commits; ours runs the two modules
+# tools/import_tflite/example_streaming.py generates from the same file. Flags
+# from examples/tflite_streaming_int8/Makefile's release target. Both exit
+# with 1 if any output of step() or forward() differs from TFLite Micro's.
+mkdir -p "$TMP/tflite_streaming/cpp" "$TMP/tflite_streaming/rust"
+g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/tflite_streaming/tflite_streaming_int8" \
+  "$TINYMIND_DIR/examples/tflite_streaming_int8/tflite_streaming_int8.cpp" \
+  -I"$TINYMIND_DIR/examples/tflite_streaming_int8" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=0 -DTINYMIND_ENABLE_STD=0
+if ! (cd "$TMP/tflite_streaming/cpp" && ../tflite_streaming_int8 > stdout.txt); then
+  echo "DIFFERENT  tflite_streaming_int8: the C++ example's outputs differ from TFLite Micro's"
+  status=1
+fi
+if ! "$ROOT/target/release/examples/tflite_streaming_int8" "$TMP/tflite_streaming/rust" \
+  > "$TMP/tflite_streaming/rust/stdout.txt"; then
+  echo "DIFFERENT  tflite_streaming_int8: the Rust example's outputs differ from TFLite Micro's"
+  status=1
+fi
+for f in stdout.txt tflite_streaming_int8.csv tflite_streaming_int8_summary.csv; do
+  if cmp -s "$TMP/tflite_streaming/cpp/$f" "$TMP/tflite_streaming/rust/$f"; then
+    same "tflite_streaming_int8 $f"
+  else
+    echo "DIFFERENT  tflite_streaming_int8 $f"
+    status=1
+  fi
+done
+mkdir -p "$TMP/tflite_streaming/gen"
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/example_streaming.py" "$TMP/tflite_streaming/gen" >/dev/null
+for f in tflite_streaming_model.rs tflite_streaming_step_model.rs tflite_streaming_reference.rs; do
+  if cmp -s "$TMP/tflite_streaming/gen/$f" "$ROOT/examples/common/$f"; then
+    same "tflite_streaming_int8 examples/common/$f (regenerated)"
+  else
+    echo "DIFFERENT  tflite_streaming_int8 examples/common/$f (regenerated)"
+    status=1
+  fi
+done
+# The streaming planner is tinymind's code generator's, unchanged: from its
+# "Streaming: one new input frame per call." banner to the end of plan_stream.
+stream_range() { awk '/^# Streaming: one new input frame per call\./{p=1} p{print} p && /^    return out, plan$/{exit}' "$1"; }
+if [ -n "$(stream_range "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py")" ] && \
+   cmp -s <(stream_range "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py") \
+          <(stream_range "$ROOT/tools/import_onnx/tinymind_model_codegen.py"); then
+  same "import_onnx streaming planner (tinymind's plan_stream, verbatim)"
+else
+  echo "DIFFERENT  import_onnx streaming planner vs tinymind's apps/import_onnx/tinymind_model_codegen.py"
   status=1
 fi
 
@@ -1091,7 +1144,7 @@ echo "== import_tflite (TFLite importer)"
 # against tinymind's hashes.
 if TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_import_tflite.py" \
      > "$TMP/tflite_import.txt" 2>&1; then
-  same "TFLite importer, every supported operator: output = tinymind's importer (model.hpp)"
+  same "TFLite importer, every supported operator, hooks, forward_layer and step(): output = tinymind's importer (model.hpp)"
 else
   cat "$TMP/tflite_import.txt"
   echo "DIFFERENT  TFLite importer operator models vs tinymind's importer"
@@ -1109,6 +1162,17 @@ for m in kws ic; do
     status=1
   fi
 done
+# The MLPerf Tiny streaming wake word model (v1.3), as tinymind's
+# make_mlperf.py runs it: forward() over 8 windows of seeded frames and step()
+# fed the frames one at a time must both give tinymind's hash.
+if "$PYTHON" -I -B "$ROOT/tools/import_tflite/mlperf.py" sww --target-dir "$TMP/tflite_target" \
+     > "$TMP/tflite_sww.txt"; then
+  same "MLPerf Tiny streaming wake word, forward() and step(): output hash = tinymind's"
+else
+  cat "$TMP/tflite_sww.txt"
+  echo "DIFFERENT  MLPerf Tiny streaming wake word"
+  status=1
+fi
 
 echo "== imported_trees (tree importer)"
 # Needs scikit-learn in PYTHON; XGBoost and LightGBM for all of test_parity.py.

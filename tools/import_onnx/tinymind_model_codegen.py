@@ -34,6 +34,11 @@ int16 tables (activation_lut16) and the int16 softmax and add parameters
 model.hpp from these; tinymind_import_onnx.py writes Rust from the same
 numbers. It names this importer `ti`, as tinymind (C++)'s does its own:
 lround and quantize_multiplier are the parser's, verbatim in both.
+
+A second range is verbatim too, from the "Streaming: one new input frame per
+call." banner to the end of `plan_stream` (also compared by the script): how a
+model over a window of frames runs one new frame per call (StreamPlan,
+plan_stream), which tinymind_import_onnx.py's streaming back end follows.
 """
 
 from __future__ import annotations
@@ -470,3 +475,173 @@ def pack_int4(values) -> list:
         high = flat[2 * b + 1] if 2 * b + 1 < len(flat) else 0
         out.append(low | (high << 4))
     return out
+
+
+# ----------------------------------------------------------------------------
+# Streaming: one new input frame per call.
+# ----------------------------------------------------------------------------
+
+# Records that slide a window over their input; along the time axis the
+# window is what a streaming model keeps a history for.
+WINDOWED_OPS = ("Conv", "DepthwiseConv", "AveragePool", "MaxPool", "AvgPool2D")
+PER_FRAME_OPS = ("Relu", "Sigmoid", "Tanh", "Add")
+
+
+@dataclass
+class StreamPlan:
+    """How a model over a window of frames runs one new frame at a time.
+
+    The whole-window model reads T frames along one spatial axis (time) and
+    every layer is a function of the frames it covers. With stride 1 and no
+    padding along time, the newest frame of each layer's output depends only
+    on the newest frames of its input, so each call computes one frame per
+    layer: a layer that slides a window of K frames over a tensor reads that
+    tensor's last K frames, which the model keeps, between calls, in a
+    history of frames (the state). Each output frame goes through the same
+    kernel and the same requantizer as in the whole-window model, so the
+    streamed output equals the whole-window output for the window that ends
+    at the newest frame, bit for bit, once receptive_frames frames have
+    arrived.
+
+    time_axis    : "H" (tensors [T][W][C], a frame is W * C values) or "W"
+                   (tensors [1][T][C], a frame is C values).
+    frames       : tensor -> frames it spans in the whole-window model (-1 is
+                   the model input).
+    frame_size   : tensor -> values per frame.
+    window       : layer -> frames of its first input it reads per call (1 for
+                   a per-frame layer).
+    history      : tensor -> frames kept, for every tensor some layer reads
+                   more than one frame of.
+    state_offset : tensor -> offset of its history in the state.
+    state_size   : bytes of state.
+    receptive_frames : input frames the newest output frame depends on.
+    """
+
+    time_axis: str
+    frames: dict
+    frame_size: dict
+    window: dict
+    history: dict
+    state_offset: dict
+    state_size: int
+    receptive_frames: int
+
+
+def _out_shape(layer, shapes: dict) -> tuple:
+    g = layer.geometry
+    if layer.op_type in ("Conv", "DepthwiseConv", "AveragePool"):
+        return (g["OutputHeight"], g["OutputWidth"], g["NumFilters"])
+    if layer.op_type in ("MaxPool", "AvgPool2D"):
+        return (g["OutputHeight"], g["OutputWidth"], g["InputChannels"])
+    if layer.op_type == "Mean":
+        return (1, 1, g["InputChannels"])
+    if layer.op_type == "Dense":
+        return (1, 1, g["NumOutputs"])
+    return shapes[layer.sources[0]]
+
+
+def plan_stream(layers, alignment: int = 4):
+    """Rewrite a whole-window model's records to run one frame per call.
+    Returns (records, StreamPlan); the records are copies, the windowed ones
+    covering K frames of time instead of the whole window.
+
+    Raises ValueError for a model that cannot stream exactly: one whose input
+    spans one frame, a layer that strides or pads along time, a softmax over
+    more than one frame, or a reshape that moves the time axis."""
+    import copy
+
+    first = next(l for l in layers if -1 in l.sources)
+    g0 = first.geometry
+    if first.op_type not in WINDOWED_OPS or first.sources[0] != -1:
+        raise ValueError(f"{first.name}: a streaming model's first layer must be a convolution or pool "
+                         "over the time axis")
+    in_shape = (g0["InputHeight"], g0["InputWidth"], g0["InputChannels"])
+    if in_shape[0] > 1:
+        axis = "H"
+    elif in_shape[1] > 1:
+        axis = "W"
+    else:
+        raise ValueError("the model's input is a single frame: there is nothing to stream")
+
+    def split(shape):
+        h, w, c = shape
+        if axis == "H":
+            return h, w * c
+        if h != 1:
+            raise ValueError("with time along W every tensor must have height 1")
+        return w, c
+
+    shapes = {-1: in_shape}
+    frames, fsize = {}, {}
+    frames[-1], fsize[-1] = split(in_shape)
+    window, need = {}, {}
+    receptive = {-1: 1}
+    out = []
+    for i, layer in enumerate(layers):
+        rec = copy.copy(layer)
+        rec.geometry = dict(layer.geometry)
+        g = rec.geometry
+        j = layer.sources[0]
+        t_in = frames[j]
+        win = 1
+        if t_in == 1:
+            # Every frame-1 tensor is the whole tensor: the layer runs as it is.
+            shape = _out_shape(layer, shapes)
+            t_out, f_out = 1, int(shape[0] * shape[1] * shape[2])
+        elif layer.op_type in WINDOWED_OPS:
+            view = (g["InputHeight"], g["InputWidth"], g["InputChannels"])
+            if split(view) != (t_in, fsize[j]):
+                raise ValueError(f"{layer.name}: reads its input with a different time layout "
+                                 "(a reshape across the time axis cannot stream)")
+            if axis == "H":
+                k, stride = g["KernelHeight"], g["StrideH"]
+                pads = (g.get("PadTop", 0), g.get("PadBottom", 0))
+            else:
+                k, stride = g["KernelWidth"], g["StrideW"]
+                pads = (g.get("PadLeft", 0), g.get("PadRight", 0))
+            if stride != 1:
+                raise ValueError(f"{layer.name}: strides along time ({stride}); a streaming model "
+                                 "needs stride 1 there")
+            if pads != (0, 0):
+                raise ValueError(f"{layer.name}: pads along time {pads}; a streaming model needs "
+                                 "VALID padding there")
+            if axis == "H":
+                g["InputHeight"], g["OutputHeight"] = k, 1
+            else:
+                g["InputWidth"], g["OutputWidth"] = k, 1
+            shape = _out_shape(layer, shapes)
+            t_out, f_out = split(shape)
+            win = k
+        elif layer.op_type in ("Dense", "Mean"):
+            if layer.op_type == "Dense" and g["NumInputs"] != t_in * fsize[j]:
+                raise ValueError(f"{layer.name}: reads {g['NumInputs']} values of a "
+                                 f"{t_in * fsize[j]}-value input")
+            if layer.op_type == "Mean":
+                view = (g["InputHeight"], g["InputWidth"], g["InputChannels"])
+                if split(view) != (t_in, fsize[j]):
+                    raise ValueError(f"{layer.name}: reads its input with a different time layout")
+            shape = _out_shape(layer, shapes)
+            t_out, f_out, win = 1, int(shape[0] * shape[1] * shape[2]), t_in
+        elif layer.op_type in PER_FRAME_OPS:
+            for s in layer.sources[1:]:
+                if (frames[s], fsize[s]) != (t_in, fsize[j]):
+                    raise ValueError(f"{layer.name}: adds tensors of different time extents")
+            shape = shapes[j]
+            t_out, f_out = t_in, fsize[j]
+        else:
+            raise ValueError(f"{layer.name}: a {layer.op_type} over {t_in} frames cannot stream")
+        shapes[i] = shape
+        frames[i], fsize[i] = t_out, f_out
+        window[i] = win
+        if win > 1:
+            need[j] = max(need.get(j, 1), win)
+        receptive[i] = max(receptive[s] for s in layer.sources) + win - 1
+        out.append(rec)
+
+    offsets, size = {}, 0
+    for j in sorted(need):
+        offsets[j] = size
+        size += _align(need[j] * fsize[j], alignment)
+    plan = StreamPlan(time_axis=axis, frames=frames, frame_size=fsize, window=window, history=need,
+                      state_offset=offsets, state_size=size, receptive_frames=receptive[len(layers) - 1])
+    return out, plan

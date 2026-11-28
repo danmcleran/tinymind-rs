@@ -377,6 +377,15 @@ mod onnx_digits;
 mod onnx_digits_16x8;
 #[path = "../../../examples/common/onnx_digits_int4_model.rs"]
 mod onnx_digits_int4;
+/// tinymind (C++)'s TFLite examples' models, from the TFLite importer: the
+/// digits CNN, and the streaming fault detector whole-window and one frame
+/// per `step`.
+#[path = "../../../examples/common/tflite_digits_model.rs"]
+mod tflite_digits;
+#[path = "../../../examples/common/tflite_streaming_step_model.rs"]
+mod tflite_stream;
+#[path = "../../../examples/common/tflite_streaming_model.rs"]
+mod tflite_window;
 
 /// The int8 path: primitives, requantizer, a dense layer, activations, tables.
 fn int8_inference() {
@@ -857,6 +866,26 @@ fn int8_conv() {
     }
     .forward(&wide_input, &mut wide_out);
     black_box(&wide_out);
+    // One pixel with 32 channels: the widened four-filter path (5 filters
+    // leave one for the per-output loop).
+    let mut pixel_out = [[[0i8; 5]; 1]; 1];
+    let pixel_input: [[[i8; 32]; 1]; 1] = black_box([[[1; 32]; 1]; 1]);
+    QPointwiseConv2D {
+        weights: &wide_weights,
+        biases: wide_bias(),
+        input_zero_point: zp,
+        requantizer: rq,
+    }
+    .forward(&pixel_input, &mut pixel_out);
+    black_box(&pixel_out);
+    QPointwiseConv2DPerChannel {
+        weights: &wide_weights,
+        biases: wide_bias(),
+        input_zero_point: zp,
+        requantizers: &wide_rqs,
+    }
+    .forward(&pixel_input, &mut pixel_out);
+    black_box(&pixel_out);
 
     let mut out = [[[0i8; 2]; 3]; 3];
     QMaxPool2D::<2, 2>.forward(&input, &mut out);
@@ -1246,6 +1275,52 @@ pub extern "C" fn _start() -> ! {
     black_box(onnx_digits_16x8::forward(
         &black_box(onnx_digits_16x8::Input::default()),
         black_box(&mut arena16),
+    ));
+    // The hooks, forward_layer (any layer index, valid or not) and step.
+    let mut tf_arena: tflite_digits::Arena = [0; tflite_digits::ARENA_BYTES];
+    let tf_input = black_box(tflite_digits::Input::default());
+    black_box(tflite_digits::forward(&tf_input, black_box(&mut tf_arena)));
+    black_box(tflite_digits::forward_with_hook(
+        &tf_input,
+        black_box(&mut tf_arena),
+        &mut tflite_digits::NoHook,
+    ));
+    let mut tf_out = [0i8; 10];
+    tflite_digits::forward_layer(
+        black_box(3),
+        &tf_input,
+        black_box(&mut tf_arena),
+        &mut tf_out,
+    );
+    black_box(&tf_out);
+    let mut window_arena: tflite_window::Arena = [0; tflite_window::ARENA_BYTES];
+    let window = black_box(tflite_window::Input::default());
+    black_box(tflite_window::forward(
+        &window,
+        black_box(&mut window_arena),
+    ));
+    let mut window_out = [0i8; 2];
+    tflite_window::forward_layer(
+        black_box(5),
+        &window,
+        black_box(&mut window_arena),
+        &mut window_out,
+    );
+    black_box(&window_out);
+    let mut state: tflite_stream::State = [0; tflite_stream::STATE_BYTES];
+    let mut stream_arena: tflite_stream::Arena = [0; tflite_stream::ARENA_BYTES];
+    tflite_stream::reset(black_box(&mut state));
+    let frame = black_box(tflite_stream::Frame::default());
+    black_box(tflite_stream::step(
+        &frame,
+        black_box(&mut state),
+        black_box(&mut stream_arena),
+    ));
+    black_box(tflite_stream::step_with_hook(
+        &frame,
+        black_box(&mut state),
+        black_box(&mut stream_arena),
+        &mut tflite_stream::NoHook,
     ));
     let f = black_box([0i16; imported_forest::NUM_FEATURES]);
     black_box((

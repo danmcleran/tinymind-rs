@@ -41,7 +41,12 @@ MODELS = {
             "aeea436800704fce17b17292e4412630ad856e9d777c044c64ef748a880bd0ae"),
     "ic": ("benchmark/training/image_classification/trained_models/pretrainedResnet_quant.tflite",
            "3c002613d1b2475eb51dd78dfb85a546c8ae658dee71cf6ade43b022fe205415"),
+    # The streaming wake word model (MLPerf Tiny v1.3): through the TFLite
+    # importer only, whole-window and streaming, as make_mlperf.py runs it.
+    "sww": ("benchmark/training/streaming_wakeword/trained_models/str_ww_ref_model.tflite",
+            "3af8550895ba7d5c584277102b5075c52dcfa63ba9d2b2240f37c4e6abd5dd2b"),
 }
+SWW_FRAMES, SWW_FRAME, SWW_OUT = 30, 40, 3
 N_TEST = 8
 NOTE = ("Derived from an MLPerf Tiny reference model (github.com/mlcommons/tiny,\n"
         f"commit {MLPERF_TINY_COMMIT}), Apache License 2.0, Copyright MLCommons.\n"
@@ -72,6 +77,34 @@ def test_inputs(name: str, n_in: int) -> np.ndarray:
     """make_mlperf.py's seeded random int8 inputs."""
     rng = np.random.default_rng(1234 + len(name))
     return rng.integers(-128, 128, (N_TEST, n_in), dtype=np.int64).astype(np.int8)
+
+
+def sww_frames() -> np.ndarray:
+    """make_mlperf.py's frames for the streaming wake word model: quiet
+    (low log-mel energies), as uniform random frames saturate the softmax.
+    Window s is frames s .. s + 29; its output comes at frame s + 29."""
+    rng = np.random.default_rng(1234 + 3)
+    return rng.integers(-128, -60, (SWW_FRAMES + N_TEST - 1, SWW_FRAME), dtype=np.int64).astype(np.int8)
+
+
+def run_stream(module: str, frames: np.ndarray, target_dir: str = None) -> bytes:
+    """The streaming module's step() outputs at the end of each full window,
+    frames fed one per call from reset()."""
+    main = [f"#[path = {_rust_str(os.path.abspath(module))}]\nmod model;\n",
+            f"static FRAMES: [[i8; {frames.shape[1]}]; {len(frames)}] = {tt._rust_nested(frames)};",
+            "fn main() {",
+            "    let mut state = [0i8; model::STATE_BYTES];",
+            "    let mut arena = [0i8; model::ARENA_BYTES];",
+            "    model::reset(&mut state);",
+            "    for (t, frame) in FRAMES.iter().enumerate() {",
+            "        let y = model::step(frame, &mut state, &mut arena);",
+            "        if t + 1 >= model::WINDOW_FRAMES {",
+            "            for v in y { print!(\"{v} \"); }",
+            "            println!();",
+            "        }",
+            "    }",
+            "}"]
+    return _cargo_run(main, target_dir)
 
 
 def expected_hash(name: str) -> int:
@@ -110,6 +143,12 @@ def run_module(module: str, xs: np.ndarray, input_shape: list, target_dir: str =
             "        println!();",
             "    }",
             "}"]
+    return _cargo_run(main, target_dir)
+
+
+def _cargo_run(main: list, target_dir: str = None) -> bytes:
+    """Build and run `main` (lines of a main.rs) against this repository's
+    crate; the integers it prints, one output row per line, as int8 bytes."""
     with tempfile.TemporaryDirectory() as tmp:
         os.makedirs(os.path.join(tmp, "src"))
         with open(os.path.join(tmp, "Cargo.toml"), "w") as fh:
@@ -137,8 +176,11 @@ def main():
     ap.add_argument("--importer", action="store_true",
                     help="generate the module with tinymind_import_tflite.py (the port of tinymind (C++)'s "
                          "importer, in its planned arena) instead of the translator")
+    ap.add_argument("--out-stream", help="sww: where to write the streaming (step) module")
     args = ap.parse_args()
     model = fetch(args.name, args.model)
+    if args.name == "sww":
+        return streaming_wakeword(model, args)
     with tempfile.TemporaryDirectory() as tmp:
         out = args.out or os.path.join(tmp, f"mlperf_{args.name}.rs")
         if args.importer:
@@ -168,6 +210,37 @@ def main():
           f"{N_TEST} inputs, hash 0x{got:08X}, tinymind (C++) 0x{want:08X}: "
           f"{'IDENTICAL' if got == want else 'DIFFERENT'}")
     sys.exit(0 if got == want else 1)
+
+
+def streaming_wakeword(model: str, args) -> None:
+    """The streaming wake word model through the TFLite importer, as
+    make_mlperf.py runs it: forward() over each of 8 windows of seeded quiet
+    frames, and step() fed the frames one at a time; both hashes (FNV-1a over
+    every output byte) must equal tinymind (C++)'s TM_MLPERF_SWW_HASH."""
+    frames = sww_frames()
+    windows = np.array([frames[s:s + SWW_FRAMES].ravel() for s in range(N_TEST)])
+    with tempfile.TemporaryDirectory() as tmp:
+        whole = args.out or os.path.join(tmp, "mlperf_sww.rs")
+        stream = args.out_stream or os.path.join(tmp, "mlperf_sww_stream.rs")
+        layers = ti.import_tflite_model(model, whole, "mlperf_sww", NOTE)
+        ti.import_tflite_model(model, stream, "mlperf_sww_stream", NOTE, streaming=True)
+        shape = list(ti.fb.read_tflite(model).tensors[ti.fb.read_tflite(model).inputs[0]].shape)
+        got_whole = tt.fnv1a(run_module(whole, windows, shape[1:], args.target_dir, arena=True))
+        got_stream = tt.fnv1a(run_stream(stream, frames, args.target_dir))
+    want = expected_hash("sww")
+    if args.data:
+        with open(args.data, "w") as f:
+            f.write("// Generated by tools/import_tflite/mlperf.py. Do not edit, do not commit.\n"
+                    "// Test inputs: make_mlperf.py's seeded random int8 frames, not dataset samples.\n"
+                    f"pub const N_TEST: usize = {N_TEST};\n"
+                    f"pub static FRAMES: [[i8; {SWW_FRAME}]; {len(frames)}] = {tt._rust_nested(frames)};\n"
+                    "/// tinymind (C++)'s expected output hash (TM_MLPERF_SWW_HASH).\n"
+                    f"pub const EXPECT_HASH: u32 = 0x{want:08X};\n")
+    ok = got_whole == want and got_stream == want
+    print(f"mlperf sww (importer): {len(layers)} operators ({', '.join(sorted(set(l.op_type for l in layers)))}), "
+          f"{N_TEST} windows, forward() hash 0x{got_whole:08X}, step() hash 0x{got_stream:08X}, "
+          f"tinymind (C++) 0x{want:08X}: {'IDENTICAL' if ok else 'DIFFERENT'}")
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":

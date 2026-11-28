@@ -9,8 +9,8 @@ Two tools that turn an int8 TensorFlow Lite model into a Rust module for the
   planner, and computes what TensorFlow Lite for Microcontrollers computes,
   bit for bit. Use this one.
 - `tflite_translator.py`, the **TFLite translator**: a port of tinymind (C++)'s
-  MLPerf benchmark translator. The board benchmark's MLPerf Tiny models come
-  from it, and it also takes `PAD`, `MUL` and `CONCATENATION`, which the
+  MLPerf benchmark translator. The board benchmark's MLPerf Tiny
+  keyword-spotting and ResNet-8 models come from it, and it also takes `PAD`, `MUL` and `CONCATENATION`, which the
   importer does not.
 
 ## The TFLite importer
@@ -35,10 +35,12 @@ let y = model::forward(&input, &mut arena); // &model::Input -> model::Output
 `OUTPUT_ZERO_POINT`. A model with a float input or output (QUANTIZE first,
 DEQUANTIZE last) is imported from the int8 tensors behind them, so the caller
 quantizes the input with those constants. The module also exports the plan:
-`ARENA_BYTES`, `BUFFERS`, `UNSHARED_BYTES`, `PEAK_LIVE_BYTES`, `LAYER_NAMES`
-and `WEIGHT_BYTES`. Its arena views use `as_chunks`, which needs Rust 1.88 (the
+`ARENA_BYTES`, `ARENA_ALIGNMENT`, `BUFFERS`, `UNSHARED_BYTES`,
+`PEAK_LIVE_BYTES`, `LAYER_NAMES`, `WEIGHT_BYTES` and `INPUT_LAST_READER`. Its arena views use `as_chunks`, which needs Rust 1.88 (the
 crate itself needs 1.85); `--no-arena` writes `forward(&Input) -> Output` with
-local buffers instead, which builds on 1.85. `--int4-dense` and `--int4-conv`
+local buffers instead, which builds on 1.85. `--streaming` writes a model
+over a window of frames that runs one new frame per call (below).
+`--int4-dense` and `--int4-conv`
 requantize those layers' weights to packed int4, as for an ONNX model (the
 result then no longer matches TFLite Micro bit for bit).
 
@@ -70,6 +72,41 @@ with the fused activations `NONE`, `RELU`, `RELU6` and `RELU_N1_TO_1`, which
 become the clamps of the layer's requantizers. Anything else is refused with
 an error naming the operator.
 
+Every arena module also has a `Hook` trait, called by `forward_with_hook`
+before and after every layer with the layer's output (its grid in
+`LAYER_OUTPUT_SIZES`, `LAYER_OUTPUT_SCALES`, `LAYER_OUTPUT_ZERO_POINTS`), to
+time layers or trace activations, and `forward_layer(i, &input, &mut arena,
+&mut output)`, which runs one layer, so inference can be spread across the
+ticks of a scheduler. `forward` passes `NoHook`, which compiles away. These
+come from the ONNX importer's back end, so its arena modules have them too.
+
+### Streaming
+
+With `--streaming`, a model whose layers slide along one axis (time) with
+stride 1 and no padding there runs one new frame per call, as the
+`--streaming` option of tinymind (C++)'s importer does:
+
+```rust
+let mut state: model::State = [0; model::STATE_BYTES];
+let mut arena: model::Arena = [0; model::ARENA_BYTES];
+model::reset(&mut state);
+for frame in frames {                 // &model::Frame: FRAME_SIZE values
+    let y = model::step(frame, &mut state, &mut arena);
+    // from the RECEPTIVE_FRAMES-th frame on, y is the whole-window
+    // model's output for the window ending at this frame, bit for bit
+}
+```
+
+The state keeps, between calls, the last frames of every tensor that a layer
+reads several frames of; each call computes one frame per layer. The plan
+(`plan_stream`) is tinymind (C++)'s code generator's, unchanged.
+`step_with_hook` takes a hook. The module exports `FRAME_SIZE`, `Frame`,
+`STATE_BYTES`, `State`, `WINDOW_FRAMES`, `RECEPTIVE_FRAMES` and `reset`, and
+has no `forward_layer`, as tinymind (C++)'s streaming model has none. It needs
+the arena form and int8 weights: `--streaming` with `--no-arena` or `--int4-*`
+is refused, and so is a model that strides or pads along time, or whose
+softmax covers more than one frame.
+
 ### How it is checked
 
 - `examples/tflite_digits_int8.rs` runs tinymind (C++)'s Keras digits model,
@@ -93,8 +130,26 @@ an error naming the operator.
   added instead of subtracted, the softmax's beta ignored) each fail it;
   ignoring the parser's LOGISTIC / TANH tables for tinymind (C++)'s float-built
   ones passes, because the two agree on every grid tried (444).
+- `examples/tflite_streaming_int8.rs` runs tinymind (C++)'s streaming fault
+  detector both ways from its committed `.tflite` file: all 1,536 outputs of
+  `step` and of `forward` equal TFLite Micro's, and the output files are
+  byte-identical to the C++ example's (`tests/tflite_streaming_golden.rs`).
+- `test_import_tflite.py` also compares every layer's output, through the
+  hooks, with tinymind (C++)'s, checks `forward_layer` against `forward`, and
+  streams two models (time along height and along width) frame by frame,
+  against tinymind (C++)'s `step` and against `forward` over each window.
+  Planted mistakes (a history slid one value short, the state reset to 0
+  instead of the zero point, a hook given the previous layer's output,
+  `forward_layer` skipping a layer) each fail it.
 - `mlperf.py kws --importer` and `mlperf.py ic --importer` import the MLPerf
   Tiny DS-CNN and ResNet-8 and compare the output hash with tinymind (C++)'s.
+  `mlperf.py sww` imports the MLPerf Tiny streaming wake word model both ways,
+  `forward` over 8 windows and `step` frame by frame, and both must give
+  tinymind (C++)'s hash (`0x9D79D229`); the board benchmark's `mlperf-sww`
+  workload times both.
+- `example_digits.py` and `example_streaming.py` write the two examples'
+  modules and reference tables; the compare script regenerates them and
+  checks the committed ones are current.
 - `scripts/compare-with-cpp.sh` checks that `tflite_flatbuffer.py` and the
   importer's front end are tinymind (C++)'s, unchanged.
 

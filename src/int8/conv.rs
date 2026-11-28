@@ -746,20 +746,13 @@ fn pointwise<'r, const H: usize, const W: usize, const C: usize, const F: usize>
     rqs: impl Iterator<Item = &'r Requantizer>,
 ) {
     if H * W == 1 {
-        // A single pixel (a dense layer): one pass, output by output, so the
-        // folded bias is not worth its sum of the weights.
         let pixel = output
             .iter_mut()
             .flatten()
             .next()
             .zip(input.iter().flatten().next());
         if let Some((out_pixel, in_pixel)) = pixel {
-            let filters = out_pixel.iter_mut().zip(weights).zip(rqs);
-            for (f, ((out, row), rq)) in filters.enumerate() {
-                let acc =
-                    bias_of(biases, f).wrapping_add(dot_with_zero_point(in_pixel, row, zero_point));
-                *out = rq.apply(acc);
-            }
+            pointwise_pixel(in_pixel, out_pixel, weights, biases, zero_point, rqs);
         }
         return;
     }
@@ -807,6 +800,72 @@ fn pointwise<'r, const H: usize, const W: usize, const C: usize, const F: usize>
                 }
             }
         }
+    }
+}
+
+/// A pointwise layer on a single pixel, which is a dense layer: one pass,
+/// output by output (the folded bias is not worth its sum of the weights).
+/// From [`PAIR_MIN_CHANNELS`] input channels on, the input minus its zero
+/// point is widened once for every filter and four filters run per pass, so
+/// each widened value serves four rows: a streaming model's `step` is mostly
+/// such layers (the MLPerf Tiny streaming wake word model's 128-channel ones
+/// went from 7.4 to 4.7 cycles per product on the F411, 2026-11-28). Shorter
+/// rows keep the per-output loop: on the KWS-shaped network's 16-input dense
+/// head the widened form took 27% more cycles on the F411 and 13% on the L031.
+#[inline(always)]
+fn pointwise_pixel<'r, const C: usize, const F: usize>(
+    in_pixel: &[i8; C],
+    out_pixel: &mut [i8; F],
+    weights: &[[i8; C]; F],
+    biases: Option<&[i32; F]>,
+    zero_point: i8,
+    mut rqs: impl Iterator<Item = &'r Requantizer>,
+) {
+    if C < PAIR_MIN_CHANNELS {
+        let filters = out_pixel.iter_mut().zip(weights).zip(rqs);
+        for (f, ((out, row), rq)) in filters.enumerate() {
+            let acc =
+                bias_of(biases, f).wrapping_add(dot_with_zero_point(in_pixel, row, zero_point));
+            *out = rq.apply(acc);
+        }
+        return;
+    }
+    let x: [i32; C] = core::array::from_fn(|c| {
+        in_pixel.get(c).map_or(0, |&v| i32::from(v)) - i32::from(zero_point)
+    });
+    let mut outs = out_pixel.chunks_exact_mut(4);
+    let mut rows = weights.chunks_exact(4);
+    let mut f = 0;
+    for (out4, rows4) in (&mut outs).zip(&mut rows) {
+        let mut acc = [0i32; 4];
+        if let [r0, r1, r2, r3] = rows4 {
+            for (c, &x) in x.iter().enumerate() {
+                let w = |r: &[i8; C]| r.get(c).map_or(0, |&w| i32::from(w));
+                acc[0] = acc[0].wrapping_add(w(r0) * x);
+                acc[1] = acc[1].wrapping_add(w(r1) * x);
+                acc[2] = acc[2].wrapping_add(w(r2) * x);
+                acc[3] = acc[3].wrapping_add(w(r3) * x);
+            }
+        }
+        for (out, acc) in out4.iter_mut().zip(acc) {
+            if let Some(rq) = rqs.next() {
+                *out = rq.apply(bias_of(biases, f).wrapping_add(acc));
+            }
+            f += 1;
+        }
+    }
+    let filters = outs
+        .into_remainder()
+        .iter_mut()
+        .zip(rows.remainder())
+        .zip(rqs);
+    for ((out, row), rq) in filters {
+        let dot = row
+            .iter()
+            .zip(&x)
+            .fold(0i32, |acc, (&w, &x)| acc.wrapping_add(i32::from(w) * x));
+        *out = rq.apply(bias_of(biases, f).wrapping_add(dot));
+        f += 1;
     }
 }
 
@@ -1055,5 +1114,82 @@ impl<const C: usize, const F: usize> QPointwiseConv2DPerChannel<'_, C, F> {
             self.input_zero_point,
             rqs,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::int8::QDensePerChannel;
+
+    /// xorshift64*: the test's own deterministic draws.
+    struct Draws(u64);
+
+    impl Draws {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+        }
+        fn i8(&mut self) -> i8 {
+            (self.next() >> 56) as u8 as i8
+        }
+        fn range(&mut self, lo: i64, hi: i64) -> i64 {
+            lo + (self.next() >> 1) as i64 % (hi - lo + 1)
+        }
+    }
+
+    /// A pointwise layer on one pixel computes what the dense layer does on
+    /// that pixel's channels (the C++'s pointwise layer, which the dense one
+    /// ports): the widened four-filter path from 32 channels on included,
+    /// with remainders of every length.
+    fn one_pixel_equals_dense<const C: usize, const F: usize>(seed: u64) {
+        let mut d = Draws(seed);
+        for trial in 0..64 {
+            let weights: [[i8; C]; F] = core::array::from_fn(|_| core::array::from_fn(|_| d.i8()));
+            let biases: [i32; F] = core::array::from_fn(|_| d.range(-40_000, 40_000) as i32);
+            let rqs: [Requantizer; F] = core::array::from_fn(|_| Requantizer {
+                multiplier: d.range(1 << 30, (1 << 31) - 1) as i32,
+                shift: d.range(-2, 14) as i32,
+                zero_point: d.i8(),
+                qmin: d.range(-128, 0) as i8,
+                qmax: d.range(0, 127) as i8,
+            });
+            let zero_point = d.i8();
+            let input: [i8; C] = core::array::from_fn(|_| d.i8());
+            let with_bias = trial % 3 != 0;
+            let dense = QDensePerChannel {
+                weights: &weights,
+                biases: with_bias.then_some(&biases),
+                input_zero_point: zero_point,
+                requantizers: &rqs,
+            };
+            let pointwise = QPointwiseConv2DPerChannel {
+                weights: &weights,
+                biases: with_bias.then_some(&biases),
+                input_zero_point: zero_point,
+                requantizers: &rqs,
+            };
+            let mut out = [[[0i8; F]; 1]; 1];
+            pointwise.forward(&[[input]], &mut out);
+            assert_eq!(
+                out[0][0],
+                dense.forward(&input),
+                "C={C} F={F} trial {trial}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_pixel_pointwise_equals_dense() {
+        one_pixel_equals_dense::<8, 3>(1);
+        one_pixel_equals_dense::<31, 5>(2);
+        one_pixel_equals_dense::<32, 1>(3);
+        one_pixel_equals_dense::<32, 4>(4);
+        one_pixel_equals_dense::<33, 5>(5);
+        one_pixel_equals_dense::<40, 7>(6);
+        one_pixel_equals_dense::<128, 9>(7);
+        one_pixel_equals_dense::<128, 32>(8);
     }
 }

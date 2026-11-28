@@ -29,9 +29,39 @@ break the API).
   in a 1,536-byte arena. All 17,970 outputs on the UCI optical digits test set
   equal TFLite Micro's, and the output files are byte-identical to the C++
   example's. Needs Rust 1.88, as `onnx_digits_int8` does.
+- Streaming, ported from tinymind (C++) v20.0's code generator: the TFLite
+  importer's `--streaming` writes `step(&frame, &mut state, &mut arena)`,
+  which runs a model over a window of frames one new frame per call, keeping
+  in a caller-owned state the last frames each layer still needs; from
+  `RECEPTIVE_FRAMES` frames after `reset` on, its output is the whole-window
+  model's for the window ending at that frame, bit for bit.
+- Every arena module (TFLite and ONNX importers) now has a `Hook` trait,
+  called by `forward_with_hook` / `step_with_hook` around every layer with
+  its output and grid (`LAYER_OUTPUT_SIZES`, `LAYER_OUTPUT_SCALES`,
+  `LAYER_OUTPUT_ZERO_POINTS`), and, outside streaming modules,
+  `forward_layer`, which runs one layer (`INPUT_LAST_READER`: the last layer
+  that reads the input).
+- In the repository: the board benchmark's `mlperf-sww` workload and
+  `tools/import_tflite/mlperf.py sww`, the MLPerf Tiny streaming wake word
+  model through the TFLite importer, with tinymind (C++)'s output hash both
+  ways: on the Cortex-M4F 3,554,643 cycles over a window and 285,102 per
+  `step`, 35% and 18% fewer than tinymind (C++)'s portable build. Verified
+  against tinymind (C++) v20.0 (`TINYMIND_REF` dd53070).
+- The `tflite_streaming_int8` example, a port of tinymind (C++)'s: a 1D CNN
+  that detects a bearing fault in a machine's vibration, from the `.tflite`
+  file that example commits, run with `forward` over whole windows and with
+  `step` one 20 ms frame at a time (16-byte frame, 24-byte arena, 560 bytes of
+  state). All 1,536 outputs of each equal TFLite Micro's, and the output files
+  are byte-identical to the C++ example's. Needs Rust 1.88.
 
 ### Changed
 
+- A faster `QPointwiseConv2D` / `QPointwiseConv2DPerChannel` on a single
+  pixel with 32 or more input channels, same results: the input minus its
+  zero point is widened once and four filters run per pass. A streaming
+  model's `step` is mostly such layers: the MLPerf Tiny streaming wake word
+  model's `step` went from 386,669 to 285,102 cycles on the Cortex-M4F, 18%
+  fewer than tinymind (C++)'s portable build.
 - The MLPerf benchmark translator is now
   `tools/import_tflite/tflite_translator.py` (it was
   `tinymind_import_tflite.py`, the name tinymind (C++)'s importer, ported

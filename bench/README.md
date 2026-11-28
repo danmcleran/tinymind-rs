@@ -85,8 +85,8 @@ samples, so the numbers sit next to the tinymind (C++) ones.
   tinymind (C++)'s, which TFLM also produces. **`kws-profile`**: the same with
   per-layer timing.
 - **`mlperf-kws`** (F411 only): the MLPerf Tiny keyword-spotting reference model
-  (DS-CNN, 49x10 MFCC input, 12 classes), translated from its `.tflite` by
-  `tools/import_tflite`. Generate it first with `python3 -I
+  (DS-CNN, 49x10 MFCC input, 12 classes), translated from its `.tflite` by the
+  TFLite translator (`tools/import_tflite/tflite_translator.py`). Generate it first with `python3 -I
   tools/import_tflite/mlperf.py kws --out bench/src/gen/mlperf_kws.rs --data
   bench/src/gen/mlperf_kws_data.rs` (a Python with `tflite`; the model is
   downloaded, Apache-2.0, not committed), then `WORKLOADS="mlperf-kws"
@@ -97,6 +97,13 @@ samples, so the numbers sit next to the tinymind (C++) ones.
   way: `mlperf.py ic --out bench/src/gen/mlperf_ic.rs --data
   bench/src/gen/mlperf_ic_data.rs`, then `WORKLOADS="mlperf-ic" bench/run.sh
   f411`.
+- **`mlperf-sww`** (F411 only): the MLPerf Tiny v1.3 streaming wake word model
+  through the TFLite importer, `forward` over the whole window and `step` over
+  one frame, in one image: `mlperf.py sww --out bench/src/gen/mlperf_sww.rs
+  --out-stream bench/src/gen/mlperf_sww_stream.rs --data
+  bench/src/gen/mlperf_sww_data.rs`, then `WORKLOADS="mlperf-sww" bench/run.sh
+  f411`. It also prints each layer's cycles in one step, through the
+  generated module's hook.
 - **baseline** (no workload feature): the MLP harness with a do-nothing network,
   for size and stack deltas. **`profile`**: the MLP with per-layer timing.
 
@@ -202,11 +209,13 @@ sensitive to placement (see below).
 | Digits CNN from ONNX, int8 / int4 / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x4C676A3B`) | match | match |
 | MLPerf Tiny DS-CNN (translated from TFLite) output hash = tinymind (C++)'s (`0xF623A166`) | match | - |
 | MLPerf Tiny ResNet-8 (translated from TFLite) output hash = tinymind (C++)'s (`0x8897F6ED`) | match | - |
+| MLPerf Tiny streaming wake word (imported from TFLite), `forward` and `step`: output hash = tinymind (C++)'s (`0x9D79D229`) | match | - |
 | MLP accuracy | 346/360 (96.11%) | 31/32 (96.88%) |
 
 Every tinymind (C++) and TFLM figure below is from tinymind (C++)'s `-O3` builds
 (`benchmarks/framework_comparison_f411`, its `results/raw_*_O3.txt`), as
-re-measured for tinymind (C++) v18.2. Its summary
+re-measured for tinymind (C++) v18.2 (the MLPerf and tier1 digits figures are
+from its v20.0 results, as their sections say). Its summary
 reports list RAM as the larger of the `-O2` and `-O3` builds, so the RAM figures
 here are recomputed from the `-O3` raw results.
 
@@ -626,6 +635,42 @@ Same method and caveats. Test inputs are 24,576 B.
 - The 16-bit path on the M0+ (no DSP): a 10x10x8 3x3 convolution measured
   675,064 cycles against 835,734 on the previous path (F411: 303,574 against
   451,012), with the same output.
+
+### MLPerf Tiny streaming wake word, imported from TFLite
+
+The v1.3 model (a 1D DS-CNN over 30 frames of 40 log-mel values, 3 classes)
+through the TFLite importer, as tinymind (C++)'s `be_tinymind_sww.cpp`:
+`forward` over the whole window on make_mlperf.py's 8 windows of seeded quiet
+frames, and `step` on each window's newest frame after an untimed `reset` and
+replay of the frames before it (median of 33). Both hashes equal
+`TM_MLPERF_SWW_HASH` (0x9D79D229). C++ and TFLM figures are tinymind (C++)'s
+(`results/REPORT_mlperf.md` at v20.0, `-O3`), which builds each form as its own
+image; here one image holds both modules (163,112 B of text, the weights
+twice). Measured 2026-11-28 (rustc 1.100.0).
+
+| F411, 100 MHz, cycles | `forward`, one window | `step`, one frame |
+|---|---:|---:|
+| **tinymind-rs** | **3,554,643** (35.5 ms) | **285,102** (2.85 ms) |
+| tinymind (C++), scalar | 5,477,628 | 348,939 |
+| tinymind (C++), +SMLAD | 2,121,407 | 170,473 |
+| TFLM int8 (CMSIS-NN), whole window | 2,917,973 | – |
+| TFLM int8 (reference kernels), whole window | 14,480,446 | – |
+
+- Arena 6,656 B for `forward`; 160 B and 3,960 B of state for `step`, as
+  tinymind (C++)'s.
+- Per layer of one step (through the generated hook; cycles): dwconv0 5,335,
+  conv1 (40 -> 128) 32,129, dwconv2 17,739, conv3 (128 -> 128) 77,059, dwconv4
+  23,911, conv5 (128 -> 128) 77,732, dwconv6 29,241, conv7 (128 -> 32)
+  19,449, fc9 848, softmax10 1,302.
+- The pointwise layers of a step run on one frame, as dense layers. They
+  first took 386,669 cycles per step (11% more than the C++ scalar build;
+  conv3 120,769, 7.4 cycles per product). Widening the input minus its zero
+  point once per layer: 342,039. Four filters per pass over the widened input:
+  285,102 (conv3 77,059, 4.7 per product); `forward` 3,566,375 -> 3,554,643.
+  Only from 32 input channels on: on the KWS-shaped network's 16-input dense
+  head the widened form took 27% more cycles on the F411 and 13% on the L031,
+  so that image is unchanged. Not measured on the M0+ (no single-frame
+  pointwise layer of 32 channels or more runs there).
 
 ### Decision trees, imported from scikit-learn
 
