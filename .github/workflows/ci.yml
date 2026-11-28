@@ -110,11 +110,12 @@ jobs:
           cargo test --all-features --manifest-path "$(ls -d target/package/tinymind-*/ | head -1)Cargo.toml"
       - name: cargo test on MSRV (${{ steps.toolchain.outputs.msrv }})
         if: success() || failure()
-        # Every target but onnx_digits_int8's example and golden test: their
-        # generated models use the ONNX importer's arena option, which needs
-        # Rust 1.88 (`as_chunks`). The library itself builds on the MSRV.
+        # Every target but the onnx_digits_int8 and tflite_digits_int8
+        # examples and golden tests: their generated models use the importers'
+        # arena option, which needs Rust 1.88 (`as_chunks`). The library itself
+        # builds on the MSRV.
         run: |
-          skip='^(onnx_digits_int8|onnx_digits_golden)$'
+          skip='^(onnx_digits_int8|onnx_digits_golden|tflite_digits_int8|tflite_digits_golden)$'
           targets=()
           for f in tests/*.rs; do
             t="$(basename "$f" .rs)"; [[ "$t" =~ $skip ]] || targets+=(--test "$t")
@@ -178,9 +179,11 @@ jobs:
           g++ --version
       # The importer checks in compare-with-cpp.sh need numpy (PyTorch
       # importer), scikit-learn, XGBoost and LightGBM (tree importer) and
-      # tflite with flatbuffers (TFLite translator), onnx (ONNX importer), and
-      # LiteRT (ai-edge-litert, TFLite's reference kernels for the translator's
-      # operator tests). The committed example models are retrained and must
+      # tflite with flatbuffers (TFLite translator and the TFLite importer's
+      # test models), onnx (ONNX importer), and LiteRT (ai-edge-litert,
+      # TFLite's reference kernels for the translator's operator tests). The
+      # TFLite importer's TFLite Micro comparison needs tflite-micro, whose
+      # wheels need Python 3.12; it runs locally, as tinymind's does. The committed example models are retrained and must
       # come out identical, so every package that can touch training is pinned.
       - name: Python with numpy and the tree libraries
         run: |

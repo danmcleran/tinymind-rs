@@ -1066,6 +1066,28 @@ ARENA_VIEWS = [
 ]
 
 
+# TFLite's integer MEAN, for a module with a Mean record.
+MEAN_FN = [
+    "/// TFLite's integer MEAN over height and width (TFLite Micro's `QuantizedMeanOrSum`):",
+    "/// per channel, the sum of `x - zero_point` over every pixel through one requantizer",
+    "/// whose multiplier folds in 1 / (H * W).",
+    "fn mean<const H: usize, const W: usize, const C: usize>(",
+    "    input: &[[[i8; C]; W]; H],",
+    "    zero_point: i32,",
+    "    requantizer: &Requantizer,",
+    ") -> [i8; C] {",
+    "    let mut sums = [0i32; C];",
+    "    for pixel in input.as_flattened() {",
+    "        for (sum, &x) in sums.iter_mut().zip(pixel) {",
+    "            *sum = sum.wrapping_add(i32::from(x) - zero_point);",
+    "        }",
+    "    }",
+    "    sums.map(|sum| requantizer.apply(sum))",
+    "}",
+    "",
+]
+
+
 def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int):
     """The plan constants and the body of `forward(&Input, &mut Arena)` for
     emit_rust_module's arena option: tinymind (C++)'s plan_memory over the
@@ -1160,8 +1182,10 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
 
             out_zeros = _zeros(shapes[i][1:], act)
             if kind == "value":
-                body.append("    " + call.replace("{x0}", read(srcs[0]))
-                            .replace("{x0flat}", read_flat(srcs[0], extra)))
+                code = call.replace("{x0}", read(srcs[0]))
+                if "{x0flat}" in code:
+                    code = code.replace("{x0flat}", read_flat(srcs[0], extra))
+                body.append("    " + code)
             elif kind == "into":
                 body += [f"    let mut out = {out_zeros};",
                          "    " + call.replace("{x0}", read(srcs[0])).replace("{y}", "&mut out") + ";",
@@ -1204,8 +1228,10 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
         if kind == "into":
             code = call.replace("{x0}", read(srcs[0])).replace("{y}", typed(i, "y", mut=True)) + ";"
         elif kind == "value":
-            code = (f"*{typed(i, 'y', mut=True)} = "
-                    + call.replace("{x0}", read(srcs[0])).replace("{x0flat}", read_flat(srcs[0], extra)) + ";")
+            value = call.replace("{x0}", read(srcs[0]))
+            if "{x0flat}" in value:
+                value = value.replace("{x0flat}", read_flat(srcs[0], extra))
+            code = f"*{typed(i, 'y', mut=True)} = {value};"
         elif kind == "add":
             a, b = srcs
             if in_place and in_place[0] == a:
@@ -1234,7 +1260,7 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
 
 def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
-                     activation_bits: int = 8, arena: bool = False) -> None:
+                     activation_bits: int = 8, arena: bool = False, source: str = "onnx") -> None:
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -1270,8 +1296,21 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     LAYER_NAMES and WEIGHT_BYTES. Each layer splits the arena around its
     output (`split_at_mut`) and views the parts as typed tensors with
     `as_chunks`, so the module needs Rust 1.88 (the crate itself builds on
-    1.85)."""
+    1.85).
+
+    source: "onnx", or "tflite" for the records tools/import_tflite's
+    parse_tflite_model writes. Those can carry what an ONNX model never does
+    (TFLite's fused-activation clamps on a layer's requantizers, AvgPool2D,
+    Mean, a softmax beta, LOGISTIC / TANH tables computed in TFLite Micro's
+    fixed point); the back end runs each as tinymind (C++)'s code generator
+    does: QAvgPool2D / QGlobalAvgPool2D with the clamp, TFLite's integer
+    MEAN as a window sum through one requantizer, and the record's own table.
+    None of them has an int16 form (activation_bits=16 refuses them, as the
+    C++ generator does)."""
     import numpy as np
+
+    if source not in ("onnx", "tflite"):
+        raise ValueError(f"source must be onnx or tflite, not {source!r}")
 
     if activation_bits not in (8, 16):
         raise ValueError(f"activation_bits must be 8 or 16, not {activation_bits}")
@@ -1280,6 +1319,14 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         raise ValueError("int4 layers take int8 activations; int4_dense and int4_conv need activation_bits=8")
     cg = _codegen() if (wide or int4_dense or int4_conv) else None
     act = "i16" if wide else "i8"
+    if wide:
+        for layer in layers:
+            if (layer.op_type in ("AvgPool2D", "Mean") or layer.lut is not None or layer.beta != 1.0
+                    or (layer.act_min, layer.act_max) != (-128, 127)):
+                raise ValueError(f"{layer.name}: activation_bits=16 does not cover this record "
+                                 "(a TFLite pool, mean, fixed-point activation table, softmax beta or "
+                                 "fused-activation clamp)")
+    uses_mean = False
 
     decls: list[str] = []
     body: list[str] = []
@@ -1403,6 +1450,40 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"    {tag}.forward({ref(x)}, &mut {out});")
             steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
             continue
+        elif layer.op_type in ("AvgPool2D", "Mean"):
+            h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
+            reads(layer, x, ("map", h, w, c), "an average" if layer.op_type == "Mean" else "an average pool")
+            if layer.op_type == "Mean":
+                uses_mean = True
+                tag = f"MEAN{i}"
+                decls.append(f"/// {what}: TFLite's integer MEAN over height and width, {h}x{w}x{c} -> "
+                             f"1x1x{c}: per channel the sum of x - ({layer.input_zp}) through one requantizer "
+                             f"whose multiplier folds in 1/{h * w}.")
+                decls.append(f"static {tag}_REQUANTIZER: Requantizer = "
+                             f"{_rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min, layer.act_max)};\n")
+                call = f"[[mean({{x0}}, {layer.input_zp}, &{tag}_REQUANTIZER)]]"
+                shapes[i] = ("map", 1, 1, c)
+            else:
+                kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
+                oh, ow = g["OutputHeight"], g["OutputWidth"]
+                tag = f"AVGPOOL{i}"
+                clamp = f"qmin: {layer.act_min}, qmax: {layer.act_max}"
+                shapes[i] = ("map", oh, ow, c)
+                if kh == h and kw == w:
+                    decls.append(f"/// {what}: global average pool, {h}x{w}x{c} -> 1x1x{c}.")
+                    decls.append(f"static {tag}: QGlobalAvgPool2D = QGlobalAvgPool2D {{ {clamp} }};\n")
+                    call = f"[[{tag}.forward({{x0}})]]"
+                else:
+                    decls.append(f"/// {what}: {kh}x{kw} average pool, stride {sh}x{sw}, {h}x{w}x{c} -> "
+                                 f"{oh}x{ow}x{c}.")
+                    decls.append(f"static {tag}: QAvgPool2D<{kh}, {kw}, {sh}, {sw}> = QAvgPool2D {{ {clamp} }};\n")
+                    out = new_buffer(i, shapes[i])
+                    body.append(f"    {tag}.forward({ref(x)}, &mut {out});")
+                    steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
+                    continue
+            body.append(f"    let v{i} = {call.replace('{x0}', ref(x))};")
+            steps.append((i, "value", call, None))
+            continue
         elif layer.op_type == "Add":
             y = layer.sources[1]
             if x >= 0 or y >= 0:
@@ -1432,7 +1513,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 decls.append(f"static {tag}: QAdd = QAdd {{ input_a_zero_point: {layer.input_zp}, "
                              f"input_b_zero_point: {layer.input_b_zp}, left_shift: 20, input_a_multiplier: {ma}, "
                              f"input_a_shift: {sa}, input_b_multiplier: {mb}, input_b_shift: {sb}, "
-                             f"output_requantizer: {_rq_literal(mo, so, layer.output_zp)} }};\n")
+                             f"output_requantizer: {_rq_literal(mo, so, layer.output_zp, layer.act_min, layer.act_max)} "
+                             "};\n")
             shapes[i] = shape
             if shape[0] == "map":
                 out = new_buffer(i, shape)
@@ -1462,7 +1544,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 body.append(f"    {tag}.forward({ref(x)}, &mut v{i});")
                 steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
                 continue
-            mult, left, diff_min = build_softmax(layer.input_scale)
+            mult, left, diff_min = build_softmax(layer.input_scale, layer.beta)
             decls.append(f"/// {what}: softmax over {s[1]} logits, output on the 1/256 grid.")
             decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
                          f"input_left_shift: {left}, diff_min: {diff_min} }};\n")
@@ -1497,9 +1579,16 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                     return f"apply_lut({v}, &{tag})"
             else:
                 tag = f"{layer.op_type.upper()}{i}_LUT"
-                lut = build_lut(layer.op_type, layer.input_scale, layer.input_zp,
-                                layer.output_scale, layer.output_zp)
-                decls.append(f"/// {what}: {layer.op_type.lower()} as a table from the input grid "
+                if layer.lut is not None:
+                    lut = [int(v) for v in layer.lut]
+                    if len(lut) != 256 or any(v < -128 or v > 127 for v in lut):
+                        raise ValueError(f"{layer.name}: a lookup table needs 256 int8 entries")
+                    how = "TFLite Micro's fixed-point results, as a table"
+                else:
+                    lut = build_lut(layer.op_type, layer.input_scale, layer.input_zp,
+                                    layer.output_scale, layer.output_zp)
+                    how = "a table"
+                decls.append(f"/// {what}: {layer.op_type.lower()} as {how} from the input grid "
                              f"(scale {_f32_literal(layer.input_scale)}, zero point {layer.input_zp}) to "
                              f"the output's ({_f32_literal(layer.output_scale)}, {layer.output_zp}).")
                 decls.append(f"static {tag}: [i8; LUT_SIZE] = {_rust_nested(np.array(lut))};\n")
@@ -1545,7 +1634,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             if q4.biases is not None:
                 decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(np.array(q4.biases))};")
                 biases = f"Some(&{tag}_BIASES)"
-            rqs = "[" + ", ".join(_rq_literal(m, s, layer.output_zp) for m, s in zip(q4.multipliers, q4.shifts)) + "]"
+            rqs = "[" + ", ".join(_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
+                                  for m, s in zip(q4.multipliers, q4.shifts)) + "]"
             decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = {rqs};")
             if layer.op_type == "Dense":
                 ty, dims = "QDenseInt4", f"{g['NumInputs']}, {g['NumOutputs']}, {len(packed)}"
@@ -1591,14 +1681,17 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 biases = f"Some(&{tag}_BIASES)"
             if layer.per_channel or ty == "QDepthwiseConv2D":
                 if layer.per_channel:
-                    rqs = "[" + ", ".join(_rq_literal(m, s, layer.output_zp)
+                    rqs = "[" + ", ".join(_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
                                           for m, s in zip(layer.multipliers, layer.shifts)) + "]"
                 else:  # one requantizer for every channel
-                    rqs = f"[{_rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp)}; {n_out}]"
+                    rqs = (f"[{_rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min, layer.act_max)}; "
+                           f"{n_out}]")
                 decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = {rqs};")
                 rq_field = f"requantizers: &{tag}_REQUANTIZERS"
             else:
-                rq_field = f"requantizer: {_rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp)}"
+                rq = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min,
+                                 layer.act_max)
+                rq_field = f"requantizer: {rq}"
             decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: &{tag}_WEIGHTS, "
                          f"biases: {biases}, input_zero_point: {layer.input_zp}, {rq_field} }};\n")
         shapes[i] = new_shape
@@ -1628,17 +1721,24 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         in_scale, in_zp = cg.int16_grid(in_scale, in_zp).scale, 0
         if layers[-1].op_type != "Softmax":
             out_scale, out_zp = cg.int16_grid(out_scale, out_zp).scale, 0
-    lines = [f"//! `{name}`: generated by tinymind-rs tools/import_onnx/tinymind_import_onnx.py",
-             "//! from an int8 ONNX model quantized by ONNX Runtime. Do not edit; regenerate",
-             "//! from the model instead."]
+    if source == "tflite":
+        lines = [f"//! `{name}`: generated by tinymind-rs tools/import_tflite/tinymind_import_tflite.py",
+                 "//! from an int8 TensorFlow Lite model. Do not edit; regenerate from the model",
+                 "//! instead."]
+    else:
+        lines = [f"//! `{name}`: generated by tinymind-rs tools/import_onnx/tinymind_import_onnx.py",
+                 "//! from an int8 ONNX model quantized by ONNX Runtime. Do not edit; regenerate",
+                 "//! from the model instead."]
     if model_note:
         lines += [f"//! {line}".rstrip() for line in model_note.splitlines()]
     lines += ["//!",
               f"//! Integer-only and `no_std`: {'int16' if wide else 'int8'} input in the `INPUT` grid, "
               f"{'int16' if wide else 'int8'} output in the",
               "//! `OUTPUT` grid (real value = `SCALE * (q - ZERO_POINT)`). Feature maps are NHWC",
-              "//! without the batch axis, `[row][column][channel]`: the transpose of the NCHW",
-              "//! tensor the ONNX model takes.",
+              *(["//! without the batch axis, `[row][column][channel]`, as the TFLite model",
+                 "//! stores them."] if source == "tflite" else
+                ["//! without the batch axis, `[row][column][channel]`: the transpose of the NCHW",
+                 "//! tensor the ONNX model takes."]),
               "",
               "// Not every program uses every constant.",
               "#![allow(dead_code)]",
@@ -1658,7 +1758,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     lines.append(f"pub type Output = {_rust_type(shape[1:], act)};")
     softmax_note = (" The last layer is a softmax: its output is on TFLite's\n/// probability grid, "
                     "1/256, not on the 1/255 grid ONNX Runtime gives it."
-                    if layers[-1].op_type == "Softmax" else "")
+                    if layers[-1].op_type == "Softmax" and source == "onnx" else "")
     lines += [f"/// Scale of the input tensor.\npub const INPUT_SCALE: f32 = {_f32_literal(in_scale)};",
               f"/// Zero point of the input tensor.\npub const INPUT_ZERO_POINT: {act} = {in_zp};",
               f"/// Scale of the output tensor.{softmax_note}\npub const OUTPUT_SCALE: f32 = {_f32_literal(out_scale)};",
@@ -1667,6 +1767,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     if arena:
         lines += plan_lines
     lines += decls
+    if uses_mean:
+        lines += MEAN_FN
     if arena:
         lines += ARENA_VIEWS
         lines += ["/// Run the network on an input in the `INPUT` grid, with every intermediate",

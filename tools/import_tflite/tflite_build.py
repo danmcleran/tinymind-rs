@@ -2,12 +2,15 @@
 TensorFlow: the flatbuffer is written with the `tflite` package's schema
 builders.
 
-A `Graph` holds tensors and operators; `conv`, `mul`, `pad` and `concat` add a
-layer with deterministic random int8 weights and int32 biases, and calibrate
+A `Graph` holds tensors and operators; `conv`, `depthwise`, `dense`, `add`,
+`mul`, `pad`, `concat`, the pools, `mean`, `softmax`, `logistic`, `tanh`,
+`relu` and `reshape` add a layer (those with weights get deterministic random
+int8 weights and int32 biases) and calibrate
 each new activation's scale from a float forward pass over sample inputs, so
 outputs spread over the int8 range rather than saturating; a fused ReLU's
 output covers the values before the ReLU, so the ReLU clips. `build()` returns
-the `.tflite` bytes. Only what the tests need is supported.
+the `.tflite` bytes, optionally behind a float input (QUANTIZE) and a float
+output (DEQUANTIZE). Only what the tests need is supported.
 """
 
 import flatbuffers
@@ -16,7 +19,20 @@ import tflite
 
 _INT8 = tflite.TensorType.INT8
 _INT32 = tflite.TensorType.INT32
-_ACT = {"none": tflite.ActivationFunctionType.NONE, "relu": tflite.ActivationFunctionType.RELU}
+_FLOAT32 = tflite.TensorType.FLOAT32
+_ACT = {"none": tflite.ActivationFunctionType.NONE, "relu": tflite.ActivationFunctionType.RELU,
+        "relu6": tflite.ActivationFunctionType.RELU6,
+        "relu_n1_to_1": tflite.ActivationFunctionType.RELU_N1_TO_1}
+
+
+def _apply_act(y: np.ndarray, act: str) -> np.ndarray:
+    if act == "relu":
+        return np.maximum(y, 0)
+    if act == "relu6":
+        return np.clip(y, 0, 6)
+    if act == "relu_n1_to_1":
+        return np.clip(y, -1, 1)
+    return y
 
 
 class _Tensor:
@@ -68,8 +84,9 @@ class Graph:
             self.opcodes.append(code)
         self.ops.append((self.opcodes.index(code), list(inputs), list(outputs), options_type, options))
 
-    def conv(self, x: int, filters: int, k: int, padding: str = "same", act: str = "none") -> int:
-        """CONV_2D, stride 1, per-channel weights."""
+    def conv(self, x: int, filters: int, k: int, padding: str = "same", act: str = "none",
+             stride: int = 1) -> int:
+        """CONV_2D, per-channel weights."""
         _, H, W, C = self.tensors[x].shape
         w = self.rng.integers(-127, 128, (filters, k, k, C)).astype(np.int8)
         ws = (self.rng.uniform(0.005, 0.03, filters)).astype(np.float32)
@@ -78,24 +95,164 @@ class Graph:
         bs = (np.float64(s_in) * ws.astype(np.float64)).astype(np.float32)
         wt = self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * filters, w, 0, "w"))
         bt = self._add(_Tensor(b.shape, _INT32, [float(v) for v in bs], [0] * filters, b, 0, "b"))
-        xr = self._real(x)
-        if padding == "same":
-            p = (k - 1) // 2
-            xr = np.pad(xr, ((0, 0), (p, k - 1 - p), (p, k - 1 - p), (0, 0)))
-        OH, OW = xr.shape[1] - k + 1, xr.shape[2] - k + 1
+        xr = self._pad_same(self._real(x), k, stride) if padding == "same" else self._real(x)
+        OH, OW = (xr.shape[1] - k) // stride + 1, (xr.shape[2] - k) // stride + 1
         wf = w.astype(np.float64) * ws[:, None, None, None]
         y = np.zeros((xr.shape[0], OH, OW, filters))
         for i in range(OH):
             for j in range(OW):
-                y[:, i, j, :] = np.einsum("nhwc,fhwc->nf", xr[:, i:i + k, j:j + k, :], wf)
+                win = xr[:, i * stride:i * stride + k, j * stride:j * stride + k, :]
+                y[:, i, j, :] = np.einsum("nhwc,fhwc->nf", win, wf)
         y += b * bs.astype(np.float64)
-        # A fused ReLU's output is calibrated over the values before it, so its
-        # zero point lies above -128 and the ReLU clips something (a real
-        # converter calibrates after it, where a fused ReLU changes nothing).
-        out = self._activation(np.maximum(y, 0) if act == "relu" else y, "conv", cover=y)
+        # A fused activation's output is calibrated over the values before it,
+        # so it clips something (a real converter calibrates after it, where a
+        # fused ReLU changes nothing).
+        out = self._activation(_apply_act(y, act), "conv", cover=y)
         opts = {"padding": tflite.Padding.SAME if padding == "same" else tflite.Padding.VALID,
-                "act": _ACT[act]}
+                "act": _ACT[act], "stride": stride}
         self._op(tflite.BuiltinOperator.CONV_2D, [x, wt, bt], [out], tflite.BuiltinOptions.Conv2DOptions, opts)
+        return out
+
+    @staticmethod
+    def _pad_same(xr: np.ndarray, k: int, stride: int) -> np.ndarray:
+        """TFLite's SAME padding of a [N, H, W, C] float map (extra row and
+        column at the bottom and right)."""
+        pads = []
+        for size in xr.shape[1:3]:
+            out = (size + stride - 1) // stride
+            total = max((out - 1) * stride + k - size, 0)
+            pads.append((total // 2, total - total // 2))
+        return np.pad(xr, ((0, 0), pads[0], pads[1], (0, 0)))
+
+    def depthwise(self, x: int, k: int, padding: str = "same", act: str = "none", stride: int = 1,
+                  per_channel: bool = True) -> int:
+        """DEPTHWISE_CONV_2D, depth multiplier 1."""
+        _, H, W, C = self.tensors[x].shape
+        w = self.rng.integers(-127, 128, (1, k, k, C)).astype(np.int8)
+        n_scales = C if per_channel else 1
+        ws = (self.rng.uniform(0.01, 0.05, n_scales)).astype(np.float32)
+        s_in, _ = self._q(x)
+        b = self.rng.integers(-2000, 2000, C).astype(np.int32)
+        bs = (np.float64(s_in) * np.resize(ws, C).astype(np.float64)).astype(np.float32)
+        wt = self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * n_scales, w, 3, "dw_w"))
+        bt = self._add(_Tensor(b.shape, _INT32, [float(v) for v in bs], [0] * C, b, 0, "dw_b"))
+        xr = self._pad_same(self._real(x), k, stride) if padding == "same" else self._real(x)
+        OH, OW = (xr.shape[1] - k) // stride + 1, (xr.shape[2] - k) // stride + 1
+        wf = w[0].astype(np.float64) * np.resize(ws, C)[None, None, :]
+        y = np.zeros((xr.shape[0], OH, OW, C))
+        for i in range(OH):
+            for j in range(OW):
+                win = xr[:, i * stride:i * stride + k, j * stride:j * stride + k, :]
+                y[:, i, j, :] = np.einsum("nhwc,hwc->nc", win, wf)
+        y += b * bs.astype(np.float64)
+        out = self._activation(_apply_act(y, act), "dwconv", cover=y)
+        opts = {"padding": tflite.Padding.SAME if padding == "same" else tflite.Padding.VALID,
+                "act": _ACT[act], "stride": stride}
+        self._op(tflite.BuiltinOperator.DEPTHWISE_CONV_2D, [x, wt, bt], [out],
+                 tflite.BuiltinOptions.DepthwiseConv2DOptions, opts)
+        return out
+
+    def dense(self, x: int, units: int, per_channel: bool = False, act: str = "none",
+              bias: bool = True, gain: float = 1.0) -> int:
+        """FULLY_CONNECTED over the input flattened (NHWC order), batch 1.
+        gain scales the weight scales (and so the outputs), e.g. to keep a
+        following softmax or LOGISTIC off its rails."""
+        n_in = int(np.prod(self.tensors[x].shape[1:]))
+        w = self.rng.integers(-127, 128, (units, n_in)).astype(np.int8)
+        n_scales = units if per_channel else 1
+        ws = (gain * self.rng.uniform(0.003, 0.02, n_scales)).astype(np.float32)
+        s_in, _ = self._q(x)
+        inputs = [x, self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * n_scales, w, 0, "fc_w"))]
+        xr = self._real(x).reshape(len(self.samples), n_in)
+        y = xr @ (w.astype(np.float64) * np.resize(ws, units)[:, None]).T
+        if bias:
+            b = self.rng.integers(-3000, 3000, units).astype(np.int32)
+            bs = (np.float64(s_in) * np.resize(ws, units).astype(np.float64)).astype(np.float32)
+            # A per-tensor layer's bias has one scale (TFLite reads a bias with
+            # several as per channel and checks its first scale against 0).
+            bias_scales = [float(v) for v in bs] if per_channel else [float(bs[0])]
+            inputs.append(self._add(_Tensor(b.shape, _INT32, bias_scales, [0] * len(bias_scales), b, 0, "fc_b")))
+            y += b * bs.astype(np.float64)
+        else:
+            inputs.append(-1)
+        out = self._activation(_apply_act(y, act), "fc", cover=y)
+        self._op(tflite.BuiltinOperator.FULLY_CONNECTED, inputs, [out],
+                 tflite.BuiltinOptions.FullyConnectedOptions, {"act": _ACT[act]})
+        return out
+
+    def add(self, a: int, b: int, act: str = "none") -> int:
+        y = self._real(a) + self._real(b)
+        out = self._activation(_apply_act(y, act), "add", cover=y)
+        self._op(tflite.BuiltinOperator.ADD, [a, b], [out], tflite.BuiltinOptions.AddOptions, {"act": _ACT[act]})
+        return out
+
+    def _pool(self, code: int, x: int, k: int, stride: int, act: str, reduce) -> int:
+        xr = self._real(x)
+        n, H, W, C = xr.shape
+        OH, OW = (H - k) // stride + 1, (W - k) // stride + 1
+        y = np.zeros((n, OH, OW, C))
+        for i in range(OH):
+            for j in range(OW):
+                y[:, i, j, :] = reduce(xr[:, i * stride:i * stride + k, j * stride:j * stride + k, :])
+        s, z = self._q(x)
+        out = self._add(_Tensor((1, OH, OW, C), _INT8, [float(s)], [z], name="pool"))
+        self.values[out] = _apply_act(y, act)
+        self._op(code, [x], [out], tflite.BuiltinOptions.Pool2DOptions,
+                 {"k": k, "stride": stride, "act": _ACT[act]})
+        return out
+
+    def max_pool(self, x: int, k: int, stride: int = None) -> int:
+        """MAX_POOL_2D, VALID; the output keeps the input's quantization."""
+        return self._pool(tflite.BuiltinOperator.MAX_POOL_2D, x, k, stride or k, "none",
+                          lambda win: win.max(axis=(1, 2)))
+
+    def avg_pool(self, x: int, k: int, stride: int = None, act: str = "none") -> int:
+        """AVERAGE_POOL_2D, VALID; the output keeps the input's quantization."""
+        return self._pool(tflite.BuiltinOperator.AVERAGE_POOL_2D, x, k, stride or k, act,
+                          lambda win: win.mean(axis=(1, 2)))
+
+    def mean(self, x: int, keep_dims: bool = False) -> int:
+        """MEAN over H and W, as Keras' GlobalAveragePooling2D converts."""
+        axes = self._add(_Tensor((2,), _INT32, None, None, np.array([1, 2], np.int32), name="axes"))
+        y = self._real(x).mean(axis=(1, 2), keepdims=keep_dims)
+        out = self._activation(y, "mean")
+        self._op(tflite.BuiltinOperator.MEAN, [x, axes], [out], tflite.BuiltinOptions.ReducerOptions,
+                 {"keep_dims": keep_dims})
+        return out
+
+    def _fixed(self, x: int, code: int, y: np.ndarray, scale: float, zp: int, name: str,
+               otype: int = 0, options: dict = None) -> int:
+        out = self._add(_Tensor((1,) + y.shape[1:], _INT8, [scale], [zp], name=name))
+        self.values[out] = y
+        self._op(code, [x], [out], otype, options or {})
+        return out
+
+    def softmax(self, x: int, beta: float = 1.0) -> int:
+        xr = self._real(x) * beta
+        e = np.exp(xr - xr.max(axis=-1, keepdims=True))
+        return self._fixed(x, tflite.BuiltinOperator.SOFTMAX, e / e.sum(axis=-1, keepdims=True), 1.0 / 256, -128,
+                           "softmax", tflite.BuiltinOptions.SoftmaxOptions, {"beta": beta})
+
+    def logistic(self, x: int) -> int:
+        return self._fixed(x, tflite.BuiltinOperator.LOGISTIC, 1 / (1 + np.exp(-self._real(x))), 1.0 / 256, -128,
+                           "sigmoid")
+
+    def tanh(self, x: int) -> int:
+        return self._fixed(x, tflite.BuiltinOperator.TANH, np.tanh(self._real(x)), 1.0 / 128, 0, "tanh")
+
+    def relu(self, x: int) -> int:
+        s, z = self._q(x)
+        return self._fixed(x, tflite.BuiltinOperator.RELU, np.maximum(self._real(x), 0), float(s), z, "relu")
+
+    def reshape(self, x: int, shape) -> int:
+        """RESHAPE to `shape` (batch first), with the shape as a constant
+        operand; the output keeps the input's quantization."""
+        st = self._add(_Tensor((len(shape),), _INT32, None, None, np.array(shape, np.int32), name="shape"))
+        s, z = self._q(x)
+        out = self._add(_Tensor(shape, _INT8, [float(s)], [z], name="reshape"))
+        self.values[out] = self._real(x).reshape((len(self.samples),) + tuple(shape[1:]))
+        self._op(tflite.BuiltinOperator.RESHAPE, [x, st], [out], tflite.BuiltinOptions.ReshapeOptions,
+                 {"shape": list(shape)})
         return out
 
     def mul(self, a: int, b: int, act: str = "none") -> int:
@@ -136,7 +293,25 @@ class Graph:
         for t in (a, b):
             self.tensors[t].scales, self.tensors[t].zps = [scale], [zp]
 
-    def build(self, output: int) -> bytes:
+    def build(self, output: int, float_input: bool = False, float_output: bool = False) -> bytes:
+        """The model's bytes. float_input: the model takes a float32 tensor and
+        QUANTIZEs it onto the int8 input's grid; float_output: it DEQUANTIZEs
+        its int8 output to float32."""
+        model_in, model_out = self.input, output
+        saved = (list(self.tensors), list(self.ops), list(self.opcodes))
+        if float_input:
+            model_in = self._add(_Tensor(self.tensors[self.input].shape, _FLOAT32, name="float_input"))
+            self._op(tflite.BuiltinOperator.QUANTIZE, [model_in], [self.input], 0, {})
+            self.ops.insert(0, self.ops.pop())
+        if float_output:
+            model_out = self._add(_Tensor(self.tensors[output].shape, _FLOAT32, name="float_output"))
+            self._op(tflite.BuiltinOperator.DEQUANTIZE, [output], [model_out], 0, {})
+        try:
+            return self._build(model_in, model_out)
+        finally:
+            self.tensors, self.ops, self.opcodes = saved
+
+    def _build(self, model_input: int, output: int) -> bytes:
         b = flatbuffers.Builder(1024)
 
         def ivec(values, dtype=np.int32):
@@ -183,11 +358,13 @@ class Graph:
 
         ops = []
         for opcode, inputs, outputs, otype, o in self.ops:
+            shape_vec = ivec(o["shape"]) if otype == tflite.BuiltinOptions.ReshapeOptions else None
+            opt = None
             if otype == tflite.BuiltinOptions.Conv2DOptions:
                 tflite.Conv2DOptionsStart(b)
                 tflite.Conv2DOptionsAddPadding(b, o["padding"])
-                tflite.Conv2DOptionsAddStrideW(b, 1)
-                tflite.Conv2DOptionsAddStrideH(b, 1)
+                tflite.Conv2DOptionsAddStrideW(b, o.get("stride", 1))
+                tflite.Conv2DOptionsAddStrideH(b, o.get("stride", 1))
                 tflite.Conv2DOptionsAddFusedActivationFunction(b, o["act"])
                 tflite.Conv2DOptionsAddDilationWFactor(b, 1)
                 tflite.Conv2DOptionsAddDilationHFactor(b, 1)
@@ -199,7 +376,46 @@ class Graph:
             elif otype == tflite.BuiltinOptions.PadOptions:
                 tflite.PadOptionsStart(b)
                 opt = tflite.PadOptionsEnd(b)
-            else:
+            elif otype == tflite.BuiltinOptions.DepthwiseConv2DOptions:
+                tflite.DepthwiseConv2DOptionsStart(b)
+                tflite.DepthwiseConv2DOptionsAddPadding(b, o["padding"])
+                tflite.DepthwiseConv2DOptionsAddStrideW(b, o["stride"])
+                tflite.DepthwiseConv2DOptionsAddStrideH(b, o["stride"])
+                tflite.DepthwiseConv2DOptionsAddDepthMultiplier(b, 1)
+                tflite.DepthwiseConv2DOptionsAddFusedActivationFunction(b, o["act"])
+                tflite.DepthwiseConv2DOptionsAddDilationWFactor(b, 1)
+                tflite.DepthwiseConv2DOptionsAddDilationHFactor(b, 1)
+                opt = tflite.DepthwiseConv2DOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.FullyConnectedOptions:
+                tflite.FullyConnectedOptionsStart(b)
+                tflite.FullyConnectedOptionsAddFusedActivationFunction(b, o["act"])
+                opt = tflite.FullyConnectedOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.AddOptions:
+                tflite.AddOptionsStart(b)
+                tflite.AddOptionsAddFusedActivationFunction(b, o["act"])
+                opt = tflite.AddOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.Pool2DOptions:
+                tflite.Pool2DOptionsStart(b)
+                tflite.Pool2DOptionsAddPadding(b, tflite.Padding.VALID)
+                tflite.Pool2DOptionsAddStrideW(b, o["stride"])
+                tflite.Pool2DOptionsAddStrideH(b, o["stride"])
+                tflite.Pool2DOptionsAddFilterWidth(b, o["k"])
+                tflite.Pool2DOptionsAddFilterHeight(b, o["k"])
+                tflite.Pool2DOptionsAddFusedActivationFunction(b, o["act"])
+                opt = tflite.Pool2DOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.ReducerOptions:
+                tflite.ReducerOptionsStart(b)
+                tflite.ReducerOptionsAddKeepDims(b, o["keep_dims"])
+                opt = tflite.ReducerOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.SoftmaxOptions:
+                tflite.SoftmaxOptionsStart(b)
+                tflite.SoftmaxOptionsAddBeta(b, o["beta"])
+                opt = tflite.SoftmaxOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.ReshapeOptions:
+                tflite.ReshapeOptionsStart(b)
+                tflite.ReshapeOptionsAddNewShape(b, shape_vec)
+                opt = tflite.ReshapeOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.ConcatenationOptions:
                 tflite.ConcatenationOptionsStart(b)
                 tflite.ConcatenationOptionsAddAxis(b, o["axis"])
                 tflite.ConcatenationOptionsAddFusedActivationFunction(b, tflite.ActivationFunctionType.NONE)
@@ -210,7 +426,8 @@ class Graph:
             tflite.OperatorAddInputs(b, iv)
             tflite.OperatorAddOutputs(b, ov)
             tflite.OperatorAddBuiltinOptionsType(b, otype)
-            tflite.OperatorAddBuiltinOptions(b, opt)
+            if opt is not None:
+                tflite.OperatorAddBuiltinOptions(b, opt)
             ops.append(tflite.OperatorEnd(b))
 
         def table_vector(items):
@@ -220,7 +437,7 @@ class Graph:
             return b.EndVector()
 
         tv, opv = table_vector(tensors), table_vector(ops)
-        inv, outv = ivec([self.input]), ivec([output])
+        inv, outv = ivec([model_input]), ivec([output])
         tflite.SubGraphStart(b)
         tflite.SubGraphAddTensors(b, tv)
         tflite.SubGraphAddInputs(b, inv)

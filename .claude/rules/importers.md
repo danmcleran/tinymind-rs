@@ -10,6 +10,9 @@ paths:
   - "examples/common/onnx_digits_*.rs"
   - "tests/onnx_digits_golden.rs"
   - "bench/src/digits.rs"
+  - "examples/tflite_digits_int8.rs"
+  - "examples/common/tflite_digits_*.rs"
+  - "tests/tflite_digits_golden.rs"
 ---
 
 # Importers (PyTorch, TFLite, trees) and their examples
@@ -36,7 +39,7 @@ C++ source: (tinymind importer + C++ runtime)
 
 The importer's two example models (sigmoid MLP, softmax classifier); the C++ program runs tinymind's headers for the same models, with `QSoftmaxFixedPoint1D`. The `*_model.rs` files are generated: regenerate with `example_mlp.py [--model classifier] --rust`, never edit
 
-## `tools/import_tflite/tinymind_import_tflite.py`, `mlperf.py`, `test_translator.py`, `bench/src/mlperf.rs`
+## `tools/import_tflite/tflite_translator.py` (was `tinymind_import_tflite.py` until 2026-11-28), `mlperf.py`, `test_translator.py`, `bench/src/mlperf.rs`
 
 C++ source: `benchmarks/framework_comparison_f411/gen/make_mlperf.py`
 
@@ -75,4 +78,48 @@ C++ source: `apps/import_onnx/tinymind_import_onnx.py` (at `f63f8ae`, #286)
 2026-11-25, tinymind v19.0's code generator options (#295, #299, #300, #307, #308): `tools/import_onnx/tinymind_model_codegen.py` = the verbatim range `def _f32` .. end of `pack_int4` from tinymind's `apps/import_onnx/tinymind_model_codegen.py` (`requantize_int4`, `pack_int4`, `int16_grid`, `requantize_16x8`, `activation_lut16`, `softmax16_params`, `qadd_params`, ...; it does `import tinymind_import_onnx as ti`, which resolves to ours: lround/quantize_multiplier verbatim in both). compare-with-cpp cmps that range (awk). `emit_rust_module(..., int4_dense, int4_conv, activation_bits)` mirrors tinymind's `emit_model_header`: int4 -> `QDenseInt4`/`QConv2DInt4`/`QDepthwiseConv2DInt4` (packed weights, i32 biases and per-channel rqs from requantize_int4; full-range rqs as the C++ `_rq`), average pools stay int8; 16x8 -> `use tinymind::int16x8::*`, every grid int16_grid (zp 0), weight layers from requantize_16x8 (i64 biases, rqs zp 0 with the grid's qmin/qmax; per-channel for depthwise/avgpool, `QDensePerChannel` where the C++ uses a 1x1 QConv2DPerChannel; no pointwise type: a 1x1 QConv2D[PerChannel]), Add -> int16 QAdd left shift 15 with `Requantizer32`, Sigmoid/Tanh -> activation_lut16 clamped to the output grid + `apply_lut`, Relu -> `max(0)`, final Softmax -> int16x8::QSoftmax (output 2^-15, 0). Variants in example_onnx.py: cnn_int4, resnet_int4, cnn_16x8, resnet_qop_16x8; `--cpp` for a variant runs tinymind's own `import_onnx_model_with_code` in a fresh `python -I` (its importer module shares our module's name) -> whole C++ model.hpp with nested namespace int4/int16x8; `scripts/cpp/imported_onnx.cpp` `runGenerated` runs forward(input, output, arena) (int16 inputs from `fill16`: two LCG draws). Byte-identical on the first run (UBSan+ASan clean, -O1 = -O3); golden 153 lines. Plants that fail: int16 add left shift 16, LUT not clamped to the grid, rq64 without the grid's bounds, int4 input zp 0, 16x8 input scale left at int8. panic-never: all nine forwards. Not yet: the digits example (needs the .onnx models, handed off to Dan 2026-11-25 as ~/Documents/tinymind/tinymind-rs-findings-2026-11-25/), tinymind's greedy arena plan (we keep per-shape buffers), int4 QAT (tinymind_qat.py) not copied (training, torch only; the importer reads its output like any model).
 
 2026-11-25, `onnx_digits_int8` + arena option (Dan's call 2026-11-25: opt-in arena on Rust 1.88, crate MSRV stays 1.85; the MSRV CI job lists every test/example target but `onnx_digits_int8`/`onnx_digits_golden`). Models from tinymind PR #313 (`416ec06`, commits the four `.onnx` files train.py writes; the handoff). `tinymind_model_codegen.py` verbatim range now starts at the `# Static memory planning.` banner (PlannedBuffer, MemoryPlan, `_align`, IN_PLACE_OPS, `plan_memory`, `check_plan`) through `pack_int4`. `emit_rust_module(..., arena=True)`: the main loop records `steps` (i, kind into/value/add/elementwise, call with {x0}/{x0flat}/{y}); `_arena_forward` runs `plan_memory` over element sizes x elem (2 for 16x8), alignment 4, in place, `check_plan`, then per non-last layer a block `split_at_mut(off)` / `split_at_mut(len)` with sources viewed from `lo`/`hi` (`view`/`view1` generic over T, `as_chunks` + `first_chunk`); in-place Add -> `QAdd::forward_in_place` (a dies) / `forward_in_place_b`; in-place elementwise loops over `y`; dense from a map reads `view1::<_, n_in>`; the last layer reads `&arena[..]` and returns. Exports ARENA_BYTES, ARENA_ALIGNMENT, UNSHARED_BYTES, PEAK_LIVE_BYTES, `Arena`, LAYER_NAMES (ti.sanitize), WEIGHT_BYTES (len(packed) for int4 layers, weight.size otherwise, as the C++), `ArenaBuffer`/BUFFERS sorted (offset, first), outputs joined " + ". Digits plan = model.hpp's (5 buffers, 1024/2048/1024; 16x8 2048; weights 3408 / 1704); forward offsets = the C++'s. `example_digits.py` writes the three modules (int8 from digits_int8.onnx, int4 from digits_qat_int8.onnx with int4_dense+int4_conv, 16x8 from digits_int8.onnx) + `onnx_digits_reference.rs` (regex over reference.hpp; float literals minus `f`; rustfmt). Example byte-identical on the first run (stdout + 4 CSVs, C++ at -O3 -ffp-contract=off, which compare-with-cpp builds with the test set at ../../optical_digits relative to its cwd). Golden `tests/golden/onnx_digits/` (stdout, plan, summary; results 290,870 B / logits 96,259 B pinned by FNV); skips without data/optdigits.tes and no .git (crate tarball). Plants failing the golden: in_place=False, in-place add operands swapped (`_b` with b), 16x8 offsets in bytes. `QAdd::forward_in_place`/`_b` (int8 via `add_elements`, element and table paths; int16x8 all three share `add_elements`): unit tests vs forward (both paths, fast/general rq; plants: table operands swapped, int16 x/y swapped), Kani `add_in_place_never_panics` (11 s; an equality proof ran > 25 min and was dropped; a planted assert fails it). panic-never: the three digits forwards (planted short slice fails the link). The 16x8 non-arena doc line said "int8 input"; now int16 (two committed 16x8 modules regenerated).
+
+## `tools/import_tflite/tinymind_import_tflite.py`, `tflite_flatbuffer.py`, `test_import_tflite.py`, `example_digits.py`, `examples/tflite_digits_int8.rs`, `examples/common/tflite_digits_{driver,model,reference}.rs`, `tests/tflite_digits_golden.rs`
+
+C++ source: `apps/import_tflite/` (tinymind #314, v20.0), `examples/tflite_digits_int8`
+
+2026-11-28 at `dd53070`. The old MLPerf translator was renamed
+`tflite_translator.py` so the port takes the C++ name; the bench's MLPerf
+modules still come from the translator (its own tuned layer forms; the
+importer gives the same hashes, `mlperf.py --importer`, compare script).
+Verbatim: `tflite_flatbuffer.py` whole, and `tinymind_import_tflite.py` from
+`from __future__` to the end of `model_io` (awk range up to `def
+import_tflite_model(`; trailing blank lines count). The records go through
+`tinymind_import_onnx.emit_rust_module(..., source="tflite")`, arena by
+default as the C++ model.hpp. Back-end additions (all from the C++
+codegen's handling): `act_min/act_max` into every int8/int4 requantizer
+and QAdd's output requantizer; `AvgPool2D` -> `QAvgPool2D {qmin,qmax}` or
+`QGlobalAvgPool2D` (kernel = input) as a value `[[..]]`; `Mean` -> module fn
+`mean` (sums `x - zp` per channel in i32 wrapping, `Requantizer::apply`;
+channel order differs from the C++ loop, sums wrap so equal) as a value
+`[[..]]`; softmax `beta`; Sigmoid/Tanh `lut` from the record; 16x8 refuses
+those records as the C++ does. Arena 'value' steps with no `{x0flat}` no
+longer call `read_flat` (it took the count as None). No library change.
+Example: all 17,970 outputs = TFLM (reference.hpp's kTflmOutput), every
+output file byte-identical on the first run; plot from the C++ plot.py; site
+page `docs/tflite-digits.md` (nav 15, later pages shifted). Golden: stdout,
+plan, summary committed; per-digit CSV hashed (294,447 B, 1798 lines,
+FNV 0x00ec9c0e6854733e).
+`test_import_tflite.py`: four `tflite_build.py` models (builder gained
+depthwise, dense (gain, no-bias, per-channel), add, pools, mean, softmax
+beta, logistic, tanh, relu, reshape, strides, RELU6 / RELU_N1_TO_1, float
+I/O); Rust arena + one local form vs the C++ importer's model.hpp (run from
+../tinymind with -I -B, so no __pycache__ there) built with g++; TFLM when
+`tflite_micro` imports. The pip wheel `tflite-micro` (0.dev20261124174608)
+is cp312 only; the scratch venv is 3.12, CI's is not (the C++ CI does not
+run its TFLM tests either). LiteRT BUILTIN_REF is not a reference: its
+per-channel FULLY_CONNECTED rounds 1 of 64 outputs differently from TFLM
+(Rust = C++ = TFLM there). A per-tensor dense's bias must carry one scale,
+or LiteRT/TFLM read it as per channel and fail the scale check. Plants that
+fail it: per-channel clamp dropped, avg pool clamp dropped, add clamp dropped
+(needed a signed pointwise branch: two ReLU'd inputs never sum below 0),
+mean zp added, softmax beta ignored. Equivalent: the record's TFLM table vs
+`build_lut` (equal on 444 grids, 400 random). Softmax/logistic outputs given
+spread by `gain` on the dense before them (2 distinct values before).
+Not ported yet: streaming `step()`, per-layer hooks, `forwardLayer` (#315).
 

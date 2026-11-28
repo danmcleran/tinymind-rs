@@ -45,6 +45,7 @@ GAS = os.path.join(ROOT, "target", "release", "examples", "gas_sensor_drift")
 LOGMEL = os.path.join(ROOT, "target", "release", "examples", "logmel_vibration")
 VIBRATION = os.path.join(ROOT, "target", "release", "examples", "vibration_anomaly")
 ONNX_DIGITS = os.path.join(ROOT, "target", "release", "examples", "onnx_digits_int8")
+TFLITE_DIGITS = os.path.join(ROOT, "target", "release", "examples", "tflite_digits_int8")
 GAS_NAMES = ["Ethanol", "Ethylene", "Ammonia", "Acetaldehyde", "Acetone", "Toluene"]
 HAR_NAMES = ["walking", "upstairs", "downstairs", "sitting"]
 IRIS_NAMES = ["setosa", "versicolor", "virginica"]
@@ -804,9 +805,84 @@ def onnx_digits(out_dir, png):
     tp.finish(fig, png, show=False)
 
 
+TFLITE_LAYERS = ["conv 3x3", "depthwise 3x3", "conv 1x1", "add", "max pool", "conv 3x3", "mean", "dense",
+                 "softmax"]
+
+
+def tflite_digits(out_dir, png):
+    """The figure tinymind's examples/tflite_digits_int8/plot.py draws: the
+    arena plan and the test confusion of the model generated from the .tflite
+    file, whose every output equals TFLite Micro's."""
+    with open(os.path.join(out_dir, "tflite_digits_int8_plan.csv"), newline="") as f:
+        plan = [dict(r) for r in csv.DictReader(f)]
+    for r in plan:
+        for k in ("offset", "size", "first_layer", "last_layer"):
+            r[k] = int(r[k])
+    with open(os.path.join(out_dir, "tflite_digits_int8.csv"), newline="") as f:
+        rows = list(csv.DictReader(f))
+    mat = [[0] * 10 for _ in range(10)]
+    for r in rows:
+        mat[int(r["label"])][int(r["tinymind"])] += 1
+    with open(os.path.join(out_dir, "tflite_digits_int8_summary.csv"), newline="") as f:
+        summary = {r["metric"]: float(r["value"]) for r in csv.DictReader(f)}
+    arena, unshared, layers = (int(summary[k]) for k in ("arena_bytes", "unshared_bytes", "layers"))
+    matching = int(summary["digits_matching_tflm"])
+    differing = int(summary["outputs_differing_from_tflm"])
+
+    tp.apply_style()
+    fig = tp.plt.figure(figsize=(14, 6.4))
+    grid = fig.add_gridspec(1, 2, width_ratios=[1.45, 1])
+    ax1 = fig.add_subplot(grid[0, 0])
+    ax2 = fig.add_subplot(grid[0, 1])
+    fig.suptitle("tinymind-rs: a Keras CNN from a .tflite file, %d of %d digits give TFLite Micro's exact "
+                 "outputs, %.1f%% accurate, one %d-byte arena" % (matching, len(rows), 100 * summary["accuracy"],
+                                                                 arena),
+                 fontsize=14, fontweight="bold")
+
+    for i, r in enumerate(sorted(plan, key=lambda r: r["first_layer"])):
+        x0 = r["first_layer"] - 0.42
+        width = r["last_layer"] - r["first_layer"] + 0.84
+        ax1.add_patch(tp.plt.Rectangle((x0, r["offset"]), width, r["size"],
+                                       facecolor=tp.PALETTE[i % len(tp.PALETTE)],
+                                       edgecolor=tp.BG, linewidth=1.2, alpha=0.9))
+        ax1.text(x0 + width / 2, r["offset"] + r["size"] / 2,
+                 "%s\n%d B" % (r["outputs"].replace(" + ", " then "), r["size"]),
+                 ha="center", va="center", fontsize=8, color="white", fontweight="bold")
+    ax1.axhline(arena, color=tp.FG, linewidth=1.0, linestyle="--")
+    ax1.text(layers - 0.45, arena, "arena %d B; one buffer per output would need %d B" % (arena, unshared),
+             ha="right", va="bottom", fontsize=9, color=tp.FG)
+    ax1.set_xlim(-0.6, layers - 0.4)
+    ax1.set_ylim(0, arena * 1.12)
+    ax1.set_xticks(range(layers))
+    ax1.set_xticklabels(TFLITE_LAYERS if len(TFLITE_LAYERS) == layers else range(layers), rotation=30,
+                        ha="right")
+    ax1.set_ylabel("arena offset (bytes)")
+    ax1.set_title("activation memory plan (a box spans the layers its output is live for)",
+                  fontsize=10, color=tp.MUTED)
+    ax1.grid(axis="x", visible=False)
+
+    im = ax2.imshow(mat, cmap="Blues")
+    ax2.set_xticks(range(10))
+    ax2.set_yticks(range(10))
+    ax2.set_xlabel("predicted digit (tinymind-rs int8)")
+    ax2.set_ylabel("actual digit")
+    vmax = max(max(r) for r in mat)
+    for r in range(10):
+        for c in range(10):
+            if mat[r][c]:
+                ax2.text(c, r, str(mat[r][c]), ha="center", va="center", fontsize=8, fontweight="bold",
+                         color="white" if mat[r][c] > vmax / 2 else "#222")
+    ax2.set_title("test confusion (%d of %d outputs differ from TFLite Micro)" % (differing, 10 * len(rows)),
+                  fontsize=10, color=tp.MUTED)
+    ax2.grid(False)
+    fig.colorbar(im, ax=ax2, fraction=0.046, pad=0.04)
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    tp.finish(fig, png, show=False)
+
+
 def main():
     if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
-                                           LOGMEL, VIBRATION, ONNX_DIGITS)):
+                                           LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS)):
         sys.exit("build first: cargo build --release --examples --features std")
     os.makedirs(OUT, exist_ok=True)
     for fmt, label, slug in FORMATS:
@@ -888,6 +964,12 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "onnx_digits_int8.png")
         onnx_digits(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([TFLITE_DIGITS, tmp, os.path.join(ROOT, "data", "optdigits.tes")],
+                       check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "tflite_digits_int8.png")
+        tflite_digits(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
 
 

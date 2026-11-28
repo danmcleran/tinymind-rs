@@ -1,18 +1,111 @@
-# TFLite translator
+# TFLite importer and translator
 
-Turns an int8 TensorFlow Lite model into a Rust module for the `tinymind`
-crate: the model's own int8 weights and int32 biases, integer requantizers,
-softmax parameters and a `forward` function. The module is integer-only and
-`no_std`.
+Two tools that turn an int8 TensorFlow Lite model into a Rust module for the
+`tinymind` crate, integer-only and `no_std`:
 
-It is a port of tinymind (C++)'s
+- `tinymind_import_tflite.py`, the **TFLite importer**: a port of
+  tinymind (C++)'s [`apps/import_tflite`](https://github.com/danmcleran/tinymind/tree/master/apps/import_tflite).
+  It writes the model into one activation arena planned by tinymind (C++)'s
+  planner, and computes what TensorFlow Lite for Microcontrollers computes,
+  bit for bit. Use this one.
+- `tflite_translator.py`, the **TFLite translator**: a port of tinymind (C++)'s
+  MLPerf benchmark translator. The board benchmark's MLPerf Tiny models come
+  from it, and it also takes `PAD`, `MUL` and `CONCATENATION`, which the
+  importer does not.
+
+## The TFLite importer
+
+Needs Python 3.10+ and numpy; `tflite_flatbuffer.py` (tinymind (C++)'s,
+unchanged) reads the flatbuffer without TensorFlow:
+
+```bash
+python3 tools/import_tflite/tinymind_import_tflite.py model.tflite model.rs model
+```
+
+```rust
+mod model;
+
+let mut arena: model::Arena = [0; model::ARENA_BYTES];
+let y = model::forward(&input, &mut arena); // &model::Input -> model::Output
+```
+
+`Input` is the model's input without the batch axis: a feature map
+`[[[i8; C]; W]; H]` (NHWC, TFLite's layout) or a vector, on the grid
+`INPUT_SCALE` / `INPUT_ZERO_POINT`; the output is on `OUTPUT_SCALE` /
+`OUTPUT_ZERO_POINT`. A model with a float input or output (QUANTIZE first,
+DEQUANTIZE last) is imported from the int8 tensors behind them, so the caller
+quantizes the input with those constants. The module also exports the plan:
+`ARENA_BYTES`, `BUFFERS`, `UNSHARED_BYTES`, `PEAK_LIVE_BYTES`, `LAYER_NAMES`
+and `WEIGHT_BYTES`. Its arena views use `as_chunks`, which needs Rust 1.88 (the
+crate itself needs 1.85); `--no-arena` writes `forward(&Input) -> Output` with
+local buffers instead, which builds on 1.85. `--int4-dense` and `--int4-conv`
+requantize those layers' weights to packed int4, as for an ONNX model (the
+result then no longer matches TFLite Micro bit for bit).
+
+Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
+code, unchanged: TFLite Micro's integer arithmetic (requantizer multipliers
+from the float scales in double, the fused activation clamps, MEAN's
+multiplier with 1/area folded in, LOGISTIC and TANH evaluated in TFLite Micro's
+fixed point into 256-entry tables) and the parser, which turns the model into
+the layer records the ONNX importer produces. The ONNX importer's Rust back
+end (`tools/import_onnx`) writes the module from them, with the arena planner
+of tinymind (C++)'s code generator.
+
+| TFLite operator | Becomes |
+|---|---|
+| `CONV_2D` (SAME or VALID padding, strides, no dilation) | `QConv2D` / `QConv2DPerChannel`, or `QPointwiseConv2D...` for a 1x1 stride-1 unpadded one |
+| `DEPTHWISE_CONV_2D` (depth multiplier 1) | `QDepthwiseConv2D` |
+| `FULLY_CONNECTED` | `QDense`, or `QDensePerChannel` for per-channel weights |
+| `ADD` (no broadcasting) | `QAdd`, in place over an input that dies there |
+| `MAX_POOL_2D`, `AVERAGE_POOL_2D` (no padding) | `QMaxPool2D`; `QAvgPool2D`, or `QGlobalAvgPool2D` over the whole map |
+| `MEAN` over height and width | TFLite Micro's integer mean: the window sum through one requantizer |
+| `SOFTMAX` (the model's output) | `QSoftmax`, with the model's beta |
+| `LOGISTIC`, `TANH` | a 256-entry table of TFLite Micro's results |
+| `RELU` | `qrelu` |
+| `RESHAPE`, `SQUEEZE`, `EXPAND_DIMS` | nothing: the output is the input |
+| `QUANTIZE` / `DEQUANTIZE` at a float input / output | dropped (see above) |
+| `SHAPE` arithmetic feeding a `RESHAPE` (Keras' Flatten) | ignored |
+
+with the fused activations `NONE`, `RELU`, `RELU6` and `RELU_N1_TO_1`, which
+become the clamps of the layer's requantizers. Anything else is refused with
+an error naming the operator.
+
+### How it is checked
+
+- `examples/tflite_digits_int8.rs` runs tinymind (C++)'s Keras digits model,
+  imported from the `.tflite` file that example commits: all 17,970 outputs on
+  the test set equal TFLite Micro's, and its output files are byte-identical to
+  the C++ example's (`scripts/compare-with-cpp.sh`, and
+  `tests/tflite_digits_golden.rs`).
+- `test_import_tflite.py` builds small int8 models with `tflite_build.py` that
+  use every operator and fused activation above (stride 2, SAME and VALID
+  padding, per-channel and per-tensor weights, MEAN with and without kept
+  dimensions, a softmax with beta 0.5, float inputs and outputs, clamps that
+  cut), imports each with this importer (arena and local-buffer forms) and
+  with tinymind (C++)'s, whose `model.hpp` it builds with g++, and requires
+  every output byte to be equal. With the `tflite-micro` package installed
+  (TFLite Micro's Python interpreter; its wheels need Python 3.12) it also
+  requires TFLite Micro's outputs, as tinymind (C++)'s own test does (locally:
+  CI has no Python 3.12). TensorFlow Lite's reference kernels (LiteRT) are not
+  the reference: on these models its per-channel `FULLY_CONNECTED` rounds one
+  output differently from TFLite Micro. Planted mistakes (a clamp dropped from
+  a per-channel requantizer, an average pool or an addition, MEAN's zero point
+  added instead of subtracted, the softmax's beta ignored) each fail it;
+  ignoring the parser's LOGISTIC / TANH tables for tinymind (C++)'s float-built
+  ones passes, because the two agree on every grid tried (444).
+- `mlperf.py kws --importer` and `mlperf.py ic --importer` import the MLPerf
+  Tiny DS-CNN and ResNet-8 and compare the output hash with tinymind (C++)'s.
+- `scripts/compare-with-cpp.sh` checks that `tflite_flatbuffer.py` and the
+  importer's front end are tinymind (C++)'s, unchanged.
+
+## The TFLite translator
+
+`tflite_translator.py` is a port of tinymind (C++)'s
 [`benchmarks/framework_comparison_f411/gen/make_mlperf.py`](https://github.com/danmcleran/tinymind/tree/master/benchmarks/framework_comparison_f411),
 which translates the MLPerf Tiny reference models into tinymind (C++)'s layers,
 with a Rust back end. The arithmetic is tinymind (C++)'s, unchanged: requantizer
 multipliers are derived from the model's float scales as TFLite Micro derives
 them, so the module computes the same integers as tinymind (C++) and TFLM.
-
-## Use
 
 Needs Python 3.10+, numpy and the `tflite` package (flatbuffer bindings of the
 TFLite schema; no TensorFlow):
@@ -21,7 +114,7 @@ TFLite schema; no TensorFlow):
 pip install numpy tflite==2.18.0 flatbuffers==25.12.19
 # only for test_ops.py, which runs TFLite's reference kernels:
 pip install ai-edge-litert==2.3.0
-python3 tools/import_tflite/tinymind_import_tflite.py model.tflite model.rs model
+python3 tools/import_tflite/tflite_translator.py model.tflite model.rs model
 ```
 
 ```rust
@@ -44,7 +137,7 @@ tinymind (C++)). Each layer gets typed NHWC views of its slots through safe
 `as_chunks`/`first_chunk` and `split_at_mut`, so the generated module needs
 Rust 1.88 or later (the crate itself needs 1.85).
 
-## What it supports
+### What it supports
 
 A graph, branches included (residual connections), of:
 
@@ -68,7 +161,7 @@ output is rejected too: TFLite's int8 kernel copies when they match (what
 converters produce) and rescales in float otherwise, which no integer
 requantizer reproduces bit for bit.
 
-## How it is checked
+### How it is checked
 
 - `mlperf.py kws` and `mlperf.py ic` fetch the MLPerf Tiny keyword-spotting
   (DS-CNN) and image-classification (ResNet-8, three residual blocks) reference

@@ -54,10 +54,12 @@ PORTED=(
   examples/logmel_vibration
   examples/vibration_anomaly
   examples/onnx_digits_int8
+  examples/tflite_digits_int8
   benchmarks/tier1_onboard
   examples/pytorch_quant/xor
   apps/import_pytorch
   apps/import_onnx
+  apps/import_tflite
   apps/import_trees
   cpp/qaffine.hpp
   cpp/qdense.hpp

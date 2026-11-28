@@ -5,6 +5,18 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **v20.0 plan (2026-11-28; tinymind v20.0 = `dd53070`, #314-#318 since
+  af9b655).** Dan's go-ahead to do all three steps. (1) Sync: verbatim
+  importer ranges, TINYMIND_REF, C++ figures from v20.0 results (PR #142).
+  (2) TFLite importer #314 + `tflite_digits_int8` (done on branch
+  `port-tflite-importer`; see importers.md). (3) Streaming #315: generated
+  `step(frame, &mut State, &mut Arena)` (plan_stream verbatim, already in
+  the codegen range), a no-op-by-default hook trait, `forward_layer(i)`, the
+  `tflite_streaming_int8` example, maybe the MLPerf streaming wake word on the
+  F411. Not portable: #317's SMLAD kernel (no `unsafe`); its single-output
+  depthwise path is plain C++, worth measuring with step(). Nothing for #316
+  (packaging), #318 (header include). Release: additions only -> 0.3.10.
+
 - **v19.0 sync plan (2026-11-25; tinymind v19.0 = `cf3e9ef`, 14 commits
   #295-#312 since 65c6160).** Read of the diffs: nothing already ported changes
   output. `qaffine`/`qconv2d`/`qpointwiseconv2d`/`qdepthwiseconv2d`/`qadd`

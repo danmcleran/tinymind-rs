@@ -1,0 +1,9 @@
+test digits:                    1797
+tinymind int8 accuracy:         0.9610
+TFLM int8 accuracy:             0.9610
+float (Keras) accuracy:         0.9610
+same 10 outputs as TFLM:        1797 of 1797 digits (0 of 17970 outputs differ)
+same class as Keras:            1788 of 1797
+activation arena:               1536 bytes (unshared 2460, busiest layer 1536)
+weights:                        1520 bytes
+wrote tflite_digits_int8.csv, tflite_digits_int8_plan.csv and tflite_digits_int8_summary.csv
