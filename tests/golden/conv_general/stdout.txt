@@ -1,0 +1,78 @@
+general dilated2 0 hash=0x491D0EF1
+general dilated2 1 hash=0x6DF56281
+general dilated2 2 hash=0xFFDDF83F
+general dilated23_stride2 0 hash=0x05B7A190
+general dilated23_stride2 1 hash=0x8FDF0B1C
+general dilated23_stride2 2 hash=0x5553E15A
+general groups2 0 hash=0x2F09E5B5
+general groups2 1 hash=0x9D07E8D3
+general groups2 2 hash=0x41E8C322
+general depth_multiplier2 0 hash=0x592B03B9
+general depth_multiplier2 1 hash=0x1A4DE8F0
+general depth_multiplier2 2 hash=0xFD4A81E4
+general dilated_depthwise 0 hash=0xD1E85543
+general dilated_depthwise 1 hash=0x99E9A71F
+general dilated_depthwise 2 hash=0xCC175686
+general grouped_1x1 0 hash=0xF0FBC10F
+general grouped_1x1 1 hash=0xFD2E4B19
+general grouped_1x1 2 hash=0xE3571770
+general plain 0 hash=0xD26A70A9
+general plain 1 hash=0x21773B14
+general plain 2 hash=0xED7C7640
+general mostly_padding 0 hash=0x5A218A81
+general mostly_padding 1 hash=0x6CB4F2FC
+general mostly_padding 2 hash=0x2287AD48
+general groups3_strided 0 hash=0x194514D6
+general groups3_strided 1 hash=0x927AE9A0
+general groups3_strided 2 hash=0x8951ED9B
+transpose k3s2p1 0 hash=0x7FA960E9
+transpose k3s2p1 1 hash=0x51F11E7D
+transpose k3s2p1 2 hash=0x195CE5B2
+transpose k3s2p1_outpad 0 hash=0x32FCE280
+transpose k3s2p1_outpad 1 hash=0x7A7A7DC8
+transpose k3s2p1_outpad 2 hash=0x8F6723B8
+transpose k2s2 0 hash=0x8E957F6D
+transpose k2s2 1 hash=0x5B9E7E2B
+transpose k2s2 2 hash=0xD24E88B0
+transpose k4s3 0 hash=0x4DB878F3
+transpose k4s3 1 hash=0x7021014C
+transpose k4s3 2 hash=0x2FE9843A
+transpose k3s1p1 0 hash=0x90E31D38
+transpose k3s1p1 1 hash=0xF00B4841
+transpose k3s1p1 2 hash=0x40EADD7D
+transpose beyond_taps 0 hash=0xCE385593
+transpose beyond_taps 1 hash=0xAAFBF7DE
+transpose beyond_taps 2 hash=0x2ED7AA25
+transpose asymmetric 0 hash=0xAF795EFC
+transpose asymmetric 1 hash=0xCBB3DC94
+transpose asymmetric 2 hash=0xB7FDE89E
+maxpool 3x3s2_p1 0 hash=0x39BB7267
+avgpool 3x3s2_p1 0 range=-128,127 hash=0x074ACA80
+maxpool 3x3s2_p1 1 hash=0x40ED4DAA
+avgpool 3x3s2_p1 1 range=-128,127 hash=0xE2FC40DB
+maxpool 3x3s2_p1 2 hash=0xDF804F37
+avgpool 3x3s2_p1 2 range=97,104 hash=0xF1EF314A
+maxpool 2x3s2_asym 0 hash=0x78EA585A
+avgpool 2x3s2_asym 0 range=-128,127 hash=0xA2C9AA11
+maxpool 2x3s2_asym 1 hash=0x6A438DD1
+avgpool 2x3s2_asym 1 range=-20,20 hash=0xEA72FB39
+maxpool 2x3s2_asym 2 hash=0xD81F7E92
+avgpool 2x3s2_asym 2 range=-107,97 hash=0xCAD1B72C
+maxpool 3x3s1_p2 0 hash=0x603AA90C
+avgpool 3x3s1_p2 0 range=-121,-120 hash=0x327970F7
+maxpool 3x3s1_p2 1 hash=0xEA50DFA8
+avgpool 3x3s1_p2 1 range=121,37 hash=0x4483E5A4
+maxpool 3x3s1_p2 2 hash=0xF287449F
+avgpool 3x3s1_p2 2 range=-128,127 hash=0xB2BD2199
+maxpool 2x2s2_ceil 0 hash=0x09EDEFBA
+avgpool 2x2s2_ceil 0 range=-20,20 hash=0x559873FF
+maxpool 2x2s2_ceil 1 hash=0x6FFA084B
+avgpool 2x2s2_ceil 1 range=111,84 hash=0xADE3C5D5
+maxpool 2x2s2_ceil 2 hash=0x62F2E235
+avgpool 2x2s2_ceil 2 range=85,41 hash=0xBFF12DF5
+maxpool 3x2_mixed 0 hash=0x7CAE6D50
+avgpool 3x2_mixed 0 range=-20,20 hash=0x40255F68
+maxpool 3x2_mixed 1 hash=0xFAE071D5
+avgpool 3x2_mixed 1 range=-128,127 hash=0xF5DFC265
+maxpool 3x2_mixed 2 hash=0x1330C2E5
+avgpool 3x2_mixed 2 range=-20,20 hash=0x1ADEAEA6

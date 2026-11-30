@@ -13,10 +13,11 @@ use tinymind::head::{
     SquaredErrorLoss,
 };
 use tinymind::int8::{
-    self, QAdd, QAvgPool2D, QConcat, QConv2D, QConv2DInt4, QConv2DPerChannel, QDense, QDenseInt4,
+    self, QAdd, QAddBroadcast, QAvgPool2D, QConcat, QConcatSlice, QConcatSliceRequantized, QConv2D,
+    QConv2DGeneral, QConv2DInt4, QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4,
     QDensePerChannel, QDepthwiseConv2D, QDepthwiseConv2DInt4, QDiagGaussianAnomaly, QFft1D,
     QGlobalAvgPool2D, QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram,
-    QLstmCell, QMaxPool2D, QMelWorkspace, QMfcc, QMul, QPad2D, QPointwiseConv2D,
+    QLstmCell, QMaxPool2D, QMelWorkspace, QMfcc, QMul, QMulBroadcast, QPad2D, QPointwiseConv2D,
     QPointwiseConv2DPerChannel, QRFft1D, QSoftmax, Requantizer,
 };
 use tinymind::int16x8;
@@ -960,6 +961,86 @@ fn int8_conv() {
     let mut in_b = black_box(big);
     add.forward_in_place_b(&black_box(big), &mut in_b);
     black_box((&in_a, &in_b));
+
+    // tinymind (C++) v21.0's layers. Broadcast operands (per channel and a
+    // scalar), element by element and tabulated, and their in-place forms.
+    let add_b = QAddBroadcast {
+        input_a_zero_point: black_box(-3),
+        input_b_zero_point: black_box(7),
+        left_shift: black_box(20),
+        input_a_multiplier: black_box(1 << 30),
+        input_a_shift: black_box(1),
+        input_b_multiplier: black_box(1 << 30),
+        input_b_shift: black_box(0),
+        output_requantizer: rq,
+    };
+    let channel: [i8; 2] = black_box([4, -4]);
+    add_b.forward(&input, &channel, &mut sum);
+    black_box(&sum);
+    let channel8: [i8; 8] = black_box([4; 8]);
+    add_b.forward(&big, &channel8, &mut big_sum);
+    black_box(&big_sum);
+    let mut in_a = black_box(input);
+    add_b.forward_in_place(&mut in_a, &black_box([9i8]));
+    black_box(&in_a);
+    let mul_b = QMulBroadcast {
+        input_a_zero_point: black_box(-3),
+        input_b_zero_point: black_box(7),
+        requantizer: rq,
+    };
+    mul_b.forward(&input, &channel, &mut product);
+    black_box(&product);
+    let mut in_a = black_box(input);
+    mul_b.forward_in_place(&mut in_a, &black_box([9i8]));
+    black_box(&in_a);
+    let mut in_a = black_box(input);
+    mul.forward_in_place(&mut in_a, &black_box(input));
+    let mut in_b = black_box(input);
+    mul.forward_in_place_b(&black_box(input), &mut in_b);
+    black_box((&in_a, &in_b));
+    // A concatenation of three inputs, copied and rescaled.
+    let mut joined = [[[0i8; 5]; 7]; 6];
+    QConcatSlice::<0>.forward(&input, &mut joined);
+    QConcatSlice::<2>.forward(&narrow, &mut joined);
+    QConcatSliceRequantized::<3> {
+        input_zero_point: black_box(1),
+        requantizer: rq,
+    }
+    .forward(&input, &mut joined);
+    black_box(&joined);
+    // Padded pools, the general convolution (dilated and grouped) and the
+    // transposed convolution.
+    let mut out = [[[0i8; 2]; 4]; 3];
+    QMaxPool2D::<3, 3, 2, 2, 1, 1, 1, 1>.forward(&input, &mut out);
+    black_box(&out);
+    QAvgPool2D::<3, 3, 2, 2, 1, 1, 1, 1> {
+        qmin: black_box(-128),
+        qmax: black_box(127),
+    }
+    .forward(&input, &mut out);
+    black_box(&out);
+    let general_weights: [[[[i8; 1]; 3]; 3]; 4] = black_box([[[[1; 1]; 3]; 3]; 4]);
+    let four_rqs = black_box([rq; 4]);
+    let four_biases = black_box([5i32; 4]);
+    let general: QConv2DGeneral<'_, 1, 3, 3, 4, 1, 1, 2, 2, 2, 2, 2, 2, 2> = QConv2DGeneral {
+        weights: &general_weights,
+        biases: black_box(Some(&four_biases)),
+        input_zero_point: zp,
+        requantizers: &four_rqs,
+    };
+    let mut general_out = [[[0i8; 4]; 7]; 6];
+    general.forward(&input, &mut general_out);
+    black_box(&general_out);
+    let up_weights: [[[[i8; 2]; 3]; 3]; 4] = black_box([[[[1; 2]; 3]; 3]; 4]);
+    let up: QConvTranspose2D<'_, 2, 3, 3, 4, 2, 2, 1, 1> = QConvTranspose2D {
+        weights: &up_weights,
+        biases: black_box(Some(&four_biases)),
+        input_zero_point: zp,
+        requantizers: &four_rqs,
+    };
+    let mut up_out = [[[0i8; 4]; 14]; 12];
+    up.forward(&input, &mut up_out);
+    black_box(&up_out);
 }
 
 /// The int8 recurrent cells with every field, input and state opaque.

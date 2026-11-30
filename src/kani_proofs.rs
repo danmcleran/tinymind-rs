@@ -326,6 +326,55 @@ mod int8 {
         concat.forward(&x, &xb, &mut joined);
     }
 
+    /// The broadcasting layers, their in-place forms, `QMul`'s in-place forms
+    /// and the concatenation slices never panic, for any parameters and
+    /// inputs.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn broadcast_never_panics() {
+        let add = crate::int8::QAddBroadcast {
+            input_a_zero_point: kani::any(),
+            input_b_zero_point: kani::any(),
+            left_shift: kani::any(),
+            input_a_multiplier: kani::any(),
+            input_a_shift: kani::any(),
+            input_b_multiplier: kani::any(),
+            input_b_shift: kani::any(),
+            output_requantizer: any_requantizer(),
+        };
+        let mut a: [[i8; 2]; 2] = kani::any();
+        let b: [i8; 2] = kani::any();
+        let mut y = [[0i8; 2]; 2];
+        add.forward(&a, &b, &mut y);
+        add.forward_in_place(&mut a, &b);
+        let mul = crate::int8::QMulBroadcast {
+            input_a_zero_point: kani::any(),
+            input_b_zero_point: kani::any(),
+            requantizer: any_requantizer(),
+        };
+        let scalar: [i8; 1] = kani::any();
+        mul.forward(&a, &scalar, &mut y);
+        mul.forward_in_place(&mut a, &scalar);
+        let plain = crate::int8::QMul {
+            input_a_zero_point: kani::any(),
+            input_b_zero_point: kani::any(),
+            requantizer: any_requantizer(),
+        };
+        let mut c: [i8; 2] = kani::any();
+        let mut d: [i8; 2] = kani::any();
+        plain.forward_in_place(&mut c, &d);
+        plain.forward_in_place_b(&c, &mut d);
+        let x: [[[i8; 1]; 2]; 1] = kani::any();
+        let mut joined = [[[0i8; 3]; 2]; 1];
+        crate::int8::QConcatSlice::<0>.forward(&x, &mut joined);
+        let xb: [[[i8; 2]; 2]; 1] = kani::any();
+        crate::int8::QConcatSliceRequantized::<1> {
+            input_zero_point: kani::any(),
+            requantizer: any_requantizer(),
+        }
+        .forward(&xb, &mut joined);
+    }
+
     fn any_requantizer() -> Requantizer {
         Requantizer {
             multiplier: kani::any(),
@@ -698,8 +747,9 @@ mod qlearn {
 mod conv {
     use crate::int8::pool::rounded_divide;
     use crate::int8::{
-        FastRequantizer, QAvgPool2D, QConv2D, QConv2DPerChannel, QDepthwiseConv2D,
-        QGlobalAvgPool2D, QMaxPool2D, QPointwiseConv2D, QPointwiseConv2DPerChannel, Requantizer,
+        FastRequantizer, QAvgPool2D, QConv2D, QConv2DGeneral, QConv2DPerChannel, QConvTranspose2D,
+        QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D, QPointwiseConv2D,
+        QPointwiseConv2DPerChannel, Requantizer,
     };
 
     fn any_requantizer() -> Requantizer {
@@ -854,6 +904,59 @@ mod conv {
             qmax: kani::any(),
         };
         let _ = global.forward(&input);
+    }
+
+    /// Two groups of one channel, a 2x2 kernel dilated by 2 down, padding on
+    /// the top and the right: taps in the padding and both groups' channels.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn conv_general_never_panics() {
+        let weights: [[[[i8; 1]; 2]; 2]; 2] = kani::any();
+        let biases: [i32; 2] = kani::any();
+        let requantizers = [any_requantizer(), any_requantizer()];
+        let layer: QConv2DGeneral<'_, 1, 2, 2, 2, 1, 1, 1, 0, 0, 1, 2, 1, 2> = QConv2DGeneral {
+            weights: &weights,
+            biases: if kani::any() { Some(&biases) } else { None },
+            input_zero_point: kani::any(),
+            requantizers: &requantizers,
+        };
+        let input: [[[i8; 2]; 2]; 2] = kani::any();
+        let mut output = [[[0i8; 2]; 2]; 1];
+        layer.forward(&input, &mut output);
+    }
+
+    /// Stride 2 down and 1 across with a padding row on top, into an output
+    /// with rows no tap reaches.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn conv_transpose_never_panics() {
+        let weights: [[[[i8; 2]; 2]; 2]; 1] = kani::any();
+        let biases: [i32; 1] = kani::any();
+        let requantizers = [any_requantizer()];
+        let layer: QConvTranspose2D<'_, 2, 2, 2, 1, 2, 1, 1, 0> = QConvTranspose2D {
+            weights: &weights,
+            biases: if kani::any() { Some(&biases) } else { None },
+            input_zero_point: kani::any(),
+            requantizers: &requantizers,
+        };
+        let input: [[[i8; 2]; 1]; 2] = kani::any();
+        let mut output = [[[0i8; 1]; 2]; 4];
+        layer.forward(&input, &mut output);
+    }
+
+    /// Padded max and average pools: windows clipped at the top-left and the
+    /// bottom-right, every range (qmin > qmax included).
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn padded_pools_never_panic() {
+        let input: [[[i8; 1]; 2]; 2] = kani::any();
+        let mut output = [[[0i8; 1]; 2]; 2];
+        QMaxPool2D::<2, 2, 1, 1, 1, 0, 0, 1>.forward(&input, &mut output);
+        let avg = QAvgPool2D::<2, 2, 1, 1, 1, 0, 0, 1> {
+            qmin: kani::any(),
+            qmax: kani::any(),
+        };
+        avg.forward(&input, &mut output);
     }
 
     /// The prepared requantizer the conv layers use (tinymind (C++)'s

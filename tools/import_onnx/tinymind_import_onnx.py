@@ -181,6 +181,7 @@ class OnnxQuantizedLayer:
     act_max: int = 127
     lut: object = None
     beta: float = 1.0
+    inputs: list = field(default_factory=list)   # Concat: (name, scale, zero point) per input
 
 
 # The weight an average pool's depthwise record gives every tap. With weight
@@ -259,6 +260,21 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             for a in node.attribute:
                 if a.name == "value":
                     inits[node.output[0]] = numpy_helper.to_array(a.t)
+    # A QuantizeLinear of a constant (ONNX Runtime quantizes a Constant node
+    # at run time, as for an Add of a scalar) is a constant too: evaluate it
+    # as ONNX Runtime does, rounding half to even, and saturating.
+    for node in graph.node:
+        if (node.op_type == "QuantizeLinear" and node.input[0] in inits and node.input[1] in inits
+                and (len(node.input) < 3 or not node.input[2] or node.input[2] in inits)):
+            scale = np.asarray(inits[node.input[1]], dtype=np.float32)
+            if scale.size != 1:
+                continue
+            zp_arr = inits[node.input[2]] if len(node.input) > 2 and node.input[2] else np.int8(0)
+            dtype = np.asarray(zp_arr).dtype
+            info = np.iinfo(dtype)
+            x = np.asarray(inits[node.input[0]], dtype=np.float32)
+            q = np.rint(x / scale.reshape(())) + int(np.asarray(zp_arr).reshape(-1)[0])
+            inits[node.output[0]] = np.clip(q, info.min, info.max).astype(dtype)
 
     producer = {}
     consumers: dict[str, list] = {}
@@ -320,39 +336,90 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             flat_chw[dst] = flat_chw[src]
         shapes[dst] = [shape[0], int(np.prod(shape[1:]))]
 
-    def conv_geometry(node, x_name, weight_oihw):
-        """(geometry, output shape, depthwise) of a Conv."""
-        a = attrs(node)
-        group = a.get("group", 1)
-        if any(d != 1 for d in a.get("dilations", [1, 1])):
-            raise ValueError(f"{node.name}: dilated Conv is not supported")
+    def explicit_pads(a, label, h, w, kh, kw, strides):
+        """ONNX pads [top, left, bottom, right] from a node's pads or
+        auto_pad: SAME_UPPER puts the odd row or column of padding at the
+        end (TensorFlow's SAME), SAME_LOWER at the start."""
         auto_pad = a.get("auto_pad", b"NOTSET")
         auto_pad = auto_pad.decode() if isinstance(auto_pad, bytes) else auto_pad
-        if auto_pad not in ("NOTSET", "VALID"):
-            raise ValueError(f"{node.name}: auto_pad={auto_pad} is not supported; export explicit pads")
-        pads = a.get("pads", [0, 0, 0, 0]) if auto_pad == "NOTSET" else [0, 0, 0, 0]
+        if auto_pad == "NOTSET":
+            return list(a.get("pads", [0, 0, 0, 0]))
+        if auto_pad == "VALID":
+            return [0, 0, 0, 0]
+        if auto_pad not in ("SAME_UPPER", "SAME_LOWER"):
+            raise ValueError(f"{label}: auto_pad={auto_pad} is not supported")
+        out = []
+        for size, k, s in ((h, kh, strides[0]), (w, kw, strides[1])):
+            total = max(((size + s - 1) // s - 1) * s + k - size, 0)
+            small, large = total // 2, total - total // 2
+            out.append((small, large) if auto_pad == "SAME_UPPER" else (large, small))
+        return [out[0][0], out[1][0], out[0][1], out[1][1]]
+
+    def conv_geometry(node, x_name, weight_oihw):
+        """(geometry, output shape, depthwise) of a Conv. A dilated or grouped
+        Conv (other than depthwise, one filter per channel, undilated) gets
+        DilationH / DilationW / Groups in its geometry, for QConv2DGeneral."""
+        a = attrs(node)
+        group = a.get("group", 1)
+        dh, dw = (list(a.get("dilations", [1, 1])) + [1, 1])[:2]
         strides = a.get("strides", [1, 1])
         x_shape = shapes.get(x_name)
         if x_shape is None or len(x_shape) != 4:
             raise ValueError(f"{node.name}: Conv input shape is unknown or not 4D")
         _, c, h, w = x_shape
         f, wc, kh, kw = weight_oihw.shape
-        depthwise = group != 1
-        if depthwise and not (group == c and f == c and wc == 1):
-            raise ValueError(f"{node.name}: grouped Conv (group={group}) is supported only as a depthwise "
-                             "convolution with one filter per channel (group = channels = filters)")
-        if not depthwise and wc != c:
-            raise ValueError(f"{node.name}: weight has {wc} input channels, input has {c}")
-        oh = (h + pads[0] + pads[2] - kh) // strides[0] + 1
-        ow = (w + pads[1] + pads[3] - kw) // strides[1] + 1
-        return {"InputHeight": h, "InputWidth": w, "InputChannels": c,
-                "KernelHeight": kh, "KernelWidth": kw,
-                "StrideH": strides[0], "StrideW": strides[1], "NumFilters": f,
-                "PadTop": pads[0], "PadLeft": pads[1], "PadBottom": pads[2], "PadRight": pads[3],
-                "OutputHeight": oh, "OutputWidth": ow}, [x_shape[0], f, oh, ow], depthwise
+        eh, ew = dh * (kh - 1) + 1, dw * (kw - 1) + 1     # the dilated kernel's extent
+        pads = explicit_pads(a, node.name, h, w, eh, ew, strides)
+        if group < 1 or c % group != 0 or f % group != 0 or wc * group != c:
+            raise ValueError(f"{node.name}: weight {list(weight_oihw.shape)} and group={group} do not match "
+                             f"{c} input channels")
+        depthwise = group != 1 and group == c and f == c and (dh, dw) == (1, 1)
+        oh = (h + pads[0] + pads[2] - eh) // strides[0] + 1
+        ow = (w + pads[1] + pads[3] - ew) // strides[1] + 1
+        geometry = {"InputHeight": h, "InputWidth": w, "InputChannels": c,
+                    "KernelHeight": kh, "KernelWidth": kw,
+                    "StrideH": strides[0], "StrideW": strides[1], "NumFilters": f,
+                    "PadTop": pads[0], "PadLeft": pads[1], "PadBottom": pads[2], "PadRight": pads[3],
+                    "OutputHeight": oh, "OutputWidth": ow}
+        if not depthwise and ((dh, dw) != (1, 1) or group != 1):
+            geometry.update({"DilationH": dh, "DilationW": dw, "Groups": group})
+        return geometry, [x_shape[0], f, oh, ow], depthwise
+
+    def conv_transpose_geometry(node, x_name, weight_io):
+        """(geometry, output shape) of a ConvTranspose: output size
+        (in - 1) * stride + kernel - pad_begin - pad_end + output_padding, an
+        output pixel reached from input pixel i through tap k at
+        i * stride - pad_begin + k."""
+        a = attrs(node)
+        label = node_label(node)
+        if a.get("group", 1) != 1:
+            raise ValueError(f"{label}: grouped ConvTranspose is not supported")
+        if any(d != 1 for d in a.get("dilations", [1, 1])):
+            raise ValueError(f"{label}: dilated ConvTranspose is not supported")
+        auto_pad = a.get("auto_pad", b"NOTSET")
+        auto_pad = auto_pad.decode() if isinstance(auto_pad, bytes) else auto_pad
+        if auto_pad not in ("NOTSET", "VALID") or "output_shape" in a:
+            raise ValueError(f"{label}: ConvTranspose with auto_pad or output_shape is not supported; "
+                             "export explicit pads")
+        x_shape = shapes.get(x_name)
+        if x_shape is None or len(x_shape) != 4:
+            raise ValueError(f"{label}: ConvTranspose input shape is unknown or not 4D")
+        _, c, h, w = x_shape
+        wc, f, kh, kw = weight_io.shape
+        if wc != c:
+            raise ValueError(f"{label}: weight has {wc} input channels, input has {c}")
+        sh, sw = a.get("strides", [1, 1])
+        pads = list(a.get("pads", [0, 0, 0, 0])) if auto_pad == "NOTSET" else [0, 0, 0, 0]
+        opad = list(a.get("output_padding", [0, 0]))
+        oh = (h - 1) * sh + kh - pads[0] - pads[2] + opad[0]
+        ow = (w - 1) * sw + kw - pads[1] - pads[3] + opad[1]
+        return {"InputHeight": h, "InputWidth": w, "InputChannels": c, "KernelHeight": kh, "KernelWidth": kw,
+                "StrideH": sh, "StrideW": sw, "NumFilters": f, "PadTop": pads[0], "PadLeft": pads[1],
+                "OutputHeight": oh, "OutputWidth": ow}, [x_shape[0], f, oh, ow]
 
     def pool_geometry(node, x_name, global_pool=False):
-        """(geometry, output shape) of an unpadded pooling node."""
+        """(geometry, output shape) of a pooling node, its padding in
+        PadTop / PadLeft / PadBottom / PadRight."""
         a = attrs(node)
         label = node_label(node)
         x_shape = shapes.get(x_name)
@@ -361,24 +428,33 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         if a.get("channels_last", 0) != 0:
             raise ValueError(f"{label}: channels_last pooling is not supported")
         _, c, h, w = x_shape
+        pads = [0, 0, 0, 0]
         if global_pool:
             kh, kw, sh, sw = h, w, 1, 1
         else:
-            auto_pad = a.get("auto_pad", b"NOTSET")
-            auto_pad = auto_pad.decode() if isinstance(auto_pad, bytes) else auto_pad
-            if auto_pad not in ("NOTSET", "VALID") or any(p != 0 for p in a.get("pads", [0, 0, 0, 0])):
-                raise ValueError(f"{label}: padded pooling is not supported")
-            if a.get("ceil_mode", 0) != 0:
-                raise ValueError(f"{label}: ceil_mode pooling is not supported")
             if any(d != 1 for d in a.get("dilations", [1, 1])):
                 raise ValueError(f"{label}: dilated pooling is not supported")
             kh, kw = a["kernel_shape"]
             sh, sw = a.get("strides", [1, 1])
-        oh = (h - kh) // sh + 1
-        ow = (w - kw) // sw + 1
+            pads = explicit_pads(a, label, h, w, kh, kw, (sh, sw))
+            if a.get("ceil_mode", 0) != 0:
+                # ceil_mode rounds the output size up, so the last window may
+                # run past the padded input; ONNX Runtime (as PyTorch) drops a
+                # window that would start in the end padding. The overhang is
+                # more end padding, whose taps are no taps.
+                for axis, (size, k, st) in enumerate(((h, kh, sh), (w, kw, sw))):
+                    lo, hi = pads[axis], pads[axis + 2]
+                    out = -(-(size + lo + hi - k) // st) + 1
+                    if (out - 1) * st >= size + lo:
+                        out -= 1
+                    pads[axis + 2] = max(hi, (out - 1) * st + k - size - lo)
+            if pads[0] >= kh or pads[2] >= kh or pads[1] >= kw or pads[3] >= kw:
+                raise ValueError(f"{label}: a padding of a whole window or more is not supported")
+        oh = (h + pads[0] + pads[2] - kh) // sh + 1
+        ow = (w + pads[1] + pads[3] - kw) // sw + 1
         return {"InputHeight": h, "InputWidth": w, "InputChannels": c,
                 "KernelHeight": kh, "KernelWidth": kw, "StrideH": sh, "StrideW": sw,
-                "NumFilters": c, "PadTop": 0, "PadLeft": 0, "PadBottom": 0, "PadRight": 0,
+                "NumFilters": c, "PadTop": pads[0], "PadLeft": pads[1], "PadBottom": pads[2], "PadRight": pads[3],
                 "OutputHeight": oh, "OutputWidth": ow}, [x_shape[0], c, oh, ow]
 
     def oihw_to_ohwi(weight):
@@ -506,7 +582,7 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             raise ValueError(f"{label}: weights must be int8, got {w_q.dtype}")
         check_weight_zero_points(w_zp, label)
         bias = None
-        if node.op_type in ("Conv", "Gemm") and len(node.input) > 2 and node.input[2]:
+        if node.op_type in ("Conv", "Gemm", "ConvTranspose") and len(node.input) > 2 and node.input[2]:
             bias = dq_constant(node.input[2], label, allow_int32=True)[0].reshape(-1)
         a = attrs(node)
         out_tensor = node.output[0]
@@ -514,6 +590,11 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             geometry, out_shape, depthwise = conv_geometry(node, x_q, w_q)
             scales = weight_scales_for(w_scales, w_axis, w_q.shape[0], 0, label)
             weight, kind = conv_weight(w_q, depthwise)
+        elif node.op_type == "ConvTranspose":
+            geometry, out_shape = conv_transpose_geometry(node, x_q, w_q)
+            # Weights [C_in][C_out][KH][KW], per-channel along C_out (axis 1).
+            scales = weight_scales_for(w_scales, w_axis, w_q.shape[1], 1, label)
+            weight, kind = np.ascontiguousarray(np.transpose(w_q, (1, 2, 3, 0))), "ConvTranspose"
         else:
             if node.op_type == "Gemm":
                 if a.get("transA", 0) != 0 or a.get("alpha", 1.0) != 1.0 or a.get("beta", 1.0) != 1.0:
@@ -565,9 +646,15 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             raise ValueError(f"{label}: {node.op_type} output is not quantized by a single QuantizeLinear")
         y_scale, y_zp, y_name = q_out
         same_shape(y_name, x_q)
+        lut = None
+        if node.op_type in ("HardSigmoid", "HardSwish"):
+            a = attrs(node)
+            alpha = a.get("alpha", 0.2 if node.op_type == "HardSigmoid" else 1.0 / 6.0)
+            beta = a.get("beta", 0.5)
+            lut = hard_activation_lut(node.op_type, alpha, beta, x_scale, x_zp, y_scale, y_zp)
         layers.append(OnnxQuantizedLayer(op_type=node.op_type, name=label, input_name=x_q,
                                          input_scale=x_scale, input_zp=x_zp, output_name=y_name,
-                                         output_scale=y_scale, output_zp=y_zp))
+                                         output_scale=y_scale, output_zp=y_zp, lut=lut))
 
     # ---------------------------------------------------------- QOperator
     def qop_activation_params(node, s_idx, z_idx, label):
@@ -688,8 +775,12 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         if np.float32(x_scale) != np.float32(y_scale) or x_zp != y_zp:
             raise ValueError(f"{label}: MaxPool that changes the grid is not supported")
         geometry, out_shape = pool_geometry(node, x)
-        for key in ("NumFilters", "PadTop", "PadLeft", "PadBottom", "PadRight"):
-            del geometry[key]
+        del geometry["NumFilters"]
+        if not any(geometry[k] for k in ("PadTop", "PadLeft", "PadBottom", "PadRight")):
+            # Only a padded pool records its pads, so an unpadded model's
+            # weights.hpp is what it was before padded pools were imported.
+            for k in ("PadTop", "PadLeft", "PadBottom", "PadRight"):
+                del geometry[k]
         shapes[y_name] = out_shape
         layers.append(OnnxQuantizedLayer(op_type="MaxPool", name=label, input_name=x,
                                          input_scale=x_scale, input_zp=x_zp, output_name=y_name,
@@ -712,6 +803,26 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         geometry, out_shape = pool_geometry(node, x, global_pool)
         c, kh, kw = geometry["InputChannels"], geometry["KernelHeight"], geometry["KernelWidth"]
         shapes[y_name] = out_shape
+        padded = any(geometry[k] for k in ("PadTop", "PadLeft", "PadBottom", "PadRight"))
+        if attrs(node).get("ceil_mode", 0) and attrs(node).get("count_include_pad", 0):
+            # ONNX Runtime divides a window that runs past the padded input by
+            # its clipped size; the depthwise form divides every window by the
+            # whole kernel.
+            raise ValueError(f"{label}: ceil_mode average pooling with count_include_pad=1 is not supported")
+        if padded and not attrs(node).get("count_include_pad", 0):
+            # Each window averages its input taps only (count_include_pad =
+            # 0, ONNX's default), so a border window has its own divisor:
+            # QAvgPool2D's padded form, which needs the grid unchanged.
+            if np.float32(x_scale) != np.float32(y_scale) or x_zp != y_zp:
+                raise ValueError(f"{label}: a padded AveragePool with count_include_pad=0 that changes the "
+                                 "grid is not supported")
+            del geometry["NumFilters"]
+            layers.append(OnnxQuantizedLayer(op_type="AvgPool2D", name=label, input_name=x,
+                                             input_scale=x_scale, input_zp=x_zp, output_name=y_name,
+                                             output_scale=y_scale, output_zp=y_zp, geometry=geometry))
+            return
+        # count_include_pad = 1: padding counts as zero (the zero point), as
+        # the depthwise layer pads.
         # The window sum of (x - x_zp) * AVG_POOL_WEIGHT, rescaled by
         # x_scale / (AVG_POOL_WEIGHT * area * y_scale): the average, in the
         # output's grid.
@@ -719,37 +830,133 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
                                            np.full((c, kh, kw), AVG_POOL_WEIGHT, dtype=np.int8),
                                            [1.0 / (AVG_POOL_WEIGHT * kh * kw)], None, geometry))
 
-    def add_record(label, a, a_scale, a_zp, b, b_scale, b_zp, y_name, y_scale, y_zp):
-        if shapes.get(a) != shapes.get(b):
-            raise ValueError(f"{label}: Add of shapes {shapes.get(a)} and {shapes.get(b)} "
-                             "(broadcasting) is not supported")
+    def binary_record(kind, label, a, a_scale, a_zp, b, b_scale, b_zp, b_const, y_name, y_scale, y_zp):
+        """An Add or Mul of activation a and b (an activation, or b_const:
+        the int8 values of a constant), b possibly broadcast: a scalar, or a
+        [1, C, 1, 1] vector over a [1, C, H, W] map (a squeeze-excite gate)."""
+        sa = shapes.get(a)
+        sb = list(b_const.shape) if b_const is not None else shapes.get(b)
+        if sa is None or sb is None:
+            raise ValueError(f"{label}: {kind} operand shapes are unknown ({a}: {sa}, {b}: {sb})")
+        na, nb = int(np.prod(sa)), int(np.prod(sb))
+        if nb > na and b_const is None:
+            a, a_scale, a_zp, b, b_scale, b_zp = b, b_scale, b_zp, a, a_scale, a_zp
+            sa, sb, na, nb = sb, sa, nb, na
+        if nb > na:
+            raise ValueError(f"{label}: a {kind} whose constant operand is the larger is not supported")
+        b_values = None
+        if b_const is not None:
+            b_values = np.asarray(b_const).astype(np.int64)
+        if nb == na:
+            if list(sa) != list(sb):
+                raise ValueError(f"{label}: {kind} of shapes {sa} and {sb} is not supported")
+            if b_values is not None and len(sa) == 4:
+                b_values = np.transpose(b_values.reshape(sa), (0, 2, 3, 1))  # NCHW -> NHWC
+        elif nb != 1:
+            channel_vector = (len(sa) == 4 and len(sb) in (3, 4) and int(sa[1]) == nb
+                              and [int(d) for d in sb[-2:]] == [1, 1])
+            if not channel_vector:
+                raise ValueError(f"{label}: {kind} broadcasting {sb} over {sa} is supported for a scalar or a "
+                                 "[1, C, 1, 1] channel vector only")
         same_shape(y_name, a)
-        layers.append(OnnxQuantizedLayer(op_type="Add", name=label, input_name=a,
-                                         input_scale=a_scale, input_zp=a_zp, output_name=y_name,
-                                         output_scale=y_scale, output_zp=y_zp, input_b_name=b,
-                                         input_b_scale=b_scale, input_b_zp=b_zp))
+        extra = {}
+        if kind == "Mul":
+            m, sh = quantize_multiplier(a_scale * b_scale / y_scale)
+            extra = {"multipliers": [m], "shifts": [sh]}
+        plain = kind == "Add" and nb == na and b_const is None
+        layers.append(OnnxQuantizedLayer(
+            op_type=kind, name=label, input_name=a, input_scale=a_scale, input_zp=a_zp, output_name=y_name,
+            output_scale=y_scale, output_zp=y_zp, input_b_name=b if b_const is None else "",
+            input_b_scale=b_scale, input_b_zp=b_zp,
+            weight=None if b_values is None else np.clip(b_values, -128, 127).astype(np.int8).reshape(-1),
+            # A plain element-wise Add keeps no geometry, as before broadcasts
+            # were imported (its weights.hpp is unchanged).
+            geometry={} if plain else {"Size": na, "BroadcastSize": nb}, **extra))
 
-    def parse_qdq_add(node):
+    def mul_record(label, a, a_scale, a_zp, b, b_scale, b_zp, b_const, y_name, y_scale, y_zp):
+        binary_record("Mul", label, a, a_scale, a_zp, b, b_scale, b_zp, b_const, y_name, y_scale, y_zp)
+
+    def parse_qdq_mul(node, kind="Mul"):
         label = node_label(node)
-        if is_constant(node.input[0]) or is_constant(node.input[1]):
-            raise ValueError(f"{label}: an Add with a constant operand is supported only as a MatMul's bias")
-        a, a_scale, a_zp = dq_activation(node.input[0], label)
-        b, b_scale, b_zp = dq_activation(node.input[1], label)
         q_out = quantized_output(node.output[0], label)
         if q_out is None:
-            raise ValueError(f"{label}: Add output is not quantized by a single QuantizeLinear")
-        add_record(label, a, a_scale, a_zp, b, b_scale, b_zp, q_out[2], q_out[0], q_out[1])
+            raise ValueError(f"{label}: {kind} output is not quantized by a single QuantizeLinear")
+        operands = []
+        for t in node.input[:2]:
+            if is_constant(t):
+                real, q, scales, zp, _ = dq_constant(t, label)
+                if q is None or np.asarray(scales).size != 1 or np.asarray(q).dtype != np.int8:
+                    raise ValueError(f"{label}: a {kind} constant must be a per-tensor int8 DequantizeLinear")
+                operands.append((None, float(np.asarray(scales).reshape(-1)[0]), int(zp[0]), q))
+            else:
+                x, xs, xz = dq_activation(t, label)
+                operands.append((x, xs, xz, None))
+        if operands[0][3] is not None:
+            operands.reverse()
+        (a, sa, za, qa), (b, sb, zb, qb) = operands
+        if qa is not None:
+            raise ValueError(f"{label}: a {kind} of two constants is not supported")
+        binary_record(kind, label, a, sa, za, b, sb, zb, qb, q_out[2], q_out[0], q_out[1])
 
-    def parse_qop_add(node):
+    def parse_qop_mul(node, kind="Mul"):
         label = node_label(node)
         a, b = node.input[0], node.input[3]  # (A, As, Az, B, Bs, Bz, Cs, Cz)
-        if a in inits or b in inits:
-            raise ValueError(f"{label}: a QLinearAdd with a constant operand is supported only as a "
-                             "QLinearMatMul's bias")
         a_scale, a_zp = qop_activation_params(node, 1, 2, label)
         b_scale, b_zp = qop_activation_params(node, 4, 5, label)
         y_scale, y_zp = qop_activation_params(node, 6, 7, label)
-        add_record(label, a, a_scale, a_zp, b, b_scale, b_zp, node.output[0], y_scale, y_zp)
+        if a in inits:
+            a, b = b, a
+            a_scale, a_zp, b_scale, b_zp = b_scale, b_zp, a_scale, a_zp
+        if a in inits:
+            raise ValueError(f"{label}: a QLinear{kind} of two constants is not supported")
+        b_const = np.asarray(inits[b]) if b in inits else None
+        if b_const is not None and b_const.dtype != np.int8:
+            raise ValueError(f"{label}: a QLinear{kind} constant must be int8")
+        binary_record(kind, label, a, a_scale, a_zp, b, b_scale, b_zp, b_const, node.output[0], y_scale, y_zp)
+
+    def concat_record(label, node, ins, y_name, y_scale, y_zp):
+        """ins: (tensor, scale, zero point) per input, concatenated along the
+        channel axis of NCHW maps."""
+        axis = attrs(node).get("axis", 1)
+        shape0 = shapes.get(ins[0][0])
+        if shape0 is None or len(shape0) != 4:
+            raise ValueError(f"{label}: Concat is supported over 4D NCHW maps only")
+        if axis % 4 != 1:
+            raise ValueError(f"{label}: Concat along axis {axis} is not supported; only the channel axis (1)")
+        channels = []
+        for t, _, _ in ins:
+            st = shapes.get(t)
+            if t in inits or is_constant(t):
+                raise ValueError(f"{label}: a constant Concat operand is not supported")
+            if st is None or len(st) != 4 or st[0] != shape0[0] or st[2:] != shape0[2:]:
+                raise ValueError(f"{label}: Concat input {t} has shape {st}, unlike {shape0} but for channels")
+            channels.append(int(st[1]))
+        shapes[y_name] = [shape0[0], sum(channels), shape0[2], shape0[3]]
+        layers.append(OnnxQuantizedLayer(
+            op_type="Concat", name=label, input_name=ins[0][0], input_scale=ins[0][1], input_zp=ins[0][2],
+            output_name=y_name, output_scale=y_scale, output_zp=y_zp, inputs=list(ins),
+            geometry={"Pixels": int(shape0[2] * shape0[3]), "InputChannels": channels,
+                      "OutputChannels": sum(channels), "InputScales": [float(v[1]) for v in ins],
+                      "InputZeroPoints": [int(v[2]) for v in ins]}))
+
+    def parse_qdq_concat(node):
+        label = node_label(node)
+        q_out = quantized_output(node.output[0], label)
+        if q_out is None:
+            raise ValueError(f"{label}: Concat output is not quantized by a single QuantizeLinear")
+        ins = [dq_activation(t, label) for t in node.input]
+        concat_record(label, node, ins, q_out[2], q_out[0], q_out[1])
+
+    def parse_qop_concat(node):
+        label = node_label(node)  # (Ys, Yz, X1, X1s, X1z, X2, ...)
+        y_scale, y_zp = qop_activation_params(node, 0, 1, label)
+        if (len(node.input) - 2) % 3 != 0:
+            raise ValueError(f"{label}: QLinearConcat inputs are not (X, scale, zero point) triples")
+        ins = []
+        for k in range(2, len(node.input), 3):
+            xs, xz = qop_activation_params(node, k + 1, k + 2, label)
+            ins.append((node.input[k], xs, xz))
+        concat_record(label, node, ins, node.output[0], y_scale, y_zp)
 
     def parse_qop_softmax(node):
         label = node_label(node)  # (X, Xs, Xz, Ys, Yz)
@@ -785,7 +992,7 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
                 raise ValueError(f"{node_label(node)}: only a Reshape to 2D (a flatten) is supported")
             flatten_to_2d(node.output[0], node.input[0])
             continue
-        if op in ("Conv", "Gemm", "MatMul"):
+        if op in ("Conv", "Gemm", "MatMul", "ConvTranspose"):
             parse_qdq_weight_node(node)
             continue
         if op in ("QLinearConv", "QGemm", "QLinearMatMul"):
@@ -795,8 +1002,20 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
                 if len(users) == 1 and users[0].op_type == "QLinearAdd":
                     skip_nodes.add(id(users[0]))
             continue
-        if op in ("Relu", "Sigmoid", "Tanh", "Softmax"):
+        if op in ("Relu", "Sigmoid", "Tanh", "Softmax", "HardSigmoid", "HardSwish"):
             parse_qdq_activation(node)
+            continue
+        if op == "Mul":
+            parse_qdq_mul(node)
+            continue
+        if op == "QLinearMul":
+            parse_qop_mul(node)
+            continue
+        if op == "Concat":
+            parse_qdq_concat(node)
+            continue
+        if op == "QLinearConcat":
+            parse_qop_concat(node)
             continue
         if op == "MaxPool":
             parse_maxpool(node)
@@ -805,10 +1024,10 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             parse_avgpool(node)
             continue
         if op == "Add":
-            parse_qdq_add(node)
+            parse_qdq_mul(node, "Add")
             continue
         if op == "QLinearAdd":
-            parse_qop_add(node)
+            parse_qop_mul(node, "Add")
             continue
         if op == "QLinearSoftmax":
             parse_qop_softmax(node)
@@ -824,10 +1043,30 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             continue
         raise ValueError(f"unsupported ONNX op {op} (node {node.name or node.output[0]}); "
                          "tinymind_import_onnx maps Conv (depthwise too), Gemm, MatMul(+Add), Add, "
-                         "MaxPool, AveragePool, GlobalAveragePool, Relu, Sigmoid, Tanh, Softmax, "
+                         "Mul, Concat, MaxPool, AveragePool, GlobalAveragePool, Relu, Sigmoid, Tanh, Softmax, "
+                         "HardSigmoid, HardSwish, "
                          "Flatten, Reshape-to-2D and their QOperator forms")
     check_layer_graph(graph, inits, layers)
     return layers
+
+
+def hard_activation_lut(kind: str, alpha: float, beta: float, in_scale: float, in_zp: int,
+                        out_scale: float, out_zp: int) -> list:
+    """The 256-entry int8 table of ONNX's HardSigmoid (max(0, min(1, alpha
+    * x + beta))) or HardSwish (x times that) as ONNX Runtime evaluates it
+    between a DequantizeLinear and a QuantizeLinear: float32 throughout,
+    rounded half to even onto the output grid. Entry k is the output for the
+    int8 input k - 128."""
+    import numpy as np
+    f = np.float32
+    lut = []
+    for idx in range(256):
+        x = f(f(idx - 128 - in_zp) * f(in_scale))
+        g = f(max(f(0.0), min(f(1.0), f(f(f(alpha) * x) + f(beta)))))
+        y = g if kind == "HardSigmoid" else f(x * g)
+        q = int(np.rint(f(y / f(out_scale)))) + int(out_zp)
+        lut.append(max(-128, min(127, q)))
+    return lut
 
 
 def check_layer_graph(graph, inits, layers: list[OnnxQuantizedLayer]) -> None:
@@ -851,8 +1090,10 @@ def check_layer_graph(graph, inits, layers: list[OnnxQuantizedLayer]) -> None:
     written: dict[str, int] = {}
     for i, layer in enumerate(layers):
         reads = [(layer.input_name, layer.input_scale, layer.input_zp)]
-        if layer.op_type == "Add":
+        if layer.op_type in ("Add", "Mul") and layer.weight is None:
             reads.append((layer.input_b_name, layer.input_b_scale, layer.input_b_zp))
+        if layer.op_type == "Concat":
+            reads = list(layer.inputs)
         layer.sources = []
         for tensor, scale, zp in reads:
             src = origin(tensor)
@@ -1311,6 +1552,25 @@ def _flat_input(shapes, count):
         return f"input.as_flattened().as_flattened().first_chunk::<{count}>().expect(\"{count} values\")"
     return "input"
 
+
+def _check_rust_back_end_covers(layer: OnnxQuantizedLayer) -> None:
+    """Refuse a record the parser (tinymind (C++)'s, v21.0) accepts but this
+    back end does not generate yet: a dilated or grouped convolution, a padded
+    pool, and an Add of a broadcast or constant operand. Without the check
+    their layers would be written as the plain ones, silently wrong. Every
+    other op the back end does not know reaches its 'no Rust back end' error.
+    """
+    g = layer.geometry
+    if "Groups" in g:
+        raise ValueError(f"{layer.name}: no Rust back end for a dilated or grouped {layer.op_type} "
+                         "(QConv2DGeneral) yet")
+    if layer.op_type in ("MaxPool", "AveragePool", "AvgPool2D") and any(
+            g.get(k, 0) for k in ("PadTop", "PadBottom", "PadLeft", "PadRight")):
+        raise ValueError(f"{layer.name}: no Rust back end for a padded {layer.op_type} yet")
+    if layer.op_type == "Add" and ("BroadcastSize" in g or not layer.input_b_name):
+        raise ValueError(f"{layer.name}: no Rust back end for an Add of a broadcast or constant operand yet")
+
+
 def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
                      activation_bits: int = 8, arena: bool = False, source: str = "onnx",
@@ -1466,6 +1726,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
 
     for i, layer in enumerate(layers):
         g = layer.geometry
+        _check_rust_back_end_covers(layer)
         x = layer.sources[0]
         what = f"`{layer.name}` ({layer.op_type}, reads {' and '.join(label(j) for j in layer.sources)})"
         if layer.op_type in ("Conv", "DepthwiseConv", "AveragePool"):

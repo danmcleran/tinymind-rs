@@ -5,6 +5,33 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **v21.0 plan (2026-11-30; tinymind v21.0 = `63aa6bb`, #319-#328 since
+  dd53070).** Dan agreed the order and blob design option (d). Read of the
+  diffs: nothing ported changes output (162/162 identical before any work).
+  Phases: (1) **sync + layers** (this PR, branch `port-v21-layers`):
+  TINYMIND_REF -> v21.0, verbatim ranges re-copied, compare-with-cpp fixes
+  (gen_tables blob arg, C++ digits blob path, TEMPORARY filter of the
+  palette/blob lines), `QConv2DGeneral`, `QConvTranspose2D`, padded pools,
+  `QAddBroadcast`, `QMulBroadcast`, `QConcatSlice[Requantized]`, QMul in-place;
+  CI needs the bump because the new sweeps include v21.0-only headers.
+  (2) `qpalette.hpp` (#319): `QDensePalettized`, `QConv2DPalettized`,
+  depthwise; packed size as a const param like int4; stack decode buffer;
+  codegen `palette_bits` (k-means verbatim); drop the palette filter rules.
+  (3) importers: Rust back end for the new records (drop
+  `_check_rust_back_end_covers` rules as they are covered), hard-swish table
+  (TFLM int16 kernel port is in the C++ importer), SPACE_TO_BATCH fold.
+  (4) `tflite_mobilenet_v3_int8` example + tier1 `HASH_MNV3` on the F411, palette
+  workloads on both boards. (5) weight blobs, option (d): binder over
+  `&[i8]` (user's `unsafe` makes the flash slice; a safe `const fn` u8 -> i8
+  array converter for `include_bytes!`), int8 borrowed in place via
+  `as_chunks` (Rust 1.88, as the arena modules), int32/requantizers decoded
+  into a RAM params struct, same wire format (CRC-32, layout hash) as the
+  C++ so its Python writer works; generated `bind_weights(blob) ->
+  Result<Model<'a>, WeightBlobStatus>`; drop the blob filter rules.
+  (6) #326's zero-point fold for one-output depthwise in `step()` (its SMLA
+  path is not portable); measure on the MLPerf SWW step. Nothing for #327
+  (host TFLM bench), #328 (packaging). All additive: 0.3.11.
+
 - **v20.0 plan (2026-11-28; tinymind v20.0 = `dd53070`, #314-#318 since
   af9b655).** Dan's go-ahead to do all three steps. (1) Sync: verbatim
   importer ranges, TINYMIND_REF, C++ figures from v20.0 results (PR #142).

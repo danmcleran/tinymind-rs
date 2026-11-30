@@ -158,3 +158,23 @@ passes. Board timing of step(): bench `mlperf-sww` (bench.md, 2026-11-28).
 Not done: #317's single-output depthwise path (depthwise is not the step's
 cost: 76k of 285k cycles).
 
+
+## v21.0 sync (2026-11-30, `63aa6bb`)
+
+The verbatim ranges (ONNX parser to `check_layer_graph`'s end, codegen
+helpers banner-to-`pack_int4`, `tflite_flatbuffer.py`, the TFLite front end)
+were re-copied from v21.0; every regenerated model is byte-identical. The
+codegen range now holds `_concat_slices`, which calls `_rq_tuple` and
+`BlobField`, defined outside the range in the C++ generator (weight blobs):
+dead code here (only the C++ generator calls it), so pyflakes flags two
+undefined names; nothing runs pyflakes. The new parser accepts dilated and
+grouped Conv (geometry gains DilationH/DilationW/Groups), ConvTranspose,
+padded pools (ceil_mode, auto_pad SAME), Mul/Concat/HardSwish/HardSigmoid and
+broadcast or constant Add/Mul. `_check_rust_back_end_covers` in the back end
+refuses the ones that would otherwise be written as plain layers (Groups key,
+padded MaxPool/AveragePool/AvgPool2D, Add with BroadcastSize or no b input);
+unknown ops reach "no Rust back end". Back-end support is phase 3 of the
+v21.0 plan (roadmap). compare-with-cpp: tinymind's `gen_tables` takes the
+digits weight blob as a third argument (#320); the C++ `onnx_digits_int8`
+reads `../models/*.bin`, and its palettized/blob output lines and csv column
+are filtered (named sed rules, TEMPORARY) until phases 2 and 5.

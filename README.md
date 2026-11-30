@@ -24,8 +24,11 @@ momentum, Adam or RMSprop, optional gradient clipping, L2 weight decay and a
 step-decay learning-rate schedule, plus early stopping and scheduled sampling for the training loop) and inference-only
 networks of the same depths that are just their weights, int8
 affine-quantized inference (the TFLite/CMSIS-NN model: requantizer, dense layer,
-2D convolution (standard, depthwise and pointwise), pooling, elementwise addition
-(for residual connections) and multiplication, padding, concatenation, quantized
+2D convolution (standard, depthwise and pointwise; dilated, grouped or with a
+depth multiplier; transposed, for upsampling), pooling (also padded),
+elementwise addition (for residual connections) and multiplication, either
+with a broadcast scalar or per-channel operand, padding, concatenation of any
+number of inputs, quantized
 ReLU, activation tables, a softmax that is bit-exact with TFLite's, LSTM and
 GRU cells, int4 weights packed two per byte, and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution, depthwise, max pooling, addition, activation tables and softmax), a fixed-point log-mel spectrogram and MFCC front end, int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and a diagonal Gaussian mixture), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
 
@@ -280,13 +283,14 @@ set.
 | `examples/anomaly.rs` | no counterpart: an on-device anomaly-detection demo built from the ported parts |
 | `src/int8.rs` | `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qpointwiseconv2d.hpp`, `cpp/qactivations.hpp`, `cpp/qsoftmax_fixedpoint.hpp`: requantizer, int8 dense layer (per-tensor and per-channel), quantized ReLU, activation tables, softmax |
 | `src/int8/conv.rs` | `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpointwiseconv2d.hpp`: int8 2D convolution (per-tensor and per-channel), depthwise and pointwise convolution, with zero-point padding |
-| `src/int8/pool.rs` | `cpp/qpool2d.hpp`: int8 max, average and global average pooling |
-| `src/int8/add.rs` | `cpp/qadd.hpp`: int8 elementwise addition (TFLite ADD), for residual connections, also in place over either input |
+| `src/int8/conv_general.rs` | `cpp/qconvgeneral.hpp`, `cpp/qconvtranspose2d.hpp`: the general int8 convolution with dilation and groups (`QConv2DGeneral`: dilated, grouped, and depthwise with a depth multiplier) and the transposed convolution (`QConvTranspose2D`, TFLite TRANSPOSE_CONV, ONNX ConvTranspose) |
+| `src/int8/pool.rs` | `cpp/qpool2d.hpp`: int8 max, average and global average pooling, max and average optionally padded (TFLite SAME pooling, ONNX padded pools) |
+| `src/int8/add.rs` | `cpp/qadd.hpp`: int8 elementwise addition (TFLite ADD), for residual connections, also in place over either input, and with a broadcast scalar or per-channel operand (`QAddBroadcast`) |
 | `src/int8/fft.rs` | `cpp/qfft1d.hpp`, `buildQFFTTwiddles` in `cpp/include/qcalibration.hpp`: radix-2 FFT on int16 samples with Q1.15 twiddle tables (forward scaled by 1/N, inverse, bin magnitudes), the real-input FFT `QRFft1D` (`QRFFT1D`: N real samples to N/2 + 1 bins with an N/2-point inner transform, from the same tables), and the twiddle-table builder |
 | `src/int8/int4.rs` | `cpp/qint4.hpp`: dense, convolution and depthwise layers over int4 weights packed two per byte (TFLite and ONNX nibble order), with the same results as the int8 layers on the same weights; packing helpers, and per-channel int4 quantization (feature `std`) |
 | `src/int8/mel.rs` | `cpp/qmel.hpp`: log-mel spectrogram of int16 frames (pre-emphasis, window, per-frame block scaling, the real FFT, mel filters, natural log) and MFCCs (`QLogMelSpectrogram`, `QMfcc`), with host-side builders for the Hann window, the mel filters and the DCT |
 | `src/int8/anomaly.rs` | `cpp/qanomaly.hpp`: anomaly scores for int8 feature vectors, k-means distance in units of each cluster's radius (`QKMeansAnomaly`), a trainer that learns the centroids, feature weights and radii on the device one sample at a time (`QKMeansAnomalyTrainer`), and a diagonal Gaussian mixture (`QDiagGaussianAnomaly`, built from a float fit on the host) |
-| `src/int8/compose.rs` | `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`: int8 elementwise multiplication (TFLite MUL), explicit padding (PAD) and channel concatenation (CONCATENATION) |
+| `src/int8/compose.rs` | `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`: int8 elementwise multiplication (TFLite MUL; also in place, and with a broadcast scalar or per-channel operand, `QMulBroadcast`, for squeeze-and-excite gates), explicit padding (PAD) and channel concatenation (CONCATENATION) of two inputs (`QConcat`) or of any number, one slice per input (`QConcatSlice`, `QConcatSliceRequantized`) |
 | `src/int8/recurrent.rs` | `cpp/qlstm.hpp`, `cpp/qgru.hpp`: int8 LSTM cell (int8 or int16 cell state) and GRU cell, one time step at a time |
 | `src/int16x8.rs`, `src/int16x8/` | the int16 paths of `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qactivations.hpp`, `cpp/qsoftmax_fixedpoint.hpp` and `cpp/qsoftmax16_tables.hpp`: TFLite's 16x8 scheme (int16 activations, int8 weights, int64 accumulators): the 64-bit requantizer, dense, convolution, depthwise and max-pooling layers, int16 addition, TFLite's 513-entry interpolated int16 activation tables and its int16 softmax, with host-side calibration (feature `std`) |
 | `src/int8/calibration.rs` | `cpp/include/qcalibration.hpp`, `cpp/qactivations.hpp`: host-side calibration (feature `std`) |
@@ -433,6 +437,17 @@ the int8 quantization tiers, SIMD backends, and so on.
   checks multiplication, concatenation and padding (`QMul`, `QConcat`, `QPad2D`)
   and their calibration against tinymind (C++)'s `QMul`, `QConcat2_2D`,
   `QPad2D`, `buildQMulRequantizer` and `buildRescaler`.
+- `tests/conv_general_sweep.rs` checks the general and transposed
+  convolutions and the padded pools against tinymind (C++)'s
+  `QConv2DGeneral`, `QConvTranspose2D` and padded `QMaxPool2D` / `QAvgPool2D`
+  over random tensors: 9 general convolutions (dilated, grouped, depth
+  multiplier, windows mostly in the padding), 7 transposed (strides above,
+  equal to and below the kernel, output padding, outputs no tap reaches) and
+  5 padded pool shapes. `tests/broadcast_sweep.rs` checks `QAddBroadcast`,
+  `QMulBroadcast` (and their in-place forms) over scalar, per-channel and
+  per-row operands, and concatenations of two to four inputs through
+  `QConcatSlice` and `QConcatSliceRequantized`, against tinymind (C++)'s
+  layers of the same names.
 - `tests/recurrent_int8_sweep.rs` checks the int8 LSTM and GRU cells and their
   calibration (`calibration::build_lstm_params`, `build_gru_params`,
   `quantize_gate_biases`) against tinymind (C++)'s `QLSTMCell` (int8 and int16
@@ -504,7 +519,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_streaming_int8, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (162 checks today, including
+  example does, runs both sides, and compares every output file (166 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -518,8 +533,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   `QValue` operations match their definitions (division: that it never panics),
   that tanh and sigmoid stay within their tables' range, that the int8
   requantizer's fast path equals gemmlowp's two-step rounding, and that the
-  requantizer, the int8 dense layers, convolutions, pooling, addition,
-  multiplication, padding and concatenation, the
+  requantizer, the int8 dense layers, convolutions (general and transposed
+  too), pooling (padded too), addition and multiplication (broadcast and in
+  place too), padding and concatenation (in slices too), the
   tables, the softmax, the int8 LSTM and GRU cells, both FFTs (for any samples
   and twiddle tables), the trees, the Q-learner, the deep Q-network and the LSTM
   network never panic, that small Q8.8 fine-tuning heads never panic and keep every

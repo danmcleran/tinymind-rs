@@ -83,7 +83,10 @@ def _align(n: int, alignment: int) -> int:
 
 # Records whose kernel reads element j before it writes element j and touches
 # no other element, so the output may overwrite an input of the same size.
-IN_PLACE_OPS = ("Relu", "Sigmoid", "Tanh", "Add")
+IN_PLACE_OPS = ("Relu", "Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Add", "Mul")
+
+# Element-wise activations a 256-entry int8 table computes (layer.lut).
+LUT_OPS = ("Sigmoid", "Tanh", "HardSwish", "HardSigmoid")
 
 
 def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
@@ -404,6 +407,10 @@ def output_size(layer, sizes: dict) -> int:
         return g["InputChannels"]
     if layer.op_type == "Dense":
         return g["NumOutputs"]
+    if layer.op_type == "Concat":
+        return g["Pixels"] * g["OutputChannels"]
+    if layer.op_type == "ConvTranspose":
+        return g["OutputHeight"] * g["OutputWidth"] * g["NumFilters"]
     return sizes[layer.sources[0]]
 
 
@@ -414,6 +421,35 @@ def input_size(layer) -> Optional[int]:
     if "InputHeight" in g:
         return g["InputHeight"] * g["InputWidth"] * g["InputChannels"]
     return None
+
+
+
+def _concat_slices(layer, nm: str) -> list:
+    """(C++ type, initializer, blob fields) of each input slice of a Concat
+    record: a copy when the input is on the output's grid, else a requantized
+    slice with input_scale / output_scale."""
+    g = layer.geometry
+    out, offset = [], 0
+    for k, (c, sc, zp) in enumerate(zip(g["InputChannels"], g["InputScales"], g["InputZeroPoints"])):
+        if _f32(sc) == _f32(layer.output_scale) and int(zp) == int(layer.output_zp):
+            out.append((f"tinymind::QConcatSlice<int8_t, {g['Pixels']}, {c}, {g['OutputChannels']}, {offset}>",
+                        None, []))
+        else:
+            m, sh = ti.quantize_multiplier(float(sc) / float(layer.output_scale))
+            rq = _rq_tuple(m, sh, layer.output_zp)
+            out.append((f"tinymind::QConcatSliceRequantized<int8_t, int8_t, {g['Pixels']}, {c}, "
+                        f"{g['OutputChannels']}, {offset}>", (int(zp), rq),
+                        [BlobField(f"{nm}_{k}_input_zp", "i8", 1, int(zp)),
+                         BlobField(f"{nm}_{k}_requantizer", "rq", 1, [rq])]))
+        offset += c
+    return out
+
+
+def _pool_pads(g) -> str:
+    """The pad template arguments of a pooling layer: none when it is
+    unpadded, so unpadded models generate the code they always did."""
+    pads = [g.get(k, 0) for k in ("PadTop", "PadBottom", "PadLeft", "PadRight")]
+    return "" if not any(pads) else ", " + ", ".join(str(int(v)) for v in pads)
 
 
 def _rq(m: int, s: int, zp: int, qmin: int = -128, qmax: int = 127) -> str:
