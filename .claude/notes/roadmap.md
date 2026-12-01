@@ -29,7 +29,7 @@ what to port next, and update it when a step is done.
   (4) `tflite_mobilenet_v3_int8` example + tier1 `HASH_MNV3` on the F411, palette
   workloads on both boards. Done on branch `port-v21-mnv3` (189 checks; the
   palette decoder tuned, TFLite palette options, WEIGHT_BYTES counting
-  constant operands; see importers.md, bench.md, int8.md). (5) weight blobs, option (d): binder over
+  constant operands; see importers.md, bench.md, int8.md). (5) weight blobs, option (d) (done on branch `port-v21-blobs`; see importers.md, int8.md, bench.md): binder over
   `&[i8]` (user's `unsafe` makes the flash slice; a safe `const fn` u8 -> i8
   array converter for `include_bytes!`), int8 borrowed in place via
   `as_chunks` (Rust 1.88, as the arena modules), int32/requantizers decoded

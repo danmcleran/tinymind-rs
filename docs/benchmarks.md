@@ -29,7 +29,7 @@ The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2
 | 256-point real-input FFT: spectrum hash equals tinymind (C++)'s | match | match |
 | fine-tuning heads: a dense training step and prediction, a prototype update and prediction, and a whole adaptation: hashes equal tinymind (C++)'s | match | match |
 | log-mel frame, MFCCs, k-means and Gaussian anomaly scores, k-means learning: hashes equal tinymind (C++)'s | match | match |
-| digits CNN generated from ONNX, int8, int4, palettized and 16x8: hashes equal tinymind (C++)'s | match | match |
+| digits CNN generated from ONNX, int8, int4, palettized and 16x8, and int8 bound from its weight blob: hashes equal tinymind (C++)'s | match | match |
 | MobileNetV3 generated from TFLite: output hash equals TFLite Micro's | match | does not fit |
 | MLPerf Tiny keyword spotting (DS-CNN), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit |
 | MLPerf Tiny image classification (ResNet-8), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit |
@@ -170,6 +170,16 @@ tinymind (C++)'s on-board model benchmark: the residual CNN of its ONNX digits e
 | MobileNetV3, 30 layers | **1,275,193** (12.8 ms) | 1,415,032 | does not fit | does not fit |
 
 The int8 model takes 40% fewer cycles than the C++ on the M4F and 5% fewer on the M0+, the int4 one 33% and 5% fewer, the palettized one 30% and 4% fewer, the 16x8 one 10% fewer on the M4F and the same on the M0+, where the 64-bit requantizer runs in 32-bit arithmetic; the MobileNetV3 takes 10% fewer on the M4F. tinymind (C++)'s Arm DSP build (SMLAD intrinsics) runs int8 in 166,055 cycles, the palettized model in 183,503 and the MobileNetV3 in 910,571 on the M4F; this crate uses no `unsafe`, so no intrinsics.
+
+The int8 model's code bound at run time from its weight blob in flash (tinymind (C++)'s blob, 4,316 bytes; `Params` takes 892 bytes of RAM, as tinymind (C++)'s `ModelParams`):
+
+| Median cycles | F411 Rust, opt 3 | F411 C++ `-O3` | L031 Rust, opt 2 | L031 C++ `-O2` |
+|---|---:|---:|---:|---:|
+| bind: both CRCs, every field decoded and checked | 78,732 | **72,502** | 123,884 | **118,001** |
+| the model bound from the blob | **335,057** | 478,564 | 887,720 | **851,486** |
+| int8 model, same build | **287,801** | 476,031 | 823,478 | **788,671** |
+
+Bound from the blob the model takes 16% more cycles than its int8 module on the M4F and 8% more on the M0+ (the C++: 0.5% and 8%): its weights and requantizers are run-time data, which the compiler can no longer fold into the code. That also grows the code: the L031 image is 42.6 KB at `opt-level = 3`, more than its 32 KB, so it is built at 2 (28.5 KB), against tinymind (C++)'s `-O2` figures, and the int8 row beside it is built the same way.
 
 The palettized model's weights take 1,678 bytes against 3,408 in int8. Each convolution decodes its weights onto the stack and runs the int8 kernel, and the dense layer decodes one row at a time; with weights that are run-time data rather than constants the compiler can fold in, the convolutions take a little longer than the int8 model's. The MobileNetV3 image is 94,628 bytes on the F411 (tinymind (C++)'s, 62,096), 21,738 of them weights; at more than 32 KB neither fits the L031.
 

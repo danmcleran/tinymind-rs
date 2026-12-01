@@ -123,6 +123,19 @@
 //! weight where it is used. [`pack_palette_indices`] packs a tensor and
 //! [`palette_index`] reads one index back.
 //!
+//! # Weight blobs
+//!
+//! [`weight_blob`] is tinymind (C++)'s weight-blob format and runtime: a
+//! generated model's trained values in one byte image (header with a layout
+//! hash, CRC-32s, then the fields), so the code can be flashed once and the
+//! weights replaced later. A module the importers write with their
+//! `weights_blob` option binds a blob with `bind_weights(&blob)`, which
+//! checks it ([`weight_blob::check_weight_blob`]) and fills the module's
+//! `Params`: the int8 arrays borrowed from the blob, the rest decoded and
+//! range-checked; `forward` then takes the params. Blobs are byte-compatible
+//! with tinymind (C++)'s: either project's importer writes a blob that binds
+//! into either's code.
+//!
 //! # Recurrent cells
 //!
 //! [`QLstmCell`] and [`QGruCell`] run one time step of an int8 LSTM or GRU
@@ -187,6 +200,7 @@ pub(crate) mod mel;
 pub(crate) mod palette;
 pub(crate) mod pool;
 pub(crate) mod recurrent;
+pub mod weight_blob;
 
 pub use add::{QAdd, QAddBroadcast, Tensor};
 pub use anomaly::{QDiagGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer};

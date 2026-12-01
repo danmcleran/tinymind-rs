@@ -31,7 +31,9 @@ with a broadcast scalar or per-channel operand, padding, concatenation of any
 number of inputs, quantized
 ReLU, activation tables, a softmax that is bit-exact with TFLite's, LSTM and
 GRU cells, int4 weights packed two per byte, palettized weights (1- to 7-bit
-indices into tables of int8 values, as TFLite Micro's LUT compression), and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution, depthwise, max pooling, addition, activation tables and softmax), a fixed-point log-mel spectrogram and MFCC front end, int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and a diagonal Gaussian mixture), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
+indices into tables of int8 values, as TFLite Micro's LUT compression), weight
+blobs (a generated model's trained values bound at run time from one byte
+image, tinymind (C++)'s format), and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution, depthwise, max pooling, addition, activation tables and softmax), a fixed-point log-mel spectrogram and MFCC front end, int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and a diagonal Gaussian mixture), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
 
 The library is `no_std` by default. The `std` feature adds host-side calibration
 helpers (`int8::calibration`, `int16x8::calibration`) that turn float scales into
@@ -213,11 +215,16 @@ digits of the UCI optical digits set, in four variants written by
 `tools/import_onnx` from that example's committed `.onnx` files: int8, int4
 weights after quantization-aware training, 16x8, and int8 with 3-bit
 palettized weights. Each runs in the arena
-tinymind (C++)'s planner gives it (1,024 bytes, or 2,048 for 16x8); it writes
+tinymind (C++)'s planner gives it (1,024 bytes, or 2,048 for 16x8). The int8
+model also runs from a module with no trained values in it, bound at run time
+from tinymind (C++)'s own weight blob of its weights (same logits on every
+digit), then updated to the QAT model's blob, of which a corrupted copy is
+refused. It writes
 `onnx_digits_int8.csv`, `onnx_digits_int8_logits.csv`,
 `onnx_digits_int8_plan.csv` and `onnx_digits_int8_summary.csv`
-(arguments `[output_dir] [test_set]`; the test set, `data/optdigits.tes`, is
-not in the published crate, so run it from a clone, with Rust 1.88). The
+(arguments `[output_dir] [test_set] [blob_dir]`; the test set,
+`data/optdigits.tes`, and the blobs are not in the published crate, so run it
+from a clone, with Rust 1.88). The
 `tflite_digits_int8` example runs the residual int8 CNN of tinymind (C++)'s
 example of that name, trained in Keras and converted by TFLiteConverter, from
 the module `tools/import_tflite` writes from that example's committed
@@ -302,6 +309,7 @@ set.
 | `src/int8/pool.rs` | `cpp/qpool2d.hpp`: int8 max, average and global average pooling, max and average optionally padded (TFLite SAME pooling, ONNX padded pools) |
 | `src/int8/add.rs` | `cpp/qadd.hpp`: int8 elementwise addition (TFLite ADD), for residual connections, also in place over either input, and with a broadcast scalar or per-channel operand (`QAddBroadcast`) |
 | `src/int8/fft.rs` | `cpp/qfft1d.hpp`, `buildQFFTTwiddles` in `cpp/include/qcalibration.hpp`: radix-2 FFT on int16 samples with Q1.15 twiddle tables (forward scaled by 1/N, inverse, bin magnitudes), the real-input FFT `QRFft1D` (`QRFFT1D`: N real samples to N/2 + 1 bins with an N/2-point inner transform, from the same tables), and the twiddle-table builder |
+| `src/int8/weight_blob.rs` | `cpp/qweightblob.hpp`: weight blobs, a generated model's trained values in one byte image (layout hash, CRC-32s) that the importers' `weights_blob` modules check and bind at run time (`bind_weights`), byte-compatible with tinymind (C++)'s; CRC-32, the checks and the field decoders |
 | `src/int8/palette.rs` | `cpp/qpalette.hpp`: dense, convolution and depthwise layers over palettized weights (`QDensePalettized`, `QConv2DPalettized`, `QDepthwiseConv2DPalettized`: 1- to 7-bit indices packed big-endian into a bit stream, into one table of int8 values per output channel or one for the tensor, TFLite Micro's LUT compression), with the same results as the int8 layers on the decoded weights; packing and reading helpers |
 | `src/int8/int4.rs` | `cpp/qint4.hpp`: dense, convolution and depthwise layers over int4 weights packed two per byte (TFLite and ONNX nibble order), with the same results as the int8 layers on the same weights; packing helpers, and per-channel int4 quantization (feature `std`) |
 | `src/int8/mel.rs` | `cpp/qmel.hpp`: log-mel spectrogram of int16 frames (pre-emphasis, window, per-frame block scaling, the real FFT, mel filters, natural log) and MFCCs (`QLogMelSpectrogram`, `QMfcc`), with host-side builders for the Hann window, the mel filters and the DCT |
@@ -315,8 +323,8 @@ set.
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
 | `tools/import_pytorch/` | `apps/import_pytorch/tinymind_import.py`: the PyTorch importer, emitting Rust |
-| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`, including the general, transposed and grouped convolutions, padded pools, broadcast and constant additions and multiplications, concatenations and hard-swish of tinymind (C++) v21.0; with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
-| `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
+| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`, including the general, transposed and grouped convolutions, padded pools, broadcast and constant additions and multiplications, concatenations and hard-swish of tinymind (C++) v21.0; with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; with `weights_blob`, a module that binds its trained values at run time from a weight blob, and the blob (tinymind (C++)'s format, written by its code generator's writer, unchanged); `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
+| `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call, with `--palette-bits` palettized weights, with `--weights-blob` a module bound at run time from the weight blob it also writes; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
 | `tools/import_trees/` | `apps/import_trees/tinymind_import_trees.py`: the scikit-learn / XGBoost / LightGBM tree importer (scikit-learn's `IsolationForest` as a path-length ensemble), emitting Rust |
 | `examples/imported_trees.rs` | two models written by that importer, checked against tinymind (C++)'s importer + C++ runtime |
 | `examples/imported_cnn.rs` | two convolutional models written by the PyTorch importer, checked against tinymind (C++)'s importer + C++ runtime |
@@ -356,8 +364,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   `tests/imported_lstm_golden.rs` for the PyTorch importer's models, and
   `tests/imported_onnx_golden.rs` for the ONNX importer's,
   `tests/onnx_layers_golden.rs` for its modules of the layers of
-  tinymind (C++) v21.0 (six models, every layer's output, against
-  `tests/golden/onnx_layers/`), and
+  tinymind (C++) v21.0 (six models, every layer's output, the int8 ones also
+  bound from their weight blobs, against `tests/golden/onnx_layers/`), and
   `tests/onnx_digits_golden.rs` for onnx_digits_int8 against
   `tests/golden/onnx_digits/`, `tests/tflite_digits_golden.rs` for
   tflite_digits_int8 against `tests/golden/tflite_digits/`,
@@ -408,6 +416,11 @@ the int8 quantization tiers, SIMD backends, and so on.
   `packInt4`, `unpackInt4` and `quantizeInt4PerChannel` of tinymind (C++),
   and every layer
   against the int8 layer on the unpacked weights.
+- `tests/weight_blob_sweep.rs` checks the weight-blob runtime against
+  tinymind (C++)'s `qweightblob.hpp`: CRC-32 of random data, `checkWeightBlob`
+  on 300 valid and damaged blobs (flipped bits, cut short, another layout,
+  payload size, format version or header size, a changed payload byte) and
+  the field decoders on random bytes.
 - `tests/palette_sweep.rs` checks the palettized layers against
   tinymind (C++)'s `QDensePalettized`, `QConv2DPalettized`,
   `QDepthwiseConv2DPalettized` and `packPaletteIndices`: every index width
@@ -547,7 +560,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (189 checks today, including
+  example does, runs both sides, and compares every output file (206 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

@@ -7,6 +7,10 @@ activation arena:               1024 bytes (unshared 2048, busiest layer 1024)
 int4 weights accuracy:          0.9705 (same class as int8 on 1784 of 1797)
 palettized accuracy:            0.9733 (same class as int8 on 1770 of 1797)
 weights:                        3408 bytes int8, 1704 bytes in int4, 1678 bytes palettized
+weight blob:                    4316 bytes, ModelParams 928 bytes of RAM
+blob-bound int8 model:          same logits as model.hpp on 1797 of 1797
+corrupted update:               refused (bad payload CRC); the bound weights stay
+update to the QAT weights:      model version 2, accuracy 0.9711
 16x8 accuracy:                  0.9688 (arena 2048 bytes, same weights)
 same class as the float model:  int8 1791, 16x8 1795 of 1797
 logit error vs float activations (first 256 digits): mean 0.1619 int8, 0.00128 16x8; max 0.6565 int8, 0.00633 16x8

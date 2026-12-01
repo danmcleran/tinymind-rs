@@ -73,6 +73,32 @@ break the API).
   hook records among them, are byte-identical to the C++ example's
   (`tests/tflite_mobilenet_v3_golden.rs`). Needs Rust 1.88, as the other
   arena examples.
+- Weight blobs (tinymind (C++) v21.0's `cpp/qweightblob.hpp`), the module
+  `int8::weight_blob`: the format (magic, version, a layout hash of the
+  architecture, CRC-32s of header and payload, the fields at 4-byte offsets;
+  `WEIGHT_BLOB_MAGIC`, `WEIGHT_BLOB_FORMAT_VERSION`,
+  `WEIGHT_BLOB_HEADER_SIZE`), `check_weight_blob` returning a
+  `WeightBlobHeader` or a `WeightBlobError`, `payload`, `crc32` and
+  `crc32_update`, the field decoders a generated binder calls (`read_i32`,
+  `read_i32s`, `read_i8`, `read_f32`, `read_u8s`, `read_requantizer`,
+  `read_requantizers`, `i32_array`, `u8_array`, `requantizer_array`,
+  `view_i8`), and `blob_from_bytes`, which turns an `include_bytes!` into the
+  `&[i8]` a module binds. Checked against the C++ by
+  `tests/weight_blob_sweep.rs`, with Kani proofs and the no-panic image.
+- The importers' weight-blob option (`weights_blob`, `blob_path`,
+  `model_version`, `write_weights_blob`; the TFLite importer's
+  `--weights-blob`, `--blob`, `--blob-for`, `--model-version`): a module with
+  no trained value in it, whose `bind_weights(&blob)` checks a blob and fills
+  its `Params` (the int8 arrays borrowed from the blob in place) and whose
+  `forward` takes them, and the blob. Field list, offsets and layout hash
+  are tinymind (C++)'s code generator's (copied unchanged), so blobs are
+  byte-compatible both ways: the digits example binds tinymind (C++)'s own
+  committed blobs, and every blob the tests write is the C++ writer's, byte
+  for byte. `onnx_digits_int8` prints the C++ example's weight-blob lines
+  (same logits on all 1,797 digits; a corrupted update refused; the QAT
+  update at 97.11%), and the board benchmark gains the blob workload:
+  binding takes 78,732 cycles on the Cortex-M4F, the bound model 335,057
+  (tinymind (C++)'s scalar build: 72,502 and 478,564).
 - The TFLite importer's `--palette-bits N` and `--palette-per-tensor`
   options (`palette_bits`, `palette_per_channel`), as tinymind (C++)'s
   importer has them.

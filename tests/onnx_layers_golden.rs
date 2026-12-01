@@ -50,6 +50,23 @@ mod tconv;
 #[path = "onnx_layers/tconv_arena.rs"]
 mod tconv_arena;
 
+// The int8 models' weight-blob forms (`weights_blob`), each with the blob the
+// importer wrote for it, and the pools model palettized too.
+#[path = "onnx_layers/bcadd_blob.rs"]
+mod bcadd_blob;
+#[path = "onnx_layers/dilgroup_blob.rs"]
+mod dilgroup_blob;
+#[path = "onnx_layers/pools_blob.rs"]
+mod pools_blob;
+#[path = "onnx_layers/pools_palette_blob.rs"]
+mod pools_palette_blob;
+#[path = "onnx_layers/se_blob.rs"]
+mod se_blob;
+#[path = "onnx_layers/tconv_blob.rs"]
+mod tconv_blob;
+
+use tinymind::int8::weight_blob::blob_from_bytes;
+
 /// The inputs' generator: scripts/cpp/onnx_layers.cpp's (and
 /// examples/common/imported_onnx_driver.rs's).
 struct Lcg(u32);
@@ -126,8 +143,14 @@ macro_rules! models {
         })*
 
         fn run() -> String {
-            let mut out = String::new();
             let mut rng = Lcg(1);
+            let mut out = run_plain(&mut rng);
+            run_blobs(&mut rng, &mut out);
+            out
+        }
+
+        fn run_plain(rng: &mut Lcg) -> String {
+            let mut out = String::new();
             $(
                 let name = concat!("onnx_", stringify!($m));
                 writeln!(
@@ -143,7 +166,7 @@ macro_rules! models {
                 let mut arena = [0i8; $arena::ARENA_BYTES];
                 for s in 0..16 {
                     let mut x = $m::Input::default();
-                    fill(&mut rng, s, $m::INPUT_ZERO_POINT, x.as_flattened_mut().as_flattened_mut());
+                    fill(rng, s, $m::INPUT_ZERO_POINT, x.as_flattened_mut().as_flattened_mut());
                     let mut trace = Trace(String::new());
                     let y = $arena::forward_with_hook(&x, &mut arena, &mut trace);
                     assert_eq!($m::forward(&x), y, "{name} {s}: the stack and arena forms differ");
@@ -166,7 +189,7 @@ macro_rules! models {
             let mut arena = [0i16; maxpools_16x8_arena::ARENA_BYTES / 2];
             for s in 0..16 {
                 let mut x = maxpools_16x8::Input::default();
-                fill16(&mut rng, s, x.as_flattened_mut().as_flattened_mut());
+                fill16(rng, s, x.as_flattened_mut().as_flattened_mut());
                 let mut trace = Trace(String::new());
                 let y = maxpools_16x8_arena::forward_with_hook(&x, &mut arena, &mut trace);
                 assert_eq!(maxpools_16x8::forward(&x), y, "{name} {s}: the stack and arena forms differ");
@@ -177,6 +200,59 @@ macro_rules! models {
             out
         }
     };
+}
+
+/// Each blob model: bind its blob and run it as the others, the input grid
+/// from the bound params; the header line also gives the layout hash and
+/// payload size.
+macro_rules! blobs {
+    ($($m:ident, $file:literal;)*) => {
+        $(impl $m::Hook for Trace {
+            fn after(&mut self, layer: usize, output: &[i8]) {
+                self.layer(layer, output, 1);
+            }
+        })*
+
+        fn run_blobs(rng: &mut Lcg, out: &mut String) {
+            $({
+                static BLOB: [i8; $m::BLOB_SIZE] =
+                    blob_from_bytes(include_bytes!(concat!("onnx_layers/", $file)));
+                let params = $m::bind_weights(&BLOB).expect(concat!($file, " binds"));
+                let name = concat!("onnx_", stringify!($m));
+                writeln!(
+                    out,
+                    "{name} input zero_point={} scale=0x{:08x} arena={} weights={} layout=0x{:08x} payload={}",
+                    params.input_zero_point,
+                    params.input_scale.to_bits(),
+                    $m::ARENA_BYTES,
+                    $m::WEIGHT_BYTES,
+                    $m::LAYOUT_HASH,
+                    $m::BLOB_PAYLOAD_SIZE
+                )
+                .unwrap();
+                let zp = i8::try_from(params.input_zero_point).unwrap();
+                let mut arena = [0i8; $m::ARENA_BYTES];
+                for s in 0..16 {
+                    let mut x = $m::Input::default();
+                    fill(rng, s, zp, x.as_flattened_mut().as_flattened_mut());
+                    let mut trace = Trace(String::new());
+                    let y = $m::forward_with_hook(&params, &x, &mut arena, &mut trace);
+                    let v: Vec<String> = y.iter().map(i8::to_string).collect();
+                    writeln!(out, "{name} {s}: {}", v.join(" ")).unwrap();
+                    out.push_str(&trace.0);
+                }
+            })*
+        }
+    };
+}
+
+blobs! {
+    se_blob, "se_blob.bin";
+    dilgroup_blob, "dilgroup_blob.bin";
+    tconv_blob, "tconv_blob.bin";
+    pools_blob, "pools_blob.bin";
+    bcadd_blob, "bcadd_blob.bin";
+    pools_palette_blob, "pools_palette_blob.bin";
 }
 
 models! {

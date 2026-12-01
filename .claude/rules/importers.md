@@ -295,3 +295,50 @@ four non-streaming models with 2-bit palettes (mlp per tensor) and compares
 outputs and every layer's hook trace with the C++ importer's model.hpp given
 the same flags: all identical; ignoring `palette_per_channel` fails mlp_palette.
 
+## Weight blobs (phase 5 of the v21.0 plan, 2026-12-01, `63aa6bb`)
+
+The second verbatim range of `tinymind_model_codegen.py` now runs from the
+"Streaming" banner to the end of `weights_blob_for`: plan_stream, the C++
+emit helpers after it (`_is_general_conv` .. `_emit_layer_16x8`, dead code
+here) and the blob section (`BlobField`, `_blob_layers`, `_blob_model_fields`,
+`_blob_offsets`, `_blob_layout_hash`, `_pack_field`, `weights_blob`);
+compare-with-cpp's `stream_range` ends there. `weights_blob()` on the parsed
+digits models reproduced tinymind's committed `digits_int8.bin` /
+`digits_qat_int8.bin` byte for byte (layout 0x85AF943D) before any Rust
+was written. `emit_rust_module(weights_blob=True)` (arena only; int8 or
+palette; wide/int4/streaming refused with the C++ message) is a transform
+of the arena module (`_blob_parts`): the main loop records where each
+layer's statics start (`decl_start`); per layer, `_blob_layers`' fields
+(suffix after the sanitized name) become `#[repr(C)] Params<'a>` members in
+the C++ `ModelParams` order (names lower-cased), each layer static that holds
+trained values becomes a `Params` method (`params.conv0()`) built from them
+by its Rust type (`_BLOB_LAYER_TYPES`: per-tensor types need the C++ `rq`
+field, others `rqa`; mismatches raise), data statics go and their uses in
+the chunk read `params.*` (MEAN's literal zp and RELU's via regex on the
+chunk), unit statics (pools, plain slices) stay; every dropped static name
+must be gone from the chunk. Palette blob tables use stride 2^bits (the C++
+pads them). WEIGHT_BYTES = the blob layers' (constant operands not counted,
+as the C++ blob header). No LAYER_OUTPUT_SCALES/ZERO_POINTS (the C++ blob
+header has none). `bind_weights` / `bind_weights_with_header`: check, then a
+struct literal of `field(decoder)?` (ParameterOutOfRange on any None; the
+C++ decodes all then refuses: same status). Nested i8 views `blob_viewN`
+(as_chunks, 1.88). `size_of::<Params>()` = C++ `sizeof(ModelParams)`: 928 on
+x86-64, 892 on the boards. `import_onnx_model(weights_blob, blob_path,
+model_version)`, `write_weights_blob(path, layers, .., layout_hash)`; TFLite
+the same plus CLI `--weights-blob --blob --blob-for --model-version` (C++'s
+flags; `--blob` defaults to the module path with .bin). Checks:
+onnx_layers gains `<m>_blob` for the five int8 models and
+`pools_palette_blob` (C++ `--cpp` writes `onnx_<m>_blob.hpp` + `.bin` via
+`import_onnx_model_with_code(...).blob`; onnx_layers.cpp binds the .bin from
+argv[1] and prints `layout=` / `payload=`; golden 1724 lines, first 854
+unchanged), blobs C++ == ours == committed; test_import_tflite.py `<m>_blob`
+for its four models and `cnn_palette_blob` vs the C++ importer with
+`--weights-blob` (blob bytes and every layer's trace). onnx_digits_int8: the
+blob module, `data/digits_int8.bin` / `digits_qat_int8.bin` (= tinymind's,
+checked; excluded from the crate; NOTICE / data/README.md), the C++'s four
+stdout and summary lines, so the TEMPORARY filter rules in compare-with-cpp
+are gone; the driver takes a blob dir (compare passes tinymind's
+models/). All matched on the first run. Plants that fail: Add a/b shift
+swapped, an i32 array read 4 B late, palette stride - 1, nested dims
+reversed (onnx_layers); MEAN zp + 1, RELU zp + 1 (TFLite test only: no ONNX
+fixture has them).

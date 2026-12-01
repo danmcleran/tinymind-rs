@@ -38,6 +38,11 @@ run_image() { # board target cfg serial features name
   # builds every image at that level instead.
   local opt=${OPT:-3}
   [ -z "${OPT:-}" ] && [ "$board-$name" = l031-trees ] && opt=s
+  # The weight-blob digits image is 42.6 KB at 3 on the M0+ (with the
+  # weights and requantizers run-time data, every layer keeps both
+  # requantizer paths) and 28.5 KB at 2; tinymind (C++)'s tier1 measured -O2
+  # too, so that is the comparison.
+  [ -z "${OPT:-}" ] && [ "$board-$name" = l031-digits-blob ] && opt=2
   (cd "$HERE" && CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build -q --release --target "$target" --features "$features")
   elf="$HERE/target/$target/release/tinymind-bench"
   cp "$elf" "$OUT/$board-$name.elf"
@@ -60,7 +65,7 @@ for board in "${@:-f411 l031}"; do
   for b in $board; do
     read -r target cfg serial n <<< "$(board_info "$b")"
     python3 -I "$HERE/gen.py" "$n" >/dev/null
-    wls="${WORKLOADS:-baseline mlp profile xor-q16 xor-q8 anomaly fft head features trees kws kws-profile digits-int8 digits-int4 digits-palette digits-16x8 mnv3}"
+    wls="${WORKLOADS:-baseline mlp profile xor-q16 xor-q8 anomaly fft head features trees kws kws-profile digits-int8 digits-int4 digits-palette digits-16x8 digits-blob mnv3}"
     # The MobileNetV3 needs more than the L031's 32 KB of flash (as the C++).
     [ "$b" = l031 ] && wls="${wls/ mnv3/}"
     # The whole features image overflows the L031's 32 KB at opt-level 3: run

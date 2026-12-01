@@ -9,13 +9,17 @@ group of new layers, quantized by ONNX Runtime (see make_models.py).
 by default (DIR/<model>.rs: a buffer per shape on the stack) and its arena
 form (DIR/<model>_arena.rs: tinymind (C++)'s memory plan, hooks and
 forward_layer; needs Rust 1.88). One model runs with int16 activations
-(maxpools_16x8, activation_bits=16). tests/onnx_layers_golden.rs runs both on 16
-inputs per model, requires them to agree, and compares the arena form's
-per-layer output hashes (through its hook) and the outputs with
-tests/golden/onnx_layers/stdout.txt.
+(maxpools_16x8, activation_bits=16). The <model>_blob variants are the int8
+models with weights_blob (DIR/<model>_blob.rs, arena form only, and the blob
+it binds, DIR/<model>_blob.bin, which write_weights_blob writes);
+pools_palette_blob also has 3-bit palettized weights. tests/onnx_layers_golden.rs
+runs every form on 16 inputs per model, requires them to agree, and compares
+the arena form's per-layer output hashes (through its hook) and the outputs
+with tests/golden/onnx_layers/stdout.txt.
 
---cpp writes DIR/onnx_<model>.hpp (and its weights header) with tinymind
-(C++)'s own code generator (apps/import_onnx/tinymind_model_codegen.py in the
+--cpp writes DIR/onnx_<model>.hpp (and its weights header, or for a blob
+variant its weight blob, DIR/onnx_<model>.bin) with tinymind (C++)'s own code
+generator (apps/import_onnx/tinymind_model_codegen.py in the
 checkout at $TINYMIND_DIR, default ../tinymind), run in a fresh interpreter
 so its importer module, which shares this one's name, is the checkout's.
 scripts/cpp/onnx_layers.cpp runs those headers and prints what the Rust test
@@ -65,7 +69,14 @@ MODELS = {
 # listed is its own file with no options.
 VARIANTS = {
     "maxpools_16x8": ("maxpools", dict(activation_bits=16), "int16x8"),
+    **{f"{m}_blob": (m, dict(weights_blob=True), "blob") for m in ("se", "dilgroup", "tconv", "pools", "bcadd")},
+    "pools_palette_blob": ("pools", dict(palette_bits=3, weights_blob=True), "blob"),
 }
+for _blob, (_model, _opts, _) in VARIANTS.items():
+    if _opts.get("weights_blob"):
+        MODELS[_blob] = (MODELS[_model].rstrip(".") + ";\n"
+                         + ("3-bit palettized weights, " if "palette_bits" in _opts else "")
+                         + "every trained value bound at run time from a weight blob.")
 
 
 def variant(model: str):
@@ -84,9 +95,11 @@ def write_cpp(model: str, out_dir: str) -> None:
         "import sys\n"
         f"sys.path.insert(0, {os.path.join(tm, 'apps', 'import_onnx')!r})\n"
         "import tinymind_model_codegen as cg\n"
-        f"cg.import_onnx_model_with_code({model_path(onnx)!r}, "
+        f"layers, gen = cg.import_onnx_model_with_code({model_path(onnx)!r}, "
         f"{os.path.join(out_dir, f'onnx_{model}_weights.hpp')!r}, "
-        f"{os.path.join(out_dir, f'onnx_{model}.hpp')!r}, {('onnx_' + model)!r}{extra})\n")
+        f"{os.path.join(out_dir, f'onnx_{model}.hpp')!r}, {('onnx_' + model)!r}{extra})\n"
+        "if gen.blob is not None:\n"
+        f"    open({os.path.join(out_dir, f'onnx_{model}.bin')!r}, 'wb').write(gen.blob.data)\n")
     subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
 
 
@@ -101,6 +114,13 @@ def main():
         if args.rust:
             os.makedirs(args.rust, exist_ok=True)
             onnx, opts, _ = variant(model)
+            if opts.get("weights_blob"):
+                path = os.path.join(args.rust, f"{model}.rs")
+                layers = ti.import_onnx_model(model_path(onnx), path, f"onnx_{model}",
+                                              "The importer's test model " + note, arena=True,
+                                              blob_path=os.path.join(args.rust, f"{model}.bin"), **opts)
+                print(f"wrote {model}.rs, {model}.bin: {', '.join(layer.op_type for layer in layers)}")
+                continue
             for arena in (False, True):
                 path = os.path.join(args.rust, f"{model}{'_arena' if arena else ''}.rs")
                 layers = ti.import_onnx_model(model_path(onnx), path, f"onnx_{model}",

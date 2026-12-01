@@ -18,6 +18,8 @@ mod model;
 mod model16;
 #[path = "onnx_digits_int4_model.rs"]
 mod model4;
+#[path = "onnx_digits_blob_model.rs"]
+mod model_blob;
 #[path = "onnx_digits_palette_model.rs"]
 mod model_palette;
 #[path = "onnx_digits_reference.rs"]
@@ -27,6 +29,8 @@ const RESULTS_CSV: &str = "onnx_digits_int8.csv";
 const PLAN_CSV: &str = "onnx_digits_int8_plan.csv";
 const SUMMARY_CSV: &str = "onnx_digits_int8_summary.csv";
 const LOGITS_CSV: &str = "onnx_digits_int8_logits.csv";
+const INT8_BLOB: &str = "digits_int8.bin";
+const QAT_BLOB: &str = "digits_qat_int8.bin";
 
 const PIXELS: usize = 64;
 const CLASSES: usize = 10;
@@ -90,10 +94,26 @@ fn argmax<T: PartialOrd + Copy>(logits: &[T; CLASSES]) -> usize {
     best
 }
 
-/// Run the four generated models on every test digit in `test_set`; write
-/// the four CSV files into `out_dir` and the summary to `stdout`.
-pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Result<()> {
+/// A weight blob from `dir`, as the `&[i8]` the generated module binds.
+fn load_blob(dir: &Path, name: &str) -> io::Result<Vec<i8>> {
+    let path = dir.join(name);
+    let bytes = fs::read(&path)
+        .map_err(|e| io::Error::new(e.kind(), format!("cannot open {}", path.display())))?;
+    Ok(bytes.into_iter().map(|b| b as i8).collect())
+}
+
+/// Run the generated models on every test digit in `test_set` (the int8
+/// model also bound from the weight blobs in `blob_dir`); write the four CSV
+/// files into `out_dir` and the summary to `stdout`.
+pub fn run(
+    out_dir: &Path,
+    test_set: &Path,
+    blob_dir: &Path,
+    stdout: &mut dyn Write,
+) -> io::Result<()> {
+    let bad = |what: String| io::Error::new(io::ErrorKind::InvalidData, what);
     let digits = load(test_set)?;
+    let mut images: Vec<model::Input> = Vec::with_capacity(digits.len());
     let mut arena: model::Arena = [0; model::ARENA_BYTES];
     let mut arena4: model4::Arena = [0; model4::ARENA_BYTES];
     let mut arena16: model16::Arena = [0; model16::ARENA_BYTES / 2];
@@ -128,6 +148,7 @@ pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Resul
                 [reference::PIXEL_TO_INPUT16[usize::from(digit.pixels[r * 8 + c])]]
             })
         });
+        images.push(image);
         let label = digit.label;
         let logits = model::forward(&image, &mut arena);
         let predicted = argmax(&logits);
@@ -183,6 +204,42 @@ pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Resul
     logits_csv.flush()?;
     let reference_count = (reference::REFERENCE_LOGIT_COUNT * CLASSES) as f64;
 
+    // The weight-blob model: bind the int8 model's blob, then take an update
+    // to the QAT model's weights. A corrupted update is refused and the bound
+    // weights stay in service; the intact one binds.
+    let int8_blob = load_blob(blob_dir, INT8_BLOB)?;
+    let bound =
+        model_blob::bind_weights(&int8_blob).map_err(|e| bad(format!("{INT8_BLOB}: {e}")))?;
+    let blob_agree = images
+        .iter()
+        .filter(|image| {
+            model::forward(image, &mut arena) == model_blob::forward(&bound, image, &mut arena)
+        })
+        .count();
+    let mut qat_blob = load_blob(blob_dir, QAT_BLOB)?;
+    let middle = qat_blob.len() / 2;
+    qat_blob[middle] ^= 0x10;
+    let corrupted = model_blob::bind_weights(&qat_blob).err();
+    qat_blob[middle] ^= 0x10;
+    let updated = model_blob::bind_weights_with_header(&qat_blob);
+    let (corrupted, (update, update_header)) = match (corrupted, updated) {
+        (Some(e), Ok(u)) => (e, u),
+        (c, u) => {
+            return Err(bad(format!(
+                "{QAT_BLOB}: corrupted copy {}, intact copy {}",
+                c.map_or("ok", |e| e.name()),
+                u.err().map_or("ok", |e| e.name())
+            )));
+        }
+    };
+    let correct_update = images
+        .iter()
+        .zip(&digits)
+        .filter(|(image, digit)| {
+            argmax(&model_blob::forward(&update, image, &mut arena)) == digit.label
+        })
+        .count();
+
     let mut plan = BufWriter::new(File::create(out_dir.join(PLAN_CSV))?);
     writeln!(plan, "offset,size,first_layer,last_layer,outputs")?;
     for b in model::BUFFERS {
@@ -210,6 +267,14 @@ pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Resul
         "weight_bytes_palette,{}",
         model_palette::WEIGHT_BYTES
     )?;
+    writeln!(summary, "blob_bytes,{}", model_blob::BLOB_SIZE)?;
+    writeln!(
+        summary,
+        "blob_params_ram_bytes,{}",
+        size_of::<model_blob::Params>()
+    )?;
+    writeln!(summary, "blob_same_logits,{blob_agree}")?;
+    writeln!(summary, "accuracy_blob_update,{}", accuracy(correct_update))?;
     writeln!(summary, "accuracy_int8,{}", accuracy(correct))?;
     writeln!(summary, "accuracy_int4,{}", accuracy(correct4))?;
     writeln!(summary, "accuracy_palette,{}", accuracy(correct_palette))?;
@@ -274,6 +339,27 @@ pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Resul
         model::WEIGHT_BYTES,
         model4::WEIGHT_BYTES,
         model_palette::WEIGHT_BYTES
+    )?;
+    writeln!(
+        stdout,
+        "weight blob:                    {} bytes, ModelParams {} bytes of RAM",
+        model_blob::BLOB_SIZE,
+        size_of::<model_blob::Params>()
+    )?;
+    writeln!(
+        stdout,
+        "blob-bound int8 model:          same logits as model.hpp on {blob_agree} of {count}"
+    )?;
+    writeln!(
+        stdout,
+        "corrupted update:               refused ({}); the bound weights stay",
+        corrupted.name()
+    )?;
+    writeln!(
+        stdout,
+        "update to the QAT weights:      model version {}, accuracy {}",
+        update_header.model_version,
+        accuracy(correct_update)
     )?;
     writeln!(
         stdout,

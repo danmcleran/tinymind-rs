@@ -67,6 +67,9 @@ digits-int8 = []
 digits-int4 = []
 digits-16x8 = []
 digits-palette = []
+# The int8 model bound at run time from its weight blob (in flash); the bind
+# is timed too.
+digits-blob = []
 mnv3 = []
 # The host test sweeps (tests/sweeps/) against their committed goldens:
 # correctness only, for QEMU (scripts/qemu-bench.sh) or a board. The whole

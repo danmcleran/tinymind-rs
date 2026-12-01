@@ -1119,6 +1119,7 @@ def check_layer_graph(graph, inits, layers: list[OnnxQuantizedLayer]) -> None:
 import ctypes  # noqa: E402
 import ctypes.util  # noqa: E402
 import os  # noqa: E402
+import re  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
@@ -1556,6 +1557,238 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
         chunks[i] = code
     return lines, [chunks[i] for i in range(n)], [out_slices[i] for i in range(n)], plan
 
+# The weight-blob form (emit_rust_module's weights_blob): the layer types the
+# accessors build, by the requantizer field they take.
+_BLOB_PER_TENSOR = ("QConv2D", "QPointwiseConv2D", "QDense")
+_BLOB_PER_CHANNEL = ("QConv2DPerChannel", "QPointwiseConv2DPerChannel", "QDensePerChannel", "QDepthwiseConv2D",
+                     "QConv2DGeneral", "QConvTranspose2D")
+_BLOB_PALETTE = ("QDensePalettized", "QConv2DPalettized", "QDepthwiseConv2DPalettized")
+_BLOB_LAYER_TYPES = (_BLOB_PER_TENSOR + _BLOB_PER_CHANNEL + _BLOB_PALETTE
+                     + ("QAvgPool2D", "QGlobalAvgPool2D", "QAdd", "QAddBroadcast", "QMul", "QMulBroadcast",
+                        "QSoftmax", "QConcatSliceRequantized"))
+_BLOB_DATA_SUFFIX = (("_REQUANTIZERS", "requantizers"), ("_REQUANTIZER", "requantizer"), ("_WEIGHTS", "weights"),
+                     ("_BIASES", "biases"), ("_INDICES", "indices"), ("_VALUES", "values"), ("_LUT", "lut"),
+                     ("_B", "b"))
+_STATIC_DECL = re.compile(r"static (\w+): (.+?) = (.*?);?\s*$", re.S)
+
+
+def _blob_field_name(name: str) -> str:
+    """A blob field's Params member: tinymind (C++)'s ModelParams name, lower
+    case."""
+    f = name.lower()
+    return f if f[0].isalpha() else f"l_{f}"
+
+
+def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bits, palette_per_channel) -> dict:
+    """The weight-blob form of an arena module (emit_rust_module's
+    weights_blob), from the module it would write otherwise: tinymind (C++)'s
+    _blob_layers gives every record's fields in blob order, which become the
+    members of `Params`; each layer static that holds trained values becomes
+    a `Params` method building the layer from them, the statics of its data
+    go, and the per-layer code reads `params` instead. Statics with no
+    trained value (pools, plain concatenation slices) stay."""
+    cg = _codegen()
+    blob_layers = cg._blob_layers(layers, palette_bits, palette_per_channel)
+    model_fields = cg._blob_model_fields(layers)
+    fields = model_fields + [f for bl in blob_layers for f in bl.fields]
+    offsets, payload_size = cg._blob_offsets(fields)
+    layout_hash = cg._blob_layout_hash(layers, blob_layers, model_fields)
+    rust_type: dict[str, str] = {}  # field name -> Params member type
+    bounds = decl_start + [len(decls)]
+    kept: list[str] = []
+    methods: list[str] = []
+    new_chunks: list[list[str]] = []
+    for i, layer in enumerate(layers):
+        nm = sanitize(layer.name)
+        by = {f.name[len(nm) + 1:]: f for f in blob_layers[i].fields}
+
+        def member(suffix, by=by, layer=layer):
+            if suffix not in by:
+                raise ValueError(f"{layer.name}: no blob field {suffix} (fields: {', '.join(by)})")
+            return _blob_field_name(by[suffix].name)
+
+        docs, statics = [], []
+        for d in decls[bounds[i]:bounds[i + 1]]:
+            for part in d.strip().split("\n"):
+                if part.startswith("///"):
+                    docs.append(part)
+            body = "\n".join(x for x in d.strip().split("\n") if not x.startswith("///")).strip()
+            if body:
+                m = _STATIC_DECL.match(body)
+                if m is None:
+                    raise ValueError(f"{layer.name}: cannot read the static {body[:60]!r}")
+                statics.append((m.group(1), m.group(2), m.group(3).strip()))
+        code = list(chunks[i])
+        layer_statics, units = [], []
+        for name, ty, init in statics:
+            base = ty.split("<")[0]
+            if init == base:
+                units.append(f"static {name}: {ty} = {init};")
+            elif base in _BLOB_LAYER_TYPES:
+                layer_statics.append((name, ty, base))
+            else:
+                suffix = next((sfx for end, sfx in _BLOB_DATA_SUFFIX if name.endswith(end)), None)
+                if suffix is None:
+                    raise ValueError(f"{layer.name}: no blob field for the static {name}")
+                if suffix == "weights":
+                    rust_type[by["weights"].name] = f"&'a {ty}"
+                use = f"params.{member(suffix)}"
+                if by[suffix].kind not in ("i8v",):
+                    use = "&" + use
+                code = [re.sub(rf"&{name}\b", use, c) for c in code]
+        if layer.op_type == "Mean":
+            code = [re.sub(r", (-?\d+), &params\.(\w+)\)",
+                           f", i32::from(params.{member('input_zp')}), &params.\\2)", c) for c in code]
+        if layer.op_type == "Relu":
+            code = [re.sub(r"qrelu\(([^,]+), -?\d+\)", f"qrelu(\\1, params.{member('output_zp')})", c)
+                    for c in code]
+        kept += ([*docs, *units] if units and not layer_statics else units)
+        for k, (name, ty, base) in enumerate(layer_statics):
+            sl = name.rsplit("_", 1)[1] + "_" if layer.op_type == "Concat" else ""
+            rq_one = f"requantizer: self.{member(sl + 'requantizer')}" if (sl + "requantizer") in by else None
+            if base in _BLOB_PER_TENSOR + _BLOB_PER_CHANNEL + _BLOB_PALETTE:
+                biases = f"Some(&self.{member('biases')})" if "biases" in by else "None"
+                if base in _BLOB_PALETTE:
+                    weights = (f"Palette {{ indices: &self.{member('indices')}, values: self.{member('values')}, "
+                               f"table_stride: {1 << palette_bits}, "
+                               f"per_channel: {'true' if palette_per_channel else 'false'} }}")
+                else:
+                    weights = f"self.{member('weights')}"
+                if base in _BLOB_PER_TENSOR:
+                    if rq_one is None:
+                        raise ValueError(f"{layer.name}: {base} takes one requantizer; the blob has an array")
+                    rq = rq_one
+                else:
+                    rq = f"requantizers: &self.{member('requantizers')}"
+                init = (f"{base} {{ weights: {weights}, biases: {biases}, "
+                        f"input_zero_point: self.{member('input_zp')}, {rq} }}")
+            elif base in ("QAvgPool2D", "QGlobalAvgPool2D"):
+                init = f"{base} {{ qmin: self.{member('qmin')}, qmax: self.{member('qmax')} }}"
+            elif base in ("QAdd", "QAddBroadcast"):
+                init = (f"{base} {{ input_a_zero_point: self.{member('a_zp')}, "
+                        f"input_b_zero_point: self.{member('b_zp')}, left_shift: self.{member('left_shift')}, "
+                        f"input_a_multiplier: self.{member('a_multiplier')}, "
+                        f"input_a_shift: self.{member('a_shift')}, "
+                        f"input_b_multiplier: self.{member('b_multiplier')}, "
+                        f"input_b_shift: self.{member('b_shift')}, "
+                        f"output_requantizer: self.{member('requantizer')} }}")
+            elif base in ("QMul", "QMulBroadcast"):
+                init = (f"{base} {{ input_a_zero_point: self.{member('a_zp')}, "
+                        f"input_b_zero_point: self.{member('b_zp')}, {rq_one} }}")
+            elif base == "QSoftmax":
+                init = (f"QSoftmax {{ input_multiplier: self.{member('multiplier')}, "
+                        f"input_left_shift: self.{member('left_shift')}, diff_min: self.{member('diff_min')} }}")
+            elif base == "QConcatSliceRequantized":
+                init = (f"QConcatSliceRequantized {{ input_zero_point: self.{member(sl + 'input_zp')}, "
+                        f"{rq_one} }}")
+            else:
+                raise ValueError(f"{layer.name}: no weight-blob form for {base}")
+            method = name.lower()
+            methods += (docs if k == 0 else []) + ["#[inline]",
+                                                    f"fn {method}(&self) -> {ty.replace(chr(39) + 'static', chr(39) + '_')} {{",
+                                                    f"    {init}", "}"]
+            code = [re.sub(rf"\b{name}\.", f"params.{method}().", c) for c in code]
+        dropped = [name for name, ty, init in statics if init != ty.split("<")[0]]
+        for c in code:
+            for name in dropped:
+                if re.search(rf"\b{name}\b", c):
+                    raise ValueError(f"{layer.name}: {name} is still read: {c.strip()}")
+        new_chunks.append(code)
+
+    params = ["/// Every trained value of the model, filled by [`bind_weights`] from a weight blob",
+              "/// (tinymind (C++)'s `ModelParams`, in its order): the int8 arrays are borrowed",
+              "/// from the blob, which must outlive these params; the rest are copies.",
+              "#[repr(C)]",
+              "#[derive(Clone, Debug)]",
+              "pub struct Params<'a> {"]
+    binds = []
+    for f, off in zip(fields, offsets):
+        m = _blob_field_name(f.name)
+        if f.kind == "i8v":
+            ty = rust_type.get(f.name, f"&'a [i8; {f.count}]")
+            dims = [int(d) for d in re.findall(r"; (\d+)\]", ty)][::-1]
+            if math.prod(dims) != f.count:
+                raise ValueError(f"{f.name}: {ty} holds {math.prod(dims)} values, the blob {f.count}")
+            get = f"blob_view{len(dims)}::<{', '.join(str(d) for d in dims)}>(p, {off})"
+        elif f.kind == "u8v":
+            ty, get = f"[u8; {f.count}]", f"weight_blob::u8_array::<{f.count}>(p, {off})"
+        elif f.kind == "i32a":
+            ty, get = f"[i32; {f.count}]", f"weight_blob::i32_array::<{f.count}>(p, {off})"
+        elif f.kind == "rqa":
+            ty, get = f"[Requantizer; {f.count}]", f"weight_blob::requantizer_array::<{f.count}>(p, {off})"
+        elif f.kind == "rq":
+            ty, get = "Requantizer", f"weight_blob::read_requantizer(p, {off})"
+        elif f.kind == "i32":
+            ty, get = "i32", f"weight_blob::read_i32(p, {off}, {f.lo}, {f.hi})"
+        elif f.kind == "i8":
+            ty, get = "i8", f"weight_blob::read_i8(p, {off})"
+        elif f.kind == "f32":
+            ty, get = "f32", f"Some(weight_blob::read_f32(p, {off}))"
+        else:
+            raise ValueError(f"{f.name}: unknown blob field kind {f.kind}")
+        params.append(f"    /// `{f.name}` ({f.kind}, {f.count}), at payload byte {off}.")
+        params.append(f"    pub {m}: {ty},")
+        binds.append(f"        {m}: field({get})?,")
+    params += ["}", ""]
+    params += ["/// The architecture this module was generated for: a blob for any other is refused",
+               "/// (tinymind (C++)'s `kModelLayoutHash`).",
+               f"pub const LAYOUT_HASH: u32 = 0x{layout_hash:08X};",
+               "/// Payload bytes of this architecture's blob (`kModelBlobPayloadSize`).",
+               f"pub const BLOB_PAYLOAD_SIZE: u32 = {payload_size};",
+               "/// Bytes of this architecture's blob, header included (`kModelBlobSize`).",
+               "pub const BLOB_SIZE: usize = weight_blob::WEIGHT_BLOB_HEADER_SIZE + BLOB_PAYLOAD_SIZE as usize;",
+               "",
+               "/// Check a weight blob and fill [`Params`] from it (tinymind (C++)'s `bindWeights`).",
+               "/// On an error the blob is refused; keep the params bound before to fall back to.",
+               "pub fn bind_weights(blob: &[i8]) -> Result<Params<'_>, WeightBlobError> {",
+               "    bind_weights_with_header(blob).map(|(params, _)| params)",
+               "}",
+               "",
+               "/// [`bind_weights`], also returning the blob's header (its model version and CRC).",
+               "pub fn bind_weights_with_header(blob: &[i8]) -> Result<(Params<'_>, WeightBlobHeader), WeightBlobError> {",
+               "    let header = weight_blob::check_weight_blob(blob, LAYOUT_HASH, BLOB_PAYLOAD_SIZE)?;",
+               "    let p = weight_blob::payload(blob);",
+               "    let params = Params {"] + binds + ["    };",
+               "    Ok((params, header))",
+               "}",
+               "",
+               "/// A decoded field, or the blob refused as out of range.",
+               "fn field<T>(value: Option<T>) -> Result<T, WeightBlobError> {",
+               "    value.ok_or(WeightBlobError::ParameterOutOfRange)",
+               "}",
+               "",
+               "impl Params<'_> {"] + ["    " + m if m else m for m in methods] + ["}", ""]
+    weight_bytes = sum(bl.weight_bytes for bl in blob_layers)
+    return dict(decls=kept, chunks=new_chunks, params=params + BLOB_VIEWS, weight_bytes=weight_bytes,
+                layout_hash=layout_hash, payload_size=payload_size)
+
+
+# The blob's int8 arrays as the layers' nested arrays, borrowed in place
+# (`as_chunks`, Rust 1.88, as the arena views).
+BLOB_VIEWS = """/// `[i8; A]` at byte `at` of the payload.
+fn blob_view1<const A: usize>(p: &[i8], at: usize) -> Option<&[i8; A]> {
+    p.get(at..)?.first_chunk::<A>()
+}
+
+/// `[[i8; B]; A]` at byte `at` of the payload.
+fn blob_view2<const A: usize, const B: usize>(p: &[i8], at: usize) -> Option<&[[i8; B]; A]> {
+    p.get(at..)?.as_chunks::<B>().0.first_chunk::<A>()
+}
+
+/// `[[[i8; C]; B]; A]` at byte `at` of the payload.
+fn blob_view3<const A: usize, const B: usize, const C: usize>(p: &[i8], at: usize) -> Option<&[[[i8; C]; B]; A]> {
+    p.get(at..)?.as_chunks::<C>().0.as_chunks::<B>().0.first_chunk::<A>()
+}
+
+/// `[[[[i8; D]; C]; B]; A]` at byte `at` of the payload.
+fn blob_view4<const A: usize, const B: usize, const C: usize, const D: usize>(
+    p: &[i8],
+    at: usize,
+) -> Option<&[[[[i8; D]; C]; B]; A]> {
+    p.get(at..)?.as_chunks::<D>().0.as_chunks::<C>().0.as_chunks::<B>().0.first_chunk::<A>()
+}
+""".split("\n")
+
 
 def _flat_input(shapes, count):
     if shapes[-1][0] == "map":
@@ -1582,7 +1815,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
                      activation_bits: int = 8, arena: bool = False, source: str = "onnx",
                      streaming: bool = False, palette_bits: Optional[int] = None,
-                     palette_per_channel: bool = True) -> None:
+                     palette_per_channel: bool = True, weights_blob: bool = False) -> None:
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -1651,7 +1884,19 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     the whole-window model's output for the window that ends with that frame,
     bit for bit, from the RECEPTIVE_FRAMES-th frame after `reset(&mut state)`
     on. The state (STATE_BYTES) keeps, between calls, the last frames of every
-    tensor a layer reads several frames of; each layer computes one frame."""
+    tensor a layer reads several frames of; each layer computes one frame.
+
+    weights_blob (needs arena; int8 activations, int8 or palettized weights):
+    keep no trained value in the module, as tinymind (C++)'s generator does
+    with the same option. Every one (weights, biases, requantizers, zero
+    points, the add and softmax parameters, tables, the model's input and
+    output grids) lives in a `Params<'a>` that `bind_weights(&blob)` fills
+    from a weight blob (`tinymind::int8::weight_blob`): the int8 arrays are
+    borrowed from the blob, the rest decoded into `Params`. Its fields, their
+    offsets and the LAYOUT_HASH come from tinymind (C++)'s own `_blob_layers`
+    (tinymind_model_codegen.py, verbatim), so a blob written by either
+    project's `weights_blob()` binds into the module, and `forward` takes the
+    params: `forward(&params, &input, &mut arena)`."""
     import numpy as np
 
     if source not in ("onnx", "tflite"):
@@ -1672,6 +1917,12 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                              "palette_bits excludes activation_bits=16, int4_dense and int4_conv")
         if streaming:
             raise ValueError("streaming covers int8 activations with int8 weights")
+    if weights_blob and (wide or int4_dense or int4_conv or streaming):
+        # tinymind (C++)'s emit_model_header's check.
+        raise ValueError("weights_blob covers int8 activations with int8 or palettized weights; it excludes "
+                         "activation_bits=16, int4_dense, int4_conv and streaming")
+    if weights_blob and not arena:
+        raise ValueError("weights_blob needs the arena option")
     # tinymind (C++)'s emit_model_header's checks on the v21.0 records.
     if any(l.op_type == "ConvTranspose" for l in layers) and (wide or streaming):
         raise ValueError("a transposed convolution takes int8 activations; it excludes activation_bits=16 and "
@@ -1679,7 +1930,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     if any(_is_general_conv(l) for l in layers) and (wide or int4_conv or streaming or palette_bits is not None):
         raise ValueError("a dilated or grouped convolution (QConv2DGeneral) takes int8 activations and weights; "
                          "it excludes activation_bits=16, int4_conv, palette_bits and streaming")
-    cg = _codegen() if (wide or int4_dense or int4_conv or palette_bits is not None) else None
+    cg = _codegen() if (wide or int4_dense or int4_conv or palette_bits is not None or weights_blob) else None
     act = "i16" if wide else "i8"
     if wide:
         for layer in layers:
@@ -1755,7 +2006,9 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     def label(j: int) -> str:
         return "the input" if j < 0 else f"`{layers[j].name}`"
 
+    decl_start: list[int] = []  # where each layer's statics start in decls (weights_blob)
     for i, layer in enumerate(layers):
+        decl_start.append(len(decls))
         g = layer.geometry
         x = layer.sources[0]
         what = f"`{layer.name}` ({layer.op_type}, reads {' and '.join(label(j) for j in layer.sources)})"
@@ -2246,6 +2499,21 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
 
         plan_lines, chunks, out_slices, plan = _arena_forward(
             layers, steps, shapes, act, 2 if wide else 1, weight_bytes, [grid(i) for i in range(n)], stream)
+        if weights_blob:
+            blob = _blob_parts(layers, decls, decl_start, chunks, palette_bits, palette_per_channel)
+            decls, chunks = blob["decls"], blob["chunks"]
+            # The grids are the bound blob's, as in tinymind (C++)'s blob
+            # model.hpp, which has no kModelLayerOutputScale / ZeroPoint either.
+            drop = ("/// Scale of each layer's output grid.", "/// Zero point of each layer's output grid.")
+            kept_lines = []
+            for line in plan_lines:
+                if kept_lines and kept_lines[-1] in drop:
+                    kept_lines.pop()
+                    continue
+                kept_lines.append(line)
+            plan_lines = [re.sub(r"^pub const WEIGHT_BYTES: usize = \d+;",
+                                 f"pub const WEIGHT_BYTES: usize = {blob['weight_bytes']};", line)
+                          for line in kept_lines]
 
     in_shape, shape = shapes[-1], shapes[n - 1]
     first = layers[0]
@@ -2266,9 +2534,14 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     if model_note:
         lines += [f"//! {line}".rstrip() for line in model_note.splitlines()]
     lines += ["//!",
-              f"//! Integer-only and `no_std`: {'int16' if wide else 'int8'} input in the `INPUT` grid, "
-              f"{'int16' if wide else 'int8'} output in the",
-              "//! `OUTPUT` grid (real value = `SCALE * (q - ZERO_POINT)`). Feature maps are NHWC",
+              *([f"//! Integer-only and `no_std`, with every trained value in a weight blob that",
+                 "//! `bind_weights` checks and binds into `Params`: int8 input on the grid",
+                 "//! `Params::input_scale` / `input_zero_point`, int8 output on `output_scale` /",
+                 "//! `output_zero_point` (real value = `scale * (q - zero_point)`). Feature maps are NHWC"]
+                if weights_blob else
+                [f"//! Integer-only and `no_std`: {'int16' if wide else 'int8'} input in the `INPUT` grid, "
+                 f"{'int16' if wide else 'int8'} output in the",
+                 "//! `OUTPUT` grid (real value = `SCALE * (q - ZERO_POINT)`). Feature maps are NHWC"]),
               *(["//! without the batch axis, `[row][column][channel]`, as the TFLite model",
                  "//! stores them."] if source == "tflite" else
                 ["//! without the batch axis, `[row][column][channel]`: the transpose of the NCHW",
@@ -2281,6 +2554,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                  "#![allow(clippy::incompatible_msrv)]"] if arena else []),
               "",
               "use tinymind::int16x8::*;" if wide else "use tinymind::int8::*;",
+              *(["use tinymind::int8::weight_blob::{self, WeightBlobError, WeightBlobHeader};"]
+                if weights_blob else []),
               ""]
     if stream is not None:
         lines.append(f"/// One input frame: {stream.frame_size[-1]} values ({'a row' if stream.time_axis == 'H' else 'a column'}"
@@ -2299,11 +2574,13 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     softmax_note = (" The last layer is a softmax: its output is on TFLite's\n/// probability grid, "
                     "1/256, not on the 1/255 grid ONNX Runtime gives it."
                     if layers[-1].op_type == "Softmax" and source == "onnx" else "")
-    lines += [f"/// Scale of the input tensor.\npub const INPUT_SCALE: f32 = {_f32_literal(in_scale)};",
-              f"/// Zero point of the input tensor.\npub const INPUT_ZERO_POINT: {act} = {in_zp};",
-              f"/// Scale of the output tensor.{softmax_note}\npub const OUTPUT_SCALE: f32 = {_f32_literal(out_scale)};",
-              f"/// Zero point of the output tensor.\npub const OUTPUT_ZERO_POINT: {act} = {out_zp};",
-              ""]
+    if not weights_blob:
+        lines += [f"/// Scale of the input tensor.\npub const INPUT_SCALE: f32 = {_f32_literal(in_scale)};",
+                  f"/// Zero point of the input tensor.\npub const INPUT_ZERO_POINT: {act} = {in_zp};",
+                  f"/// Scale of the output tensor.{softmax_note}\npub const OUTPUT_SCALE: f32 = "
+                  f"{_f32_literal(out_scale)};",
+                  f"/// Zero point of the output tensor.\npub const OUTPUT_ZERO_POINT: {act} = {out_zp};",
+                  ""]
     if arena:
         lines += plan_lines
     if stream is not None:
@@ -2329,6 +2606,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                   f"pub const INPUT_LAST_READER: usize = {input_last};",
                   ""]
     lines += decls
+    if weights_blob:
+        lines += blob["params"]
     if uses_mean:
         lines += MEAN_FN
     if arena:
@@ -2336,9 +2615,11 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         lines += [f"/// Called around every layer of `{'step' if stream is not None else 'forward'}_with_hook`: "
                   "`before(layer)` before layer",
                   "/// `layer` (an index into `LAYER_NAMES`), `after(layer, output)` after it, with its",
-                  "/// output (`LAYER_OUTPUT_SIZES[layer]` values on the grid `LAYER_OUTPUT_SCALES[layer]`",
-                  "/// / `LAYER_OUTPUT_ZERO_POINTS[layer]`). Use it to time layers or to trace",
-                  "/// activations.",
+                  *(["/// output (`LAYER_OUTPUT_SIZES[layer]` values on that layer's grid, which the bound",
+                     "/// blob sets). Use it to time layers or to trace activations."] if weights_blob else
+                    ["/// output (`LAYER_OUTPUT_SIZES[layer]` values on the grid `LAYER_OUTPUT_SCALES[layer]`",
+                     "/// / `LAYER_OUTPUT_ZERO_POINTS[layer]`). Use it to time layers or to trace",
+                     "/// activations."]),
                   "pub trait Hook {",
                   "    /// Before layer `layer`.",
                   "    fn before(&mut self, _layer: usize) {}",
@@ -2359,7 +2640,40 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             hooked += indent(chunks[i], "    ")
             hooked.append(f"    hook.after({i}, {out_slices[i]});")
         out_zeros = _zeros(shapes[n - 1][1:], act)
-        if stream is None:
+        if stream is None and weights_blob:
+            lines += ["/// Run the network with the bound `params` on an input on their input grid, with",
+                      "/// every intermediate activation in `arena` (its contents need not be kept between",
+                      "/// calls).",
+                      "pub fn forward(params: &Params<'_>, input: &Input, arena: &mut Arena) -> Output {",
+                      "    forward_with_hook(params, input, arena, &mut NoHook)",
+                      "}",
+                      "",
+                      "/// [`forward`], calling `hook` around every layer.",
+                      "pub fn forward_with_hook<H: Hook>(",
+                      "    params: &Params<'_>,",
+                      "    input: &Input,",
+                      "    arena: &mut Arena,",
+                      "    hook: &mut H,",
+                      ") -> Output {",
+                      f"    let mut out = {out_zeros};",
+                      "    let output = &mut out;"] + hooked + ["    out", "}", ""]
+            lines += ["/// Run one layer of [`forward`]: calling it for layer 0, 1, ..., `LAYER_NAMES.len() - 1`",
+                      "/// in turn computes what `forward` does, the last layer writing `output`, so the",
+                      "/// work can be spread across ticks or between other tasks. `arena` must be left",
+                      "/// alone between the calls, and `input` must stay the same until layer",
+                      "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.",
+                      "pub fn forward_layer(",
+                      "    layer: usize,",
+                      "    params: &Params<'_>,",
+                      "    input: &Input,",
+                      "    arena: &mut Arena,",
+                      "    output: &mut Output,",
+                      ") {",
+                      "    match layer {"]
+            for i in range(n):
+                lines += [f"        {i} => {{"] + indent(chunks[i], "            ") + ["        }"]
+            lines += ["        _ => {}", "    }", "}"]
+        elif stream is None:
             lines += ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
                       "/// activation in `arena` (its contents need not be kept between calls).",
                       "pub fn forward(input: &Input, arena: &mut Arena) -> Output {",
@@ -2425,16 +2739,37 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
 def import_onnx_model(model_path: str, output_path: str, name: str,
                       model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
                       activation_bits: int = 8, arena: bool = False, palette_bits: Optional[int] = None,
-                      palette_per_channel: bool = True) -> list[OnnxQuantizedLayer]:
+                      palette_per_channel: bool = True, weights_blob: bool = False,
+                      blob_path: Optional[str] = None, model_version: int = 0) -> list[OnnxQuantizedLayer]:
     """Top level: parse the quantized ONNX model, check its graph, and write
-    the Rust module (options as emit_rust_module). Returns the parsed
-    layers."""
+    the Rust module (options as emit_rust_module). With weights_blob and a
+    blob_path, also write the model's weight blob there (write_weights_blob).
+    Returns the parsed layers."""
     layers = parse_onnx_model(model_path)
     check_graph(model_path, layers)
     emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
                      activation_bits=activation_bits, arena=arena, palette_bits=palette_bits,
-                     palette_per_channel=palette_per_channel)
+                     palette_per_channel=palette_per_channel, weights_blob=weights_blob)
+    if weights_blob and blob_path is not None:
+        write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers
+
+
+def write_weights_blob(path: str, layers: list[OnnxQuantizedLayer], palette_bits: Optional[int] = None,
+                       palette_per_channel: bool = True, model_version: int = 0,
+                       layout_hash: Optional[int] = None):
+    """Write the weight blob of these records to path: what a module written
+    with weights_blob (and the same palette options) binds, byte for byte the
+    blob tinymind (C++)'s generator writes (its weights_blob, verbatim in
+    tinymind_model_codegen.py). layout_hash, when given (the LAYOUT_HASH of
+    the code on the device), must be these records' architecture's, so a
+    retrained model's blob is checked against the code before it ships.
+    Returns the blob (data, layout_hash, payload_size, model_version)."""
+    blob = _codegen().weights_blob(layers, palette_bits, palette_per_channel, model_version=model_version,
+                                   layout_hash=layout_hash)
+    with open(path, "wb") as f:
+        f.write(blob.data)
+    return blob
 
 
 if __name__ == "__main__":

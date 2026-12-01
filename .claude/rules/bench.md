@@ -214,3 +214,15 @@ per layer on the F411 (hook profile, temporary): int8 / palette stem
 is run-time weights vs constants folded into code, not decoding. Raw:
 session scratchpad `bench-final/`, `bench-final2/`, `prof-*/`.
 
+2026-12-01, `digits-blob` (phase 5): the int8 model's blob module bound
+from gen_tables.cpp's `kDigitsBlob` (build.rs table `DIGITS_BLOB`, u8 ->
+`blob_from_bytes`), bind timed as tier1_bench.cpp (`bind` never inlined;
+one untimed, 33 timed), then forward through a closure over the params (the
+other images' `run_one` unchanged). Hash = HASH_INT8. F411 opt 3: bind
+78,732 (C++ -O3 72,502), forward 335,057 (478,564), text 40,564, stack
+6,904; L031 at opt 2 (42.6 KB at 3: run-time requantizers keep both paths
+in every layer, `run_one` 8.2 KB -> 21.1 KB on the M0+; 28.5 KB at 2, 18.3 KB
+at s): bind 123,884 (C++ -O2 118,001), forward 887,720 (851,486), int8 at
+opt 2 823,478 (788,671), text 29,168, stack 6,316; params_ram 892 both (=
+C++). run.sh / CI build `l031,digits-blob` at 2. QEMU 6 runs match. Raw:
+session scratchpad `bench-blob/`, `bench-blob-o2/`.

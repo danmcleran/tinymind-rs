@@ -6,6 +6,8 @@ paths:
   - "tests/int16x8_sweep.rs"
   - "scripts/cpp/int16x8_sweep.cpp"
   - "src/int8/**"
+  - "tests/weight_blob_sweep.rs"
+  - "scripts/cpp/weight_blob_sweep.cpp"
   - "examples/kws_cortex_m_int8.rs"
   - "examples/int8_xor.rs"
   - "examples/common/kws_int8_driver.rs"
@@ -652,3 +654,37 @@ tail start +1, head length (9 - k%8), table offset +1. Kani
 and the M0+ panic-never link. panic-never gained a 1100-input dense (the
 row-by-row path; planted `table[reader.next() + 64]` fails the link).
 
+## `src/int8/weight_blob.rs` (`int8::weight_blob`, a public module)
+
+C++ source: `cpp/qweightblob.hpp` (tinymind #320, v21.0)
+
+2026-12-01 at `63aa6bb`, phase 5 of the v21.0 plan, option (d) as agreed:
+the blob is `&[i8]` (int8 arrays borrowed in place without `unsafe`; a
+flash partition is the application's own `from_raw_parts`; `blob_from_bytes`
+is a `const fn` for `include_bytes!`). `WeightBlobError` = C++
+`WeightBlobStatus` without `Ok` (`name()` = `weightBlobStatusName`),
+`WeightBlobHeader`, `crc32`/`crc32_update` (`&[u8]`; the 16-entry nibble
+table, 64 B, as the C++), `check_weight_blob(blob, layout, payload_size) ->
+Result<header>` in the C++ check order, `payload`, decoders by payload
+offset: `read_i32s`, `read_i32(lo, hi) -> Option`, `read_i8 -> Option`
+(C++ clamps and flags; Option is the flag), `read_f32`, `read_u8s`,
+`read_requantizers` (12 B: m, s, zp, qmin, qmax, pad; ok iff m >= 0, s in
+-31..=31, qmin <= qmax, as the C++), `read_requantizer`, and the
+array forms the generated binder uses (`i32_array`, `u8_array`,
+`requantizer_array`, `view_i8`). Bytes past a payload give false/None (a
+checked blob of the right layout never has them). Checked by
+`tests/weight_blob_sweep.rs` (golden from `scripts/cpp/weight_blob_sweep.cpp`,
+540 lines, ASan+UBSan clean, -O1 = -O3): 40 CRCs (whole and split), 300 blobs
+(intact with spare bytes, a bit flipped, cut short, other layout, other
+payload size, version / header size with the header CRC rewritten, announced
+size past the bytes, a payload byte changed): every status reached; 200
+decoder rows. First version drew `next() % 2` from an LCG whose low bit
+alternates: no requantizer pair and no int8 ever decoded in range; draws
+now from the high bits (`pick`). Matched on the first run. Plants that
+fail: zero point from byte 9, header size unchecked, `read_i32` lower bound
+exclusive. Kani `mod weight_blob` (3, see verification.md). panic-never: the
+checks and decoders at a black-boxed offset, the digits blob module's bind,
+forward and forward_layer (a planted `value.unwrap()` in the generated
+`field` fails the M0+ link). Palette indices are copied into `Params`
+(`[u8; N]`, RAM) where the C++ points into the blob: `Palette::indices` is
+`&[u8]` and a `&[i8]` blob cannot lend one without `unsafe`.

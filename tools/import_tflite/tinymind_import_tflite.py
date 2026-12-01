@@ -960,7 +960,8 @@ def model_io(model) -> dict:
 def import_tflite_model(model_path: str, output_path: str, name: str, model_note: str = "",
                         arena: bool = True, int4_dense: bool = False, int4_conv: bool = False,
                         streaming: bool = False, palette_bits: Optional[int] = None,
-                        palette_per_channel: bool = True) -> list:
+                        palette_per_channel: bool = True, weights_blob: bool = False,
+                        blob_path: Optional[str] = None, model_version: int = 0) -> list:
     """Parse a .tflite model and write its Rust module (options as
     tinymind_import_onnx.emit_rust_module; arena by default, as tinymind
     (C++)'s model.hpp). int4_dense / int4_conv requantize those layers'
@@ -971,11 +972,15 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     per output channel, or per layer without palette_per_channel), as
     tinymind (C++)'s importer does: still bit-exact with TFLite Micro when
     every output channel already holds at most 2^palette_bits distinct codes.
-    Returns the records."""
+    weights_blob: the module keeps no trained value and binds them at run time
+    from a weight blob (written to blob_path when given), as tinymind (C++)'s
+    importer's option of that name. Returns the records."""
     layers = parse_tflite_model(model_path)
     ti.emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
                         arena=arena, source="tflite", streaming=streaming, palette_bits=palette_bits,
-                        palette_per_channel=palette_per_channel)
+                        palette_per_channel=palette_per_channel, weights_blob=weights_blob)
+    if weights_blob and blob_path is not None:
+        ti.write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers
 
 
@@ -994,13 +999,36 @@ def main(argv=None) -> int:
                          "clustering each output channel's codes when they take more values")
     ap.add_argument("--palette-per-tensor", action="store_true",
                     help="with --palette-bits, one value table per layer instead of one per output channel")
+    ap.add_argument("--weights-blob", action="store_true",
+                    help="keep no trained value in the module: it binds them at run time from a weight blob, "
+                         "written to --blob")
+    ap.add_argument("--blob", default=None,
+                    help="weight blob file (default: the module's path with the extension .bin)")
+    ap.add_argument("--blob-for", default=None, metavar="HASH",
+                    help="write only the weight blob, for code generated with --weights-blob whose "
+                         "LAYOUT_HASH is HASH (refused when this model's architecture differs)")
+    ap.add_argument("--model-version", type=lambda v: int(v, 0), default=0,
+                    help="the model version stored in the blob's header")
     ap.add_argument("--streaming", action="store_true",
                     help="write step(), which takes one input frame per call, instead of forward()")
     args = ap.parse_args(argv)
+    blob_path = args.blob or os.path.splitext(args.output)[0] + ".bin"
+    if args.blob_for is not None:
+        blob = ti.write_weights_blob(blob_path, parse_tflite_model(args.model), args.palette_bits,
+                                     not args.palette_per_tensor, args.model_version,
+                                     layout_hash=int(args.blob_for, 0))
+        print(f"wrote {blob_path}: {len(blob.data)} bytes for layout {blob.layout_hash:#010x}, "
+              f"model version {blob.model_version}")
+        return 0
     layers = import_tflite_model(args.model, args.output, args.name, arena=not args.no_arena,
                                  int4_dense=args.int4_dense, int4_conv=args.int4_conv,
                                  streaming=args.streaming, palette_bits=args.palette_bits,
-                                 palette_per_channel=not args.palette_per_tensor)
+                                 palette_per_channel=not args.palette_per_tensor,
+                                 weights_blob=args.weights_blob,
+                                 blob_path=blob_path if args.weights_blob else None,
+                                 model_version=args.model_version)
+    if args.weights_blob:
+        print(f"wrote {blob_path}")
     io = model_io(args.model)
     print(f"wrote {args.output}: {len(layers)} layers ({', '.join(layer.op_type for layer in layers)})"
           + (", float input quantized by the caller" if io["float_input"] else "")
