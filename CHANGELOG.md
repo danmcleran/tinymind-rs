@@ -73,12 +73,17 @@ break the API).
   hook records among them, are byte-identical to the C++ example's
   (`tests/tflite_mobilenet_v3_golden.rs`). Needs Rust 1.88, as the other
   arena examples.
-- Weight blobs (tinymind (C++) v21.0's `cpp/qweightblob.hpp`):
-  `int8::weight_blob` holds the format (magic, version, a layout hash of the
-  architecture, CRC-32s of header and payload, the fields at 4-byte
-  offsets), `check_weight_blob`, `crc32`, the field decoders a generated
-  binder calls, and `blob_from_bytes`, which turns an `include_bytes!` into
-  the `&[i8]` a module binds. Checked against the C++ by
+- Weight blobs (tinymind (C++) v21.0's `cpp/qweightblob.hpp`), the module
+  `int8::weight_blob`: the format (magic, version, a layout hash of the
+  architecture, CRC-32s of header and payload, the fields at 4-byte offsets;
+  `WEIGHT_BLOB_MAGIC`, `WEIGHT_BLOB_FORMAT_VERSION`,
+  `WEIGHT_BLOB_HEADER_SIZE`), `check_weight_blob` returning a
+  `WeightBlobHeader` or a `WeightBlobError`, `payload`, `crc32` and
+  `crc32_update`, the field decoders a generated binder calls (`read_i32`,
+  `read_i32s`, `read_i8`, `read_f32`, `read_u8s`, `read_requantizer`,
+  `read_requantizers`, `i32_array`, `u8_array`, `requantizer_array`,
+  `view_i8`), and `blob_from_bytes`, which turns an `include_bytes!` into the
+  `&[i8]` a module binds. Checked against the C++ by
   `tests/weight_blob_sweep.rs`, with Kani proofs and the no-panic image.
 - The importers' weight-blob option (`weights_blob`, `blob_path`,
   `model_version`, `write_weights_blob`; the TFLite importer's
