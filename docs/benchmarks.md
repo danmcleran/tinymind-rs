@@ -39,7 +39,7 @@ The int8 MLP is tinymind (C++)'s 64-32-16-10 digits classifier with per-channel 
 
 ## int8 MLP
 
-Cycles are the median of 33 warm inferences; code + weights excludes the harness and the test data; RAM is static data plus peak stack above the harness's own. Every tinymind (C++) and TFLM figure on this page is from tinymind (C++)'s `-O3` builds, as re-measured for its v18.2 release (the MLPerf and digits figures: its v20.0 results); its summary reports list RAM as the larger of its `-O2` and `-O3` builds, so the RAM figures here are recomputed from the `-O3` raw results.
+Cycles are the median of 33 warm inferences; code + weights excludes the harness and the test data; RAM is static data plus peak stack above the harness's own. Every tinymind (C++) and TFLM figure on this page is from tinymind (C++)'s `-O3` builds, as re-measured for its v18.2 release (the MLPerf DS-CNN and ResNet-8 figures: its v20.0 results; the streaming wake word, digits and MobileNetV3 figures: its v21.0 results); its summary reports list RAM as the larger of its `-O2` and `-O3` builds, so the RAM figures here are recomputed from the `-O3` raw results.
 
 **Cortex-M4F (F411, 360 test samples, 96.11% accuracy)**
 

@@ -65,6 +65,12 @@ break the API).
   models (one with int16 activations), and their arena and weight bytes
   (`WEIGHT_BYTES` counts a constant operand, as `kModelWeightBytes` does),
   against the C++ generator's.
+- The TFLite importer takes the operators of tinymind (C++) v21.0's:
+  dilated, grouped and depth-multiplier `CONV_2D` and `DEPTHWISE_CONV_2D`
+  (with the `SPACE_TO_BATCH_ND` / `BATCH_TO_SPACE_ND` pair Keras writes for a
+  dilated one), `TRANSPOSE_CONV`, element-wise `MUL`, `ADD` and `MUL` with a
+  constant or broadcast channel operand, `CONCATENATION` along the channels,
+  `HARD_SWISH`, and SAME (padded) max and average pools.
 - The `tflite_mobilenet_v3_int8` example, a port of tinymind (C++)'s: a
   scaled-down MobileNetV3 (30 layers: hard-swish, two squeeze-excite gates,
   stride-2 and 5x5 depthwise convolutions, a residual add) imported from that

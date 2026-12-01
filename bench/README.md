@@ -222,9 +222,9 @@ sensitive to placement (see below).
 
 Every tinymind (C++) and TFLM figure below is from tinymind (C++)'s `-O3` builds
 (`benchmarks/framework_comparison_f411`, its `results/raw_*_O3.txt`), as
-re-measured for tinymind (C++) v18.2 (the MLPerf figures are from its v20.0
-results and the tier1 model figures from its v21.0 results, as their
-sections say). Its summary
+re-measured for tinymind (C++) v18.2 (the MLPerf DS-CNN and ResNet-8 figures are from its v20.0
+results, the streaming wake word and the tier1 model figures from its v21.0
+results, as their sections say). Its summary
 reports list RAM as the larger of the `-O2` and `-O3` builds, so the RAM figures
 here are recomputed from the `-O3` raw results.
 
@@ -356,9 +356,9 @@ C++'s text, static RAM and stack. Measured 2026-12-01 (rustc 1.100.0).
 |---|---|---|---|---|
 | int8 | 26,824 / 4,592 | 25,096 / 3,128 / 828 | 25,020 / 5,072 | 22,016 / 1,684 / 1,620 |
 | int4 | 28,936 / 5,768 | 22,612 / 3,128 / 1,552 | 27,228 / 6,176 | 22,656 / 1,684 / 2,292 |
-| palettized | 32,600 / 5,992 | 29,420 / 3,128 / 1,240 | 30,480 / 6,412 | 24,752 / 1,684 / 1,964 |
+| palettized | 32,600 / 5,992 | 29,420 / 3,128 / 1,472 | 30,480 / 6,412 | 24,752 / 1,684 / 2,164 |
 | 16x8 | 25,880 / 4,000 | 35,384 / 5,192 / 1,232 | 28,612 / 4,600 | 24,632 / 3,228 / 1,732 |
-| MobileNetV3 | 94,628 / 6,160 | 62,096 / 3,348 / 444 | - | - |
+| MobileNetV3 | 94,628 / 6,160 | 62,096 / 3,348 / 612 | - | - |
 
 The figures of 2026-11-25 for int8, int4 and 16x8 differed by at most 242
 cycles (16x8 on the F411, 408,880); the images are 3.3 to 4.0 KB smaller
@@ -394,7 +394,7 @@ B), beside tinymind (C++)'s `-O2` figures (`raw_blob_*_O2.txt`); the F411 at 3
 | model bound from the blob | **335,057** | 478,564 | 887,720 | **851,486** |
 | int8 model, same opt-level | **287,801** | 476,031 | 823,478 | **788,671** |
 
-Stack: F411 6,904 B, L031 6,316 B (C++ 588 / 1,332 above its harness). Bound
+Stack: F411 6,904 B, L031 6,316 B (C++ 588 / 1,316 above its harness). Bound
 from the blob the model takes 16% (F411) and 8% (L031) more cycles than its
 int8 module; the C++ 0.5% and 8%: with the weights in a `static` LLVM folds
 them, and the requantizer forms, into the code (see the run-time layer
@@ -419,8 +419,8 @@ channel, tinymind (C++)'s fused input rescaling for the int16 addition
 on ARMv6-M only, the 64-bit requantizer in 32-bit arithmetic (its 16-bit
 multiplier splits the product into two 32-bit halves). On the M4F, per
 layer: stem convolution 112,077 -> 86,903 cycles, addition 80,034 ->
-34,912, depthwise 25,970 -> 6,221. The L031 16x8 image, 32,648 B, is 120 B
-under its 32 KB. Raw reports: session scratchpad `bench-digits/`,
+34,912, depthwise 25,970 -> 6,221. The L031 16x8 image was then 32,648 B, 120 B
+under its 32 KB (28,612 B now). Raw reports: session scratchpad `bench-digits/`,
 `bench-16x8*/`.
 
 ### Fine-tuning heads
@@ -812,7 +812,8 @@ pad), softmax, the FFT (with tinymind (C++)'s twiddle tables from the
 golden), the int8 LSTM and GRU cells, LSTM training, decision trees and
 Q-learning, and the qformat oracle (feature `sweeps-a`), and tinymind (C++)
 v19.0's log-mel front end, 16x8 layers, anomaly scores and trainer, and int4
-layers (feature `sweeps-b`), from `tests/sweeps/`, which the host tests
+layers, and v21.0's general and transposed convolutions and padded pools,
+broadcasts and concatenation slices, and palettized layers (feature `sweeps-b`), from `tests/sweeps/`, which the host tests
 include too. `sweeps` is both halves (what QEMU runs); the whole image does
 not fit the F411, each half does. Each sweep writes its report into a sink that compares it line by
 line, as it is written, with the committed golden from tinymind (C++)'s

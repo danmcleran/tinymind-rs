@@ -11,14 +11,14 @@ The `onnx_digits_int8` example is a port of tinymind (C++)'s [ONNX digits exampl
 ## How it works
 
 - The network: Conv 3x3 (8 filters) + ReLU, Conv 3x3 + ReLU added to its input (a residual connection), MaxPool 2x2, depthwise Conv 3x3 + ReLU, pointwise Conv (16) + ReLU, and a dense layer to 10 logits.
-- The models are the `.onnx` files tinymind (C++)'s example commits. `tools/import_onnx/example_digits.py` turns them into four Rust modules with the [ONNX importer]({{ site.baseurl }}/int8#importing-an-onnx-model):
+- The models are the `.onnx` files tinymind (C++)'s example commits. `tools/import_onnx/example_digits.py` turns them into five Rust modules with the [ONNX importer]({{ site.baseurl }}/int8#importing-an-onnx-model):
   - **int8**: the model as ONNX Runtime quantized it (3,408 weight bytes);
   - **int4**: the model fine-tuned with int4 quantization-aware training, every weight layer on packed per-channel int4 weights (1,704 weight bytes);
   - **palettized**: the int8 model with every weight layer on palettized weights, each output channel's int8 weights clustered after training into at most 8 values, stored as 3-bit indices into a per-channel table (TFLite Micro's LUT compression); no retraining, the int8 model's biases and requantizers (1,678 weight bytes: 1,278 of indices, 400 of tables);
   - **16x8**: the int8 model with int16 activations (TFLite's 16x8 scheme), same weights;
   - **weight blob**: the int8 model's code with no trained value in it: `bind_weights` checks a weight blob (tinymind (C++)'s format: a layout hash and CRC-32s) and fills the module's `Params` from it, the int8 arrays borrowed from the blob in place. The program binds tinymind (C++)'s own blob of the int8 weights (4,316 bytes; `Params` holds 928 bytes on a 64-bit host, 892 on a Cortex-M), then an update to the QAT model's weights, of which it first tries a copy with one bit flipped.
 - Every module runs in one activation arena that the caller passes to `forward`. tinymind (C++)'s planner places each layer's output in it: the residual addition writes its sum over the first convolution's output, which it is the last layer to read, so the seven layers fit in 1,024 bytes (2,048 for 16x8), half of what a buffer per output would take. The arena form of the importer needs Rust 1.88.
-- For each of the 1,797 test digits, the program maps the pixels onto the input grid, runs the four models, and compares their classes with the labels, with ONNX Runtime's int8 model and with the float model. For the first 256 digits it compares the int8 and 16x8 logits with the same weights run with float activations.
+- For each of the 1,797 test digits, the program maps the pixels onto the input grid, runs the four encodings, and compares their classes with the labels, with ONNX Runtime's int8 model and with the float model. For the first 256 digits it compares the int8 and 16x8 logits with the same weights run with float activations.
 
 ## Run it
 
@@ -41,7 +41,7 @@ It writes the same files the C++ example writes, byte for byte:
 
 The model bound from the blob gives the same logits as the int8 module on all 1,797 digits; the corrupted update is refused (bad payload CRC) and the intact one binds (model version 2, 97.11%). The int8 model reads 96.99% of the test digits correctly, as the float model and ONNX Runtime do, and gives ONNX Runtime's class on 1,795 of 1,797 digits; on the other two, ONNX Runtime's two highest logits are one step apart. The int4 model reads 97.05% with half the weight bytes; the palettized one reads 97.33%, with slightly fewer weight bytes and no retraining (the same class as the int8 model on 1,770 digits). With int16 activations the logits are 126 times closer to the float-activation ones (mean error 0.0013 against 0.16) for twice the arena, and the 16x8 model agrees with the float model on 1,795 digits (int8: 1,791).
 
-On the boards (tinymind (C++)'s tier1 benchmark digits, [On-board results]({{ site.baseurl }}/benchmarks)), the int8 model takes 287,801 cycles on the Cortex-M4F and 719,369 on the Cortex-M0+, the 16x8 model 409,122 and 854,511; bound from its blob, 335,057 on the Cortex-M4F, and the bind itself 78,732.
+On the boards (tinymind (C++)'s tier1 benchmark digits, [On-board results]({{ site.baseurl }}/benchmarks)), the int8 model takes 287,801 cycles on the Cortex-M4F and 719,369 on the Cortex-M0+, the palettized model 335,273 and 792,859, the 16x8 model 409,122 and 854,511; bound from its blob, 335,057 on the Cortex-M4F, and the bind itself 78,732.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 

@@ -222,13 +222,13 @@ Two results differ from ONNX Runtime's by design:
   `arena=True`) from the `.onnx` files that example commits, the two weight
   blobs it binds (`data/digits_int8.bin`, `data/digits_qat_int8.bin`), and
   `onnx_digits_reference.rs` from its `reference.hpp`.
-- `models/*.onnx`: ten small models, the first five the examples' (`cnn`: QDQ, per-channel
+- `models/*.onnx`: eleven small models, the first five the examples' (`cnn`: QDQ, per-channel
   weights, strided, pointwise and padded convolutions, tanh, sigmoid, softmax;
   `cnn_qop`: QOperator, per-tensor weights, sigmoid; `mlp`: a MatMul with a
   separate bias Add, tanh, softmax; `resnet` (QDQ, per-channel) and
   `resnet_qop` (QOperator, per-tensor, `QLinearSoftmax`): max pooling, a
   depthwise and a pointwise convolution added to the tanh of the block's
-  input, a sigmoid, average and global average pooling), the other five
+  input, a sigmoid, average and global average pooling), the other six
   the test models of the records of tinymind (C++) v21.0 (`se`: hard-swish,
   a squeeze-and-excite gate, element-wise, broadcast and constant `Mul`, a
   three-way `Concat`; `dilgroup`: dilated, grouped and depth-multiplier
@@ -307,5 +307,5 @@ Two results differ from ONNX Runtime's by design:
   requantizers without the int16 grid's bounds, an int4 layer reading its
   input at zero point 0, and the 16x8 input grid left at the int8 scale.
   `ci/panic-never` links all nine modules' `forward` with no reachable panic,
-  and the three digits modules' (a planted short arena slice fails the
+  and the digits modules' (int8, int4, palettized, 16x8, weight-blob) (a planted short arena slice fails the
   link).

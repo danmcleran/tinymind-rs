@@ -3,8 +3,8 @@
 //! `cpp/qpointwiseconv2d.hpp`, `cpp/qconvgeneral.hpp`, `cpp/qconvtranspose2d.hpp`,
 //! `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`, `cpp/qactivations.hpp`,
 //! `cpp/qsoftmax_fixedpoint.hpp`, `cpp/qlstm.hpp`, `cpp/qgru.hpp`,
-//! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp` and
-//! `cpp/qpalette.hpp`.
+//! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
+//! `cpp/qpalette.hpp` and `cpp/qweightblob.hpp`.
 //!
 //! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
 //! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
@@ -51,7 +51,7 @@
 //! one `SMLAD` instruction, from this plain Rust, but by default it gives up
 //! on long unrolled sums. Building with `-C
 //! llvm-args=-arm-parallel-dsp-load-limit=512` (in the target's `rustflags`)
-//! lets it pair them: on an STM32F411 the MLPerf Tiny ResNet-8 then takes 35%
+//! lets it pair them: on an STM32F411 the MLPerf Tiny ResNet-8 then takes 34%
 //! fewer cycles. It is an LLVM internal option, not a stable Rust one.
 //!
 //! ```
