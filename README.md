@@ -30,7 +30,8 @@ elementwise addition (for residual connections) and multiplication, either
 with a broadcast scalar or per-channel operand, padding, concatenation of any
 number of inputs, quantized
 ReLU, activation tables, a softmax that is bit-exact with TFLite's, LSTM and
-GRU cells, int4 weights packed two per byte, and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution, depthwise, max pooling, addition, activation tables and softmax), a fixed-point log-mel spectrogram and MFCC front end, int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and a diagonal Gaussian mixture), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
+GRU cells, int4 weights packed two per byte, palettized weights (1- to 7-bit
+indices into tables of int8 values, as TFLite Micro's LUT compression), and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution, depthwise, max pooling, addition, activation tables and softmax), a fixed-point log-mel spectrogram and MFCC front end, int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and a diagonal Gaussian mixture), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
 
 The library is `no_std` by default. The `std` feature adds host-side calibration
 helpers (`int8::calibration`, `int16x8::calibration`) that turn float scales into
@@ -128,7 +129,7 @@ cargo run --release --features std --example imported_mlp    # two models writte
 cargo run --release --features std --example imported_cnn    # two convolutional models written by the PyTorch importer
 cargo run --release --features std --example imported_lstm   # two int8 LSTM sequence models written by the PyTorch importer
 cargo run --release --example imported_onnx                  # five int8 models quantized by ONNX Runtime (two residual), and four int4/16x8 variants, via the ONNX importer
-cargo run --release --example onnx_digits_int8 -- output     # a residual digit classifier from tinymind (C++)'s ONNX models, int8/int4/16x8, in planned arenas
+cargo run --release --example onnx_digits_int8 -- output     # a residual digit classifier from tinymind (C++)'s ONNX models, int8/int4/palettized/16x8, in planned arenas
 cargo run --release --example tflite_digits_int8 -- output   # a Keras digit classifier from tinymind (C++)'s .tflite file: TFLite Micro's outputs, bit for bit
 cargo run --release --example tflite_streaming_int8 -- output # a fault detector run one 20 ms frame per step(), and over whole windows: TFLite Micro's outputs
 cargo run --release --features std --example gbdt_tabular_int8 -- output   # int8 gradient-boosted trees
@@ -203,9 +204,10 @@ Euclidean k-means and a host-fitted Gaussian; it writes
 `vibration_anomaly.csv` and `vibration_anomaly_summary.csv`. The
 `onnx_digits_int8` example runs the residual int8 CNN that tinymind (C++)'s
 example of that name generates from ONNX Runtime models, on the 1,797 test
-digits of the UCI optical digits set, in three variants written by
+digits of the UCI optical digits set, in four variants written by
 `tools/import_onnx` from that example's committed `.onnx` files: int8, int4
-weights after quantization-aware training, and 16x8. Each runs in the arena
+weights after quantization-aware training, 16x8, and int8 with 3-bit
+palettized weights. Each runs in the arena
 tinymind (C++)'s planner gives it (1,024 bytes, or 2,048 for 16x8); it writes
 `onnx_digits_int8.csv`, `onnx_digits_int8_logits.csv`,
 `onnx_digits_int8_plan.csv` and `onnx_digits_int8_summary.csv`
@@ -277,7 +279,7 @@ set.
 | `examples/gas_sensor_drift.rs` | `examples/gas_sensor_drift/gas_sensor_drift.cpp` |
 | `examples/logmel_vibration.rs` | `examples/logmel_vibration/logmel_vibration.cpp` |
 | `examples/vibration_anomaly.rs` | `examples/vibration_anomaly/vibration_anomaly.cpp` |
-| `examples/onnx_digits_int8.rs` | `examples/onnx_digits_int8/onnx_digits_int8.cpp`, its `model.hpp`, `model_int4.hpp` and `model_int16x8.hpp` (regenerated here from its `models/*.onnx` by `tools/import_onnx`) and `reference.hpp` |
+| `examples/onnx_digits_int8.rs` | `examples/onnx_digits_int8/onnx_digits_int8.cpp`, its `model.hpp`, `model_int4.hpp`, `model_int16x8.hpp` and `model_palette.hpp` (regenerated here from its `models/*.onnx` by `tools/import_onnx`) and `reference.hpp` |
 | `examples/tflite_digits_int8.rs` | `examples/tflite_digits_int8/tflite_digits_int8.cpp`, its `model.hpp` (regenerated here from its `models/digits_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
 | `examples/tflite_streaming_int8.rs` | `examples/tflite_streaming_int8/tflite_streaming_int8.cpp`, its `model.hpp` and `model_stream.hpp` (regenerated here from its `models/streaming_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
 | `examples/anomaly.rs` | no counterpart: an on-device anomaly-detection demo built from the ported parts |
@@ -287,6 +289,7 @@ set.
 | `src/int8/pool.rs` | `cpp/qpool2d.hpp`: int8 max, average and global average pooling, max and average optionally padded (TFLite SAME pooling, ONNX padded pools) |
 | `src/int8/add.rs` | `cpp/qadd.hpp`: int8 elementwise addition (TFLite ADD), for residual connections, also in place over either input, and with a broadcast scalar or per-channel operand (`QAddBroadcast`) |
 | `src/int8/fft.rs` | `cpp/qfft1d.hpp`, `buildQFFTTwiddles` in `cpp/include/qcalibration.hpp`: radix-2 FFT on int16 samples with Q1.15 twiddle tables (forward scaled by 1/N, inverse, bin magnitudes), the real-input FFT `QRFft1D` (`QRFFT1D`: N real samples to N/2 + 1 bins with an N/2-point inner transform, from the same tables), and the twiddle-table builder |
+| `src/int8/palette.rs` | `cpp/qpalette.hpp`: dense, convolution and depthwise layers over palettized weights (`QDensePalettized`, `QConv2DPalettized`, `QDepthwiseConv2DPalettized`: 1- to 7-bit indices packed big-endian into a bit stream, into one table of int8 values per output channel or one for the tensor, TFLite Micro's LUT compression), with the same results as the int8 layers on the decoded weights; packing and reading helpers |
 | `src/int8/int4.rs` | `cpp/qint4.hpp`: dense, convolution and depthwise layers over int4 weights packed two per byte (TFLite and ONNX nibble order), with the same results as the int8 layers on the same weights; packing helpers, and per-channel int4 quantization (feature `std`) |
 | `src/int8/mel.rs` | `cpp/qmel.hpp`: log-mel spectrogram of int16 frames (pre-emphasis, window, per-frame block scaling, the real FFT, mel filters, natural log) and MFCCs (`QLogMelSpectrogram`, `QMfcc`), with host-side builders for the Hann window, the mel filters and the DCT |
 | `src/int8/anomaly.rs` | `cpp/qanomaly.hpp`: anomaly scores for int8 feature vectors, k-means distance in units of each cluster's radius (`QKMeansAnomaly`), a trainer that learns the centroids, feature weights and radii on the device one sample at a time (`QKMeansAnomalyTrainer`), and a diagonal Gaussian mixture (`QDiagGaussianAnomaly`, built from a float fit on the host) |
@@ -299,7 +302,7 @@ set.
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
 | `tools/import_pytorch/` | `apps/import_pytorch/tinymind_import.py`: the PyTorch importer, emitting Rust |
-| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`; with `apps/import_onnx/tinymind_model_codegen.py`'s int4 and 16x8 helpers and its arena and streaming planners (unchanged), the same model with int4 weights or int16 activations, in a planned arena; `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
+| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`; with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
 | `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
 | `tools/import_trees/` | `apps/import_trees/tinymind_import_trees.py`: the scikit-learn / XGBoost / LightGBM tree importer (scikit-learn's `IsolationForest` as a path-length ensemble), emitting Rust |
 | `examples/imported_trees.rs` | two models written by that importer, checked against tinymind (C++)'s importer + C++ runtime |
@@ -387,6 +390,13 @@ the int8 quantization tiers, SIMD backends, and so on.
   `packInt4`, `unpackInt4` and `quantizeInt4PerChannel` of tinymind (C++),
   and every layer
   against the int8 layer on the unpacked weights.
+- `tests/palette_sweep.rs` checks the palettized layers against
+  tinymind (C++)'s `QDensePalettized`, `QConv2DPalettized`,
+  `QDepthwiseConv2DPalettized` and `packPaletteIndices`: every index width
+  from 1 to 7 bits, one table per channel or one for the tensor, tables
+  shorter than 2^bits, rows that start mid-byte, and both of the C++'s paths
+  (the whole tensor decoded, or read one weight at a time above its
+  1,024-weight limit).
 - `tests/int16x8_sweep.rs` checks the 16x8 layers against tinymind (C++)'s
   int16 paths: the 64-bit requantizer on 20,000 accumulators and parameters
   inside and outside TFLite's contract, dense, convolution, depthwise
@@ -519,7 +529,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_streaming_int8, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (166 checks today, including
+  example does, runs both sides, and compares every output file (169 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -544,8 +554,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   Q1.15 multiply floors and its magnitudes saturate only where they must,
   that the learning-rate schedule, early stopping and scheduled sampling never panic and weight
   decay with lambda 0 changes no weight, that the FFT's saturation skip on
-  cores without a saturating instruction changes no output, and that the int4
-  and 16x8 layers (the 16x8 requantizer's 32-bit form included), the in-place
+  cores without a saturating instruction changes no output, and that the int4,
+  palettized and 16x8 layers (the 16x8 requantizer's 32-bit form included), the in-place
   addition, the log-mel spectrogram, the anomaly scores and the k-means
   trainer never panic.
 - `ci/panic-never` is a Cortex-M firmware image that calls every public function

@@ -12,16 +12,19 @@ writes, into OUT_DIR (default examples/common):
                              int4_conv (as model_int4.hpp)
   onnx_digits_16x8_model.rs  models/digits_int8.onnx with activation_bits=16
                              (as model_int16x8.hpp)
+  onnx_digits_palette_model.rs
+                             models/digits_int8.onnx with palette_bits=3
+                             (as model_palette.hpp)
   onnx_digits_reference.rs   reference.hpp's tables: the input grids, the
                              float model's and ONNX Runtime's predictions and
                              the float-activation reference logits
 
-All three models use the importer's arena option, so they run in the arena
+All four models use the importer's arena option, so they run in the arena
 tinymind (C++)'s generator plans for them (and need Rust 1.88). The models
 and reference.hpp come from the tinymind (C++) checkout at $TINYMIND_DIR
 (default ../tinymind); reference.hpp is train.py's output (PyTorch and ONNX
 Runtime runs), so it is read, not recomputed. scripts/compare-with-cpp.sh
-regenerates all four and checks the committed files are current. Needs numpy
+regenerates all five and checks the committed files are current. Needs numpy
 and onnx.
 """
 
@@ -50,6 +53,9 @@ MODELS = {
                                   "packed int4 weights"),
     "onnx_digits_16x8_model.rs": ("digits_int8.onnx", dict(activation_bits=16), "onnx_digits_16x8",
                                   ",\nwith int16 activations and its int8 weights (16x8)"),
+    "onnx_digits_palette_model.rs": ("digits_int8.onnx", dict(palette_bits=3), "onnx_digits_palette",
+                                     ",\nits int8 weight codes clustered after training to at most 8 values per\n"
+                                     "output channel and stored as 3-bit indices into per-channel tables"),
 }
 
 

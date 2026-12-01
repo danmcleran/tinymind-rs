@@ -178,3 +178,22 @@ v21.0 plan (roadmap). compare-with-cpp: tinymind's `gen_tables` takes the
 digits weight blob as a third argument (#320); the C++ `onnx_digits_int8`
 reads `../models/*.bin`, and its palettized/blob output lines and csv column
 are filtered (named sed rules, TEMPORARY) until phases 2 and 5.
+
+## Palettized weights (phase 2 of the v21.0 plan, 2026-11-30)
+
+`tinymind_model_codegen.py` gained the C++ generator's `Palette` dataclass,
+`_cluster_1d`, `palettize_int8` and `pack_palette_indices` verbatim (inserted
+after `pack_int4`; compare-with-cpp's `cg_range` now ends at
+`^    return list\(stream`, checked identical to the pin). `emit_rust_module` /
+`import_onnx_model` take `palette_bits` (1-7) and `palette_per_channel`
+(default True), refused with int4, 16-bit activations or streaming (as the C++
+generator). Each weight layer becomes `{tag}_INDICES` + `{tag}_VALUES` and a
+`QDensePalettized` / `QConv2DPalettized` / `QDepthwiseConv2DPalettized`
+static with the int8 model's biases and per-channel requantizers;
+`WEIGHT_BYTES` counts indices + tables (= the C++ figure). The digits example
+runs `onnx_digits_palette_model.rs` (`palette_bits=3`: 1,678 bytes, 0.9733,
+same class as int8 on 1,770); the driver's CSV column `tinymind_palette`,
+summary rows and stdout lines are the C++'s, so the palette filter rules in
+compare-with-cpp are gone (the blob rules stay until phase 5). Golden CSV pin
+`("onnx_digits_int8.csv", 294_481, 1798, 0x2133_37dc_f9d7_b4d1)`.
+

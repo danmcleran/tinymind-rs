@@ -19,6 +19,9 @@ paths:
   - "tests/mel_sweep.rs"
   - "tests/int4_sweep.rs"
   - "scripts/cpp/int4_sweep.cpp"
+  - "tests/palette_sweep.rs"
+  - "tests/sweeps/palette.rs"
+  - "scripts/cpp/palette_sweep.cpp"
   - "tests/logmel_golden.rs"
   - "tests/vibration_golden.rs"
   - "examples/logmel_vibration.rs"
@@ -574,3 +577,49 @@ scatter. Kani: `broadcast_never_panics` (215 s), `conv_general_never_panics`
 type (reachable plants in each failed the M0+ link at s; first tries with
 `[2..]` of a 2-element slice were unreachable, i.e. empty, not panics).
 Device: bench `sweeps-b` runs both sweeps.
+
+## `src/int8/palette.rs` (re-exported from `int8`)
+
+C++ source: `cpp/qpalette.hpp` (tinymind #319, v21.0)
+
+2026-11-30 at `63aa6bb`. `Palette<'a, BITS, PACKED> { indices: &[u8;
+PACKED], values: &[i8], table_stride, per_channel }` (C++ template params
+`PerChannelTables`/`TableStride` became runtime fields: a const bool/stride would
+add two more params to every layer and the importer writes them as literals
+anyway; so the C++ `static_assert(1 <= TableStride <= 2^Bits)` has no
+counterpart (a bad stride reads other tables or 0, never panics); the values slice length is not checked against channels * stride:
+past the end reads 0, C++ UB). `QDensePalettized<'a, IN, OUT, BITS, PACKED>`
+(forward returns `[i8; OUT]` like `QDensePerChannel`): one `BitReader` per
+row (u32 accumulator, refilled a byte at a time), no buffer, so no chunking:
+the C++'s 1024-byte chunked path gives the same sums (sweep case
+`1100x2_b2_chunked`). `QConv2DPalettized` / `QDepthwiseConv2DPalettized`:
+`DECODES_WEIGHTS` = total <= `PALETTE_DECODE_MAX_WEIGHTS` (1024 = C++
+`TINYMIND_PALETTE_DECODE_MAX_BYTES`), then decode into the nested int8 array
+on the stack in an `#[inline(never)]` fn and call `QConv2DPerChannel` /
+`QDepthwiseConv2D`; above, tap by tap via `Palette::weight` (padding taps
+skipped). C++ conv above the limit decodes one filter at a time and
+depthwise reads through a random-access `WeightArray`; results identical.
+`palette_fits` const assert: 1 <= BITS <= 7, PACKED == ceil(n*BITS/8).
+`pack_palette_indices::<BITS, N, PACKED>` masks each index to BITS (C++
+too); `palette_index(&[u8], bits, k) -> Option<u8>` (None for bad width or
+past the end). Checked by `tests/palette_sweep.rs` (54 lines, golden from
+`scripts/cpp/palette_sweep.cpp`, seed 0x5EED0023, ASan+UBSan clean, -O1 =
+-O3): 9 dense (bits 1-7, tensor tables, strides 6/11/40 < 2^bits, 1100-wide
+chunked), 5 conv (decoded general + pointwise, above the limit padded and
+strided), 4 depthwise (small, 130 and 110 channels above the limit, a 2x5
+kernel). CI's g++ 15.2 (Ubuntu 26.04) at -O3 -Werror flagged
+`-Wstringop-overflow` in qpalette.hpp `decodeRun` (dense 12x4 b5 tensor
+case, 12-byte row buffer): false positive, every write bounded; the sweep
+alone builds with `-Wno-stringop-overflow` (g++ 13 here is silent). Matched on the first run. Plants that fail it: straddle test `> 9`,
+table stride as `1 << BITS`, bit offset ignored, refill `<< 7`, every filter
+decoded with table 0, dense row start + 1, depthwise taps transposed (only
+with the non-square 2x5 case: the first large case was square, plant passed),
+large-conv index missing `* C`, pack mask `- 2`. Kani `mod palette`:
+`palette_index_reads_the_big_endian_stream` (2 s, vs a bit-by-bit spec),
+`palette_layers_never_panic` (97 s). panic-never: dense, conv decoded and
+indexed (1,080 weights), depthwise small and 1,170, `palette_index`,
+`pack_palette_indices`; 3/s/z both cores; reachable plants (`values[index]`
+in `weight`, `table[reader.next()]` in `decode` and the dense row,
+`&values[table..]`) each fail the M0+ link at s. Device: bench `sweeps-b` runs
+the sweep. Not tuned or timed on the boards yet (phase 4: tier1 palette
+workloads).

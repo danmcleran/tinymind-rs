@@ -76,6 +76,7 @@ PORTED=(
   cpp/qconcat.hpp
   cpp/qconvgeneral.hpp
   cpp/qconvtranspose2d.hpp
+  cpp/qpalette.hpp
   benchmarks/framework_comparison_f411/gen/out/mlp_tinymind.hpp
   cpp/qactivations.hpp
   cpp/qsoftmax_fixedpoint.hpp

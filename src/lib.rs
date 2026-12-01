@@ -25,7 +25,7 @@
 //! multiplication (also with a broadcast operand), padding, concatenation,
 //! quantized activations,
 //! a TFLite-exact softmax, LSTM and GRU cells, int4 weights packed two per
-//! byte, radix-2 FFTs on 16-bit
+//! byte, palettized weights (TFLite Micro's LUT compression), radix-2 FFTs on 16-bit
 //! samples, complex or real-input, a log-mel spectrogram and MFCC front end,
 //! and anomaly scores, k-means with an on-device trainer or a diagonal
 //! Gaussian mixture), TFLite's 16x8 scheme with int16 activations and int8

@@ -770,6 +770,30 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test broadcast_sweep >/dev/nu
   && same "broadcast Rust vs tests/golden/broadcast" \
   || { echo "DIFFERENT  broadcast Rust vs tests/golden/broadcast"; status=1; }
 
+echo "== palette"
+# tinymind's palettized int8 layers (qpalette.hpp, v21.0): packPaletteIndices,
+# QDensePalettized, QConv2DPalettized and QDepthwiseConv2DPalettized over
+# random tensors; tests/palette_sweep.rs checks the Rust layers against the
+# committed golden.
+mkdir -p "$TMP/palette"
+# -Wno-stringop-overflow: g++ 15 at -O3 (CI's Ubuntu 26.04) reports a write
+# past the 12-byte row buffer in qpalette.hpp's decodeRun for the 12x4 5-bit
+# dense case. Every write there is bounded by i < n or i + 8 <= n, so it is a
+# false positive (g++ 13 is silent, and ASan finds nothing); only this program
+# turns the warning off.
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -Wno-stringop-overflow -o "$TMP/palette/palette_sweep" "$ROOT/scripts/cpp/palette_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/palette/palette_sweep" > "$TMP/palette/stdout.txt"
+if cmp -s "$TMP/palette/stdout.txt" "$ROOT/tests/golden/palette/stdout.txt"; then
+  same "palette stdout.txt (C++ vs tests/golden/palette)"
+else
+  echo "DIFFERENT  palette stdout.txt (C++ vs tests/golden/palette)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test palette_sweep >/dev/null 2>&1 \
+  && same "palette Rust vs tests/golden/palette" \
+  || { echo "DIFFERENT  palette Rust vs tests/golden/palette"; status=1; }
+
 echo "== recurrent_int8"
 # tinymind's int8 QLSTMCell (int8 and int16 cell state) and QGRUCell with
 # their calibration; tests/recurrent_int8_sweep.rs checks the Rust cells
@@ -971,15 +995,15 @@ else
   status=1
 fi
 
-# The arena planner and the int4 and 16x8 helpers are tinymind's code
-# generator's, unchanged: everything from its "Static memory planning"
-# banner to the end of pack_int4.
-cg_range() { awk '/^# Static memory planning/{p=1} p{print} p && /^def pack_int4/{q=1} q && /^    return out$/{exit}' "$1"; }
+# The arena planner, the int4 and 16x8 helpers and the palette clustering
+# are tinymind's code generator's, unchanged: everything from its "Static
+# memory planning" banner to the end of pack_palette_indices (v21.0, #319).
+cg_range() { awk '/^# Static memory planning/{p=1} p{print} p && /^def pack_palette_indices/{q=1} q && /^    return list\(stream/{exit}' "$1"; }
 if cmp -s <(cg_range "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py") \
           <(cg_range "$ROOT/tools/import_onnx/tinymind_model_codegen.py"); then
-  same "import_onnx code generator helpers (tinymind's planner, int4 and 16x8, verbatim)"
+  same "import_onnx code generator helpers (tinymind's planner, int4, 16x8 and palette, verbatim)"
 else
-  echo "DIFFERENT  import_onnx code generator helpers (tinymind's planner, int4 and 16x8, verbatim)"
+  echo "DIFFERENT  import_onnx code generator helpers (tinymind's planner, int4, 16x8 and palette, verbatim)"
   status=1
 fi
 # tinymind's int4 quantization-aware training helper, copied whole.
@@ -1007,21 +1031,16 @@ g++ -g -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/onnx_digi
 mkdir -p "$TMP/onnx_digits/run/models"
 cp "$TINYMIND_DIR"/examples/onnx_digits_int8/models/*.bin "$TMP/onnx_digits/run/models/"
 (cd "$TMP/onnx_digits/run/cpp" && ../../onnx_digits_int8 > stdout.txt)
-# TEMPORARY (tinymind v21.0 sync, phases 2 and 5 in .claude/notes/roadmap.md):
-# tinymind's example also runs a palettized model (#319) and a weight blob
-# (#320), which this crate does not have yet. Drop exactly those additions
-# from the C++ outputs, so every line both programs print is still compared;
-# delete each rule as its feature is ported.
-sed -i -e '/^palettized accuracy:/d' -e '/^weight blob:/d' -e '/^blob-bound int8 model:/d' \
-  -e '/^corrupted update:/d' -e '/^update to the QAT weights:/d' \
-  -e 's/^\(weights: .* bytes in int4\), [0-9]* bytes palettized$/\1/' "$TMP/onnx_digits/run/cpp/stdout.txt"
-sed -i -e '/^weight_bytes_palette,/d' -e '/^blob_bytes,/d' -e '/^blob_params_ram_bytes,/d' \
-  -e '/^blob_same_logits,/d' -e '/^accuracy_blob_update,/d' -e '/^accuracy_palette,/d' \
+# TEMPORARY (tinymind v21.0 sync, phase 5 in .claude/notes/roadmap.md):
+# tinymind's example also binds a weight blob (#320), which this crate does
+# not have yet. Drop exactly those additions from the C++ outputs, so every
+# line both programs print is still compared; delete the rules when weight
+# blobs are ported.
+sed -i -e '/^weight blob:/d' -e '/^blob-bound int8 model:/d' \
+  -e '/^corrupted update:/d' -e '/^update to the QAT weights:/d' "$TMP/onnx_digits/run/cpp/stdout.txt"
+sed -i -e '/^blob_bytes,/d' -e '/^blob_params_ram_bytes,/d' \
+  -e '/^blob_same_logits,/d' -e '/^accuracy_blob_update,/d' \
   "$TMP/onnx_digits/run/cpp/onnx_digits_int8_summary.csv"
-awk -F, -v OFS=, 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "tinymind_palette") drop = i }
-  { if (drop) { for (i = drop; i < NF; i++) $i = $(i + 1); NF-- } print }' \
-  "$TMP/onnx_digits/run/cpp/onnx_digits_int8.csv" > "$TMP/onnx_digits/run/cpp/csv.tmp"
-mv "$TMP/onnx_digits/run/cpp/csv.tmp" "$TMP/onnx_digits/run/cpp/onnx_digits_int8.csv"
 "$ROOT/target/release/examples/onnx_digits_int8" "$TMP/onnx_digits/rust" \
   "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" > "$TMP/onnx_digits/rust/stdout.txt"
 for f in stdout.txt onnx_digits_int8.csv onnx_digits_int8_plan.csv onnx_digits_int8_summary.csv \
@@ -1035,7 +1054,8 @@ for f in stdout.txt onnx_digits_int8.csv onnx_digits_int8_plan.csv onnx_digits_i
 done
 mkdir -p "$TMP/onnx_digits/gen"
 TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_digits.py" "$TMP/onnx_digits/gen" >/dev/null
-for f in onnx_digits_model.rs onnx_digits_int4_model.rs onnx_digits_16x8_model.rs onnx_digits_reference.rs; do
+for f in onnx_digits_model.rs onnx_digits_int4_model.rs onnx_digits_16x8_model.rs onnx_digits_palette_model.rs \
+         onnx_digits_reference.rs; do
   if cmp -s "$TMP/onnx_digits/gen/$f" "$ROOT/examples/common/$f"; then
     same "onnx_digits_int8 examples/common/$f (regenerated)"
   else
@@ -1358,6 +1378,8 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   mkdir -p "$KEEP_CPP_OUTPUT/conv_general" "$KEEP_CPP_OUTPUT/broadcast"
   cp "$TMP/conv_general/stdout.txt" "$KEEP_CPP_OUTPUT/conv_general/stdout.txt"
   cp "$TMP/broadcast/stdout.txt" "$KEEP_CPP_OUTPUT/broadcast/stdout.txt"
+  mkdir -p "$KEEP_CPP_OUTPUT/palette"
+  cp "$TMP/palette/stdout.txt" "$KEEP_CPP_OUTPUT/palette/stdout.txt"
   echo "C++ outputs copied to $KEEP_CPP_OUTPUT"
 fi
 # Every comparison passed: the count the docs quote must be this one.

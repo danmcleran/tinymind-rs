@@ -1574,7 +1574,8 @@ def _check_rust_back_end_covers(layer: OnnxQuantizedLayer) -> None:
 def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
                      activation_bits: int = 8, arena: bool = False, source: str = "onnx",
-                     streaming: bool = False) -> None:
+                     streaming: bool = False, palette_bits: Optional[int] = None,
+                     palette_per_channel: bool = True) -> None:
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -1586,6 +1587,12 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     int4_conv: the same for every Conv record (1x1 ones included), as a
     `QConv2DInt4`, and every DepthwiseConv record, as a
     `QDepthwiseConv2DInt4`. Average pools keep their int8 form.
+    palette_bits: run every Dense, Conv and DepthwiseConv record over
+    palettized weights (`QDensePalettized`, `QConv2DPalettized`,
+    `QDepthwiseConv2DPalettized`): its int8 codes clustered to at most
+    2^palette_bits values per output channel (palette_per_channel) or in the
+    whole tensor, by tinymind (C++)'s palettize_int8 (exact 1-D k-means, no
+    retraining); the scales, biases and requantizers stay the int8 model's.
     activation_bits: 16 runs the model with int16 activations and its int8
     weights (TFLite's 16x8 scheme, `tinymind::int16x8`): every activation grid
     is widened to a symmetric int16 grid over the same real range
@@ -1648,7 +1655,17 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     wide = activation_bits == 16
     if wide and (int4_dense or int4_conv):
         raise ValueError("int4 layers take int8 activations; int4_dense and int4_conv need activation_bits=8")
-    cg = _codegen() if (wide or int4_dense or int4_conv) else None
+    if palette_bits is not None:
+        # tinymind (C++)'s emit_model_header's checks, and streaming, which
+        # this back end does not combine with palettes.
+        if not 1 <= palette_bits <= 7:
+            raise ValueError(f"palette_bits must be 1 to 7, not {palette_bits}")
+        if wide or int4_dense or int4_conv:
+            raise ValueError("palettized layers take int8 activations and replace the int8 weights; "
+                             "palette_bits excludes activation_bits=16, int4_dense and int4_conv")
+        if streaming:
+            raise ValueError("streaming covers int8 activations with int8 weights")
+    cg = _codegen() if (wide or int4_dense or int4_conv or palette_bits is not None) else None
     act = "i16" if wide else "i8"
     if wide:
         for layer in layers:
@@ -1968,9 +1985,52 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         n_out = layer.weight.shape[0]
         int4_here = ((layer.op_type == "Dense" and int4_dense)
                      or (layer.op_type in ("Conv", "DepthwiseConv") and int4_conv))
-        if not int4_here:
+        palette_here = palette_bits is not None and layer.op_type in ("Dense", "Conv", "DepthwiseConv")
+        if not (int4_here or palette_here):
             weight_bytes += int(layer.weight.size)
-        if int4_here:
+        if palette_here:
+            # As tinymind (C++)'s emit_model_header writes a palettized layer.
+            pal = cg.palettize_int8(layer.weight, palette_bits, palette_per_channel)
+            packed = cg.pack_palette_indices(pal.indices.reshape(-1).tolist(), palette_bits)
+            table_values = [v for t in pal.tables for v in t]
+            weight_bytes += len(packed) + len(table_values)
+            changed = int((pal.codes.astype("int64") != layer.weight.astype("int64")).sum())
+            # The int8 weights the layer would have read go unused.
+            decls = [d for d in decls if not d.startswith(f"static {tag}_WEIGHTS:")]
+            decls.append(f"/// {palette_bits}-bit palette, "
+                         f"{'one table per channel' if palette_per_channel else 'one table'} of {pal.stride}: "
+                         f"{len(packed)} index bytes + {len(table_values)} table bytes, against "
+                         f"{layer.weight.size} as int8; {changed} of {layer.weight.size} codes moved.")
+            decls.append(f"static {tag}_INDICES: [u8; {len(packed)}] = {_rust_nested(np.array(packed))};")
+            decls.append(f"static {tag}_VALUES: [i8; {len(table_values)}] = "
+                         f"{_rust_nested(np.array(table_values))};")
+            biases = "None"
+            if layer.bias is not None:
+                decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(layer.bias)};")
+                biases = f"Some(&{tag}_BIASES)"
+            entries = [_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
+                       for m, s in zip(layer.multipliers, layer.shifts)]
+            if len(entries) == 1:  # one requantizer for every channel
+                entries = entries * n_out
+            decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = [{', '.join(entries)}];")
+            if layer.op_type == "Dense":
+                ty, dims = "QDensePalettized", f"{g['NumInputs']}, {g['NumOutputs']}, {palette_bits}, {len(packed)}"
+            elif layer.op_type == "Conv":
+                ty = "QConv2DPalettized"
+                dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {g['NumFilters']}, "
+                        f"{palette_bits}, {len(packed)}, {g['StrideH']}, {g['StrideW']}, "
+                        f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
+            else:
+                ty = "QDepthwiseConv2DPalettized"
+                dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {palette_bits}, "
+                        f"{len(packed)}, {g['StrideH']}, {g['StrideW']}, "
+                        f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
+            decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: Palette {{ "
+                         f"indices: &{tag}_INDICES, values: &{tag}_VALUES, table_stride: {pal.stride}, "
+                         f"per_channel: {'true' if palette_per_channel else 'false'} }}, "
+                         f"biases: {biases}, input_zero_point: {layer.input_zp}, "
+                         f"requantizers: &{tag}_REQUANTIZERS }};\n")
+        elif int4_here:
             q4 = cg.requantize_int4(layer)
             packed = cg.pack_int4(q4.codes.reshape(-1).tolist())
             # The int8 weights the layer would have read go unused.
@@ -2246,14 +2306,16 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
 
 def import_onnx_model(model_path: str, output_path: str, name: str,
                       model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
-                      activation_bits: int = 8, arena: bool = False) -> list[OnnxQuantizedLayer]:
+                      activation_bits: int = 8, arena: bool = False, palette_bits: Optional[int] = None,
+                      palette_per_channel: bool = True) -> list[OnnxQuantizedLayer]:
     """Top level: parse the quantized ONNX model, check its graph, and write
     the Rust module (options as emit_rust_module). Returns the parsed
     layers."""
     layers = parse_onnx_model(model_path)
     check_graph(model_path, layers)
     emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
-                     activation_bits=activation_bits, arena=arena)
+                     activation_bits=activation_bits, arena=arena, palette_bits=palette_bits,
+                     palette_per_channel=palette_per_channel)
     return layers
 
 

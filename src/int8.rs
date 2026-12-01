@@ -3,7 +3,8 @@
 //! `cpp/qpointwiseconv2d.hpp`, `cpp/qconvgeneral.hpp`, `cpp/qconvtranspose2d.hpp`,
 //! `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`, `cpp/qactivations.hpp`,
 //! `cpp/qsoftmax_fixedpoint.hpp`, `cpp/qlstm.hpp`, `cpp/qgru.hpp`,
-//! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp` and `cpp/qint4.hpp`.
+//! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp` and
+//! `cpp/qpalette.hpp`.
 //!
 //! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
 //! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
@@ -103,6 +104,24 @@
 //! [`pack_int4`] packs a tensor and `calibration` quantizes float weights to
 //! int4 per channel.
 //!
+//! # Palettized weights
+//!
+//! [`QDensePalettized`], [`QConv2DPalettized`] and
+//! [`QDepthwiseConv2DPalettized`] hold each weight as a 1- to 7-bit index
+//! into a table of int8 values ([`Palette`]): one table per output channel or
+//! one for the whole tensor, the layout of TFLite Micro's LUT compression.
+//! The indices are packed big-endian into one bit stream, so a row may start
+//! mid-byte. Each layer computes exactly what [`QDensePerChannel`],
+//! [`QConv2DPerChannel`] or [`QDepthwiseConv2D`] computes on the decoded
+//! weights; 3-bit indices take 3/8 of the flash of int8 weights, plus the
+//! tables. The values need not lie on a grid, as int4's do: the ONNX
+//! importer's `palette_bits` option clusters each channel's weights to pick
+//! them. The index width and the packed length are const parameters, checked
+//! at compile time. The dense layer reads the stream row by row; the convolutions decode the whole tensor onto the
+//! stack up to [`PALETTE_DECODE_MAX_WEIGHTS`] weights, and above that read
+//! each weight where it is used. [`pack_palette_indices`] packs a tensor and
+//! [`palette_index`] reads one index back.
+//!
 //! # Recurrent cells
 //!
 //! [`QLstmCell`] and [`QGruCell`] run one time step of an int8 LSTM or GRU
@@ -164,6 +183,7 @@ pub(crate) mod conv_general;
 pub(crate) mod fft;
 pub(crate) mod int4;
 pub(crate) mod mel;
+pub(crate) mod palette;
 pub(crate) mod pool;
 pub(crate) mod recurrent;
 
@@ -180,6 +200,10 @@ pub use int4::{
     pack_int4, unpack_int4,
 };
 pub use mel::{QLogMelSpectrogram, QMelWorkspace, QMfcc};
+pub use palette::{
+    PALETTE_DECODE_MAX_WEIGHTS, Palette, QConv2DPalettized, QDensePalettized,
+    QDepthwiseConv2DPalettized, pack_palette_indices, palette_index, palette_packed_bytes,
+};
 pub use pool::{QAvgPool2D, QGlobalAvgPool2D, QMaxPool2D};
 pub use recurrent::{CellStorage, QGruCell, QLstmCell};
 

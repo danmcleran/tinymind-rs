@@ -513,6 +513,110 @@ def pack_int4(values) -> list:
     return out
 
 
+@dataclass
+class Palette:
+    """A weight layer's int8 codes clustered to at most 2^bits values per
+    table (palettize_int8()): the per-element table indices, the tables (each
+    padded to `stride` entries) and the codes the layer then computes with."""
+    bits: int
+    per_channel: bool
+    stride: int            # entries per value table: the longest table
+    indices: object        # uint8 numpy array, the record's weight shape
+    tables: list           # one list of int8 values per table
+    codes: object          # int8 numpy array: tables[...][indices], the weight shape
+
+
+def _cluster_1d(values, counts, k: int):
+    """Optimal 1-D k-means of the distinct sorted integers `values` with
+    multiplicities `counts` into at most k contiguous groups (dynamic
+    programming over the sorted values, exact minimum of the weighted sum of
+    squared errors). Returns each value's group and each group's center,
+    the weighted mean rounded to the nearest integer (ties to even)."""
+    import numpy as np
+    v = np.asarray(values, dtype=np.float64)
+    c = np.asarray(counts, dtype=np.float64)
+    u = len(v)
+    if u <= k:
+        return np.arange(u), [int(x) for x in values]
+    s0 = np.concatenate(([0.0], np.cumsum(c)))
+    s1 = np.concatenate(([0.0], np.cumsum(c * v)))
+    s2 = np.concatenate(([0.0], np.cumsum(c * v * v)))
+    # cost[i, j]: the error of one group holding values i..j (j >= i).
+    i = np.arange(u)[:, None]
+    j = np.arange(u)[None, :]
+    w = s0[j + 1] - s0[i]
+    m1 = s1[j + 1] - s1[i]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cost = (s2[j + 1] - s2[i]) - np.where(w > 0, m1 * m1 / w, 0.0)
+    cost = np.where(j >= i, np.maximum(cost, 0.0), np.inf)
+    # best[g][j]: least error of values 0..j in g + 1 groups; arg = start of the last group.
+    best = cost[0].copy()
+    starts = []
+    for _ in range(1, k):
+        total = best[:-1, None] + cost[1:, :]          # row i - 1: groups end at i - 1, the last is i..j
+        total = np.vstack([np.full((1, u), np.inf), total])
+        start = np.argmin(total, axis=0)
+        best = total[start, np.arange(u)]
+        starts.append(start)
+    groups = np.zeros(u, dtype=np.int64)
+    centers = []
+    end = u - 1
+    bounds = []
+    for start in reversed(starts):
+        first = int(start[end])
+        bounds.append((first, end))
+        end = first - 1
+    bounds.append((0, end))
+    bounds.reverse()
+    for g, (a, b) in enumerate(bounds):
+        groups[a:b + 1] = g
+        mean = (s1[b + 1] - s1[a]) / (s0[b + 1] - s0[a])
+        centers.append(int(np.clip(np.round(mean), -128, 127)))
+    return groups, centers
+
+
+def palettize_int8(codes, bits: int, per_channel: bool = True) -> Palette:
+    """Cluster int8 weight codes (a record's weight array, output channels
+    on axis 0) to at most 2^bits values per output channel (per_channel) or
+    in the whole tensor, by optimal 1-D k-means over the codes themselves.
+    The scales, biases and requantizers are untouched: the clustered codes
+    are int8 codes on the same grid. A channel with at most 2^bits distinct
+    codes keeps them exactly (TFLite Micro's lossless LUT compression)."""
+    import numpy as np
+    if not 1 <= bits <= 7:
+        raise ValueError(f"palette bits must be 1 to 7, not {bits}")
+    w = np.asarray(codes).astype(np.int64)
+    flat = w.reshape(w.shape[0], -1) if per_channel else w.reshape(1, -1)
+    indices = np.zeros(flat.shape, dtype=np.uint8)
+    out = np.zeros(flat.shape, dtype=np.int8)
+    tables = []
+    for r in range(flat.shape[0]):
+        values, inverse, counts = np.unique(flat[r], return_inverse=True, return_counts=True)
+        groups, centers = _cluster_1d(values.tolist(), counts.tolist(), 1 << bits)
+        idx = groups[inverse.reshape(-1)]
+        indices[r] = idx
+        out[r] = np.asarray(centers, dtype=np.int64)[idx]
+        tables.append(centers)
+    stride = max(len(t) for t in tables)
+    tables = [t + [0] * (stride - len(t)) for t in tables]
+    return Palette(bits=bits, per_channel=per_channel, stride=stride,
+                   indices=indices.reshape(w.shape), tables=tables, codes=out.reshape(w.shape))
+
+
+def pack_palette_indices(indices, bits: int) -> list:
+    """TFLite Micro's LUT index packing (as packPaletteIndices): one
+    big-endian bit stream, element 0 in the most significant bits of byte 0,
+    trailing bits 0."""
+    stream = 0
+    n = 0
+    for v in indices:
+        stream = (stream << bits) | (int(v) & ((1 << bits) - 1))
+        n += bits
+    pad = (-n) % 8
+    stream <<= pad
+    return list(stream.to_bytes((n + pad) // 8, "big")) if n else []
+
+
 # ----------------------------------------------------------------------------
 # Streaming: one new input frame per call.
 # ----------------------------------------------------------------------------

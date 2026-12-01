@@ -33,6 +33,21 @@ break the API).
 - Sweeps against the C++ for all of these (`tests/conv_general_sweep.rs`,
   `tests/broadcast_sweep.rs`, also run on Cortex-M by `bench/`), Kani proofs
   that they never panic, and their configurations in the no-panic image.
+- Palettized int8 weights (tinymind (C++) v21.0's `cpp/qpalette.hpp`, TFLite
+  Micro's LUT compression): `int8::QDensePalettized`,
+  `int8::QConv2DPalettized` and `int8::QDepthwiseConv2DPalettized` hold each
+  weight as a 1- to 7-bit index into a table of int8 values (`int8::Palette`:
+  one table per output channel or one for the tensor), and compute exactly
+  what the int8 layers compute on the decoded weights. With
+  `int8::pack_palette_indices`, `int8::palette_index`,
+  `int8::palette_packed_bytes` and `int8::PALETTE_DECODE_MAX_WEIGHTS`.
+  Checked against the C++ by `tests/palette_sweep.rs` (also on Cortex-M),
+  with Kani proofs and the no-panic image.
+- The ONNX importer's `palette_bits` and `palette_per_channel` options write
+  every weight layer palettized, clustered after training by
+  tinymind (C++)'s exact 1-D k-means (copied unchanged). `onnx_digits_int8` runs a
+  fourth model, the int8 model with 3-bit palettized weights (97.33% for
+  1,678 weight bytes), byte-identical with the C++ example's output.
 
 ### Changed
 

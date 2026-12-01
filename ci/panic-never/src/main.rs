@@ -13,12 +13,14 @@ use tinymind::head::{
     SquaredErrorLoss,
 };
 use tinymind::int8::{
-    self, QAdd, QAddBroadcast, QAvgPool2D, QConcat, QConcatSlice, QConcatSliceRequantized, QConv2D,
-    QConv2DGeneral, QConv2DInt4, QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4,
-    QDensePerChannel, QDepthwiseConv2D, QDepthwiseConv2DInt4, QDiagGaussianAnomaly, QFft1D,
-    QGlobalAvgPool2D, QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram,
-    QLstmCell, QMaxPool2D, QMelWorkspace, QMfcc, QMul, QMulBroadcast, QPad2D, QPointwiseConv2D,
-    QPointwiseConv2DPerChannel, QRFft1D, QSoftmax, Requantizer,
+    self, Palette, QAdd, QAddBroadcast, QAvgPool2D, QConcat, QConcatSlice, QConcatSliceRequantized,
+    QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized, QConv2DPerChannel, QConvTranspose2D,
+    QDense, QDenseInt4, QDensePalettized, QDensePerChannel, QDepthwiseConv2D, QDepthwiseConv2DInt4,
+    QDepthwiseConv2DPalettized, QDiagGaussianAnomaly, QFft1D, QGlobalAvgPool2D, QGruCell,
+    QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QLstmCell, QMaxPool2D,
+    QMelWorkspace, QMfcc, QMul, QMulBroadcast, QPad2D, QPointwiseConv2D,
+    QPointwiseConv2DPerChannel, QRFft1D, QSoftmax, Requantizer, pack_palette_indices,
+    palette_index,
 };
 use tinymind::int16x8;
 use tinymind::qlearn;
@@ -1041,6 +1043,97 @@ fn int8_conv() {
     let mut up_out = [[[0i8; 4]; 14]; 12];
     up.forward(&input, &mut up_out);
     black_box(&up_out);
+
+    // Palettized weights: tables shorter than the indices reach, both table
+    // modes, the decoded and the indexed (over 1,024 weights) paths.
+    let values: &[i8] = black_box(&[3i8; 12]);
+    let palette_rqs = black_box([rq; 10]);
+    let palette_biases = black_box([5i32; 10]);
+    let dense_indices = black_box([0x5Au8; 21]); // 7 x 8 3-bit indices
+    let seven_biases = black_box([5i32; 7]);
+    let dense = QDensePalettized::<'_, 8, 7, 3, 21> {
+        weights: Palette {
+            indices: &dense_indices,
+            values,
+            table_stride: black_box(8),
+            per_channel: black_box(true),
+        },
+        biases: black_box(Some(&seven_biases)),
+        input_zero_point: zp,
+        requantizers: &[rq; 7],
+    };
+    black_box(dense.forward(&black_box([1i8; 8])));
+    let conv_indices = black_box([0xA5u8; 18]); // 4 x 3 x 3 x 2 2-bit indices
+    let conv = QConv2DPalettized::<'_, 2, 3, 3, 4, 2, 18, 1, 1, 1, 1, 1, 1> {
+        weights: Palette {
+            indices: &conv_indices,
+            values,
+            table_stride: black_box(4),
+            per_channel: black_box(false),
+        },
+        biases: black_box(Some(&four_biases)),
+        input_zero_point: zp,
+        requantizers: &four_rqs,
+    };
+    let mut conv_out = [[[0i8; 4]; 7]; 6];
+    conv.forward(&input, &mut conv_out);
+    black_box(&conv_out);
+    // 10 x 3 x 3 x 12 = 1,080 weights: the indexed path.
+    let big_indices = black_box([0x33u8; 945]); // 7-bit
+    let big = QConv2DPalettized::<'_, 12, 3, 3, 10, 7, 945, 1, 1, 1, 1, 1, 1> {
+        weights: Palette {
+            indices: &big_indices,
+            values,
+            table_stride: black_box(100),
+            per_channel: black_box(false),
+        },
+        biases: black_box(Some(&palette_biases)),
+        input_zero_point: zp,
+        requantizers: &palette_rqs,
+    };
+    let big_input: [[[i8; 12]; 4]; 4] = black_box([[[1; 12]; 4]; 4]);
+    let mut big_out = [[[0i8; 10]; 4]; 4];
+    big.forward(&big_input, &mut big_out);
+    black_box(&big_out);
+    let dw_indices = black_box([0x96u8; 3]); // 2 x 3 x 3 1-bit
+    let dw = QDepthwiseConv2DPalettized::<'_, 2, 3, 3, 1, 3, 2, 2, 1, 1, 1, 1> {
+        weights: Palette {
+            indices: &dw_indices,
+            values,
+            table_stride: black_box(2),
+            per_channel: black_box(true),
+        },
+        biases: None,
+        input_zero_point: zp,
+        requantizers: &black_box([rq; 2]),
+    };
+    let mut dw_out = [[[0i8; 2]; 4]; 3];
+    dw.forward(&input, &mut dw_out);
+    black_box(&dw_out);
+    // 130 x 3 x 3 = 1,170 depthwise weights: the indexed path.
+    let dw_big_indices = black_box([0x0Fu8; 439]); // 3-bit
+    let dw_big_rqs = black_box([rq; 130]);
+    let dw_big = QDepthwiseConv2DPalettized::<'_, 130, 3, 3, 3, 439, 1, 1, 1, 1, 1, 1> {
+        weights: Palette {
+            indices: &dw_big_indices,
+            values,
+            table_stride: black_box(5),
+            per_channel: black_box(true),
+        },
+        biases: None,
+        input_zero_point: zp,
+        requantizers: &dw_big_rqs,
+    };
+    let dw_big_input: [[[i8; 130]; 2]; 2] = black_box([[[1; 130]; 2]; 2]);
+    let mut dw_big_out = [[[0i8; 130]; 2]; 2];
+    dw_big.forward(&dw_big_input, &mut dw_big_out);
+    black_box(&dw_big_out);
+    black_box(palette_index(
+        black_box(&dense_indices),
+        black_box(3),
+        black_box(5),
+    ));
+    black_box(pack_palette_indices::<3, 8, 3>(&black_box([1u8; 8])));
 }
 
 /// The int8 recurrent cells with every field, input and state opaque.
