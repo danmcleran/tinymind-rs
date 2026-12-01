@@ -76,3 +76,6 @@ softmax 300 5 params 1215800814 -4
 softmax 300 6 params 1441369008 -4
 softmax 300 7 params 1696967183 -4
 softmax 300 0xC4504F1F
+maxpool 3x3-s2-pad 0x83FDD36B
+maxpool 3x3-s2-ceil 0x9ED310E1
+maxpool 2x3-asym 0x9ED36020

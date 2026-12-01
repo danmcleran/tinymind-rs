@@ -16,6 +16,9 @@ paths:
   - "examples/tflite_streaming_int8.rs"
   - "examples/common/tflite_streaming_*.rs"
   - "tests/tflite_streaming_golden.rs"
+  - "tests/onnx_layers_golden.rs"
+  - "tests/onnx_layers/**"
+  - "scripts/cpp/onnx_layers.cpp"
 ---
 
 # Importers (PyTorch, TFLite, trees) and their examples
@@ -196,4 +199,63 @@ same class as int8 on 1,770); the driver's CSV column `tinymind_palette`,
 summary rows and stdout lines are the C++'s, so the palette filter rules in
 compare-with-cpp are gone (the blob rules stay until phase 5). Golden CSV pin
 `("onnx_digits_int8.csv", 294_481, 1798, 0x2133_37dc_f9d7_b4d1)`.
+
+## Back end for the v21.0 records (phase 3, 2026-11-30, `63aa6bb`)
+
+`_check_rust_back_end_covers` is gone; `emit_rust_module` writes every record
+the v21.0 parser makes, as `emit_model_header` does: `_is_general_conv`
+(DilationH/W or Groups != 1, the C++ definition) -> `QConv2DGeneral<'static,
+C/G, KH, KW, F, SH, SW, pads, DH, DW, G>` (record weights already [F][KH][KW][C/G]);
+`ConvTranspose` -> `QConvTranspose2D<C, KH, KW, F, SH, SW, PT, PL>` (output size
+from the array); both take a requantizer array (per-tensor repeated, as the
+C++ `rq_array`). `_pool_pads` (the C++ helper, ours) adds PT, PB, PL, PR to
+`QMaxPool2D` / `QAvgPool2D` only when nonzero (unpadded models generate the old
+code); a padded pool is never `QGlobalAvgPool2D`. Add: `QAddBroadcast` when
+BroadcastSize != Size or the record has a constant (`ADD{i}_B: [i8; NB]`),
+else `QAdd`; Mul: `QMulBroadcast` likewise, else `QMul` (the C++ emits
+`QMulBroadcast<N, N>`; same arithmetic, and `QMul` has `forward_in_place_b`
+for when the planner writes over b). Both requantize with the record's
+`multipliers[0]`/`shifts[0]` and act range. The planner only puts a layer in
+place over an input of its own size, so broadcast ops only ever write over a.
+Concat: per input `QConcatSlice<OFFSET>` when its float32 scale and zp equal
+the output's, else `QConcatSliceRequantized<OFFSET>` with
+quantize_multiplier(scale / output scale), full-range rq (the C++
+`_concat_slices`, reimplemented: ours cannot call it, it builds BlobFields);
+step kind "concat". HardSwish/HardSigmoid: the parser's `lut` (the C++
+`activation_lut` only knows sigmoid/tanh). Refusals as the C++ (general conv
+excludes 16x8, int4_conv, palette, streaming; ConvTranspose 16x8 and
+streaming; 16x8 refuses broadcast/constant Add, Mul, Concat). A padded 16x8
+max pool, which the C++ generates, needed padding on `int16x8::QMaxPool2D`
+(missed in phase 1; added, see int8.md) and a 16x8 fixture: `maxpools`
+(Conv, padded 3x3/1 and ceil 3x3/2 max pools, pointwise, global pool,
+Linear), example_layers.py variant `maxpools_16x8` (activation_bits=16, C++
+nested namespace int16x8; inputs from imported_onnx's fill16; traces hash
+each value's LE bytes, distinct via a set). Matched on the first run. The
+TFLite front end's records go through the same code.
+
+Check: `make_models.py` gained five models (tinymind's test models
+`SqueezeExcite` (opset 14 for a HardSwish op), `DilatedGrouped`,
+`Transposed`, `Pools` (CeilPools plus a padded 3x3/1 max pool),
+`BroadcastAdds` (QOperator)); seeds are now explicit per model (the old
+`sorted(MODELS).index` would have reseeded the old ones) and the five old
+fixtures rebuild byte-identical (torch 2.15.0+cpu, onnxruntime 1.32.0, onnx
+1.23.2, numpy 2.5.5 in a scratch venv). `example_layers.py` writes
+`tests/onnx_layers/<m>.rs` and `<m>_arena.rs`, or (`--cpp`) the C++
+generator's `onnx_<m>.hpp` in a fresh interpreter. `scripts/cpp/onnx_layers.cpp`
+prints, per input, the output and per layer (generated hook) n, distinct
+values and FNV-1a; `tests/onnx_layers_golden.rs` does the same through the
+arena module's `Hook` and asserts stack == arena (golden 741 lines,
+ASan+UBSan clean, -O1 = -O3). Final outputs alone were weak (tconv: 2
+distinct output rows, saturated after the global pool); intermediate layers
+have 40-250 distinct values. Matched on the first run. compare-with-cpp: C++
+vs golden, Rust vs golden, 12 regenerated modules (+14; golden 854 lines). Plants that fail it:
+dilation H/W swapped, transposed PT dropped, pool pad order, constant operand
+reversed, Mul zps swapped, requantized slice zp 0, copied slice offset - 1.
+Unreached: a padded pool with kernel = input taken as global (no fixture).
+Not exercised: `forward_in_place_b` for an element-wise Mul (the planner
+picked a both times), QLinearMul/QLinearConcat (QOperator; parser-level).
+panic-never: all ten forwards (planted reachable asserts in se.rs and
+bcadd_arena.rs fail the link). MSRV job skips `onnx_layers_golden` (arena,
+1.88). CI's palette sweep needs `-Wno-stringop-overflow` (g++ 15 false
+positive, see int8.md).
 

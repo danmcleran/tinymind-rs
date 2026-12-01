@@ -995,6 +995,39 @@ else
   status=1
 fi
 
+echo "== onnx_layers (ONNX importer, tinymind v21.0's records)"
+# Needs onnx in PYTHON. The models of tools/import_onnx/example_layers.py
+# (general and transposed convolutions, padded pools, broadcast and constant
+# adds and multiplications, concatenation, hard-swish and hard-sigmoid) go
+# through tinymind's own code generator into onnx_<model>.hpp, and
+# onnx_layers.cpp traces every layer of each through its forward()'s hook.
+# tests/onnx_layers_golden.rs runs the Rust modules (stack and arena forms)
+# against the same golden.
+mkdir -p "$TMP/onnx_layers"
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_layers.py" --cpp "$TMP/onnx_layers" >/dev/null
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/onnx_layers/onnx_layers" "$ROOT/scripts/cpp/onnx_layers.cpp" \
+  -I"$TMP/onnx_layers" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/onnx_layers/onnx_layers" > "$TMP/onnx_layers/stdout.txt"
+if cmp -s "$TMP/onnx_layers/stdout.txt" "$ROOT/tests/golden/onnx_layers/stdout.txt"; then
+  same "onnx_layers stdout.txt (C++ vs tests/golden/onnx_layers)"
+else
+  echo "DIFFERENT  onnx_layers stdout.txt (C++ vs tests/golden/onnx_layers)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test onnx_layers_golden >/dev/null 2>&1 \
+  && same "onnx_layers Rust vs tests/golden/onnx_layers" \
+  || { echo "DIFFERENT  onnx_layers Rust vs tests/golden/onnx_layers"; status=1; }
+"$PYTHON" -I -B "$ROOT/tools/import_onnx/example_layers.py" --rust "$TMP/onnx_layers/rs" >/dev/null
+for f in se se_arena dilgroup dilgroup_arena tconv tconv_arena pools pools_arena bcadd bcadd_arena maxpools_16x8 maxpools_16x8_arena; do
+  if cmp -s "$TMP/onnx_layers/rs/$f.rs" "$ROOT/tests/onnx_layers/$f.rs"; then
+    same "onnx_layers tests/onnx_layers/$f.rs (regenerated)"
+  else
+    echo "DIFFERENT  onnx_layers tests/onnx_layers/$f.rs (regenerated)"
+    status=1
+  fi
+done
+
 # The arena planner, the int4 and 16x8 helpers and the palette clustering
 # are tinymind's code generator's, unchanged: everything from its "Static
 # memory planning" banner to the end of pack_palette_indices (v21.0, #319).
@@ -1367,6 +1400,8 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp "$TMP/lstm_import/cpp.txt" "$KEEP_CPP_OUTPUT/imported_lstm/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/imported_onnx"
   cp "$TMP/onnx/cpp.txt" "$KEEP_CPP_OUTPUT/imported_onnx/stdout.txt"
+  mkdir -p "$KEEP_CPP_OUTPUT/onnx_layers"
+  cp "$TMP/onnx_layers/stdout.txt" "$KEEP_CPP_OUTPUT/onnx_layers/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/conv"
   cp "$TMP/conv/stdout.txt" "$KEEP_CPP_OUTPUT/conv/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/compose"

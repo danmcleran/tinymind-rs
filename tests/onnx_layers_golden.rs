@@ -1,0 +1,194 @@
+// Golden test for the ONNX importer's modules of tinymind (C++) v21.0's
+// records: general and transposed convolutions, padded pools, broadcast and
+// constant adds and multiplications, channel concatenation and the
+// hard-swish / hard-sigmoid tables.
+//
+// tests/onnx_layers/ holds what tools/import_onnx/example_layers.py writes for
+// five models (tools/import_onnx/models/{se,dilgroup,tconv,pools,bcadd}.onnx)
+// and one with int16 activations (maxpools_16x8, from maxpools.onnx):
+// each in the importer's default form (`<model>.rs`, a buffer per shape on
+// the stack) and its arena form (`<model>_arena.rs`). For 16 inputs per model
+// the test runs both, requires the same output, and prints the output and,
+// through the arena form's hook, the size, number of distinct values and
+// FNV-1a hash (over each value's little-endian bytes) of every layer's output.
+//
+// tests/golden/onnx_layers/stdout.txt is the output of
+// scripts/cpp/onnx_layers.cpp: the same models through the onnx_<model>.hpp
+// that tinymind (C++)'s own code generator writes, every layer traced through
+// its forward()'s hook (scripts/compare-with-cpp.sh rebuilds and diffs it).
+//
+// The arena modules view the arena with `as_chunks`, which needs Rust 1.88;
+// the crate's MSRV job skips this test.
+
+use std::collections::BTreeSet;
+use std::fmt::Write;
+
+mod common;
+
+#[path = "onnx_layers/bcadd.rs"]
+mod bcadd;
+#[path = "onnx_layers/bcadd_arena.rs"]
+mod bcadd_arena;
+#[path = "onnx_layers/dilgroup.rs"]
+mod dilgroup;
+#[path = "onnx_layers/dilgroup_arena.rs"]
+mod dilgroup_arena;
+#[path = "onnx_layers/maxpools_16x8.rs"]
+mod maxpools_16x8;
+#[path = "onnx_layers/maxpools_16x8_arena.rs"]
+mod maxpools_16x8_arena;
+#[path = "onnx_layers/pools.rs"]
+mod pools;
+#[path = "onnx_layers/pools_arena.rs"]
+mod pools_arena;
+#[path = "onnx_layers/se.rs"]
+mod se;
+#[path = "onnx_layers/se_arena.rs"]
+mod se_arena;
+#[path = "onnx_layers/tconv.rs"]
+mod tconv;
+#[path = "onnx_layers/tconv_arena.rs"]
+mod tconv_arena;
+
+/// The inputs' generator: scripts/cpp/onnx_layers.cpp's (and
+/// examples/common/imported_onnx_driver.rs's).
+struct Lcg(u32);
+
+impl Lcg {
+    fn next(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.0 >> 24
+    }
+}
+
+/// Sample `s` of a model whose input zero point is `zp`: even samples span
+/// the whole int8 range, odd ones stay within 48 steps of the zero point.
+fn fill(rng: &mut Lcg, s: usize, zp: i8, x: &mut [i8]) {
+    for v in x {
+        let r = rng.next();
+        *v = if s % 2 == 0 {
+            (r as i32 - 128) as i8
+        } else {
+            (i32::from(zp) + (r % 97) as i32 - 48).clamp(-128, 127) as i8
+        };
+    }
+}
+
+/// Sample `s` of a 16x8 model (input zero point 0): even samples span the
+/// whole int16 range, odd ones stay within 2,000 steps of 0.
+fn fill16(rng: &mut Lcg, s: usize, x: &mut [i16]) {
+    for v in x {
+        let r = (rng.next() << 8) | rng.next();
+        *v = if s % 2 == 0 {
+            (r as i32 - 32768) as i16
+        } else {
+            ((r % 4001) as i32 - 2000) as i16
+        };
+    }
+}
+
+/// One line per layer, as the C++ program's hook prints them.
+struct Trace(String);
+
+impl Trace {
+    fn layer<T: Copy + Into<i32>>(&mut self, layer: usize, out: &[T], bytes: usize) {
+        let mut hash = 0x811C_9DC5u32;
+        let mut seen = BTreeSet::new();
+        for &v in out {
+            let v: i32 = v.into();
+            for b in 0..bytes {
+                hash = (hash ^ ((v >> (8 * b)) as u32 & 0xFF)).wrapping_mul(0x0100_0193);
+            }
+            seen.insert(v);
+        }
+        writeln!(
+            self.0,
+            "  layer {layer} n={} distinct={} hash=0x{hash:08x}",
+            out.len(),
+            seen.len()
+        )
+        .unwrap();
+    }
+}
+
+impl maxpools_16x8_arena::Hook for Trace {
+    fn after(&mut self, layer: usize, output: &[i16]) {
+        self.layer(layer, output, 2);
+    }
+}
+
+macro_rules! models {
+    ($($m:ident, $arena:ident;)*) => {
+        $(impl $arena::Hook for Trace {
+            fn after(&mut self, layer: usize, output: &[i8]) {
+                self.layer(layer, output, 1);
+            }
+        })*
+
+        fn run() -> String {
+            let mut out = String::new();
+            let mut rng = Lcg(1);
+            $(
+                let name = concat!("onnx_", stringify!($m));
+                writeln!(
+                    out,
+                    "{name} input zero_point={} scale=0x{:08x}",
+                    $m::INPUT_ZERO_POINT,
+                    $m::INPUT_SCALE.to_bits()
+                )
+                .unwrap();
+                assert_eq!($m::INPUT_ZERO_POINT, $arena::INPUT_ZERO_POINT);
+                let mut arena = [0i8; $arena::ARENA_BYTES];
+                for s in 0..16 {
+                    let mut x = $m::Input::default();
+                    fill(&mut rng, s, $m::INPUT_ZERO_POINT, x.as_flattened_mut().as_flattened_mut());
+                    let mut trace = Trace(String::new());
+                    let y = $arena::forward_with_hook(&x, &mut arena, &mut trace);
+                    assert_eq!($m::forward(&x), y, "{name} {s}: the stack and arena forms differ");
+                    let v: Vec<String> = y.iter().map(i8::to_string).collect();
+                    writeln!(out, "{name} {s}: {}", v.join(" ")).unwrap();
+                    out.push_str(&trace.0);
+                }
+            )*
+            // The 16x8 model (int16 activations), after the int8 ones.
+            let (m, name) = (&maxpools_16x8::INPUT_SCALE, "onnx_maxpools_16x8");
+            writeln!(
+                out,
+                "{name} input zero_point={} scale=0x{:08x}",
+                maxpools_16x8::INPUT_ZERO_POINT,
+                m.to_bits()
+            )
+            .unwrap();
+            let mut arena = [0i16; maxpools_16x8_arena::ARENA_BYTES / 2];
+            for s in 0..16 {
+                let mut x = maxpools_16x8::Input::default();
+                fill16(&mut rng, s, x.as_flattened_mut().as_flattened_mut());
+                let mut trace = Trace(String::new());
+                let y = maxpools_16x8_arena::forward_with_hook(&x, &mut arena, &mut trace);
+                assert_eq!(maxpools_16x8::forward(&x), y, "{name} {s}: the stack and arena forms differ");
+                let v: Vec<String> = y.iter().map(i16::to_string).collect();
+                writeln!(out, "{name} {s}: {}", v.join(" ")).unwrap();
+                out.push_str(&trace.0);
+            }
+            out
+        }
+    };
+}
+
+models! {
+    se, se_arena;
+    dilgroup, dilgroup_arena;
+    tconv, tconv_arena;
+    pools, pools_arena;
+    bcadd, bcadd_arena;
+}
+
+#[test]
+fn onnx_layers_match_cpp_golden() {
+    let golden = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/golden/onnx_layers/stdout.txt"
+    ))
+    .unwrap();
+    common::assert_same("onnx_layers stdout.txt", run().as_bytes(), &golden);
+}

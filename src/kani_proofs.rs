@@ -1564,9 +1564,20 @@ mod int4 {
 /// The 16x8 layers (`int16x8`).
 mod int16x8 {
     use crate::int16x8::{
-        LUT_SIZE, QAdd, QConv2DPerChannel, QDense, QDepthwiseConv2D, QSoftmax, Requantizer,
-        Requantizer32, apply_lut,
+        LUT_SIZE, QAdd, QConv2DPerChannel, QDense, QDepthwiseConv2D, QMaxPool2D, QSoftmax,
+        Requantizer, Requantizer32, apply_lut,
     };
+
+    /// The 16x8 max pool never panics for any input, unpadded or with padding
+    /// on two sides (windows at the corners reach into it).
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn max_pool16_never_panics() {
+        let input: [[[i16; 1]; 2]; 2] = kani::any();
+        let mut output = [[[0i16; 1]; 2]; 2];
+        QMaxPool2D::<1, 1>.forward(&input, &mut output);
+        QMaxPool2D::<2, 2, 1, 1, 1, 0, 0, 1>.forward(&input, &mut output);
+    }
 
     fn any_requantizer() -> Requantizer {
         Requantizer {

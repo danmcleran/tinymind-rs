@@ -11,7 +11,7 @@
 //   conv      QConv2D and QConv2DPerChannel with padding and strides
 //   depthwise QDepthwiseConv2D, with windows of up to 256 taps (summed in
 //             int32 by the C++) and above (int64)
-//   maxpool   QMaxPool2D
+//   maxpool   QMaxPool2D (also padded)
 //   add       QAdd<int16_t> from buildQAddParams(..., 15) and with random
 //             parameters (the int32 requantizer onto int16)
 //   lut       qApplyLUT16 over all 65,536 inputs on random tables and on
@@ -278,10 +278,11 @@ static void depthwise(const char* name)
     report("depthwise", name);
 }
 
-template<std::size_t H, std::size_t W, std::size_t C, std::size_t PH, std::size_t PW, std::size_t SH, std::size_t SW>
+template<std::size_t H, std::size_t W, std::size_t C, std::size_t PH, std::size_t PW, std::size_t SH, std::size_t SW,
+         std::size_t PT = 0, std::size_t PB = 0, std::size_t PL = 0, std::size_t PR = 0>
 static void maxPool(const char* name)
 {
-    typedef tinymind::QMaxPool2D<int16_t, H, W, C, PH, PW, SH, SW> Layer;
+    typedef tinymind::QMaxPool2D<int16_t, H, W, C, PH, PW, SH, SW, PT, PB, PL, PR> Layer;
     gHash = 0x811C9DC5u;
     std::vector<int16_t> x(H * W * C);
     for (auto& v : x) v = randI16();
@@ -436,5 +437,11 @@ int main()
     softmaxRows<2>("2");
     softmaxRows<10>("10");
     softmaxRows<300>("300");
+    // Padded max pools (tinymind v21.0, #321), after everything else so the
+    // lines above keep their draws: SAME-style, ceil_mode-style (padding at
+    // the end only) and asymmetric, with corner windows of one tap.
+    maxPool<7, 5, 2, 3, 3, 2, 2, 1, 1, 1, 1>("3x3-s2-pad");
+    maxPool<6, 9, 3, 3, 3, 2, 2, 0, 1, 0, 1>("3x3-s2-ceil");
+    maxPool<5, 4, 2, 2, 3, 1, 1, 1, 0, 2, 0>("2x3-asym");
     return 0;
 }

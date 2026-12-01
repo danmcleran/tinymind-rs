@@ -380,6 +380,32 @@ mod onnx_digits;
 mod onnx_digits_16x8;
 #[path = "../../../examples/common/onnx_digits_int4_model.rs"]
 mod onnx_digits_int4;
+#[path = "../../../tests/onnx_layers/bcadd.rs"]
+mod onnx_layers_bcadd;
+#[path = "../../../tests/onnx_layers/bcadd_arena.rs"]
+mod onnx_layers_bcadd_arena;
+#[path = "../../../tests/onnx_layers/dilgroup.rs"]
+mod onnx_layers_dilgroup;
+#[path = "../../../tests/onnx_layers/dilgroup_arena.rs"]
+mod onnx_layers_dilgroup_arena;
+#[path = "../../../tests/onnx_layers/maxpools_16x8.rs"]
+mod onnx_layers_maxpools_16x8;
+#[path = "../../../tests/onnx_layers/maxpools_16x8_arena.rs"]
+mod onnx_layers_maxpools_16x8_arena;
+#[path = "../../../tests/onnx_layers/pools.rs"]
+mod onnx_layers_pools;
+#[path = "../../../tests/onnx_layers/pools_arena.rs"]
+mod onnx_layers_pools_arena;
+/// The ONNX importer's models of tinymind (C++) v21.0's records
+/// (tests/onnx_layers): the default (stack) and arena forms.
+#[path = "../../../tests/onnx_layers/se.rs"]
+mod onnx_layers_se;
+#[path = "../../../tests/onnx_layers/se_arena.rs"]
+mod onnx_layers_se_arena;
+#[path = "../../../tests/onnx_layers/tconv.rs"]
+mod onnx_layers_tconv;
+#[path = "../../../tests/onnx_layers/tconv_arena.rs"]
+mod onnx_layers_tconv_arena;
 /// tinymind (C++)'s TFLite examples' models, from the TFLite importer: the
 /// digits CNN, and the streaming fault detector whole-window and one frame
 /// per `step`.
@@ -707,6 +733,9 @@ fn int16x8_layers() {
     let mut pooled = black_box([[[0i16; 2]; 3]; 2]);
     int16x8::QMaxPool2D::<2, 2>.forward(&map, &mut pooled);
     black_box(&pooled);
+    let mut pooled_padded = black_box([[[0i16; 2]; 3]; 3]);
+    int16x8::QMaxPool2D::<3, 3, 2, 2, 1, 1, 1, 1>.forward(&map, &mut pooled_padded);
+    black_box(&pooled_padded);
 
     let add = black_box(int16x8::QAdd {
         input_a_zero_point: black_box(0),
@@ -1449,6 +1478,56 @@ pub extern "C" fn _start() -> ! {
     black_box(onnx_digits_16x8::forward(
         &black_box(onnx_digits_16x8::Input::default()),
         black_box(&mut arena16),
+    ));
+    black_box(onnx_layers_se::forward(&black_box(
+        onnx_layers_se::Input::default(),
+    )));
+    let mut arena_se: onnx_layers_se_arena::Arena = [0; onnx_layers_se_arena::ARENA_BYTES];
+    black_box(onnx_layers_se_arena::forward(
+        &black_box(onnx_layers_se_arena::Input::default()),
+        black_box(&mut arena_se),
+    ));
+    black_box(onnx_layers_dilgroup::forward(&black_box(
+        onnx_layers_dilgroup::Input::default(),
+    )));
+    let mut arena_dilgroup: onnx_layers_dilgroup_arena::Arena =
+        [0; onnx_layers_dilgroup_arena::ARENA_BYTES];
+    black_box(onnx_layers_dilgroup_arena::forward(
+        &black_box(onnx_layers_dilgroup_arena::Input::default()),
+        black_box(&mut arena_dilgroup),
+    ));
+    black_box(onnx_layers_tconv::forward(&black_box(
+        onnx_layers_tconv::Input::default(),
+    )));
+    let mut arena_tconv: onnx_layers_tconv_arena::Arena = [0; onnx_layers_tconv_arena::ARENA_BYTES];
+    black_box(onnx_layers_tconv_arena::forward(
+        &black_box(onnx_layers_tconv_arena::Input::default()),
+        black_box(&mut arena_tconv),
+    ));
+    black_box(onnx_layers_pools::forward(&black_box(
+        onnx_layers_pools::Input::default(),
+    )));
+    let mut arena_pools: onnx_layers_pools_arena::Arena = [0; onnx_layers_pools_arena::ARENA_BYTES];
+    black_box(onnx_layers_pools_arena::forward(
+        &black_box(onnx_layers_pools_arena::Input::default()),
+        black_box(&mut arena_pools),
+    ));
+    black_box(onnx_layers_bcadd::forward(&black_box(
+        onnx_layers_bcadd::Input::default(),
+    )));
+    let mut arena_bcadd: onnx_layers_bcadd_arena::Arena = [0; onnx_layers_bcadd_arena::ARENA_BYTES];
+    black_box(onnx_layers_bcadd_arena::forward(
+        &black_box(onnx_layers_bcadd_arena::Input::default()),
+        black_box(&mut arena_bcadd),
+    ));
+    black_box(onnx_layers_maxpools_16x8::forward(&black_box(
+        onnx_layers_maxpools_16x8::Input::default(),
+    )));
+    let mut arena_maxpools_16x8: onnx_layers_maxpools_16x8_arena::Arena =
+        [0; onnx_layers_maxpools_16x8_arena::ARENA_BYTES / 2];
+    black_box(onnx_layers_maxpools_16x8_arena::forward(
+        &black_box(onnx_layers_maxpools_16x8_arena::Input::default()),
+        black_box(&mut arena_maxpools_16x8),
     ));
     // The hooks, forward_layer (any layer index, valid or not) and step.
     let mut tf_arena: tflite_digits::Arena = [0; tflite_digits::ARENA_BYTES];

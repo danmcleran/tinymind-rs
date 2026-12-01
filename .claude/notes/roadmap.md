@@ -21,6 +21,11 @@ what to port next, and update it when a step is done.
   (3) importers: Rust back end for the new records (drop
   `_check_rust_back_end_covers` rules as they are covered), hard-swish table
   (TFLM int16 kernel port is in the C++ importer), SPACE_TO_BATCH fold.
+  Done on branch `port-v21-importers` (ONNX fixtures + tests/onnx_layers;
+  the TFLite front end's hard-swish and SPACE_TO_BATCH records use the same
+  back end, exercised end to end by phase 4's MobileNetV3); padding for
+  `int16x8::QMaxPool2D` (missed in phase 1: the C++ 16x8 generator emits it)
+  added with a 16x8 fixture (183 checks, 136 harnesses).
   (4) `tflite_mobilenet_v3_int8` example + tier1 `HASH_MNV3` on the F411, palette
   workloads on both boards. (5) weight blobs, option (d): binder over
   `&[i8]` (user's `unsafe` makes the flash slice; a safe `const fn` u8 -> i8
