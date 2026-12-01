@@ -38,6 +38,12 @@ paths:
   - "scripts/cpp/softmax_sweep.cpp"
   - "scripts/cpp/kws_int8_dump.cpp"
   - "tests/fft_sweep.rs"
+  - "tests/conv_general_sweep.rs"
+  - "tests/sweeps/conv_general.rs"
+  - "scripts/cpp/conv_general_sweep.cpp"
+  - "tests/broadcast_sweep.rs"
+  - "tests/sweeps/broadcast.rs"
+  - "scripts/cpp/broadcast_sweep.cpp"
   - "tests/sweeps/fft.rs"
   - "scripts/cpp/fft_sweep.cpp"
 ---
@@ -515,3 +521,56 @@ F with every remainder, random requantizers incl. negative shifts; plants: row
 panic-never: 1-pixel C=32 F=5 instance (both types), 3/s/z both cores. No new
 Kani harness (no new arithmetic; the pointwise harnesses cover multi-pixel).
 
+
+## `src/int8/conv_general.rs`, padded pools, broadcasts, concat slices (tinymind v21.0)
+
+C++ source: `cpp/qconvgeneral.hpp` (#324), `cpp/qconvtranspose2d.hpp` (#325),
+`cpp/qpool2d.hpp` padding (#321), `cpp/qadd.hpp` `QAddBroadcast` (#323),
+`cpp/qmul.hpp` `QMulBroadcast` and `cpp/qconcat.hpp` `QConcatSlice[Requantized]` (#322)
+
+2026-11-30 at `63aa6bb` (tag v21.0). `QConv2DGeneral<'a, GC, KH, KW, F, SH,
+SW, PT, PB, PL, PR, DH = 1, DW = 1, G = 1>`: `GC` = C / G is a const param
+(the weight array's inner size, `[i8; C / G]` is not expressible); const
+assert `GC * G == C` (checked_mul), `F % G == 0`, `window_fits` on the dilated
+extent. `QConvTranspose2D<'a, C, KH, KW, F, SH, SW, PT, PL>`: output size from
+the output array, any `OH`, `OW` > 0. Both plain per-tap `dot_with_zero_point`
+loops like the C++ (no tuning yet; the C++ says use the fast layers when they
+apply), sums `wrapping_add`. Pools: `PT, PB, PL, PR` defaulted const params
+on the existing types (in value position `QMaxPool2D::<2, 2>` still takes the
+defaults), const assert each pad < window; unpadded keeps the old loop,
+padded runs `forward_padded` (window clipped as C++ `poolWindow`, count
+divisor). **The C++ padded average clamps `avg < lo ? lo : (avg > hi ? hi :
+avg)`**, the unpadded two `if`s: with qmin > qmax a value below qmin gives qmin
+padded but qmax unpadded. The sweep found it (3 of 15 avg lines); mirrored by
+`saturate_low_first`. Written up for Dan with a repro and a tested patch
+(two `if`s, as every other int8 clamp):
+`~/Documents/tinymind/tinymind-rs-findings-2026-11-30/`. When it lands, drop
+`saturate_low_first` and regenerate the conv_general golden. `QAddBroadcast` /
+`QMulBroadcast`: same fields as `QAdd`/`QMul`, `forward<A: Tensor, B:
+Tensor>` (b cycled over a, `const { broadcasts(A::LEN, B::LEN) }`; `Tensor`
+gained `const LEN`, sealed so additive), reusing `QAdd::add_elements` (so the
+256-element table path too) and the new `QMul::mul_elements` (`QMul` also
+gained `forward_in_place[_b]`, the C++ planner's IN_PLACE_OPS has Mul).
+In-place broadcast forms over `a` only (the planner needs equal sizes, so
+the broadcast operand is never the target). `QConcatSlice<OFFSET>` (unit
+struct) and `QConcatSliceRequantized<OFFSET> { input_zero_point, requantizer
+}`: 3D `[[[i8; CI]; W]; H]` -> `[[[i8; C]; W]; H]`, const assert `CI > 0`,
+`OFFSET + CI <= C`. Checked by `tests/conv_general_sweep.rs` (78 lines: 9
+general, 7 transposed, 5 padded pool shapes x 3 trials) and
+`tests/broadcast_sweep.rs` (102 lines: 7 add and 7 mul shapes x 6 trials
+incl. N >= 256 and per-row NB, 3 concat layouts x 6; in-place forms asserted
+equal to `forward` inside the sweep), goldens from
+`scripts/cpp/{conv_general,broadcast}_sweep.cpp` (ASan+UBSan clean, -O1 =
+-O3). Matched on the first run apart from the clamp order above. Plants that
+fail: group from `f % G`, dilation dropped across, PL for PT in the transposed
+rows, no stride-divisibility check, pool window one row early, divide by
+area, max starting at 0, broadcast b not cycling (forward; in place via
+`skip(1)`), mul b with a's zp, slice not subtracting zp, slice at OFFSET - 1,
+padded clamp as `saturate`. Unit tests: `QConv2DGeneral` == `QConv2DPerChannel`
+(G=1, D=1) and == `QDepthwiseConv2D` (G=C); transposed == a direct TFLM-style
+scatter. Kani: `broadcast_never_panics` (215 s), `conv_general_never_panics`
+(30 s), `conv_transpose_never_panics` (47 s), `padded_pools_never_panic`
+(10 s; a planted `&input[ih0..ih1 + 1]` fails it). panic-never: every new
+type (reachable plants in each failed the M0+ link at s; first tries with
+`[2..]` of a 2-element slice were unreachable, i.e. empty, not panics).
+Device: bench `sweeps-b` runs both sweeps.

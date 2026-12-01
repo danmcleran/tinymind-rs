@@ -20,8 +20,10 @@
 //! trainable networks give a classifier's class from the output logits
 //! (`predicted_class`), which the saturating sigmoid table cannot tie; int8
 //! affine-quantized inference ([`int8`]: dense layers, 2D convolutions (standard,
-//! depthwise and pointwise), pooling, elementwise addition and multiplication,
-//! padding, concatenation, quantized activations,
+//! depthwise and pointwise; dilated, grouped or with a depth multiplier;
+//! transposed), pooling (also padded), elementwise addition and
+//! multiplication (also with a broadcast operand), padding, concatenation,
+//! quantized activations,
 //! a TFLite-exact softmax, LSTM and GRU cells, int4 weights packed two per
 //! byte, radix-2 FFTs on 16-bit
 //! samples, complex or real-input, a log-mel spectrogram and MFCC front end,

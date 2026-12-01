@@ -304,6 +304,77 @@ def tanh_lut(input_scale: float, input_zero_point: int) -> list:
     return lut
 
 
+def _i16(x: int) -> int:
+    return ((x + 32768) & 0xFFFF) - 32768
+
+
+def _trunc_div(a: int, b: int) -> int:
+    """C integer division: truncation toward zero."""
+    q = abs(a) // abs(b)
+    return q if (a >= 0) == (b > 0) else -q
+
+
+def _srdhm16(a: int, b: int) -> int:
+    """SaturatingRoundingDoublingHighMul (int16)."""
+    if a == b == -32768:
+        return 32767
+    ab = a * b
+    nudge = (1 << 14) if ab >= 0 else 1 - (1 << 14)
+    return _i16(_trunc_div(ab + nudge, 1 << 15))
+
+
+def _sdhm16(a: int, b: int) -> int:
+    """TFLM's SaturatingDoublingHighMul (int16): truncating, like SQDMULH."""
+    if a == b == -32768:
+        return 32767
+    return _i16(_trunc_div(a * b, 1 << 15))
+
+
+def _sls16(value: int, amount: int) -> int:
+    """TFLM's SaturatingLeftShift (int16)."""
+    return max(-32768, min(32767, value * (1 << amount)))
+
+
+def _downscale_int16(multiplier: int) -> int:
+    """TFLM's DownScaleInt32ToInt16Multiplier."""
+    if multiplier >= INT32_MAX - (1 << 15):
+        return 32767
+    return (multiplier + (1 << 15)) >> 16
+
+
+def hard_swish_lut(input_scale: float, input_zero_point: int, output_scale: float, output_zero_point: int) -> list:
+    """TFLM's int8 HARD_SWISH (reference_ops::HardSwish with the parameters
+    HardSwishPrepare computes) for every int8 input; entry k is the output
+    for input k - 128. The op is element-wise on one int8 value, so the
+    table is the op."""
+    f = np.float32
+    hires_input_scale = f(f(1.0 / 128.0) * f(input_scale))
+    reluish_scale = f(3.0 / 32768.0)
+    out_mult, out_exp = quantize_multiplier_tflite(float(hires_input_scale) / float(f(output_scale)))
+    out_m16 = _downscale_int16(out_mult)
+    if out_exp > 0:
+        raise ValueError("HARD_SWISH: the output scale is below the input's 1/128 (TFLM refuses it too)")
+    rel_mult, rel_exp = quantize_multiplier_tflite(float(hires_input_scale) / float(reluish_scale))
+    rel_m16 = _downscale_int16(rel_mult)
+    lut = []
+    for q in range(-128, 128):
+        hires = _i16((q - input_zero_point) * (1 << 7))
+        preshift = _srdhm16(hires, out_m16)
+        reluish = hires
+        if rel_exp > 0:
+            reluish = _sls16(reluish, rel_exp - 1)
+        reluish = _srdhm16(reluish, rel_m16)
+        if rel_exp > 0:
+            reluish = _sls16(reluish, 1)
+        if rel_exp < 0:
+            reluish = _i16(_rdbpot(reluish, -rel_exp))
+        reluish = (reluish + (1 << 15)) >> 1
+        out = _sdhm16(reluish, preshift)
+        out = _i16(_rdbpot(out, -out_exp)) + output_zero_point
+        lut.append(max(-128, min(127, out)))
+    return lut
+
+
 def activation_range(act: int, scale: float, zero_point: int, label: str) -> tuple[int, int]:
     """TFLite CalculateActivationRangeQuantized for an int8 output."""
     qmin, qmax = -128, 127
@@ -341,7 +412,8 @@ def mean_requantizer(input_scale: float, output_scale: float, count: int) -> tup
 _SHAPE_OPS = ("SHAPE", "STRIDED_SLICE", "PACK", "CONCATENATION")
 _NAME_STEM = {"CONV_2D": "conv", "DEPTHWISE_CONV_2D": "dwconv", "FULLY_CONNECTED": "fc", "ADD": "add",
               "MAX_POOL_2D": "maxpool", "AVERAGE_POOL_2D": "avgpool", "MEAN": "mean", "SOFTMAX": "softmax",
-              "LOGISTIC": "sigmoid", "TANH": "tanh", "RELU": "relu"}
+              "LOGISTIC": "sigmoid", "TANH": "tanh", "RELU": "relu", "MUL": "mul", "CONCATENATION": "concat",
+              "HARD_SWISH": "hardswish", "TRANSPOSE_CONV": "tconv"}
 
 
 def _same_pads(in_size: int, kernel: int, stride: int) -> tuple[int, int, int]:
@@ -398,6 +470,33 @@ def parse_tflite_model(model) -> list:
             if op.op == "SHAPE" or any(t in shape_tensors for t in op.inputs):
                 shape_tensors.update(op.outputs)
                 skip.add(op.index)
+
+    # Dilated convolutions: TFLiteConverter writes a Keras dilated Conv2D or
+    # DepthwiseConv2D as SPACE_TO_BATCH_ND -> CONV_2D / DEPTHWISE_CONV_2D ->
+    # BATCH_TO_SPACE_ND (the block shape is the dilation). SPACE_TO_BATCH_ND
+    # pads with the zero point, so the three are one dilated convolution whose
+    # padding taps contribute nothing, which QConv2DGeneral computes.
+    dilated: dict[int, dict] = {}
+    for op in ops:
+        if op.op != "SPACE_TO_BATCH_ND" or op.index in skip:
+            continue
+        users = consumers.get(op.outputs[0], [])
+        if len(users) != 1 or users[0].op not in ("CONV_2D", "DEPTHWISE_CONV_2D"):
+            continue
+        conv = users[0]
+        after = consumers.get(conv.outputs[0], [])
+        if len(after) != 1 or after[0].op != "BATCH_TO_SPACE_ND":
+            continue
+        b2s = after[0]
+        consts = [T[op.inputs[1]].data, T[op.inputs[2]].data, T[b2s.inputs[1]].data, T[b2s.inputs[2]].data]
+        if any(c is None for c in consts):
+            continue
+        block, pads, block_b, crops = (np.asarray(c).astype(np.int64) for c in consts)
+        if block.size != 2 or list(block.reshape(-1)) != list(block_b.reshape(-1)):
+            continue
+        dilated[conv.index] = {"x": op.inputs[0], "y": b2s.outputs[0], "block": [int(v) for v in block.reshape(-1)],
+                               "pads": pads.reshape(2, 2), "crops": crops.reshape(2, 2)}
+        skip.update({op.index, b2s.index})
 
     layers: list = []
     origin: dict[int, int] = {model_in: -1}   # tensor -> producing record (-1: model input)
@@ -489,27 +588,47 @@ def parse_tflite_model(model) -> list:
         if op.op in ("CONV_2D", "DEPTHWISE_CONV_2D"):
             x, wt, y = op.inputs[0], op.inputs[1], op.outputs[0]
             depthwise = op.op == "DEPTHWISE_CONV_2D"
-            if o["dilation_w_factor"] != 1 or o["dilation_h_factor"] != 1:
-                raise ValueError(f"{label}: dilated convolutions are not supported")
+            dh, dw = o["dilation_h_factor"], o["dilation_w_factor"]
+            folded = dilated.get(op.index)
+            if folded is not None:
+                # SPACE_TO_BATCH_ND -> this -> BATCH_TO_SPACE_ND: a stride-1
+                # VALID convolution over the blocked input is a dilated one
+                # over the original, padded as SPACE_TO_BATCH_ND padded it.
+                if (dh, dw) != (1, 1) or (o["stride_h"], o["stride_w"]) != (1, 1) or o["padding"] != fb.PADDING_VALID:
+                    raise ValueError(f"{label}: a SPACE_TO_BATCH_ND around a strided, padded or dilated "
+                                     "convolution is not supported")
+                s_blocked, z_blocked = qparams(x, label)
+                x, y = folded["x"], folded["y"]
+                dh, dw = folded["block"]
             s_in, z_in = qparams(x, label)
+            if folded is not None and (np.float32(s_blocked) != np.float32(s_in) or z_blocked != z_in):
+                raise ValueError(f"{label}: SPACE_TO_BATCH_ND changes the grid")
             s_out, z_out = qparams(y, label)
             h, w, c = nhwc(x, label)
             oh_t, ow_t, f = nhwc(y, label)
             wq, ws, qdim = weights(wt, label, )
+            groups = 1
             if depthwise:
-                if wq.shape[0] != 1 or wq.shape[3] != c:
-                    raise ValueError(f"{label}: depth multiplier {wq.shape[3] // max(c, 1)} is not supported; "
-                                     "only 1")
+                if wq.shape[0] != 1 or wq.shape[3] % c != 0:
+                    raise ValueError(f"{label}: depthwise weights {list(wq.shape)} for {c} input channels")
                 kh, kw = wq.shape[1], wq.shape[2]
                 if len(ws) > 1 and qdim != 3:
                     raise ValueError(f"{label}: per-channel scales on axis {qdim}, expected 3")
-                tm_w = np.ascontiguousarray(np.transpose(wq[0], (2, 0, 1)))
-                n_out = c
+                n_out = wq.shape[3]
+                if n_out == c:
+                    tm_w = np.ascontiguousarray(np.transpose(wq[0], (2, 0, 1)))
+                else:
+                    # Depth multiplier M: output channel c * M + m reads input
+                    # channel c, a grouped convolution with C groups (OHWI, one
+                    # input channel per filter).
+                    groups = c
+                    tm_w = np.ascontiguousarray(np.transpose(wq[0], (2, 0, 1))[..., None])
             else:
                 f_w, kh, kw, wc = wq.shape
-                if wc != c or f_w != f:
+                if f_w != f or wc == 0 or c % wc != 0 or f % (c // wc) != 0:
                     raise ValueError(f"{label}: weights {list(wq.shape)} do not match input channels {c} "
                                      f"and output channels {f}")
+                groups = c // wc
                 if len(ws) > 1 and qdim != 0:
                     raise ValueError(f"{label}: per-channel scales on axis {qdim}, expected 0")
                 tm_w = np.ascontiguousarray(wq)
@@ -517,12 +636,19 @@ def parse_tflite_model(model) -> list:
             if len(ws) not in (1, n_out):
                 raise ValueError(f"{label}: {len(ws)} weight scales for {n_out} output channels")
             sh, sw = o["stride_h"], o["stride_w"]
-            if o["padding"] == fb.PADDING_SAME:
-                pt, pb, oh = _same_pads(h, kh, sh)
-                pl, pr, ow = _same_pads(w, kw, sw)
+            eh, ew = dh * (kh - 1) + 1, dw * (kw - 1) + 1     # the dilated kernel's extent
+            if folded is not None:
+                pt, pl = int(folded["pads"][0][0]), int(folded["pads"][1][0])
+                oh, ow = oh_t, ow_t
+                pb, pr = oh - 1 + eh - h - pt, ow - 1 + ew - w - pl
+                if pb < 0 or pr < 0:
+                    raise ValueError(f"{label}: SPACE_TO_BATCH_ND / BATCH_TO_SPACE_ND crops beyond the input")
+            elif o["padding"] == fb.PADDING_SAME:
+                pt, pb, oh = _same_pads(h, eh, sh)
+                pl, pr, ow = _same_pads(w, ew, sw)
             else:
                 pt = pb = pl = pr = 0
-                oh, ow = (h - kh) // sh + 1, (w - kw) // sw + 1
+                oh, ow = (h - eh) // sh + 1, (w - ew) // sw + 1
             if (oh, ow) != (oh_t, ow_t):
                 raise ValueError(f"{label}: computed output {oh}x{ow}, the model says {oh_t}x{ow_t}")
             act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label)
@@ -531,12 +657,24 @@ def parse_tflite_model(model) -> list:
                         "KernelWidth": kw, "StrideH": sh, "StrideW": sw, "NumFilters": n_out,
                         "PadTop": pt, "PadLeft": pl, "PadBottom": pb, "PadRight": pr,
                         "OutputHeight": oh, "OutputWidth": ow}
+            general = (dh, dw) != (1, 1) or groups != 1
+            if general and depthwise and groups == 1:
+                # A dilated depthwise convolution: QConv2DGeneral with one
+                # group per channel and one input channel per filter.
+                groups = c
+                tm_w = np.ascontiguousarray(tm_w[..., None])
+            if general:
+                # QConv2DGeneral (only these records carry the keys, so other
+                # models' headers are unchanged).
+                geometry.update({"DilationH": dh, "DilationW": dw, "Groups": groups})
             add_record(op, ti.OnnxQuantizedLayer(
-                op_type="DepthwiseConv" if depthwise else "Conv", name=name, input_name=T[x].name,
+                op_type="DepthwiseConv" if depthwise and not general else "Conv", name=name, input_name=T[x].name,
                 input_scale=s_in, input_zp=z_in, output_scale=s_out, output_zp=z_out, output_name=T[y].name,
                 weight=tm_w.astype(np.int8), weight_scale=ws[0], weight_scales=ws, per_channel=len(ws) > 1,
                 bias=bias(op, label, n_out), bias_scale=s_in * ws[0], multipliers=mults, shifts=shifts,
                 geometry=geometry, sources=[source(x, label)], act_min=act_min, act_max=act_max))
+            if folded is not None:
+                origin[y] = len(layers) - 1
             continue
 
         if op.op == "FULLY_CONNECTED":
@@ -564,19 +702,140 @@ def parse_tflite_model(model) -> list:
                 sources=[source(x, label)], act_min=act_min, act_max=act_max))
             continue
 
-        if op.op == "ADD":
+        if op.op in ("ADD", "MUL"):
             a, b, y = op.inputs[0], op.inputs[1], op.outputs[0]
-            if not (T[a].shape == T[b].shape == T[y].shape):
-                raise ValueError(f"{label}: broadcasting ({T[a].shape} + {T[b].shape}) is not supported")
+            na, nb, ny = (int(np.prod(T[t].shape)) for t in (a, b, y))
+            if na < nb:
+                a, b, na, nb = b, a, nb, na
+            # TFLM broadcasts by shape; QAddBroadcast / QMulBroadcast pair
+            # a[i] with b[i % len(b)], which is the same for a scalar and for
+            # a vector along the last (channel) axis.
+            sa_shape, sb_shape = list(T[a].shape), list(T[b].shape)
+            if na != ny:
+                raise ValueError(f"{label}: an output of {ny} values from {na} and {nb}")
+            trailing = [d for d in sb_shape if d != 1]
+            if nb != na and not (nb == 1 or (len(trailing) == 1 and sa_shape and sa_shape[-1] == nb
+                                              and sb_shape[-1] == nb)):
+                raise ValueError(f"{label}: broadcasting {sa_shape} and {sb_shape} is supported for a scalar or "
+                                 "a vector along the last axis only")
+            if nb == na and sa_shape != sb_shape:
+                raise ValueError(f"{label}: operands of shapes {sa_shape} and {sb_shape} are not supported")
             sa, za = qparams(a, label)
             sb, zb = qparams(b, label)
             so, zo = qparams(y, label)
             act_min, act_max = activation_range(o["fused_activation_function"], so, zo, label)
+            constant = T[b].data is not None
+            if T[a].data is not None:
+                raise ValueError(f"{label}: an {op.op} of two constants is not supported")
+            extra = {}
+            if op.op == "MUL":
+                q, sh = quantize_multiplier_tflite(sa * sb / so)
+                extra = {"multipliers": [q], "shifts": [-sh]}
             add_record(op, ti.OnnxQuantizedLayer(
-                op_type="Add", name=name, input_name=T[a].name, input_scale=sa, input_zp=za,
-                output_scale=so, output_zp=zo, output_name=T[y].name, input_b_name=T[b].name,
-                input_b_scale=sb, input_b_zp=zb, sources=[source(a, label), source(b, label)],
-                act_min=act_min, act_max=act_max))
+                op_type="Add" if op.op == "ADD" else "Mul", name=name, input_name=T[a].name, input_scale=sa,
+                input_zp=za, output_scale=so, output_zp=zo, output_name=T[y].name, input_b_name=T[b].name,
+                input_b_scale=sb, input_b_zp=zb,
+                weight=(np.asarray(T[b].data).astype(np.int8).reshape(-1) if constant else None),
+                # An element-wise ADD of two activations keeps no geometry, as
+                # before broadcasts were imported (its weights.hpp is unchanged).
+                geometry=({} if op.op == "ADD" and nb == na and not constant
+                          else {"Size": na, "BroadcastSize": nb}),
+                sources=[source(a, label)] + ([] if constant else [source(b, label)]),
+                act_min=act_min, act_max=act_max, **extra))
+            continue
+
+        if op.op == "TRANSPOSE_CONV":
+            # Inputs: output shape, weights [F][KH][KW][C], input, bias.
+            shape_t, wt, x = op.inputs[0], op.inputs[1], op.inputs[2]
+            y = op.outputs[0]
+            if T[shape_t].data is None and shape_t not in shape_tensors:
+                raise ValueError(f"{label}: the output shape is neither a constant nor a shape computation")
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            h, w, c = nhwc(x, label)
+            oh, ow, f = nhwc(y, label)
+            # Keras computes the shape at run time (SHAPE -> STRIDED_SLICE ->
+            # PACK, with the batch); a batch of one gives the output tensor's.
+            if T[shape_t].data is not None and \
+                    [int(v) for v in np.asarray(T[shape_t].data).reshape(-1)] != [1, oh, ow, f]:
+                raise ValueError(f"{label}: the output shape operand does not match the output tensor")
+            wq, ws, qdim = weights(wt, label)
+            f_w, kh, kw, wc = wq.shape
+            if f_w != f or wc != c:
+                raise ValueError(f"{label}: weights {list(wq.shape)} do not match {c} input and {f} output channels")
+            if len(ws) > 1 and qdim != 0:
+                raise ValueError(f"{label}: per-channel scales on axis {qdim}, expected 0")
+            if len(ws) not in (1, f):
+                raise ValueError(f"{label}: {len(ws)} weight scales for {f} output channels")
+            sh, sw = o["stride_h"], o["stride_w"]
+
+            # TFLM's padding: the convolution padding of the output size
+            # (ComputePaddingHeightWidth over the output's height and width).
+            def tpad(size, k, st):
+                out = (size + st - 1) // st if o["padding"] == fb.PADDING_SAME else (size + st - k) // st
+                total = (out - 1) * st + k - size
+                return total // 2 if total > 0 else 0
+
+            pt, pl = tpad(oh, kh, sh), tpad(ow, kw, sw)
+            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label)
+            mults, shifts = requantizers(s_in, ws, s_out)
+            n_bias = op.inputs[3] if len(op.inputs) > 3 else -1
+            if n_bias >= 0:
+                bq = T[n_bias].data
+                if bq is None:
+                    raise ValueError(f"{label}: the bias is not a constant")
+                bias_q = np.asarray(bq).astype(np.int32).reshape(-1)
+            else:
+                bias_q = None
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="ConvTranspose", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name,
+                weight=np.ascontiguousarray(wq).astype(np.int8), weight_scale=ws[0], weight_scales=ws,
+                per_channel=len(ws) > 1, bias=bias_q, bias_scale=s_in * ws[0], multipliers=mults, shifts=shifts,
+                geometry={"InputHeight": h, "InputWidth": w, "InputChannels": c, "KernelHeight": kh,
+                          "KernelWidth": kw, "StrideH": sh, "StrideW": sw, "NumFilters": f,
+                          "PadTop": pt, "PadLeft": pl, "OutputHeight": oh, "OutputWidth": ow},
+                sources=[source(x, label)], act_min=act_min, act_max=act_max))
+            continue
+
+        if op.op == "CONCATENATION":
+            y = op.outputs[0]
+            shape = list(T[y].shape)
+            axis = o["axis"] % len(shape)
+            if axis != len(shape) - 1:
+                raise ValueError(f"{label}: concatenation along axis {o['axis']} is not supported; only the last "
+                                 "(channel) axis")
+            if o["fused_activation_function"] != fb.ACT_NONE:
+                raise ValueError(f"{label}: a fused activation on a concatenation is not supported")
+            so, zo = qparams(y, label)
+            pixels = int(np.prod(shape[:-1]))
+            channels, scales, zps, srcs = [], [], [], []
+            for t in op.inputs:
+                if T[t].data is not None:
+                    raise ValueError(f"{label}: a constant concatenation operand is not supported")
+                si, zi = qparams(t, label)
+                if list(T[t].shape[:-1]) != shape[:-1]:
+                    raise ValueError(f"{label}: input {T[t].shape} does not match the output {shape} but for channels")
+                channels.append(int(T[t].shape[-1]))
+                scales.append(si)
+                zps.append(zi)
+                srcs.append(source(t, label))
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Concat", name=name, input_name=T[op.inputs[0]].name, input_scale=scales[0],
+                input_zp=zps[0], output_scale=so, output_zp=zo, output_name=T[y].name,
+                geometry={"Pixels": pixels, "InputChannels": channels, "OutputChannels": int(shape[-1]),
+                          "InputScales": scales, "InputZeroPoints": zps},
+                sources=srcs))
+            continue
+
+        if op.op == "HARD_SWISH":
+            x, y = op.inputs[0], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="HardSwish", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name, sources=[source(x, label)],
+                lut=hard_swish_lut(s_in, z_in, s_out, z_out)))
             continue
 
         if op.op in ("MAX_POOL_2D", "AVERAGE_POOL_2D"):
@@ -588,16 +847,23 @@ def parse_tflite_model(model) -> list:
             h, w, c = nhwc(x, label)
             oh_t, ow_t, _ = nhwc(y, label)
             kh, kw, sh, sw = o["filter_height"], o["filter_width"], o["stride_h"], o["stride_w"]
+            pt = pb = pl = pr = 0
             if o["padding"] == fb.PADDING_SAME:
-                pads = _same_pads(h, kh, sh)[:2] + _same_pads(w, kw, sw)[:2]
-                if any(pads):
-                    raise ValueError(f"{label}: padded pooling is not supported")
-            oh, ow = (h - kh) // sh + 1, (w - kw) // sw + 1
+                # TFLite's SAME padding: the odd row or column after.
+                pt, pb, _ = _same_pads(h, kh, sh)
+                pl, pr, _ = _same_pads(w, kw, sw)
+                if pt >= kh or pb >= kh or pl >= kw or pr >= kw:
+                    raise ValueError(f"{label}: a padding of a whole window or more is not supported")
+            oh, ow = (h + pt + pb - kh) // sh + 1, (w + pl + pr - kw) // sw + 1
             if (oh, ow) != (oh_t, ow_t):
                 raise ValueError(f"{label}: computed output {oh}x{ow}, the model says {oh_t}x{ow_t}")
             act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label)
             geometry = {"InputHeight": h, "InputWidth": w, "InputChannels": c, "KernelHeight": kh,
                         "KernelWidth": kw, "StrideH": sh, "StrideW": sw, "OutputHeight": oh, "OutputWidth": ow}
+            if pt or pb or pl or pr:
+                # Only a padded pool records its pads, so an unpadded model's
+                # weights.hpp is what it was before padded pools were imported.
+                geometry.update({"PadTop": pt, "PadBottom": pb, "PadLeft": pl, "PadRight": pr})
             if op.op == "MAX_POOL_2D" and (act_min, act_max) != (-128, 127):
                 # Max pooling commutes with the clamp; keep it exact by refusing
                 # what QMaxPool2D cannot clamp.

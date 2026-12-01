@@ -7,6 +7,43 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- The general int8 convolution, `int8::QConv2DGeneral` (tinymind (C++)
+  v21.0's `QConv2DGeneral`, TFLite Micro's CONV_2D with dilation and groups):
+  dilated, grouped, and depthwise with a depth multiplier.
+- The transposed int8 convolution, `int8::QConvTranspose2D` (C++
+  `QConvTranspose2D`, TFLite's TRANSPOSE_CONV and ONNX's ConvTranspose), into
+  an output of any size: it gathers what TFLite Micro scatters, so it needs
+  no scratch buffer.
+- Padding for `int8::QMaxPool2D` and `int8::QAvgPool2D`: four more const
+  parameters, `PT`, `PB`, `PL` and `PR`, defaulting to 0, so existing code
+  compiles and runs as before. A padded tap is no tap: TFLite's SAME pooling
+  and ONNX's padded pools with `count_include_pad = 0`.
+- `int8::QAddBroadcast` and `int8::QMulBroadcast` (C++ `QAddBroadcast`,
+  `QMulBroadcast`): addition and multiplication with the second operand a
+  scalar or one value per channel, repeated over the first (an Add or Mul of a
+  constant, a squeeze-and-excite gate), with in-place forms.
+- `int8::QMul::forward_in_place` and `forward_in_place_b`, as `QAdd` has.
+- `int8::QConcatSlice` and `int8::QConcatSliceRequantized` (C++
+  `QConcatSlice`, `QConcatSliceRequantized`): a channel concatenation of any
+  number of inputs, one slice per input, each copied or rescaled.
+- `int8::Tensor::LEN`, the element count of a tensor type (the trait is
+  sealed, so this adds no requirement on users).
+- Sweeps against the C++ for all of these (`tests/conv_general_sweep.rs`,
+  `tests/broadcast_sweep.rs`, also run on Cortex-M by `bench/`), Kani proofs
+  that they never panic, and their configurations in the no-panic image.
+
+### Changed
+
+- Checked against tinymind (C++) v21.0 (`TINYMIND_REF` 63aa6bb): every
+  comparison is unchanged. The ONNX and TFLite importers' copies of the
+  parsers, flatbuffer reader and code-generator helpers of tinymind (C++)
+  follow v21.0;
+  the Rust back end refuses the records it cannot write yet (dilated or
+  grouped convolutions, padded pools, an Add of a broadcast or constant
+  operand), so no model is written wrongly.
+
 ## [0.3.10] - 2026-11-28
 
 ### Added

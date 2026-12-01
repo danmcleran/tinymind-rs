@@ -18,12 +18,18 @@ use crate::board::{self, Uart};
 #[cfg(feature = "sweeps-a")]
 #[path = "../../tests/sweeps/add.rs"]
 mod add;
+#[cfg(feature = "sweeps-b")]
+#[path = "../../tests/sweeps/broadcast.rs"]
+mod broadcast;
 #[cfg(feature = "sweeps-a")]
 #[path = "../../tests/sweeps/compose.rs"]
 mod compose;
 #[cfg(feature = "sweeps-a")]
 #[path = "../../tests/sweeps/conv.rs"]
 mod conv;
+#[cfg(feature = "sweeps-b")]
+#[path = "../../tests/sweeps/conv_general.rs"]
+mod conv_general;
 // sweeps-b uses only its twiddle reader (for the log-mel sweep).
 #[cfg_attr(not(feature = "sweeps-a"), allow(dead_code))]
 #[path = "../../tests/sweeps/fft.rs"]
@@ -658,7 +664,9 @@ fn run_a(out: &mut Uart, laps: &mut Laps) {
     }
 }
 
-/// tinymind (C++) v19.0's sweeps: log-mel, 16x8, anomaly scores, int4.
+/// tinymind (C++) v19.0's sweeps (log-mel, 16x8, anomaly scores, int4) and
+/// v21.0's (general and transposed convolutions, padded pools, broadcasts,
+/// concatenation slices).
 #[cfg(feature = "sweeps-b")]
 fn run_b(out: &mut Uart, laps: &mut Laps) {
     // The random-table configurations (rand16, rand64).
@@ -701,4 +709,18 @@ fn run_b(out: &mut Uart, laps: &mut Laps) {
     });
     int4::run(&mut e, &mut NoQuantize);
     laps.lap(out, "int4", |out| e.report(out, "int4"));
+
+    let mut e = Expect::keeping(
+        include_str!("../../tests/golden/conv_general/stdout.txt"),
+        |_| true,
+    );
+    conv_general::run(&mut e);
+    laps.lap(out, "conv_general", |out| e.report(out, "conv_general"));
+
+    let mut e = Expect::keeping(
+        include_str!("../../tests/golden/broadcast/stdout.txt"),
+        |_| true,
+    );
+    broadcast::report(&mut e);
+    laps.lap(out, "broadcast", |out| e.report(out, "broadcast"));
 }

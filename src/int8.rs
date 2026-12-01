@@ -1,7 +1,7 @@
 //! Int8 affine-quantized inference, ported from tinymind (C++) `cpp/qaffine.hpp`,
 //! `cpp/qdense.hpp`, `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`,
-//! `cpp/qpointwiseconv2d.hpp`, `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qmul.hpp`,
-//! `cpp/qpad.hpp`, `cpp/qconcat.hpp`, `cpp/qactivations.hpp`,
+//! `cpp/qpointwiseconv2d.hpp`, `cpp/qconvgeneral.hpp`, `cpp/qconvtranspose2d.hpp`,
+//! `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`, `cpp/qactivations.hpp`,
 //! `cpp/qsoftmax_fixedpoint.hpp`, `cpp/qlstm.hpp`, `cpp/qgru.hpp`,
 //! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp` and `cpp/qint4.hpp`.
 //!
@@ -36,7 +36,13 @@
 //! invalid layer (a zero stride, a kernel larger than the padded input) does not
 //! compile either. Padding holds the input zero point, as TFLite pads, so a
 //! padded tap contributes nothing. Pooling keeps the input's scale and zero
-//! point: no requantizer.
+//! point: no requantizer. Max and average pooling take padding too, where a
+//! padded tap is no tap (TFLite's SAME pooling).
+//!
+//! [`QConv2DGeneral`] covers what those leave out: dilation, groups and
+//! depthwise convolutions with a depth multiplier. [`QConvTranspose2D`] is
+//! the transposed (upsampling) convolution. Both run one plain dot product per
+//! tap, so prefer the layers above for what they can run.
 //!
 //! A convolution over two or more input channels widens its input rows and
 //! each filter's weights to 16 bits and adds the products in pairs. On cores
@@ -80,8 +86,11 @@
 //!
 //! [`QAdd`] adds two tensors of the same shape with their own scales and zero
 //! points (TFLite ADD), for residual connections, and [`QMul`] multiplies them
-//! (TFLite MUL, squeeze-and-excite gating). [`QPad2D`] pads a tensor with a
-//! constant and [`QConcat`] joins two along the channel axis.
+//! (TFLite MUL, squeeze-and-excite gating). [`QAddBroadcast`] and
+//! [`QMulBroadcast`] take a smaller second operand, a scalar or one value per
+//! channel, repeated over the first. [`QPad2D`] pads a tensor with a constant,
+//! [`QConcat`] joins two along the channel axis, and [`QConcatSlice`] and
+//! [`QConcatSliceRequantized`] join any number, one input at a time.
 //!
 //! # Int4 weights
 //!
@@ -151,18 +160,20 @@ pub(crate) mod anomaly;
 pub mod calibration;
 pub(crate) mod compose;
 pub(crate) mod conv;
+pub(crate) mod conv_general;
 pub(crate) mod fft;
 pub(crate) mod int4;
 pub(crate) mod mel;
 pub(crate) mod pool;
 pub(crate) mod recurrent;
 
-pub use add::{QAdd, Tensor};
+pub use add::{QAdd, QAddBroadcast, Tensor};
 pub use anomaly::{QDiagGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer};
-pub use compose::{QConcat, QMul, QPad2D};
+pub use compose::{QConcat, QConcatSlice, QConcatSliceRequantized, QMul, QMulBroadcast, QPad2D};
 pub use conv::{
     QConv2D, QConv2DPerChannel, QDepthwiseConv2D, QPointwiseConv2D, QPointwiseConv2DPerChannel,
 };
+pub use conv_general::{QConv2DGeneral, QConvTranspose2D};
 pub use fft::{QFft1D, QRFft1D};
 pub use int4::{
     INT4_UNPACK_MAX_WEIGHTS, QConv2DInt4, QDenseInt4, QDepthwiseConv2DInt4, int4_packed_bytes,

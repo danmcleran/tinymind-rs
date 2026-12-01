@@ -236,14 +236,141 @@ impl QAdd {
     }
 }
 
+/// Whether a `b` of `nb` elements broadcasts over an `a` of `n`: `nb` above
+/// zero and dividing `n`.
+pub(crate) const fn broadcasts(n: usize, nb: usize) -> bool {
+    nb > 0 && n % nb == 0
+}
+
+/// [`QAdd`] with the second operand broadcast (C++ `QAddBroadcast`, TFLite
+/// Micro's broadcasting int8 ADD): `a` holds `N` values and `b` holds `NB`,
+/// `NB` dividing `N`, and `a[i]` meets `b[i % NB]` in memory order. A one-element
+/// `b` is a scalar (the Add of a constant); an `[i8; C]` over an NHWC map
+/// `[[[i8; C]; W]; H]` is one value per channel. The same fields and
+/// arithmetic as [`QAdd`], element by element.
+///
+/// ```
+/// use tinymind::int8::{QAddBroadcast, Requantizer};
+///
+/// // Every grid the same, as in QAdd's example: the sums of the real values.
+/// let add = QAddBroadcast {
+///     input_a_zero_point: 0,
+///     input_b_zero_point: 0,
+///     left_shift: 20,
+///     input_a_multiplier: 1 << 30,
+///     input_a_shift: 0,
+///     input_b_multiplier: 1 << 30,
+///     input_b_shift: 0,
+///     output_requantizer: Requantizer { multiplier: 1 << 30, shift: 18, zero_point: 0, qmin: -128, qmax: 127 },
+/// };
+/// let map = [[[10i8, -20]; 3]; 2];
+/// let per_channel = [1i8, 2];
+/// let mut sum = [[[0i8; 2]; 3]; 2];
+/// add.forward(&map, &per_channel, &mut sum);
+/// assert_eq!(sum, [[[11, -18]; 3]; 2]);
+/// ```
+///
+/// A `b` whose size does not divide `a`'s does not compile:
+///
+/// ```compile_fail
+/// # use tinymind::int8::{QAddBroadcast, Requantizer};
+/// # let add = QAddBroadcast { input_a_zero_point: 0, input_b_zero_point: 0, left_shift: 20,
+/// #     input_a_multiplier: 1 << 30, input_a_shift: 0, input_b_multiplier: 1 << 30,
+/// #     input_b_shift: 0, output_requantizer: Requantizer { multiplier: 1 << 30, shift: 18,
+/// #     zero_point: 0, qmin: -128, qmax: 127 } };
+/// let map = [[[0i8; 2]; 3]; 2];
+/// let mut sum = [[[0i8; 2]; 3]; 2];
+/// add.forward(&map, &[1i8, 2, 3, 4, 5], &mut sum); // 5 does not divide 12
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QAddBroadcast {
+    /// Zero point of the first input.
+    pub input_a_zero_point: i8,
+    /// Zero point of the second (broadcast) input.
+    pub input_b_zero_point: i8,
+    /// As [`QAdd::left_shift`].
+    pub left_shift: i32,
+    /// Q0.31 multiplier rescaling the first input to the common scale.
+    pub input_a_multiplier: i32,
+    /// Shift for `input_a_multiplier` (positive divides, as in [`Requantizer`]).
+    pub input_a_shift: i32,
+    /// Q0.31 multiplier rescaling the second input to the common scale.
+    pub input_b_multiplier: i32,
+    /// Shift for `input_b_multiplier`.
+    pub input_b_shift: i32,
+    /// Rescales the `i32` sum to the output, as in [`QAdd`].
+    pub output_requantizer: Requantizer,
+}
+
+impl QAddBroadcast {
+    /// The same parameters as a [`QAdd`], whose arithmetic this layer runs.
+    fn as_add(&self) -> QAdd {
+        QAdd {
+            input_a_zero_point: self.input_a_zero_point,
+            input_b_zero_point: self.input_b_zero_point,
+            left_shift: self.left_shift,
+            input_a_multiplier: self.input_a_multiplier,
+            input_a_shift: self.input_a_shift,
+            input_b_multiplier: self.input_b_multiplier,
+            input_b_shift: self.input_b_shift,
+            output_requantizer: self.output_requantizer,
+        }
+    }
+
+    /// `out[i] = a[i] + b[i % NB]`. `out` has `a`'s type; `b`'s size must
+    /// divide `a`'s (a compile error otherwise). From 256 elements each
+    /// input's rescaling is tabulated first, as in [`QAdd::forward`].
+    pub fn forward<A: Tensor, B: Tensor>(&self, a: &A, b: &B, out: &mut A) {
+        const {
+            assert!(
+                broadcasts(A::LEN, B::LEN),
+                "QAddBroadcast: b's size must divide a's"
+            )
+        };
+        let out = out.as_flat_mut();
+        let n = out.len();
+        let pairs = out
+            .iter_mut()
+            .zip(a.as_flat())
+            .zip(b.as_flat().iter().cycle());
+        self.as_add()
+            .add_elements(n, pairs.map(|((o, &x), &y)| (o, x, y)));
+    }
+
+    /// `a[i] = a[i] + b[i % NB]`: [`forward`](Self::forward) with its result
+    /// written over `a`, as a generated model runs an Add whose first input
+    /// dies there. Each element is read before it is written.
+    pub fn forward_in_place<A: Tensor, B: Tensor>(&self, a: &mut A, b: &B) {
+        const {
+            assert!(
+                broadcasts(A::LEN, B::LEN),
+                "QAddBroadcast: b's size must divide a's"
+            )
+        };
+        let a = a.as_flat_mut();
+        let n = a.len();
+        let pairs = a.iter_mut().zip(b.as_flat().iter().cycle());
+        self.as_add().add_elements(
+            n,
+            pairs.map(|(o, &y)| {
+                let x = *o;
+                (o, x, y)
+            }),
+        );
+    }
+}
+
 mod sealed {
     pub trait Sealed {}
 }
 
-/// An int8 tensor for the elementwise layers ([`QAdd`], [`QMul`](super::QMul)): `[i8; N]`,
+/// An int8 tensor for the elementwise layers ([`QAdd`], [`QMul`](super::QMul) and
+/// their broadcasting forms): `[i8; N]`,
 /// `[[i8; C]; W]` or `[[[i8; C]; W]; H]`, read as its elements in memory
 /// order. Sealed: the crate implements it.
 pub trait Tensor: sealed::Sealed {
+    /// The number of elements.
+    const LEN: usize;
     /// The elements in memory order.
     fn as_flat(&self) -> &[i8];
     /// The elements in memory order, mutable.
@@ -252,6 +379,7 @@ pub trait Tensor: sealed::Sealed {
 
 impl<const N: usize> sealed::Sealed for [i8; N] {}
 impl<const N: usize> Tensor for [i8; N] {
+    const LEN: usize = N;
     fn as_flat(&self) -> &[i8] {
         self
     }
@@ -262,6 +390,7 @@ impl<const N: usize> Tensor for [i8; N] {
 
 impl<const W: usize, const C: usize> sealed::Sealed for [[i8; C]; W] {}
 impl<const W: usize, const C: usize> Tensor for [[i8; C]; W] {
+    const LEN: usize = W * C;
     fn as_flat(&self) -> &[i8] {
         self.as_flattened()
     }
@@ -272,6 +401,7 @@ impl<const W: usize, const C: usize> Tensor for [[i8; C]; W] {
 
 impl<const H: usize, const W: usize, const C: usize> sealed::Sealed for [[[i8; C]; W]; H] {}
 impl<const H: usize, const W: usize, const C: usize> Tensor for [[[i8; C]; W]; H] {
+    const LEN: usize = H * W * C;
     fn as_flat(&self) -> &[i8] {
         self.as_flattened().as_flattened()
     }

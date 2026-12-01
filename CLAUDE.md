@@ -165,13 +165,14 @@ The third column is the notes file in `.claude/rules/`.
 | `src/int8/calibration.rs` | `cpp/include/qcalibration.hpp`, `cpp/qactivations.hpp` | `int8.md` |
 | (same, `QDensePerChannel`) | `cpp/qpointwiseconv2d.hpp` (1x1, per channel) | `int8.md` |
 | `src/int8/conv.rs`, `src/int8/pool.rs` (re-exported from `int8`) | `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpointwiseconv2d.hpp`, `cpp/qpool2d.hpp` | `int8.md` |
-| `src/int8/add.rs` (re-exported from `int8`) | `cpp/qadd.hpp`, `buildQAddParams` in `cpp/include/qcalibration.hpp` | `int8.md` |
+| `src/int8/conv_general.rs` (re-exported from `int8`), `tests/sweeps/conv_general.rs`, `scripts/cpp/conv_general_sweep.cpp` | `cpp/qconvgeneral.hpp` (`QConv2DGeneral`), `cpp/qconvtranspose2d.hpp` (`QConvTranspose2D`); padded pools in `cpp/qpool2d.hpp` | `int8.md` |
+| `src/int8/add.rs` (re-exported from `int8`) | `cpp/qadd.hpp` (`QAdd`, `QAddBroadcast`), `buildQAddParams` in `cpp/include/qcalibration.hpp` | `int8.md` |
 | `src/int8/fft.rs` (re-exported from `int8`), `tests/sweeps/fft.rs`, `scripts/cpp/fft_sweep.cpp` | `cpp/qfft1d.hpp` (`QFFT1D`, `QRFFT1D`), `buildQFFTTwiddles` in `cpp/include/qcalibration.hpp` | `int8.md` |
 | `src/int8/int4.rs` (re-exported from `int8`), `tests/int4_sweep.rs`, `scripts/cpp/int4_sweep.cpp` | `cpp/qint4.hpp` (`QDenseInt4`, `QConv2DInt4`, `QDepthwiseConv2DInt4`, `packInt4`, `unpackInt4`, `quantizeInt4PerChannel`) | `int8.md` |
 | `src/int8/mel.rs` (re-exported from `int8`), `tests/mel_sweep.rs`, `scripts/cpp/mel_sweep.cpp` | `cpp/qmel.hpp` (`QLogMelSpectrogram`, `QMfcc`, `QMelWorkspace`, `buildQHannWindow`, `buildQMelFilterbank`, `buildQDctMatrix`) | `int8.md` |
 | `src/int8/anomaly.rs` (re-exported from `int8`), `tests/qanomaly_sweep.rs`, `scripts/cpp/anomaly_sweep.cpp` | `cpp/qanomaly.hpp` (`QKMeansAnomaly`, `QKMeansAnomalyTrainer`, `QDiagGaussianAnomaly`, `buildQDiagGaussianAnomaly`) | `int8.md` |
 | `src/int16x8.rs`, `src/int16x8/{calibration,softmax_tables}.rs`, `tests/int16x8_sweep.rs`, `scripts/cpp/int16x8_sweep.cpp` | int16 paths of `cpp/qaffine.hpp` (`Requantizer<int64_t, int16_t>`), `qdense.hpp`, `qconv2d.hpp`, `qdepthwiseconv2d.hpp`, `qpool2d.hpp`, `qadd.hpp`, `qactivations.hpp` (`qApplyLUT16`, `buildQLUT16`), `qsoftmax_fixedpoint.hpp` (`QSoftmaxInt16`), `qsoftmax16_tables.hpp` | `int8.md` |
-| `src/int8/compose.rs` (re-exported from `int8`) | `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`, `buildQMulRequantizer`/`buildRescaler` | `int8.md` |
+| `src/int8/compose.rs` (re-exported from `int8`), `tests/sweeps/broadcast.rs`, `scripts/cpp/broadcast_sweep.cpp` | `cpp/qmul.hpp` (`QMul`, `QMulBroadcast`), `cpp/qpad.hpp`, `cpp/qconcat.hpp` (`QConcat2_2D`, `QConcatSlice`, `QConcatSliceRequantized`), `buildQMulRequantizer`/`buildRescaler` | `int8.md` |
 | `src/int8/recurrent.rs` (re-exported from `int8`) | `cpp/qlstm.hpp`, `cpp/qgru.hpp`, `buildQLSTMParams`/`buildQGRUParams`/`quantizeQLSTMBiases`/`quantizeQGRUBiases` in `cpp/include/qcalibration.hpp` | `int8.md` |
 | `examples/kws_cortex_m_int8.rs`, `examples/common/kws_int8_driver.rs`, `examples/common/std_random.rs`, `scripts/cpp/kws_int8_dump.cpp` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` | `int8.md` |
 | `examples/int8_xor.rs`, `examples/common/int8_xor_driver.rs` | `examples/pytorch_quant/xor/xor_quant.cpp`, `weights.hpp` | `int8.md` |
