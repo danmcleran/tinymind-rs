@@ -1,7 +1,7 @@
 ---
 title: On-board results
 layout: default
-nav_order: 19
+nav_order: 20
 ---
 
 # On-board results
@@ -13,7 +13,7 @@ The crate has been run on two microcontroller boards, with the same boards, cloc
 | NUCLEO-F411RE | Cortex-M4F | 100 MHz |
 | NUCLEO-L031K6 | Cortex-M0+ (no DSP extension, no hardware divide; 32 KB flash, 8 KB RAM) | 32 MHz |
 
-The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2026-11-14, the real-input FFT's on 2026-11-15, the log-mel, anomaly-score and digits figures on 2026-11-25, and the streaming wake word figures on 2026-11-28, with the same compiler.
+The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2026-11-14, the real-input FFT's on 2026-11-15, the log-mel and anomaly-score figures on 2026-11-25, the streaming wake word figures on 2026-11-28, and the digits and MobileNetV3 figures on 2026-12-01, with the same compiler.
 
 ## Exactness
 
@@ -29,7 +29,8 @@ The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2
 | 256-point real-input FFT: spectrum hash equals tinymind (C++)'s | match | match |
 | fine-tuning heads: a dense training step and prediction, a prototype update and prediction, and a whole adaptation: hashes equal tinymind (C++)'s | match | match |
 | log-mel frame, MFCCs, k-means and Gaussian anomaly scores, k-means learning: hashes equal tinymind (C++)'s | match | match |
-| digits CNN generated from ONNX, int8, int4 and 16x8: hashes equal tinymind (C++)'s | match | match |
+| digits CNN generated from ONNX, int8, int4, palettized and 16x8: hashes equal tinymind (C++)'s | match | match |
+| MobileNetV3 generated from TFLite: output hash equals TFLite Micro's | match | does not fit |
 | MLPerf Tiny keyword spotting (DS-CNN), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit |
 | MLPerf Tiny image classification (ResNet-8), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit |
 | MLPerf Tiny streaming wake word, imported from TFLite, whole window and one frame per `step`: output hash equals tinymind (C++)'s | match | does not fit |
@@ -156,17 +157,21 @@ tinymind (C++)'s on-board features benchmark: one 256-sample log-mel frame (32 b
 
 A frame every 128 samples at 3.2 kHz leaves 40 ms: the front end takes about 0.5 ms of it on the M4F and 4.9 ms on the M0+, and scoring or learning a frame under 1 ms on either (0.95 ms for a learning step on the M0+). The log-mel frame takes 7% (M4F) and 16% (M0+) fewer cycles than the C++; the k-means score 4 to 5% more. The learning step takes half the cycles on the M4F and the MFCCs 40% fewer, where LLVM unrolls their loops completely, which costs flash: the whole workload adds 20 KB to the F411 image, and on the L031 it is run as two images of 12 KB and 11 KB over the baseline. The details are in [`bench/README.md`](https://github.com/danmcleran/tinymind-rs/tree/master/bench).
 
-## Digits model from ONNX
+## Digits model from ONNX, MobileNetV3 from TFLite
 
-tinymind (C++)'s on-board digits benchmark: the residual CNN of its ONNX digits example ([Digits from ONNX]({{ site.baseurl }}/onnx-digits)), in int8, with int4 weights and with int16 activations (16x8), each running in the arena tinymind (C++)'s planner gives it, on 8 test digits; every hash matches tinymind (C++)'s. tinymind (C++)'s figures come from its own benchmark at v20.0 (gcc `-O3`, scalar kernels). Measured 2026-11-25 (Rust 1.100.0).
+tinymind (C++)'s on-board model benchmark: the residual CNN of its ONNX digits example ([Digits from ONNX]({{ site.baseurl }}/onnx-digits)), in int8, with int4 weights, with 3-bit palettized weights and with int16 activations (16x8), and the 30-layer MobileNetV3 of its TFLite example ([MobileNetV3 from TensorFlow Lite]({{ site.baseurl }}/tflite-mobilenet-v3)), each running in the arena tinymind (C++)'s planner gives it, on 8 test digits; every hash matches tinymind (C++)'s (for the MobileNetV3, TFLite Micro's outputs). tinymind (C++)'s figures come from its own benchmark at v21.0 (gcc `-O3`, scalar kernels). Measured 2026-12-01 (Rust 1.100.0).
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
 |---|---:|---:|---:|---:|
-| int8 | **287,802** (2.88 ms) | 477,010 | **719,369** (22.5 ms) | 755,739 |
-| int4 weights | **304,367** | 454,288 | **742,524** | 778,803 |
-| 16x8 (int16 activations) | **408,880** | 452,807 | **854,511** | 853,668 |
+| int8 | **287,801** (2.88 ms) | 477,010 | **719,369** (22.5 ms) | 755,739 |
+| int4 weights | **304,366** | 454,288 | **742,524** | 778,803 |
+| palettized weights, 3-bit | **335,273** | 482,218 | **792,859** | 823,192 |
+| 16x8 (int16 activations) | **409,122** | 452,807 | **854,511** | 853,668 |
+| MobileNetV3, 30 layers | **1,275,193** (12.8 ms) | 1,415,032 | does not fit | does not fit |
 
-The int8 model takes 40% fewer cycles than the C++ on the M4F and 5% fewer on the M0+, the int4 one 33% and 5% fewer, the 16x8 one 10% fewer on the M4F and the same on the M0+, where the 64-bit requantizer runs in 32-bit arithmetic. tinymind (C++)'s Arm DSP build (SMLAD intrinsics) runs int8 in 166,055 cycles on the M4F; this crate uses no `unsafe`, so no intrinsics.
+The int8 model takes 40% fewer cycles than the C++ on the M4F and 5% fewer on the M0+, the int4 one 33% and 5% fewer, the palettized one 30% and 4% fewer, the 16x8 one 10% fewer on the M4F and the same on the M0+, where the 64-bit requantizer runs in 32-bit arithmetic; the MobileNetV3 takes 10% fewer on the M4F. tinymind (C++)'s Arm DSP build (SMLAD intrinsics) runs int8 in 166,055 cycles, the palettized model in 183,503 and the MobileNetV3 in 910,571 on the M4F; this crate uses no `unsafe`, so no intrinsics.
+
+The palettized model's weights take 1,678 bytes against 3,408 in int8. Each convolution decodes its weights onto the stack and runs the int8 kernel, and the dense layer decodes one row at a time; with weights that are run-time data rather than constants the compiler can fold in, the convolutions take a little longer than the int8 model's. The MobileNetV3 image is 94,628 bytes on the F411 (tinymind (C++)'s, 62,096), 21,738 of them weights; at more than 32 KB neither fits the L031.
 
 ## MLPerf Tiny streaming wake word
 
@@ -270,7 +275,7 @@ The crate cannot choose compiler settings for you: `-C target-cpu` and `-C llvm-
 ## What these show
 
 - Exactness holds on both cores: int8 inference and every training step match the C++ (and, for the anomaly demo, the host run) bit for bit on the chips themselves, not only on a desktop.
-- Against tinymind (C++)'s portable C++ the Rust MLP takes 9% fewer cycles on the Cortex-M4F and is 9–13% slower on the Cortex-M0+; the KWS-shaped network takes 12-26% fewer cycles, the MLPerf DS-CNN 31% and ResNet-8 31% fewer on the M4F, the streaming wake word 35% fewer over a window and 18% fewer per `step`; the digits CNN from ONNX 40% (M4F) and 5% (M0+) fewer in int8, and 10% fewer and the same in 16x8; the log-mel frame 7% and 16% fewer. It has no SMLAD backend of its own: the Arm DSP intrinsics are not available in stable Rust, and inline assembly would give up the crate's no-`unsafe` guarantee; only the 16-bit pairs of multi-channel convolutions reach `SMLAD`, through LLVM, with the opt-in option above.
+- Against tinymind (C++)'s portable C++ the Rust MLP takes 9% fewer cycles on the Cortex-M4F and is 9–13% slower on the Cortex-M0+; the KWS-shaped network takes 12-26% fewer cycles, the MLPerf DS-CNN 31% and ResNet-8 31% fewer on the M4F, the streaming wake word 35% fewer over a window and 18% fewer per `step`; the digits CNN from ONNX 40% (M4F) and 5% (M0+) fewer in int8, 30% and 4% fewer palettized, and 10% fewer and the same in 16x8; the MobileNetV3 from TFLite 10% fewer on the M4F; the log-mel frame 7% and 16% fewer. It has no SMLAD backend of its own: the Arm DSP intrinsics are not available in stable Rust, and inline assembly would give up the crate's no-`unsafe` guarantee; only the 16-bit pairs of multi-channel convolutions reach `SMLAD`, through LLVM, with the opt-in option above.
 - These are two boards, one model per task and one compiler version. Tuning for the core moves workloads both ways: on the F411, `target-cpu=cortex-m4` makes the int8 networks faster and the anomaly demo's training step 35% slower; see [Settings for your own build](#settings-for-your-own-build).
 - F411 timings are taken with every loop aligned to 16 bytes, so they do not move when unrelated code changes shift the hot loops in flash (without it, a 10-byte shift once made the MLPerf DS-CNN 11% slower). The alignment padding costs 0-2% on most workloads, up to 7.8% on the tree walks and 12% at `opt-level = "s"`. The L031 figures, without it, stay sensitive to placement.
 

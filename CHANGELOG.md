@@ -62,17 +62,39 @@ break the API).
   default and the arena form, as tinymind (C++)'s code generator writes them.
   With `activation_bits=16` it writes padded max pools too.
   `tests/onnx_layers_golden.rs` checks every layer's output of six such
-  models (one with int16 activations) against the C++ generator's.
+  models (one with int16 activations), and their arena and weight bytes
+  (`WEIGHT_BYTES` counts a constant operand, as `kModelWeightBytes` does),
+  against the C++ generator's.
+- The `tflite_mobilenet_v3_int8` example, a port of tinymind (C++)'s: a
+  scaled-down MobileNetV3 (30 layers: hard-swish, two squeeze-excite gates,
+  stride-2 and 5x5 depthwise convolutions, a residual add) imported from that
+  example's `.tflite` file, in a 2,688-byte arena. All 17,970 outputs equal
+  TensorFlow Lite Micro's, and its output files, the squeeze-excite gates its
+  hook records among them, are byte-identical to the C++ example's
+  (`tests/tflite_mobilenet_v3_golden.rs`). Needs Rust 1.88, as the other
+  arena examples.
+- The TFLite importer's `--palette-bits N` and `--palette-per-tensor`
+  options (`palette_bits`, `palette_per_channel`), as tinymind (C++)'s
+  importer has them.
+- On the boards (`bench/`): the palettized digits model on both, and the
+  MobileNetV3 on the F411 (it needs more than the L031's 32 KB of flash),
+  each giving tinymind (C++)'s output hash (for the MobileNetV3, TFLite
+  Micro's): 335,273 and 792,859 cycles for the palettized model, 30% and 4%
+  fewer than tinymind (C++)'s scalar build, and 1,275,193 for the
+  MobileNetV3 on the F411, 10% fewer.
 
 ### Changed
+
+- The palettized layers decode faster: eight indices at a time from the
+  bytes that hold them, through a copy of the channel's table, and a dense
+  row of up to `PALETTE_DECODE_MAX_WEIGHTS` inputs is decoded onto the stack
+  and summed by the int8 kernel. On the F411 the digits model's 2,560-weight
+  dense layer went from 68,181 to 33,588 cycles; the results are unchanged.
 
 - Checked against tinymind (C++) v21.0 (`TINYMIND_REF` 63aa6bb): every
   comparison is unchanged. The ONNX and TFLite importers' copies of the
   parsers, flatbuffer reader and code-generator helpers of tinymind (C++)
-  follow v21.0;
-  the Rust back end refuses the records it cannot write yet (dilated or
-  grouped convolutions, padded pools, an Add of a broadcast or constant
-  operand), so no model is written wrongly.
+  follow v21.0, and the Rust back end writes every record they produce.
 
 ## [0.3.10] - 2026-11-28
 

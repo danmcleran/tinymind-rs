@@ -10,8 +10,8 @@ Two tools that turn an int8 TensorFlow Lite model into a Rust module for the
   bit for bit. Use this one.
 - `tflite_translator.py`, the **TFLite translator**: a port of tinymind (C++)'s
   MLPerf benchmark translator. The board benchmark's MLPerf Tiny
-  keyword-spotting and ResNet-8 models come from it, and it also takes `PAD`, `MUL` and `CONCATENATION`, which the
-  importer does not.
+  keyword-spotting and ResNet-8 models come from it, and it also takes `PAD`,
+  which the importer does not.
 
 ## The TFLite importer
 
@@ -42,7 +42,14 @@ local buffers instead, which builds on 1.85. `--streaming` writes a model
 over a window of frames that runs one new frame per call (below).
 `--int4-dense` and `--int4-conv`
 requantize those layers' weights to packed int4, as for an ONNX model (the
-result then no longer matches TFLite Micro bit for bit).
+result then no longer matches TFLite Micro bit for bit). `--palette-bits N`
+(1 to 7) stores every weight layer as `N`-bit indices into int8 value tables,
+one per output channel (`--palette-per-tensor`: one per layer), as
+tinymind (C++)'s importer does, in the layout of TFLite Micro's own LUT
+compression:
+the model still matches TFLite Micro when every output channel already takes
+at most 2^N distinct codes (a weight-clustered model), and otherwise each
+channel's codes are clustered first.
 
 Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
 code, unchanged: TFLite Micro's integer arithmetic (requantizer multipliers
@@ -55,11 +62,18 @@ of tinymind (C++)'s code generator.
 
 | TFLite operator | Becomes |
 |---|---|
-| `CONV_2D` (SAME or VALID padding, strides, no dilation) | `QConv2D` / `QConv2DPerChannel`, or `QPointwiseConv2D...` for a 1x1 stride-1 unpadded one |
+| `CONV_2D` (SAME or VALID padding, strides) | `QConv2D` / `QConv2DPerChannel`, or `QPointwiseConv2D...` for a 1x1 stride-1 unpadded one |
 | `DEPTHWISE_CONV_2D` (depth multiplier 1) | `QDepthwiseConv2D` |
+| `CONV_2D` / `DEPTHWISE_CONV_2D` with dilation, groups (a filter depth that divides the input's) or a depth multiplier above 1; the `SPACE_TO_BATCH_ND` -> convolution -> `BATCH_TO_SPACE_ND` the converter writes for a Keras dilated convolution | `QConv2DGeneral` |
+| `TRANSPOSE_CONV` (a constant or run-time-computed output shape, SAME or VALID, an optional bias) | `QConvTranspose2D` |
 | `FULLY_CONNECTED` | `QDense`, or `QDensePerChannel` for per-channel weights |
-| `ADD` (no broadcasting) | `QAdd`, in place over an input that dies there |
-| `MAX_POOL_2D`, `AVERAGE_POOL_2D` (no padding) | `QMaxPool2D`; `QAvgPool2D`, or `QGlobalAvgPool2D` over the whole map |
+| `ADD` (same shapes) | `QAdd`, in place over an input that dies there |
+| `ADD` with a constant (scalar or channel vector) or a broadcast `[1, 1, 1, C]` operand | `QAddBroadcast` |
+| `MUL` element-wise | `QMul` |
+| `MUL` by a constant scalar (Keras' `hard_sigmoid`) or a `[1, 1, 1, C]` channel vector (a squeeze-excite gate) | `QMulBroadcast` |
+| `CONCATENATION` along the channels | one `QConcatSlice` per input (`QConcatSliceRequantized` for an input on another grid) |
+| `HARD_SWISH` | a 256-entry table of TFLite Micro's int16 fixed-point results |
+| `MAX_POOL_2D`, `AVERAGE_POOL_2D` (VALID or SAME) | `QMaxPool2D`; `QAvgPool2D`, or `QGlobalAvgPool2D` over the whole map; a padded window covers its input taps only, and an average divides by their count, as TFLite Micro's do |
 | `MEAN` over height and width | TFLite Micro's integer mean: the window sum through one requantizer |
 | `SOFTMAX` (the model's output) | `QSoftmax`, with the model's beta |
 | `LOGISTIC`, `TANH` | a 256-entry table of TFLite Micro's results |
@@ -130,6 +144,12 @@ softmax covers more than one frame.
   added instead of subtracted, the softmax's beta ignored) each fail it;
   ignoring the parser's LOGISTIC / TANH tables for tinymind (C++)'s float-built
   ones passes, because the two agree on every grid tried (444).
+- `examples/tflite_mobilenet_v3_int8.rs` runs tinymind (C++)'s 30-layer
+  MobileNetV3 (hard-swish, two squeeze-excite gates, stride-2 and 5x5
+  depthwise convolutions with SAME padding, a residual add) from its
+  committed `.tflite` file: all 17,970 outputs equal TFLite Micro's, and its
+  output files, the gates its hook records among them, are byte-identical to
+  the C++ example's (`tests/tflite_mobilenet_v3_golden.rs`).
 - `examples/tflite_streaming_int8.rs` runs tinymind (C++)'s streaming fault
   detector both ways from its committed `.tflite` file: all 1,536 outputs of
   `step` and of `forward` equal TFLite Micro's, and the output files are
@@ -140,15 +160,22 @@ softmax covers more than one frame.
   against tinymind (C++)'s `step` and against `forward` over each window.
   Planted mistakes (a history slid one value short, the state reset to 0
   instead of the zero point, a hook given the previous layer's output,
-  `forward_layer` skipping a layer) each fail it.
+  `forward_layer` skipping a layer) each fail it. Each of the four
+  non-streaming models is also imported with 2-bit palettized weights (per
+  tensor for the MLP) and compared, layer by layer, with tinymind (C++)'s
+  importer given the same options; ignoring `--palette-per-tensor` fails it.
+- The ONNX importer's `tests/onnx_layers_golden.rs` checks the back end's
+  records of tinymind (C++) v21.0 (general and transposed convolutions,
+  padded pools, broadcast operations, concatenation, hard-swish), which the
+  TFLite front end shares.
 - `mlperf.py kws --importer` and `mlperf.py ic --importer` import the MLPerf
   Tiny DS-CNN and ResNet-8 and compare the output hash with tinymind (C++)'s.
   `mlperf.py sww` imports the MLPerf Tiny streaming wake word model both ways,
   `forward` over 8 windows and `step` frame by frame, and both must give
   tinymind (C++)'s hash (`0x9D79D229`); the board benchmark's `mlperf-sww`
   workload times both.
-- `example_digits.py` and `example_streaming.py` write the two examples'
-  modules and reference tables; the compare script regenerates them and
+- `example_digits.py`, `example_mobilenet_v3.py` and `example_streaming.py`
+  write the three examples' modules and reference tables; the compare script regenerates them and
   checks the committed ones are current.
 - `scripts/compare-with-cpp.sh` checks that `tflite_flatbuffer.py` and the
   importer's front end are tinymind (C++)'s, unchanged.

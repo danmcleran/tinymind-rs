@@ -188,3 +188,29 @@ is the gap (5-7%). Raw: session scratchpad `bench-features/`.
 
 2026-11-28, `mlperf-sww` (bench/src/sww.rs, F411 only; gen files from `mlperf.py sww --out/--out-stream/--data`, CI generates them; compare-with-cpp runs the host check and caches the model). Both modules in one image (163,112 B). forward 3,554,643 (C++ -O3 scalar 5,477,628, SMLAD 2,121,407), step 285,102 (348,939 / 170,473); hashes 0x9D79D229 both. Per-layer step cycles through the generated Hook (the first real user of hooks). Started at step 386,669 (pointwise 1-pixel 7.4 c/MAC); single-pixel pointwise kernel (conv.rs `pointwise_pixel`, C >= PAIR_MIN_CHANNELS): widened x once -> 342,039, four filters/pass -> 285,102. Without the C gate KWS's 16-in dense head went 1,601 -> 2,034 (F411) / 3,347 -> 3,794 (L031) and the image +1.1 KB; gated, KWS images byte-size identical to master. Digits, MLPerf kws/ic images unchanged in size. M0+ not measured for C >= 32 single pixel. Raw: session scratchpad `bench-sww/`, `bench-kws/`.
 
+2026-12-01, tier1 `digits-palette` (both boards) and `mnv3` (F411 only; >32
+KB like the C++), phase 4 of the v21.0 plan. build.rs counts the five model
+features (one per image) and sets `cfg(digits)` (replaces the pairwise
+`compile_error!`s); hashes HASH_PALETTE 0x7779D53D, HASH_MNV3 0xBAA285DC
+(TFLM's outputs) from tables.h. All hashes match (QEMU 30 runs, both boards).
+F411 opt 3: int8 287,801, int4 304,366, palette 335,273 (C++ 482,218; DSP
+183,503), 16x8 409,122, mnv3 1,275,193 (C++ 1,415,032; DSP 910,571); L031:
+719,369, 742,524, 792,859 (823,192), 854,511. **digits.rs has its own
+insertion-sort median**: `sort_unstable` (quicksort 3.3 KB + ipnsort 0.7 KB
+on the M0+) made the L031 palette image 33.5 KB at opt 3; at opt s it took
+1,214,209 cycles. With the local median every model image is 3.3-4.0 KB
+smaller and no timing moved (int8 719,369 both ways; 16x8 F411 408,880 ->
+409,122 vs 2026-11-25). Harness-wide (`crate::median`) would shrink every
+image but invalidate every recorded size: not done, a candidate with a full
+re-measure. Text F411 26,824 / 28,936 / 32,600 / 25,880 / 94,628, L031
+25,020 / 27,228 / 30,480 / 28,612; stack F411 4,592 / 5,768 / 5,992 / 4,000 /
+6,160, L031 5,072 / 6,176 / 6,412 / 4,600. C++ (raw_*_O3, v21.0): palette F411
+29,420 / 3,128 static / 1,240 stack (layers build), L031 24,752 / 1,684 /
+1,964; mnv3 62,096 / 3,348 / 444. mnv3 Rust image: rodata 34.5 KB (weights
+21.7 KB + requantizers + tables), `forward` fully inlined 35.7 KB. Palette
+per layer on the F411 (hook profile, temporary): int8 / palette stem
+22,496 / 29,813, c2 200,293 / 212,599, dw 10,439 / 14,403, pw 15,560 /
+26,862, fc 17,247 / 33,588 (68,181 before the group decoder); the conv gap
+is run-time weights vs constants folded into code, not decoding. Raw:
+session scratchpad `bench-final/`, `bench-final2/`, `prof-*/`.
+

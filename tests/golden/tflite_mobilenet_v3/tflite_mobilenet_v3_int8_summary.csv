@@ -1,0 +1,12 @@
+metric,value
+layers,30
+arena_bytes,2688
+unshared_bytes,15380
+busiest_layer_bytes,2688
+weight_bytes,21738
+accuracy,0.9839
+accuracy_tflm,0.9839
+accuracy_keras,0.9827
+digits_matching_tflm,1797
+outputs_differing_from_tflm,0
+same_class_as_keras,1795

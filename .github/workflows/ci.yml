@@ -110,13 +110,14 @@ jobs:
           cargo test --all-features --manifest-path "$(ls -d target/package/tinymind-*/ | head -1)Cargo.toml"
       - name: cargo test on MSRV (${{ steps.toolchain.outputs.msrv }})
         if: success() || failure()
-        # Every target but the onnx_digits_int8, tflite_digits_int8 and
-        # tflite_streaming_int8 examples and golden tests, and the
+        # Every target but the onnx_digits_int8, tflite_digits_int8,
+        # tflite_mobilenet_v3_int8 and tflite_streaming_int8 examples and
+        # golden tests, and the
         # onnx_layers golden test: their generated models use the importers'
         # arena option, which needs Rust 1.88 (`as_chunks`). The library itself
         # builds on the MSRV.
         run: |
-          skip='^(onnx_digits_int8|onnx_digits_golden|tflite_digits_int8|tflite_digits_golden|tflite_streaming_int8|tflite_streaming_golden|onnx_layers_golden)$'
+          skip='^(onnx_digits_int8|onnx_digits_golden|tflite_digits_int8|tflite_digits_golden|tflite_mobilenet_v3_int8|tflite_mobilenet_v3_golden|tflite_streaming_int8|tflite_streaming_golden|onnx_layers_golden)$'
           targets=()
           for f in tests/*.rs; do
             t="$(basename "$f" .rs)"; [[ "$t" =~ $skip ]] || targets+=(--test "$t")
@@ -217,10 +218,11 @@ jobs:
             --out src/gen/mlperf_sww.rs --out-stream src/gen/mlperf_sww_stream.rs \
             --data src/gen/mlperf_sww_data.rs --target-dir "$RUNNER_TEMP/tflite_target"
           for spec in f411:thumbv7em-none-eabihf l031:thumbv6m-none-eabi; do
-            for wl in "" ",mlp" ",profile" ",xor-q16" ",xor-q8" ",anomaly" ",fft" ",fft-runtime" ",features" ",features-mel" ",features-anomaly" ",trees" ",kws" ",kws-profile" ",digits-int8" ",digits-int4" ",digits-16x8" ",mlperf-kws" ",mlperf-ic" ",mlperf-sww"; do
-              # The MLPerf models do not fit the L031, nor the whole features
-              # workload at opt-level 3 (run.sh runs its two halves there).
-              case "${spec%%:*}$wl" in l031,mlperf-*|l031,features) continue ;; esac
+            for wl in "" ",mlp" ",profile" ",xor-q16" ",xor-q8" ",anomaly" ",fft" ",fft-runtime" ",features" ",features-mel" ",features-anomaly" ",trees" ",kws" ",kws-profile" ",digits-int8" ",digits-int4" ",digits-palette" ",digits-16x8" ",mnv3" ",mlperf-kws" ",mlperf-ic" ",mlperf-sww"; do
+              # The MLPerf models and the MobileNetV3 do not fit the L031, nor
+              # the whole features workload at opt-level 3 (run.sh runs its two
+              # halves there).
+              case "${spec%%:*}$wl" in l031,mlperf-*|l031,mnv3|l031,features) continue ;; esac
               echo "== ${spec%%:*}$wl"
               # As run.sh: the L031 trees image fits 32 KB only at opt-level s.
               opt=3; [ "${spec%%:*}$wl" = "l031,trees" ] && opt=s

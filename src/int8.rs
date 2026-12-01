@@ -115,11 +115,12 @@
 //! [`QConv2DPerChannel`] or [`QDepthwiseConv2D`] computes on the decoded
 //! weights; 3-bit indices take 3/8 of the flash of int8 weights, plus the
 //! tables. The values need not lie on a grid, as int4's do: the ONNX
-//! importer's `palette_bits` option clusters each channel's weights to pick
+//! importers' `palette_bits` option clusters each channel's weights to pick
 //! them. The index width and the packed length are const parameters, checked
-//! at compile time. The dense layer reads the stream row by row; the convolutions decode the whole tensor onto the
-//! stack up to [`PALETTE_DECODE_MAX_WEIGHTS`] weights, and above that read
-//! each weight where it is used. [`pack_palette_indices`] packs a tensor and
+//! at compile time. Up to [`PALETTE_DECODE_MAX_WEIGHTS`] weights the
+//! convolutions decode the whole tensor onto the stack and the dense layer
+//! one row at a time, then run the int8 kernels; above that they read each
+//! weight where it is used. [`pack_palette_indices`] packs a tensor and
 //! [`palette_index`] reads one index back.
 //!
 //! # Recurrent cells

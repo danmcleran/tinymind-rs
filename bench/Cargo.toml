@@ -60,10 +60,14 @@ mlperf-ic = []
 # bench/src/gen/mlperf_sww*.rs with tools/import_tflite/mlperf.py sww first).
 mlperf-sww = []
 # tinymind (C++)'s tier1 digits workloads: the generated onnx_digits_int8
-# model (examples/common/onnx_digits_*), one variant per image as the C++.
+# model (examples/common/onnx_digits_*), one variant per image as the C++,
+# and its MobileNetV3 (examples/common/tflite_mobilenet_v3_model.rs; F411
+# only: more than the L031's 32 KB of flash, as the C++).
 digits-int8 = []
 digits-int4 = []
 digits-16x8 = []
+digits-palette = []
+mnv3 = []
 # The host test sweeps (tests/sweeps/) against their committed goldens:
 # correctness only, for QEMU (scripts/qemu-bench.sh) or a board. The whole
 # image overflows the F411's 512 KB of flash; each half fits at opt-level s.

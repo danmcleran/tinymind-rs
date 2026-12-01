@@ -90,7 +90,7 @@ pub const LAYER_OUTPUT_ZERO_POINTS: [i32; 15] = [
     -4, 3, 2, 0, -87, -27, -28, -27, -128, 35, -128, -87, -27, -12, 28,
 ];
 /// Bytes of weights the layers read (int4 layers count their packed bytes).
-pub const WEIGHT_BYTES: usize = 1916;
+pub const WEIGHT_BYTES: usize = 1917;
 /// One region of the arena: the bytes it spans and the layers whose output
 /// lives there (more than one when an element-wise layer writes over its
 /// input), live from `first_layer` to `last_layer`.

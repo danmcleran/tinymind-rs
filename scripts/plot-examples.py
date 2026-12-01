@@ -47,6 +47,9 @@ VIBRATION = os.path.join(ROOT, "target", "release", "examples", "vibration_anoma
 ONNX_DIGITS = os.path.join(ROOT, "target", "release", "examples", "onnx_digits_int8")
 TFLITE_DIGITS = os.path.join(ROOT, "target", "release", "examples", "tflite_digits_int8")
 TFLITE_STREAMING = os.path.join(ROOT, "target", "release", "examples", "tflite_streaming_int8")
+TFLITE_MNV3 = os.path.join(ROOT, "target", "release", "examples", "tflite_mobilenet_v3_int8")
+MNV3_GATE_TITLES = ["block 1 gate (after the 3x3 / 2 depthwise, 16 channels)",
+                    "block 3 gate (after the 5x5 depthwise, 72 channels)"]
 GAS_NAMES = ["Ethanol", "Ethylene", "Ammonia", "Acetaldehyde", "Acetone", "Toluene"]
 HAR_NAMES = ["walking", "upstairs", "downstairs", "sitting"]
 IRIS_NAMES = ["setosa", "versicolor", "virginica"]
@@ -881,6 +884,73 @@ def tflite_digits(out_dir, png):
     tp.finish(fig, png, show=False)
 
 
+def tflite_mobilenet_v3(out_dir, png):
+    """The figure tinymind's examples/tflite_mobilenet_v3_int8/plot.py draws:
+    the test confusion of the MobileNetV3 generated from the .tflite file, and
+    what its two squeeze-excite gates do per digit (each digit's mean gate
+    minus that channel's mean over all digits)."""
+    with open(os.path.join(out_dir, "tflite_mobilenet_v3_int8.csv"), newline="") as f:
+        rows = list(csv.DictReader(f))
+    mat = [[0] * 10 for _ in range(10)]
+    for r in rows:
+        mat[int(r["label"])][int(r["tinymind"])] += 1
+    with open(os.path.join(out_dir, "tflite_mobilenet_v3_int8_summary.csv"), newline="") as f:
+        summary = {r["metric"]: float(r["value"]) for r in csv.DictReader(f)}
+    gates = {}
+    with open(os.path.join(out_dir, "tflite_mobilenet_v3_int8_gates.csv"), newline="") as f:
+        for r in csv.DictReader(f):
+            g, d, c = int(r["gate"]), int(r["digit"]), int(r["channel"])
+            gates.setdefault(g, {}).setdefault(d, {})[c] = float(r["mean"])
+    heat = []
+    for g in sorted(gates):
+        channels = max(gates[g][0]) + 1
+        heat.append([[gates[g][d][c] for c in range(channels)] for d in range(10)])
+
+    tp.apply_style()
+    fig = tp.plt.figure(figsize=(15, 7.2))
+    grid = fig.add_gridspec(2, 2, width_ratios=[1, 1.55], height_ratios=[1, 1])
+    ax_conf = fig.add_subplot(grid[:, 0])
+    ax_gates = [fig.add_subplot(grid[0, 1]), fig.add_subplot(grid[1, 1])]
+    fig.suptitle("tinymind-rs: MobileNetV3 from a .tflite file: %d of %d digits give TFLite Micro's exact "
+                 "outputs, %.1f%% accurate, %d-byte arena"
+                 % (int(summary["digits_matching_tflm"]), len(rows), 100 * summary["accuracy"],
+                    int(summary["arena_bytes"])),
+                 fontsize=14, fontweight="bold")
+
+    vmax = max(max(r) for r in mat)
+    ax_conf.imshow(mat, cmap="Blues")
+    ax_conf.set_xticks(range(10))
+    ax_conf.set_yticks(range(10))
+    ax_conf.set_xlabel("predicted digit (tinymind-rs int8)")
+    ax_conf.set_ylabel("actual digit")
+    for r in range(10):
+        for c in range(10):
+            if mat[r][c]:
+                ax_conf.text(c, r, str(mat[r][c]), ha="center", va="center", fontsize=8, fontweight="bold",
+                             color="white" if mat[r][c] > vmax / 2 else "#222")
+    ax_conf.set_title("test confusion (%d of %d outputs differ from TFLite Micro)"
+                      % (int(summary["outputs_differing_from_tflm"]), 10 * len(rows)), fontsize=10, color=tp.MUTED)
+    ax_conf.grid(False)
+
+    for ax, h, title in zip(ax_gates, heat, MNV3_GATE_TITLES):
+        channels = len(h[0])
+        means = [sum(h[d][c] for d in range(10)) / 10.0 for c in range(channels)]
+        dev = [[h[d][c] - means[c] for c in range(channels)] for d in range(10)]
+        span = max(abs(v) for row in dev for v in row)
+        im = ax.imshow(dev, cmap="RdBu_r", vmin=-span, vmax=span, aspect="auto", interpolation="nearest")
+        ax.set_yticks(range(10))
+        ax.set_ylabel("actual digit")
+        ax.set_xlabel("channel")
+        lo, hi = min(min(r) for r in h), max(max(r) for r in h)
+        ax.set_title("squeeze-excite %s\nmean gate per digit %.2f to %.2f; shown: minus the channel's mean"
+                     % (title, lo, hi), fontsize=10, color=tp.MUTED)
+        ax.grid(False)
+        fig.colorbar(im, ax=ax, fraction=0.03, pad=0.02, label="gate - channel mean")
+
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    tp.finish(fig, png, show=False)
+
+
 def tflite_streaming(out_dir, png):
     """The figure tinymind's examples/tflite_streaming_int8/plot.py draws: the
     test recording's band energies, the fault probability step() gives frame
@@ -954,7 +1024,7 @@ def tflite_streaming(out_dir, png):
 def main():
     if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
                                            LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
-                                           TFLITE_STREAMING)):
+                                           TFLITE_MNV3, TFLITE_STREAMING)):
         sys.exit("build first: cargo build --release --examples --features std")
     os.makedirs(OUT, exist_ok=True)
     for fmt, label, slug in FORMATS:
@@ -1042,6 +1112,12 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "tflite_digits_int8.png")
         tflite_digits(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([TFLITE_MNV3, tmp, os.path.join(ROOT, "data", "optdigits.tes")],
+                       check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "tflite_mobilenet_v3_int8.png")
+        tflite_mobilenet_v3(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([TFLITE_STREAMING, tmp], check=True, stdout=subprocess.DEVNULL)
