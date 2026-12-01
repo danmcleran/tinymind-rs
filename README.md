@@ -80,8 +80,8 @@ built for the same boards with the same models, inputs and compiler settings:
 - A 256-sample log-mel frame with 32 bands: 43,645 cycles on the M4F and
   156,410 on the M0+, 7% and 16% fewer than the C++.
 - On the F411, the MLPerf Tiny streaming wake word model imported from
-  TFLite: the C++'s output hash both ways, 3,554,643 cycles over a whole
-  window and 285,102 per frame with `step`, 35% and 18% fewer than the C++'s
+  TFLite: the C++'s output hash both ways, 3,551,210 cycles over a whole
+  window and 274,092 per frame with `step`, 34% and 20% fewer than the C++'s
   portable build.
 
 On the M4F, tinymind (C++)'s build with the Cortex-M4's DSP instructions (SMLAD)

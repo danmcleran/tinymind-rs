@@ -111,6 +111,13 @@ break the API).
 
 ### Changed
 
+- A depthwise layer with one output pixel per channel (its window covers
+  the input, as every depthwise layer of a streaming `step` has) takes the
+  input zero point off each input instead of folding it into the bias, which
+  read every weight a second time (tinymind (C++) v21.0, #326). Same results;
+  the MLPerf Tiny streaming wake word `step` went from 285,102 to 274,092
+  cycles on the Cortex-M4F, and every other board image compiles to the same
+  code.
 - The palettized layers decode faster: eight indices at a time from the
   bytes that hold them, through a copy of the channel's table, and a dense
   row of up to `PALETTE_DECODE_MAX_WEIGHTS` inputs is decoded onto the stack
