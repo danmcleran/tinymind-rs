@@ -52,14 +52,18 @@ samples, so the numbers sit next to the tinymind (C++) ones.
   `gen_tables.cpp` printed. The whole image overflows the L031's 32 KB at
   opt-level 3, so there `run.sh` runs `features-mel` (log-mel, MFCC) and
   `features-anomaly` (the scores and learning) as two images.
-- **`digits-int8`**, **`digits-int4`**, **`digits-16x8`**: tinymind (C++)'s
-  tier1 digits workloads, the residual CNN of its `examples/onnx_digits_int8`
-  in three variants, run from the modules `tools/import_onnx` writes from
-  that example's ONNX models (`examples/common/onnx_digits_*`, each in the
-  arena tinymind (C++)'s planner gives it) on the 8 test digits of its
+- **`digits-int8`**, **`digits-int4`**, **`digits-palette`**,
+  **`digits-16x8`**, **`mnv3`**: tinymind (C++)'s tier1 model workloads, the
+  residual CNN of its `examples/onnx_digits_int8` in four variants and the
+  MobileNetV3 of its `examples/tflite_mobilenet_v3_int8`, run from the modules
+  the importers write from those examples' models
+  (`examples/common/onnx_digits_*`, `tflite_mobilenet_v3_model.rs`, each in
+  the arena tinymind (C++)'s planner gives it) on the 8 test digits of its
   `gen_tables.cpp` (`tests/golden/features/tables.h`). Each output hash must
-  equal the one `gen_tables.cpp` printed. One image per variant, as the C++
-  builds them.
+  equal the one `gen_tables.cpp` printed (for the MobileNetV3, the hash of
+  TensorFlow Lite Micro's outputs). One image per model, as the C++ builds
+  them; `mnv3` runs on the F411 only, as the C++'s does: it needs more than
+  the L031's 32 KB of flash.
 - **`head`**: the fine-tuning heads (`tinymind::head`) on a Q16.16 workload
   shared with the host (`tests/sweeps/head_bench.rs`): 32-value embeddings
   for 6 classes, 5 samples each, and a shipped `DenseHead<Q16_16, 32, 6>`,
@@ -111,8 +115,8 @@ samples, so the numbers sit next to the tinymind (C++) ones.
 
 Every Rust figure in the tables was re-measured on both boards on 2026-11-14
 with Rust 1.100.0 (LLVM 23.1.5) and the build settings below (the real-input
-FFT rows on 2026-11-15, the log-mel, anomaly-score and digits rows on
-2026-11-25, with the same compiler); a section that
+FFT rows on 2026-11-15, the log-mel and anomaly-score rows on 2026-11-25,
+the digits and MobileNetV3 rows on 2026-12-01, with the same compiler); a section that
 gives an earlier date is describing how a figure got there. C++ figures are tinymind (C++)'s own
 (`docs/benchmarks.md`, gcc 13.2.1 `-O3`), measured on these same boards.
 
@@ -206,7 +210,8 @@ sensitive to placement (see below).
 | 256-point real-input FFT: spectrum hash = tinymind (C++)'s (`0x316EE142`) | match | match |
 | Fine-tuning heads: dense step, prediction, prototype update and prediction, whole adaptation: hashes = tinymind (C++)'s | match | match |
 | Log-mel frame, MFCCs, k-means and Gaussian scores, k-means learning: hashes = tinymind (C++)'s (`0x8658E8AF`, `0x793B419E`, `0x39A381B6`, `0x45F5EBB5`, `0x10A2C62E`) | match | match |
-| Digits CNN from ONNX, int8 / int4 / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x4C676A3B`) | match | match |
+| Digits CNN from ONNX, int8 / int4 / palettized / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x7779D53D`, `0x4C676A3B`) | match | match |
+| MobileNetV3 from TFLite: hash = TFLite Micro's outputs' (`0xBAA285DC`) | match | - |
 | MLPerf Tiny DS-CNN (translated from TFLite) output hash = tinymind (C++)'s (`0xF623A166`) | match | - |
 | MLPerf Tiny ResNet-8 (translated from TFLite) output hash = tinymind (C++)'s (`0x8897F6ED`) | match | - |
 | MLPerf Tiny streaming wake word (imported from TFLite), `forward` and `step`: output hash = tinymind (C++)'s (`0x9D79D229`) | match | - |
@@ -214,8 +219,9 @@ sensitive to placement (see below).
 
 Every tinymind (C++) and TFLM figure below is from tinymind (C++)'s `-O3` builds
 (`benchmarks/framework_comparison_f411`, its `results/raw_*_O3.txt`), as
-re-measured for tinymind (C++) v18.2 (the MLPerf and tier1 digits figures are
-from its v20.0 results, as their sections say). Its summary
+re-measured for tinymind (C++) v18.2 (the MLPerf figures are from its v20.0
+results and the tier1 model figures from its v21.0 results, as their
+sections say). Its summary
 reports list RAM as the larger of the `-O2` and `-O3` builds, so the RAM figures
 here are recomputed from the `-O3` raw results.
 
@@ -326,26 +332,54 @@ flash: the F411 image is 33,628 B (20,312 B over the baseline), the L031's
 two images 24,488 B and 23,028 B (12,052 B and 10,592 B over it). Raw
 reports: session scratchpad `bench-features/`.
 
-### Digits model from ONNX: int8, int4, 16x8
+### Digits model from ONNX: int8, int4, palettized, 16x8; MobileNetV3 from TFLite
 
-tinymind (C++)'s tier1 digits workloads, median cycles over 33 calls cycling
+tinymind (C++)'s tier1 model workloads, median cycles over 33 calls cycling
 through 8 test digits, every hash matching; tinymind (C++)'s figures are its
-`benchmarks/tier1_onboard/results/raw_{int8,int4,16x8}_*_O3*.txt` at v20.0 (gcc `-O3`,
-scalar kernels; its Arm DSP build, SMLAD intrinsics, has no counterpart
-here). Image text and the stack the workload used, beside the C++'s text,
-static RAM and stack. Measured 2026-11-25 (rustc 1.100.0).
+`benchmarks/tier1_onboard/results/raw_{int8,int4,palette,16x8,mnv3}_*_O3*.txt`
+at v21.0 (gcc `-O3`, scalar kernels; its Arm DSP build, SMLAD intrinsics, has
+no counterpart here). Image text and the stack the workload used, beside the
+C++'s text, static RAM and stack. Measured 2026-12-01 (rustc 1.100.0).
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
 |---|---:|---:|---:|---:|
-| int8 | **287,802** (2.88 ms) | 477,010 | **719,369** (22.5 ms) | 755,739 |
-| int4 weights | **304,367** | 454,288 | **742,524** | 778,803 |
-| 16x8 (int16 activations) | **408,880** | 452,807 | **854,511** | 853,668 |
+| int8 | **287,801** (2.88 ms) | 477,010 | **719,369** (22.5 ms) | 755,739 |
+| int4 weights | **304,366** | 454,288 | **742,524** | 778,803 |
+| palettized weights, 3-bit | **335,273** | 482,218 | **792,859** | 823,192 |
+| 16x8 (int16 activations) | **409,122** | 452,807 | **854,511** | 853,668 |
+| MobileNetV3, 30 layers | **1,275,193** (12.8 ms) | 1,415,032 | - | - |
 
 | Memory (B) | F411 Rust text / stack | F411 C++ text / static / stack | L031 Rust text / stack | L031 C++ text / static / stack |
 |---|---|---|---|---|
-| int8 | 30,312 / 4,688 | 25,096 / 3,128 / 828 | 29,036 / 5,160 | 22,016 / 1,684 / 1,620 |
-| int4 | 32,424 / 5,864 | 22,612 / 3,128 / 1,552 | 31,240 / 6,264 | 22,656 / 1,684 / 2,292 |
-| 16x8 | 29,344 / 4,104 | 35,384 / 5,192 / 1,232 | 32,648 / 4,628 | 24,632 / 3,228 / 1,732 |
+| int8 | 26,824 / 4,592 | 25,096 / 3,128 / 828 | 25,020 / 5,072 | 22,016 / 1,684 / 1,620 |
+| int4 | 28,936 / 5,768 | 22,612 / 3,128 / 1,552 | 27,228 / 6,176 | 22,656 / 1,684 / 2,292 |
+| palettized | 32,600 / 5,992 | 29,420 / 3,128 / 1,240 | 30,480 / 6,412 | 24,752 / 1,684 / 1,964 |
+| 16x8 | 25,880 / 4,000 | 35,384 / 5,192 / 1,232 | 28,612 / 4,600 | 24,632 / 3,228 / 1,732 |
+| MobileNetV3 | 94,628 / 6,160 | 62,096 / 3,348 / 444 | - | - |
+
+The figures of 2026-11-25 for int8, int4 and 16x8 differed by at most 242
+cycles (16x8 on the F411, 408,880); the images are 3.3 to 4.0 KB smaller
+since the model workloads take their median by insertion sort instead of
+`sort_unstable`, which put 4 KB of code on the M0+: without it the
+palettized image fits the L031 at opt-level 3 (at `"s"` it took 1,214,209
+cycles). The timings are taken before the median runs.
+
+The palettized layers decode their weights onto the stack and run the int8
+kernels: the convolutions the whole tensor, the dense layer one row at a
+time. On the F411, per layer (int8 / palettized): stem 22,496 / 29,813,
+second convolution 200,293 / 212,599, depthwise 10,439 / 14,403, pointwise
+15,560 / 26,862, dense 17,247 / 33,588. Decoding is a small part of the
+difference: the int8 model's weights are constants the compiler folds into
+the code, the decoded ones are run-time data (as for a layer built at run
+time, measured in `docs/int8.md`). The dense
+layer took 68,181 cycles when it read the stream index by index; decoding
+eight indices from the 3 bytes that hold them, through a copy of the row's
+table, halved it. Never inlining the decoder (one copy per index width)
+cost 0.4% and saved 1.6 KB on the F411.
+
+The MobileNetV3's 21,738 weight bytes and its requantizer and table data
+are 34.5 KB of the F411 image; its `forward`, every layer inlined, 35.7 KB.
+tinymind (C++)'s image is 62,096 B.
 
 The Rust images keep the arena and the eight inputs on the stack, the C++
 in static RAM. The int8 model takes 40% fewer cycles than the C++ scalar

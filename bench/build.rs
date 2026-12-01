@@ -37,6 +37,24 @@ fn main() {
 
     fs::write(out.join("features_tables.rs"), features_tables()).unwrap();
     println!("cargo:rerun-if-changed=../tests/golden/features/tables.h");
+
+    // The tier1 models (bench/src/digits.rs): one per image, as the C++
+    // builds one per group. `cfg(digits)` is set when one is selected.
+    println!("cargo::rustc-check-cfg=cfg(digits)");
+    let models = [
+        "CARGO_FEATURE_DIGITS_INT8",
+        "CARGO_FEATURE_DIGITS_INT4",
+        "CARGO_FEATURE_DIGITS_16X8",
+        "CARGO_FEATURE_DIGITS_PALETTE",
+        "CARGO_FEATURE_MNV3",
+    ];
+    match models.iter().filter(|f| env::var_os(f).is_some()).count() {
+        0 => {}
+        1 => println!("cargo::rustc-cfg=digits"),
+        _ => panic!(
+            "one tier1 model per image: enable one of digits-int8, digits-int4, digits-16x8, digits-palette, mnv3"
+        ),
+    }
 }
 
 /// The features workload's tables as Rust statics, shaped for the layers,
@@ -105,6 +123,8 @@ fn features_tables() -> String {
         "HASH_INT8",
         "HASH_INT4",
         "HASH_16X8",
+        "HASH_PALETTE",
+        "HASH_MNV3",
     ] {
         let line = header
             .lines()

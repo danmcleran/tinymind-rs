@@ -632,3 +632,23 @@ in `weight`, `table[reader.next()]` in `decode` and the dense row,
 `&values[table..]`) each fail the M0+ link at s. Device: bench `sweeps-b` runs
 the sweep. Not tuned or timed on the boards yet (phase 4: tier1 palette
 workloads).
+**Decoder tuned** (2026-12-01, phase 4, on the tier1 palette workload): the
+bit-at-a-time `BitReader` with a bounds-checked table read cost ~26 cycles a
+weight (F411 fc 68,181 vs int8 17,247). Now `decode_run::<BITS>` (free fn,
+generic over BITS only, `#[inline(never)]`: inlined it was unrolled into every
+layer and the L031 image overflowed; per (BITS, PACKED) it was 1.5 KB a copy)
+copies the channel's table into a local `[i8; 128]` (zip over
+`values.get(table..)`: the harness's 5-entry values bound Kani's loop; with
+`take(1 << BITS)` Kani needed unwind 33), decodes the head one index at a
+time until an index starts a byte (k % 8 == 0), then 8 indices from each
+BITS bytes (u64, constant shifts), then the tail. `QDensePalettized` decodes
+a row onto the stack and calls `dot_with_zero_point` when IN <=
+PALETTE_DECODE_MAX_WEIGHTS (C++ decodes row chunks of that size too), else
+the old row-by-row path (`forward_indexed`). fc 68,181 -> 33,588 (C++
+29,507); per-element `index_at` through the local table was small (628 B)
+but slow (69,326). Sweep plants that fail: group shift order, group byte +1,
+tail start +1, head length (9 - k%8), table offset +1. Kani
+`palette_layers_never_panic` 97 -> 142 s; planted `lut[index * 32]` fails it
+and the M0+ panic-never link. panic-never gained a 1100-input dense (the
+row-by-row path; planted `table[reader.next() + 64]` fails the link).
+

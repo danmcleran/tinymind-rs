@@ -1,4 +1,4 @@
-onnx_se input zero_point=-7 scale=0x3cf8185b
+onnx_se input zero_point=-7 scale=0x3cf8185b arena=2128 weights=1917
 onnx_se 0: -22 -128 127 127
   layer 0 n=448 distinct=179 hash=0x9c53e421
   layer 1 n=280 distinct=149 hash=0x93f8db8d
@@ -255,7 +255,7 @@ onnx_se 15: 11 -94 106 97
   layer 12 n=1064 distinct=80 hash=0x6bbd2207
   layer 13 n=19 distinct=17 hash=0x91a08fb9
   layer 14 n=4 distinct=4 hash=0x2cc7dc55
-onnx_dilgroup input zero_point=-7 scale=0x3cf8185b
+onnx_dilgroup input zero_point=-7 scale=0x3cf8185b arena=4032 weights=2728
 onnx_dilgroup 0: 127 -47 -127 126
   layer 0 n=1008 distinct=199 hash=0xe042574c
   layer 1 n=1008 distinct=170 hash=0x3b596f90
@@ -368,7 +368,7 @@ onnx_dilgroup 15: 125 -47 -127 126
   layer 3 n=2016 distinct=195 hash=0xc916cb1b
   layer 4 n=16 distinct=13 hash=0xbf4089a7
   layer 5 n=4 distinct=4 hash=0xea372ad0
-onnx_tconv input zero_point=5 scale=0x3cc873f6
+onnx_tconv input zero_point=5 scale=0x3cc873f6 arena=4912 weights=4083
 onnx_tconv 0: -127 127 -69
   layer 0 n=480 distinct=129 hash=0xec2d66b3
   layer 1 n=1280 distinct=185 hash=0x5284c850
@@ -465,7 +465,7 @@ onnx_tconv 15: -128 127 -69
   layer 2 n=3630 distinct=217 hash=0x47da549e
   layer 3 n=5 distinct=5 hash=0x2a879056
   layer 4 n=3 distinct=3 hash=0xf8f79581
-onnx_pools input zero_point=-7 scale=0x3cf8185b
+onnx_pools input zero_point=-7 scale=0x3cf8185b arena=1512 weights=240
 onnx_pools 0: -128 -71 -77 127
   layer 0 n=756 distinct=187 hash=0xd4bfdf5f
   layer 1 n=756 distinct=124 hash=0x7c5f60dc
@@ -594,7 +594,7 @@ onnx_pools 15: -93 -68 -69 63
   layer 4 n=72 distinct=33 hash=0xd83d1d85
   layer 5 n=6 distinct=5 hash=0x48bc6cb2
   layer 6 n=4 distinct=4 hash=0x7d0c1e74
-onnx_bcadd input zero_point=-7 scale=0x3cf8185b
+onnx_bcadd input zero_point=-7 scale=0x3cf8185b arena=672 weights=901
 onnx_bcadd 0: -128 -34 26 -125
   layer 0 n=336 distinct=171 hash=0x71d84927
   layer 1 n=336 distinct=104 hash=0xaa55752f
@@ -739,7 +739,7 @@ onnx_bcadd 15: -54 47 111 -9
   layer 5 n=336 distinct=108 hash=0x4dfc3899
   layer 6 n=6 distinct=5 hash=0x8f16c41b
   layer 7 n=4 distinct=4 hash=0x7865d984
-onnx_maxpools_16x8 input zero_point=0 scale=0x3901ddc3
+onnx_maxpools_16x8 input zero_point=0 scale=0x3901ddc3 arena=3024 weights=298
 onnx_maxpools_16x8 0: 22118 -4711 10485 -32767
   layer 0 n=756 distinct=347 hash=0x40f931fc
   layer 1 n=756 distinct=180 hash=0x1818dafe

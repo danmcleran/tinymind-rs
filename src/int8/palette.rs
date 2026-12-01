@@ -29,12 +29,13 @@
 //! trusted data, like an int8 layer's weights.
 
 use super::conv::{tap, window_fits};
-use super::{QConv2DPerChannel, QDepthwiseConv2D, Requantizer};
+use super::{QConv2DPerChannel, QDepthwiseConv2D, Requantizer, dot_with_zero_point};
 
 /// The largest weight tensor, in weights, that [`QConv2DPalettized`] and
 /// [`QDepthwiseConv2DPalettized`] decode onto the stack to run the int8
-/// kernels (C++ `TINYMIND_PALETTE_DECODE_MAX_BYTES`). A larger layer computes
-/// from the indices directly, with the same results.
+/// kernels, and the longest row [`QDensePalettized`] decodes so (C++
+/// `TINYMIND_PALETTE_DECODE_MAX_BYTES`). A larger layer computes from the
+/// indices directly, with the same results.
 pub const PALETTE_DECODE_MAX_WEIGHTS: usize = 1024;
 
 /// Bytes needed for `n` palette indices of `bits` bits each (C++
@@ -175,13 +176,63 @@ impl<const BITS: usize, const PACKED: usize> Palette<'_, BITS, PACKED> {
     }
 
     /// Decode `out.len()` consecutive elements from `first` on, all in output
-    /// channel `channel`.
+    /// channel `channel` ([`decode_run`]).
+    #[inline]
     fn decode(&self, channel: usize, first: usize, out: &mut [i8]) {
-        let table = self.values.get(self.table(channel)..).unwrap_or(&[]);
-        let mut reader = self.reader(first);
-        for w in out {
-            *w = table.get(reader.next()).copied().unwrap_or(0);
+        decode_run::<BITS>(self.indices, self.values, self.table(channel), first, out);
+    }
+}
+
+/// Decode `out.len()` consecutive elements of a palettized tensor from
+/// element `first` on, through the table that starts at `values[table]`.
+/// Never inlined, and generic over `BITS` only (not the layer's sizes): one
+/// copy per index width, called once per filter or row; inlined, it was
+/// unrolled into every layer.
+///
+/// The table is copied first into 128 entries (indices are below `2^BITS`,
+/// at most 128), each read as `Palette::weight` reads it (past the end of
+/// `values`, 0), so the lookups need no bounds checks. From the first element
+/// whose index starts a byte on, eight indices take exactly `BITS` bytes,
+/// decoded with constant shifts.
+#[inline(never)]
+fn decode_run<const BITS: usize>(
+    indices: &[u8],
+    values: &[i8],
+    table: usize,
+    first: usize,
+    out: &mut [i8],
+) {
+    let mut lut = [0i8; 128];
+    let source = values.get(table..).unwrap_or(&[]);
+    for (v, &value) in lut.iter_mut().take(1 << BITS).zip(source) {
+        *v = value;
+    }
+    let mask = (1usize << BITS) - 1;
+    // Element k's index starts a byte when k * BITS is a multiple of 8,
+    // which every multiple of 8 is.
+    let head = (8 - first % 8) % 8;
+    let (head_out, rest) = out.split_at_mut(head.min(out.len()));
+    for (j, w) in head_out.iter_mut().enumerate() {
+        *w = lut[index_at(indices, BITS, first.wrapping_add(j)) & 127];
+    }
+    let start = first.wrapping_add(head);
+    let tail = start.wrapping_add(rest.len() / 8 * 8);
+    let mut byte = (start / 8).wrapping_mul(BITS);
+    let mut groups = rest.chunks_exact_mut(8);
+    for group in &mut groups {
+        let mut word = 0u64;
+        for b in 0..BITS {
+            let next = indices.get(byte.wrapping_add(b)).copied().unwrap_or(0);
+            word = (word << 8) | u64::from(next);
         }
+        for (i, w) in group.iter_mut().enumerate() {
+            let index = (word >> ((7 - i) * BITS)) as usize & mask;
+            *w = lut[index & 127];
+        }
+        byte = byte.wrapping_add(BITS);
+    }
+    for (j, w) in groups.into_remainder().iter_mut().enumerate() {
+        *w = lut[index_at(indices, BITS, tail.wrapping_add(j)) & 127];
     }
 }
 
@@ -226,7 +277,9 @@ const fn palette_fits(bits: usize, n: usize, packed: usize) -> bool {
 /// OUT, BITS)` bytes of indices, with one table per row when
 /// `per_channel`. The result equals
 /// [`QDensePerChannel`](super::QDensePerChannel) over the decoded weights.
-/// Each row is decoded as it is summed, so the layer needs no buffer.
+/// Up to [`PALETTE_DECODE_MAX_WEIGHTS`] inputs each row is decoded onto the
+/// stack and summed as the int8 layer does; wider rows are decoded as they
+/// are summed, with no buffer.
 ///
 /// ```
 /// use tinymind::int8::{pack_palette_indices, Palette, QDensePalettized, Requantizer};
@@ -276,6 +329,34 @@ impl<const IN: usize, const OUT: usize, const BITS: usize, const PACKED: usize>
                 "BITS must be 1 to 7 and PACKED palette_packed_bytes(IN * OUT, BITS)"
             );
         };
+        if IN <= PALETTE_DECODE_MAX_WEIGHTS {
+            self.forward_decoded(input)
+        } else {
+            self.forward_indexed(input)
+        }
+    }
+
+    /// Decodes each row onto the stack and sums it as [`QDensePerChannel`]
+    /// does (the C++ decodes rows in chunks of up to
+    /// `TINYMIND_PALETTE_DECODE_MAX_BYTES`; the sums are the same).
+    #[inline(never)]
+    fn forward_decoded(&self, input: &[i8; IN]) -> [i8; OUT] {
+        let mut out = [0i8; OUT];
+        let mut row = [0i8; IN];
+        for (o, (y, rq)) in out.iter_mut().zip(self.requantizers).enumerate() {
+            self.weights.decode(o, o.wrapping_mul(IN), &mut row);
+            let bias = self.biases.and_then(|b| b.get(o)).copied().unwrap_or(0);
+            *y = rq.apply(bias.wrapping_add(dot_with_zero_point(
+                input,
+                &row,
+                self.input_zero_point,
+            )));
+        }
+        out
+    }
+
+    /// Decodes each row as it is summed: no buffer.
+    fn forward_indexed(&self, input: &[i8; IN]) -> [i8; OUT] {
         let zp = i32::from(self.input_zero_point);
         let mut out = [0i8; OUT];
         for (o, (y, rq)) in out.iter_mut().zip(self.requantizers).enumerate() {

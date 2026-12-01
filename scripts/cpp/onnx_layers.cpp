@@ -96,12 +96,13 @@ struct Trace
     }
 };
 
-template<typename T, std::size_t In, std::size_t Out, std::size_t ArenaBytes>
+template<typename T, std::size_t In, std::size_t Out, std::size_t ArenaBytes, std::size_t WeightBytes>
 static void run(const char* name, int32_t zp, float scale, void (*forward)(const T*, T*, T*, Trace<T>&))
 {
     uint32_t bits;
     std::memcpy(&bits, &scale, sizeof(bits));
-    std::printf("%s input zero_point=%d scale=0x%08x\n", name, static_cast<int>(zp), static_cast<unsigned>(bits));
+    std::printf("%s input zero_point=%d scale=0x%08x arena=%zu weights=%zu\n", name, static_cast<int>(zp),
+                static_cast<unsigned>(bits), ArenaBytes, WeightBytes);
     static T arena[ArenaBytes / sizeof(T) + 1];
     for (int s = 0; s < kSamples; ++s)
     {
@@ -120,7 +121,8 @@ static void run(const char* name, int32_t zp, float scale, void (*forward)(const
 }
 
 #define RUN(model)                                                                                                     \
-    run<int8_t, onnx_##model::kModelInputSize, onnx_##model::kModelOutputSize, onnx_##model::kModelArenaSize>(       \
+    run<int8_t, onnx_##model::kModelInputSize, onnx_##model::kModelOutputSize, onnx_##model::kModelArenaSize,       \
+        onnx_##model::kModelWeightBytes>(                                                                            \
         "onnx_" #model, onnx_##model::kModelInputZeroPoint, onnx_##model::kModelInputScale,                          \
         onnx_##model::forward<Trace<int8_t>>)
 
@@ -133,7 +135,7 @@ int main()
     RUN(bcadd);
     {
         namespace m = onnx_maxpools_16x8::int16x8;
-        run<int16_t, m::kModelInputSize, m::kModelOutputSize, m::kModelArenaSize>(
+        run<int16_t, m::kModelInputSize, m::kModelOutputSize, m::kModelArenaSize, m::kModelWeightBytes>(
             "onnx_maxpools_16x8", m::kModelInputZeroPoint, m::kModelInputScale, m::forward<Trace<int16_t>>);
     }
     return 0;

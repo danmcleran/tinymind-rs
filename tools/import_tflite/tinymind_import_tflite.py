@@ -959,17 +959,23 @@ def model_io(model) -> dict:
 
 def import_tflite_model(model_path: str, output_path: str, name: str, model_note: str = "",
                         arena: bool = True, int4_dense: bool = False, int4_conv: bool = False,
-                        streaming: bool = False) -> list:
+                        streaming: bool = False, palette_bits: Optional[int] = None,
+                        palette_per_channel: bool = True) -> list:
     """Parse a .tflite model and write its Rust module (options as
     tinymind_import_onnx.emit_rust_module; arena by default, as tinymind
     (C++)'s model.hpp). int4_dense / int4_conv requantize those layers'
     weights to packed int4 as for an ONNX model (the result then no longer
     matches TFLite Micro bit for bit). streaming: the module runs one input
-    frame per `step` call (see the code generator's plan_stream). Returns the
-    records."""
+    frame per `step` call (see the code generator's plan_stream).
+    palette_bits stores the weight layers as palettized int8 (one value table
+    per output channel, or per layer without palette_per_channel), as
+    tinymind (C++)'s importer does: still bit-exact with TFLite Micro when
+    every output channel already holds at most 2^palette_bits distinct codes.
+    Returns the records."""
     layers = parse_tflite_model(model_path)
     ti.emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
-                        arena=arena, source="tflite", streaming=streaming)
+                        arena=arena, source="tflite", streaming=streaming, palette_bits=palette_bits,
+                        palette_per_channel=palette_per_channel)
     return layers
 
 
@@ -983,12 +989,18 @@ def main(argv=None) -> int:
                     help="local buffers instead of a caller-owned arena: forward(&Input) -> Output")
     ap.add_argument("--int4-dense", action="store_true", help="requantize dense layers to packed int4")
     ap.add_argument("--int4-conv", action="store_true", help="requantize convolutions to packed int4")
+    ap.add_argument("--palette-bits", type=int, default=None,
+                    help="store the weight layers as BITS-bit indices into int8 value tables (1 to 7), "
+                         "clustering each output channel's codes when they take more values")
+    ap.add_argument("--palette-per-tensor", action="store_true",
+                    help="with --palette-bits, one value table per layer instead of one per output channel")
     ap.add_argument("--streaming", action="store_true",
                     help="write step(), which takes one input frame per call, instead of forward()")
     args = ap.parse_args(argv)
     layers = import_tflite_model(args.model, args.output, args.name, arena=not args.no_arena,
                                  int4_dense=args.int4_dense, int4_conv=args.int4_conv,
-                                 streaming=args.streaming)
+                                 streaming=args.streaming, palette_bits=args.palette_bits,
+                                 palette_per_channel=not args.palette_per_tensor)
     io = model_io(args.model)
     print(f"wrote {args.output}: {len(layers)} layers ({', '.join(layer.op_type for layer in layers)})"
           + (", float input quantized by the caller" if io["float_input"] else "")

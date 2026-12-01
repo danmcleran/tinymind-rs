@@ -71,7 +71,7 @@ pub const LAYER_OUTPUT_SCALES: [f32; 8] = [
 /// Zero point of each layer's output grid.
 pub const LAYER_OUTPUT_ZERO_POINTS: [i32; 8] = [13, -128, -128, -27, -47, -128, -128, 127];
 /// Bytes of weights the layers read (int4 layers count their packed bytes).
-pub const WEIGHT_BYTES: usize = 894;
+pub const WEIGHT_BYTES: usize = 901;
 /// One region of the arena: the bytes it spans and the layers whose output
 /// lives there (more than one when an element-wise layer writes over its
 /// input), live from `first_layer` to `last_layer`.

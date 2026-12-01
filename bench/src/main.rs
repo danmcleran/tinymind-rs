@@ -12,21 +12,11 @@
 ))]
 compile_error!("one MLPerf model per image: enable one of mlperf-kws, mlperf-ic, mlperf-sww");
 
-#[cfg(any(
-    all(feature = "digits-int8", feature = "digits-int4"),
-    all(feature = "digits-int8", feature = "digits-16x8"),
-    all(feature = "digits-int4", feature = "digits-16x8")
-))]
-compile_error!("one digits model per image: enable one of digits-int8, digits-int4, digits-16x8");
-
 #[cfg(feature = "anomaly")]
 mod anomaly;
 mod board;
-#[cfg(any(
-    feature = "digits-int8",
-    feature = "digits-int4",
-    feature = "digits-16x8"
-))]
+// build.rs sets cfg(digits) for exactly one tier1 model feature.
+#[cfg(digits)]
 mod digits;
 #[cfg(any(feature = "features-mel", feature = "features-anomaly"))]
 mod features;
@@ -51,9 +41,7 @@ mod kws;
     feature = "mlperf-sww",
     feature = "sweeps-a",
     feature = "sweeps-b",
-    feature = "digits-int8",
-    feature = "digits-int4",
-    feature = "digits-16x8"
+    digits
 )))]
 mod mlp;
 #[cfg(any(feature = "mlperf-kws", feature = "mlperf-ic"))]
@@ -104,16 +92,10 @@ fn main() -> ! {
         feature = "mlperf-sww",
         feature = "sweeps-a",
         feature = "sweeps-b",
-        feature = "digits-int8",
-        feature = "digits-int4",
-        feature = "digits-16x8"
+        digits
     )))]
     mlp::run(&mut out);
-    #[cfg(any(
-        feature = "digits-int8",
-        feature = "digits-int4",
-        feature = "digits-16x8"
-    ))]
+    #[cfg(digits)]
     digits::run(&mut out);
     #[cfg(feature = "kws")]
     kws::run(&mut out);

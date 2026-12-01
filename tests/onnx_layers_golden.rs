@@ -132,9 +132,11 @@ macro_rules! models {
                 let name = concat!("onnx_", stringify!($m));
                 writeln!(
                     out,
-                    "{name} input zero_point={} scale=0x{:08x}",
+                    "{name} input zero_point={} scale=0x{:08x} arena={} weights={}",
                     $m::INPUT_ZERO_POINT,
-                    $m::INPUT_SCALE.to_bits()
+                    $m::INPUT_SCALE.to_bits(),
+                    $arena::ARENA_BYTES,
+                    $arena::WEIGHT_BYTES
                 )
                 .unwrap();
                 assert_eq!($m::INPUT_ZERO_POINT, $arena::INPUT_ZERO_POINT);
@@ -154,9 +156,11 @@ macro_rules! models {
             let (m, name) = (&maxpools_16x8::INPUT_SCALE, "onnx_maxpools_16x8");
             writeln!(
                 out,
-                "{name} input zero_point={} scale=0x{:08x}",
+                "{name} input zero_point={} scale=0x{:08x} arena={} weights={}",
                 maxpools_16x8::INPUT_ZERO_POINT,
-                m.to_bits()
+                m.to_bits(),
+                maxpools_16x8_arena::ARENA_BYTES,
+                maxpools_16x8_arena::WEIGHT_BYTES
             )
             .unwrap();
             let mut arena = [0i16; maxpools_16x8_arena::ARENA_BYTES / 2];

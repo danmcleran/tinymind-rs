@@ -407,10 +407,12 @@ mod onnx_layers_tconv;
 #[path = "../../../tests/onnx_layers/tconv_arena.rs"]
 mod onnx_layers_tconv_arena;
 /// tinymind (C++)'s TFLite examples' models, from the TFLite importer: the
-/// digits CNN, and the streaming fault detector whole-window and one frame
-/// per `step`.
+/// digits CNN, the MobileNetV3, and the streaming fault detector
+/// whole-window and one frame per `step`.
 #[path = "../../../examples/common/tflite_digits_model.rs"]
 mod tflite_digits;
+#[path = "../../../examples/common/tflite_mobilenet_v3_model.rs"]
+mod tflite_mnv3;
 #[path = "../../../examples/common/tflite_streaming_step_model.rs"]
 mod tflite_stream;
 #[path = "../../../examples/common/tflite_streaming_model.rs"]
@@ -1092,6 +1094,20 @@ fn int8_conv() {
         requantizers: &[rq; 7],
     };
     black_box(dense.forward(&black_box([1i8; 8])));
+    // A row wider than PALETTE_DECODE_MAX_WEIGHTS: read where it is used.
+    let wide_indices = black_box([0x5Au8; 2 * 1100 * 3 / 8]);
+    let wide = QDensePalettized::<'_, 1100, 2, 3, 825> {
+        weights: Palette {
+            indices: &wide_indices,
+            values,
+            table_stride: black_box(8),
+            per_channel: black_box(true),
+        },
+        biases: black_box(Some(&[3, -3])),
+        input_zero_point: zp,
+        requantizers: &[rq; 2],
+    };
+    black_box(wide.forward(&black_box([1i8; 1100])));
     let conv_indices = black_box([0xA5u8; 18]); // 4 x 3 x 3 x 2 2-bit indices
     let conv = QConv2DPalettized::<'_, 2, 3, 3, 4, 2, 18, 1, 1, 1, 1, 1, 1> {
         weights: Palette {
@@ -1546,6 +1562,12 @@ pub extern "C" fn _start() -> ! {
         &mut tf_out,
     );
     black_box(&tf_out);
+    let mut mnv3_arena: tflite_mnv3::Arena = [0; tflite_mnv3::ARENA_BYTES];
+    let mnv3_input = black_box(tflite_mnv3::Input::default());
+    black_box(tflite_mnv3::forward(
+        &mnv3_input,
+        black_box(&mut mnv3_arena),
+    ));
     let mut window_arena: tflite_window::Arena = [0; tflite_window::ARENA_BYTES];
     let window = black_box(tflite_window::Input::default());
     black_box(tflite_window::forward(

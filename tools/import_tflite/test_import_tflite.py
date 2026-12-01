@@ -170,7 +170,7 @@ FNV = ("fn fnv(h: u64, b: u8) -> u64 {\n"
 
 def run_rust(modules: list, tmp: str) -> dict:
     """Every module's outputs on its inputs, from one cargo program. modules:
-    dicts with name, path, kind ("forward", "local" or "step"), xs (the
+    dicts with name, path, kind ("forward", "palette", "local" or "step"), xs (the
     inputs, or the frames for "step"), shape (the input's shape without the
     batch axis) and out_map (the output is a feature map). An arena module
     also prints a hash of every layer's output, from its hook, under
@@ -209,7 +209,7 @@ def run_rust(modules: list, tmp: str) -> dict:
                      f"        let mut input: {name}::Input = Default::default();",
                      "        for (d, &v) in input" + ".as_flattened_mut()" * (len(m["shape"]) - 1)
                      + ".iter_mut().zip(x) { *d = v; }"]
-            if m["kind"] == "forward":
+            if m["kind"] in ("forward", "palette"):
                 main += [f"        let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES];",
                          f"        let mut trace = Trace{name}(0xcbf2_9ce4_8422_2325);",
                          f"        let y = {name}::forward_with_hook(&input, &mut arena, &mut trace);",
@@ -246,8 +246,8 @@ def run_rust(modules: list, tmp: str) -> dict:
 
 
 def run_cpp(models: list, tmp: str) -> dict:
-    """tinymind (C++)'s importer on each model (dicts with name, path, xs and
-    streaming), its model.hpp built with g++ and run on the same inputs, with
+    """tinymind (C++)'s importer on each model (dicts with name, path, xs,
+    streaming and optional extra args), its model.hpp built with g++ and run on the same inputs, with
     a hook hashing every layer's output as the Rust one does."""
     gen = os.path.join(tmp, "cpp")
     os.makedirs(gen)
@@ -257,7 +257,8 @@ def run_cpp(models: list, tmp: str) -> dict:
         name = m["name"]
         subprocess.run([sys.executable, "-I", "-B", script, m["path"], "--namespace", f"m_{name}",
                         "--out-dir", gen, "--weights", f"{name}_weights.hpp",
-                        "--model-header", f"{name}_model.hpp"] + (["--streaming"] if m["streaming"] else []),
+                        "--model-header", f"{name}_model.hpp"] + (["--streaming"] if m["streaming"] else [])
+                       + m.get("args", []),
                        check=True, capture_output=True)
         lines.append(f'#include "{name}_model.hpp"')
     lines.append("struct Trace\n{\n    uint64_t h = 0xcbf29ce484222325ull;\n"
@@ -362,11 +363,23 @@ def main():
                 modules.append(dict(name=key, path=rs, kind=kind, xs=xs, shape=xs.shape[1:], out_map=out_map))
                 info[key] = info[name]
             cpp_models.append(dict(name=name, path=path, xs=xs, streaming=False))
+            if not streaming:
+                # Palettized weights (2-bit, so most channels are clustered;
+                # per tensor for the mlp): against the C++ importer's model,
+                # not TFLite Micro, whose codes those are not.
+                key = f"{name}_palette"
+                per_channel = name != "mlp"
+                rs = os.path.join(tmp, f"{key}.rs")
+                tt.import_tflite_model(path, rs, key, palette_bits=2, palette_per_channel=per_channel)
+                modules.append(dict(name=key, path=rs, kind="palette", xs=xs, shape=xs.shape[1:], out_map=out_map))
+                info[key] = info[name]
+                cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False,
+                                       args=["--palette-bits", "2"] + ([] if per_channel else ["--palette-per-tensor"])))
         got = run_rust(modules, tmp)
         cpp = run_cpp(cpp_models, tmp)
         for m in modules:
             key = m["name"]
-            name = key.removesuffix("_local").removesuffix("_step")
+            name = key.removesuffix("_local").removesuffix("_step").removesuffix("_palette")
             ops = info[key]
             cpp_key = key if m["kind"] != "local" else name
             ok = got[key] == cpp[cpp_key]
@@ -382,6 +395,8 @@ def main():
                 same = got[key][window - 1:] == got[name]
                 ok = ok and same
                 notes.append(f"{'IDENTICAL' if same else 'DIFFERENT'} to forward() over each window")
+            elif m["kind"] == "palette":
+                notes.append("palettized: not TFLite Micro's codes")
             elif name in ref:
                 same = got[key] == ref[name]
                 ok = ok and same

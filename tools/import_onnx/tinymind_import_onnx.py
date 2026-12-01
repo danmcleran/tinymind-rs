@@ -1920,6 +1920,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 decls.append(f"/// `{layer.name}`'s constant operand, on the grid (scale "
                              f"{_f32_literal(layer.input_b_scale)}, zero point {layer.input_b_zp}).")
                 decls.append(f"static {const_b}: [i8; {nb}] = {_rust_nested(np.array(vals))};")
+                # tinymind (C++) counts a constant operand in kModelWeightBytes.
+                weight_bytes += len(vals)
             b_text = ("a scalar" if nb == 1 else f"{nb} values") + (" (a constant)" if const_b else "")
             if layer.op_type == "Mul":
                 if wide:

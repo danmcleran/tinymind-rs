@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build tinymind's C++ examples and their Rust ports (xor in Q16.16 and Q8.8,
-# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_streaming_int8), plus
+# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8), plus
 # the C++ programs in scripts/cpp/ (deep networks, inference-only networks, the
 # fine-tuning heads, the int8 softmax, the general and transposed convolutions, padded pools, broadcasts and concatenation slices, FFT, int4, 16x8, log-mel and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
 # tinymind checkout (default ../tinymind). Set KEEP_CPP_OUTPUT=dir to keep the
@@ -1157,6 +1157,48 @@ else
   status=1
 fi
 
+echo "== tflite_mobilenet_v3_int8 (TFLite importer: hard-swish, squeeze-excite, broadcast multiply)"
+# tinymind's example runs the model.hpp its train.py generated from the
+# .tflite file it commits; ours runs the module
+# tools/import_tflite/example_mobilenet_v3.py generates from the same file.
+# Flags from examples/tflite_mobilenet_v3_int8/Makefile's release target. The
+# C++ reads its test set from ../../optical_digits, relative to where it runs,
+# and exits with 1 if any output differs from TFLite Micro's. The gates file
+# holds what each side's forward() hook saw.
+mkdir -p "$TMP/mnv3/optical_digits" "$TMP/mnv3/run/cpp" "$TMP/mnv3/rust" "$TMP/mnv3/gen"
+cp "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" "$TMP/mnv3/optical_digits/"
+g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/mnv3/tflite_mobilenet_v3_int8" \
+  "$TINYMIND_DIR/examples/tflite_mobilenet_v3_int8/tflite_mobilenet_v3_int8.cpp" \
+  -I"$TINYMIND_DIR/examples/tflite_mobilenet_v3_int8" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=0 -DTINYMIND_ENABLE_STD=0
+if ! (cd "$TMP/mnv3/run/cpp" && ../../tflite_mobilenet_v3_int8 > stdout.txt); then
+  echo "DIFFERENT  tflite_mobilenet_v3_int8: the C++ example's outputs differ from TFLite Micro's"
+  status=1
+fi
+if ! "$ROOT/target/release/examples/tflite_mobilenet_v3_int8" "$TMP/mnv3/rust" \
+  "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" > "$TMP/mnv3/rust/stdout.txt"; then
+  echo "DIFFERENT  tflite_mobilenet_v3_int8: the Rust example's outputs differ from TFLite Micro's"
+  status=1
+fi
+for f in stdout.txt tflite_mobilenet_v3_int8.csv tflite_mobilenet_v3_int8_gates.csv tflite_mobilenet_v3_int8_summary.csv; do
+  if cmp -s "$TMP/mnv3/run/cpp/$f" "$TMP/mnv3/rust/$f"; then
+    same "tflite_mobilenet_v3_int8 $f"
+  else
+    echo "DIFFERENT  tflite_mobilenet_v3_int8 $f"
+    status=1
+  fi
+done
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/example_mobilenet_v3.py" "$TMP/mnv3/gen" >/dev/null
+for f in tflite_mobilenet_v3_model.rs tflite_mobilenet_v3_reference.rs; do
+  if cmp -s "$TMP/mnv3/gen/$f" "$ROOT/examples/common/$f"; then
+    same "tflite_mobilenet_v3_int8 examples/common/$f (regenerated)"
+  else
+    echo "DIFFERENT  tflite_mobilenet_v3_int8 examples/common/$f (regenerated)"
+    status=1
+  fi
+done
+
 echo "== tflite_streaming_int8 (TFLite importer, step())"
 # tinymind's example runs the model.hpp (forward over a window) and
 # model_stream.hpp (step, one frame per call) its train.py generated from the
@@ -1415,6 +1457,10 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp "$TMP/broadcast/stdout.txt" "$KEEP_CPP_OUTPUT/broadcast/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/palette"
   cp "$TMP/palette/stdout.txt" "$KEEP_CPP_OUTPUT/palette/stdout.txt"
+  mkdir -p "$KEEP_CPP_OUTPUT/tflite_mobilenet_v3"
+  for f in stdout.txt tflite_mobilenet_v3_int8_gates.csv tflite_mobilenet_v3_int8_summary.csv; do
+    cp "$TMP/mnv3/run/cpp/$f" "$KEEP_CPP_OUTPUT/tflite_mobilenet_v3/$f"
+  done
   echo "C++ outputs copied to $KEEP_CPP_OUTPUT"
 fi
 # Every comparison passed: the count the docs quote must be this one.
