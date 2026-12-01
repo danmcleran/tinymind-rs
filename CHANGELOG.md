@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-01
+
 ### Added
 
 - The general int8 convolution, `int8::QConv2DGeneral` (tinymind (C++)
@@ -937,7 +939,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.10...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.11...HEAD
+[0.3.11]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.10...v0.3.11
 [0.3.10]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.9...v0.3.10
 [0.3.9]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.8...v0.3.9
 [0.3.8]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.7...v0.3.8
