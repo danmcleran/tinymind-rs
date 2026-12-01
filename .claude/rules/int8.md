@@ -607,7 +607,10 @@ past the end). Checked by `tests/palette_sweep.rs` (54 lines, golden from
 -O3): 9 dense (bits 1-7, tensor tables, strides 6/11/40 < 2^bits, 1100-wide
 chunked), 5 conv (decoded general + pointwise, above the limit padded and
 strided), 4 depthwise (small, 130 and 110 channels above the limit, a 2x5
-kernel). Matched on the first run. Plants that fail it: straddle test `> 9`,
+kernel). CI's g++ 15.2 (Ubuntu 26.04) at -O3 -Werror flagged
+`-Wstringop-overflow` in qpalette.hpp `decodeRun` (dense 12x4 b5 tensor
+case, 12-byte row buffer): false positive, every write bounded; the sweep
+alone builds with `-Wno-stringop-overflow` (g++ 13 here is silent). Matched on the first run. Plants that fail it: straddle test `> 9`,
 table stride as `1 << BITS`, bit offset ignored, refill `<< 7`, every filter
 decoded with table 0, dense row start + 1, depthwise taps transposed (only
 with the non-square 2x5 case: the first large case was square, plant passed),
