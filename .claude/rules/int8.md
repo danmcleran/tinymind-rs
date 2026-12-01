@@ -391,6 +391,15 @@ recentred +1, depthwise tap +1, dot term +1, padding sides swapped, add left
 shift 16, table without midpoint correction; extra i16 clamp before qmin/qmax
 is equivalent. panic-never: every layer (planted `lut[x >> 6]` fails the
 link). Kani `mod int16x8` (7).
+**Padded max pool** (2026-11-30, `63aa6bb`): `int16x8::QMaxPool2D` gained
+`PT, PB, PL, PR` (default 0, as the int8 pools in phase 1; missed then, found
+when the 16x8 ONNX back end met a padded MaxPool the C++ generator emits).
+Same loop, `tap(.., PT, PL)` (None in the padding), const assert
+`padding_fits` (int8's, now pub(crate)) so every window has a tap. Sweep: 3
+padded cases appended after softmax (old 78 lines unchanged; 81, ASan+UBSan
+clean, -O1 = -O3). Plants that fail: PL/PT swapped, PT dropped, padded tap as
+0. Kani `max_pool16_never_panics` (2 s; planted `x[c + PT]` fails); panic-never
+3x3/2 pad 1 on 5x6 (same plant fails the link).
 
 ## `src/int8/mel.rs` (re-exported from `int8`)
 

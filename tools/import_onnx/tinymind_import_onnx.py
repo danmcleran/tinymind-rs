@@ -1469,7 +1469,11 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
             elif kind == "into":
                 code.append(call.replace("{x0}", read(srcs[0])).replace("{y}", "output") + ";")
             elif kind == "add":
-                code.append(f"{call}.forward({read(srcs[0])}, {read(srcs[1])}, output);")
+                b = f"&{extra}" if extra else read(srcs[1])
+                code.append(f"{call}.forward({read(srcs[0])}, {b}, output);")
+            elif kind == "concat":
+                for k, j in enumerate(srcs):
+                    code.append(f"{call}_{k}.forward({read(j)}, output);")
             else:  # elementwise
                 code.append(f"*output = *{read(srcs[0])};")
                 code.append("for x in " + ("output.as_flattened_mut().as_flattened_mut()"
@@ -1519,13 +1523,19 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
                 value = value.replace("{x0flat}", read_flat(srcs[0], extra))
             stmt = f"*{y} = {value};"
         elif kind == "add":
-            a, b = srcs
+            # A broadcast or constant operand b is smaller than the output, so
+            # the planner only ever writes over a (or over b when both are as
+            # large: QAdd, QMul).
+            a = srcs[0]
+            b = f"&{extra}" if extra else read(srcs[1])
             if in_place and in_place[0] == a:
-                stmt = f"{call}.forward_in_place({y}, {read(b)});"
+                stmt = f"{call}.forward_in_place({y}, {b});"
             elif in_place:
                 stmt = f"{call}.forward_in_place_b({read(a)}, {y});"
             else:
-                stmt = f"{call}.forward({read(a)}, {read(b)}, {y});"
+                stmt = f"{call}.forward({read(a)}, {b}, {y});"
+        elif kind == "concat":
+            stmt = " ".join(f"{call}_{k}.forward({read(j)}, {y});" for k, j in enumerate(srcs))
         else:  # elementwise: flat, in place or from its input
             x = srcs[0]
             if in_place:
@@ -1553,22 +1563,19 @@ def _flat_input(shapes, count):
     return "input"
 
 
-def _check_rust_back_end_covers(layer: OnnxQuantizedLayer) -> None:
-    """Refuse a record the parser (tinymind (C++)'s, v21.0) accepts but this
-    back end does not generate yet: a dilated or grouped convolution, a padded
-    pool, and an Add of a broadcast or constant operand. Without the check
-    their layers would be written as the plain ones, silently wrong. Every
-    other op the back end does not know reaches its 'no Rust back end' error.
-    """
-    g = layer.geometry
-    if "Groups" in g:
-        raise ValueError(f"{layer.name}: no Rust back end for a dilated or grouped {layer.op_type} "
-                         "(QConv2DGeneral) yet")
-    if layer.op_type in ("MaxPool", "AveragePool", "AvgPool2D") and any(
-            g.get(k, 0) for k in ("PadTop", "PadBottom", "PadLeft", "PadRight")):
-        raise ValueError(f"{layer.name}: no Rust back end for a padded {layer.op_type} yet")
-    if layer.op_type == "Add" and ("BroadcastSize" in g or not layer.input_b_name):
-        raise ValueError(f"{layer.name}: no Rust back end for an Add of a broadcast or constant operand yet")
+def _is_general_conv(layer: OnnxQuantizedLayer) -> bool:
+    """A Conv record with dilation or groups (QConv2DGeneral), as tinymind
+    (C++)'s code generator tells them apart."""
+    g = layer.geometry or {}
+    return layer.op_type == "Conv" and (g.get("DilationH", 1) != 1 or g.get("DilationW", 1) != 1
+                                        or g.get("Groups", 1) != 1)
+
+
+def _pool_pads(g) -> str:
+    """The pad const parameters of a pooling layer: none when it is unpadded,
+    so unpadded models generate the code they always did."""
+    pads = [g.get(k, 0) for k in ("PadTop", "PadBottom", "PadLeft", "PadRight")]
+    return "" if not any(pads) else ", " + ", ".join(str(int(v)) for v in pads)
 
 
 def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
@@ -1665,6 +1672,13 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                              "palette_bits excludes activation_bits=16, int4_dense and int4_conv")
         if streaming:
             raise ValueError("streaming covers int8 activations with int8 weights")
+    # tinymind (C++)'s emit_model_header's checks on the v21.0 records.
+    if any(l.op_type == "ConvTranspose" for l in layers) and (wide or streaming):
+        raise ValueError("a transposed convolution takes int8 activations; it excludes activation_bits=16 and "
+                         "streaming")
+    if any(_is_general_conv(l) for l in layers) and (wide or int4_conv or streaming or palette_bits is not None):
+        raise ValueError("a dilated or grouped convolution (QConv2DGeneral) takes int8 activations and weights; "
+                         "it excludes activation_bits=16, int4_conv, palette_bits and streaming")
     cg = _codegen() if (wide or int4_dense or int4_conv or palette_bits is not None) else None
     act = "i16" if wide else "i8"
     if wide:
@@ -1743,7 +1757,6 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
 
     for i, layer in enumerate(layers):
         g = layer.geometry
-        _check_rust_back_end_covers(layer)
         x = layer.sources[0]
         what = f"`{layer.name}` ({layer.op_type}, reads {' and '.join(label(j) for j in layer.sources)})"
         if layer.op_type in ("Conv", "DepthwiseConv", "AveragePool"):
@@ -1755,7 +1768,16 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             pads = f"{pt}, {pb}, {pl}, {pr}"
             geometry = (f"stride {sh}x{sw}, padding {pt}/{pb}/{pl}/{pr} (top/bottom/left/right), "
                         f"{h}x{w}x{c} -> {oh}x{ow}x{f}")
-            if layer.op_type == "Conv":
+            if _is_general_conv(layer):
+                dh, dw, groups = g.get("DilationH", 1), g.get("DilationW", 1), g.get("Groups", 1)
+                tag = f"CONV{i}"
+                decls.append(f"/// {what}: {kh}x{kw} convolution, dilation {dh}x{dw}, {groups} group"
+                             f"{'s' if groups != 1 else ''} of {c // groups} channel{'s' if c // groups != 1 else ''}, "
+                             f"{geometry}.")
+                decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, kh, kw, c // groups))} = "
+                             f"{_rust_nested(layer.weight)};")
+                ty, dims = "QConv2DGeneral", f"{c // groups}, {kh}, {kw}, {f}, {sh}, {sw}, {pads}, {dh}, {dw}, {groups}"
+            elif layer.op_type == "Conv":
                 # int16x8 has no separate pointwise type: there a 1x1 kernel is a
                 # QConv2D like any other.
                 pointwise = kh == kw == 1 and sh == sw == 1 and pt == pb == pl == pr == 0 and not wide
@@ -1785,6 +1807,18 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 decls.append(f"static {tag}_WEIGHTS: {_rust_type((c, kh, kw))} = {_rust_nested(layer.weight)};")
                 ty, dims = "QDepthwiseConv2D", f"{c}, {kh}, {kw}, {sh}, {sw}, {pads}"
             new_shape = ("map", oh, ow, f)
+        elif layer.op_type == "ConvTranspose":
+            h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
+            kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
+            f, oh, ow = g["NumFilters"], g["OutputHeight"], g["OutputWidth"]
+            pt, pl = g["PadTop"], g["PadLeft"]
+            reads(layer, x, ("map", h, w, c), "a transposed convolution")
+            tag = f"TCONV{i}"
+            decls.append(f"/// {what}: {kh}x{kw} transposed convolution, stride {sh}x{sw}, leading padding "
+                         f"{pt}/{pl} (top/left), {h}x{w}x{c} -> {oh}x{ow}x{f}.")
+            decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, kh, kw, c))} = {_rust_nested(layer.weight)};")
+            ty, dims = "QConvTranspose2D", f"{c}, {kh}, {kw}, {f}, {sh}, {sw}, {pt}, {pl}"
+            new_shape = ("map", oh, ow, f)
         elif layer.op_type == "Dense":
             n_in, n_out = g["NumInputs"], g["NumOutputs"]
             if x < 0 and -1 not in shapes:
@@ -1808,8 +1842,12 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             oh, ow = g["OutputHeight"], g["OutputWidth"]
             reads(layer, x, ("map", h, w, c), "a max pool")
             tag = f"MAXPOOL{i}"
-            decls.append(f"/// {what}: {kh}x{kw} max pool, stride {sh}x{sw}, {h}x{w}x{c} -> {oh}x{ow}x{c}.")
-            decls.append(f"static {tag}: QMaxPool2D<{kh}, {kw}, {sh}, {sw}> = QMaxPool2D;\n")
+            pads = _pool_pads(g)
+            padding = (f", padding {g['PadTop']}/{g['PadBottom']}/{g['PadLeft']}/{g['PadRight']} "
+                       "(top/bottom/left/right; a padded tap is no tap)") if pads else ""
+            decls.append(f"/// {what}: {kh}x{kw} max pool, stride {sh}x{sw}{padding}, {h}x{w}x{c} -> "
+                         f"{oh}x{ow}x{c}.")
+            decls.append(f"static {tag}: QMaxPool2D<{kh}, {kw}, {sh}, {sw}{pads}> = QMaxPool2D;\n")
             shapes[i] = ("map", oh, ow, c)
             out = new_buffer(i, shapes[i])
             body.append(f"    {tag}.forward({ref(x)}, &mut {out});")
@@ -1834,14 +1872,18 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 tag = f"AVGPOOL{i}"
                 clamp = f"qmin: {layer.act_min}, qmax: {layer.act_max}"
                 shapes[i] = ("map", oh, ow, c)
-                if kh == h and kw == w:
+                pads = _pool_pads(g)
+                if kh == h and kw == w and not pads:
                     decls.append(f"/// {what}: global average pool, {h}x{w}x{c} -> 1x1x{c}.")
                     decls.append(f"static {tag}: QGlobalAvgPool2D = QGlobalAvgPool2D {{ {clamp} }};\n")
                     call = f"[[{tag}.forward({{x0}})]]"
                 else:
-                    decls.append(f"/// {what}: {kh}x{kw} average pool, stride {sh}x{sw}, {h}x{w}x{c} -> "
+                    padding = (f", padding {g['PadTop']}/{g['PadBottom']}/{g['PadLeft']}/{g['PadRight']} "
+                               "(top/bottom/left/right; a padded tap is no tap)") if pads else ""
+                    decls.append(f"/// {what}: {kh}x{kw} average pool, stride {sh}x{sw}{padding}, {h}x{w}x{c} -> "
                                  f"{oh}x{ow}x{c}.")
-                    decls.append(f"static {tag}: QAvgPool2D<{kh}, {kw}, {sh}, {sw}> = QAvgPool2D {{ {clamp} }};\n")
+                    decls.append(f"static {tag}: QAvgPool2D<{kh}, {kw}, {sh}, {sw}{pads}> = "
+                                 f"QAvgPool2D {{ {clamp} }};\n")
                     out = new_buffer(i, shapes[i])
                     body.append(f"    {tag}.forward({ref(x)}, &mut {out});")
                     steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
@@ -1849,16 +1891,51 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"    let v{i} = {call.replace('{x0}', ref(x))};")
             steps.append((i, "value", call, None))
             continue
-        elif layer.op_type == "Add":
-            y = layer.sources[1]
-            if x >= 0 or y >= 0:
-                shape = shapes[x] if x >= 0 else shapes[y]
+        elif layer.op_type in ("Add", "Mul"):
+            y = layer.sources[1] if len(layer.sources) > 1 else None
+            if x >= 0:
+                shape = shapes[x]
+            elif y is not None and y >= 0:
+                shape = shapes[y]
             else:
-                raise ValueError(f"{layer.name}: an Add of the model's input to itself is not supported")
-            reads(layer, x, shape, "an Add")
-            reads(layer, y, shape, "an Add")
-            tag = f"ADD{i}"
-            if wide:
+                raise ValueError(f"{layer.name}: an {layer.op_type} of the model's input to itself is not supported")
+            size = int(np.prod(shape[1:]))
+            nb = (g or {}).get("BroadcastSize", size)
+            broadcast = nb != size or layer.weight is not None
+            reads(layer, x, shape, f"an {layer.op_type}")
+            if y is not None:
+                if broadcast:
+                    if y < 0 or int(np.prod(shapes[y][1:])) != nb:
+                        raise ValueError(f"{layer.name}: the broadcast operand of an {layer.op_type} must be a "
+                                         f"layer's output of {nb} values")
+                else:
+                    reads(layer, y, shape, f"an {layer.op_type}")
+            tag = f"{layer.op_type.upper()}{i}"
+            const_b = None
+            if layer.weight is not None:
+                const_b = f"{tag}_B"
+                vals = [int(v) for v in layer.weight.reshape(-1)]
+                if len(vals) != nb:
+                    raise ValueError(f"{layer.name}: a constant operand of {len(vals)} values, expected {nb}")
+                decls.append(f"/// `{layer.name}`'s constant operand, on the grid (scale "
+                             f"{_f32_literal(layer.input_b_scale)}, zero point {layer.input_b_zp}).")
+                decls.append(f"static {const_b}: [i8; {nb}] = {_rust_nested(np.array(vals))};")
+            b_text = ("a scalar" if nb == 1 else f"{nb} values") + (" (a constant)" if const_b else "")
+            if layer.op_type == "Mul":
+                if wide:
+                    raise ValueError(f"{layer.name}: activation_bits=16 does not cover a Mul")
+                if g["Size"] != size:
+                    raise ValueError(f"{layer.name}: a Mul of {g['Size']} values over {_shape_text(shape)}")
+                rq = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min,
+                                 layer.act_max)
+                ty = "QMulBroadcast" if broadcast else "QMul"
+                how = (f"times {b_text}, repeated over it" if broadcast else "elementwise product")
+                decls.append(f"/// {what}: {how}, {_shape_text(shape)}.")
+                decls.append(f"static {tag}: {ty} = {ty} {{ input_a_zero_point: {layer.input_zp}, "
+                             f"input_b_zero_point: {layer.input_b_zp}, requantizer: {rq} }};\n")
+            elif wide:
+                if broadcast:
+                    raise ValueError(f"{layer.name}: activation_bits=16 does not cover a broadcast or constant Add")
                 ga, gb = cg.int16_grid(layer.input_scale, layer.input_zp), cg.int16_grid(layer.input_b_scale,
                                                                                         layer.input_b_zp)
                 go = cg.int16_grid(layer.output_scale, layer.output_zp)
@@ -1873,9 +1950,11 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             else:
                 (ma, sa), (mb, sb), (mo, so) = build_qadd_params(layer.input_scale, layer.input_b_scale,
                                                                  layer.output_scale)
-                decls.append(f"/// {what}: elementwise sum, {_shape_text(shape)}; parameters as tinymind "
+                ty = "QAddBroadcast" if broadcast else "QAdd"
+                how = f"plus {b_text}, repeated over it" if broadcast else "elementwise sum"
+                decls.append(f"/// {what}: {how}, {_shape_text(shape)}; parameters as tinymind "
                              "(C++)'s\n/// buildQAddParams builds them.")
-                decls.append(f"static {tag}: QAdd = QAdd {{ input_a_zero_point: {layer.input_zp}, "
+                decls.append(f"static {tag}: {ty} = {ty} {{ input_a_zero_point: {layer.input_zp}, "
                              f"input_b_zero_point: {layer.input_b_zp}, left_shift: 20, input_a_multiplier: {ma}, "
                              f"input_a_shift: {sa}, input_b_multiplier: {mb}, input_b_shift: {sb}, "
                              f"output_requantizer: {_rq_literal(mo, so, layer.output_zp, layer.act_min, layer.act_max)} "
@@ -1886,8 +1965,43 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             else:
                 out = f"v{i}"
                 body.append(f"    let mut {out} = {_zeros(shape[1:], act)};")
-            body.append(f"    {tag}.forward({ref(x)}, {ref(y)}, &mut {out});")
-            steps.append((i, "add", tag, None))
+            b_ref = f"&{const_b}" if const_b else ref(y)
+            body.append(f"    {tag}.forward({ref(x)}, {b_ref}, &mut {out});")
+            steps.append((i, "add", tag, const_b))
+            continue
+        elif layer.op_type == "Concat":
+            if wide:
+                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a Concat")
+            chans, out_c = g["InputChannels"], g["OutputChannels"]
+            if len(chans) != len(layer.sources) or sum(chans) != out_c:
+                raise ValueError(f"{layer.name}: a Concat of {chans} channels into {out_c}")
+            first = shapes.get(layer.sources[0]) if layer.sources[0] >= 0 else None
+            if first is None or first[0] != "map" or first[1] * first[2] != g["Pixels"]:
+                raise ValueError(f"{layer.name}: only a channel Concat of layers' feature maps is supported")
+            h, w = first[1], first[2]
+            tag = f"CONCAT{i}"
+            decls.append(f"/// {what}: channel concatenation, {' + '.join(str(c) for c in chans)} -> {out_c} "
+                         f"channels over {h}x{w}; an input on the output's grid is copied, any other "
+                         "rescaled.")
+            offset = 0
+            for k, (j, c, sc, zp) in enumerate(zip(layer.sources, chans, g["InputScales"], g["InputZeroPoints"])):
+                if j < 0:
+                    raise ValueError(f"{layer.name}: only a channel Concat of layers' feature maps is supported")
+                reads(layer, j, ("map", h, w, c), "a Concat")
+                if _f32(sc) == _f32(layer.output_scale) and int(zp) == int(layer.output_zp):
+                    decls.append(f"static {tag}_{k}: QConcatSlice<{offset}> = QConcatSlice;")
+                else:
+                    m, sh = quantize_multiplier(float(sc) / float(layer.output_scale))
+                    decls.append(f"static {tag}_{k}: QConcatSliceRequantized<{offset}> = QConcatSliceRequantized "
+                                 f"{{ input_zero_point: {int(zp)}, requantizer: "
+                                 f"{_rq_literal(m, sh, layer.output_zp, -128, 127)} }};")
+                offset += c
+            decls[-1] += "\n"
+            shapes[i] = ("map", h, w, out_c)
+            out = new_buffer(i, shapes[i])
+            for k, j in enumerate(layer.sources):
+                body.append(f"    {tag}_{k}.forward({ref(j)}, &mut {out});")
+            steps.append((i, "concat", tag, len(layer.sources)))
             continue
         elif layer.op_type == "Softmax":
             s = shapes.get(x)
@@ -1917,7 +2031,9 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"    let v{i} = {tag}.forward({ref(x)});")
             steps.append((i, "value", f"{tag}.forward({{x0}})", None))
             continue
-        elif layer.op_type in ("Sigmoid", "Tanh", "Relu"):
+        elif layer.op_type in ("Sigmoid", "Tanh", "Relu", "HardSwish", "HardSigmoid"):
+            if layer.op_type in ("HardSwish", "HardSigmoid") and layer.lut is None:
+                raise ValueError(f"{layer.name}: a {layer.op_type} needs the parser's table")
             if x not in shapes:
                 raise ValueError(f"{layer.name}: the model must start with a layer that has weights")
             if layer.op_type == "Relu":
@@ -2087,7 +2203,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             if layer.bias is not None:
                 decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(layer.bias)};")
                 biases = f"Some(&{tag}_BIASES)"
-            if layer.per_channel or ty == "QDepthwiseConv2D":
+            if layer.per_channel or ty in ("QDepthwiseConv2D", "QConv2DGeneral", "QConvTranspose2D"):
                 if layer.per_channel:
                     rqs = "[" + ", ".join(_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
                                           for m, s in zip(layer.multipliers, layer.shifts)) + "]"

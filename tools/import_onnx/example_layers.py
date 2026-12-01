@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""The ONNX importer's models of tinymind (C++) v21.0's records: one model per
+group of new layers, quantized by ONNX Runtime (see make_models.py).
+
+  python3 -I tools/import_onnx/example_layers.py --rust tests/onnx_layers
+  python3 -I tools/import_onnx/example_layers.py --cpp DIR
+
+--rust writes, for each model, the module this repository's importer writes
+by default (DIR/<model>.rs: a buffer per shape on the stack) and its arena
+form (DIR/<model>_arena.rs: tinymind (C++)'s memory plan, hooks and
+forward_layer; needs Rust 1.88). One model runs with int16 activations
+(maxpools_16x8, activation_bits=16). tests/onnx_layers_golden.rs runs both on 16
+inputs per model, requires them to agree, and compares the arena form's
+per-layer output hashes (through its hook) and the outputs with
+tests/golden/onnx_layers/stdout.txt.
+
+--cpp writes DIR/onnx_<model>.hpp (and its weights header) with tinymind
+(C++)'s own code generator (apps/import_onnx/tinymind_model_codegen.py in the
+checkout at $TINYMIND_DIR, default ../tinymind), run in a fresh interpreter
+so its importer module, which shares this one's name, is the checkout's.
+scripts/cpp/onnx_layers.cpp runs those headers and prints what the Rust test
+prints; scripts/compare-with-cpp.sh compares it with the golden. Needs numpy
+and onnx.
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import tinymind_import_onnx as ti  # noqa: E402
+
+MODELS = {
+    "se": "A MobileNetV3-style block and a three-way concatenation: Conv 3x3 + hard-swish, a\n"
+          "squeeze-excite gate (global average pool, two pointwise convolutions, hard-sigmoid,\n"
+          "a per-channel broadcast Mul), an element-wise Mul, a Mul by a constant, a Concat of\n"
+          "three branches, global average pool, Linear, on a 3 x 8 x 7 input\n"
+          "(tools/import_onnx/models/se.onnx: QDQ format, per-channel weights, opset 14).",
+    "dilgroup": "A dilated 3x3 convolution, a grouped one (4 groups), a depthwise one with depth\n"
+                "multiplier 2 and a dilated depthwise one (QConv2DGeneral), global average pool,\n"
+                "Linear, on a 3 x 9 x 14 input\n"
+                "(tools/import_onnx/models/dilgroup.onnx: QDQ format, per-channel weights).",
+    "tconv": "Transposed convolutions (QConvTranspose2D): 3x3 stride 2 padding 1 with output\n"
+             "padding 1, 2x2 stride 2, 3x3 stride 1x2, global average pool, Linear, on a\n"
+             "3 x 5 x 4 input (tools/import_onnx/models/tconv.onnx: QDQ format, per-channel weights).",
+    "pools": "Padded and ceil_mode pools: Conv 3x3, a padded 3x3 max pool, a 3x3 / 2 max pool\n"
+             "whose last window runs past the input, a padded 3x3 / 2 average pool over input\n"
+             "taps only, pointwise Conv, global average pool, Linear, on a 2 x 9 x 14 input\n"
+             "(tools/import_onnx/models/pools.onnx: QDQ format, per-channel weights).",
+    "bcadd": "Adds of a broadcast or constant operand (QAddBroadcast): a per-channel constant,\n"
+             "a scalar constant, and a pooled 1 x 1 x C map added to the map it came from, on a\n"
+             "3 x 8 x 7 input (tools/import_onnx/models/bcadd.onnx: QOperator format,\n"
+             "per-channel weights).",
+    "maxpools_16x8": "Padded max pools with int16 activations (16x8): Conv 3x3, a padded 3x3 max pool,\n"
+                     "a 3x3 / 2 max pool whose last window runs past the input, pointwise Conv, global\n"
+                     "average pool, Linear, on a 2 x 9 x 14 input\n"
+                     "(tools/import_onnx/models/maxpools.onnx: QDQ format, per-channel weights).",
+}
+
+# model -> (its .onnx file, options of emit_rust_module / tinymind (C++)'s
+# emit_model_header, the C++ generator's nested namespace); a model not
+# listed is its own file with no options.
+VARIANTS = {
+    "maxpools_16x8": ("maxpools", dict(activation_bits=16), "int16x8"),
+}
+
+
+def variant(model: str):
+    return VARIANTS.get(model, (model, {}, ""))
+
+
+def model_path(model: str) -> str:
+    return os.path.join(HERE, "models", f"{model}.onnx")
+
+
+def write_cpp(model: str, out_dir: str) -> None:
+    tm = os.environ.get("TINYMIND_DIR", os.path.join(ROOT, "..", "tinymind"))
+    onnx, opts, nested = variant(model)
+    extra = f", nested_namespace={nested!r}, **{opts!r}" if nested else ""
+    script = (
+        "import sys\n"
+        f"sys.path.insert(0, {os.path.join(tm, 'apps', 'import_onnx')!r})\n"
+        "import tinymind_model_codegen as cg\n"
+        f"cg.import_onnx_model_with_code({model_path(onnx)!r}, "
+        f"{os.path.join(out_dir, f'onnx_{model}_weights.hpp')!r}, "
+        f"{os.path.join(out_dir, f'onnx_{model}.hpp')!r}, {('onnx_' + model)!r}{extra})\n")
+    subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rust", help="write <model>.rs and <model>_arena.rs into this directory")
+    ap.add_argument("--cpp", help="write tinymind (C++)'s onnx_<model>.hpp into this directory")
+    args = ap.parse_args()
+    if not args.rust and not args.cpp:
+        ap.error("give --rust and/or --cpp")
+    for model, note in MODELS.items():
+        if args.rust:
+            os.makedirs(args.rust, exist_ok=True)
+            onnx, opts, _ = variant(model)
+            for arena in (False, True):
+                path = os.path.join(args.rust, f"{model}{'_arena' if arena else ''}.rs")
+                layers = ti.import_onnx_model(model_path(onnx), path, f"onnx_{model}",
+                                              "The importer's test model " + note, arena=arena, **opts)
+            print(f"wrote {model}.rs, {model}_arena.rs: {', '.join(layer.op_type for layer in layers)}")
+        if args.cpp:
+            write_cpp(model, args.cpp)
+            print(f"wrote {args.cpp}/onnx_{model}.hpp")
+
+
+if __name__ == "__main__":
+    main()

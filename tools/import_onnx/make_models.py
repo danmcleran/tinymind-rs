@@ -33,6 +33,7 @@ models; ONNX Runtime's calibration may differ between its versions.
 """
 
 import os
+import sys
 
 import numpy as np
 import torch
@@ -119,17 +120,157 @@ class ResNetSoftmax(ResNet):
         super().__init__(softmax=True)
 
 
+# The models of tinymind (C++) v21.0's records (from the test models of
+# apps/import_onnx/test_import_onnx.py, which check them against ONNX
+# Runtime): each exercises what the importer's back end writes as
+# QConv2DGeneral, QConvTranspose2D, padded pools, QAddBroadcast,
+# QMulBroadcast, QConcatSlice and the hard-swish / hard-sigmoid tables.
+
+
+class SqueezeExcite(nn.Module):
+    """A MobileNetV3 block and a YOLO-style concatenation: hard-swish, a
+    squeeze-excite gate (global pool, 1x1 convolutions, hard-sigmoid, a
+    [1, C, 1, 1] x [1, C, H, W] broadcast Mul), an element-wise Mul, a Mul by
+    a constant, and a Concat of three branches."""
+
+    def __init__(self):
+        super().__init__()
+        self.c = nn.Conv2d(3, 8, 3, padding=1)
+        self.a = nn.Conv2d(8, 4, 1)
+        self.b = nn.Conv2d(4, 8, 1)
+        self.z = nn.Conv2d(3, 6, 1)
+        self.u = nn.Conv2d(3, 5, 1)
+        self.v = nn.Conv2d(3, 5, 1)
+        self.f = nn.Linear(19, 4)
+        self.register_buffer("k", torch.tensor(0.75))
+
+    def forward(self, x):
+        y = nn.functional.hardswish(self.c(x))
+        g = nn.functional.adaptive_avg_pool2d(y, 1)
+        g = nn.functional.hardsigmoid(self.b(torch.relu(self.a(g))))
+        y = y * g
+        w = self.u(x) * self.v(x) * self.k
+        y = torch.cat([y, self.z(x), w], 1)
+        return self.f(nn.functional.adaptive_avg_pool2d(y, 1).flatten(1))
+
+
+class DilatedGrouped(nn.Module):
+    """A dilated 3x3 convolution, a grouped one (4 groups), a depthwise one
+    with depth multiplier 2 and a dilated depthwise one."""
+
+    def __init__(self):
+        super().__init__()
+        self.d = nn.Conv2d(3, 8, 3, padding=2, dilation=2)
+        self.g = nn.Conv2d(8, 8, 3, padding=1, groups=4)
+        self.m = nn.Conv2d(8, 16, 3, padding=1, groups=8)
+        self.dd = nn.Conv2d(16, 16, 3, padding=(2, 3), dilation=(2, 3), groups=16)
+        self.f = nn.Linear(16, 4)
+
+    def forward(self, x):
+        h = torch.relu(self.d(x))
+        h = torch.relu(self.g(h))
+        h = torch.relu(self.m(h))
+        h = torch.relu(self.dd(h))
+        return self.f(nn.functional.adaptive_avg_pool2d(h, 1).flatten(1))
+
+
+class Transposed(nn.Module):
+    """Transposed convolutions: a 3x3 at stride 2 with padding 1 and
+    output_padding 1 (exact 2x upsampling), a 2x2 at stride 2, and a 3x3 at
+    strides 1 and 2 with no padding."""
+
+    def __init__(self):
+        super().__init__()
+        self.a = nn.ConvTranspose2d(3, 6, 3, stride=2, padding=1, output_padding=1)
+        self.b = nn.ConvTranspose2d(6, 4, 2, stride=2)
+        self.c = nn.ConvTranspose2d(4, 5, 3, stride=(1, 2))
+        self.f = nn.Linear(5, 3)
+
+    def forward(self, x):
+        h = torch.relu(self.a(x))
+        h = torch.relu(self.b(h))
+        h = self.c(h)
+        return self.f(nn.functional.adaptive_avg_pool2d(h, 1).flatten(1))
+
+
+class Pools(nn.Module):
+    """Padded and ceil_mode pooling over odd sizes: a padded 3x3 / 2 max pool,
+    a 3x3 / 2 max pool whose last window runs past the input, and a padded
+    3x3 / 2 average pool that averages its input taps only
+    (count_include_pad=False)."""
+
+    def __init__(self):
+        super().__init__()
+        self.c = nn.Conv2d(2, 6, 3, padding=1)
+        self.pw = nn.Conv2d(6, 6, 1)
+        self.f = nn.Linear(6, 4)
+
+    def forward(self, x):
+        h = torch.relu(self.c(x))
+        h = nn.functional.max_pool2d(h, 3, 1, 1)
+        h = nn.functional.max_pool2d(h, 3, 2, ceil_mode=True)
+        h = nn.functional.avg_pool2d(h, 3, 2, 1, ceil_mode=True, count_include_pad=False)
+        h = torch.relu(self.pw(h))
+        return self.f(nn.functional.adaptive_avg_pool2d(h, 1).flatten(1))
+
+
+class MaxPools(nn.Module):
+    """Padded max pools for the 16x8 back end (int16 QMaxPool2D with
+    padding): a padded 3x3 / 1 max pool and a ceil_mode 3x3 / 2 one, with only
+    layers the 16x8 code generator covers around them."""
+
+    def __init__(self):
+        super().__init__()
+        self.c = nn.Conv2d(2, 6, 3, padding=1)
+        self.pw = nn.Conv2d(6, 5, 1)
+        self.f = nn.Linear(5, 4)
+
+    def forward(self, x):
+        h = torch.relu(self.c(x))
+        h = nn.functional.max_pool2d(h, 3, 1, 1)
+        h = nn.functional.max_pool2d(h, 3, 2, ceil_mode=True)
+        h = torch.relu(self.pw(h))
+        return self.f(nn.functional.adaptive_avg_pool2d(h, 1).flatten(1))
+
+
+class BroadcastAdds(nn.Module):
+    """Adds with a constant or broadcast operand: a per-channel [1, C, 1, 1]
+    parameter, a scalar constant, and a pooled [1, C, 1, 1] activation added
+    to the map it came from (broadcast operand first)."""
+
+    def __init__(self):
+        super().__init__()
+        self.c = nn.Conv2d(3, 6, 3, padding=1)
+        self.shift = nn.Parameter(torch.linspace(-0.6, 0.9, 6).reshape(1, 6, 1, 1))
+        self.pw = nn.Conv2d(6, 6, 1)
+        self.f = nn.Linear(6, 4)
+
+    def forward(self, x):
+        h = self.c(x) + self.shift
+        h = torch.relu(h) + 0.5
+        h = self.pw(h)
+        h = nn.functional.adaptive_avg_pool2d(h, 1) + h
+        return self.f(nn.functional.adaptive_avg_pool2d(torch.relu(h), 1).flatten(1))
+
+
 # name -> (module, input shape, ONNX Runtime format, per-channel weights,
-# gain). PyTorch's default initialization shrinks the signal layer by layer,
-# so the weights are scaled by the gain: otherwise the cnn's softmax gives
-# nearly the same output for every input, and a comparison of outputs would
-# check little.
+# gain, torch seed, opset). PyTorch's default initialization shrinks the
+# signal layer by layer, so the weights are scaled by the gain: otherwise the
+# cnn's softmax gives nearly the same output for every input, and a
+# comparison of outputs would check little. Opset 14 exports hard-swish as a
+# HardSwish op (13 writes x * HardSigmoid(x)).
 MODELS = {
-    "cnn": (Cnn, (1, 2, 8, 10), QuantFormat.QDQ, True, 3.0),
-    "cnn_qop": (CnnQop, (1, 1, 6, 6), QuantFormat.QOperator, False, 2.0),
-    "mlp": (Mlp, (1, 7), QuantFormat.QDQ, False, 1.0),
-    "resnet": (ResNet, (1, 2, 8, 24), QuantFormat.QDQ, True, 2.0),
-    "resnet_qop": (ResNetSoftmax, (1, 2, 8, 24), QuantFormat.QOperator, False, 2.0),
+    "cnn": (Cnn, (1, 2, 8, 10), QuantFormat.QDQ, True, 3.0, 1, 13),
+    "cnn_qop": (CnnQop, (1, 1, 6, 6), QuantFormat.QOperator, False, 2.0, 2, 13),
+    "mlp": (Mlp, (1, 7), QuantFormat.QDQ, False, 1.0, 3, 13),
+    "resnet": (ResNet, (1, 2, 8, 24), QuantFormat.QDQ, True, 2.0, 4, 13),
+    "resnet_qop": (ResNetSoftmax, (1, 2, 8, 24), QuantFormat.QOperator, False, 2.0, 5, 13),
+    "se": (SqueezeExcite, (1, 3, 8, 7), QuantFormat.QDQ, True, 1.0, 6, 14),
+    "dilgroup": (DilatedGrouped, (1, 3, 9, 14), QuantFormat.QDQ, True, 1.0, 7, 13),
+    "tconv": (Transposed, (1, 3, 5, 4), QuantFormat.QDQ, True, 1.0, 8, 13),
+    "pools": (Pools, (1, 2, 9, 14), QuantFormat.QDQ, True, 1.0, 9, 13),
+    "bcadd": (BroadcastAdds, (1, 3, 8, 7), QuantFormat.QOperator, True, 1.0, 10, 13),
+    "maxpools": (MaxPools, (1, 2, 9, 14), QuantFormat.QDQ, True, 1.0, 11, 13),
 }
 
 
@@ -143,15 +284,15 @@ class Reader(CalibrationDataReader):
 
 
 def build(name: str, out_dir: str) -> str:
-    module, shape, fmt, per_channel, gain = MODELS[name]
-    torch.manual_seed(sorted(MODELS).index(name) + 1)
+    module, shape, fmt, per_channel, gain, seed, opset = MODELS[name]
+    torch.manual_seed(seed)
     model = module().eval()
     with torch.no_grad():
         for p in model.parameters():
             p.mul_(gain)
     fp32 = os.path.join(out_dir, f"{name}_fp32.onnx")
     torch.onnx.export(model, torch.zeros(shape), fp32, input_names=["input"],
-                      output_names=["output"], opset_version=13, dynamo=False)
+                      output_names=["output"], opset_version=opset, dynamo=False)
     out = os.path.join(out_dir, f"{name}.onnx")
     quantize_static(fp32, out, Reader(shape, 7), quant_format=fmt,
                     weight_type=QuantType.QInt8, activation_type=QuantType.QInt8,
@@ -161,7 +302,7 @@ def build(name: str, out_dir: str) -> str:
 
 
 def main():
-    out_dir = os.path.join(HERE, "models")
+    out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "models")
     os.makedirs(out_dir, exist_ok=True)
     for name in MODELS:
         path = build(name, out_dir)

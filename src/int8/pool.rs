@@ -51,7 +51,14 @@ fn saturate_low_first(v: i32, qmin: i8, qmax: i8) -> i8 {
 
 /// Whether a pool's padding is valid: each side below the window's extent
 /// on its axis, so every window holds an input tap (the C++ asserts it).
-const fn padding_fits(ph: usize, pw: usize, pt: usize, pb: usize, pl: usize, pr: usize) -> bool {
+pub(crate) const fn padding_fits(
+    ph: usize,
+    pw: usize,
+    pt: usize,
+    pb: usize,
+    pl: usize,
+    pr: usize,
+) -> bool {
     pt < ph && pb < ph && pl < pw && pr < pw
 }
 

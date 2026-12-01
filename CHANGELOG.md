@@ -48,6 +48,21 @@ break the API).
   tinymind (C++)'s exact 1-D k-means (copied unchanged). `onnx_digits_int8` runs a
   fourth model, the int8 model with 3-bit palettized weights (97.33% for
   1,678 weight bytes), byte-identical with the C++ example's output.
+- Padding for `int16x8::QMaxPool2D`: four more const parameters, `PT`,
+  `PB`, `PL` and `PR`, defaulting to 0 (as for the int8 pools in this
+  release), checked against tinymind (C++)'s int16 `QMaxPool2D` by
+  `tests/int16x8_sweep.rs`.
+- The ONNX importer writes the layers of tinymind (C++) v21.0: dilated,
+  grouped and depth-multiplier convolutions (`QConv2DGeneral`), transposed
+  convolutions (`QConvTranspose2D`), padded and `ceil_mode` max and average
+  pools, additions and multiplications of a broadcast or constant operand
+  (`QAddBroadcast`, `QMulBroadcast`) and element-wise multiplications
+  (`QMul`), channel concatenations of any number of maps (`QConcatSlice`,
+  `QConcatSliceRequantized`), and hard-swish and hard-sigmoid tables, in the
+  default and the arena form, as tinymind (C++)'s code generator writes them.
+  With `activation_bits=16` it writes padded max pools too.
+  `tests/onnx_layers_golden.rs` checks every layer's output of six such
+  models (one with int16 activations) against the C++ generator's.
 
 ### Changed
 

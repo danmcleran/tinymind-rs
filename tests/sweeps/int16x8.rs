@@ -304,6 +304,10 @@ fn max_pool<
     const PW: usize,
     const SH: usize,
     const SW: usize,
+    const PT: usize,
+    const PB: usize,
+    const PL: usize,
+    const PR: usize,
     const OH: usize,
     const OW: usize,
 >(
@@ -313,7 +317,7 @@ fn max_pool<
 ) {
     let x = nested::<H, W, C, i16>(|| rng.i16());
     let mut y = [[[0i16; C]; OW]; OH];
-    QMaxPool2D::<PH, PW, SH, SW>.forward(&x, &mut y);
+    QMaxPool2D::<PH, PW, SH, SW, PT, PB, PL, PR>.forward(&x, &mut y);
     let mut h = Hash::new();
     h.add_all(y.iter().flatten().flatten());
     writeln!(out, "maxpool {name} 0x{:08X}", h.0).unwrap();
@@ -465,12 +469,16 @@ pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
     depthwise::<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1, 6, 5>(out, rng, "3x3-pad");
     depthwise::<8, 8, 4, 5, 5, 2, 1, 2, 2, 0, 1, 4, 5>(out, rng, "5x5-strided");
     depthwise::<17, 18, 2, 17, 17, 1, 1, 0, 0, 1, 1, 1, 4>(out, rng, "289-taps");
-    max_pool::<6, 6, 3, 2, 2, 2, 2, 3, 3>(out, rng, "2x2");
-    max_pool::<7, 5, 2, 3, 2, 2, 1, 3, 4>(out, rng, "3x2-strided");
+    max_pool::<6, 6, 3, 2, 2, 2, 2, 0, 0, 0, 0, 3, 3>(out, rng, "2x2");
+    max_pool::<7, 5, 2, 3, 2, 2, 1, 0, 0, 0, 0, 3, 4>(out, rng, "3x2-strided");
     adds(out, rng, cal);
     luts(out, rng, cal);
     softmax_rows::<1>(out, rng, cal, "1");
     softmax_rows::<2>(out, rng, cal, "2");
     softmax_rows::<10>(out, rng, cal, "10");
     softmax_rows::<300>(out, rng, cal, "300");
+    // Padded max pools, after everything else (as the C++ sweep).
+    max_pool::<7, 5, 2, 3, 3, 2, 2, 1, 1, 1, 1, 4, 3>(out, rng, "3x3-s2-pad");
+    max_pool::<6, 9, 3, 3, 3, 2, 2, 0, 1, 0, 1, 3, 4>(out, rng, "3x3-s2-ceil");
+    max_pool::<5, 4, 2, 2, 3, 1, 1, 1, 0, 2, 0, 5, 4>(out, rng, "2x3-asym");
 }

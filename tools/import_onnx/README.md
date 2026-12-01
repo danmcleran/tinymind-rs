@@ -123,15 +123,21 @@ connection too):
 
 | ONNX (QDQ / QOperator) | Rust |
 |---|---|
-| `Conv` / `QLinearConv` (group 1, no dilation, explicit padding) | `QConv2D` or `QConv2DPerChannel`; `QPointwiseConv2D` / `QPointwiseConv2DPerChannel` for a 1x1, stride 1, unpadded convolution |
+| `Conv` / `QLinearConv` (group 1, no dilation; explicit padding or `auto_pad` `SAME_*`) | `QConv2D` or `QConv2DPerChannel`; `QPointwiseConv2D` / `QPointwiseConv2DPerChannel` for a 1x1, stride 1, unpadded convolution |
 | `Conv` / `QLinearConv` with group = channels = filters (depthwise) | `QDepthwiseConv2D` |
-| `MaxPool` (no padding, same grid in and out) | `QMaxPool2D` |
-| `AveragePool` / `GlobalAveragePool` / `QLinearAveragePool` / `QLinearGlobalAveragePool` (no padding) | `QDepthwiseConv2D` with every tap weighing 64, as tinymind (C++)'s importer records it: its requantizer divides by the window and moves to the output's grid in one rounding |
+| `Conv` / `QLinearConv`, dilated or grouped (other groupings, a depthwise convolution with a depth multiplier) | `QConv2DGeneral` |
+| `ConvTranspose` (QDQ; ONNX Runtime's QOperator form leaves it in float, which is refused) | `QConvTranspose2D` |
+| `MaxPool` (same grid in and out; padded or `ceil_mode` too) | `QMaxPool2D`, with padding where a window runs past the input |
+| `AveragePool` / `GlobalAveragePool` / `QLinearAveragePool` / `QLinearGlobalAveragePool` | `QDepthwiseConv2D` with every tap weighing 64, as tinymind (C++)'s importer records it: its requantizer divides by the window and moves to the output's grid in one rounding; a padded or `ceil_mode` pool with `count_include_pad = 0` becomes a padded `QAvgPool2D` |
 | `Add` / `QLinearAdd` of two activations of the same shape | `QAdd`, parameters as tinymind (C++)'s `buildQAddParams` builds them |
+| `Add` / `QLinearAdd` of a scalar or per-channel operand, a constant or an activation | `QAddBroadcast`, the operand repeated over the other |
+| `Mul` / `QLinearMul` (element-wise, of a broadcast scalar or per-channel operand, or of a constant: a squeeze-and-excite gate) | `QMul` or `QMulBroadcast` |
+| `Concat` / `QLinearConcat` of feature maps along the channels | one `QConcatSlice` per input on the output's grid, else `QConcatSliceRequantized` |
 | `Gemm` / `QGemm`, `MatMul` / `QLinearMatMul`, with a bias `Add` / `QLinearAdd` after a `MatMul` folded in | `QDense` or `QDensePerChannel` |
 | `Relu` fused into the layer before it (ONNX Runtime does this) | the requantizer's lower bound |
 | a standalone `Relu` (same grid in and out) | `qrelu` |
 | `Sigmoid` / `QLinearSigmoid`, `Tanh` | a 256-entry table (`apply_lut`), built as tinymind (C++)'s `buildQSigmoidLUT` / `buildQTanhLUT` build it |
+| `HardSwish`, `HardSigmoid` (opset 13 exports hard-swish as `x * HardSigmoid(x)`: a table and a `Mul`) | the 256-entry table tinymind (C++)'s parser computes |
 | `Softmax` / `QLinearSoftmax` over a vector, as the last layer | `QSoftmax` (TFLite Micro's int8 softmax) |
 | `Flatten`, `Reshape` to 2D, `Identity` | no layer: a dense layer reads the feature map in place |
 
@@ -145,13 +151,15 @@ network passes through many shapes; those modules need Rust 1.88, while the
 default ones build on the crate's 1.85.)
 
 Anything else is refused with a `ValueError` naming the node, never skipped:
-other operators (`Concat`, ...), padded or `ceil_mode` pooling, other
-groupings and dilated convolutions, `auto_pad` `SAME_*`, an `Add` that
-broadcasts or adds a constant (other than a `MatMul`'s bias), uint8 tensors,
-weight zero points other than 0, a softmax over another axis than the last, a
-model with two inputs or outputs or with a layer whose output nothing reads,
-and a tensor requantized between two layers (a layer must read its input in
-the grid the layer that wrote it wrote it in).
+other operators, uint8 tensors, weight zero points other than 0, a softmax
+over another axis than the last, a model with two inputs or outputs or with a
+layer whose output nothing reads, and a tensor requantized between two layers
+(a layer must read its input in the grid the layer that wrote it wrote it
+in). As tinymind (C++)'s code generator does, a dilated or grouped
+convolution refuses `activation_bits=16`, `int4_conv`, `palette_bits` and
+streaming, a transposed one `activation_bits=16` and streaming, and with
+`activation_bits=16` a broadcast or constant `Add`, a `Mul`, a `Concat` and
+the hard-swish and hard-sigmoid tables are refused.
 
 Two results differ from ONNX Runtime's by design:
 
@@ -175,20 +183,31 @@ Two results differ from ONNX Runtime's by design:
   three models of tinymind (C++)'s `examples/onnx_digits_int8` (int8, int4,
   16x8, all with `arena=True`) from the `.onnx` files that example commits,
   and `onnx_digits_reference.rs` from its `reference.hpp`.
-- `models/*.onnx`: five small example models (`cnn`: QDQ, per-channel
+- `models/*.onnx`: ten small models, the first five the examples' (`cnn`: QDQ, per-channel
   weights, strided, pointwise and padded convolutions, tanh, sigmoid, softmax;
   `cnn_qop`: QOperator, per-tensor weights, sigmoid; `mlp`: a MatMul with a
   separate bias Add, tanh, softmax; `resnet` (QDQ, per-channel) and
   `resnet_qop` (QOperator, per-tensor, `QLinearSoftmax`): max pooling, a
   depthwise and a pointwise convolution added to the tanh of the block's
-  input, a sigmoid, average and global average pooling), built by
-  `make_models.py` (needs torch and onnxruntime).
+  input, a sigmoid, average and global average pooling), the other five
+  the test models of the records of tinymind (C++) v21.0 (`se`: hard-swish,
+  a squeeze-and-excite gate, element-wise, broadcast and constant `Mul`, a
+  three-way `Concat`; `dilgroup`: dilated, grouped and depth-multiplier
+  convolutions; `tconv`: transposed convolutions; `pools`: padded and
+  `ceil_mode` max and average pools; `bcadd`: broadcast and constant `Add`;
+  `maxpools`: padded max pools between layers the 16x8 form covers),
+  built by `make_models.py` (needs torch and onnxruntime).
 - `example_onnx.py`: writes `examples/common/imported_onnx_*_model.rs`
   (`--rust`), or tinymind (C++)'s header for a model plus a C++ forward pass
   over tinymind (C++)'s layers (`--cpp`), which `scripts/cpp/imported_onnx.cpp`
   runs. Four variants run the models with the options above (`cnn_int4`,
   `resnet_int4`, `cnn_16x8`, `resnet_qop_16x8`); for them `--cpp` runs
   tinymind (C++)'s own code generator, which writes the whole C++ model.
+- `example_layers.py`: writes `tests/onnx_layers/*.rs`, the five test
+  models and `maxpools` with int16 activations (`maxpools_16x8`), each in the
+  default and the arena form (`--rust`), or tinymind (C++)'s
+  code generator's `onnx_<model>.hpp` for each (`--cpp`), which
+  `scripts/cpp/onnx_layers.cpp` runs.
 - `test_onnx.py`: checks the example modules against ONNX Runtime and the
   importer's refusals (needs onnxruntime and cargo).
 
@@ -214,6 +233,17 @@ Two results differ from ONNX Runtime's by design:
   placement, the in-place addition's operands swapped, 16x8 offsets in bytes
   instead of elements) fail `tests/onnx_digits_golden.rs`. `tests/imported_onnx_golden.rs` checks the example against the C++
   output in `cargo test`.
+- `scripts/compare-with-cpp.sh` runs the six test models through
+  tinymind (C++)'s own code generator and traces every layer's output (its
+  size, distinct values and hash) through the generated `forward()`'s hook,
+  16 inputs per model; `tests/onnx_layers_golden.rs` runs the modules written
+  here, requires the default and arena forms to agree, traces the arena form
+  through its hook, and must print the same (`tests/golden/onnx_layers/`).
+  The twelve modules are regenerated and compared. Planted defects in the back
+  end (dilation height and width swapped, a transposed convolution's top
+  padding dropped, pool padding in the wrong order, a constant operand
+  reversed, a `Mul`'s zero points swapped, a requantized concatenation slice
+  with zero point 0, a copied slice one channel early) each fail it.
 - `test_onnx.py`: on the same inputs, every output of `onnx_cnn_qop` and
   `onnx_resnet` is within one step of ONNX Runtime's (46 of 48 and 61 of 64
   equal), and the softmax models' probabilities are within 1.5/256 of ONNX

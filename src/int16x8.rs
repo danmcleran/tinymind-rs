@@ -27,6 +27,7 @@
 //! the parameters from float scales.
 
 use crate::int8::conv::{tap, window_fits};
+use crate::int8::pool::padding_fits;
 use crate::int8::{
     multiply_by_quantized_multiplier, rounding_high_mul_divide_by_pot, saturating_shl,
 };
@@ -606,16 +607,36 @@ impl<
 }
 
 /// 16x8 max pooling over `PH` x `PW` windows (C++ `QMaxPool2D` with int16
-/// storage): the int8 [`QMaxPool2D`](crate::int8::QMaxPool2D)'s shapes, in
+/// storage): the int8 [`QMaxPool2D`](crate::int8::QMaxPool2D)'s shapes and
+/// padding (`PT`, `PB`, `PL`, `PR`, default none; a padded tap is no tap), in
 /// the input's scale.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct QMaxPool2D<const PH: usize, const PW: usize, const SH: usize = PH, const SW: usize = PW>;
+pub struct QMaxPool2D<
+    const PH: usize,
+    const PW: usize,
+    const SH: usize = PH,
+    const SW: usize = PW,
+    const PT: usize = 0,
+    const PB: usize = 0,
+    const PL: usize = 0,
+    const PR: usize = 0,
+>;
 
-impl<const PH: usize, const PW: usize, const SH: usize, const SW: usize>
-    QMaxPool2D<PH, PW, SH, SW>
+impl<
+    const PH: usize,
+    const PW: usize,
+    const SH: usize,
+    const SW: usize,
+    const PT: usize,
+    const PB: usize,
+    const PL: usize,
+    const PR: usize,
+> QMaxPool2D<PH, PW, SH, SW, PT, PB, PL, PR>
 {
-    /// One forward pass: `output` is `[(H - PH) / SH + 1][(W - PW) / SW +
-    /// 1][C]`, or the call does not compile.
+    /// One forward pass: `output` is `[(H + PT + PB - PH) / SH + 1][(W + PL +
+    /// PR - PW) / SW + 1][C]`, or the call does not compile. Each padding must
+    /// be below the window's extent on its axis, so every window holds an
+    /// input tap.
     pub fn forward<
         const H: usize,
         const W: usize,
@@ -629,18 +650,22 @@ impl<const PH: usize, const PW: usize, const SH: usize, const SW: usize>
     ) {
         const {
             assert!(
-                window_fits(H, PH, SH, 0, 0, OH) && window_fits(W, PW, SW, 0, 0, OW),
-                "QMaxPool2D: the output size does not match the input, window and strides"
+                padding_fits(PH, PW, PT, PB, PL, PR)
+                    && window_fits(H, PH, SH, PT, PB, OH)
+                    && window_fits(W, PW, SW, PL, PR, OW),
+                "QMaxPool2D: the output size does not match the input, window, strides and padding, or the padding is not below the window"
             )
         };
         for (oh, row) in output.iter_mut().enumerate() {
             for (ow, pixel) in row.iter_mut().enumerate() {
                 for (c, y) in pixel.iter_mut().enumerate() {
+                    // Starting from i16::MIN instead of the C++'s first tap
+                    // gives the same maximum: every window holds a tap.
                     let mut best = i16::MIN;
                     for kh in 0..PH {
                         for kw in 0..PW {
-                            if let Some(&v) =
-                                tap(input, oh * SH + kh, ow * SW + kw, 0, 0).and_then(|x| x.get(c))
+                            if let Some(&v) = tap(input, oh * SH + kh, ow * SW + kw, PT, PL)
+                                .and_then(|x| x.get(c))
                             {
                                 best = best.max(v);
                             }
