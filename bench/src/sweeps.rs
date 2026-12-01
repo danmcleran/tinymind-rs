@@ -50,6 +50,9 @@ mod mel;
 #[path = "../../tests/sweeps/oracle.rs"]
 mod oracle;
 #[cfg(feature = "sweeps-b")]
+#[path = "../../tests/sweeps/palette.rs"]
+mod palette;
+#[cfg(feature = "sweeps-b")]
 #[path = "../../tests/sweeps/qanomaly.rs"]
 mod qanomaly;
 #[cfg(feature = "sweeps-a")]
@@ -666,7 +669,7 @@ fn run_a(out: &mut Uart, laps: &mut Laps) {
 
 /// tinymind (C++) v19.0's sweeps (log-mel, 16x8, anomaly scores, int4) and
 /// v21.0's (general and transposed convolutions, padded pools, broadcasts,
-/// concatenation slices).
+/// concatenation slices, palettized weights).
 #[cfg(feature = "sweeps-b")]
 fn run_b(out: &mut Uart, laps: &mut Laps) {
     // The random-table configurations (rand16, rand64).
@@ -723,4 +726,11 @@ fn run_b(out: &mut Uart, laps: &mut Laps) {
     );
     broadcast::report(&mut e);
     laps.lap(out, "broadcast", |out| e.report(out, "broadcast"));
+
+    let mut e = Expect::keeping(
+        include_str!("../../tests/golden/palette/stdout.txt"),
+        |_| true,
+    );
+    palette::run(&mut e);
+    laps.lap(out, "palette", |out| e.report(out, "palette"));
 }

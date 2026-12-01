@@ -14,9 +14,10 @@ what to port next, and update it when a step is done.
   palette/blob lines), `QConv2DGeneral`, `QConvTranspose2D`, padded pools,
   `QAddBroadcast`, `QMulBroadcast`, `QConcatSlice[Requantized]`, QMul in-place;
   CI needs the bump because the new sweeps include v21.0-only headers.
-  (2) `qpalette.hpp` (#319): `QDensePalettized`, `QConv2DPalettized`,
+  Merged as #146 (2bf182f). (2) `qpalette.hpp` (#319): `QDensePalettized`, `QConv2DPalettized`,
   depthwise; packed size as a const param like int4; stack decode buffer;
   codegen `palette_bits` (k-means verbatim); drop the palette filter rules.
+  Done on branch `port-v21-palette` (169 checks, 135 harnesses).
   (3) importers: Rust back end for the new records (drop
   `_check_rust_back_end_covers` rules as they are covered), hard-swish table
   (TFLM int16 kernel port is in the C++ importer), SPACE_TO_BATCH fold.

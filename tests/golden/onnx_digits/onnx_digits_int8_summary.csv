@@ -5,8 +5,10 @@ unshared_bytes,2048
 busiest_layer_bytes,1024
 weight_bytes_int8,3408
 weight_bytes_int4,1704
+weight_bytes_palette,1678
 accuracy_int8,0.9699
 accuracy_int4,0.9705
+accuracy_palette,0.9733
 accuracy_16x8,0.9688
 arena_bytes_16x8,2048
 same_class_as_float_int8,1791

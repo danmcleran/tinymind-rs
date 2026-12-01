@@ -57,7 +57,7 @@ fn onnx_digits_matches_cpp_golden() {
         assert_same(f, &fs::read(dir.join(f)).unwrap(), &golden(f));
     }
     for (f, len, lines, hash) in [
-        ("onnx_digits_int8.csv", 290_870, 1798, 0x718c_5c7f_bd6f_e087),
+        ("onnx_digits_int8.csv", 294_481, 1798, 0x2133_37dc_f9d7_b4d1),
         (
             "onnx_digits_int8_logits.csv",
             96_259,

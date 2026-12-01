@@ -18,6 +18,8 @@ mod model;
 mod model16;
 #[path = "onnx_digits_int4_model.rs"]
 mod model4;
+#[path = "onnx_digits_palette_model.rs"]
+mod model_palette;
 #[path = "onnx_digits_reference.rs"]
 mod reference;
 
@@ -88,18 +90,19 @@ fn argmax<T: PartialOrd + Copy>(logits: &[T; CLASSES]) -> usize {
     best
 }
 
-/// Run the three generated models on every test digit in `test_set`; write
+/// Run the four generated models on every test digit in `test_set`; write
 /// the four CSV files into `out_dir` and the summary to `stdout`.
 pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Result<()> {
     let digits = load(test_set)?;
     let mut arena: model::Arena = [0; model::ARENA_BYTES];
     let mut arena4: model4::Arena = [0; model4::ARENA_BYTES];
     let mut arena16: model16::Arena = [0; model16::ARENA_BYTES / 2];
+    let mut arena_palette: model_palette::Arena = [0; model_palette::ARENA_BYTES];
 
     let mut results = BufWriter::new(File::create(out_dir.join(RESULTS_CSV))?);
     write!(
         results,
-        "index,label,tinymind,tinymind_int4,tinymind_16x8,onnxruntime,float"
+        "index,label,tinymind,tinymind_int4,tinymind_16x8,onnxruntime,float,tinymind_palette"
     )?;
     for p in 0..PIXELS {
         write!(results, ",p{p}")?;
@@ -111,6 +114,7 @@ pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Resul
     let (mut correct, mut correct4, mut agree4, mut agree_ort) = (0usize, 0usize, 0usize, 0usize);
     let (mut correct_ort, mut correct_float, mut correct16) = (0usize, 0usize, 0usize);
     let (mut agree_float, mut agree_float16) = (0usize, 0usize);
+    let (mut correct_palette, mut agree_palette) = (0usize, 0usize);
     let (mut error8, mut error16, mut worst8, mut worst16) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     for (n, digit) in digits.iter().enumerate() {
         // One input channel, so the row-major 8x8 image is already NHWC.
@@ -158,6 +162,9 @@ pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Resul
         let predicted4 = argmax(&model4::forward(&image, &mut arena4));
         correct4 += usize::from(predicted4 == label);
         agree4 += usize::from(predicted4 == predicted);
+        let predicted_palette = argmax(&model_palette::forward(&image, &mut arena_palette));
+        correct_palette += usize::from(predicted_palette == label);
+        agree_palette += usize::from(predicted_palette == predicted);
         let ort = usize::from(reference::ORT_PREDICTION[n]);
         correct += usize::from(predicted == label);
         agree_ort += usize::from(predicted == ort);
@@ -165,7 +172,7 @@ pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Resul
         correct_float += usize::from(float_class == label);
         write!(
             results,
-            "{n},{label},{predicted},{predicted4},{predicted16},{ort},{float_class}"
+            "{n},{label},{predicted},{predicted4},{predicted16},{ort},{float_class},{predicted_palette}"
         )?;
         for p in digit.pixels {
             write!(results, ",{p}")?;
@@ -198,8 +205,14 @@ pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Resul
     writeln!(summary, "busiest_layer_bytes,{}", model::PEAK_LIVE_BYTES)?;
     writeln!(summary, "weight_bytes_int8,{}", model::WEIGHT_BYTES)?;
     writeln!(summary, "weight_bytes_int4,{}", model4::WEIGHT_BYTES)?;
+    writeln!(
+        summary,
+        "weight_bytes_palette,{}",
+        model_palette::WEIGHT_BYTES
+    )?;
     writeln!(summary, "accuracy_int8,{}", accuracy(correct))?;
     writeln!(summary, "accuracy_int4,{}", accuracy(correct4))?;
+    writeln!(summary, "accuracy_palette,{}", accuracy(correct_palette))?;
     writeln!(summary, "accuracy_16x8,{}", accuracy(correct16))?;
     writeln!(summary, "arena_bytes_16x8,{}", model16::ARENA_BYTES)?;
     writeln!(summary, "same_class_as_float_int8,{agree_float}")?;
@@ -252,9 +265,15 @@ pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Resul
     )?;
     writeln!(
         stdout,
-        "weights:                        {} bytes int8, {} bytes in int4",
+        "palettized accuracy:            {} (same class as int8 on {agree_palette} of {count})",
+        accuracy(correct_palette)
+    )?;
+    writeln!(
+        stdout,
+        "weights:                        {} bytes int8, {} bytes in int4, {} bytes palettized",
         model::WEIGHT_BYTES,
-        model4::WEIGHT_BYTES
+        model4::WEIGHT_BYTES,
+        model_palette::WEIGHT_BYTES
     )?;
     writeln!(
         stdout,
