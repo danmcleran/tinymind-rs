@@ -67,6 +67,15 @@ this crate's MIT license.
 
 ---
 
+data/digits_int8.bin and data/digits_qat_int8.bin are the weight blobs of
+tinymind's examples/onnx_digits_int8 (its models/digits_int8.bin and
+models/digits_qat_int8.bin, byte for byte): the trained int8 weights of that
+example's two ONNX models, written by tinymind's code generator. They are
+tinymind's (MIT, the notice above); the models were trained on the Optical
+Recognition of Handwritten Digits dataset (CC BY 4.0, see above).
+
+---
+
 examples/common/imported_trees_data.rs holds the held-out 30% of the Wine
 dataset from the UCI Machine Learning Repository, as scikit-learn ships it
 (sklearn.datasets.load_wine), and the generated models in

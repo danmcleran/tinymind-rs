@@ -46,13 +46,14 @@ fn main() {
         "CARGO_FEATURE_DIGITS_INT4",
         "CARGO_FEATURE_DIGITS_16X8",
         "CARGO_FEATURE_DIGITS_PALETTE",
+        "CARGO_FEATURE_DIGITS_BLOB",
         "CARGO_FEATURE_MNV3",
     ];
     match models.iter().filter(|f| env::var_os(f).is_some()).count() {
         0 => {}
         1 => println!("cargo::rustc-cfg=digits"),
         _ => panic!(
-            "one tier1 model per image: enable one of digits-int8, digits-int4, digits-16x8, digits-palette, mnv3"
+            "one tier1 model per image: enable one of digits-int8, digits-int4, digits-16x8, digits-palette, digits-blob, mnv3"
         ),
     }
 }
@@ -91,6 +92,8 @@ fn features_tables() -> String {
         ("GAUSS_BIAS", "kGaussBias", "i32", 0),
         // The digits workloads' 8 test digits (pixels 0..16).
         ("DIGIT_PIXELS", "kDigitPixels", "u8", 64),
+        // The digits model's weight blob, which the digits-blob image binds.
+        ("DIGITS_BLOB", "kDigitsBlob", "u8", 0),
     ];
     let mut out = String::new();
     for (rust, cpp, ty, row) in tables {

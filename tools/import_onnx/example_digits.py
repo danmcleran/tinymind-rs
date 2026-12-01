@@ -3,7 +3,7 @@
 generated models, from the ONNX models that example commits, and its
 reference data.
 
-  python3 -I tools/import_onnx/example_digits.py [OUT_DIR]
+  python3 -I tools/import_onnx/example_digits.py [OUT_DIR [BLOB_DIR]]
 
 writes, into OUT_DIR (default examples/common):
 
@@ -15,17 +15,26 @@ writes, into OUT_DIR (default examples/common):
   onnx_digits_palette_model.rs
                              models/digits_int8.onnx with palette_bits=3
                              (as model_palette.hpp)
+  onnx_digits_blob_model.rs  models/digits_int8.onnx with weights_blob (as
+                             model_blob.hpp): every trained value bound at run
+                             time from a weight blob
   onnx_digits_reference.rs   reference.hpp's tables: the input grids, the
                              float model's and ONNX Runtime's predictions and
                              the float-activation reference logits
 
-All four models use the importer's arena option, so they run in the arena
+and into BLOB_DIR (default data/) the two blobs the example binds, as
+tinymind (C++)'s train.py writes them: digits_int8.bin (digits_int8.onnx,
+model version 1) and digits_qat_int8.bin (digits_qat_int8.onnx, model version
+2, written for the int8 model's layout hash: the same architecture).
+
+All five models use the importer's arena option, so they run in the arena
 tinymind (C++)'s generator plans for them (and need Rust 1.88). The models
 and reference.hpp come from the tinymind (C++) checkout at $TINYMIND_DIR
 (default ../tinymind); reference.hpp is train.py's output (PyTorch and ONNX
 Runtime runs), so it is read, not recomputed. scripts/compare-with-cpp.sh
-regenerates all five and checks the committed files are current. Needs numpy
-and onnx.
+regenerates all six and the blobs and checks the committed files are current,
+and that the blobs are byte for byte the ones tinymind (C++)'s example
+commits. Needs numpy and onnx.
 """
 
 import os
@@ -56,6 +65,8 @@ MODELS = {
     "onnx_digits_palette_model.rs": ("digits_int8.onnx", dict(palette_bits=3), "onnx_digits_palette",
                                      ",\nits int8 weight codes clustered after training to at most 8 values per\n"
                                      "output channel and stored as 3-bit indices into per-channel tables"),
+    "onnx_digits_blob_model.rs": ("digits_int8.onnx", dict(weights_blob=True), "onnx_digits_blob",
+                                  ",\nevery trained value bound at run time from a weight blob"),
 }
 
 
@@ -127,6 +138,7 @@ def write_reference(reference_hpp: str, path: str) -> None:
 
 def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "examples", "common")
+    blob_dir = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "data")
     tinymind = os.environ.get("TINYMIND_DIR", os.path.join(os.path.dirname(ROOT), "tinymind"))
     example = os.path.join(tinymind, EXAMPLE)
     for file, (model, opts, name, what) in MODELS.items():
@@ -135,6 +147,14 @@ def main():
                                       NOTE.format(example=EXAMPLE, model=model, what=what),
                                       arena=True, **opts)
         print(f"wrote {path}: {', '.join(layer.op_type for layer in layers)}")
+        if opts.get("weights_blob"):
+            # As train.py: the int8 model's blob, and an update to the QAT
+            # model's weights for the same code.
+            int8 = ti.write_weights_blob(os.path.join(blob_dir, "digits_int8.bin"), layers, model_version=1)
+            qat = ti.parse_onnx_model(os.path.join(example, "models", "digits_qat_int8.onnx"))
+            ti.write_weights_blob(os.path.join(blob_dir, "digits_qat_int8.bin"), qat, model_version=2,
+                                  layout_hash=int8.layout_hash)
+            print(f"wrote {blob_dir}/digits_int8.bin and digits_qat_int8.bin")
     path = os.path.join(out_dir, "onnx_digits_reference.rs")
     write_reference(os.path.join(example, "reference.hpp"), path)
     print(f"wrote {path}")

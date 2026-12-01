@@ -49,7 +49,13 @@ tinymind (C++)'s importer does, in the layout of TFLite Micro's own LUT
 compression:
 the model still matches TFLite Micro when every output channel already takes
 at most 2^N distinct codes (a weight-clustered model), and otherwise each
-channel's codes are clustered first.
+channel's codes are clustered first. `--weights-blob` writes a module that
+keeps no trained value: `bind_weights(&blob)` checks a weight blob
+(`tinymind::int8::weight_blob`) and fills the module's `Params`, which
+`forward` then takes; the blob goes to `--blob` (default: the module's path
+with `.bin`), with `--model-version` in its header. `--blob-for HASH` writes
+only the blob, refused unless the model's architecture has that
+`LAYOUT_HASH`. Blob and layout are tinymind (C++)'s, byte for byte.
 
 Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
 code, unchanged: TFLite Micro's integer arithmetic (requantizer multipliers
@@ -164,6 +170,10 @@ softmax covers more than one frame.
   non-streaming models is also imported with 2-bit palettized weights (per
   tensor for the MLP) and compared, layer by layer, with tinymind (C++)'s
   importer given the same options; ignoring `--palette-per-tensor` fails it.
+  Each is also imported with `--weights-blob` (the CNN palettized too): our
+  blob must be the bytes tinymind (C++)'s importer writes, and the module
+  bound from it must give every layer's output of tinymind (C++)'s blob
+  model. A planted zero point in the blob form's MEAN or RELU fails it.
 - The ONNX importer's `tests/onnx_layers_golden.rs` checks the back end's
   records of tinymind (C++) v21.0 (general and transposed convolutions,
   padded pools, broadcast operations, concatenation, hard-swish), which the

@@ -21,3 +21,13 @@
   copy of tinymind (C++)'s `examples/energy_efficiency/ENB2012_data.csv` (CRLF line
   endings, kept by `.gitattributes`), which the `energy_efficiency` example
   reads; `scripts/compare-with-cpp.sh` checks that the two copies still match.
+- `digits_int8.bin`, `digits_qat_int8.bin`: the weight blobs of tinymind (C++)'s
+  `examples/onnx_digits_int8` (its `models/*.bin`): the trained weights of that
+  example's int8 and QAT models in tinymind (C++)'s weight-blob format, which the
+  `onnx_digits_int8` example binds at run time. They are tinymind (C++)'s (MIT;
+  see `NOTICE`), from models trained on the digits dataset above.
+  `tools/import_onnx/example_digits.py` writes them again from the ONNX models,
+  and `scripts/compare-with-cpp.sh` checks that both copies are tinymind (C++)'s
+  byte for byte. Left out of the published crate, as the test set they are
+  run on.
+

@@ -192,6 +192,10 @@ def run_rust(modules: list, tmp: str) -> dict:
         each = xs.size // len(xs)
         flat_out = (".as_flattened().as_flattened()" if m["out_map"] else ".iter()")
         main.append(f"    let xs: [i8; {xs.size}] = [{flat}];")
+        if m["kind"] == "blob":
+            main += [f"    let blob: Vec<i8> = std::fs::read({_rust_str(m['blob'])}).unwrap()"
+                     ".into_iter().map(|b| b as i8).collect();",
+                     f"    let params = {name}::bind_weights(&blob).expect(\"{name}: the blob binds\");"]
         main.append("    let mut traces: Vec<u64> = Vec::new();")
         main.append(f"    println!(\"{name}\");")
         if m["kind"] == "step":
@@ -209,7 +213,19 @@ def run_rust(modules: list, tmp: str) -> dict:
                      f"        let mut input: {name}::Input = Default::default();",
                      "        for (d, &v) in input" + ".as_flattened_mut()" * (len(m["shape"]) - 1)
                      + ".iter_mut().zip(x) { *d = v; }"]
-            if m["kind"] in ("forward", "palette"):
+            if m["kind"] == "blob":
+                main += [f"        let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES];",
+                         f"        let mut trace = Trace{name}(0xcbf2_9ce4_8422_2325);",
+                         f"        let y = {name}::forward_with_hook(&params, &input, &mut arena, &mut trace);",
+                         "        traces.push(trace.0);",
+                         f"        assert_eq!(y, {name}::forward(&params, &input, &mut arena));",
+                         "        let mut by_layer = y;",
+                         "        arena.fill(0x5A);",
+                         f"        for layer in 0..{name}::LAYER_NAMES.len() {{",
+                         f"            {name}::forward_layer(layer, &params, &input, &mut arena, &mut by_layer);",
+                         "        }",
+                         f"        assert_eq!(by_layer, y, \"{name}: forward_layer\");"]
+            elif m["kind"] in ("forward", "palette"):
                 main += [f"        let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES];",
                          f"        let mut trace = Trace{name}(0xcbf2_9ce4_8422_2325);",
                          f"        let y = {name}::forward_with_hook(&input, &mut arena, &mut trace);",
@@ -258,7 +274,7 @@ def run_cpp(models: list, tmp: str) -> dict:
         subprocess.run([sys.executable, "-I", "-B", script, m["path"], "--namespace", f"m_{name}",
                         "--out-dir", gen, "--weights", f"{name}_weights.hpp",
                         "--model-header", f"{name}_model.hpp"] + (["--streaming"] if m["streaming"] else [])
-                       + m.get("args", []),
+                       + m.get("args", []) + (["--weights-blob", "--blob", f"{name}.bin"] if m.get("blob") else []),
                        check=True, capture_output=True)
         lines.append(f'#include "{name}_model.hpp"')
     lines.append("struct Trace\n{\n    uint64_t h = 0xcbf29ce484222325ull;\n"
@@ -280,10 +296,19 @@ def run_cpp(models: list, tmp: str) -> dict:
         if m["streaming"]:
             lines += [f"      alignas({ns}::kModelStateAlignment) static int8_t state[{ns}::kModelStateSize];",
                       f"      {ns}::reset(state);"]
+        if m.get("blob"):
+            lines += [f"      static uint8_t blob[{ns}::kModelBlobSize];",
+                      f"      std::FILE* bf = std::fopen(\"{os.path.join(gen, name + '.bin')}\", \"rb\");",
+                      "      const std::size_t bn = bf ? std::fread(blob, 1, sizeof(blob), bf) : 0;",
+                      "      if (bf) std::fclose(bf);",
+                      f"      static {ns}::ModelParams params;",
+                      f"      if ({ns}::bindWeights(blob, bn, params) != tinymind::WeightBlobStatus::Ok) return 1;"]
         lines.append(f"      for (int n = 0; n < {len(x)}; ++n)\n      {{ Trace trace;")
         if m["streaming"]:
             lines.append(f"        std::memset(arena, 0x5A, sizeof(arena));\n"
                          f"        {ns}::step(xs + n * {ns}::kModelInputSize, y, state, arena, trace);")
+        elif m.get("blob"):
+            lines.append(f"        {ns}::forward(params, xs + n * {ns}::kModelInputSize, y, arena, trace);")
         else:
             lines.append(f"        {ns}::forward(xs + n * {ns}::kModelInputSize, y, arena, trace);")
         lines += ["        traces[n] = trace.h;",
@@ -364,6 +389,21 @@ def main():
                 info[key] = info[name]
             cpp_models.append(dict(name=name, path=path, xs=xs, streaming=False))
             if not streaming:
+                # Weight blobs: the module binds its trained values from the
+                # blob our importer writes; tinymind (C++)'s importer, given
+                # --weights-blob, binds its own; the two blobs must be the
+                # same bytes, and the outputs the plain model's (and cnn's
+                # palettized model in blob form too).
+                for key, opts in ((f"{name}_blob", {}),) + (((f"{name}_palette_blob", dict(palette_bits=2)),)
+                                                             if name == "cnn" else ()):
+                    rs = os.path.join(tmp, f"{key}.rs")
+                    blob = os.path.join(tmp, f"{key}.bin")
+                    tt.import_tflite_model(path, rs, key, weights_blob=True, blob_path=blob, **opts)
+                    modules.append(dict(name=key, path=rs, kind="blob", xs=xs, shape=xs.shape[1:], out_map=out_map,
+                                        blob=blob))
+                    info[key] = info[name]
+                    cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False, blob=blob,
+                                           args=["--palette-bits", "2"] if opts else []))
                 # Palettized weights (2-bit, so most channels are clustered;
                 # per tensor for the mlp): against the C++ importer's model,
                 # not TFLite Micro, whose codes those are not.
@@ -378,8 +418,17 @@ def main():
         got = run_rust(modules, tmp)
         cpp = run_cpp(cpp_models, tmp)
         for m in modules:
+            if m["kind"] == "blob":
+                ours = open(m["blob"], "rb").read()
+                theirs = open(os.path.join(tmp, "cpp", m["name"] + ".bin"), "rb").read()
+                same = ours == theirs
+                bad += not same
+                print(f"{m['name']}.bin: {len(ours)} bytes, {'IDENTICAL' if same else 'DIFFERENT'} to "
+                      "tinymind (C++)'s importer's blob")
+        for m in modules:
             key = m["name"]
-            name = key.removesuffix("_local").removesuffix("_step").removesuffix("_palette")
+            name = (key.removesuffix("_local").removesuffix("_step").removesuffix("_blob")
+                    .removesuffix("_palette"))
             ops = info[key]
             cpp_key = key if m["kind"] != "local" else name
             ok = got[key] == cpp[cpp_key]
@@ -395,7 +444,7 @@ def main():
                 same = got[key][window - 1:] == got[name]
                 ok = ok and same
                 notes.append(f"{'IDENTICAL' if same else 'DIFFERENT'} to forward() over each window")
-            elif m["kind"] == "palette":
+            elif m["kind"] == "palette" or key.endswith("_palette_blob"):
                 notes.append("palettized: not TFLite Micro's codes")
             elif name in ref:
                 same = got[key] == ref[name]

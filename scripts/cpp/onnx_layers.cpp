@@ -3,15 +3,22 @@
 // padded pools, broadcast and constant adds; tools/import_onnx/make_models.py)
 // run through the onnx_<model>.hpp that tinymind's own code generator writes
 // (tools/import_onnx/example_layers.py --cpp), one of them with int16
-// activations (maxpools_16x8: padded int16 max pools). For 16 inputs per model
-// it prints the output and, through the generated forward()'s hook, the size,
-// number of distinct values and FNV-1a hash (over each value's little-endian
-// bytes) of every layer's output.
+// activations (maxpools_16x8: padded int16 max pools). The int8 models also
+// run in their weight-blob form (the generator's weights_blob=True:
+// onnx_<model>_blob.hpp, binding onnx_<model>_blob.bin from the directory
+// given as the first argument), one of them palettized too
+// (pools_palette_blob). It prints each model's input grid, arena and weight
+// bytes (kModelArenaSize, kModelWeightBytes; for a blob model also its layout
+// hash and payload size) and, for 16 inputs per model, the output and,
+// through the generated forward()'s hook, the size, number of distinct values
+// and FNV-1a hash (over each value's little-endian bytes) of every layer's
+// output.
 // tests/onnx_layers_golden.rs prints the same for the Rust modules, and
 // tests/golden/onnx_layers/stdout.txt is this program's output.
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <set>
 #include <string>
 
@@ -21,6 +28,12 @@
 #include "onnx_pools.hpp"
 #include "onnx_bcadd.hpp"
 #include "onnx_maxpools_16x8.hpp"
+#include "onnx_se_blob.hpp"
+#include "onnx_dilgroup_blob.hpp"
+#include "onnx_tconv_blob.hpp"
+#include "onnx_pools_blob.hpp"
+#include "onnx_bcadd_blob.hpp"
+#include "onnx_pools_palette_blob.hpp"
 
 static const int kSamples = 16;
 
@@ -96,13 +109,14 @@ struct Trace
     }
 };
 
-template<typename T, std::size_t In, std::size_t Out, std::size_t ArenaBytes, std::size_t WeightBytes>
-static void run(const char* name, int32_t zp, float scale, void (*forward)(const T*, T*, T*, Trace<T>&))
+template<typename T, std::size_t In, std::size_t Out, std::size_t ArenaBytes, std::size_t WeightBytes,
+         typename Forward>
+static void run(const char* name, int32_t zp, float scale, Forward forward, const char* extra = "")
 {
     uint32_t bits;
     std::memcpy(&bits, &scale, sizeof(bits));
-    std::printf("%s input zero_point=%d scale=0x%08x arena=%zu weights=%zu\n", name, static_cast<int>(zp),
-                static_cast<unsigned>(bits), ArenaBytes, WeightBytes);
+    std::printf("%s input zero_point=%d scale=0x%08x arena=%zu weights=%zu%s\n", name, static_cast<int>(zp),
+                static_cast<unsigned>(bits), ArenaBytes, WeightBytes, extra);
     static T arena[ArenaBytes / sizeof(T) + 1];
     for (int s = 0; s < kSamples; ++s)
     {
@@ -126,7 +140,44 @@ static void run(const char* name, int32_t zp, float scale, void (*forward)(const
         "onnx_" #model, onnx_##model::kModelInputZeroPoint, onnx_##model::kModelInputScale,                          \
         onnx_##model::forward<Trace<int8_t>>)
 
-int main()
+// A weight-blob model's blob, read whole from path.
+template<std::size_t Size>
+static std::size_t readBlob(const std::string& path, uint8_t (&blob)[Size])
+{
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr)
+    {
+        std::fprintf(stderr, "cannot open %s\n", path.c_str());
+        std::exit(1);
+    }
+    const std::size_t n = std::fread(blob, 1, Size, f);
+    std::fclose(f);
+    return n;
+}
+
+// A weight-blob model: bind onnx_<model>.bin and run it as the others, the
+// input grid from the bound params.
+#define RUN_BLOB(model)                                                                                                \
+    {                                                                                                                  \
+        namespace m = onnx_##model::blob;                                                                              \
+        static uint8_t blob[m::kModelBlobSize];                                                                        \
+        static m::ModelParams params;                                                                                  \
+        const std::size_t size = readBlob(dir + "/onnx_" #model ".bin", blob);                                         \
+        const tinymind::WeightBlobStatus status = m::bindWeights(blob, size, params);                                  \
+        if (status != tinymind::WeightBlobStatus::Ok)                                                                  \
+        {                                                                                                              \
+            std::fprintf(stderr, "onnx_" #model ": %s\n", tinymind::weightBlobStatusName(status));                     \
+            return 1;                                                                                                  \
+        }                                                                                                              \
+        char extra[64];                                                                                                \
+        std::snprintf(extra, sizeof(extra), " layout=0x%08x payload=%u", static_cast<unsigned>(m::kModelLayoutHash),   \
+                      static_cast<unsigned>(m::kModelBlobPayloadSize));                                                \
+        run<int8_t, m::kModelInputSize, m::kModelOutputSize, m::kModelArenaSize, m::kModelWeightBytes>(               \
+            "onnx_" #model, params.input_zero_point, params.input_scale,                                               \
+            [](const int8_t* x, int8_t* y, int8_t* a, Trace<int8_t>& t) { m::forward(params, x, y, a, t); }, extra); \
+    }
+
+int main(int argc, char** argv)
 {
     RUN(se);
     RUN(dilgroup);
@@ -138,5 +189,12 @@ int main()
         run<int16_t, m::kModelInputSize, m::kModelOutputSize, m::kModelArenaSize, m::kModelWeightBytes>(
             "onnx_maxpools_16x8", m::kModelInputZeroPoint, m::kModelInputScale, m::forward<Trace<int16_t>>);
     }
+    const std::string dir = argc > 1 ? argv[1] : ".";
+    RUN_BLOB(se_blob);
+    RUN_BLOB(dilgroup_blob);
+    RUN_BLOB(tconv_blob);
+    RUN_BLOB(pools_blob);
+    RUN_BLOB(bcadd_blob);
+    RUN_BLOB(pools_palette_blob);
     return 0;
 }

@@ -378,8 +378,14 @@ mod onnx_digits;
 /// option: every activation in one arena, viewed with `as_chunks`.
 #[path = "../../../examples/common/onnx_digits_16x8_model.rs"]
 mod onnx_digits_16x8;
+/// The int8 digits model in weight-blob form, and the blob tinymind (C++)'s
+/// example binds.
+#[path = "../../../examples/common/onnx_digits_blob_model.rs"]
+mod onnx_digits_blob;
 #[path = "../../../examples/common/onnx_digits_int4_model.rs"]
 mod onnx_digits_int4;
+static DIGITS_BLOB: [i8; onnx_digits_blob::BLOB_SIZE] =
+    tinymind::int8::weight_blob::blob_from_bytes(include_bytes!("../../../data/digits_int8.bin"));
 #[path = "../../../tests/onnx_layers/bcadd.rs"]
 mod onnx_layers_bcadd;
 #[path = "../../../tests/onnx_layers/bcadd_arena.rs"]
@@ -1407,6 +1413,44 @@ fn heads<V: SoftmaxExp>(raw: fn(i32) -> V) {
     black_box(manhattan.predict(&input));
 }
 
+/// Weight blobs: the checks and decoders on any bytes at any offset, and a
+/// generated module bound from a blob (or refusing it) and run.
+fn weight_blobs() {
+    use tinymind::int8::weight_blob::{
+        check_weight_blob, crc32, i32_array, payload, read_f32, read_i8, read_i32,
+        read_requantizer, requantizer_array, u8_array, view_i8,
+    };
+    let bytes: &[i8] = black_box(&DIGITS_BLOB[..]);
+    let at = black_box(7usize);
+    black_box(check_weight_blob(
+        bytes,
+        black_box(0x85AF_943D),
+        black_box(4284),
+    ));
+    black_box(crc32(black_box(&[1u8, 2, 3])));
+    let p = payload(bytes);
+    black_box(read_i32(p, at, -5, 5));
+    black_box(read_i8(p, at));
+    black_box(read_f32(p, at));
+    black_box(read_requantizer(p, at));
+    black_box(i32_array::<3>(p, at));
+    black_box(u8_array::<5>(p, at));
+    black_box(requantizer_array::<2>(p, at));
+    black_box(view_i8::<9>(p, at));
+    if let Ok(params) = onnx_digits_blob::bind_weights(bytes) {
+        let mut arena: onnx_digits_blob::Arena = [0; onnx_digits_blob::ARENA_BYTES];
+        let x = black_box(onnx_digits_blob::Input::default());
+        black_box(onnx_digits_blob::forward(
+            &params,
+            &x,
+            black_box(&mut arena),
+        ));
+        let mut out = [0i8; 10];
+        onnx_digits_blob::forward_layer(black_box(4), &params, &x, black_box(&mut arena), &mut out);
+        black_box(&out);
+    }
+}
+
 fn one_hot_q16(state: usize) -> [Q16_16; 6] {
     core::array::from_fn(|i| Q16_16::from_int(i32::from(i == state)))
 }
@@ -1416,6 +1460,7 @@ pub extern "C" fn _start() -> ! {
     arithmetic();
     activations();
     int8_inference();
+    weight_blobs();
     int8_conv();
     int8_fft::<2, 1>();
     int8_fft::<256, 128>();

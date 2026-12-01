@@ -6,6 +6,10 @@ busiest_layer_bytes,1024
 weight_bytes_int8,3408
 weight_bytes_int4,1704
 weight_bytes_palette,1678
+blob_bytes,4316
+blob_params_ram_bytes,928
+blob_same_logits,1797
+accuracy_blob_update,0.9711
 accuracy_int8,0.9699
 accuracy_int4,0.9705
 accuracy_palette,0.9733

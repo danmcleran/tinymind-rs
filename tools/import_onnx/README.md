@@ -115,6 +115,43 @@ and views the parts as tensors with `as_chunks`, so the module needs Rust
 1.88 (the crate builds on 1.85). It combines with the int4 and 16x8 options
 (a 16x8 arena is `[i16; ARENA_BYTES / 2]`).
 
+### Weight blobs (`weights_blob=True`)
+
+```python
+ti.import_onnx_model("model_int8.onnx", "model.rs", "model", arena=True, weights_blob=True,
+                     blob_path="model.bin", model_version=1)
+# Later, a retrained model of the same architecture, for the code on the device:
+ti.write_weights_blob("update.bin", ti.parse_onnx_model("retrained.onnx"), model_version=2,
+                      layout_hash=0x85AF943D)  # the module's LAYOUT_HASH
+```
+
+```rust
+static BLOB: [i8; model::BLOB_SIZE] =
+    tinymind::int8::weight_blob::blob_from_bytes(include_bytes!("model.bin"));
+let params = model::bind_weights(&BLOB)?; // or a blob read from a flash partition
+let y = model::forward(&params, &input, &mut arena);
+```
+
+The module keeps no trained value: every weight, bias, requantizer, zero
+point, table, addition and softmax parameter and the model's input and output
+grids live in a weight blob (tinymind (C++)'s format: magic, version, a hash
+of the architecture, CRC-32s of header and payload, then the fields), so the
+code is flashed once and the weights replaced later. `bind_weights` checks
+the blob (`tinymind::int8::weight_blob::check_weight_blob`) and fills the
+module's `Params`: the int8 arrays are borrowed from the blob, the rest
+decoded and range-checked; a refused blob gives a `WeightBlobError` and the
+caller keeps the params it had. `bind_weights_with_header` also returns the
+blob's model version and CRC. `LAYOUT_HASH`, `BLOB_PAYLOAD_SIZE` and
+`BLOB_SIZE` describe the blob the code takes. The field list, offsets and
+layout hash come from tinymind (C++)'s code generator (`_blob_layers`,
+`weights_blob`, verbatim in `tinymind_model_codegen.py`), so a blob written
+by either project's importer binds into either's code, and `Params` has the
+C++ `ModelParams`' fields in its order (`#[repr(C)]`: the same size on the
+same target). It covers int8 activations with int8 or palettized weights
+(palette indices are decoded into `Params`; the C++ points into the blob),
+in the arena form; with `activation_bits=16`, int4 or streaming it is
+refused, as by the C++ generator.
+
 ## What it supports
 
 Layers from the model's one input to its one output, where every layer reads
@@ -180,9 +217,11 @@ Two results differ from ONNX Runtime's by design:
 - `tinymind_qat.py`: tinymind (C++)'s int4 quantization-aware training for
   PyTorch models, verbatim (CI checks it still is).
 - `example_digits.py`: writes `examples/common/onnx_digits_*_model.rs`, the
-  three models of tinymind (C++)'s `examples/onnx_digits_int8` (int8, int4,
-  16x8, all with `arena=True`) from the `.onnx` files that example commits,
-  and `onnx_digits_reference.rs` from its `reference.hpp`.
+  models of tinymind (C++)'s `examples/onnx_digits_int8` (int8, int4,
+  palettized, 16x8, and the int8 model in weight-blob form, all with
+  `arena=True`) from the `.onnx` files that example commits, the two weight
+  blobs it binds (`data/digits_int8.bin`, `data/digits_qat_int8.bin`), and
+  `onnx_digits_reference.rs` from its `reference.hpp`.
 - `models/*.onnx`: ten small models, the first five the examples' (`cnn`: QDQ, per-channel
   weights, strided, pointwise and padded convolutions, tanh, sigmoid, softmax;
   `cnn_qop`: QOperator, per-tensor weights, sigmoid; `mlp`: a MatMul with a
@@ -205,8 +244,10 @@ Two results differ from ONNX Runtime's by design:
   tinymind (C++)'s own code generator, which writes the whole C++ model.
 - `example_layers.py`: writes `tests/onnx_layers/*.rs`, the five test
   models and `maxpools` with int16 activations (`maxpools_16x8`), each in the
-  default and the arena form (`--rust`), or tinymind (C++)'s
-  code generator's `onnx_<model>.hpp` for each (`--cpp`), which
+  default and the arena form, and the five int8 models in weight-blob form
+  with their blobs (`<model>_blob.rs`, `.bin`; `pools_palette_blob`
+  palettized too) (`--rust`), or tinymind (C++)'s code generator's
+  `onnx_<model>.hpp` (and blob) for each (`--cpp`), which
   `scripts/cpp/onnx_layers.cpp` runs.
 - `test_onnx.py`: checks the example modules against ONNX Runtime and the
   importer's refusals (needs onnxruntime and cargo).
@@ -224,8 +265,8 @@ Two results differ from ONNX Runtime's by design:
   are regenerated and compared too, and the code generator's helpers here
   must be tinymind (C++)'s, line for line.
 - `scripts/compare-with-cpp.sh` also builds tinymind (C++)'s
-  `onnx_digits_int8` example, whose three models its own code generator
-  wrote, and compares its stdout and four CSV files (classes for all 1,797
+  `onnx_digits_int8` example, whose models its own code generator wrote (one
+  bound from its committed weight blobs, which the Rust example binds too), and compares its stdout and four CSV files (classes for all 1,797
   test digits, logits, the arena plan, the summary) with
   `examples/onnx_digits_int8.rs`, which runs the arena modules written here
   from the same `.onnx` files: byte-identical. It regenerates the modules and
@@ -243,7 +284,12 @@ Two results differ from ONNX Runtime's by design:
   end (dilation height and width swapped, a transposed convolution's top
   padding dropped, pool padding in the wrong order, a constant operand
   reversed, a `Mul`'s zero points swapped, a requantized concatenation slice
-  with zero point 0, a copied slice one channel early) each fail it.
+  with zero point 0, a copied slice one channel early) each fail it. The
+  int8 models also run in weight-blob form on both sides, each bound from the
+  blob its own generator wrote; the blobs must be the same bytes, and the
+  traces the C++'s. Planted defects in the blob form (an addition's shifts
+  swapped, a field read 4 bytes late, the palette table stride one short,
+  nested weight dimensions reversed) each fail it.
 - `test_onnx.py`: on the same inputs, every output of `onnx_cnn_qop` and
   `onnx_resnet` is within one step of ONNX Runtime's (46 of 48 and 61 of 64
   equal), and the softmax models' probabilities are within 1.5/256 of ONNX

@@ -53,8 +53,10 @@ samples, so the numbers sit next to the tinymind (C++) ones.
   opt-level 3, so there `run.sh` runs `features-mel` (log-mel, MFCC) and
   `features-anomaly` (the scores and learning) as two images.
 - **`digits-int8`**, **`digits-int4`**, **`digits-palette`**,
-  **`digits-16x8`**, **`mnv3`**: tinymind (C++)'s tier1 model workloads, the
-  residual CNN of its `examples/onnx_digits_int8` in four variants and the
+  **`digits-16x8`**, **`digits-blob`**, **`mnv3`**: tinymind (C++)'s tier1
+  model workloads, the residual CNN of its `examples/onnx_digits_int8` in
+  four variants (and the int8 model's code bound at run time from its weight
+  blob in flash, the bind timed too) and the
   MobileNetV3 of its `examples/tflite_mobilenet_v3_int8`, run from the modules
   the importers write from those examples' models
   (`examples/common/onnx_digits_*`, `tflite_mobilenet_v3_model.rs`, each in
@@ -211,6 +213,7 @@ sensitive to placement (see below).
 | Fine-tuning heads: dense step, prediction, prototype update and prediction, whole adaptation: hashes = tinymind (C++)'s | match | match |
 | Log-mel frame, MFCCs, k-means and Gaussian scores, k-means learning: hashes = tinymind (C++)'s (`0x8658E8AF`, `0x793B419E`, `0x39A381B6`, `0x45F5EBB5`, `0x10A2C62E`) | match | match |
 | Digits CNN from ONNX, int8 / int4 / palettized / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x7779D53D`, `0x4C676A3B`) | match | match |
+| Digits CNN bound from its weight blob: hash = the int8 model's (`0xE7304483`), the bind succeeds | match | match |
 | MobileNetV3 from TFLite: hash = TFLite Micro's outputs' (`0xBAA285DC`) | match | - |
 | MLPerf Tiny DS-CNN (translated from TFLite) output hash = tinymind (C++)'s (`0xF623A166`) | match | - |
 | MLPerf Tiny ResNet-8 (translated from TFLite) output hash = tinymind (C++)'s (`0x8897F6ED`) | match | - |
@@ -376,6 +379,26 @@ layer took 68,181 cycles when it read the stream index by index; decoding
 eight indices from the 3 bytes that hold them, through a copy of the row's
 table, halved it. Never inlining the decoder (one copy per index width)
 cost 0.4% and saved 1.6 KB on the F411.
+
+The int8 model bound at run time from its weight blob (`digits-blob`;
+tinymind (C++)'s blob from `gen_tables.cpp`, 4,316 bytes in flash; `Params`
+892 bytes of RAM on both cores, as the C++'s `ModelParams`). The L031 image
+is 42.6 KB at opt-level 3 (with the weights and requantizers run-time data,
+every layer keeps both requantizer paths), so `run.sh` builds it at 2 (29,168
+B), beside tinymind (C++)'s `-O2` figures (`raw_blob_*_O2.txt`); the F411 at 3
+(40,564 B).
+
+| Median cycles | F411 Rust 3 | F411 C++ -O3 | L031 Rust 2 | L031 C++ -O2 |
+|---|---:|---:|---:|---:|
+| bind (both CRCs, every field decoded and checked) | 78,732 | **72,502** | 123,884 | **118,001** |
+| model bound from the blob | **335,057** | 478,564 | 887,720 | **851,486** |
+| int8 model, same opt-level | **287,801** | 476,031 | 823,478 | **788,671** |
+
+Stack: F411 6,904 B, L031 6,316 B (C++ 588 / 1,332 above its harness). Bound
+from the blob the model takes 16% (F411) and 8% (L031) more cycles than its
+int8 module; the C++ 0.5% and 8%: with the weights in a `static` LLVM folds
+them, and the requantizer forms, into the code (see the run-time layer
+figures in `docs/int8.md`).
 
 The MobileNetV3's 21,738 weight bytes and its requantizer and table data
 are 34.5 KB of the F411 image; its `forward`, every layer inlined, 35.7 KB.

@@ -51,7 +51,9 @@ fn onnx_digits_matches_cpp_golden() {
     let golden = |f: &str| fs::read(format!("{root}/tests/golden/onnx_digits/{f}")).unwrap();
 
     let mut stdout = Vec::new();
-    onnx_digits_driver::run(&dir, &test_set, &mut stdout).expect("onnx_digits_int8 failed");
+    let blob_dir = std::path::Path::new(root).join("data");
+    onnx_digits_driver::run(&dir, &test_set, &blob_dir, &mut stdout)
+        .expect("onnx_digits_int8 failed");
     assert_same("stdout", &stdout, &golden("stdout.txt"));
     for f in ["onnx_digits_int8_plan.csv", "onnx_digits_int8_summary.csv"] {
         assert_same(f, &fs::read(dir.join(f)).unwrap(), &golden(f));

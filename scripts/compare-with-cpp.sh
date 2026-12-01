@@ -770,6 +770,25 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test broadcast_sweep >/dev/nu
   && same "broadcast Rust vs tests/golden/broadcast" \
   || { echo "DIFFERENT  broadcast Rust vs tests/golden/broadcast"; status=1; }
 
+echo "== weight_blob"
+# tinymind's weight-blob runtime (qweightblob.hpp, v21.0, #320): CRC-32,
+# checkWeightBlob on valid and damaged blobs, and the field decoders;
+# tests/weight_blob_sweep.rs checks the Rust int8::weight_blob against the
+# committed golden.
+mkdir -p "$TMP/weight_blob"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/weight_blob/weight_blob_sweep" "$ROOT/scripts/cpp/weight_blob_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/weight_blob/weight_blob_sweep" > "$TMP/weight_blob/stdout.txt"
+if cmp -s "$TMP/weight_blob/stdout.txt" "$ROOT/tests/golden/weight_blob/stdout.txt"; then
+  same "weight_blob stdout.txt (C++ vs tests/golden/weight_blob)"
+else
+  echo "DIFFERENT  weight_blob stdout.txt (C++ vs tests/golden/weight_blob)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test weight_blob_sweep >/dev/null 2>&1 \
+  && same "weight_blob Rust vs tests/golden/weight_blob" \
+  || { echo "DIFFERENT  weight_blob Rust vs tests/golden/weight_blob"; status=1; }
+
 echo "== palette"
 # tinymind's palettized int8 layers (qpalette.hpp, v21.0): packPaletteIndices,
 # QDensePalettized, QConv2DPalettized and QDepthwiseConv2DPalettized over
@@ -1008,7 +1027,7 @@ TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_la
 g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/onnx_layers/onnx_layers" "$ROOT/scripts/cpp/onnx_layers.cpp" \
   -I"$TMP/onnx_layers" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
   -DTINYMIND_ENABLE_QUANTIZATION=1
-"$TMP/onnx_layers/onnx_layers" > "$TMP/onnx_layers/stdout.txt"
+"$TMP/onnx_layers/onnx_layers" "$TMP/onnx_layers" > "$TMP/onnx_layers/stdout.txt"
 if cmp -s "$TMP/onnx_layers/stdout.txt" "$ROOT/tests/golden/onnx_layers/stdout.txt"; then
   same "onnx_layers stdout.txt (C++ vs tests/golden/onnx_layers)"
 else
@@ -1019,11 +1038,23 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test onnx_layers_golden >/dev
   && same "onnx_layers Rust vs tests/golden/onnx_layers" \
   || { echo "DIFFERENT  onnx_layers Rust vs tests/golden/onnx_layers"; status=1; }
 "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_layers.py" --rust "$TMP/onnx_layers/rs" >/dev/null
-for f in se se_arena dilgroup dilgroup_arena tconv tconv_arena pools pools_arena bcadd bcadd_arena maxpools_16x8 maxpools_16x8_arena; do
+for f in se se_arena dilgroup dilgroup_arena tconv tconv_arena pools pools_arena bcadd bcadd_arena maxpools_16x8 maxpools_16x8_arena \
+         se_blob dilgroup_blob tconv_blob pools_blob bcadd_blob pools_palette_blob; do
   if cmp -s "$TMP/onnx_layers/rs/$f.rs" "$ROOT/tests/onnx_layers/$f.rs"; then
     same "onnx_layers tests/onnx_layers/$f.rs (regenerated)"
   else
     echo "DIFFERENT  onnx_layers tests/onnx_layers/$f.rs (regenerated)"
+    status=1
+  fi
+done
+# The weight blobs: tinymind's generator's (which onnx_layers.cpp bound), ours
+# regenerated, and the committed ones the Rust test binds, byte for byte.
+for f in se_blob dilgroup_blob tconv_blob pools_blob bcadd_blob pools_palette_blob; do
+  if cmp -s "$TMP/onnx_layers/onnx_$f.bin" "$TMP/onnx_layers/rs/$f.bin" \
+     && cmp -s "$TMP/onnx_layers/rs/$f.bin" "$ROOT/tests/onnx_layers/$f.bin"; then
+    same "onnx_layers tests/onnx_layers/$f.bin (= tinymind's weight blob)"
+  else
+    echo "DIFFERENT  onnx_layers tests/onnx_layers/$f.bin vs tinymind's weight blob"
     status=1
   fi
 done
@@ -1048,10 +1079,12 @@ else
 fi
 
 echo "== onnx_digits_int8 (ONNX importer, arena-planned models)"
-# tinymind's example runs the three models its train.py generated
-# (model.hpp, model_int4.hpp, model_int16x8.hpp) from the ONNX models it
-# commits; ours runs the modules tools/import_onnx/example_digits.py
-# generates from the same models, in the same planned arenas. Flags from
+# tinymind's example runs the models its train.py generated (model.hpp,
+# model_int4.hpp, model_palette.hpp, model_int16x8.hpp, and model_blob.hpp
+# bound from its models/*.bin weight blobs) from the ONNX models it commits;
+# ours runs the modules tools/import_onnx/example_digits.py generates from
+# the same models, in the same planned arenas, its blob module bound from the
+# very same .bin files (tinymind's, not our copies). Flags from
 # examples/onnx_digits_int8/Makefile's release target, plus -ffp-contract=off
 # (the logit error is double arithmetic). The C++ reads its test set from
 # ../../optical_digits, relative to where it runs.
@@ -1064,18 +1097,9 @@ g++ -g -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/onnx_digi
 mkdir -p "$TMP/onnx_digits/run/models"
 cp "$TINYMIND_DIR"/examples/onnx_digits_int8/models/*.bin "$TMP/onnx_digits/run/models/"
 (cd "$TMP/onnx_digits/run/cpp" && ../../onnx_digits_int8 > stdout.txt)
-# TEMPORARY (tinymind v21.0 sync, phase 5 in .claude/notes/roadmap.md):
-# tinymind's example also binds a weight blob (#320), which this crate does
-# not have yet. Drop exactly those additions from the C++ outputs, so every
-# line both programs print is still compared; delete the rules when weight
-# blobs are ported.
-sed -i -e '/^weight blob:/d' -e '/^blob-bound int8 model:/d' \
-  -e '/^corrupted update:/d' -e '/^update to the QAT weights:/d' "$TMP/onnx_digits/run/cpp/stdout.txt"
-sed -i -e '/^blob_bytes,/d' -e '/^blob_params_ram_bytes,/d' \
-  -e '/^blob_same_logits,/d' -e '/^accuracy_blob_update,/d' \
-  "$TMP/onnx_digits/run/cpp/onnx_digits_int8_summary.csv"
 "$ROOT/target/release/examples/onnx_digits_int8" "$TMP/onnx_digits/rust" \
-  "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" > "$TMP/onnx_digits/rust/stdout.txt"
+  "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" "$TINYMIND_DIR/examples/onnx_digits_int8/models" \
+  > "$TMP/onnx_digits/rust/stdout.txt"
 for f in stdout.txt onnx_digits_int8.csv onnx_digits_int8_plan.csv onnx_digits_int8_summary.csv \
          onnx_digits_int8_logits.csv; do
   if cmp -s "$TMP/onnx_digits/run/cpp/$f" "$TMP/onnx_digits/rust/$f"; then
@@ -1085,14 +1109,27 @@ for f in stdout.txt onnx_digits_int8.csv onnx_digits_int8_plan.csv onnx_digits_i
     status=1
   fi
 done
-mkdir -p "$TMP/onnx_digits/gen"
-TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_digits.py" "$TMP/onnx_digits/gen" >/dev/null
+mkdir -p "$TMP/onnx_digits/gen" "$TMP/onnx_digits/blobs"
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_digits.py" "$TMP/onnx_digits/gen" \
+  "$TMP/onnx_digits/blobs" >/dev/null
 for f in onnx_digits_model.rs onnx_digits_int4_model.rs onnx_digits_16x8_model.rs onnx_digits_palette_model.rs \
-         onnx_digits_reference.rs; do
+         onnx_digits_blob_model.rs onnx_digits_reference.rs; do
   if cmp -s "$TMP/onnx_digits/gen/$f" "$ROOT/examples/common/$f"; then
     same "onnx_digits_int8 examples/common/$f (regenerated)"
   else
     echo "DIFFERENT  onnx_digits_int8 examples/common/$f (regenerated)"
+    status=1
+  fi
+done
+# The weight blobs our writer (tinymind's weights_blob, verbatim) writes are
+# tinymind's committed ones, byte for byte, and so are our copies in data/
+# (which the golden test binds).
+for f in digits_int8.bin digits_qat_int8.bin; do
+  if cmp -s "$TMP/onnx_digits/blobs/$f" "$TINYMIND_DIR/examples/onnx_digits_int8/models/$f" \
+     && cmp -s "$ROOT/data/$f" "$TINYMIND_DIR/examples/onnx_digits_int8/models/$f"; then
+    same "onnx_digits_int8 data/$f (written by our importer = tinymind's)"
+  else
+    echo "DIFFERENT  onnx_digits_int8 data/$f vs tinymind's examples/onnx_digits_int8/models/$f"
     status=1
   fi
 done
@@ -1239,15 +1276,18 @@ for f in tflite_streaming_model.rs tflite_streaming_step_model.rs tflite_streami
     status=1
   fi
 done
-# The streaming planner is tinymind's code generator's, unchanged: from its
-# "Streaming: one new input frame per call." banner to the end of plan_stream.
-stream_range() { awk '/^# Streaming: one new input frame per call\./{p=1} p{print} p && /^    return out, plan$/{exit}' "$1"; }
+# The streaming planner and the weight-blob layout and writer are tinymind's
+# code generator's, unchanged: from its "Streaming: one new input frame per
+# call." banner through plan_stream, the helpers after it, and the weight-blob
+# section (_blob_layers, the layout hash, weights_blob) to the end of
+# weights_blob_for (v21.0, #320).
+stream_range() { awk '/^# Streaming: one new input frame per call\./{p=1} p{print} p && /^    return weights_blob\(layers, palette_bits, palette_per_channel\)$/{exit}' "$1"; }
 if [ -n "$(stream_range "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py")" ] && \
    cmp -s <(stream_range "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py") \
           <(stream_range "$ROOT/tools/import_onnx/tinymind_model_codegen.py"); then
-  same "import_onnx streaming planner (tinymind's plan_stream, verbatim)"
+  same "import_onnx streaming planner and weight-blob writer (tinymind's plan_stream and weights_blob, verbatim)"
 else
-  echo "DIFFERENT  import_onnx streaming planner vs tinymind's apps/import_onnx/tinymind_model_codegen.py"
+  echo "DIFFERENT  import_onnx streaming planner and weight-blob writer vs tinymind's apps/import_onnx/tinymind_model_codegen.py"
   status=1
 fi
 
@@ -1455,8 +1495,9 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   mkdir -p "$KEEP_CPP_OUTPUT/conv_general" "$KEEP_CPP_OUTPUT/broadcast"
   cp "$TMP/conv_general/stdout.txt" "$KEEP_CPP_OUTPUT/conv_general/stdout.txt"
   cp "$TMP/broadcast/stdout.txt" "$KEEP_CPP_OUTPUT/broadcast/stdout.txt"
-  mkdir -p "$KEEP_CPP_OUTPUT/palette"
+  mkdir -p "$KEEP_CPP_OUTPUT/palette" "$KEEP_CPP_OUTPUT/weight_blob"
   cp "$TMP/palette/stdout.txt" "$KEEP_CPP_OUTPUT/palette/stdout.txt"
+  cp "$TMP/weight_blob/stdout.txt" "$KEEP_CPP_OUTPUT/weight_blob/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/tflite_mobilenet_v3"
   for f in stdout.txt tflite_mobilenet_v3_int8_gates.csv tflite_mobilenet_v3_int8_summary.csv; do
     cp "$TMP/mnv3/run/cpp/$f" "$KEEP_CPP_OUTPUT/tflite_mobilenet_v3/$f"

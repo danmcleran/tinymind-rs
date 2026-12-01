@@ -3,3 +3,5 @@
 # stores LF). The same rule here keeps the two working trees identical, which
 # scripts/compare-with-cpp.sh checks.
 data/ENB2012_data.csv text eol=crlf
+# Weight blobs (data/, tests/onnx_layers/): bytes, never text.
+*.bin binary
