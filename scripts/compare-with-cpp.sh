@@ -636,6 +636,26 @@ fi
 cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test detection_sweep >/dev/null 2>&1 \
   && same "detection Rust vs tests/golden/detection" \
   || { echo "DIFFERENT  detection Rust vs tests/golden/detection"; status=1; }
+echo "== qtrain"
+# tinymind v23.0's on-device training (qtrain.hpp: the backward passes,
+# sparse updates and delta masks) in double, float, Q16.16 and Q12.20 with
+# RoundUpPolicy, and qformat.hpp's RoundUpPolicy products and QValue * int;
+# tests/qtrain_sweep.rs checks the Rust int8::train and QValueRoundUp against
+# the committed golden.
+mkdir -p "$TMP/qtrain"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/qtrain/qtrain_sweep" "$ROOT/scripts/cpp/qtrain_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
+"$TMP/qtrain/qtrain_sweep" > "$TMP/qtrain/stdout.txt"
+if cmp -s "$TMP/qtrain/stdout.txt" "$ROOT/tests/golden/qtrain/stdout.txt"; then
+  same "qtrain stdout.txt (C++ vs tests/golden/qtrain)"
+else
+  echo "DIFFERENT  qtrain stdout.txt (C++ vs tests/golden/qtrain)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test qtrain_sweep >/dev/null 2>&1 \
+  && same "qtrain Rust vs tests/golden/qtrain" \
+  || { echo "DIFFERENT  qtrain Rust vs tests/golden/qtrain"; status=1; }
 
 echo "== features (tinymind's tier1 on-board benchmark)"
 # tinymind's benchmarks/tier1_onboard/gen_tables.cpp, unchanged, writes the
@@ -1494,6 +1514,8 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp "$TMP/int16x8/stdout.txt" "$KEEP_CPP_OUTPUT/int16x8/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/detection"
   cp "$TMP/detection/stdout.txt" "$KEEP_CPP_OUTPUT/detection/stdout.txt"
+  mkdir -p "$KEEP_CPP_OUTPUT/qtrain"
+  cp "$TMP/qtrain/stdout.txt" "$KEEP_CPP_OUTPUT/qtrain/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/int16_micro"
   cp "$TMP/int16_micro/stdout.txt" "$KEEP_CPP_OUTPUT/int16_micro/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/qanomaly" "$KEEP_CPP_OUTPUT/mel"

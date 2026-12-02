@@ -9,9 +9,11 @@
 //! supported storage type by a macro, each with the wider type C++ uses for
 //! products and quotients (`i64` for `i32`, `i32` for `i16`).
 //!
-//! Only tinymind (C++)'s default policies are ported: `TruncatePolicy` (multiplication
+//! tinymind (C++)'s default policies are ported: `TruncatePolicy` (multiplication
 //! drops the low bits) and `WrapPolicy` (addition and subtraction wrap modulo the
-//! storage width).
+//! storage width). [`QValueRoundUp`] is the same type with `RoundUpPolicy`
+//! (products rounded to nearest, ties up), the form tinymind (C++)'s
+//! generated training code uses.
 //!
 //! The module also defines [`Scalar`], the value-type trait every network is
 //! generic over, implemented for these formats and for `f32` and `f64` (and the
@@ -37,6 +39,28 @@ use core::ops::{Add, AddAssign, Div, Mul, Sub};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct QValue<S, const FRAC: u32>(S);
 
+/// [`QValue`] with tinymind (C++)'s `RoundUpPolicy`: the product of `*` is
+/// rounded to nearest, ties up (toward positive infinity), instead of
+/// floored. Every other operation, constant and conversion is the
+/// [`QValue`] one.
+///
+/// C++ `QValue<FixedBits, FractionalBits, true, RoundUpPolicy>`. The
+/// training code tinymind (C++) generates for fixed-point deltas uses
+/// Q12.20 in this form (`QValueRoundUp<i32, 20>`), see
+/// [`int8::train`](crate::int8::train).
+///
+/// ```
+/// use tinymind::{QValue, QValueRoundUp};
+///
+/// // 3 LSBs x 0.5 is 1.5 LSBs: rounded up to 2, floored to 1.
+/// let a = QValueRoundUp::<i32, 20>::from_raw(3);
+/// let half = QValueRoundUp::<i32, 20>::from_raw(1 << 19);
+/// assert_eq!((a * half).raw(), 2);
+/// assert_eq!((QValue::<i32, 20>::from_raw(3) * QValue::<i32, 20>::from_raw(1 << 19)).raw(), 1);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct QValueRoundUp<S, const FRAC: u32>(S);
+
 /// Q16.16: 16 integer bits (including sign), 16 fractional bits, `i32` storage.
 pub type Q16_16 = QValue<i32, 16>;
 
@@ -45,6 +69,13 @@ pub type Q8_8 = QValue<i16, 8>;
 
 /// Prints the raw LSBs, matching the C++ `operator<<` (not the real value).
 impl<S: fmt::Display, const FRAC: u32> fmt::Display for QValue<S, FRAC> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+/// Prints the raw LSBs, as [`QValue`] does.
+impl<S: fmt::Display, const FRAC: u32> fmt::Display for QValueRoundUp<S, FRAC> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&self.0, f)
     }
@@ -162,8 +193,8 @@ pub trait Sqrt {
 /// `$wide` the C++ `MultiplicationResultFullWidthValueType` /
 /// `DivisionResultFullWidthValueType` for it (twice the width).
 macro_rules! impl_qvalue {
-    ($s:ty, $wide:ty) => {
-        impl<const FRAC: u32> QValue<$s, FRAC> {
+    ($name:ident, $round_up:literal, $s:ty, $wide:ty) => {
+        impl<const FRAC: u32> $name<$s, FRAC> {
             /// Compile-time format check, evaluated once per instantiated format.
             /// The C++ library does the same job with `static_assert`. Every method
             /// whose arithmetic depends on `FRAC` evaluates it, so an invalid format
@@ -266,6 +297,12 @@ macro_rules! impl_qvalue {
                 Self(((product + (1 << (FRAC - 1)) + sign) >> FRAC) as $s)
             }
 
+            /// Multiply by a whole number (C++ `QValue * int`, `operator*=(int)`):
+            /// exact in `i64`, then wrapped to the storage width.
+            pub const fn mul_int(self, n: i32) -> Self {
+                Self((self.0 as i64 * n as i64) as $s)
+            }
+
             /// Divide by a whole number, truncating toward zero (C++
             /// `QValue::operator/=(int)`). This is *not* the same as dividing by
             /// `QValue::from_int(n)`.
@@ -300,7 +337,7 @@ macro_rules! impl_qvalue {
             }
         }
 
-        impl<const FRAC: u32> Add for QValue<$s, FRAC> {
+        impl<const FRAC: u32> Add for $name<$s, FRAC> {
             type Output = Self;
             fn add(self, rhs: Self) -> Self {
                 // C++ adds in the unsigned counterpart to get defined wrap-around;
@@ -309,31 +346,35 @@ macro_rules! impl_qvalue {
             }
         }
 
-        impl<const FRAC: u32> AddAssign for QValue<$s, FRAC> {
+        impl<const FRAC: u32> AddAssign for $name<$s, FRAC> {
             fn add_assign(&mut self, rhs: Self) {
                 *self = *self + rhs;
             }
         }
 
-        impl<const FRAC: u32> Sub for QValue<$s, FRAC> {
+        impl<const FRAC: u32> Sub for $name<$s, FRAC> {
             type Output = Self;
             fn sub(self, rhs: Self) -> Self {
                 Self(self.0.wrapping_sub(rhs.0))
             }
         }
 
-        impl<const FRAC: u32> Mul for QValue<$s, FRAC> {
+        impl<const FRAC: u32> Mul for $name<$s, FRAC> {
             type Output = Self;
             fn mul(self, rhs: Self) -> Self {
                 let () = Self::FORMAT_OK;
                 // Widen, truncate (arithmetic shift right floors toward -inf), then
                 // wrap back to the storage width.
                 let product = <$wide>::from(self.0) * <$wide>::from(rhs.0);
-                Self((product >> FRAC) as $s)
+                // RoundUpPolicy adds the half-LSB bit back in before the
+                // shift, which is adding half: ties go up. |product| <=
+                // 2^(2 * storage bits - 2), so the sum cannot overflow.
+                let half: $wide = if $round_up { 1 << (FRAC - 1) } else { 0 };
+                Self(((product + half) >> FRAC) as $s)
             }
         }
 
-        impl<const FRAC: u32> Div for QValue<$s, FRAC> {
+        impl<const FRAC: u32> Div for $name<$s, FRAC> {
             type Output = Self;
             fn div(self, rhs: Self) -> Self {
                 let () = Self::FORMAT_OK;
@@ -347,7 +388,7 @@ macro_rules! impl_qvalue {
             }
         }
 
-        impl<const FRAC: u32> Sqrt for QValue<$s, FRAC> {
+        impl<const FRAC: u32> Sqrt for $name<$s, FRAC> {
             fn sqrt(self) -> Self {
                 let () = Self::FORMAT_OK;
                 if self.0 <= 0 {
@@ -370,7 +411,7 @@ macro_rules! impl_qvalue {
             }
         }
 
-        impl<const FRAC: u32> Scalar for QValue<$s, FRAC> {
+        impl<const FRAC: u32> Scalar for $name<$s, FRAC> {
             const ZERO: Self = Self::ZERO;
             const ONE: Self = Self::ONE;
             fn pow2_neg(n: u32) -> Self {
@@ -389,8 +430,10 @@ macro_rules! impl_qvalue {
     };
 }
 
-impl_qvalue!(i32, i64);
-impl_qvalue!(i16, i32);
+impl_qvalue!(QValue, false, i32, i64);
+impl_qvalue!(QValue, false, i16, i32);
+impl_qvalue!(QValueRoundUp, true, i32, i64);
+impl_qvalue!(QValueRoundUp, true, i16, i32);
 
 #[cfg(test)]
 mod tests {

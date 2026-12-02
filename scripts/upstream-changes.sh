@@ -80,6 +80,7 @@ PORTED=(
   cpp/qpalette.hpp
   cpp/qweightblob.hpp
   cpp/qdetection.hpp
+  cpp/qtrain.hpp
   benchmarks/framework_comparison_f411/gen/out/mlp_tinymind.hpp
   cpp/qactivations.hpp
   cpp/qsoftmax_fixedpoint.hpp

@@ -4,7 +4,8 @@
 //! `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`, `cpp/qactivations.hpp`,
 //! `cpp/qsoftmax_fixedpoint.hpp`, `cpp/qlstm.hpp`, `cpp/qgru.hpp`,
 //! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
-//! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp` and `cpp/qdetection.hpp`.
+//! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp` and
+//! `cpp/qtrain.hpp`.
 //!
 //! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
 //! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
@@ -133,6 +134,17 @@
 //! (`calibration::build_detection_center_table` and
 //! `build_detection_half_size_table`).
 //!
+//! # On-device training
+//!
+//! [`train`] is tinymind (C++)'s on-device training of a frozen int8
+//! network: the backward passes of the dense, pointwise, convolution and
+//! depthwise layers and the pools, and SGD steps written back into the int8
+//! weights and `i32` biases in their own units (Quantization-Aware Scaling),
+//! for the biases alone, every weight or the weights of chosen output
+//! channels. Deltas are `f32`, `f64`, [`QValue`](crate::QValue) or
+//! [`QValueRoundUp`](crate::QValueRoundUp) values; the passes are associated
+//! functions of the layer types (`QConv2DPerChannel::<..>::update_weights`).
+//!
 //! # Weight blobs
 //!
 //! [`weight_blob`] is tinymind (C++)'s weight-blob format and runtime: a
@@ -211,6 +223,7 @@ pub(crate) mod mel;
 pub(crate) mod palette;
 pub(crate) mod pool;
 pub(crate) mod recurrent;
+pub mod train;
 pub mod weight_blob;
 
 pub use add::{QAdd, QAddBroadcast, Tensor};

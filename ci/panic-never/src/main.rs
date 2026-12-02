@@ -62,6 +62,19 @@ fn arithmetic() {
         Scalar::div_int(a, n),
     ));
 
+    black_box((a.mul_int(n), Q8_8::from_raw(black_box(3)).mul_int(n)));
+    let (r, t) = (
+        tinymind::QValueRoundUp::<i32, 20>::from_raw(black_box(1)),
+        tinymind::QValueRoundUp::<i16, 8>::from_raw(black_box(2)),
+    );
+    black_box((
+        r * r,
+        r / r,
+        r.mul_int(n),
+        r.div_int(n),
+        r.mul_round_nearest(r),
+    ));
+    black_box((t * t, t / t, t.mul_int(n), t.div_int(n), t.sqrt()));
     let (a, b) = (Q8_8::from_raw(black_box(1)), Q8_8::from_raw(black_box(2)));
     black_box((a + b, a - b, a * b, a / b, a.div_int(n), a < b, a == b));
     black_box((a.mul_round_toward_zero(b), a.mul_round_nearest(b)));
@@ -1521,6 +1534,87 @@ fn detection() {
     black_box(&out);
 }
 
+/// On-device training (`int8::train`): every pass on a dense, pointwise,
+/// padded convolution and depthwise layer and the pools, with a black-boxed
+/// channel list (in and out of range), plus the masks.
+fn training<V: tinymind::int8::train::TrainValue>(raw: fn(i32) -> V) {
+    use tinymind::int8::train::{
+        QTrainScales, mask_clamped_deltas, mask_saturated_deltas, mask_saturated_deltas_per_channel,
+    };
+    let v = |n: i32| raw(black_box(n));
+    let ws = [v(3), v(5), v(7), v(9)];
+    let iws = [v(11), v(13), v(15), v(17)];
+    let scales = QTrainScales {
+        input_scale: v(2),
+        inverse_input_scale: v(19),
+        weight_scales: &ws,
+        inverse_weight_scales: &iws,
+    };
+    let rate = v(1);
+    let list = black_box([3u16, 9, 0]);
+    let channels: Option<&[u16]> = black_box(Some(&list[..]));
+    let acc = black_box(false);
+    let mut biases = black_box([1i32; 4]);
+    let rq = Requantizer {
+        multiplier: 0,
+        shift: 0,
+        zero_point: 0,
+        qmin: black_box(-128),
+        qmax: black_box(127),
+    };
+
+    let mut dense_w = black_box([[2i8; 6]; 4]);
+    let mut d = [v(1); 4];
+    let mut id = [v(0); 6];
+    mask_saturated_deltas(black_box(&[1i8; 4]), &rq, &mut d);
+    QDense::<6, 4>::input_deltas(&dense_w, &scales, &d, &mut id, acc);
+    QDensePerChannel::<6, 4>::update_biases(&mut biases, &scales, &d, rate);
+    QDense::<6, 4>::update_weights(
+        &mut dense_w,
+        black_box(&[3i8; 6]),
+        1,
+        &scales,
+        &d,
+        rate,
+        channels,
+    );
+
+    let input = black_box([[[4i8; 6]; 3]; 3]);
+    let mut pd = [[[v(1); 4]; 3]; 3];
+    let mut pid = [[[v(0); 6]; 3]; 3];
+    mask_saturated_deltas_per_channel(black_box(&[[1i8; 4]; 9]), &[rq; 4], pd.as_flattened_mut());
+    QPointwiseConv2DPerChannel::<6, 4>::input_deltas(&dense_w, &scales, &pd, &mut pid, acc);
+    QPointwiseConv2D::<6, 4>::update_biases(&mut biases, &scales, &pd, rate);
+    QPointwiseConv2D::<6, 4>::update_weights(&mut dense_w, &input, 1, &scales, &pd, rate, channels);
+
+    type Conv = QConv2DPerChannel<'static, 6, 3, 3, 4, 1, 1, 1, 1, 1, 1>;
+    let mut conv_w = black_box([[[[1i8; 6]; 3]; 3]; 4]);
+    Conv::input_deltas(&conv_w, &scales, &pd, &mut pid, acc);
+    QConv2D::<6, 3, 3, 4, 1, 1, 1, 1, 1, 1>::update_biases(&mut biases, &scales, &pd, rate);
+    Conv::update_weights(&mut conv_w, &input, 1, &scales, &pd, rate, channels);
+
+    type Dw = QDepthwiseConv2D<'static, 4, 3, 3, 2, 2, 1, 1, 1, 1>;
+    let dw_in = black_box([[[4i8; 4]; 5]; 5]);
+    let mut dw_w = black_box([[[1i8; 3]; 3]; 4]);
+    let mut did = [[[v(0); 4]; 5]; 5];
+    Dw::input_deltas(&dw_w, &scales, &pd, &mut did, acc);
+    Dw::update_biases(&mut biases, &scales, &pd, rate);
+    Dw::update_weights(&mut dw_w, &dw_in, 1, &scales, &pd, rate, channels);
+
+    let pooled = black_box([[[4i8; 4]; 3]; 3]);
+    QMaxPool2D::<3, 3, 2, 2, 1, 1, 1, 1>::input_deltas(&dw_in, &pooled, &pd, &mut did, acc);
+    let mut flat = [v(1); 36];
+    mask_clamped_deltas(
+        black_box(&[0i8; 36]),
+        black_box(0),
+        black_box(127),
+        &mut flat,
+    );
+    QAvgPool2D::<3, 3, 2, 2, 1, 1, 1, 1>::input_deltas(&pd, &mut did, acc);
+    QGlobalAvgPool2D::input_deltas(&d, &mut did, black_box(true));
+    black_box((&dense_w, &conv_w, &dw_w, &biases, &id, &pid, &did, &flat));
+}
+
 fn weight_blobs() {
     use tinymind::int8::weight_blob::{
         check_weight_blob, crc32, i32_array, payload, read_f32, read_i8, read_i32,
@@ -1568,6 +1662,10 @@ pub extern "C" fn _start() -> ! {
     int8_inference();
     weight_blobs();
     detection();
+    training(|n| n as f32);
+    training(f64::from);
+    training(Q16_16::from_raw);
+    training(tinymind::QValueRoundUp::<i32, 20>::from_raw);
     int8_conv();
     int8_fft::<2, 1>();
     int8_fft::<256, 128>();

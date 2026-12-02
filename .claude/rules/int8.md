@@ -7,6 +7,8 @@ paths:
   - "scripts/cpp/int16x8_sweep.cpp"
   - "src/int8/**"
   - "tests/weight_blob_sweep.rs"
+  - "tests/qtrain_sweep.rs"
+  - "scripts/cpp/qtrain_sweep.cpp"
   - "scripts/cpp/weight_blob_sweep.cpp"
   - "examples/kws_cortex_m_int8.rs"
   - "examples/int8_xor.rs"
@@ -800,3 +802,78 @@ and 10 GB, and a decode-only harness failed Kani's NaN check (`inf + -inf`
 in the decode is a NaN, valid float behaviour, as in the C++; the check
 cannot be turned off per harness) after 5 minutes. Panic-freedom rests on
 panic-never (all 6 builds) and results on the sweep.
+
+## `src/int8/train.rs` (`int8::train`, a public module): on-device training
+
+C++ source: `cpp/qtrain.hpp` (tinymind #335-#339, v23.0); `RoundUpPolicy`
+and `operator*(QValue, int)` in `cpp/qformat.hpp`
+
+2026-12-02 at `aeb687c`, phase F of the v23.0 plan. **Dan's call
+(2026-12-02), option (a):** the q12.20 deltas tinymind (C++) generates use
+`QValue<12, 20, true, RoundUpPolicy>`, so a new type `QValueRoundUp<S,
+FRAC>` beside `QValue` (src/qformat.rs; `impl_qvalue!` now takes the type
+name and a `round_up` flag: only `*` differs, `(p + half) >> FRAC`, which is
+RoundUpPolicy's `p + ((p & half) << 1)` then `>>`), not a policy parameter
+on `QValue` (touches every use) and not floats only. `QValue::mul_int`
+(both types): `(raw as i64 * n as i64) as S`, C++ applyInteger. Sealed
+`TrainValue: Scalar + sealed::TrainArith` (`mul_int`, `round_product`;
+`sealed` is `pub(crate)` so Kani can call it) for f32, f64, QValue and
+QValueRoundUp in i16/i32. Float `round_product` = C++ `round(a * b)`:
+clamp to +-2^30, `(v + 0.5) as i32` or `-((0.5 - v) as i32)` (NaN 0);
+Q: raw words' i64 product, shift 2 FRAC, ties away.
+**API: associated functions on the forward layer types** (C++
+`QBackward<Layer, V>`; the geometry is in the type, the arrays are the
+caller's, `&mut` where updated, since a layer only borrows its weights):
+`input_deltas`, `update_biases`, `update_weights` on QDense,
+QDensePerChannel, QPointwiseConv2D[PerChannel], QConv2D[PerChannel],
+QDepthwiseConv2D; `input_deltas` on QMaxPool2D, QAvgPool2D,
+QGlobalAvgPool2D. Same const asserts as `forward`. `channels:
+Option<&[u16]>` (None = all; an index past the count is skipped, C++ UB).
+`QTrainScales<'a, V, C>` with `&[V; C]` scale arrays. Masks over slices:
+`mask_saturated_deltas_per_channel(&[[i8; C]], &[Requantizer; C], &mut
+[[V; C]])`, `mask_saturated_deltas`, `mask_clamped_deltas`. A 1x1
+QConv2DPerChannel trains exactly as the pointwise type (same loop order as
+C++ QPointwiseBackward; unit test `pointwise_equals_1x1_convolution`).
+Plain loops with `get`/`zip` (total), not tuned (phase J times them).
+Checked by `tests/qtrain_sweep.rs` (golden from
+`scripts/cpp/qtrain_sweep.cpp`, 198 lines, ASan+UBSan clean, -O1 = -O3):
+RoundUp products and `* int` on 13 edge + 200 random words in q12.20r,
+q16.16r, q8.8r, q1.15r, q16.16, q8.8; 12 layer cases (dense 12x5 per-tensor
+mask, dense 7x3 lr 4 (saturating), pointwise 3x4x6->5, conv 3x3 pad 1, conv
+3x2 stride 2x1 asymmetric pad, depthwise pad 1, depthwise stride 2
+asymmetric pad lr 2, max pools with ties (unpadded, 3x3/2 pad 1), avg pools
+(same), global avg) x 4 steps (masked deltas 1/4 zero, input deltas, again
+with accumulate, biases, weights of all / last+first / middle / all) in f64,
+f32, Q16.16, Q12.20r; hashes of bits. A C++ static_assert ties each case's
+pixel count to the struct's output plane (my first counts for the strided
+cases were wrong; the Rust const assert caught it). Matched on the first
+run. Plants that fail: RoundUp ties down, mul_int saturating, float round
+not symmetric, weight clamp -128, bias step factors swapped, bias step
+plain `*`, conv tap PL for PT, depthwise weights from channel 0, max pool
+last equal, avg taps + 1, mask only qmin, per-channel mask only qmax,
+channel list skipping its first, accumulate ignored, pointwise factor
+1/s_x. Equivalent: mul_int narrowing n first (same mod 2^16/2^32), not
+skipping zero deltas (an input delta is never -0.0). Q `round_product`
+ties toward +inf passed the sweep (2F-bit ties never occur in random data):
+unit test `round_product_ties_away_from_zero` (values from the C++
+expression) fails it. Kani: per format (six) `round_up_mul_rounds_half_up_then_wraps`
+(4-10 s), `mul_int_wraps` (4-13 s), `round_product_rounds_half_away` (7-27 s);
+`mod train` (2026-12-02, Q8.8r `QValueRoundUp<i16, 8>`, every value
+symbolic): `train_dense_never_panics` 35 s, `train_conv_never_panics` 17 s,
+`train_depthwise_never_panics` 129 s, `train_pools_never_panic` 38 s (1.2 GB).
+First drafted as two Q12.20r harnesses over 2x2 windows: the depthwise and
+pools one ran 3810 s of symex and then exhausted memory (twice). Conv and
+depthwise are now 2x1 input, 2x1 kernel, top pad 1, one channel. Conv's
+`update_weights` runs with `channels = None`: with a list, even a constant
+`[1, 0]`, it took 370-470 s and 14 GB (concrete scales and rate did not help;
+without the list 16 s); the list path is `for_each_channel`, proven over a
+symbolic list in dense and depthwise, and panic-never runs conv with a list.
+Plants that fail them: `input_tap` plain `- PT` (conv, depthwise); the
+channel filter dropped plus direct `weights[o]` (dense); the max pool window
+`..=ih1` with direct indexing (pools). Not reachable, so not plants: a
+non-saturating bias add (i32 + small i64 cannot overflow) and an
+out-of-range max-pool row read through `get` (never matches). panic-never: `training::<V>` for f32, f64, Q16.16,
+Q12.20r (every pass, a channel list with an out-of-range entry, the masks)
+and QValueRoundUp/`mul_int` in `arithmetic`; a planted `input_deltas[r][c]`
+in the conv pass fails the M0+ link at s.
+
