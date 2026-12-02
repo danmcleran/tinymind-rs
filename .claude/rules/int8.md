@@ -836,7 +836,10 @@ QConv2DPerChannel trains exactly as the pointwise type (same loop order as
 C++ QPointwiseBackward; unit test `pointwise_equals_1x1_convolution`).
 Plain loops with `get`/`zip` (total), not tuned (phase J times them).
 Checked by `tests/qtrain_sweep.rs` (golden from
-`scripts/cpp/qtrain_sweep.cpp`, 198 lines, ASan+UBSan clean, -O1 = -O3):
+`scripts/cpp/qtrain_sweep.cpp`, 198 lines, ASan+UBSan clean, -O1 = -O3;
+built with `-ffp-contract=off`: CI's g++ 15 defaults to x86-64-v3 with FMA
+and changed 47 float lines without it, 2026-12-02, reproduced in the
+`tinymind-ci` podman image):
 RoundUp products and `* int` on 13 edge + 200 random words in q12.20r,
 q16.16r, q8.8r, q1.15r, q16.16, q8.8; 12 layer cases (dense 12x5 per-tensor
 mask, dense 7x3 lr 4 (saturating), pointwise 3x4x6->5, conv 3x3 pad 1, conv

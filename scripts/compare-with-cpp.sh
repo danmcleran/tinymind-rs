@@ -643,7 +643,10 @@ echo "== qtrain"
 # tests/qtrain_sweep.rs checks the Rust int8::train and QValueRoundUp against
 # the committed golden.
 mkdir -p "$TMP/qtrain"
-g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/qtrain/qtrain_sweep" "$ROOT/scripts/cpp/qtrain_sweep.cpp" \
+# -ffp-contract=off: the f32/f64 cases must not fuse multiply-adds. g++ 15
+# on Ubuntu 26.04 (CI) defaults to -march=x86-64-v3, which has FMA, and
+# contracted them, changing 47 lines in their last bits; Rust never fuses.
+g++ -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/qtrain/qtrain_sweep" "$ROOT/scripts/cpp/qtrain_sweep.cpp" \
   -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
   -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
 "$TMP/qtrain/qtrain_sweep" > "$TMP/qtrain/stdout.txt"
