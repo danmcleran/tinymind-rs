@@ -253,12 +253,33 @@ class BroadcastAdds(nn.Module):
         return self.f(nn.functional.adaptive_avg_pool2d(torch.relu(h), 1).flatten(1))
 
 
+class Gelu(nn.Module):
+    """GELU, exact and with the tanh approximation (tinymind (C++) v22.0's
+    test model): opset 20 exports each as a Gelu op, which ONNX Runtime
+    quantizes as DequantizeLinear -> Gelu -> QuantizeLinear. It leaves an
+    activation feeding a Flatten unquantized, so each GELU feeds a
+    convolution."""
+
+    def __init__(self):
+        super().__init__()
+        self.a = nn.Conv2d(2, 6, 3)
+        self.b = nn.Conv2d(6, 4, 3)
+        self.c = nn.Conv2d(4, 4, 1)
+        self.fc = nn.Linear(4 * 4 * 4, 5)
+
+    def forward(self, x):
+        y = nn.functional.gelu(self.a(x))
+        y = nn.functional.gelu(self.b(y), approximate="tanh")
+        return self.fc(torch.flatten(self.c(y), 1))
+
+
 # name -> (module, input shape, ONNX Runtime format, per-channel weights,
 # gain, torch seed, opset). PyTorch's default initialization shrinks the
 # signal layer by layer, so the weights are scaled by the gain: otherwise the
 # cnn's softmax gives nearly the same output for every input, and a
 # comparison of outputs would check little. Opset 14 exports hard-swish as a
-# HardSwish op (13 writes x * HardSigmoid(x)).
+# HardSwish op (13 writes x * HardSigmoid(x)); opset 20 exports GELU as a Gelu
+# op (below it, Erf or Tanh arithmetic, which the parser refuses).
 MODELS = {
     "cnn": (Cnn, (1, 2, 8, 10), QuantFormat.QDQ, True, 3.0, 1, 13),
     "cnn_qop": (CnnQop, (1, 1, 6, 6), QuantFormat.QOperator, False, 2.0, 2, 13),
@@ -271,6 +292,8 @@ MODELS = {
     "pools": (Pools, (1, 2, 9, 14), QuantFormat.QDQ, True, 1.0, 9, 13),
     "bcadd": (BroadcastAdds, (1, 3, 8, 7), QuantFormat.QOperator, True, 1.0, 10, 13),
     "maxpools": (MaxPools, (1, 2, 9, 14), QuantFormat.QDQ, True, 1.0, 11, 13),
+    "gelu": (Gelu, (1, 2, 8, 8), QuantFormat.QDQ, True, 1.0, 12, 20),
+    "gelu_qop": (Gelu, (1, 2, 8, 8), QuantFormat.QOperator, False, 1.0, 13, 20),
 }
 
 

@@ -14,6 +14,8 @@ output (DEQUANTIZE). Only what the tests need is supported.
 """
 
 import flatbuffers
+import math
+
 import numpy as np
 import tflite
 
@@ -246,6 +248,19 @@ class Graph:
     def tanh(self, x: int) -> int:
         return self._fixed(x, tflite.BuiltinOperator.TANH, np.tanh(self._real(x)), 1.0 / 128, 0, "tanh")
 
+    def gelu(self, x: int, approximate: bool = False) -> int:
+        """GELU (exact, or the tanh approximation), its output grid
+        calibrated over the samples (about [-0.17, max input])."""
+        xr = self._real(x)
+        if approximate:
+            y = 0.5 * xr * (1.0 + np.tanh(np.sqrt(2.0 / np.pi) * (xr + 0.044715 * xr ** 3)))
+        else:
+            y = 0.5 * xr * (1.0 + np.vectorize(math.erf)(xr / math.sqrt(2.0)))
+        out = self._activation(y, "gelu_tanh" if approximate else "gelu")
+        self._op(tflite.BuiltinOperator.GELU, [x], [out], tflite.BuiltinOptions.GeluOptions,
+                 {"approximate": approximate})
+        return out
+
     def relu(self, x: int) -> int:
         s, z = self._q(x)
         return self._fixed(x, tflite.BuiltinOperator.RELU, np.maximum(self._real(x), 0), float(s), z, "relu")
@@ -421,6 +436,10 @@ class Graph:
                 tflite.ReshapeOptionsStart(b)
                 tflite.ReshapeOptionsAddNewShape(b, shape_vec)
                 opt = tflite.ReshapeOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.GeluOptions:
+                tflite.GeluOptionsStart(b)
+                tflite.GeluOptionsAddApproximate(b, o["approximate"])
+                opt = tflite.GeluOptionsEnd(b)
             elif otype == tflite.BuiltinOptions.ConcatenationOptions:
                 tflite.ConcatenationOptionsStart(b)
                 tflite.ConcatenationOptionsAddAxis(b, o["axis"])

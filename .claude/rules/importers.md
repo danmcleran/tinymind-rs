@@ -360,3 +360,29 @@ trainable back end. Every existing golden and regenerated module unchanged.
 `gen_tables.cpp` (#333, #337) writes detection inputs and training hashes
 into tables.h; compare-with-cpp drops the three `kDetSsd*` arrays (1.9 MB)
 before the cmp, and the golden holds the rest (68.6 KB).
+
+## GELU (phase C of the v23.0 plan, 2026-12-02, `aeb687c`, tinymind #330)
+
+Back end only: a Gelu record carries the parser's `lut` (verbatim
+`gelu_lut`, TensorFlow Lite's int8 GELU table), so `emit_rust_module` writes
+it like HardSwish (`apply_lut`, doc line "the table TensorFlow Lite's int8
+GELU kernel builds"); no table is the "needs the parser's table" error; 16x8
+refuses it (any `lut` record), as the C++. `buildQGeluLUT` itself is not
+ported (erf; the importers compute the table in Python, verbatim).
+`make_models.py` gained `Gelu` (the C++ test's GeluNet: conv, GELU, conv,
+GELU tanh, pointwise conv, Linear; opset 20) as `gelu` (QDQ, seed 12) and
+`gelu_qop` (QOperator, seed 13); the eleven old fixtures rebuilt
+byte-identical. example_layers.py: `gelu`, `gelu_qop`, `gelu_blob`, run
+LAST in onnx_layers.cpp and the Rust test (a `run_model!` macro and a second
+list in `models!` after the blob list) so the first 1724 golden lines are
+unchanged (golden now 2063 lines); gelu_blob.bin = the C++ generator's.
+GELU layers' outputs have 82 / 52 distinct values. TFLite: `tflite_build.py`
+`gelu(x, approximate)` (GeluOptions; builtin code 150 written through
+BuiltinCode, the deprecated field capped at 127), `test_import_tflite.py`
+model `gelu` (conv, GELU, conv VALID, GELU tanh, reshape, dense) with its
+blob and palette variants, against the C++ importer only (`NO_TFLM`: TFLM
+has no GELU kernel); blob identical. Matched on the first run. Plant (the
+table shifted one entry) fails onnx_layers at line 1839 and the TFLite test
+(gelu, gelu_palette; the blob forms bind the table from the verbatim
+writer's blob, so they are not affected by a back-end table bug).
+panic-never: gelu and gelu_arena forwards.

@@ -18,6 +18,12 @@ break the API).
   `int16x8::calibration::build_softmax_micro_luts`. `tests/int16_micro_sweep.rs`
   checks them against the C++ over every int16 input and on tinymind (C++)'s
   TFLite Micro golden.
+- Both importers write GELU (tinymind (C++) v22.0's Gelu record: exact or
+  the tanh approximation, a 256-entry int8 table as TensorFlow Lite's int8
+  GELU kernel builds it; ONNX opset 20). Two ONNX test models (`gelu`,
+  `gelu_qop`) run through `tests/onnx_layers_golden.rs` against the code
+  generator of tinymind (C++), in weight-blob form too, and the TFLite
+  importer's test adds a GELU model.
 
 ### Changed
 
