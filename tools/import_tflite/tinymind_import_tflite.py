@@ -1205,9 +1205,13 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     from a weight blob (written to blob_path when given), as tinymind (C++)'s
     importer's option of that name. Returns the records."""
     layers = parse_tflite_model(model_path)
+    # A 16x8 model's records carry their int16 grids; generate them as such
+    # (as tinymind (C++)'s import_tflite_model does).
+    bits = 16 if layers[0].activation_bits == 16 else 8
     ti.emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
                         arena=arena, source="tflite", streaming=streaming, palette_bits=palette_bits,
-                        palette_per_channel=palette_per_channel, weights_blob=weights_blob)
+                        palette_per_channel=palette_per_channel, weights_blob=weights_blob,
+                        activation_bits=bits)
     if weights_blob and blob_path is not None:
         ti.write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers

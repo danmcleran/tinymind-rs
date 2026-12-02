@@ -20,7 +20,9 @@ import numpy as np
 import tflite
 
 _INT8 = tflite.TensorType.INT8
+_INT16 = tflite.TensorType.INT16
 _INT32 = tflite.TensorType.INT32
+_INT64 = tflite.TensorType.INT64
 _FLOAT32 = tflite.TensorType.FLOAT32
 _ACT = {"none": tflite.ActivationFunctionType.NONE, "relu": tflite.ActivationFunctionType.RELU,
         "relu6": tflite.ActivationFunctionType.RELU6,
@@ -44,16 +46,24 @@ class _Tensor:
 
 
 class Graph:
-    def __init__(self, seed: int, input_shape, input_scale: float, input_zp: int, samples: int = 16):
+    def __init__(self, seed: int, input_shape, input_scale: float, input_zp: int, samples: int = 16,
+                 sixteen: bool = False, int32_bias: bool = False):
+        """sixteen: TFLite's 16x8 scheme (int16 activations with zero point
+        0, int8 weights, int64 biases, or int32 ones with int32_bias)."""
         self.rng = np.random.default_rng(seed)
+        self.sixteen = sixteen
+        self.act = _INT16 if sixteen else _INT8
+        self.qmin, self.qmax = (-32768, 32767) if sixteen else (-128, 127)
+        self.bias_type, self.bias_np = ((_INT32, np.int32) if not sixteen or int32_bias else (_INT64, np.int64))
         self.tensors: list[_Tensor] = []
         self.ops: list[tuple] = []
         self.opcodes: list[int] = []
         # Float values of every activation over the sample inputs, for calibration.
         self.values: dict[int, np.ndarray] = {}
-        x = self.rng.integers(-128, 128, (samples,) + tuple(input_shape[1:])).astype(np.int8)
+        x = self.rng.integers(self.qmin, self.qmax + 1, (samples,) + tuple(input_shape[1:]))
+        x = x.astype(np.int16 if sixteen else np.int8)
         self.samples = x
-        self.input = self._add(_Tensor(input_shape, _INT8, [input_scale], [input_zp], name="input"))
+        self.input = self._add(_Tensor(input_shape, self.act, [input_scale], [input_zp], name="input"))
         self.values[self.input] = (x.astype(np.float64) - input_zp) * np.float32(input_scale)
 
     def _add(self, t: _Tensor) -> int:
@@ -65,9 +75,14 @@ class Graph:
         `value`; float, with the batch of samples first)."""
         cover = value if cover is None else cover
         lo, hi = min(float(cover.min()), 0.0), max(float(cover.max()), 0.0)
-        scale = np.float32(max(hi - lo, 1e-6) / 255.0)
-        zp = int(np.clip(round(-128 - lo / float(scale)), -128, 127))
-        t = self._add(_Tensor((1,) + value.shape[1:], _INT8, [float(scale)], [zp], name=name))
+        if self.sixteen:
+            # int16 activations are symmetric, zero point 0.
+            scale = np.float32(max(-lo, hi, 1e-6) / 32767.0)
+            zp = 0
+        else:
+            scale = np.float32(max(hi - lo, 1e-6) / 255.0)
+            zp = int(np.clip(round(-128 - lo / float(scale)), -128, 127))
+        t = self._add(_Tensor((1,) + value.shape[1:], self.act, [float(scale)], [zp], name=name))
         self.values[t] = value
         return t
 
@@ -78,7 +93,7 @@ class Graph:
         """`values[t]` rounded onto t's int8 grid and back: what the next
         layer sees."""
         s, z = self._q(t)
-        q = np.clip(np.round(self.values[t] / float(s)) + z, -128, 127)
+        q = np.clip(np.round(self.values[t] / float(s)) + z, self.qmin, self.qmax)
         return (q - z) * float(s)
 
     def _op(self, code: int, inputs, outputs, options_type: int, options: dict):
@@ -94,10 +109,10 @@ class Graph:
         w = self.rng.integers(-127, 128, (filters, kh, kw, C)).astype(np.int8)
         ws = (self.rng.uniform(0.005, 0.03, filters)).astype(np.float32)
         s_in, _ = self._q(x)
-        b = self.rng.integers(-2000, 2000, filters).astype(np.int32)
+        b = self.rng.integers(-2000, 2000, filters).astype(self.bias_np)
         bs = (np.float64(s_in) * ws.astype(np.float64)).astype(np.float32)
         wt = self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * filters, w, 0, "w"))
-        bt = self._add(_Tensor(b.shape, _INT32, [float(v) for v in bs], [0] * filters, b, 0, "b"))
+        bt = self._add(_Tensor(b.shape, self.bias_type, [float(v) for v in bs], [0] * filters, b, 0, "b"))
         xr = self._pad_same(self._real(x), kh, stride, kw) if padding == "same" else self._real(x)
         OH, OW = (xr.shape[1] - kh) // stride + 1, (xr.shape[2] - kw) // stride + 1
         wf = w.astype(np.float64) * ws[:, None, None, None]
@@ -137,10 +152,10 @@ class Graph:
         n_scales = C if per_channel else 1
         ws = (self.rng.uniform(0.01, 0.05, n_scales)).astype(np.float32)
         s_in, _ = self._q(x)
-        b = self.rng.integers(-2000, 2000, C).astype(np.int32)
+        b = self.rng.integers(-2000, 2000, C).astype(self.bias_np)
         bs = (np.float64(s_in) * np.resize(ws, C).astype(np.float64)).astype(np.float32)
         wt = self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * n_scales, w, 3, "dw_w"))
-        bt = self._add(_Tensor(b.shape, _INT32, [float(v) for v in bs], [0] * C, b, 0, "dw_b"))
+        bt = self._add(_Tensor(b.shape, self.bias_type, [float(v) for v in bs], [0] * C, b, 0, "dw_b"))
         xr = self._pad_same(self._real(x), kh, stride, kw) if padding == "same" else self._real(x)
         OH, OW = (xr.shape[1] - kh) // stride + 1, (xr.shape[2] - kw) // stride + 1
         wf = w[0].astype(np.float64) * np.resize(ws, C)[None, None, :]
@@ -171,12 +186,13 @@ class Graph:
         xr = self._real(x).reshape(len(self.samples), n_in)
         y = xr @ (w.astype(np.float64) * np.resize(ws, units)[:, None]).T
         if bias:
-            b = self.rng.integers(-3000, 3000, units).astype(np.int32)
+            b = self.rng.integers(-3000, 3000, units).astype(self.bias_np)
             bs = (np.float64(s_in) * np.resize(ws, units).astype(np.float64)).astype(np.float32)
             # A per-tensor layer's bias has one scale (TFLite reads a bias with
             # several as per channel and checks its first scale against 0).
             bias_scales = [float(v) for v in bs] if per_channel else [float(bs[0])]
-            inputs.append(self._add(_Tensor(b.shape, _INT32, bias_scales, [0] * len(bias_scales), b, 0, "fc_b")))
+            inputs.append(self._add(_Tensor(b.shape, self.bias_type, bias_scales, [0] * len(bias_scales), b, 0,
+                                            "fc_b")))
             y += b * bs.astype(np.float64)
         else:
             inputs.append(-1)
@@ -201,7 +217,7 @@ class Graph:
             for j in range(OW):
                 y[:, i, j, :] = reduce(xr[:, i * stride:i * stride + kh, j * stride:j * stride + kw, :])
         s, z = self._q(x)
-        out = self._add(_Tensor((1, OH, OW, C), _INT8, [float(s)], [z], name="pool"))
+        out = self._add(_Tensor((1, OH, OW, C), self.act, [float(s)], [z], name="pool"))
         self.values[out] = _apply_act(y, act)
         self._op(code, [x], [out], tflite.BuiltinOptions.Pool2DOptions,
                  {"kh": kh, "kw": kw, "stride": stride, "act": _ACT[act]})
@@ -230,7 +246,11 @@ class Graph:
 
     def _fixed(self, x: int, code: int, y: np.ndarray, scale: float, zp: int, name: str,
                otype: int = 0, options: dict = None) -> int:
-        out = self._add(_Tensor((1,) + y.shape[1:], _INT8, [scale], [zp], name=name))
+        if self.sixteen and code in (tflite.BuiltinOperator.SOFTMAX, tflite.BuiltinOperator.LOGISTIC,
+                                     tflite.BuiltinOperator.TANH):
+            # int16 SOFTMAX, LOGISTIC and TANH output on the 2^-15 grid.
+            scale, zp = 1.0 / 32768.0, 0
+        out = self._add(_Tensor((1,) + y.shape[1:], self.act, [scale], [zp], name=name))
         self.values[out] = y
         self._op(code, [x], [out], otype, options or {})
         return out
@@ -270,7 +290,7 @@ class Graph:
         operand; the output keeps the input's quantization."""
         st = self._add(_Tensor((len(shape),), _INT32, None, None, np.array(shape, np.int32), name="shape"))
         s, z = self._q(x)
-        out = self._add(_Tensor(shape, _INT8, [float(s)], [z], name="reshape"))
+        out = self._add(_Tensor(shape, self.act, [float(s)], [z], name="reshape"))
         self.values[out] = self._real(x).reshape((len(self.samples),) + tuple(shape[1:]))
         self._op(tflite.BuiltinOperator.RESHAPE, [x, st], [out], tflite.BuiltinOptions.ReshapeOptions,
                  {"shape": list(shape)})

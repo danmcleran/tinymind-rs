@@ -1369,6 +1369,28 @@ MEAN_FN = [
 ]
 
 
+# TFLite Micro's int16 MEAN, for a 16x8 module with a Mean record.
+MEAN16_FN = [
+    "/// TFLite Micro's int16 MEAN over height and width: per channel, the `i32` sum of",
+    "/// `x - zero_point` over every pixel through one 32-bit requantizer whose multiplier",
+    "/// folds in 1 / (H * W).",
+    "fn mean<const H: usize, const W: usize, const C: usize>(",
+    "    input: &[[[i16; C]; W]; H],",
+    "    zero_point: i32,",
+    "    requantizer: &Requantizer32,",
+    ") -> [i16; C] {",
+    "    let mut sums = [0i32; C];",
+    "    for pixel in input.as_flattened() {",
+    "        for (sum, &x) in sums.iter_mut().zip(pixel) {",
+    "            *sum = sum.wrapping_add(i32::from(x) - zero_point);",
+    "        }",
+    "    }",
+    "    sums.map(|sum| requantizer.apply(sum))",
+    "}",
+    "",
+]
+
+
 # Map-reading records: the window of their first input they read, as
 # (InputHeight, InputWidth, InputChannels) in their geometry.
 _MAP_READERS = ("Conv", "DepthwiseConv", "AveragePool", "MaxPool", "AvgPool2D", "Mean")
@@ -1943,13 +1965,20 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
 
     if activation_bits not in (8, 16):
         raise ValueError(f"activation_bits must be 8 or 16, not {activation_bits}")
-    native16 = [l.name for l in layers if l.activation_bits == 16]
-    if native16:
-        # tinymind (C++) v22.0's TFLite importer reads 16x8 models as such
-        # (int16 grids, int32 or int64 biases from the file); this back end
-        # does not write those records yet (it would run them as int8).
-        raise ValueError(f"{native16[0]}: a 16x8 TFLite model's records (activation_bits 16 on the record) "
-                         "have no Rust back end yet")
+    # A 16x8 TFLite model's records (activation_bits 16 on the record) carry
+    # their own int16 grids, clamps, biases (int64, or int32 with an int32
+    # accumulator) and requantizers, used as they are (tinymind (C++)
+    # v22.0's _emit_layer_16x8_native); its checks:
+    native = any(l.activation_bits == 16 for l in layers)
+    if native and not all(l.activation_bits == 16 for l in layers):
+        raise ValueError("a model mixes int8 records with records of a 16x8 model")
+    if native and activation_bits != 16:
+        raise ValueError("the records are a 16x8 model's (int16 activations); generate them with activation_bits=16")
+    if native:
+        for layer in layers:
+            if layer.op_type not in ("Conv", "DepthwiseConv", "Dense", "MaxPool", "AvgPool2D", "Mean", "Add",
+                                     "Softmax", "Sigmoid", "Tanh", "Relu"):
+                raise ValueError(f"{layer.name}: no 16x8 code generation for {layer.op_type}")
     wide = activation_bits == 16
     if wide and (int4_dense or int4_conv):
         raise ValueError("int4 layers take int8 activations; int4_dense and int4_conv need activation_bits=8")
@@ -1978,7 +2007,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                          "it excludes activation_bits=16, int4_conv, palette_bits and streaming")
     cg = _codegen() if (wide or int4_dense or int4_conv or palette_bits is not None or weights_blob) else None
     act = "i16" if wide else "i8"
-    if wide:
+    if wide and not native:
         for layer in layers:
             if (layer.op_type in ("AvgPool2D", "Mean") or layer.lut is not None or layer.beta != 1.0
                     or (layer.act_min, layer.act_max) != (-128, 127)):
@@ -2161,8 +2190,14 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 decls.append(f"/// {what}: TFLite's integer MEAN over height and width, {h}x{w}x{c} -> "
                              f"1x1x{c}: per channel the sum of x - ({layer.input_zp}) through one requantizer "
                              f"whose multiplier folds in 1/{h * w}.")
-                decls.append(f"static {tag}_REQUANTIZER: Requantizer = "
-                             f"{_rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min, layer.act_max)};\n")
+                if native:
+                    # TFLite Micro's int16 MEAN: the int32 sum through a
+                    # 32-bit requantizer (zero points 0).
+                    decls.append(f"static {tag}_REQUANTIZER: Requantizer32 = "
+                                 f"{_rq_literal(layer.multipliers[0], layer.shifts[0], 0, layer.act_min, layer.act_max, 'Requantizer32')};\n")
+                else:
+                    decls.append(f"static {tag}_REQUANTIZER: Requantizer = "
+                                 f"{_rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min, layer.act_max)};\n")
                 call = f"[[mean({{x0}}, {layer.input_zp}, &{tag}_REQUANTIZER)]]"
                 shapes[i] = ("map", 1, 1, c)
             else:
@@ -2237,10 +2272,15 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             elif wide:
                 if broadcast:
                     raise ValueError(f"{layer.name}: activation_bits=16 does not cover a broadcast or constant Add")
-                ga, gb = cg.int16_grid(layer.input_scale, layer.input_zp), cg.int16_grid(layer.input_b_scale,
-                                                                                        layer.input_b_zp)
-                go = cg.int16_grid(layer.output_scale, layer.output_zp)
-                a = cg.qadd_params(ga.scale, gb.scale, go.scale, left_shift=15)
+                if native:
+                    # The record's own grids and clamp (zero points 0).
+                    a = cg.qadd_params(layer.input_scale, layer.input_b_scale, layer.output_scale, left_shift=15)
+                    go = cg.Grid16(layer.output_scale, layer.act_min, layer.act_max)
+                else:
+                    ga, gb = cg.int16_grid(layer.input_scale, layer.input_zp), cg.int16_grid(layer.input_b_scale,
+                                                                                            layer.input_b_zp)
+                    go = cg.int16_grid(layer.output_scale, layer.output_zp)
+                    a = cg.qadd_params(ga.scale, gb.scale, go.scale, left_shift=15)
                 decls.append(f"/// {what}: elementwise sum, {_shape_text(shape)}; TFLite's int16 ADD.")
                 decls.append(f"static {tag}: QAdd = QAdd {{ input_a_zero_point: 0, input_b_zero_point: 0, "
                              f"left_shift: 15, input_a_multiplier: {a['input_a_multiplier']}, "
@@ -2315,14 +2355,22 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             tag = f"SOFTMAX{i}"
             shapes[i] = s
             if wide:
-                mult, shift = cg.softmax16_params(cg.int16_grid(layer.input_scale, layer.input_zp).scale)
-                decls.append(f"/// {what}: TFLite's int16 softmax over {s[1]} logits, output on the 2^-15 grid.")
+                if native:
+                    # TFLite Micro's int16 softmax: its float-built tables.
+                    mult, shift = cg.softmax16_params(layer.input_scale, layer.beta)
+                    fwd = "forward_micro"
+                    decls.append(f"/// {what}: TFLite Micro's int16 softmax over {s[1]} logits, output on the "
+                                 "2^-15 grid.")
+                else:
+                    mult, shift = cg.softmax16_params(cg.int16_grid(layer.input_scale, layer.input_zp).scale)
+                    fwd = "forward"
+                    decls.append(f"/// {what}: TFLite's int16 softmax over {s[1]} logits, output on the 2^-15 grid.")
                 decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
                              f"input_shift: {shift} }};\n")
                 out_scale, out_zp = cg.SOFTMAX16_OUTPUT_SCALE, 0
                 body.append(f"    let mut v{i} = {_zeros(s[1:], act)};")
-                body.append(f"    {tag}.forward({ref(x)}, &mut v{i});")
-                steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
+                body.append(f"    {tag}.{fwd}({ref(x)}, &mut v{i});")
+                steps.append((i, "into", f"{tag}.{fwd}({{x0}}, {{y}})", None))
                 continue
             mult, left, diff_min = build_softmax(layer.input_scale, layer.beta)
             decls.append(f"/// {what}: softmax over {s[1]} logits, output on the 1/256 grid.")
@@ -2338,8 +2386,10 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             if x not in shapes:
                 raise ValueError(f"{layer.name}: the model must start with a layer that has weights")
             if layer.op_type == "Relu":
-                if (np.float32(layer.input_scale) != np.float32(layer.output_scale)
-                        or layer.input_zp != layer.output_zp):
+                # A native 16x8 Relu is max(x, 0) as the C++ writes it, which
+                # does not look at the grids.
+                if not native and (np.float32(layer.input_scale) != np.float32(layer.output_scale)
+                                   or layer.input_zp != layer.output_zp):
                     raise ValueError(f"{layer.name}: a Relu that requantizes is not supported")
 
                 if wide:
@@ -2348,6 +2398,14 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 else:
                     def fn(v):
                         return f"qrelu({v}, {layer.input_zp})"
+            elif native:
+                # TFLite Micro's int16 LOGISTIC / TANH, the record's
+                # multiplier and shift (C++ qSigmoidInt16 / qTanhInt16).
+                fname = "sigmoid_int16" if layer.op_type == "Sigmoid" else "tanh_int16"
+                m16, s16 = layer.multipliers[0], layer.shifts[0]
+
+                def fn(v, fname=fname, m16=m16, s16=s16):
+                    return f"{fname}({v}, {m16}, {s16})"
             elif wide:
                 tag = f"{layer.op_type.upper()}{i}_LUT"
                 gin = cg.int16_grid(layer.input_scale, layer.input_zp)
@@ -2478,6 +2536,33 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: &{tag}_WEIGHTS, "
                          f"biases: {biases}, input_zero_point: {layer.input_zp}, "
                          f"requantizers: &{tag}_REQUANTIZERS }};\n")
+        elif native:
+            # The record's own biases and requantizers: an int32 bias means an
+            # i32 accumulator (int16x8::acc32, Requantizer32), else i64.
+            acc = cg._bias_accumulator(layer)
+            rq_type = "Requantizer32" if acc == "int32_t" else "Requantizer"
+            prefix = "acc32::" if acc == "int32_t" else ""
+            biases = "None"
+            if layer.bias is not None:
+                decls.append(f"static {tag}_BIASES: [{'i32' if acc == 'int32_t' else 'i64'}; {n_out}] = "
+                             f"{_rust_nested(np.array(layer.bias))};")
+                biases = f"Some(&{tag}_BIASES)"
+            entries = [_rq_literal(m, s, 0, layer.act_min, layer.act_max, rq_type)
+                       for m, s in zip(layer.multipliers, layer.shifts)]
+            if layer.per_channel or layer.op_type == "DepthwiseConv":
+                if len(entries) == 1:
+                    entries = entries * n_out
+                decls.append(f"static {tag}_REQUANTIZERS: [{rq_type}; {n_out}] = [{', '.join(entries)}];")
+                rq_field = f"requantizers: &{tag}_REQUANTIZERS"
+                if ty == "QConv2D":
+                    ty = "QConv2DPerChannel"
+                elif ty == "QDense":
+                    ty = "QDensePerChannel"
+            else:
+                rq_field = f"requantizer: {entries[0]}"
+                ty = ty.replace("PerChannel", "")
+            decls.append(f"static {tag}: {prefix}{ty}<'static, {dims}> = {prefix}{ty} {{ weights: &{tag}_WEIGHTS, "
+                         f"biases: {biases}, input_zero_point: 0, {rq_field} }};\n")
         elif wide:
             q = cg.requantize_16x8(layer)
             biases = "None"
@@ -2540,6 +2625,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         def grid(i):
             if layers[i].op_type == "Softmax":
                 return (cg.SOFTMAX16_OUTPUT_SCALE, 0) if wide else (1.0 / 256.0, -128)
+            if wide and native:
+                return (layers[i].output_scale, 0)
             if wide:
                 return (cg.int16_grid(layers[i].output_scale, layers[i].output_zp).scale, 0)
             return (layers[i].output_scale, layers[i].output_zp)
@@ -2566,13 +2653,18 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     first = layers[0]
     in_scale, in_zp = ((first.input_scale, first.input_zp) if first.sources[0] < 0
                        else (first.input_b_scale, first.input_b_zp))
-    if wide:
+    if wide and native:
+        in_zp = 0
+        if layers[-1].op_type != "Softmax":
+            out_zp = 0
+    elif wide:
         in_scale, in_zp = cg.int16_grid(in_scale, in_zp).scale, 0
         if layers[-1].op_type != "Softmax":
             out_scale, out_zp = cg.int16_grid(out_scale, out_zp).scale, 0
     if source == "tflite":
         lines = [f"//! `{name}`: generated by tinymind-rs tools/import_tflite/tinymind_import_tflite.py",
-                 "//! from an int8 TensorFlow Lite model. Do not edit; regenerate from the model",
+                 f"//! from {'a 16x8' if native else 'an int8'} TensorFlow Lite model. Do not edit; regenerate "
+                 "from the model",
                  "//! instead."]
     else:
         lines = [f"//! `{name}`: generated by tinymind-rs tools/import_onnx/tinymind_import_onnx.py",
@@ -2656,7 +2748,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     if weights_blob:
         lines += blob["params"]
     if uses_mean:
-        lines += MEAN_FN
+        lines += MEAN16_FN if native else MEAN_FN
     if arena:
         lines += ARENA_VIEWS
         lines += [f"/// Called around every layer of `{'step' if stream is not None else 'forward'}_with_hook`: "

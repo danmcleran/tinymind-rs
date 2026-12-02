@@ -1,6 +1,6 @@
 # TFLite importer and translator
 
-Two tools that turn an int8 TensorFlow Lite model into a Rust module for the
+Two tools that turn an int8 (or, the importer, a 16x8) TensorFlow Lite model into a Rust module for the
 `tinymind` crate, integer-only and `no_std`:
 
 - `tinymind_import_tflite.py`, the **TFLite importer**: a port of
@@ -92,6 +92,21 @@ of tinymind (C++)'s code generator.
 with the fused activations `NONE`, `RELU`, `RELU6` and `RELU_N1_TO_1`, which
 become the clamps of the layer's requantizers. Anything else is refused with
 an error naming the operator.
+
+A **16x8 model** (TFLite's
+`EXPERIMENTAL_TFLITE_BUILTINS_ACTIVATIONS_INT16_WEIGHTS_INT8`: int16
+activations with zero point 0, int8 weights, int64 biases, or int32 ones) is
+imported as such, as tinymind (C++) v22.0's importer does, and matches TFLite
+Micro bit for bit: the module uses `tinymind::int16x8` with the model's own
+grids, clamps, biases and requantizers (`CONV_2D`, `DEPTHWISE_CONV_2D` and
+`FULLY_CONNECTED` with an `i64` accumulator, or `int16x8::acc32` with an
+`i32` one for int32 biases; `MAX_POOL_2D`, `AVERAGE_POOL_2D`, `MEAN`, `ADD`,
+`RELU`), TFLite Micro's int16 `LOGISTIC` and `TANH` (`sigmoid_int16`,
+`tanh_int16`) and its int16 `SOFTMAX` (`QSoftmax::forward_micro`). `Input`
+and the arena hold `i16`. A depthwise convolution with int32 biases is
+refused (TFLite Micro reads them as int64), and so are GELU, hard-swish,
+`MUL`, `CONCATENATION`, broadcast or constant `ADD`, palettes, weight blobs
+and streaming in a 16x8 model.
 
 Every arena module also has a `Hook` trait, called by `forward_with_hook`
 before and after every layer with the layer's output (its grid in
