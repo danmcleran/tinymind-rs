@@ -99,11 +99,11 @@ the results page lists the settings to measure. Results and method:
 
 ```toml
 [dependencies]
-tinymind = "0.3.10"
+tinymind = "0.3.11"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.3.10", features = ["std"] }
+# tinymind = { version = "0.3.11", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.3.10", features = ["libm"] }
+# tinymind = { version = "0.3.11", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
@@ -324,7 +324,7 @@ set.
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
 | `tools/import_pytorch/` | `apps/import_pytorch/tinymind_import.py`: the PyTorch importer, emitting Rust |
 | `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`, including the general, transposed and grouped convolutions, padded pools, broadcast and constant additions and multiplications, concatenations and hard-swish of tinymind (C++) v21.0; with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; with `weights_blob`, a module that binds its trained values at run time from a weight blob, and the blob (tinymind (C++)'s format, written by its code generator's writer, unchanged); `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
-| `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call, with `--palette-bits` palettized weights, with `--weights-blob` a module bound at run time from the weight blob it also writes; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
+| `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call, dilated, grouped, depth-multiplier and transposed convolutions, broadcast and constant additions and multiplications, concatenations, hard-swish and padded pools as tinymind (C++) v21.0's importer takes them, with `--palette-bits` palettized weights, with `--weights-blob` a module bound at run time from the weight blob it also writes; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
 | `tools/import_trees/` | `apps/import_trees/tinymind_import_trees.py`: the scikit-learn / XGBoost / LightGBM tree importer (scikit-learn's `IsolationForest` as a path-length ensemble), emitting Rust |
 | `examples/imported_trees.rs` | two models written by that importer, checked against tinymind (C++)'s importer + C++ runtime |
 | `examples/imported_cnn.rs` | two convolutional models written by the PyTorch importer, checked against tinymind (C++)'s importer + C++ runtime |
@@ -588,20 +588,23 @@ the int8 quantization tiers, SIMD backends, and so on.
   cores without a saturating instruction changes no output, and that the int4,
   palettized and 16x8 layers (the 16x8 requantizer's 32-bit form included), the in-place
   addition, the log-mel spectrogram, the anomaly scores and the k-means
-  trainer never panic.
+  trainer never panic, that the weight-blob checks and field decoders never
+  panic on any bytes, and that its CRC-32 equals the bitwise one.
 - `ci/panic-never` is a Cortex-M firmware image that calls every public function
   and every generated example model's `forward` (and the streaming model's
-  `reset` and `step`, the hooks and `forward_layer`), and whose panic handler is an undefined symbol, so CI fails to link it if any
+  `reset` and `step`, the hooks and `forward_layer`, and a weight-blob module's `bind_weights`), and whose panic handler is an undefined symbol, so CI fails to link it if any
   panic path survives optimisation (M0+ and M4F, three optimisation levels).
 - `scripts/qemu-bench.sh` runs the on-board checks in `bench/` under QEMU, on a
   Cortex-M4 and a Cortex-M0 (the boards' instruction sets), at three
   optimisation levels: every workload's output hash (the int8 MLP and CNNs,
   the MLPerf models, xor training, the anomaly demo, the FFT, the fine-tuning heads, the trees,
-  the log-mel and anomaly-score features benchmark, the digits CNN from ONNX in int8, int4, palettized and 16x8,
+  the log-mel and anomaly-score features benchmark, the digits CNN from ONNX in int8, int4, palettized and 16x8, and bound from its weight blob,
   the MobileNetV3 from TFLite) must match, as
   on the boards. It also runs the convolution and pooling, LSTM, decision-tree
   and Q-learning sweeps on Cortex-M, along with the addition, composition,
-  softmax, FFT, 16x8, int4, anomaly-score and log-mel sweeps (with the C++'s
+  softmax, FFT, 16x8, int4, anomaly-score and log-mel sweeps, the general and
+  transposed convolution, padded pool, broadcast, concatenation-slice and
+  palette sweeps (with the C++'s
   calibrated parameters and twiddle tables from the goldens, since
   calibration needs `std`; built tables stay on the host) and the int8
   LSTM/GRU sweep's direct-parameter trials, whose reports must equal tinymind (C++)'s

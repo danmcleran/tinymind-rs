@@ -205,8 +205,9 @@ image but invalidate every recorded size: not done, a candidate with a full
 re-measure. Text F411 26,824 / 28,936 / 32,600 / 25,880 / 94,628, L031
 25,020 / 27,228 / 30,480 / 28,612; stack F411 4,592 / 5,768 / 5,992 / 4,000 /
 6,160, L031 5,072 / 6,176 / 6,412 / 4,600. C++ (raw_*_O3, v21.0): palette F411
-29,420 / 3,128 static / 1,240 stack (layers build), L031 24,752 / 1,684 /
-1,964; mnv3 62,096 / 3,348 / 444. mnv3 Rust image: rodata 34.5 KB (weights
+29,420 / 3,128 static / 1,472 stack (raw `stack=`, as the
+int8/int4/16x8 rows; 1,240 above the harness), L031 24,752 / 1,684 /
+2,164; mnv3 62,096 / 3,348 / 612 (corrected 2026-12-01, 0.3.11 audit). mnv3 Rust image: rodata 34.5 KB (weights
 21.7 KB + requantizers + tables), `forward` fully inlined 35.7 KB. Palette
 per layer on the F411 (hook profile, temporary): int8 / palette stem
 22,496 / 29,813, c2 200,293 / 212,599, dw 10,439 / 14,403, pw 15,560 /

@@ -333,6 +333,9 @@ const _: () = assert!(size_of::<MultilayerPerceptron<Q8_8, Tanh, Sigmoid, 2, 3, 
 /// A model written by the PyTorch importer (generated code must be panic-free too).
 #[path = "../../../examples/common/imported_mlp_model.rs"]
 mod imported;
+/// The importer's classifier (a softmax head).
+#[path = "../../../examples/common/imported_classifier_model.rs"]
+mod imported_classifier;
 
 /// Convolutional models written by the PyTorch importer: padded, depthwise and
 /// pointwise convolutions, max, average and global pooling, flatten.
@@ -384,6 +387,8 @@ mod onnx_digits_16x8;
 mod onnx_digits_blob;
 #[path = "../../../examples/common/onnx_digits_int4_model.rs"]
 mod onnx_digits_int4;
+#[path = "../../../examples/common/onnx_digits_palette_model.rs"]
+mod onnx_digits_palette;
 static DIGITS_BLOB: [i8; onnx_digits_blob::BLOB_SIZE] =
     tinymind::int8::weight_blob::blob_from_bytes(include_bytes!("../../../data/digits_int8.bin"));
 #[path = "../../../tests/onnx_layers/bcadd.rs"]
@@ -1422,7 +1427,7 @@ fn weight_blobs() {
     };
     let bytes: &[i8] = black_box(&DIGITS_BLOB[..]);
     let at = black_box(7usize);
-    black_box(check_weight_blob(
+    let _ = black_box(check_weight_blob(
         bytes,
         black_box(0x85AF_943D),
         black_box(4284),
@@ -1482,6 +1487,9 @@ pub extern "C" fn _start() -> ! {
     trees::<u8>(black_box(1), black_box(2));
     trees::<i16>(black_box(1), black_box(2));
     black_box(imported::forward(&black_box([0i8; imported::NUM_INPUTS])));
+    black_box(imported_classifier::forward(&black_box(
+        [0i8; imported_classifier::NUM_INPUTS],
+    )));
     let q = black_box([0i8; imported_trees::NUM_FEATURES]);
     black_box((
         imported_trees::predict(&q),
@@ -1534,6 +1542,11 @@ pub extern "C" fn _start() -> ! {
     black_box(onnx_digits_int4::forward(
         &black_box(onnx_digits_int4::Input::default()),
         black_box(&mut arena4),
+    ));
+    let mut arena_p: onnx_digits_palette::Arena = [0; onnx_digits_palette::ARENA_BYTES];
+    black_box(onnx_digits_palette::forward(
+        &black_box(onnx_digits_palette::Input::default()),
+        black_box(&mut arena_p),
     ));
     let mut arena16: onnx_digits_16x8::Arena = [0; onnx_digits_16x8::ARENA_BYTES / 2];
     black_box(onnx_digits_16x8::forward(

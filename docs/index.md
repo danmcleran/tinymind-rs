@@ -41,7 +41,7 @@ How the port is checked, and what Rust's guarantees did and did not buy: [Bit fo
 
 ## Status
 
-The port covers what eighteen of tinymind (C++)'s examples use (XOR, iris, handwritten digits, energy efficiency, the Q-learning maze and its deep Q-network version, LSTM activity recognition and air-quality forecasting, gas sensor drift with on-device fine-tuning, an int8 XOR, int8 gradient-boosted trees, a keyword-spotting shaped int8 CNN, a log-mel front end for vibration, on-device vibration anomaly detection, a residual digit classifier generated from ONNX models in int8, int4, palettized and 16x8, the same kind of classifier from a TensorFlow Lite model, a 30-layer MobileNetV3 from a TensorFlow Lite model, and a streaming vibration fault detector from TensorFlow Lite run one frame per call), plus networks with several hidden layers, inference-only networks, floating-point (`f32`, `f64`) networks, the Adam and RMSprop optimizers, weight decay, learning-rate step decay, early stopping and scheduled sampling, the int8 softmax, convolution and pooling layers, residual addition, multiplication, padding and concatenation, int8 LSTM and GRU cells, int4 weights, 16x8 inference (int16 activations), 16-bit FFTs (complex and real-input), a log-mel spectrogram and MFCC front end, int8 anomaly scores with an on-device k-means trainer, and tools that write Rust modules from PyTorch, ONNX, TFLite and tree models. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it:
+The port covers what eighteen of tinymind (C++)'s examples use (XOR, iris, handwritten digits, energy efficiency, the Q-learning maze and its deep Q-network version, LSTM activity recognition and air-quality forecasting, gas sensor drift with on-device fine-tuning, an int8 XOR, int8 gradient-boosted trees, a keyword-spotting shaped int8 CNN, a log-mel front end for vibration, on-device vibration anomaly detection, a residual digit classifier generated from ONNX models in int8, int4, palettized and 16x8, the same kind of classifier from a TensorFlow Lite model, a 30-layer MobileNetV3 from a TensorFlow Lite model, and a streaming vibration fault detector from TensorFlow Lite run one frame per call), plus networks with several hidden layers, inference-only networks, floating-point (`f32`, `f64`) networks, the Adam and RMSprop optimizers, weight decay, learning-rate step decay, early stopping and scheduled sampling, the int8 softmax, convolution and pooling layers, residual addition, multiplication, padding and concatenation, dilated, grouped and transposed convolutions, int8 LSTM and GRU cells, int4 and palettized weights, weight blobs, 16x8 inference (int16 activations), 16-bit FFTs (complex and real-input), a log-mel spectrogram and MFCC front end, int8 anomaly scores with an on-device k-means trainer, and tools that write Rust modules from PyTorch, ONNX, TFLite and tree models. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it:
 
 | Ported | Not yet ported |
 |---|---|
@@ -92,11 +92,11 @@ To use the library from another project:
 
 ```toml
 [dependencies]
-tinymind = "0.3.10"
+tinymind = "0.3.11"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.3.10", features = ["std"] }
+# tinymind = { version = "0.3.11", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.3.10", features = ["libm"] }
+# tinymind = { version = "0.3.11", features = ["libm"] }
 ```
 
 The [API reference]({{ site.baseurl }}/api/tinymind/) starts with a complete example that trains XOR; it runs as a test on every build.
