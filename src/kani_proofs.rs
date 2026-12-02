@@ -1583,8 +1583,9 @@ mod int4 {
 /// The 16x8 layers (`int16x8`).
 mod int16x8 {
     use crate::int16x8::{
-        LUT_SIZE, QAdd, QConv2DPerChannel, QDense, QDepthwiseConv2D, QMaxPool2D, QSoftmax,
-        Requantizer, Requantizer32, apply_lut, sigmoid_int16, tanh_int16,
+        LUT_SIZE, QAdd, QAvgPool2D, QConv2DPerChannel, QDense, QDepthwiseConv2D, QGlobalAvgPool2D,
+        QMaxPool2D, QSoftmax, Requantizer, Requantizer32, acc32, apply_lut, sigmoid_int16,
+        tanh_int16,
     };
 
     /// The 16x8 max pool never panics for any input, unpadded or with padding
@@ -1606,6 +1607,67 @@ mod int16x8 {
             qmin: kani::any(),
             qmax: kani::any(),
         }
+    }
+
+    /// The int16 average pools (v22.0), unpadded and padded (windows that
+    /// reach into the padding), and the global one, for any input and range.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn avg_pool16_never_panics() {
+        let input: [[[i16; 1]; 2]; 2] = kani::any();
+        let (qmin, qmax) = (kani::any(), kani::any());
+        let mut output = [[[0i16; 1]; 2]; 2];
+        QAvgPool2D::<1, 1> { qmin, qmax }.forward(&input, &mut output);
+        QAvgPool2D::<2, 2, 1, 1, 1, 0, 0, 1> { qmin, qmax }.forward(&input, &mut output);
+        let _ = QGlobalAvgPool2D { qmin, qmax }.forward(&input);
+    }
+
+    fn any_requantizer32() -> Requantizer32 {
+        Requantizer32 {
+            multiplier: kani::any(),
+            shift: kani::any(),
+            zero_point: kani::any(),
+            qmin: kani::any(),
+            qmax: kani::any(),
+        }
+    }
+
+    /// The `i32`-accumulator layers (v22.0): dense, a padded convolution and
+    /// a padded depthwise one, every field symbolic.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn acc32_layers_never_panic() {
+        let dw: [[i8; 2]; 1] = kani::any();
+        let db: [i32; 1] = kani::any();
+        let dense: acc32::QDense<'_, 2, 1> = acc32::QDense {
+            weights: &dw,
+            biases: if kani::any() { Some(&db) } else { None },
+            input_zero_point: kani::any(),
+            requantizer: any_requantizer32(),
+        };
+        let _ = dense.forward(&kani::any());
+        let cw: [[[[i8; 1]; 2]; 2]; 1] = kani::any();
+        let rqs = [any_requantizer32()];
+        let conv: acc32::QConv2DPerChannel<'_, 1, 2, 2, 1, 2, 1, 1, 0, 0, 1> =
+            acc32::QConv2DPerChannel {
+                weights: &cw,
+                biases: if kani::any() { Some(&db) } else { None },
+                input_zero_point: kani::any(),
+                requantizers: &rqs,
+            };
+        let input: [[[i16; 1]; 2]; 2] = kani::any();
+        let mut out1 = [[[0i16; 1]; 2]; 1];
+        conv.forward(&input, &mut out1);
+        let ww: [[[i8; 2]; 2]; 1] = kani::any();
+        let depthwise: acc32::QDepthwiseConv2D<'_, 1, 2, 2, 1, 1, 1, 0, 0, 1> =
+            acc32::QDepthwiseConv2D {
+                weights: &ww,
+                biases: if kani::any() { Some(&db) } else { None },
+                input_zero_point: kani::any(),
+                requantizers: &rqs,
+            };
+        let mut out2 = [[[0i16; 1]; 2]; 2];
+        depthwise.forward(&input, &mut out2);
     }
 
     /// The requantizer's 32-bit form (ARMv6-M) never overflows or panics,

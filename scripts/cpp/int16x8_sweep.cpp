@@ -414,6 +414,200 @@ static void softmaxRows(const char* name)
     report("softmax", name);
 }
 
+// --- tinymind v22.0 (#329): the layers a 16x8 TFLite model with int32 biases
+// uses (an int32 accumulator and Requantizer<int32_t, int16_t>) and the int16
+// average pools (int32 sums). The int32 sums would overflow (UB) on
+// full-range inputs over long windows, so these trials draw inputs below
+// 2^11 and biases below 2^23.
+
+typedef tinymind::Requantizer<int32_t, int16_t> Rq32;
+
+static Rq32 randRq32()
+{
+    Rq32 rq;
+    rq.multiplier = static_cast<int32_t>((1u << 30) + (draw(1u << 24) << 6));
+    rq.shift = static_cast<int32_t>(draw(20));
+    rq.zero_point = (draw(2) == 0) ? static_cast<int16_t>(0) : static_cast<int16_t>(randI16() / 4);
+    const uint32_t range = draw(3);
+    rq.qmin = (range == 0) ? rq.zero_point : static_cast<int16_t>(range == 1 ? -20000 : -32768);
+    rq.qmax = (range == 1) ? static_cast<int16_t>(25000) : static_cast<int16_t>(32767);
+    return rq;
+}
+
+static int16_t smallI16()
+{
+    return static_cast<int16_t>(randI16() >> 5);
+}
+
+static int32_t smallBias()
+{
+    return static_cast<int32_t>(nextU32()) >> 9;
+}
+
+template<std::size_t In, std::size_t Out>
+static void dense32(const char* name)
+{
+    gHash = 0x811C9DC5u;
+    for (int t = 0; t < 4; ++t)
+    {
+        const int16_t zp = (t == 0) ? static_cast<int16_t>(0) : static_cast<int16_t>(randI16() >> 6);
+        std::vector<int16_t> x(In);
+        for (auto& v : x) v = smallI16();
+        std::vector<int8_t> w(In * Out);
+        for (auto& v : w) v = randI8();
+        const bool useBias = draw(4) != 0;
+        std::vector<int32_t> b(Out);
+        for (auto& v : b) v = smallBias();
+        std::vector<Rq32> rqs(Out);
+        for (auto& r : rqs) r = randRq32();
+        int16_t y[Out];
+        if (t % 2 == 0)
+        {
+            tinymind::QDense<int16_t, int8_t, int32_t, int16_t, In, Out> layer;
+            layer.weights = w.data();
+            layer.biases = useBias ? b.data() : nullptr;
+            layer.input_zero_point = zp;
+            layer.requantizer = rqs[0];
+            layer.forward(x.data(), y);
+        }
+        else
+        {
+            // Per output: the 1x1 per-channel convolution, as the C++ code
+            // generator writes a per-channel dense layer.
+            tinymind::QConv2DPerChannel<int16_t, int8_t, int32_t, int16_t, 1, 1, In, 1, 1, 1, 1, Out> layer;
+            layer.weights = w.data();
+            layer.biases = useBias ? b.data() : nullptr;
+            layer.input_zero_point = zp;
+            layer.requantizers = rqs.data();
+            layer.forward(x.data(), y);
+        }
+        for (std::size_t i = 0; i < Out; ++i) hash16(y[i]);
+    }
+    report("dense32", name);
+}
+
+template<bool PerChannel, std::size_t H, std::size_t W, std::size_t C, std::size_t KH, std::size_t KW,
+         std::size_t SH, std::size_t SW, std::size_t F, std::size_t PT, std::size_t PB, std::size_t PL,
+         std::size_t PR>
+static void conv32(const char* name)
+{
+    typedef tinymind::QConv2D<int16_t, int8_t, int32_t, int16_t, H, W, C, KH, KW, SH, SW, F, PT, PB, PL, PR> T1;
+    typedef tinymind::QConv2DPerChannel<int16_t, int8_t, int32_t, int16_t, H, W, C, KH, KW, SH, SW, F, PT, PB, PL,
+                                        PR> TN;
+    gHash = 0x811C9DC5u;
+    for (int t = 0; t < 3; ++t)
+    {
+        const int16_t zp = (t == 0) ? static_cast<int16_t>(0) : static_cast<int16_t>(randI16() >> 6);
+        std::vector<int16_t> x(H * W * C);
+        for (auto& v : x) v = smallI16();
+        std::vector<int8_t> w(F * KH * KW * C);
+        for (auto& v : w) v = randI8();
+        const bool useBias = draw(4) != 0;
+        std::vector<int32_t> b(F);
+        for (auto& v : b) v = smallBias();
+        std::vector<Rq32> rqs(F);
+        for (auto& r : rqs) r = randRq32();
+        std::vector<int16_t> y(T1::OutputSize);
+        if (PerChannel)
+        {
+            TN layer;
+            layer.weights = w.data();
+            layer.biases = useBias ? b.data() : nullptr;
+            layer.input_zero_point = zp;
+            layer.requantizers = rqs.data();
+            layer.forward(x.data(), y.data());
+        }
+        else
+        {
+            T1 layer;
+            layer.weights = w.data();
+            layer.biases = useBias ? b.data() : nullptr;
+            layer.input_zero_point = zp;
+            layer.requantizer = rqs[0];
+            layer.forward(x.data(), y.data());
+        }
+        for (int16_t v : y) hash16(v);
+    }
+    report(PerChannel ? "conv32-per-channel" : "conv32", name);
+}
+
+template<std::size_t H, std::size_t W, std::size_t C, std::size_t KH, std::size_t KW, std::size_t SH,
+         std::size_t SW, std::size_t PT, std::size_t PB, std::size_t PL, std::size_t PR>
+static void depthwise32(const char* name)
+{
+    typedef tinymind::QDepthwiseConv2D<int16_t, int8_t, int32_t, int16_t, H, W, C, KH, KW, SH, SW, PT, PB, PL, PR>
+        Layer;
+    gHash = 0x811C9DC5u;
+    for (int t = 0; t < 3; ++t)
+    {
+        const int16_t zp = (t == 0) ? static_cast<int16_t>(0) : static_cast<int16_t>(randI16() >> 6);
+        std::vector<int16_t> x(H * W * C);
+        for (auto& v : x) v = smallI16();
+        std::vector<int8_t> w(C * KH * KW);
+        for (auto& v : w) v = randI8();
+        const bool useBias = draw(4) != 0;
+        std::vector<int32_t> b(C);
+        for (auto& v : b) v = smallBias();
+        std::vector<Rq32> rqs(C);
+        for (auto& r : rqs) r = randRq32();
+        Layer layer;
+        layer.weights = w.data();
+        layer.biases = useBias ? b.data() : nullptr;
+        layer.input_zero_point = zp;
+        layer.requantizers = rqs.data();
+        std::vector<int16_t> y(Layer::OutputSize);
+        layer.forward(x.data(), y.data());
+        for (int16_t v : y) hash16(v);
+    }
+    report("depthwise32", name);
+}
+
+// Average pools of full-range int16 inputs: three ranges (full, narrow, and
+// an empty one with qmin > qmax, where the padded and unpadded paths clamp
+// in different orders).
+static void poolRange(int t, int16_t& qmin, int16_t& qmax)
+{
+    qmin = (t == 0) ? static_cast<int16_t>(-32768) : (t == 1) ? static_cast<int16_t>(-9000) : static_cast<int16_t>(500);
+    qmax = (t == 0) ? static_cast<int16_t>(32767) : (t == 1) ? static_cast<int16_t>(12000) : static_cast<int16_t>(-500);
+}
+
+template<std::size_t H, std::size_t W, std::size_t C, std::size_t PH, std::size_t PW, std::size_t SH, std::size_t SW,
+         std::size_t PT = 0, std::size_t PB = 0, std::size_t PL = 0, std::size_t PR = 0>
+static void avgPool(const char* name)
+{
+    typedef tinymind::QAvgPool2D<int16_t, int32_t, H, W, C, PH, PW, SH, SW, PT, PB, PL, PR> Layer;
+    gHash = 0x811C9DC5u;
+    for (int t = 0; t < 3; ++t)
+    {
+        std::vector<int16_t> x(H * W * C);
+        for (auto& v : x) v = randI16();
+        Layer layer;
+        poolRange(t, layer.qmin, layer.qmax);
+        std::vector<int16_t> y(Layer::OutputSize);
+        layer.forward(x.data(), y.data());
+        for (int16_t v : y) hash16(v);
+    }
+    report("avgpool", name);
+}
+
+template<std::size_t H, std::size_t W, std::size_t C>
+static void globalAvgPool(const char* name)
+{
+    typedef tinymind::QGlobalAvgPool2D<int16_t, int32_t, H, W, C> Layer;
+    gHash = 0x811C9DC5u;
+    for (int t = 0; t < 3; ++t)
+    {
+        std::vector<int16_t> x(H * W * C);
+        for (auto& v : x) v = randI16();
+        Layer layer;
+        poolRange(t, layer.qmin, layer.qmax);
+        int16_t y[C];
+        layer.forward(x.data(), y);
+        for (int16_t v : y) hash16(v);
+    }
+    report("globalavgpool", name);
+}
+
 int main()
 {
     requantizers();
@@ -443,5 +637,26 @@ int main()
     maxPool<7, 5, 2, 3, 3, 2, 2, 1, 1, 1, 1>("3x3-s2-pad");
     maxPool<6, 9, 3, 3, 3, 2, 2, 0, 1, 0, 1>("3x3-s2-ceil");
     maxPool<5, 4, 2, 2, 3, 1, 1, 1, 0, 2, 0>("2x3-asym");
+    // int32 biases and accumulators, and the int16 average pools (v22.0),
+    // after everything else for the same reason.
+    dense32<1, 1>("1x1");
+    dense32<7, 5>("7x5");
+    dense32<300, 3>("300x3");
+    conv32<false, 5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1>("3x3-pad");
+    conv32<true, 5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1>("3x3-pad");
+    conv32<true, 7, 7, 1, 3, 2, 2, 1, 3, 2, 0, 1, 1>("strided-asym");
+    conv32<true, 4, 4, 9, 1, 1, 1, 1, 5, 0, 0, 0, 0>("pointwise");
+    conv32<true, 9, 9, 4, 9, 9, 1, 1, 2, 0, 0, 0, 0>("324-taps");
+    depthwise32<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1>("3x3-pad");
+    depthwise32<8, 8, 4, 5, 5, 2, 1, 2, 2, 0, 1>("5x5-strided");
+    depthwise32<17, 18, 2, 17, 17, 1, 1, 0, 0, 1, 1>("289-taps");
+    avgPool<6, 6, 3, 2, 2, 2, 2>("2x2");
+    avgPool<7, 5, 2, 3, 2, 2, 1>("3x2-strided");
+    avgPool<7, 5, 2, 3, 3, 2, 2, 1, 1, 1, 1>("3x3-s2-pad");
+    avgPool<6, 9, 3, 3, 3, 2, 2, 0, 1, 0, 1>("3x3-s2-ceil");
+    avgPool<5, 4, 2, 2, 3, 1, 1, 1, 0, 2, 0>("2x3-asym");
+    globalAvgPool<4, 5, 3>("4x5x3");
+    globalAvgPool<1, 1, 6>("1x1x6");
+    globalAvgPool<16, 16, 2>("16x16x2");
     return 0;
 }

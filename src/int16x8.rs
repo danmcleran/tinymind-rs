@@ -13,14 +13,16 @@
 //! TFLite requires int16 tensors to have zero point 0; these layers accept
 //! any.
 //!
-//! The dense, convolution, depthwise, max-pooling and addition layers have
+//! The dense, convolution, depthwise, pooling and addition layers have
 //! the [`int8`](crate::int8) layers' names, shapes and conventions (NHWC
 //! nested arrays, kernel, strides and padding as const parameters, output
 //! sizes checked at compile time; a pointwise convolution is a 1x1
-//! [`QConv2D`] or [`QConv2DPerChannel`], and there is no average pooling):
-//! an int8 model made of them becomes a 16x8 one by changing the activation
-//! type, the bias type and the requantizers, with no recalibration of the
-//! weights. [`QAdd`] adds two
+//! [`QConv2D`] or [`QConv2DPerChannel`]): an int8 model made of them becomes
+//! a 16x8 one by changing the activation type, the bias type and the
+//! requantizers, with no recalibration of the weights. The weight layers
+//! here take `i64` biases (TFLite's default for 16x8); [`acc32`] has the
+//! same layers with `i32` biases and accumulators, for a model whose file
+//! holds int32 biases. [`QAdd`] adds two
 //! int16 tensors (TFLite's int16 ADD), [`apply_lut`] runs TFLite's 513-entry
 //! interpolated int16 table for sigmoid or tanh, [`sigmoid_int16`] and
 //! [`tanh_int16`] are TFLite Micro's own int16 LOGISTIC and TANH
@@ -30,11 +32,12 @@
 //! scales.
 
 use crate::int8::conv::{tap, window_fits};
-use crate::int8::pool::padding_fits;
+use crate::int8::pool::{padding_fits, pool_window, rounded_divide};
 use crate::int8::{
     multiply_by_quantized_multiplier, rounding_high_mul_divide_by_pot, saturating_shl,
 };
 
+pub mod acc32;
 #[cfg(feature = "std")]
 pub mod calibration;
 mod sigmoid_table;
@@ -679,6 +682,161 @@ impl<
                 }
             }
         }
+    }
+}
+
+/// Clamp to `[qmin, qmax]` with two separate tests, as the C++ unpadded
+/// pools do: with `qmin > qmax` the result is `qmax`.
+fn saturate_pool(v: i32, qmin: i16, qmax: i16) -> i16 {
+    let mut v = v;
+    if v < i32::from(qmin) {
+        v = i32::from(qmin);
+    }
+    if v > i32::from(qmax) {
+        v = i32::from(qmax);
+    }
+    v as i16
+}
+
+/// 16x8 average pooling over `PH` x `PW` windows (C++ `QAvgPool2D<int16_t,
+/// int32_t>`): the int8 [`QAvgPool2D`](crate::int8::QAvgPool2D)'s shapes,
+/// padding and rounding (the sum of the window's input taps, in `i32`,
+/// divided by their count, rounded half away from zero, clamped to `[qmin,
+/// qmax]`), in the input's scale. TFLite Micro's int16 AVERAGE_POOL_2D.
+///
+/// With `qmin > qmax` (an empty range) the result is `qmax` without padding
+/// but `qmin` for a padded layer's averages below `qmin`, as the two C++
+/// paths clamp in different orders.
+///
+/// ```
+/// use tinymind::int16x8::QAvgPool2D;
+///
+/// let input = [[[1000i16], [-3000]], [[2001], [0]]];
+/// let mut output = [[[0i16; 1]; 1]; 1];
+/// QAvgPool2D::<2, 2> { qmin: -32768, qmax: 32767 }.forward(&input, &mut output);
+/// assert_eq!(output, [[[0]]]); // 1 / 4 rounds to 0
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct QAvgPool2D<
+    const PH: usize,
+    const PW: usize,
+    const SH: usize = PH,
+    const SW: usize = PW,
+    const PT: usize = 0,
+    const PB: usize = 0,
+    const PL: usize = 0,
+    const PR: usize = 0,
+> {
+    /// Lowest output value.
+    pub qmin: i16,
+    /// Highest output value.
+    pub qmax: i16,
+}
+
+impl<
+    const PH: usize,
+    const PW: usize,
+    const SH: usize,
+    const SW: usize,
+    const PT: usize,
+    const PB: usize,
+    const PL: usize,
+    const PR: usize,
+> QAvgPool2D<PH, PW, SH, SW, PT, PB, PL, PR>
+{
+    /// One forward pass: `input` is `[H][W][C]`, `output` `[OH][OW][C]`, with
+    /// `OH = (H + PT + PB - PH) / SH + 1` and likewise `OW`, or the call does
+    /// not compile.
+    pub fn forward<
+        const H: usize,
+        const W: usize,
+        const C: usize,
+        const OH: usize,
+        const OW: usize,
+    >(
+        &self,
+        input: &[[[i16; C]; W]; H],
+        output: &mut [[[i16; C]; OW]; OH],
+    ) {
+        const {
+            assert!(
+                C > 0
+                    && padding_fits(PH, PW, PT, PB, PL, PR)
+                    && window_fits(H, PH, SH, PT, PB, OH)
+                    && window_fits(W, PW, SW, PL, PR, OW),
+                "QAvgPool2D: the output size does not match the input, window, strides and padding, or the layer is invalid"
+            )
+        };
+        let padded = PT | PB | PL | PR != 0;
+        for (oh, out_row) in output.iter_mut().enumerate() {
+            // Unpadded, the window lies inside the input (window_fits).
+            let (ih0, ih1) = pool_window(oh, SH, PT, PH, H);
+            let rows = input.get(ih0..ih1).unwrap_or(&[]);
+            for (ow, out_pixel) in out_row.iter_mut().enumerate() {
+                let (iw0, iw1) = pool_window(ow, SW, PL, PW, W);
+                // Unpadded, the C++ divides by the window's area cast to
+                // int32_t; padded, by the clipped window's tap count.
+                let count = if padded {
+                    (rows.len().wrapping_mul(iw1.saturating_sub(iw0))) as i32
+                } else {
+                    const { PH.wrapping_mul(PW) as i32 }
+                };
+                let mut sums = [0i32; C];
+                for row in rows {
+                    for pixel in row.get(iw0..iw1).unwrap_or(&[]) {
+                        for (sum, &x) in sums.iter_mut().zip(pixel) {
+                            *sum = sum.wrapping_add(i32::from(x));
+                        }
+                    }
+                }
+                for (out, &sum) in out_pixel.iter_mut().zip(&sums) {
+                    let avg = rounded_divide(sum, count);
+                    *out = if !padded {
+                        saturate_pool(avg, self.qmin, self.qmax)
+                    } else if avg < i32::from(self.qmin) {
+                        self.qmin
+                    } else if avg > i32::from(self.qmax) {
+                        self.qmax
+                    } else {
+                        avg as i16
+                    };
+                }
+            }
+        }
+    }
+}
+
+/// 16x8 global average pooling: one value per channel, the mean over every
+/// pixel, rounded and clamped as in [`QAvgPool2D`] (C++
+/// `QGlobalAvgPool2D<int16_t, int32_t>`).
+#[derive(Clone, Copy, Debug)]
+pub struct QGlobalAvgPool2D {
+    /// Lowest output value.
+    pub qmin: i16,
+    /// Highest output value.
+    pub qmax: i16,
+}
+
+impl QGlobalAvgPool2D {
+    /// One forward pass over an `H` x `W` x `C` input.
+    pub fn forward<const H: usize, const W: usize, const C: usize>(
+        &self,
+        input: &[[[i16; C]; W]; H],
+    ) -> [i16; C] {
+        const {
+            assert!(
+                H > 0 && W > 0 && C > 0,
+                "QGlobalAvgPool2D: every size must be above zero"
+            )
+        };
+        let area = const { H.wrapping_mul(W) as i32 };
+        let mut sums = [0i32; C];
+        for pixel in input.iter().flatten() {
+            for (sum, &x) in sums.iter_mut().zip(pixel) {
+                *sum = sum.wrapping_add(i32::from(x));
+            }
+        }
+        sums.map(|sum| saturate_pool(rounded_divide(sum, area), self.qmin, self.qmax))
     }
 }
 

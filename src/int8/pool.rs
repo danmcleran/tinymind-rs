@@ -66,7 +66,7 @@ pub(crate) const fn padding_fits(
 /// stride `s`, `p` rows of leading padding, a window of `k`, an input of `n`
 /// rows (C++ `detail::poolWindow`).
 #[inline]
-fn pool_window(o: usize, s: usize, p: usize, k: usize, n: usize) -> (usize, usize) {
+pub(crate) fn pool_window(o: usize, s: usize, p: usize, k: usize, n: usize) -> (usize, usize) {
     let start = o * s; // in padded coordinates
     let first = start.saturating_sub(p);
     let last = (start + k).saturating_sub(p).min(n);

@@ -731,3 +731,29 @@ equivalent (m = 16383.5 needs a scale of 32767 / (3 * 2^k)). Kani
 sigmoid >= 0, tanh >= -32767) and `softmax16_micro_never_panics` (7.6 s
 together); panic-never calls all three; a planted `table[index]` fails both.
 Not on the device sweeps (host test only).
+
+**int16 average pools and `int16x8::acc32`** (2026-12-02, phase D of the
+v23.0 plan, library half; tinymind #329's native 16x8 TFLite records use
+`QAvgPool2D<int16_t, int32_t>`, `QGlobalAvgPool2D<int16_t, int32_t>` and,
+for an int32-bias model, `QDense`/`QConv2D[PerChannel]`/`QDepthwiseConv2D`
+with an `int32_t` accumulator and `Requantizer<int32_t, int16_t>`).
+`int16x8::QAvgPool2D` (PT..PR defaulted, as int8) and `QGlobalAvgPool2D`:
+written apart from the int8 pools (not made generic) so the int8 code and
+bench images cannot move; one loop for padded and unpadded via
+`pool_window` (now pub(crate)), unpadded divides by the area and clamps
+with two `if`s, padded by the tap count, low-first clamp (as the C++ and
+int8). `acc32` (submodule, C++/parent names, Dan's int16x8 naming rule):
+plain tap-by-tap loops, `bias + sum (x - zp) * w` wrapping in i32,
+`Requantizer32`; not tuned (no consumer on the boards yet); the parent's
+i64 layers untouched. Sweep: 19 lines appended to tests/golden/int16x8
+(dense32 x3 incl. a per-channel 1x1 as the C++ generator writes it, conv32 x5
+incl. 324 taps, depthwise32 x3 incl. 289 taps, avgpool x5 incl. padded,
+global x3; three ranges incl. qmin > qmax); inputs < 2^11 and biases < 2^23
+so the C++ int32 sums never overflow (ASan+UBSan clean); first 81 lines
+unchanged (100 now). Matched on the first run. Plants that fail: dense zp
+dropped (line 82), depthwise PT/PL swapped (91), conv bias of filter 0
+(85), padded average divided by the area (95), clamp order swapped (93),
+global area + 1 (98). Kani `avg_pool16_never_panics`,
+`acc32_layers_never_panic` (54 s together); panic-never: every new type.
+The bench `sweeps-b` image runs the shared sweep, so these lines run on the
+M0/M4 under QEMU too.
