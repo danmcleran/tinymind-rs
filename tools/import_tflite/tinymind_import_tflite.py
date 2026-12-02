@@ -375,9 +375,9 @@ def hard_swish_lut(input_scale: float, input_zero_point: int, output_scale: floa
     return lut
 
 
-def activation_range(act: int, scale: float, zero_point: int, label: str) -> tuple[int, int]:
-    """TFLite CalculateActivationRangeQuantized for an int8 output."""
-    qmin, qmax = -128, 127
+def activation_range(act: int, scale: float, zero_point: int, label: str, bits: int = 8) -> tuple[int, int]:
+    """TFLite CalculateActivationRangeQuantized for an int8 (or int16) output."""
+    qmin, qmax = (-128, 127) if bits == 8 else (-32768, 32767)
 
     def q(v: float) -> int:
         return zero_point + tflite_round(v / float(np.float32(scale)))
@@ -391,6 +391,62 @@ def activation_range(act: int, scale: float, zero_point: int, label: str) -> tup
     if act == fb.ACT_RELU_N1_TO_1:
         return max(qmin, q(-1.0)), min(qmax, q(1.0))
     raise ValueError(f"{label}: fused activation {fb.ACT_NAMES.get(act, act)} is not supported")
+
+
+def checked_log2(x: float) -> tuple[bool, int]:
+    """TFLite's CheckedLog2, in float32 as there: whether x is within 1e-3 of
+    a power of two in the log domain, and that power's exponent."""
+    f = np.float32
+    x_log2 = f(np.log(f(x))) * f(f(1.0) / f(np.log(f(2.0))))
+    rounded = tflite_round(float(x_log2))
+    return abs(float(f(x_log2 - f(rounded)))) < float(f(1e-3)), int(rounded)
+
+
+def sigmoid16_params(input_scale: float, max_pot_shift: int) -> tuple[int, int]:
+    """TFLM's int16 LOGISTIC (max_pot_shift 0) / TANH (1) preparation, as
+    qactivations.hpp's buildQSigmoidInt16Params / buildQTanhInt16Params
+    compute it: (multiplier, right shift) for qSigmoidInt16 / qTanhInt16."""
+    pot, log2 = checked_log2(input_scale)
+    pot_shift = (15 - 3) + log2
+    if pot and 0 <= pot_shift <= max_pot_shift:
+        return 3 << pot_shift, 0
+    m = float(np.float32(input_scale)) * 4096.0 * 3.0
+    shift = 0
+    while m <= 32767.0 / 2.0 and shift <= 30:
+        shift += 1
+        m *= 2.0
+    return int(m), shift
+
+
+def sigmoid16_reference(x: int, multiplier: int, shift: int, tanh: bool) -> int:
+    """qSigmoidInt16 / qTanhInt16 (TFLM's int16 LOGISTIC / TANH) in Python."""
+    v = (x * multiplier + ((1 << (shift - 1)) if shift > 0 else 0)) >> shift
+    mag = abs(v)
+    table = SIGMOID16_TABLE
+    if not tanh:
+        i = mag >> 9
+        r = (0x7FFF << 10) if i >= 255 else (table[i] << 9) + (mag & 0x1FF) * (table[i + 1] - table[i])
+        r = r + (1 << 9) if v >= 0 else (1 << 25) - r + (1 << 9) - 1
+        return r >> 10
+    i = mag >> 8
+    r = (0xFFFF << 8) if i >= 255 else (table[i] << 8) + (mag & 0xFF) * (table[i + 1] - table[i])
+    r = r - (1 << 23) + (1 << 7) if v >= 0 else -r + (1 << 23) + (1 << 7) - 1
+    return r >> 8
+
+
+def _sigmoid16_table() -> list:
+    """qactivations.hpp's kQSigmoidInt16Table (buildQSigmoidInt16Table)."""
+    def at(x):
+        return 65536.0 / (1.0 + math.exp(-x))
+    t = []
+    for i in range(255):
+        x = i / 24.0
+        a, b, mid = at(x), at(x + 1.0 / 24.0), at(x + 1.0 / 48.0)
+        t.append(min(65535, math.floor(a - ((a + b) / 2.0 - mid) / 2.0 + 0.5)))
+    return t + [65535]
+
+
+SIGMOID16_TABLE = _sigmoid16_table()
 
 
 def mean_requantizer(input_scale: float, output_scale: float, count: int) -> tuple[int, int]:
@@ -413,7 +469,8 @@ _SHAPE_OPS = ("SHAPE", "STRIDED_SLICE", "PACK", "CONCATENATION")
 _NAME_STEM = {"CONV_2D": "conv", "DEPTHWISE_CONV_2D": "dwconv", "FULLY_CONNECTED": "fc", "ADD": "add",
               "MAX_POOL_2D": "maxpool", "AVERAGE_POOL_2D": "avgpool", "MEAN": "mean", "SOFTMAX": "softmax",
               "LOGISTIC": "sigmoid", "TANH": "tanh", "RELU": "relu", "MUL": "mul", "CONCATENATION": "concat",
-              "HARD_SWISH": "hardswish", "TRANSPOSE_CONV": "tconv"}
+              "HARD_SWISH": "hardswish", "TRANSPOSE_CONV": "tconv", "GELU": "gelu",
+              "CUSTOM:TFLite_Detection_PostProcess": "detection"}
 
 
 def _same_pads(in_size: int, kernel: int, stride: int) -> tuple[int, int, int]:
@@ -422,17 +479,87 @@ def _same_pads(in_size: int, kernel: int, stride: int) -> tuple[int, int, int]:
     return total // 2, total - total // 2, out
 
 
+DETECTION_POSTPROCESS = "TFLite_Detection_PostProcess"
+
+
+def detection_record(op, name: str, label: str, T, heads: list, qparams, source):
+    """The DetectionPostProcess record of a TFLite_Detection_PostProcess
+    operator whose box encodings and class scores are the int8 tensors heads
+    (behind the DEQUANTIZEs TFLite Micro needs). Refuses what TFLite Micro's
+    kernel does not compute as QDetectionPostProcess does."""
+    o = op.options
+    box, cls = heads
+    anchors = op.inputs[2]
+    for key in ("max_detections", "max_classes_per_detection", "nms_score_threshold", "nms_iou_threshold",
+                "num_classes", "y_scale", "x_scale", "h_scale", "w_scale"):
+        if key not in o:
+            raise ValueError(f"{label}: option {key!r} is missing")
+    bshape, cshape = list(T[box].shape), list(T[cls].shape)
+    if len(bshape) != 3 or bshape[0] != 1 or bshape[2] < 4:
+        raise ValueError(f"{label}: box encodings {T[box].name!r} have shape {bshape}, not [1, anchors, >= 4]")
+    n = bshape[1]
+    num_classes = int(o["num_classes"])
+    if len(cshape) != 3 or cshape[0] != 1 or cshape[1] != n or not 0 <= cshape[2] - num_classes <= 1:
+        raise ValueError(f"{label}: class scores {T[cls].name!r} have shape {cshape}, not [1, {n}, "
+                         f"{num_classes} or {num_classes + 1}]")
+    if T[anchors].data is None or T[anchors].type != fb.FLOAT32 or list(T[anchors].shape) != [n, 4]:
+        raise ValueError(f"{label}: anchors {T[anchors].name!r} are not a constant float32 [{n}, 4] tensor")
+    max_det = int(o["max_detections"])
+    regular = bool(o.get("use_regular_nms") or False)
+    per_class = o.get("detections_per_class")
+    per_class = 100 if per_class is None else int(per_class)
+    if max_det < 1 or (regular and per_class < 1):
+        raise ValueError(f"{label}: max_detections {max_det} / detections_per_class {per_class} must be positive")
+    if not regular and int(o["max_classes_per_detection"]) != 1:
+        raise ValueError(f"{label}: max_classes_per_detection {o['max_classes_per_detection']} is not supported; "
+                         "TFLite Micro's fast form writes a second class per detection at the wrong output offset")
+    if not 0.0 < np.float32(o["nms_iou_threshold"]) <= 1.0:
+        raise ValueError(f"{label}: nms_iou_threshold {o['nms_iou_threshold']} is outside (0, 1]")
+    if n > 65535:
+        raise ValueError(f"{label}: {n} anchors; QDetectionPostProcess indexes at most 65535")
+    for k, t in enumerate(op.outputs):
+        want = [1, max_det, 4] if k == 0 else ([1, max_det] if k < 3 else [1])
+        if T[t].type != fb.FLOAT32 or list(T[t].shape) != want:
+            raise ValueError(f"{label}: output {T[t].name!r} is not float32 {want}")
+    sb, zb = qparams(box, label)
+    sc, zc = qparams(cls, label)
+    rec = ti.OnnxQuantizedLayer(
+        op_type="DetectionPostProcess", name=name, input_name=T[box].name, input_scale=sb, input_zp=zb,
+        input_b_name=T[cls].name, input_b_scale=sc, input_b_zp=zc, output_scale=1.0, output_zp=0,
+        output_name=T[op.outputs[0]].name, sources=[source(box, label), source(cls, label)],
+        geometry={"NumBoxes": n, "BoxStride": bshape[2], "NumClassesWithBackground": cshape[2],
+                  "NumClasses": num_classes, "MaxDetections": max_det, "RegularNms": regular,
+                  "DetectionsPerClass": per_class, "ScoreThreshold": float(np.float32(o["nms_score_threshold"])),
+                  "IouThreshold": float(np.float32(o["nms_iou_threshold"])),
+                  "YScale": float(np.float32(o["y_scale"])), "XScale": float(np.float32(o["x_scale"])),
+                  "HScale": float(np.float32(o["h_scale"])), "WScale": float(np.float32(o["w_scale"])),
+                  "Anchors": np.asarray(T[anchors].data, np.float32).reshape(-1).tolist()})
+    bad = cg.detection_invalid_anchor(rec)
+    if bad is not None:
+        raise ValueError(f"{label}: anchor {bad} can decode to an empty or non-finite box for some int8 encoding, "
+                         "which makes TFLite Micro fail the operator; tinymind proves on the host that no box can")
+    return rec
+
+
 def parse_tflite_model(model) -> list:
     """Parse a .tflite model (path, bytes or a decoded TfliteModel) into
     tinymind layer records (tinymind_import_onnx.OnnxQuantizedLayer)."""
     m = model if isinstance(model, fb.TfliteModel) else fb.read_tflite(model)
     if m.subgraph_count != 1:
         raise ValueError(f"the model has {m.subgraph_count} subgraphs; only single-subgraph models are supported")
-    if len(m.inputs) != 1 or len(m.outputs) != 1:
-        raise ValueError(f"the model has {len(m.inputs)} inputs and {len(m.outputs)} outputs; "
-                         "only one of each is supported")
     T = m.tensors
     ops = m.operators
+    detection = [op for op in ops if op.op == "CUSTOM:" + DETECTION_POSTPROCESS]
+    if len(detection) > 1:
+        raise ValueError(f"the model has {len(detection)} {DETECTION_POSTPROCESS} operators; at most one is supported")
+    detection = detection[0] if detection else None
+    n_out = 4 if detection is not None else 1
+    if len(m.inputs) != 1 or len(m.outputs) != n_out:
+        raise ValueError(f"the model has {len(m.inputs)} inputs and {len(m.outputs)} outputs; "
+                         "only one input and one output (four after a detection post-processing step) are "
+                         "supported")
+    if detection is not None and (ops[-1] is not detection or sorted(m.outputs) != sorted(detection.outputs)):
+        raise ValueError(f"{DETECTION_POSTPROCESS} must be the last operator and write the model's four outputs")
 
     consumers: dict[int, list] = {}
     for op in ops:
@@ -447,11 +574,25 @@ def parse_tflite_model(model) -> list:
     # before the output. The int8 tensor behind each one is the boundary.
     if T[model_in].type == fb.FLOAT32:
         users = consumers.get(model_in, [])
-        if len(users) != 1 or users[0].op != "QUANTIZE" or T[users[0].outputs[0]].type != fb.INT8:
-            raise ValueError("the model's input is float and is not quantized to int8 by a single QUANTIZE")
+        if len(users) != 1 or users[0].op != "QUANTIZE" or T[users[0].outputs[0]].type not in (fb.INT8, fb.INT16):
+            raise ValueError("the model's input is float and is not quantized to int8 (or int16) by a single "
+                             "QUANTIZE")
         skip.add(users[0].index)
         model_in = users[0].outputs[0]
-    if T[model_out].type == fb.FLOAT32:
+    if detection is not None:
+        # TFLite Micro's kernel takes float heads: an int8 model dequantizes
+        # them just before it. The int8 tensors behind the DEQUANTIZEs are
+        # what the post-processing step reads.
+        model_out = None
+        det_heads = []
+        for t in detection.inputs[:2]:
+            producer = [op for op in ops if t in op.outputs]
+            if len(producer) != 1 or producer[0].op != "DEQUANTIZE" or len(consumers.get(t, [])) != 1:
+                raise ValueError(f"{DETECTION_POSTPROCESS}: input {T[t].name!r} is not the float output of a "
+                                 "DEQUANTIZE that only it reads")
+            skip.add(producer[0].index)
+            det_heads.append(producer[0].inputs[0])
+    elif T[model_out].type == fb.FLOAT32:
         producer = [op for op in ops if model_out in op.outputs]
         if len(producer) != 1 or producer[0].op != "DEQUANTIZE":
             raise ValueError("the model's output is float and is not produced by a DEQUANTIZE")
@@ -501,17 +642,34 @@ def parse_tflite_model(model) -> list:
     layers: list = []
     origin: dict[int, int] = {model_in: -1}   # tensor -> producing record (-1: model input)
 
+    # A 16x8 model (TFLite's EXPERIMENTAL_TFLITE_BUILTINS_ACTIVATIONS_INT16_WEIGHTS_INT8):
+    # every activation int16 with zero point 0, int8 weights, int64 (or
+    # int32) biases.
+    wide = T[model_in].type == fb.INT16
+    bits = 16 if wide else 8
+    act_type = fb.INT16 if wide else fb.INT8
+    full_range = (-32768, 32767) if wide else (-128, 127)
+
     def qparams(t: int, label: str) -> tuple[float, int]:
         tensor = T[t]
-        if tensor.type == fb.INT16:
-            raise ValueError(f"{label}: int16 activations (TFLite's 16x8 models) are not supported yet")
-        if tensor.type != fb.INT8:
-            raise ValueError(f"{label}: tensor {tensor.name!r} is {tensor.type_name}; only int8 activations "
-                             "are supported (convert with full-integer int8 quantization)")
+        if tensor.type != act_type:
+            if tensor.type in (fb.INT8, fb.INT16):
+                raise ValueError(f"{label}: tensor {tensor.name!r} is {tensor.type_name} in a model whose input "
+                                 f"is {fb.TENSOR_TYPE_NAMES[act_type]}; mixed activation types are not supported")
+            raise ValueError(f"{label}: tensor {tensor.name!r} is {tensor.type_name}; only int8 activations, or "
+                             "int16 ones with int8 weights (16x8), are supported (convert with full-integer "
+                             "quantization)")
         if len(tensor.scales) != 1 or len(tensor.zero_points) != 1:
             raise ValueError(f"{label}: tensor {tensor.name!r} needs one scale and zero point, "
                              f"has {len(tensor.scales)}")
+        if wide and int(tensor.zero_points[0]) != 0:
+            raise ValueError(f"{label}: int16 tensor {tensor.name!r} has zero point {tensor.zero_points[0]}; "
+                             "a 16x8 model's are 0")
         return float(tensor.scales[0]), int(tensor.zero_points[0])
+
+    def refuse_wide(label: str, what: str) -> None:
+        if wide:
+            raise ValueError(f"{label}: {what} is not supported in a 16x8 model (int16 activations)")
 
     def source(t: int, label: str) -> int:
         if t not in origin:
@@ -543,9 +701,15 @@ def parse_tflite_model(model) -> list:
         if len(op.inputs) < 3 or op.inputs[2] < 0:
             return None
         tensor = T[op.inputs[2]]
-        if tensor.data is None or tensor.type != fb.INT32:
-            raise ValueError(f"{label}: bias {tensor.name!r} is not an int32 constant")
-        b = tensor.data.reshape(-1).astype(np.int32)
+        if wide and tensor.data is not None and tensor.type == fb.INT64:
+            # 16x8: TFLite's default int64 bias; an int32 one (the
+            # converter's int32 bias option) makes TFLM accumulate in int32.
+            b = tensor.data.reshape(-1).astype(np.int64)
+        elif tensor.data is None or tensor.type != fb.INT32:
+            raise ValueError(f"{label}: bias {tensor.name!r} is not an int32 constant"
+                             + (" or an int64 one" if wide else ""))
+        else:
+            b = tensor.data.reshape(-1).astype(np.int32)
         if b.size != count:
             raise ValueError(f"{label}: bias has {b.size} values for {count} outputs")
         return b
@@ -559,6 +723,8 @@ def parse_tflite_model(model) -> list:
         return mults, shifts
 
     def add_record(op, rec) -> None:
+        if wide:
+            rec.activation_bits = 16
         origin[op.outputs[0]] = len(layers)
         layers.append(rec)
 
@@ -651,7 +817,7 @@ def parse_tflite_model(model) -> list:
                 oh, ow = (h - eh) // sh + 1, (w - ew) // sw + 1
             if (oh, ow) != (oh_t, ow_t):
                 raise ValueError(f"{label}: computed output {oh}x{ow}, the model says {oh_t}x{ow_t}")
-            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label)
+            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label, bits)
             mults, shifts = requantizers(s_in, ws, s_out)
             geometry = {"InputHeight": h, "InputWidth": w, "InputChannels": c, "KernelHeight": kh,
                         "KernelWidth": kw, "StrideH": sh, "StrideW": sw, "NumFilters": n_out,
@@ -664,14 +830,22 @@ def parse_tflite_model(model) -> list:
                 groups = c
                 tm_w = np.ascontiguousarray(tm_w[..., None])
             if general:
+                refuse_wide(label, "a dilated or grouped convolution, or a depth multiplier above 1,")
                 # QConv2DGeneral (only these records carry the keys, so other
                 # models' headers are unchanged).
                 geometry.update({"DilationH": dh, "DilationW": dw, "Groups": groups})
+            b_q = bias(op, label, n_out)
+            if wide and depthwise and b_q is not None and b_q.dtype == np.int32:
+                # TFLM's int16 DEPTHWISE_CONV_2D reads its bias as int64
+                # whatever the tensor's type, so an int32 bias gives it
+                # undefined results to match.
+                raise ValueError(f"{label}: TFLite Micro reads the int32 bias of an int16 depthwise convolution as "
+                                 "int64; convert the 16x8 model with int64 biases (the converter's default)")
             add_record(op, ti.OnnxQuantizedLayer(
                 op_type="DepthwiseConv" if depthwise and not general else "Conv", name=name, input_name=T[x].name,
                 input_scale=s_in, input_zp=z_in, output_scale=s_out, output_zp=z_out, output_name=T[y].name,
                 weight=tm_w.astype(np.int8), weight_scale=ws[0], weight_scales=ws, per_channel=len(ws) > 1,
-                bias=bias(op, label, n_out), bias_scale=s_in * ws[0], multipliers=mults, shifts=shifts,
+                bias=b_q, bias_scale=s_in * ws[0], multipliers=mults, shifts=shifts,
                 geometry=geometry, sources=[source(x, label)], act_min=act_min, act_max=act_max))
             if folded is not None:
                 origin[y] = len(layers) - 1
@@ -691,7 +865,7 @@ def parse_tflite_model(model) -> list:
                 raise ValueError(f"{label}: input {T[x].shape} is not one row of {n_in} values (batch 1)")
             if len(ws) not in (1, n_out) or (len(ws) > 1 and qdim != 0):
                 raise ValueError(f"{label}: {len(ws)} weight scales on axis {qdim} for {n_out} outputs")
-            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label)
+            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label, bits)
             mults, shifts = requantizers(s_in, ws, s_out)
             add_record(op, ti.OnnxQuantizedLayer(
                 op_type="Dense", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
@@ -723,10 +897,14 @@ def parse_tflite_model(model) -> list:
             sa, za = qparams(a, label)
             sb, zb = qparams(b, label)
             so, zo = qparams(y, label)
-            act_min, act_max = activation_range(o["fused_activation_function"], so, zo, label)
+            act_min, act_max = activation_range(o["fused_activation_function"], so, zo, label, bits)
             constant = T[b].data is not None
             if T[a].data is not None:
                 raise ValueError(f"{label}: an {op.op} of two constants is not supported")
+            if op.op == "MUL":
+                refuse_wide(label, "MUL")
+            if constant or nb != na:
+                refuse_wide(label, "a broadcast or constant ADD")
             extra = {}
             if op.op == "MUL":
                 q, sh = quantize_multiplier_tflite(sa * sb / so)
@@ -745,6 +923,7 @@ def parse_tflite_model(model) -> list:
             continue
 
         if op.op == "TRANSPOSE_CONV":
+            refuse_wide(label, "TRANSPOSE_CONV")
             # Inputs: output shape, weights [F][KH][KW][C], input, bias.
             shape_t, wt, x = op.inputs[0], op.inputs[1], op.inputs[2]
             y = op.outputs[0]
@@ -777,7 +956,7 @@ def parse_tflite_model(model) -> list:
                 return total // 2 if total > 0 else 0
 
             pt, pl = tpad(oh, kh, sh), tpad(ow, kw, sw)
-            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label)
+            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label, bits)
             mults, shifts = requantizers(s_in, ws, s_out)
             n_bias = op.inputs[3] if len(op.inputs) > 3 else -1
             if n_bias >= 0:
@@ -799,36 +978,44 @@ def parse_tflite_model(model) -> list:
             continue
 
         if op.op == "CONCATENATION":
+            refuse_wide(label, "CONCATENATION")
             y = op.outputs[0]
             shape = list(T[y].shape)
             axis = o["axis"] % len(shape)
-            if axis != len(shape) - 1:
+            # Along the last axis, one slice per input in every pixel. Along
+            # an outer axis with only 1s before it (SSD's [1, anchors, 4]
+            # heads joined along the anchors), the inputs are laid end to
+            # end, which is the same slice copy over one "pixel".
+            if axis != len(shape) - 1 and int(np.prod(shape[:axis])) != 1:
                 raise ValueError(f"{label}: concatenation along axis {o['axis']} is not supported; only the last "
-                                 "(channel) axis")
+                                 "(channel) axis, or one with only 1s before it")
             if o["fused_activation_function"] != fb.ACT_NONE:
                 raise ValueError(f"{label}: a fused activation on a concatenation is not supported")
             so, zo = qparams(y, label)
-            pixels = int(np.prod(shape[:-1]))
+            pixels = int(np.prod(shape[:axis]))
             channels, scales, zps, srcs = [], [], [], []
             for t in op.inputs:
                 if T[t].data is not None:
                     raise ValueError(f"{label}: a constant concatenation operand is not supported")
                 si, zi = qparams(t, label)
-                if list(T[t].shape[:-1]) != shape[:-1]:
-                    raise ValueError(f"{label}: input {T[t].shape} does not match the output {shape} but for channels")
-                channels.append(int(T[t].shape[-1]))
+                ts = list(T[t].shape)
+                if len(ts) != len(shape) or ts[:axis] != shape[:axis] or ts[axis + 1:] != shape[axis + 1:]:
+                    raise ValueError(f"{label}: input {T[t].shape} does not match the output {shape} but along "
+                                     f"axis {axis}")
+                channels.append(int(np.prod(ts[axis:])))
                 scales.append(si)
                 zps.append(zi)
                 srcs.append(source(t, label))
             add_record(op, ti.OnnxQuantizedLayer(
                 op_type="Concat", name=name, input_name=T[op.inputs[0]].name, input_scale=scales[0],
                 input_zp=zps[0], output_scale=so, output_zp=zo, output_name=T[y].name,
-                geometry={"Pixels": pixels, "InputChannels": channels, "OutputChannels": int(shape[-1]),
+                geometry={"Pixels": pixels, "InputChannels": channels, "OutputChannels": int(np.prod(shape[axis:])),
                           "InputScales": scales, "InputZeroPoints": zps},
                 sources=srcs))
             continue
 
         if op.op == "HARD_SWISH":
+            refuse_wide(label, "HARD_SWISH")
             x, y = op.inputs[0], op.outputs[0]
             s_in, z_in = qparams(x, label)
             s_out, z_out = qparams(y, label)
@@ -836,6 +1023,17 @@ def parse_tflite_model(model) -> list:
                 op_type="HardSwish", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
                 output_scale=s_out, output_zp=z_out, output_name=T[y].name, sources=[source(x, label)],
                 lut=hard_swish_lut(s_in, z_in, s_out, z_out)))
+            continue
+
+        if op.op == "GELU":
+            refuse_wide(label, "GELU")
+            x, y = op.inputs[0], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Gelu", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name, sources=[source(x, label)],
+                lut=ti.gelu_lut(s_in, z_in, s_out, z_out, bool(o["approximate"]))))
             continue
 
         if op.op in ("MAX_POOL_2D", "AVERAGE_POOL_2D"):
@@ -857,14 +1055,14 @@ def parse_tflite_model(model) -> list:
             oh, ow = (h + pt + pb - kh) // sh + 1, (w + pl + pr - kw) // sw + 1
             if (oh, ow) != (oh_t, ow_t):
                 raise ValueError(f"{label}: computed output {oh}x{ow}, the model says {oh_t}x{ow_t}")
-            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label)
+            act_min, act_max = activation_range(o["fused_activation_function"], s_out, z_out, label, bits)
             geometry = {"InputHeight": h, "InputWidth": w, "InputChannels": c, "KernelHeight": kh,
                         "KernelWidth": kw, "StrideH": sh, "StrideW": sw, "OutputHeight": oh, "OutputWidth": ow}
             if pt or pb or pl or pr:
                 # Only a padded pool records its pads, so an unpadded model's
                 # weights.hpp is what it was before padded pools were imported.
                 geometry.update({"PadTop": pt, "PadBottom": pb, "PadLeft": pl, "PadRight": pr})
-            if op.op == "MAX_POOL_2D" and (act_min, act_max) != (-128, 127):
+            if op.op == "MAX_POOL_2D" and (act_min, act_max) != full_range:
                 # Max pooling commutes with the clamp; keep it exact by refusing
                 # what QMaxPool2D cannot clamp.
                 raise ValueError(f"{label}: a fused activation that clamps a max pool is not supported")
@@ -890,14 +1088,18 @@ def parse_tflite_model(model) -> list:
                 output_scale=s_out, output_zp=z_out, output_name=T[y].name,
                 multipliers=[mult], shifts=[shift],
                 geometry={"InputHeight": h, "InputWidth": w, "InputChannels": c},
-                sources=[source(x, label)]))
+                sources=[source(x, label)], act_min=full_range[0], act_max=full_range[1]))
             continue
 
         if op.op == "SOFTMAX":
             x, y = op.inputs[0], op.outputs[0]
             s_in, z_in = qparams(x, label)
             s_out, z_out = qparams(y, label)
-            if np.float32(s_out) != np.float32(1.0 / 256) or z_out != -128:
+            if wide:
+                # TFLM: zero point 0 and a scale within 0.1% of 2^-15.
+                if abs(float(np.float32(s_out)) - 1.0 / 32768) > 0.001 / 32768:
+                    raise ValueError(f"{label}: an int16 softmax output must have scale 1/32768")
+            elif np.float32(s_out) != np.float32(1.0 / 256) or z_out != -128:
                 raise ValueError(f"{label}: an int8 softmax output must have scale 1/256 and zero point -128")
             shape = T[x].shape
             if int(np.prod(shape[:-1])) != 1:
@@ -906,6 +1108,25 @@ def parse_tflite_model(model) -> list:
                 op_type="Softmax", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
                 output_scale=s_out, output_zp=z_out, output_name=T[y].name, sources=[source(x, label)],
                 beta=float(o["beta"])))
+            continue
+
+        if op.op in ("LOGISTIC", "TANH") and wide:
+            # TFLM's int16 LOGISTIC / TANH: a 256-entry sigmoid table on a
+            # rescaled input, output scale 2^-15 (qSigmoidInt16 / qTanhInt16).
+            x, y = op.inputs[0], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            pot, log2 = checked_log2(s_out)
+            if not pot or log2 != -15:
+                raise ValueError(f"{label}: an int16 {op.op} output must have scale 2^-15")
+            mult, shift = sigmoid16_params(s_in, 0 if op.op == "LOGISTIC" else 1)
+            if not 0 < mult <= 32767:
+                raise ValueError(f"{label}: input scale {s_in:g} is too large for TFLM's int16 {op.op}")
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Sigmoid" if op.op == "LOGISTIC" else "Tanh", name=name, input_name=T[x].name,
+                input_scale=s_in, input_zp=z_in, output_scale=s_out, output_zp=z_out, output_name=T[y].name,
+                sources=[source(x, label)], multipliers=[mult], shifts=[shift], act_min=full_range[0],
+                act_max=full_range[1]))
             continue
 
         if op.op in ("LOGISTIC", "TANH"):
@@ -937,6 +1158,11 @@ def parse_tflite_model(model) -> list:
                 output_scale=s_out, output_zp=z_out, output_name=T[y].name, sources=[source(x, label)]))
             continue
 
+        if op is detection:
+            refuse_wide(label, DETECTION_POSTPROCESS)
+            add_record(op, detection_record(op, name, label, T, det_heads, qparams, source))
+            continue
+
         if op.op in ("QUANTIZE", "DEQUANTIZE"):
             raise ValueError(f"{label}: a {op.op} inside the graph (a change of grid between layers) is not "
                              "supported; only at a float input or output")
@@ -944,7 +1170,10 @@ def parse_tflite_model(model) -> list:
 
     if not layers:
         raise ValueError("the model has no supported layers")
-    if model_out not in origin or origin[model_out] != len(layers) - 1:
+    if detection is not None:
+        if layers[-1].op_type != "DetectionPostProcess":
+            raise ValueError(f"{DETECTION_POSTPROCESS} is not the last layer")
+    elif model_out not in origin or origin[model_out] != len(layers) - 1:
         raise ValueError("the model's output is not written by its last layer")
     return layers
 

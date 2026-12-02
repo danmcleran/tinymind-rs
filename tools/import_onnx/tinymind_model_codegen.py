@@ -87,14 +87,14 @@ def _align(n: int, alignment: int) -> int:
 
 # Records whose kernel reads element j before it writes element j and touches
 # no other element, so the output may overwrite an input of the same size.
-IN_PLACE_OPS = ("Relu", "Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Add", "Mul")
+IN_PLACE_OPS = ("Relu", "Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Gelu", "Add", "Mul")
 
 # Element-wise activations a 256-entry int8 table computes (layer.lut).
-LUT_OPS = ("Sigmoid", "Tanh", "HardSwish", "HardSigmoid")
+LUT_OPS = ("Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Gelu")
 
 
 def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
-                skip: frozenset = frozenset()) -> MemoryPlan:
+                skip: frozenset = frozenset(), last_scratch: int = 0, keep: frozenset = frozenset()) -> MemoryPlan:
     """Give every intermediate output an offset into one arena.
 
     A layer's output is live from the layer that writes it to the last layer
@@ -103,7 +103,11 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
     output takes over the input's buffer, which IN_PLACE_OPS lists). The last
     record writes the caller's output buffer and is not planned, and neither
     are the records in skip (a streaming model keeps their outputs in its
-    state, see plan_stream).
+    state, see plan_stream). last_scratch, when not 0, plans that many bytes
+    of scratch for the last record, live during it only (a detection
+    post-processing step's working memory, which may reuse dead activations).
+    The outputs in keep stay live to the end of the model (a trainable
+    model's backward() reads them after forward() returns).
 
     Placement is TFLite Micro's greedy-by-size: the largest buffer first,
     each at the lowest aligned offset that overlaps no buffer it is live
@@ -116,6 +120,9 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
         for j in layer.sources:
             if j >= 0:
                 last_use[j] = max(last_use[j], i)
+    for j in keep:
+        if 0 <= j < n:
+            last_use[j] = n - 1
 
     owner: dict[int, PlannedBuffer] = {}
     buffers: list[PlannedBuffer] = []
@@ -138,6 +145,11 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
             target.last = last_use[i]
         target.layers.append(i)
         owner[i] = target
+    if last_scratch:
+        target = PlannedBuffer(size=_align(last_scratch, alignment), first=n - 1, last=n - 1)
+        target.layers.append(n - 1)
+        buffers.append(target)
+        owner[n - 1] = target
 
     placed: list[PlannedBuffer] = []
     for buf in sorted(buffers, key=lambda b: (-b.size, b.first)):
@@ -153,7 +165,8 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
 
     arena = max((b.offset + b.size for b in buffers), default=0)
     lower = max((sum(b.size for b in buffers if b.first <= t <= b.last) for t in range(n)), default=0)
-    unshared = sum(_align(sizes[i], alignment) for i in range(n - 1) if i not in skip)
+    unshared = (sum(_align(sizes[i], alignment) for i in range(n - 1) if i not in skip)
+                + (_align(last_scratch, alignment) if last_scratch else 0))
     offsets = {i: owner[i].offset for i in owner}
     return MemoryPlan(buffers=buffers, offsets=offsets, arena_size=arena,
                       unshared_size=unshared, lower_bound=lower, alignment=alignment)
@@ -415,7 +428,81 @@ def output_size(layer, sizes: dict) -> int:
         return g["Pixels"] * g["OutputChannels"]
     if layer.op_type == "ConvTranspose":
         return g["OutputHeight"] * g["OutputWidth"] * g["NumFilters"]
+    if layer.op_type == "DetectionPostProcess":
+        return 0        # writes the caller's QDetections, not an activation
     return sizes[layer.sources[0]]
+
+
+def detection_half_size_table(box_scale: float, box_zp: int, size_scale: float) -> list:
+    """Mirror qdetection.hpp::buildQDetectionHalfSizeTable: entry k is
+    0.5 * exp(dequantized(k - 128) / size_scale), the int8 value dequantized
+    in float, the quotient and exp in double (as TFLite Micro decodes)."""
+    import numpy as np
+    f = np.float32
+    return [0.5 * math.exp(float(f(f(box_scale) * f(k - 128 - box_zp))) / float(f(size_scale))) for k in range(256)]
+
+
+def detection_center_table(box_scale: float, box_zp: int, center_scale: float) -> list:
+    """Mirror qdetection.hpp::buildQDetectionCenterTable: entry k is
+    dequantized(k - 128) / center_scale, the int8 value dequantized in float
+    and the quotient taken in double (as TFLite Micro decodes)."""
+    import numpy as np
+    f = np.float32
+    return [float(f(f(box_scale) * f(k - 128 - box_zp))) / float(f(center_scale)) for k in range(256)]
+
+
+def detection_score_threshold(score_scale: float, score_zp: int, threshold: float) -> int:
+    """Mirror qDetectionScoreThreshold: the smallest int8 score whose
+    dequantized value is at least threshold, or 128."""
+    import numpy as np
+    f = np.float32
+    for v in range(-128, 128):
+        if f(f(score_scale) * f(v - score_zp)) >= f(threshold):
+            return v
+    return 128
+
+
+def detection_invalid_anchor(layer) -> Optional[int]:
+    """Mirror qDetectionBoxesAlwaysValid: the first anchor some int8
+    encoding may decode to an empty or non-finite box (which makes TFLite
+    Micro fail the operator), or None when none can."""
+    import numpy as np
+    f = np.float32
+    g = layer.geometry
+    anchors = np.asarray(g["Anchors"], np.float32).reshape(-1, 4)
+    tables = (detection_half_size_table(layer.input_scale, layer.input_zp, g["HScale"]),
+              detection_half_size_table(layer.input_scale, layer.input_zp, g["WScale"]))
+    centers = (detection_center_table(layer.input_scale, layer.input_zp, g["YScale"]),
+               detection_center_table(layer.input_scale, layer.input_zp, g["XScale"]))
+    for i, a in enumerate(anchors):
+        for axis in range(2):
+            size, center = float(a[2 + axis]), float(a[axis])
+            narrowest = f(tables[axis][0] * size)
+            widest = f(tables[axis][255] * size)
+            largest = f(0.0)
+            for k in (0, 255):
+                c = f(centers[axis][k] * size + center)
+                largest = max(largest, abs(c))
+            with np.errstate(over="ignore", invalid="ignore"):
+                spacing = np.spacing(largest)
+                ok = (narrowest > 0 and narrowest >= spacing and np.isfinite(widest)
+                      and np.isfinite(f(largest + widest)))
+            if not ok:
+                return i
+    return None
+
+
+def detection_scratch_bytes(layer) -> int:
+    """sizeof(QDetectionPostProcess<...>::Scratch), member by member."""
+    g = layer.geometry
+    n = g["NumBoxes"]
+    per_class = min(g["DetectionsPerClass"], n)
+    acc = g["MaxDetections"] + per_class
+    off = 0
+    for size, align in ((16 * n, 4), (4 * n, 4), (n, 1), (2 * n, 2), (2 * n, 2), (n, 1), (n, 1), (2 * n, 2), (512, 2),
+                        (acc, 1), (4 * acc, 4)):
+        off = (off + align - 1) // align * align + size
+    return (off + 3) // 4 * 4
 
 
 def input_size(layer) -> Optional[int]:
@@ -426,6 +513,43 @@ def input_size(layer) -> Optional[int]:
         return g["InputHeight"] * g["InputWidth"] * g["InputChannels"]
     return None
 
+
+
+def _emit_detection(p: list, body: list, layer, nm: str, box: str, scores: str, offset: int, scratch: int) -> None:
+    """A DetectionPostProcess record: QDetectionPostProcess with the anchors
+    and half-size tables as constants, its Scratch placed in the arena."""
+    g = layer.geometry
+    hh = detection_half_size_table(layer.input_scale, layer.input_zp, g["HScale"])
+    ww = detection_half_size_table(layer.input_scale, layer.input_zp, g["WScale"])
+    yy = detection_center_table(layer.input_scale, layer.input_zp, g["YScale"])
+    xx = detection_center_table(layer.input_scale, layer.input_zp, g["XScale"])
+    threshold = detection_score_threshold(layer.input_b_scale, layer.input_b_zp, g["ScoreThreshold"])
+    anchors = [_f32(v) for v in g["Anchors"]]
+    p.append(f"        typedef tinymind::QDetectionPostProcess<{g['NumBoxes']}, {g['NumClassesWithBackground']}, "
+             f"{g['NumClasses']}, {g['MaxDetections']}, {'true' if g['RegularNms'] else 'false'}, "
+             f"{g['DetectionsPerClass']}, {g['BoxStride']}> {nm}_type;\n")
+    p.append(f"        static_assert(sizeof({nm}_type::Scratch) <= {scratch}, \"{nm}: planned scratch\");\n")
+    p.append("        // Anchors (y, x, h, w), and per int8 box encoding y / y_scale, x / x_scale,\n"
+             "        // 0.5 * exp(h / h_scale) and 0.5 * exp(w / w_scale) (a table shared when equal).\n")
+    p.append(f"        constexpr float {nm}_anchors[{len(anchors)}] = {{\n            "
+             + _rows(anchors, 4, lambda v: f"{v!r}f") + "\n        };\n")
+    names = {}
+    for key, table in (("center_y", yy), ("center_x", xx), ("half_h", hh), ("half_w", ww)):
+        same = next((n for n, t in names.items() if t == table), None)
+        if same is None:
+            p.append(f"        constexpr double {nm}_{key}[256] = {{\n            " + _rows(table, 4, repr)
+                     + "\n        };\n")
+            names[f"{nm}_{key}"] = table
+    lookup = {k: next(n for n, t in names.items() if t == table)
+              for k, table in (("y", yy), ("x", xx), ("h", hh), ("w", ww))}
+    p.append(f"        constexpr {nm}_type {nm}_layer = {{{{{lookup['y']}, {lookup['x']}, {lookup['h']}, {lookup['w']}, "
+             f"{nm}_anchors, {_f32(layer.input_b_scale)!r}f, {layer.input_b_zp}, {threshold}, "
+             f"{_f32(g['IouThreshold'])!r}f}}}};\n")
+    body.append(f"        {{\n"
+                f"            model_detail::{nm}_type::Scratch* scratch =\n"
+                f"                ::new (static_cast<void*>(arena + {offset})) model_detail::{nm}_type::Scratch;\n"
+                f"            model_detail::{nm}_layer.forward({box}, {scores}, output, *scratch);\n"
+                f"        }}\n")
 
 
 def _concat_slices(layer, nm: str) -> list:
@@ -832,10 +956,131 @@ def _rows(values, per_row: int, fmt=str) -> str:
     return ",\n            ".join(rows)
 
 
+def _bias_accumulator(layer) -> str:
+    """The accumulator of a native 16x8 weight record: int64 for an int64
+    bias or none (TFLite Micro's default for 16x8), int32 for an int32 bias,
+    which TFLite Micro then accumulates and requantizes in 32 bits."""
+    if layer.bias is not None and str(layer.bias.dtype) == "int32":
+        return "int32_t"
+    return "int64_t"
+
+
+def _emit_layer_16x8_native(p: list, body: list, layer, nm: str, k: str, src: str, dst: str, n: int, ptr) -> int:
+    """One record of a 16x8 model imported as such (activation_bits 16 on
+    the record): its int16 grids, clamps, biases and requantizers are the
+    source's, used as they are. Appends its constants to p and its call to
+    body; returns the int8 weight bytes it reads."""
+    g = layer.geometry
+    op = layer.op_type
+    if op in ("Conv", "DepthwiseConv", "Dense"):
+        acc = _bias_accumulator(layer)
+        bias = f"{k}_Biases" if layer.bias is not None else "nullptr"
+        entries = [_rq(m, sh, 0, layer.act_min, layer.act_max) for m, sh in zip(layer.multipliers, layer.shifts)]
+        types = f"int16_t, int8_t, {acc}, int16_t"
+        per_channel = layer.per_channel or op == "DepthwiseConv"
+        if per_channel:
+            count = g["NumFilters"] if op != "Dense" else g["NumOutputs"]
+            if len(entries) == 1:
+                entries = entries * count
+            p.append(f"        constexpr tinymind::Requantizer<{acc}, int16_t> {nm}_requantizers[{count}] = {{\n"
+                     "            " + _rows(entries, 3) + "\n        };\n")
+        if op == "Dense" and not layer.per_channel:
+            p.append(f"        typedef tinymind::QDense<{types}, {g['NumInputs']}, {g['NumOutputs']}> {nm}_type;\n")
+            p.append(f"        constexpr {nm}_type {nm}_layer = {{{k}_Weights, {bias}, 0, {entries[0]}}};\n")
+            p.append(f"        static_assert({nm}_type::OutputLength == {n}, \"{nm}: output size\");\n")
+        elif op == "DepthwiseConv":
+            dims = (f"{g['InputHeight']}, {g['InputWidth']}, {g['InputChannels']}, {g['KernelHeight']}, "
+                    f"{g['KernelWidth']}, {g['StrideH']}, {g['StrideW']}, "
+                    f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
+            p.append(f"        typedef tinymind::QDepthwiseConv2D<{types}, {dims}> {nm}_type;\n")
+            p.append(f"        constexpr {nm}_type {nm}_layer = {{{k}_Weights, {bias}, 0, {nm}_requantizers}};\n")
+            p.append(f"        static_assert({nm}_type::OutputSize == {n}, \"{nm}: output size\");\n")
+        else:
+            if op == "Conv":
+                dims = (f"{g['InputHeight']}, {g['InputWidth']}, {g['InputChannels']}, {g['KernelHeight']}, "
+                        f"{g['KernelWidth']}, {g['StrideH']}, {g['StrideW']}, {g['NumFilters']}, "
+                        f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
+            else:
+                dims = f"1, 1, {g['NumInputs']}, 1, 1, 1, 1, {g['NumOutputs']}"
+            if per_channel:
+                p.append(f"        typedef tinymind::QConv2DPerChannel<{types}, {dims}> {nm}_type;\n")
+                p.append(f"        constexpr {nm}_type {nm}_layer = {{{k}_Weights, {bias}, 0, {nm}_requantizers}};\n")
+            else:
+                p.append(f"        typedef tinymind::QConv2D<{types}, {dims}> {nm}_type;\n")
+                p.append(f"        constexpr {nm}_type {nm}_layer = {{{k}_Weights, {bias}, 0, {entries[0]}}};\n")
+            p.append(f"        static_assert({nm}_type::OutputSize == {n}, \"{nm}: output size\");\n")
+        body.append(f"        model_detail::{nm}_layer.forward({src}, {dst});\n")
+        return int(layer.weight.size)
+    if op == "MaxPool":
+        p.append(f"        typedef tinymind::QMaxPool2D<int16_t, {g['InputHeight']}, {g['InputWidth']}, "
+                 f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {g['StrideH']}, "
+                 f"{g['StrideW']}{_pool_pads(g)}> {nm}_type;\n")
+        p.append(f"        constexpr {nm}_type {nm}_layer = {{}};\n")
+        p.append(f"        static_assert({nm}_type::OutputSize == {n}, \"{nm}: output size\");\n")
+        body.append(f"        model_detail::{nm}_layer.forward({src}, {dst});\n")
+        return 0
+    if op == "AvgPool2D":
+        if g["KernelHeight"] == g["InputHeight"] and g["KernelWidth"] == g["InputWidth"] and not _pool_pads(g):
+            p.append(f"        typedef tinymind::QGlobalAvgPool2D<int16_t, int32_t, {g['InputHeight']}, "
+                     f"{g['InputWidth']}, {g['InputChannels']}> {nm}_type;\n")
+        else:
+            p.append(f"        typedef tinymind::QAvgPool2D<int16_t, int32_t, {g['InputHeight']}, {g['InputWidth']}, "
+                     f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {g['StrideH']}, "
+                     f"{g['StrideW']}{_pool_pads(g)}> {nm}_type;\n")
+        p.append(f"        constexpr {nm}_type {nm}_layer = {{{layer.act_min}, {layer.act_max}}};\n")
+        p.append(f"        static_assert({nm}_type::OutputSize == {n}, \"{nm}: output size\");\n")
+        body.append(f"        model_detail::{nm}_layer.forward({src}, {dst});\n")
+        return 0
+    if op == "Mean":
+        area = g["InputHeight"] * g["InputWidth"]
+        ch = g["InputChannels"]
+        p.append(f"        constexpr tinymind::Requantizer<int32_t, int16_t> {nm}_requantizer = "
+                 f"{_rq(layer.multipliers[0], layer.shifts[0], 0, layer.act_min, layer.act_max)};\n")
+        body.append(f"        for (std::size_t c = 0; c < {ch}; ++c)\n        {{\n"
+                    f"            int32_t sum = 0;\n"
+                    f"            for (std::size_t j = 0; j < {area}; ++j)\n            {{\n"
+                    f"                sum += static_cast<int32_t>({src}[j * {ch} + c]);\n"
+                    f"            }}\n"
+                    f"            {dst}[c] = model_detail::{nm}_requantizer.apply(sum);\n"
+                    f"        }}\n")
+        return 0
+    if op == "Add":
+        if layer.weight is not None or (g or {}).get("BroadcastSize", n) != n:
+            raise ValueError(f"{layer.name}: a 16x8 Add of a broadcast or constant operand is not supported")
+        a = qadd_params(layer.input_scale, layer.input_b_scale, layer.output_scale, left_shift=15)
+        p.append(f"        typedef tinymind::QAdd<int16_t, int16_t, int16_t, {n}> {nm}_type;\n")
+        p.append(f"        constexpr {nm}_type {nm}_layer = {{0, 0, 15, "
+                 f"{a['input_a_multiplier']}, {a['input_a_shift']}, "
+                 f"{a['input_b_multiplier']}, {a['input_b_shift']}, "
+                 f"{{{a['output_multiplier']}, {a['output_shift']}, 0, {layer.act_min}, {layer.act_max}}}}};\n")
+        body.append(f"        model_detail::{nm}_layer.forward({src}, {ptr(layer.sources[1])}, {dst});\n")
+        return 0
+    if op in ("Sigmoid", "Tanh"):
+        fn = "qSigmoidInt16" if op == "Sigmoid" else "qTanhInt16"
+        body.append(f"        for (std::size_t j = 0; j < {n}; ++j)\n        {{\n"
+                    f"            {dst}[j] = tinymind::{fn}({src}[j], {layer.multipliers[0]}, {layer.shifts[0]});\n"
+                    f"        }}\n")
+        return 0
+    if op == "Softmax":
+        mult, shift = softmax16_params(layer.input_scale, layer.beta)
+        p.append(f"        typedef tinymind::QSoftmaxInt16<1, {n}, tinymind::QSoftmaxInt16MicroTables> {nm}_type;\n")
+        p.append(f"        constexpr {nm}_type {nm}_layer = {{{mult}, {shift}}};\n")
+        body.append(f"        model_detail::{nm}_layer.forward({src}, {dst});\n")
+        return 0
+    if op == "Relu":
+        body.append(f"        for (std::size_t j = 0; j < {n}; ++j)\n        {{\n"
+                    f"            {dst}[j] = tinymind::qrelu<int16_t>({src}[j], 0);\n"
+                    f"        }}\n")
+        return 0
+    raise ValueError(f"{layer.name}: no 16x8 code generation for {op}")
+
+
 def _emit_layer_16x8(p: list, body: list, layer, nm: str, k: str, src: str, dst: str, n: int, ptr) -> int:
     """One record of a 16x8 model (see emit_model_header's activation_bits).
     Appends its constants to p and its call to body; returns the int8 weight
     bytes it reads."""
+    if layer.activation_bits == 16:
+        return _emit_layer_16x8_native(p, body, layer, nm, k, src, dst, n, ptr)
     g = layer.geometry
     op = layer.op_type
     if op in ("Conv", "DepthwiseConv", "AveragePool", "Dense"):

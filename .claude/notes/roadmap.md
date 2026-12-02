@@ -5,6 +5,27 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **v23.0 plan (2026-12-02; tinymind v22.0 + v23.0 = `aeb687c`, #329-#340
+  since 63aa6bb).** Dan: "import all relevant features for the next release",
+  merge each phase's PR when green. One PR per phase, additive:
+  A. re-sync the verbatim ranges, TINYMIND_REF, refusals (done, see importers.md);
+  B. int16 TFLM activations (`qSigmoidInt16`/`qTanhInt16`, table) and the
+     Micro softmax tables (`QSoftmaxInt16MicroTables`), with host builders
+     behind `std`; sweep from a C++ program over the upstream golden inputs,
+     exhaustive over int16 for the activations;
+  C. GELU through both importers (back end only: the record's int8 table);
+  D. native 16x8 TFLite import (i32-accumulator 16x8 dense/conv, int16 avg
+     and global pools, the back end, tflite_build 16x8 fixtures);
+  E. `QDetectionPostProcess` (qdetection.hpp; f64/f32 basic arithmetic in
+     core; Scratch with an extra const for the accumulator size) + sweep;
+  F. qtrain.hpp backward passes and sparse SGD (needs `QValue * int`, a
+     round-half-up multiply, a sealed train-value trait) + Kani;
+  G. `trainable=` back end (backward(), copy the training planner verbatim);
+  H. `int8_on_device_training` example (MT19937, generated models);
+  I. TFLite SSD import (after E); J. bench detect and train groups.
+  Not ported: `buildQGeluLUT` (erf: not in core/std at MSRV; the importers
+  compute the table in Python), qformat constexpr (C++ only), the
+  arena-overlaid detection scratch (needs unsafe; pass the scratch apart).
 - **v21.0 plan (2026-11-30; tinymind v21.0 = `63aa6bb`, #319-#328 since
   dd53070).** Dan agreed the order and blob design option (d). Read of the
   diffs: nothing ported changes output (162/162 identical before any work).

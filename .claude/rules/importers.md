@@ -342,3 +342,21 @@ models/). All matched on the first run. Plants that fail: Add a/b shift
 swapped, an i32 array read 4 B late, palette stride - 1, nested dims
 reversed (onnx_layers); MEAN zp + 1, RELU zp + 1 (TFLite test only: no ONNX
 fixture has them).
+
+## v22.0/v23.0 re-sync (phase A of the v23.0 plan, 2026-12-02, `aeb687c`)
+
+The five verbatim ranges were re-copied from aeb687c (spliced by the same
+range extractors as compare-with-cpp; pyflakes clean). They now hold the
+parser's Gelu node and `gelu_lut`, the record's `activation_bits` (a native
+16x8 TFLite record), the codegen range's detection helpers and
+`_emit_detection` (C++ emitter, dead here), the streaming range's
+`_bias_accumulator` / `_emit_layer_16x8_native` (dead here), the flatbuffer
+reader's GELU options and flexbuffer maps, and the TFLite front end's 16x8
+and `detection_record` parsing. `emit_rust_module` refuses a record with
+`activation_bits == 16` (it would otherwise run as int8); Gelu and
+DetectionPostProcess reach "no Rust back end". The training planner
+(`train_format` .. `_train_literal`) is not copied yet: it comes with the
+trainable back end. Every existing golden and regenerated module unchanged.
+`gen_tables.cpp` (#333, #337) writes detection inputs and training hashes
+into tables.h; compare-with-cpp drops the three `kDetSsd*` arrays (1.9 MB)
+before the cmp, and the golden holds the rest (68.6 KB).

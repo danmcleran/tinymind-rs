@@ -609,7 +609,12 @@ g++ -std=c++14 -O2 -Wall -Wextra -Werror -o "$TMP/features/gen_tables" \
   -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
 "$TMP/features/gen_tables" "$ROOT/data/optdigits.tes" "$TMP/features/tables.h" \
   "$TINYMIND_DIR/examples/onnx_digits_int8/models/digits_int8.bin" > /dev/null
-if cmp -s "$TMP/features/tables.h" "$ROOT/tests/golden/features/tables.h"; then
+# Since v22.0 the header also holds the SSD detector's inputs (1917 anchors x
+# 91 classes, 1.9 MB of the 2 MB): those three arrays (kDetSsd*) are not
+# kept in the golden; every other line, the small detection inputs and the
+# training hashes among them, is. Their hash (HASH_DET_SSD) stays.
+grep -v '^static const [a-z0-9_]* kDetSsd' "$TMP/features/tables.h" > "$TMP/features/tables_golden.h"
+if cmp -s "$TMP/features/tables_golden.h" "$ROOT/tests/golden/features/tables.h"; then
   same "features tables.h (C++ vs tests/golden/features)"
 else
   echo "DIFFERENT  features tables.h (C++ vs tests/golden/features)"
@@ -1442,7 +1447,7 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   mkdir -p "$KEEP_CPP_OUTPUT/int4"
   cp "$TMP/int4/stdout.txt" "$KEEP_CPP_OUTPUT/int4/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/features"
-  cp "$TMP/features/tables.h" "$KEEP_CPP_OUTPUT/features/tables.h"
+  cp "$TMP/features/tables_golden.h" "$KEEP_CPP_OUTPUT/features/tables.h"
   mkdir -p "$KEEP_CPP_OUTPUT/int16x8"
   cp "$TMP/int16x8/stdout.txt" "$KEEP_CPP_OUTPUT/int16x8/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/qanomaly" "$KEEP_CPP_OUTPUT/mel"

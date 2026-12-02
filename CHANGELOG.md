@@ -7,6 +7,14 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- Checked against tinymind (C++) v23.0 (`TINYMIND_REF` aeb687c). The ONNX
+  and TFLite importers' copies of tinymind (C++)'s parsers, flatbuffer reader
+  and code-generator helpers follow v23.0, so they parse its new records
+  (GELU, 16x8 TFLite models, TFLite's SSD detection post-processing); the
+  Rust back end refuses those with an error until it writes them.
+
 ## [0.3.11] - 2026-12-01
 
 ### Added
