@@ -757,3 +757,46 @@ global area + 1 (98). Kani `avg_pool16_never_panics`,
 `acc32_layers_never_panic` (54 s together); panic-never: every new type.
 The bench `sweeps-b` image runs the shared sweep, so these lines run on the
 M0/M4 under QEMU too.
+
+## `src/int8/detection.rs` (`int8::detection`, a public module)
+
+C++ source: `cpp/qdetection.hpp` (tinymind #331, #333; v22.0)
+
+2026-12-02 at `aeb687c`, phase E of the v23.0 plan. `QDetectionPostProcess<'a,
+NB, NCB, NC, MAX, REGULAR: bool, DPC = 100, STRIDE = 4> { params }` (the
+C++ `NmsForm<bool>` overload is an `if REGULAR`), `QDetectionParams<'a, NB>`
+(four `&[f64; 256]` tables, `&[[f32; 4]; NB]` anchors, score grid,
+threshold, IoU), `QDetectionScratch<NB, MAX>` (opaque, `const fn new`;
+~29 B per anchor + 512), `QDetections<MAX>` (`const fn new`),
+`QDetectionBox`; methods `forward`, `decode` (a zero box past NB),
+`dequantize_score`, `boxes_always_valid` (C++ `qDetectionBoxesAlwaysValid`,
+core-only: abs through the bits, `next_up` written out since
+`f32::next_up` needs 1.86). **The regular form's accumulator holds `MAX`,
+not the C++ `MAX + min(DPC, NB)`** (which needs const arithmetic): an entry
+inserted past MAX can never move back up (later insertions only push
+down), and the C++ truncates to MAX after each class, so results are equal;
+the golden's truncating cases (RegularTies, RegularAsymmetric,
+RegularNearThreshold) cover it. f64/f32 basic arithmetic only (core);
+Rust never contracts, which the C++ `volatile`s ensure. Host builders in
+`int8::calibration` (std): `build_detection_center_table`,
+`build_detection_half_size_table` (f64 exp), `detection_score_threshold`.
+Checked by `tests/detection_sweep.rs` against
+`scripts/cpp/detection_sweep.cpp` (golden 3,925 lines, 284 KB; ASan+UBSan
+clean): tinymind's TFLM golden (`unit_test/quantization/
+qdetection_golden.hpp`, 11 cases / 44 sets / 1,287 detections; the program
+prints parameters, anchors and inputs, which the test reads back, and its
+mismatches with TFLM, asserted 0) plus 4 random cases (1,220 detections;
+inputs from a shared LCG, outputs only); every slot as float bits, table
+hashes (f64 exp: glibc's double exp, stable across 2.39 / 2.41 as far as
+known), threshold_q, valid. Matched on the first run. Plants that fail:
+IoU `>=` (line 814, the duplicates case), fast class last of equal, regular
+ties before equal, half_h from anchor w, sort ascending, background column
+ignored, center sum in f32, threshold `>`. panic-never (fast and regular,
+decode past NB, boxes_always_valid) first failed to link at s/z on both
+cores: `centers[k]` over `for k in [0, 255]` kept a bounds check; constant
+indices fixed it. **No Kani harness**: `forward` with every field symbolic
+(unwind 258 for the counting sort's 256 buckets) ran CBMC past 14 minutes
+and 10 GB, and a decode-only harness failed Kani's NaN check (`inf + -inf`
+in the decode is a NaN, valid float behaviour, as in the C++; the check
+cannot be turned off per harness) after 5 minutes. Panic-freedom rests on
+panic-never (all 6 builds) and results on the sweep.

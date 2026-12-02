@@ -1488,6 +1488,39 @@ fn heads<V: SoftmaxExp>(raw: fn(i32) -> V) {
 
 /// Weight blobs: the checks and decoders on any bytes at any offset, and a
 /// generated module bound from a blob (or refusing it) and run.
+/// Detection post-processing (v22.0), both forms, every parameter opaque.
+fn detection() {
+    use tinymind::int8::detection::{
+        QDetectionParams, QDetectionPostProcess, QDetectionScratch, QDetections,
+    };
+    static CENTER: [f64; 256] = [0.0; 256];
+    static HALF: [f64; 256] = [0.5; 256];
+    static ANCHORS: [[f32; 4]; 8] = [[0.5, 0.5, 0.2, 0.2]; 8];
+    let params = QDetectionParams {
+        y_center_table: black_box(&CENTER),
+        x_center_table: black_box(&CENTER),
+        h_half_size_table: black_box(&HALF),
+        w_half_size_table: black_box(&HALF),
+        anchors: black_box(&ANCHORS),
+        score_scale: black_box(1.0 / 256.0),
+        score_zero_point: black_box(-128),
+        score_threshold: black_box(-51),
+        iou_threshold: black_box(0.5),
+    };
+    let enc = black_box([[black_box(3i8); 4]; 8]);
+    let scores = black_box([[black_box(20i8); 3]; 8]);
+    let mut out = QDetections::<5>::new();
+    let mut scratch = QDetectionScratch::<8, 5>::new();
+    let fast: QDetectionPostProcess<'_, 8, 3, 2, 5, false> = QDetectionPostProcess { params };
+    fast.forward(&enc, &scores, &mut out, &mut scratch);
+    black_box(&out);
+    black_box(fast.decode(&enc, black_box(9)));
+    black_box(fast.boxes_always_valid());
+    let regular: QDetectionPostProcess<'_, 8, 3, 2, 5, true, 3> = QDetectionPostProcess { params };
+    regular.forward(&enc, &scores, &mut out, &mut scratch);
+    black_box(&out);
+}
+
 fn weight_blobs() {
     use tinymind::int8::weight_blob::{
         check_weight_blob, crc32, i32_array, payload, read_f32, read_i8, read_i32,
@@ -1534,6 +1567,7 @@ pub extern "C" fn _start() -> ! {
     activations();
     int8_inference();
     weight_blobs();
+    detection();
     int8_conv();
     int8_fft::<2, 1>();
     int8_fft::<256, 128>();
