@@ -617,6 +617,25 @@ fi
 cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test int16_micro_sweep >/dev/null 2>&1 \
   && same "int16_micro Rust vs tests/golden/int16_micro" \
   || { echo "DIFFERENT  int16_micro Rust vs tests/golden/int16_micro"; status=1; }
+echo "== detection"
+# tinymind v22.0's detection post-processing (qdetection.hpp) on its TFLite
+# Micro golden (unit_test/quantization/qdetection_golden.hpp, whose inputs the
+# program prints) and random cases; tests/detection_sweep.rs checks the Rust
+# int8::detection against the committed golden.
+mkdir -p "$TMP/detection"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/detection/detection_sweep" "$ROOT/scripts/cpp/detection_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -I"$TINYMIND_DIR/unit_test/quantization" -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
+"$TMP/detection/detection_sweep" > "$TMP/detection/stdout.txt"
+if cmp -s "$TMP/detection/stdout.txt" "$ROOT/tests/golden/detection/stdout.txt"; then
+  same "detection stdout.txt (C++ vs tests/golden/detection)"
+else
+  echo "DIFFERENT  detection stdout.txt (C++ vs tests/golden/detection)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test detection_sweep >/dev/null 2>&1 \
+  && same "detection Rust vs tests/golden/detection" \
+  || { echo "DIFFERENT  detection Rust vs tests/golden/detection"; status=1; }
 
 echo "== features (tinymind's tier1 on-board benchmark)"
 # tinymind's benchmarks/tier1_onboard/gen_tables.cpp, unchanged, writes the
@@ -1473,6 +1492,8 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp "$TMP/features/tables_golden.h" "$KEEP_CPP_OUTPUT/features/tables.h"
   mkdir -p "$KEEP_CPP_OUTPUT/int16x8"
   cp "$TMP/int16x8/stdout.txt" "$KEEP_CPP_OUTPUT/int16x8/stdout.txt"
+  mkdir -p "$KEEP_CPP_OUTPUT/detection"
+  cp "$TMP/detection/stdout.txt" "$KEEP_CPP_OUTPUT/detection/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/int16_micro"
   cp "$TMP/int16_micro/stdout.txt" "$KEEP_CPP_OUTPUT/int16_micro/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/qanomaly" "$KEEP_CPP_OUTPUT/mel"

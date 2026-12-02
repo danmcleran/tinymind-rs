@@ -24,6 +24,15 @@ break the API).
   convolution and depthwise layers with `i32` biases and accumulators and
   `Requantizer32`, as TFLite Micro runs a 16x8 model whose file holds int32
   biases. `tests/int16x8_sweep.rs` checks them against the C++.
+- Detection post-processing, `int8::detection` (tinymind (C++) v22.0's
+  `cpp/qdetection.hpp`): `QDetectionPostProcess` (TensorFlow Lite's
+  `TFLite_Detection_PostProcess` with TensorFlow Lite Micro's results, fast
+  and regular non-maximum suppression), `QDetectionParams`,
+  `QDetectionScratch`, `QDetections`, `QDetectionBox`, and the host builders
+  `int8::calibration::build_detection_center_table`,
+  `build_detection_half_size_table` and `detection_score_threshold`.
+  `tests/detection_sweep.rs` checks it against the C++ on tinymind (C++)'s
+  TensorFlow Lite Micro golden and random cases.
 - The TFLite importer imports 16x8 models (int16 activations, int8
   weights, int64 or int32 biases) as tinymind (C++) v22.0's does, bit-exact
   with TensorFlow Lite Micro: `int16x8` layers on the model's own grids,

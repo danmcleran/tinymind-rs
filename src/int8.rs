@@ -4,7 +4,7 @@
 //! `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`, `cpp/qactivations.hpp`,
 //! `cpp/qsoftmax_fixedpoint.hpp`, `cpp/qlstm.hpp`, `cpp/qgru.hpp`,
 //! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
-//! `cpp/qpalette.hpp` and `cpp/qweightblob.hpp`.
+//! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp` and `cpp/qdetection.hpp`.
 //!
 //! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
 //! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
@@ -123,6 +123,16 @@
 //! weight where it is used. [`pack_palette_indices`] packs a tensor and
 //! [`palette_index`] reads one index back.
 //!
+//! # Detection post-processing
+//!
+//! [`detection`] is tinymind (C++)'s post-processing for an SSD-style int8
+//! detector ([`detection::QDetectionPostProcess`]): box decoding against
+//! anchors and fast or regular non-maximum suppression, as TensorFlow Lite's
+//! `TFLite_Detection_PostProcess` operator computes it in TensorFlow Lite
+//! Micro, bit for bit, from the int8 heads; its tables are built on the host
+//! (`calibration::build_detection_center_table` and
+//! `build_detection_half_size_table`).
+//!
 //! # Weight blobs
 //!
 //! [`weight_blob`] is tinymind (C++)'s weight-blob format and runtime: a
@@ -194,6 +204,7 @@ pub mod calibration;
 pub(crate) mod compose;
 pub(crate) mod conv;
 pub(crate) mod conv_general;
+pub mod detection;
 pub(crate) mod fft;
 pub(crate) mod int4;
 pub(crate) mod mel;
