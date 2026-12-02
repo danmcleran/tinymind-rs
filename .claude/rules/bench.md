@@ -226,3 +226,13 @@ at s): bind 123,884 (C++ -O2 118,001), forward 887,720 (851,486), int8 at
 opt 2 823,478 (788,671), text 29,168, stack 6,316; params_ram 892 both (=
 C++). run.sh / CI build `l031,digits-blob` at 2. QEMU 6 runs match. Raw:
 session scratchpad `bench-blob/`, `bench-blob-o2/`.
+
+2026-12-01, one-output depthwise (phase 6): `mlperf-sww` step 285,102 ->
+274,092 (dw layers 5,335 / 17,739 / 23,911 / 29,241 -> 4,630 / 15,473 /
+19,305 / 25,808), forward 3,554,643 -> 3,551,210, text +32 B; baseline
+re-measured first, to the cycle of 11-28. Every other image byte-identical
+(objcopy binaries of digits-int8, digits-palette, kws, mlp, mnv3 on the F411,
+digits-int8, digits-palette, kws on the L031, before/after). C++ SWW figures
+now v21.0's (REPORT_mlperf.md at 63aa6bb: forward 5,351,521 / SMLAD
+2,110,104, step 343,037 / 164,422; TFLM unchanged). Raw: session scratchpad
+`sww-base/`, `sww-new/`.

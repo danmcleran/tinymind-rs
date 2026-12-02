@@ -835,6 +835,25 @@ mod conv {
         layer.forward(&input, &mut output);
     }
 
+    /// A depthwise window over the whole input (one output pixel, no
+    /// padding): the path that subtracts the zero point per tap.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn one_output_depthwise_never_panics() {
+        let weights: [[[i8; 2]; 2]; 2] = kani::any();
+        let biases: [i32; 2] = kani::any();
+        let requantizers = [any_requantizer(), any_requantizer()];
+        let layer: QDepthwiseConv2D<'_, 2, 2, 2> = QDepthwiseConv2D {
+            weights: &weights,
+            biases: if kani::any() { Some(&biases) } else { None },
+            input_zero_point: kani::any(),
+            requantizers: &requantizers,
+        };
+        let input: [[[i8; 2]; 2]; 2] = kani::any();
+        let mut output = [[[0i8; 2]; 1]; 1];
+        layer.forward(&input, &mut output);
+    }
+
     #[kani::proof]
     #[kani::unwind(4)]
     fn pointwise_never_panics() {

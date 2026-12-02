@@ -37,7 +37,8 @@ what to port next, and update it when a step is done.
   C++ so its Python writer works; generated `bind_weights(blob) ->
   Result<Model<'a>, WeightBlobStatus>`; drop the blob filter rules.
   (6) #326's zero-point fold for one-output depthwise in `step()` (its SMLA
-  path is not portable); measure on the MLPerf SWW step. Nothing for #327
+  path is not portable); measure on the MLPerf SWW step. Done on branch `port-v21-dwfold`
+  (step 285,102 -> 274,092; int8.md, bench.md). Nothing for #327
   (host TFLM bench), #328 (packaging). All additive: 0.3.11.
 
 - **v20.0 plan (2026-11-28; tinymind v20.0 = `dd53070`, #314-#318 since

@@ -701,24 +701,32 @@ through the TFLite importer, as tinymind (C++)'s `be_tinymind_sww.cpp`:
 frames, and `step` on each window's newest frame after an untimed `reset` and
 replay of the frames before it (median of 33). Both hashes equal
 `TM_MLPERF_SWW_HASH` (0x9D79D229). C++ and TFLM figures are tinymind (C++)'s
-(`results/REPORT_mlperf.md` at v20.0, `-O3`), which builds each form as its own
-image; here one image holds both modules (163,112 B of text, the weights
-twice). Measured 2026-11-28 (rustc 1.100.0).
+(`results/REPORT_mlperf.md` at v21.0, `-O3`), which builds each form as its own
+image; here one image holds both modules (163,144 B of text, the weights
+twice). Measured 2026-12-01 (rustc 1.100.0).
 
 | F411, 100 MHz, cycles | `forward`, one window | `step`, one frame |
 |---|---:|---:|
-| **tinymind-rs** | **3,554,643** (35.5 ms) | **285,102** (2.85 ms) |
-| tinymind (C++), scalar | 5,477,628 | 348,939 |
-| tinymind (C++), +SMLAD | 2,121,407 | 170,473 |
+| **tinymind-rs** | **3,551,210** (35.5 ms) | **274,092** (2.74 ms) |
+| tinymind (C++), scalar | 5,351,521 | 343,037 |
+| tinymind (C++), +SMLAD | 2,110,104 | 164,422 |
 | TFLM int8 (CMSIS-NN), whole window | 2,917,973 | – |
 | TFLM int8 (reference kernels), whole window | 14,480,446 | – |
 
 - Arena 6,656 B for `forward`; 160 B and 3,960 B of state for `step`, as
   tinymind (C++)'s.
-- Per layer of one step (through the generated hook; cycles): dwconv0 5,335,
-  conv1 (40 -> 128) 32,129, dwconv2 17,739, conv3 (128 -> 128) 77,059, dwconv4
-  23,911, conv5 (128 -> 128) 77,732, dwconv6 29,241, conv7 (128 -> 32)
+- Per layer of one step (through the generated hook; cycles): dwconv0 4,630,
+  conv1 (40 -> 128) 32,129, dwconv2 15,473, conv3 (128 -> 128) 77,059, dwconv4
+  19,305, conv5 (128 -> 128) 77,732, dwconv6 25,808, conv7 (128 -> 32)
   19,449, fc9 848, softmax10 1,302.
+- The depthwise layers of a step have one output frame per channel (the
+  window covers the input). Folding the zero point into the bias read every
+  weight twice for that one sum; they now subtract it from each input
+  (tinymind (C++) #326, 2026-12-01): dwconv0 5,335 -> 4,630, dwconv2 17,739
+  -> 15,473, dwconv4 23,911 -> 19,305, dwconv6 29,241 -> 25,808; the step
+  285,102 -> 274,092, `forward` 3,554,643 -> 3,551,210, +32 B of text. The
+  branch is on the const output size, so every other image is byte for byte
+  what it was (digits, KWS, MLP, MobileNetV3 checked).
 - The pointwise layers of a step run on one frame, as dense layers. They
   first took 386,669 cycles per step (11% more than the C++ scalar build;
   conv3 120,769, 7.4 cycles per product). Widening the input minus its zero

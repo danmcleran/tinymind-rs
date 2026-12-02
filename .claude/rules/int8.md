@@ -688,3 +688,15 @@ forward and forward_layer (a planted `value.unwrap()` in the generated
 `field` fails the M0+ link). Palette indices are copied into `Params`
 (`[u8; N]`, RAM) where the C++ points into the blob: `Palette::indices` is
 `&[u8]` and a `&[i8]` blob cannot lend one without `unsafe`.
+
+**One-output depthwise** (2026-12-01, phase 6 of the v21.0 plan, tinymind
+#326): with `OH * OW == 1` (const) `QDepthwiseConv2D::forward` does not fold
+the zero point (`folded = bias`) and the interior arm subtracts it per tap
+(`w * (x - zp)`); equal modulo 2^32. #326's SMLA four-channel path is the
+C++'s Arm DSP backend (not portable without intrinsics), not ported. The
+conv sweep has no one-output depthwise case (a planted `- zp + 1` passed
+it; the streaming and onnx_layers goldens failed), so unit test
+`one_output_depthwise_is_the_direct_sum` (3x1 C=4, 1x5 C=7, 3x3 C=16, 10x1
+C=2, a negative-multiplier channel for the general path) against `bias +
+sum w (x - zp)`; the same plant fails it. Kani
+`one_output_depthwise_never_panics` (32 s). Board figures in bench.md.
