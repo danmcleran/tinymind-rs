@@ -90,6 +90,7 @@ SOFTMAX16_COUNT = 513  # kQSoftmaxInt16LUTSize
 SOFTMAX16_TABLES = [
     ("EXP", "kQSoftmaxInt16ExpLUT"),
     ("RECIPROCAL", "kQSoftmaxInt16ReciprocalLUT"),
+    ("RECIPROCAL_MICRO", "kQSoftmaxInt16ReciprocalLUTMicro"),
 ]
 
 
@@ -102,7 +103,9 @@ def softmax16():
         "//! `cpp/qsoftmax16_tables.hpp` by `scripts/extract-luts.py`. Do not edit by",
         "//! hand; rerun the script. TFLite's `SoftmaxPrepare` builds the same tables",
         "//! for an int16 softmax: `exp(x)` over `[-10, 0]` and `1 / (1 + x)` over",
-        "//! `[0, 1]`, each onto the int16 range `[-1, 1)`.",
+        "//! `[0, 1]`, each onto the int16 range `[-1, 1)`. `RECIPROCAL_MICRO` is",
+        "//! TFLite Micro's reciprocal table, built in float: two entries (160 and",
+        "//! 294) one step apart from `RECIPROCAL`.",
         "",
         "use super::LUT_SIZE;",
     ]
@@ -133,6 +136,46 @@ def softmax16():
     print("wrote", os.path.relpath(SOFTMAX16_OUTPUT, ROOT))
 
 
+SIGMOID16_SOURCE = os.path.join(TINYMIND_DIR, "cpp", "qactivations.hpp")
+SIGMOID16_OUTPUT = os.path.join(ROOT, "src", "int16x8", "sigmoid_table.rs")
+SIGMOID16_COUNT = 256  # kQSigmoidInt16TableSize
+
+
+def sigmoid16():
+    """TFLite Micro's int16 LOGISTIC / TANH table (256 uint16 values)."""
+    with open(SIGMOID16_SOURCE) as f:
+        text = f.read()
+    decl = "constexpr uint16_t kQSigmoidInt16Table[kQSigmoidInt16TableSize] = {"
+    if decl not in text:
+        sys.exit("declaration %r not found in %s" % (decl, SIGMOID16_SOURCE))
+    inner = text.split(decl, 1)[1].split("};", 1)[0]
+    values = re.findall(r"[0-9]+", inner)
+    leftover = re.sub(r"[0-9]+|[\s,]", "", inner)
+    if leftover:
+        sys.exit("unexpected text in kQSigmoidInt16Table: %r" % leftover[:80])
+    if len(values) != SIGMOID16_COUNT:
+        sys.exit("kQSigmoidInt16Table: %d values, expected %d" % (len(values), SIGMOID16_COUNT))
+    if any(int(v) > 65535 for v in values):
+        sys.exit("kQSigmoidInt16Table: a value does not fit u16")
+    print("%-15s %d values, first %s, last %s" % ("SIGMOID_INT16", len(values), values[0], values[-1]))
+    out = [
+        "//! TFLite Micro's int16 LOGISTIC / TANH table, generated from tinymind (C++)",
+        "//! `cpp/qactivations.hpp` (`kQSigmoidInt16Table`) by `scripts/extract-luts.py`.",
+        "//! Do not edit by hand; rerun the script. Entry `i` (`i < 255`) is",
+        "//! `65536 * sigmoid(i / 24)` less half the linear interpolation's error at",
+        "//! the interval's midpoint; entry 255 is 65535.",
+        "",
+        "pub(crate) static SIGMOID_INT16: [u16; 256] = [",
+        *("    %s," % v for v in values),
+        "];",
+    ]
+    with open(SIGMOID16_OUTPUT, "w") as f:
+        f.write("\n".join(out) + "\n")
+    subprocess.run(["rustfmt", "--edition", "2024", SIGMOID16_OUTPUT], check=True)
+    print("wrote", os.path.relpath(SIGMOID16_OUTPUT, ROOT))
+
+
 if __name__ == "__main__":
     main()
     softmax16()
+    sigmoid16()

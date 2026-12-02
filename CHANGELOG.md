@@ -7,6 +7,18 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- TFLite Micro's int16 LOGISTIC and TANH (tinymind (C++) v22.0's
+  `qSigmoidInt16`, `qTanhInt16`): `int16x8::sigmoid_int16` and
+  `int16x8::tanh_int16`, with `int16x8::calibration::build_sigmoid_int16_params`,
+  `build_tanh_int16_params` and `build_sigmoid_int16_table`; and TFLite
+  Micro's int16 softmax, `int16x8::QSoftmax::forward_micro` (its reciprocal
+  table, built in float, differs from TFLite's in two entries), with
+  `int16x8::calibration::build_softmax_micro_luts`. `tests/int16_micro_sweep.rs`
+  checks them against the C++ over every int16 input and on tinymind (C++)'s
+  TFLite Micro golden.
+
 ### Changed
 
 - Checked against tinymind (C++) v23.0 (`TINYMIND_REF` aeb687c). The ONNX

@@ -316,7 +316,7 @@ set.
 | `src/int8/anomaly.rs` | `cpp/qanomaly.hpp`: anomaly scores for int8 feature vectors, k-means distance in units of each cluster's radius (`QKMeansAnomaly`), a trainer that learns the centroids, feature weights and radii on the device one sample at a time (`QKMeansAnomalyTrainer`), and a diagonal Gaussian mixture (`QDiagGaussianAnomaly`, built from a float fit on the host) |
 | `src/int8/compose.rs` | `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`: int8 elementwise multiplication (TFLite MUL; also in place, and with a broadcast scalar or per-channel operand, `QMulBroadcast`, for squeeze-and-excite gates), explicit padding (PAD) and channel concatenation (CONCATENATION) of two inputs (`QConcat`) or of any number, one slice per input (`QConcatSlice`, `QConcatSliceRequantized`) |
 | `src/int8/recurrent.rs` | `cpp/qlstm.hpp`, `cpp/qgru.hpp`: int8 LSTM cell (int8 or int16 cell state) and GRU cell, one time step at a time |
-| `src/int16x8.rs`, `src/int16x8/` | the int16 paths of `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qactivations.hpp`, `cpp/qsoftmax_fixedpoint.hpp` and `cpp/qsoftmax16_tables.hpp`: TFLite's 16x8 scheme (int16 activations, int8 weights, int64 accumulators): the 64-bit requantizer, dense, convolution, depthwise and max-pooling (optionally padded) layers, int16 addition, TFLite's 513-entry interpolated int16 activation tables and its int16 softmax, with host-side calibration (feature `std`) |
+| `src/int16x8.rs`, `src/int16x8/` | the int16 paths of `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qactivations.hpp`, `cpp/qsoftmax_fixedpoint.hpp` and `cpp/qsoftmax16_tables.hpp`: TFLite's 16x8 scheme (int16 activations, int8 weights, int64 accumulators): the 64-bit requantizer, dense, convolution, depthwise and max-pooling (optionally padded) layers, int16 addition, TFLite's 513-entry interpolated int16 activation tables and its int16 softmax, TFLite Micro's int16 sigmoid, tanh and softmax tables, with host-side calibration (feature `std`) |
 | `src/int8/calibration.rs` | `cpp/include/qcalibration.hpp`, `cpp/qactivations.hpp`: host-side calibration (feature `std`) |
 | `src/tree.rs` | `cpp/qtree.hpp`: quantized decision tree (`QDecisionTree`) and gradient-boosted ensemble (`QGbdt`) over a shared node pool; not the compile-time `QStatic*` forms |
 | `examples/gbdt_tabular_int8.rs` | `examples/gbdt_tabular_int8/gbdt_tabular_int8.cpp` |
@@ -435,6 +435,12 @@ the int8 quantization tiers, SIMD backends, and so on.
   addition (calibrated as TFLite's and with random parameters), the int16
   activation table over all 65,536 inputs on random and built sigmoid and
   tanh tables, and the int16 softmax on rows of 1, 2, 10 and 300 values.
+- `tests/int16_micro_sweep.rs` checks TFLite Micro's int16 sigmoid and tanh
+  (`int16x8::sigmoid_int16`, `tanh_int16`) against tinymind (C++)'s
+  `qSigmoidInt16` and `qTanhInt16` over all 65,536 inputs at 22 parameter
+  pairs and on tinymind (C++)'s TFLite Micro golden, their parameters for 64
+  input scales, their table's builder, and `QSoftmax::forward_micro` on that
+  golden's rows and 120 random ones.
 - `tests/mel_sweep.rs` checks the log-mel spectrogram, the MFCCs and their
   table builders against tinymind (C++)'s `QLogMelSpectrogram`, `QMfcc`,
   `buildQHannWindow`, `buildQMelFilterbank` and `buildQDctMatrix` for frame
@@ -560,7 +566,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (206 checks today, including
+  example does, runs both sides, and compares every output file (208 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

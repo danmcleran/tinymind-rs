@@ -22,9 +22,12 @@
 //! type, the bias type and the requantizers, with no recalibration of the
 //! weights. [`QAdd`] adds two
 //! int16 tensors (TFLite's int16 ADD), [`apply_lut`] runs TFLite's 513-entry
-//! interpolated int16 table for sigmoid or tanh, and [`QSoftmax`] is
-//! TFLite's int16 softmax, bit for bit. `calibration` (feature `std`) builds
-//! the parameters from float scales.
+//! interpolated int16 table for sigmoid or tanh, [`sigmoid_int16`] and
+//! [`tanh_int16`] are TFLite Micro's own int16 LOGISTIC and TANH
+//! (`qSigmoidInt16` / `qTanhInt16` of tinymind (C++) v22.0), and [`QSoftmax`] is
+//! TFLite's int16 softmax, bit for bit ([`QSoftmax::forward_micro`]: TFLite
+//! Micro's). `calibration` (feature `std`) builds the parameters from float
+//! scales.
 
 use crate::int8::conv::{tap, window_fits};
 use crate::int8::pool::padding_fits;
@@ -34,6 +37,7 @@ use crate::int8::{
 
 #[cfg(feature = "std")]
 pub mod calibration;
+mod sigmoid_table;
 mod softmax_tables;
 
 /// Rescales an `i64` accumulator to int16 storage (C++ `Requantizer<int64_t,
@@ -949,6 +953,91 @@ pub fn apply_lut(x: i16, lut: &[i16; LUT_SIZE]) -> i16 {
     wrap16(base + delta) as i16
 }
 
+/// The rescaled input of [`sigmoid_int16`] and [`tanh_int16`] (C++
+/// `detail::sigmoidInt16Input`): `x * multiplier`, rounded half up and
+/// shifted right by `shift`. TFLite Micro's domain is `multiplier` in
+/// `1..=32767` and `shift` in `0..=30`; outside it the product wraps and the
+/// shift is clamped to `0..=31`, so the function is total.
+#[inline]
+fn sigmoid_int16_input(x: i16, multiplier: i32, shift: i32) -> i32 {
+    let shift = shift.clamp(0, 31) as u32;
+    let round = if shift > 0 { 1i32 << (shift - 1) } else { 0 };
+    // `>>` on i32 is arithmetic: the floor the C++ writes out by hand.
+    i32::from(x).wrapping_mul(multiplier).wrapping_add(round) >> shift
+}
+
+/// int16 sigmoid, bit-exact with TFLite Micro's int16 LOGISTIC
+/// (`reference_integer_ops::Logistic`; C++ `qSigmoidInt16`): input zero
+/// point 0, output scale 2^-15 and zero point 0. The input is rescaled by
+/// (`multiplier`, `shift`) so that 2^9 steps are 1/24, its magnitude
+/// interpolated in a 256-entry sigmoid table with the low 9 bits, and the
+/// sign folded back in. `multiplier` (1 to 32767) and `shift` (0 to 30) come
+/// from `calibration::build_sigmoid_int16_params`; outside that domain the
+/// result is defined but not TFLite Micro's.
+///
+/// ```
+/// use tinymind::int16x8::sigmoid_int16;
+///
+/// // Input scale 2^-12 (8 / 32768), TFLite Micro's exact form: multiplier 3, shift 0.
+/// assert_eq!(sigmoid_int16(0, 3, 0), 16384); // sigmoid(0) = 1/2
+/// assert_eq!(sigmoid_int16(32767, 3, 0), 32757); // sigmoid(8) = 0.99966
+/// assert_eq!(sigmoid_int16(-32768, 3, 0), 11); // sigmoid(-8) = 0.00034
+/// ```
+pub fn sigmoid_int16(x: i16, multiplier: i32, shift: i32) -> i16 {
+    let input = sigmoid_int16_input(x, multiplier, shift);
+    let magnitude = input.unsigned_abs();
+    let index = (magnitude >> 9) as usize;
+    let table = &sigmoid_table::SIGMOID_INT16;
+    // Interpolates while index < 255 (index + 1 in the table), else the limit.
+    let result = match (table.get(index), table.get(index + 1)) {
+        (Some(&a), Some(&b)) => (u32::from(a) << 9).wrapping_add(
+            (magnitude & 0x1FF).wrapping_mul(u32::from(b).wrapping_sub(u32::from(a))),
+        ),
+        _ => 0x7FFF << 10,
+    };
+    let result = if input >= 0 {
+        result.wrapping_add(1 << 9)
+    } else {
+        (1u32 << 25).wrapping_sub(result).wrapping_add((1 << 9) - 1)
+    };
+    (result >> 10) as i16
+}
+
+/// int16 tanh, bit-exact with TFLite Micro's int16 TANH
+/// (`reference_integer_ops::Tanh`; C++ `qTanhInt16`), from
+/// [`sigmoid_int16`]'s table through `tanh(x) = 2 sigmoid(2x) - 1`: input zero
+/// point 0, output scale 2^-15 and zero point 0, (`multiplier`, `shift`) from
+/// `calibration::build_tanh_int16_params`.
+///
+/// ```
+/// use tinymind::int16x8::tanh_int16;
+///
+/// // Input scale 2^-11, TFLite Micro's exact form for TANH: multiplier 6, shift 0.
+/// assert_eq!(tanh_int16(0, 6, 0), 0);
+/// assert_eq!(tanh_int16(-32768, 6, 0), -32767); // tanh(-16)
+/// assert_eq!(tanh_int16(1, 6, 0), 16); // tanh(2^-11) = 2^-11
+/// ```
+pub fn tanh_int16(x: i16, multiplier: i32, shift: i32) -> i16 {
+    let input = sigmoid_int16_input(x, multiplier, shift);
+    let magnitude = input.unsigned_abs();
+    let index = (magnitude >> 8) as usize;
+    let table = &sigmoid_table::SIGMOID_INT16;
+    // At most 0xFFFF << 8, so the signed forms below stay inside i32.
+    let result = match (table.get(index), table.get(index + 1)) {
+        (Some(&a), Some(&b)) => (u32::from(a) << 8)
+            .wrapping_add((magnitude & 0xFF).wrapping_mul(u32::from(b).wrapping_sub(u32::from(a))))
+            as i32,
+        _ => 0xFFFF << 8,
+    };
+    let result = if input >= 0 {
+        result.wrapping_sub(1 << 23).wrapping_add(1 << 7)
+    } else {
+        result.wrapping_neg().wrapping_add((1 << 23) + (1 << 7) - 1)
+    };
+    // An arithmetic shift: the floor (the negative branch can go below 0).
+    (result >> 8) as i16
+}
+
 /// int16 softmax over a row, bit-exact with TFLite's int16 SOFTMAX
 /// (`reference_ops::SoftmaxInt16`; C++ `QSoftmaxInt16`): int16 input with
 /// zero point 0, int16 output on `[0, 1)` with scale 2^-15 and zero point 0.
@@ -957,6 +1046,9 @@ pub fn apply_lut(x: i16, lut: &[i16; LUT_SIZE]) -> i16 {
 /// table over `[-10, 0]`, and multiplied by the reciprocal of the row's sum
 /// from TFLite's `1 / (1 + x)` table; both tables are constants of the
 /// crate. `calibration::build_softmax` derives the two parameters.
+/// [`forward_micro`](Self::forward_micro) is TFLite Micro's int16 SOFTMAX
+/// instead (C++ `QSoftmaxInt16` with `QSoftmaxInt16MicroTables`), whose
+/// reciprocal table, built in float, differs in two entries.
 ///
 /// ```
 /// use tinymind::int16x8::QSoftmax;
@@ -980,6 +1072,26 @@ impl QSoftmax {
     /// The softmax of one row of `N` values into `output`, `N` in
     /// `1..65536` (checked at compile time).
     pub fn forward<const N: usize>(&self, input: &[i16; N], output: &mut [i16; N]) {
+        self.forward_with(input, output, &softmax_tables::RECIPROCAL);
+    }
+
+    /// The softmax of one row as TFLite Micro computes it (C++
+    /// `QSoftmaxInt16<Rows, N, QSoftmaxInt16MicroTables>`): the same
+    /// parameters and exp table as [`forward`](Self::forward), and TFLite
+    /// Micro's reciprocal table, which it builds in float (entries 160 and
+    /// 294 one step apart from TFLite's). The TFLite importer uses it for a
+    /// 16x8 model, so that model matches TFLite Micro bit for bit.
+    pub fn forward_micro<const N: usize>(&self, input: &[i16; N], output: &mut [i16; N]) {
+        self.forward_with(input, output, &softmax_tables::RECIPROCAL_MICRO);
+    }
+
+    #[inline(always)]
+    fn forward_with<const N: usize>(
+        &self,
+        input: &[i16; N],
+        output: &mut [i16; N],
+        reciprocal_table: &[i16; LUT_SIZE],
+    ) {
         const { assert!(N > 0 && N < 65536, "a row of 1 to 65535 values") };
         let max = input.iter().copied().max().map_or(0, i32::from);
         let mut sum = 0i32;
@@ -1000,7 +1112,7 @@ impl QSoftmax {
         let shifted =
             (((sum as u32) << (headroom_plus_one - 1)).wrapping_add(1 << 13) >> 14) as i32;
         let centred_sum = (shifted - ((1 << 15) + (1 << 16))).clamp(-32768, 32767);
-        let reciprocal = i32::from(apply_lut(centred_sum as i16, &softmax_tables::RECIPROCAL));
+        let reciprocal = i32::from(apply_lut(centred_sum as i16, reciprocal_table));
         let right_shift = 31 - headroom_plus_one;
         let round = 1i32 << (right_shift - 1);
         for y in output.iter_mut() {

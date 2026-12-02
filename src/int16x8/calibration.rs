@@ -1,7 +1,9 @@
 //! Host-side calibration for the 16x8 layers: float scales to the integer
 //! parameters (C++ `buildQLUT16`, `buildQSigmoidLUT16`, `buildQTanhLUT16`,
 //! `buildQSoftmaxInt16LUTs`, `buildQSoftmaxInt16Params`, and
-//! `buildQAddParams` with TFLite's int16 left shift of 15). Needs the `std`
+//! `buildQAddParams` with TFLite's int16 left shift of 15; and, new in
+//! tinymind (C++) v22.0, `buildQSigmoidInt16Params`, `buildQTanhInt16Params`,
+//! `buildQSigmoidInt16Table` and `buildQSoftmaxInt16MicroLUTs`). Needs the `std`
 //! feature, for `exp` and `tanh`; on a device, run these on the host and
 //! embed the results as constants. The float arithmetic follows the C++ step
 //! for step, so the tables match the C++ ones on the same platform.
@@ -182,6 +184,132 @@ pub fn build_softmax_luts() -> ([i16; LUT_SIZE], [i16; LUT_SIZE]) {
     )
 }
 
+/// TFLite's `LUTPopulateInt16<float>` (C++ `detail::populateTFLiteLUT16`
+/// with `FloatT = float`): [`populate_tflite_lut`] with every step in `f32`.
+fn populate_tflite_lut_f32(
+    input_scale: f32,
+    input_zero_point: i32,
+    output_scale: f32,
+    output_zero_point: i32,
+    transform: impl Fn(f32) -> f32,
+) -> [i16; LUT_SIZE] {
+    let input_min = input_scale * (-32768 - input_zero_point) as f32;
+    let input_max = input_scale * (32767 - input_zero_point) as f32;
+    let output_min = output_scale * (-32768 - output_zero_point) as f32;
+    let output_max = output_scale * (32767 - output_zero_point) as f32;
+    let nb_steps = 512usize;
+    let step = (input_max - input_min) / nb_steps as f32;
+    let half_step = step / 2.0;
+    let output_scaling_inv = (32767 - (-32768) + 1) as f32 / (output_max - output_min);
+    let mut lut = [0i16; LUT_SIZE];
+    for (i, entry) in lut.iter_mut().enumerate().take(nb_steps) {
+        let val = transform(input_min + i as f32 * step);
+        let val_midpoint = transform(input_min + i as f32 * step + half_step);
+        let val_next = transform(input_min + (i + 1) as f32 * step);
+        let sample_val = (val * output_scaling_inv).round();
+        let midpoint_interp_val =
+            ((val_next * output_scaling_inv + (val * output_scaling_inv).round()) / 2.0).round();
+        let midpoint_val = (val_midpoint * output_scaling_inv).round();
+        let midpoint_err = midpoint_interp_val - midpoint_val;
+        let bias = (midpoint_err / 2.0).round();
+        *entry = (sample_val - bias).clamp(-32768.0, 32767.0) as i16;
+    }
+    let last = (transform(input_max) * output_scaling_inv).round();
+    lut[nb_steps] = last.clamp(-32768.0, 32767.0) as i16;
+    lut
+}
+
+/// The tables of [`QSoftmax::forward_micro`], `(exp, reciprocal)`, built as
+/// TFLite Micro's softmax preparation builds them (C++
+/// `buildQSoftmaxInt16MicroLUTs`): [`build_softmax_luts`]'s two functions
+/// populated in `f32`. The layer uses constant copies; this builds them on
+/// the host to check those copies. Being `f32` with the system's `expf`, the
+/// result could depend on the C library; with glibc it equals the copies.
+pub fn build_softmax_micro_luts() -> ([i16; LUT_SIZE], [i16; LUT_SIZE]) {
+    let range = (32767 - (-32768)) as f32;
+    (
+        populate_tflite_lut_f32(10.0 / range, 32767, 2.0 / range, 0, f32::exp),
+        populate_tflite_lut_f32(1.0 / range, -32768, 2.0 / range, 0, |x| 1.0 / (1.0 + x)),
+    )
+}
+
+/// The 256-entry table behind [`sigmoid_int16`](super::sigmoid_int16) and
+/// [`tanh_int16`](super::tanh_int16), regenerated (C++
+/// `buildQSigmoidInt16Table`): entry `i` (`i < 255`) is `65536 *
+/// sigmoid(i / 24)` less half the linear interpolation's error at the
+/// midpoint of `[i, i + 1]`, rounded half up, and entry 255 is 65535. The
+/// functions use a constant copy; this checks it.
+pub fn build_sigmoid_int16_table() -> [u16; 256] {
+    let logistic = |x: f64| 1.0 / (1.0 + (-x).exp());
+    let step = 1.0 / 24.0;
+    let mut table = [65535u16; 256];
+    for (i, entry) in table.iter_mut().enumerate().take(255) {
+        let x = i as f64 * step;
+        let at = 65536.0 * logistic(x);
+        let next = 65536.0 * logistic(x + step);
+        let mid = 65536.0 * logistic(x + step / 2.0);
+        let v = (at - ((at + next) / 2.0 - mid) / 2.0 + 0.5).floor();
+        *entry = v.min(65535.0) as u16;
+    }
+    table
+}
+
+/// TFLite's `CheckedLog2`: `log2(x)` rounded, and whether `x` is within
+/// 1e-3 of that power of two in the log domain, in `f32` as there.
+fn checked_log2(x: f32) -> (bool, i32) {
+    let x_log2 = x.ln() * (1.0 / 2.0f32.ln());
+    let rounded = x_log2.round();
+    ((x_log2 - rounded).abs() < 1e-3, rounded as i32)
+}
+
+/// TFLite Micro's int16 LOGISTIC / TANH preparation (C++
+/// `detail::sigmoidInt16Params`): a power-of-two scale whose shift lands in
+/// `0..=max_pot_shift` keeps the exact multiplier `3 << shift`; any other
+/// gets the multiplier that takes the scale to `1 / (3 * 4096)`, doubled
+/// until it exceeds `32767 / 2`.
+fn sigmoid_int16_params(input_scale: f32, max_pot_shift: i32) -> (i32, i32) {
+    let (pot, log2_rounded) = checked_log2(input_scale);
+    let pot_shift = (15 - 3) + log2_rounded;
+    if pot && (0..=max_pot_shift).contains(&pot_shift) {
+        return (3 << pot_shift, 0);
+    }
+    let mut m = f64::from(input_scale) * 4096.0 * 3.0;
+    let mut shift = 0;
+    while m <= 32767.0 / 2.0 && shift <= 30 {
+        shift += 1;
+        m *= 2.0;
+    }
+    (m as i32, shift)
+}
+
+/// [`sigmoid_int16`](super::sigmoid_int16)'s `(multiplier, shift)` for an
+/// int16 input of scale `input_scale` (zero point 0), as TFLite Micro
+/// prepares its int16 LOGISTIC (C++ `buildQSigmoidInt16Params`). Pass the
+/// tensor's `f32` scale.
+///
+/// ```
+/// use tinymind::int16x8::calibration::build_sigmoid_int16_params;
+///
+/// assert_eq!(build_sigmoid_int16_params(1.0 / 4096.0), (3, 0)); // exact
+/// assert_eq!(build_sigmoid_int16_params(1.0 / 2048.0), (24576, 12));
+/// ```
+pub fn build_sigmoid_int16_params(input_scale: f32) -> (i32, i32) {
+    sigmoid_int16_params(input_scale, 0)
+}
+
+/// [`tanh_int16`](super::tanh_int16)'s `(multiplier, shift)` for an int16
+/// input of scale `input_scale` (zero point 0), as TFLite Micro prepares its
+/// int16 TANH (C++ `buildQTanhInt16Params`).
+///
+/// ```
+/// use tinymind::int16x8::calibration::build_tanh_int16_params;
+///
+/// assert_eq!(build_tanh_int16_params(1.0 / 2048.0), (6, 0)); // exact for TANH
+/// ```
+pub fn build_tanh_int16_params(input_scale: f32) -> (i32, i32) {
+    sigmoid_int16_params(input_scale, 1)
+}
+
 /// The [`QSoftmax`] for an int16 input of scale `input_scale` (zero point 0)
 /// and softmax `beta`, as TFLite computes its parameters (C++
 /// `buildQSoftmaxInt16Params`): `input_scale * beta / (10 / 65535)`. Pass the
@@ -205,5 +333,26 @@ mod tests {
         let (exp, reciprocal) = build_softmax_luts();
         assert_eq!(exp, super::super::softmax_tables::EXP);
         assert_eq!(reciprocal, super::super::softmax_tables::RECIPROCAL);
+    }
+
+    #[test]
+    fn micro_softmax_tables_match_the_builder() {
+        let (exp, reciprocal) = build_softmax_micro_luts();
+        assert_eq!(exp, super::super::softmax_tables::EXP);
+        assert_eq!(reciprocal, super::super::softmax_tables::RECIPROCAL_MICRO);
+        let mut apart =
+            (0..LUT_SIZE).filter(|&i| reciprocal[i] != super::super::softmax_tables::RECIPROCAL[i]);
+        assert_eq!(
+            (apart.next(), apart.next(), apart.next()),
+            (Some(160), Some(294), None)
+        );
+    }
+
+    #[test]
+    fn sigmoid_int16_table_matches_the_builder() {
+        assert_eq!(
+            build_sigmoid_int16_table(),
+            super::super::sigmoid_table::SIGMOID_INT16
+        );
     }
 }
