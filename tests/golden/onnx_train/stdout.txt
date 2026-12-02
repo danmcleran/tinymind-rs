@@ -1,0 +1,36 @@
+pools_double arena=1832 deltas=1512 trained=124 first=0 logits=6
+pools_double step 0 out=f3e7a5ad5c16268c d=12ef4220bee6674c 0.biases=c350a32e574f4b78 4.biases=19786fd068134502 4.weights=889b8f75dd88fce2 6.biases=19b1e8d422b84992 6.weights=aa92ab61bdbf67be
+pools_double step 1 out=0e8752acdb70624a d=183cfb51a7ede5ce 0.biases=71fc896577160c4f 4.biases=a2fdffa225e13c48 4.weights=b0cd363015e908aa 6.biases=c9b95fd4269e2b3d 6.weights=93715eb658b7e65d
+pools_double step 2 out=3aa8edad84930d96 d=254610e05da0cb05 0.biases=a65384d30cca31f7 4.biases=94ca54613645f82c 4.weights=80ab9c63b5822f2a 6.biases=75ff953e39172a43 6.weights=90713ed26c003470
+pools_double step 3 out=9d9a0bad2b4ae362 d=be4187a5cac07378 0.biases=11232ca16ea37b0b 4.biases=b173d9a2f77a9a15 4.weights=09139f6c22b28fab 6.biases=f4ec053a8f8207e8 6.weights=25c867bc1c7e7321
+pools_double trained out=9d860bad2b3a3a58
+pools_q12_20 arena=1832 deltas=1512 trained=124 first=0 logits=6
+pools_q12_20 step 0 out=da5b2aad4dbd2144 d=bb3d3abef99560ab 0.biases=098d58402af5144a 4.biases=cc472b8f3253339b 4.weights=e0943de0e855fde9 6.biases=6327c050e2818c20 6.weights=fe07f92454ff7471
+pools_q12_20 step 1 out=314bc4ad7f12c5be d=c126d3e87e97cd11 0.biases=88a982c6af1571d7 4.biases=0eee1ef68a1cec5e 4.weights=e139cbe94f430747 6.biases=1cd28981de707858 6.weights=d62666df8c22e753
+pools_q12_20 step 2 out=5c7c50abe554290f d=79ba99ad376fbf9e 0.biases=7b31e5cba9c21875 4.biases=45c7a454c5edcd11 4.weights=8a4f87c6dcfbbd09 6.biases=18dff58d0160633b 6.weights=c7c1321058928564
+pools_q12_20 step 3 out=47c6feabd8a44f3c d=1f77f9fcaafba603 0.biases=c63a510894ed1a40 4.biases=5c18ec6adfc48dfd 4.weights=8a4f87c6dcfbbd09 6.biases=3f0d4146f6c12f92 6.weights=0d87b1f5f4423bcb
+pools_q12_20 trained out=47b1feabd891f332
+digits_float arena=2048 deltas=1536 trained=3464 first=0 logits=6
+digits_float step 0 out=12f6280f3cd6ee7d d=e09961f8b52335e9 0.biases=68fce6996fd74f2c 1.biases=0e6bfeb5fb9dd23c 1.weights=9b11cff20fd5798e 4.biases=a9684f4fcefba471 5.biases=a6945b82d5935e4e 5.weights=76901fc4276cbaff 6.biases=905835dd1bb7b835 6.weights=a98ee5e4da930c53
+digits_float step 1 out=d60263516ce0a93d d=d1c8059bfbdada8e 0.biases=520b39e59e9e5bb4 1.biases=ff36bd2e4dd472a4 1.weights=0da1e7d8a19f7aa8 4.biases=5bea6536384fa258 5.biases=7b26ac8cc956061f 5.weights=6a782cde016d4d49 6.biases=5dfacd3a9a067f6d 6.weights=d21408afeca1e41c
+digits_float step 2 out=c93c8a1e27cf50bd d=1880e3eaaaa36591 0.biases=a1eaf39d812eefc6 1.biases=19c743239aa697fa 1.weights=c1eb6f9b030467a3 4.biases=f649416a53f6c772 5.biases=6ed688dac9967075 5.weights=2d316a9218675890 6.biases=80ec64ea64e23d98 6.weights=6d404f05cdeb7329
+digits_float step 3 out=1c2a02da427ff023 d=380abf10dd226469 0.biases=489e8ec84c144669 1.biases=61dff6ca1077ac6c 1.weights=43e480b31682a2dd 4.biases=9d1dcebaed6326fd 5.biases=d68f657533565dfc 5.weights=eb5ae5c998cf907b 6.biases=9b68bb3f787ab276 6.weights=fcc185d88dca9cf5
+digits_float trained out=3944ccd9cb4787c3
+digits_q12_20 arena=2048 deltas=1536 trained=3464 first=0 logits=6
+digits_q12_20 step 0 out=9723cf719e7aedab d=66511cd0732c9240 0.biases=fd440d1fe2df1c3b 1.biases=fd5996ba56cfa548 1.weights=4d569007bfaf92c1 4.biases=ff69c6337fc46100 5.biases=567f07bcadcd1779 5.weights=302ba410b5b3c0d5 6.biases=790246250372adb7 6.weights=8bd140a50fc8acf1
+digits_q12_20 step 1 out=45e592ca2e2499e6 d=6125e27118fef2ac 0.biases=4bdecbcc3c7170e7 1.biases=a001a370c9962d46 1.weights=0fa30aafafe3b48e 4.biases=62df71f55d218cb4 5.biases=d6734eee483b7ddf 5.weights=b782f724ae549470 6.biases=cb4025cf425dde24 6.weights=99756c5fe63c5735
+digits_q12_20 step 2 out=4df5b179f694c104 d=3d4e3b62cc2cb21c 0.biases=ade3272e50e81b63 1.biases=b2384dece5833d0b 1.weights=3334b10bf0e345da 4.biases=7bda59da3676d1bb 5.biases=4fe419b424b4f812 5.weights=73c0b2ce88b3f074 6.biases=77270e9f9ce330ed 6.weights=75e16ea821bdcd63
+digits_q12_20 step 3 out=3d0c2cb4ce0afebf d=adfee245c73838a5 0.biases=12e957f487bf7371 1.biases=6e0803cec6c1b935 1.weights=c69a2241a2bd6372 4.biases=6735ad2745332f00 5.biases=7db4f85d4311191a 5.weights=e1be313fbc4eb565 6.biases=6f2e7bd33c8d57e5 6.weights=1bab49726da57947
+digits_q12_20 trained out=8211be32312187ec
+tflite_digits_double arena=2460 deltas=1536 trained=1480 first=0 logits=7
+tflite_digits_double step 0 out=33ace3576801ba6a d=a81cc43b5b2240f6 0.biases=7ffff0529dde676b 1.biases=082146cd7377916d 5.biases=754a1cb39817a46b 5.weights=531483e6a7980204 7.biases=3416fcac878df496 7.weights=8bc53725e291b56c
+tflite_digits_double step 1 out=9e11ef6a3918642a d=76204e30bb5a5e0b 0.biases=4b295b7a17bd0784 1.biases=1af17573a694274b 5.biases=a4b46223c6f1b815 5.weights=a851b25b25329a55 7.biases=0f4451834b0e5cd1 7.weights=5c360bbbc843dc08
+tflite_digits_double step 2 out=dd4f1c338cf29161 d=902e0f00376c9cfb 0.biases=938e49a4156cebb0 1.biases=91e181614390fe39 5.biases=cc3e0f68abe9f100 5.weights=5ecb15cc4833b78d 7.biases=0e3b815f5ac63aa8 7.weights=b28b0d89e50b2e11
+tflite_digits_double step 3 out=e86418b519ddedf1 d=f656af85b78ecad8 0.biases=f9a598da50ade98c 1.biases=c0bc2ab9fddf74af 5.biases=fd771ff8fc6b6e5c 5.weights=5ecb15cc4833b78d 7.biases=865f3c084aee86d6 7.weights=423c051f74976b56
+tflite_digits_double trained out=fe55a16bc04c18e1
+mlp_q16_16 arena=20 deltas=5 trained=65 first=2 logits=2
+mlp_q16_16 step 0 out=a5679508a0f2a797 d=a51ef2fea5f49ef3 2.biases=8f22b285d67b9ddf 2.weights=862a645955f8be0b
+mlp_q16_16 step 1 out=353ffa832515a137 d=ed620c53db621309 2.biases=f6dc181f90726ced 2.weights=c489ae51fd8268d4
+mlp_q16_16 step 2 out=56f0e9ef8634d064 d=03ea4d7a5d565c98 2.biases=d25426139f388c4c 2.weights=1f51461a41573052
+mlp_q16_16 step 3 out=e793ef2950bc0119 d=cefe9f6032581f5f 2.biases=102b1f31e63f9464 2.weights=ddaf6e012c3b9dd1
+mlp_q16_16 trained out=26b7802b9c9440ef

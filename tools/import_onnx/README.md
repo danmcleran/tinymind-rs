@@ -152,6 +152,45 @@ same target). It covers int8 activations with int8 or palettized weights
 in the arena form; with `activation_bits=16`, int4 or streaming it is
 refused, as by the C++ generator.
 
+### On-device training (`trainable=`)
+
+```python
+ti.import_onnx_model("model_int8.onnx", "model.rs", "model", arena=True,
+                     trainable={"conv3": "bias", "pw4": [0, 2], "fc6": "weights"},
+                     train_value_type="q12.20")
+```
+
+```rust
+let mut params = model::Trainable::new(); // the shipped biases and weights, in RAM
+let mut deltas = [model::TrainValue::default(); model::DELTA_SIZE];
+let output = model::forward(&params, &input, &mut arena);
+model::cross_entropy_deltas(&output, label, &mut deltas); // a softmax model
+model::backward(&mut params, &input, &output, &arena, &mut deltas, learning_rate);
+```
+
+The module trains the named layers on the device, as tinymind (C++)'s
+generator does with the same option (its v23.0 `trainable=`): `"bias"`
+trains a layer's biases, `"weights"` its biases and every weight, a list of
+output channels its biases and those channels' weights. Only dense,
+convolution and depthwise layers train; `backward` passes deltas back
+through every layer between them and the logits (the model's output, or the
+input of a final softmax), which may be dense, convolution, depthwise,
+average pool, max pool, MEAN, Relu or an addition of two equal tensors, and
+the generator refuses anything else, as the C++ does. The trained values
+live in `Trainable`, which `forward` reads; `backward` takes the logits'
+deltas (-dL/dz in real units; `cross_entropy_deltas` writes them for a
+softmax model) and takes one SGD step on every trained value through
+`tinymind::int8::train`, in `train_value_type`: `"float"`, `"double"` or
+`"qI.F"`, a `QValueRoundUp` of 16 or 32 bits (no floating point on the
+target; a scale it would keep to fewer than 128 steps is refused). Every
+tensor `backward` reads stays live in the arena to the end of the model, and
+the delta scratch (`DELTA_SIZE` values) is planned as the arena is. The plan
+and the checks are tinymind (C++)'s (`plan_training`, `plan_deltas`,
+verbatim in `tinymind_model_codegen.py`), so `ARENA_BYTES` and `DELTA_SIZE`
+are the C++ model's. It covers int8 activations and weights in the arena
+form; with `activation_bits=16`, int4, palettes, streaming or
+`weights_blob` it is refused, as by the C++ generator.
+
 ## What it supports
 
 Layers from the model's one input to its one output, where every layer reads
@@ -213,8 +252,9 @@ Two results differ from ONNX Runtime's by design:
 - `tinymind_import_onnx.py`: the importer (`import_onnx_model(model, out, name)`,
   or the command line above).
 - `tinymind_model_codegen.py`: tinymind (C++)'s code generator's int4 and
-  16x8 helpers, its arena planner (`plan_memory`) and its streaming planner
-  (`plan_stream`), verbatim (CI checks both ranges).
+  16x8 helpers, its arena planner (`plan_memory`), its streaming planner
+  (`plan_stream`), its weight-blob writer and its training planner
+  (`plan_training`, `plan_deltas`), verbatim (CI checks both ranges).
 - `tinymind_qat.py`: tinymind (C++)'s int4 quantization-aware training for
   PyTorch models, verbatim (CI checks it still is).
 - `example_digits.py`: writes `examples/common/onnx_digits_*_model.rs`, the
@@ -251,6 +291,12 @@ Two results differ from ONNX Runtime's by design:
   palettized too) (`--rust`), or tinymind (C++)'s code generator's
   `onnx_<model>.hpp` (and blob) for each (`--cpp`), which
   `scripts/cpp/onnx_layers.cpp` runs.
+- `example_train.py`: writes `tests/onnx_train/*.rs`, six trainable modules
+  (`pools` in double and Q12.20, tinymind (C++)'s `onnx_digits_int8` model in
+  float and Q12.20, its `tflite_digits_int8` model through the TFLite importer
+  in double, `mlp` in Q16.16) (`--rust`), or tinymind (C++)'s code
+  generator's `train_<case>.hpp` for each (`--cpp`), which
+  `scripts/cpp/onnx_train.cpp` runs.
 - `test_onnx.py`: checks the example modules against ONNX Runtime and the
   importer's refusals (needs onnxruntime and cargo).
 
@@ -292,6 +338,17 @@ Two results differ from ONNX Runtime's by design:
   traces the C++'s. Planted defects in the blob form (an addition's shifts
   swapped, a field read 4 bytes late, the palette table stride one short,
   nested weight dimensions reversed) each fail it.
+- `scripts/compare-with-cpp.sh` runs the six trainable cases through
+  tinymind (C++)'s own code generator with `trainable=`: four steps each of
+  `forward`, the logits' deltas (drawn, or softmax cross-entropy) and
+  `backward`, hashing the output, the whole delta scratch and every trained
+  array after each step; `tests/onnx_train_golden.rs` runs the modules
+  written here and must print the same (`tests/golden/onnx_train/`). The six
+  modules are regenerated and compared. Planted defects in the trainable back
+  end (a residual tensor's deltas overwritten instead of summed, the clamp
+  mask dropped, a channel list missing its first entry, the softmax
+  probability doubled, the kept tensors not kept in the arena, MEAN's deltas
+  added to stale ones) each fail it.
 - `test_onnx.py`: on the same inputs, every output of `onnx_cnn_qop` and
   `onnx_resnet` is within one step of ONNX Runtime's (46 of 48 and 61 of 64
   equal), and the softmax models' probabilities are within 1.5/256 of ONNX

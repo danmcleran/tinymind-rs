@@ -23,7 +23,8 @@ what to port next, and update it when a step is done.
      (2026-12-02) option (a): a new type `QValueRoundUp` beside `QValue`
      (not a policy parameter on `QValue`, not floats only), a sealed
      `TrainValue`; done, see int8.md "On-device training";
-  G. `trainable=` back end (backward(), copy the training planner verbatim);
+  G. `trainable=` back end (backward(), copy the training planner verbatim;
+     done, see importers.md "Trainable models");
   H. `int8_on_device_training` example (MT19937, generated models);
   I. TFLite SSD import (after E); J. bench detect and train groups.
   Not ported: `buildQGeluLUT` (erf: not in core/std at MSRV; the importers
