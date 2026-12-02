@@ -785,6 +785,16 @@ fn int16x8_layers() {
     let mut probs = black_box([0i16; 16]);
     softmax.forward(&x, &mut probs);
     black_box(&probs);
+    softmax.forward_micro(&x, &mut probs);
+    black_box(&probs);
+    // TFLite Micro's int16 LOGISTIC / TANH, any parameters.
+    let (m, sh) = (black_box(i32::MAX), black_box(i32::MIN));
+    black_box(int16x8::sigmoid_int16(black_box(-32768), m, sh));
+    black_box(int16x8::tanh_int16(
+        black_box(32767),
+        black_box(24576),
+        black_box(12),
+    ));
 }
 
 /// Convolutions and pooling: padded and unpadded, strided, per tensor and per

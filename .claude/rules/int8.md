@@ -700,3 +700,34 @@ it; the streaming and onnx_layers goldens failed), so unit test
 C=2, a negative-multiplier channel for the general path) against `bias +
 sum w (x - zp)`; the same plant fails it. Kani
 `one_output_depthwise_never_panics` (32 s). Board figures in bench.md.
+
+**TFLite Micro int16 activations and softmax** (2026-12-02, phase B of the
+v23.0 plan, tinymind #329 at `aeb687c`): `int16x8::sigmoid_int16` /
+`tanh_int16` (C++ `qSigmoidInt16` / `qTanhInt16`; table `SIGMOID_INT16` in
+`src/int16x8/sigmoid_table.rs`, extracted from qactivations.hpp by
+extract-luts.py's new `sigmoid16()`), and `QSoftmax::forward_micro` (a
+method, not a new type or a table field: same parameters, and a field would
+break struct literals; both forms share an `#[inline(always)]`
+`forward_with(.., reciprocal_table)`; `RECIPROCAL_MICRO` extracted with the
+other two). Outside TFLM's domain (multiplier 1..=32767, shift 0..=30) the
+product wraps and the shift is clamped to 0..=31 (C++ UB). Builders behind
+`std`: `build_sigmoid_int16_params` / `build_tanh_int16_params` (TFLite's
+CheckedLog2 in f32 with `ln`, then the f64 doubling loop),
+`build_sigmoid_int16_table` (f64 exp), `build_softmax_micro_luts`
+(`populate_tflite_lut_f32`, expf). Checked by `tests/int16_micro_sweep.rs`
+(golden from `scripts/cpp/int16_micro_sweep.cpp`, 766 lines, which includes
+tinymind's `unit_test/quantization/qint16_micro_golden.hpp` and prints its
+inputs; the test reads them back and asserts the golden says the C++ matched
+TFLM): every int16 input at 22 parameter pairs (hash + 16 samples), 64
+scales' parameters, 8 TFLM activation cases, 3 TFLM softmax cases (which hit
+reciprocal entries 160/294: TFLite tables miss 11/14/11 outputs), 120 random
+rows. The built softmax tables are not hashed in the golden (expf differs
+after glibc 2.41); the unit tests compare our builders with our constants
+(glibc here: equal). Matched on the first run. Plants that fail: sigmoid or
+tanh rounding term, micro using TFLite's table, input not rounded, index
+off past 60000, tanh pot shift 0. `<` for `<=` in the parameter loop is
+equivalent (m = 16383.5 needs a scale of 32767 / (3 * 2^k)). Kani
+`sigmoid_tanh_int16_never_panic` (any input and parameters; in domain
+sigmoid >= 0, tanh >= -32767) and `softmax16_micro_never_panics` (7.6 s
+together); panic-never calls all three; a planted `table[index]` fails both.
+Not on the device sweeps (host test only).

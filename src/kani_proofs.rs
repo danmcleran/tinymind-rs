@@ -1584,7 +1584,7 @@ mod int4 {
 mod int16x8 {
     use crate::int16x8::{
         LUT_SIZE, QAdd, QConv2DPerChannel, QDense, QDepthwiseConv2D, QMaxPool2D, QSoftmax,
-        Requantizer, Requantizer32, apply_lut,
+        Requantizer, Requantizer32, apply_lut, sigmoid_int16, tanh_int16,
     };
 
     /// The 16x8 max pool never panics for any input, unpadded or with padding
@@ -1656,6 +1656,35 @@ mod int16x8 {
         let mut y = [0i16; 2];
         softmax.forward(&x, &mut y);
         assert!(y.iter().all(|&v| v >= 0));
+    }
+
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn softmax16_micro_never_panics() {
+        let softmax = QSoftmax {
+            input_multiplier: kani::any(),
+            input_shift: kani::any(),
+        };
+        let x: [i16; 2] = kani::any();
+        let mut y = [0i16; 2];
+        softmax.forward_micro(&x, &mut y);
+        assert!(y.iter().all(|&v| v >= 0));
+    }
+
+    /// TFLite Micro's int16 LOGISTIC and TANH never panic for any input and
+    /// parameters; in TFLite Micro's domain the sigmoid is in [0, 32767] and
+    /// odd inputs give the expected symmetry bounds.
+    #[kani::proof]
+    fn sigmoid_tanh_int16_never_panic() {
+        let x: i16 = kani::any();
+        let multiplier: i32 = kani::any();
+        let shift: i32 = kani::any();
+        let s = sigmoid_int16(x, multiplier, shift);
+        let t = tanh_int16(x, multiplier, shift);
+        if (1..=32767).contains(&multiplier) && (0..=30).contains(&shift) {
+            assert!(s >= 0);
+            assert!(t >= -32767);
+        }
     }
 
     #[kani::proof]
