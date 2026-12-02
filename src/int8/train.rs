@@ -211,7 +211,7 @@ fn step_weight<V: TrainValue>(weight: &mut i8, step: V, input_over_weight_scale:
 
 /// Calls `f` with each listed channel below `count`, or with every channel
 /// when `channels` is `None`. A listed channel at or past `count` is
-/// skipped (C++: undefined behaviour).
+/// skipped, as in the C++ since tinymind (C++) #341.
 fn for_each_channel(channels: Option<&[u16]>, count: usize, mut f: impl FnMut(usize)) {
     match channels {
         Some(list) => list

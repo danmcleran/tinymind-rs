@@ -623,7 +623,8 @@ strided), 4 depthwise (small, 130 and 110 channels above the limit, a 2x5
 kernel). CI's g++ 15.2 (Ubuntu 26.04) at -O3 -Werror flagged
 `-Wstringop-overflow` in qpalette.hpp `decodeRun` (dense 12x4 b5 tensor
 case, 12-byte row buffer): false positive, every write bounded; the sweep
-alone builds with `-Wno-stringop-overflow` (g++ 13 here is silent). Matched on the first run. Plants that fail it: straddle test `> 9`,
+built with `-Wno-stringop-overflow` (g++ 13 here is silent) until tinymind
+#341 (`11e5b82`) added a pragma. Matched on the first run. Plants that fail it: straddle test `> 9`,
 table stride as `1 << BITS`, bit offset ignored, refill `<< 7`, every filter
 decoded with table 0, dense row start + 1, depthwise taps transposed (only
 with the non-square 2x5 case: the first large case was square, plant passed),
@@ -839,7 +840,9 @@ Checked by `tests/qtrain_sweep.rs` (golden from
 `scripts/cpp/qtrain_sweep.cpp`, 198 lines, ASan+UBSan clean, -O1 = -O3;
 built with `-ffp-contract=off`: CI's g++ 15 defaults to x86-64-v3 with FMA
 and changed 47 float lines without it, 2026-12-02, reproduced in the
-`tinymind-ci` podman image):
+`tinymind-ci` podman image; since tinymind #341 steps 1 and 2 also list
+out-of-range channels (the count, 65535), skipped by both sides, so the
+golden is unchanged; at aeb687c the C++ sweep then overflows (ASan)):
 RoundUp products and `* int` on 13 edge + 200 random words in q12.20r,
 q16.16r, q8.8r, q1.15r, q16.16, q8.8; 12 layer cases (dense 12x5 per-tensor
 mask, dense 7x3 lr 4 (saturating), pointwise 3x4x6->5, conv 3x3 pad 1, conv

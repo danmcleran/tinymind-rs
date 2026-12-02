@@ -243,8 +243,10 @@ fn mask_one<V: Val>(rng: &mut Lcg, deltas: &mut [V], per_tensor: bool) {
 
 fn step_channels(step: usize, channels: usize) -> Option<Vec<u16>> {
     match step {
-        1 => Some(vec![(channels - 1) as u16, 0]),
-        2 => Some(vec![(channels / 2) as u16]),
+        // Out-of-range entries (the count, 65535) are skipped on both sides
+        // (tinymind #341), so these steps equal the in-range lists alone.
+        1 => Some(vec![(channels - 1) as u16, channels as u16, 0]),
+        2 => Some(vec![(channels / 2) as u16, u16::MAX]),
         _ => None,
     }
 }

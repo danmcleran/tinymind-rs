@@ -67,7 +67,10 @@ break the API).
 
 ### Changed
 
-- Checked against tinymind (C++) v23.0 (`TINYMIND_REF` aeb687c). The ONNX
+- Checked against tinymind (C++) v23.0 plus #341 (`TINYMIND_REF` 11e5b82),
+  which turns off two g++ 15 false-positive warnings in its headers and
+  skips an out-of-range channel in the training passes' channel lists, as
+  `int8::train` already did. The ONNX
   and TFLite importers' copies of tinymind (C++)'s parsers, flatbuffer reader
   and code-generator helpers follow v23.0, so they parse its new records
   (GELU, 16x8 TFLite models, TFLite's SSD detection post-processing); the
