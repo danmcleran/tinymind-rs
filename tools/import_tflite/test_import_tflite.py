@@ -397,12 +397,7 @@ def run_cpp(models: list, tmp: str) -> dict:
     with open(src, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     exe = os.path.join(gen, "main")
-    # -Wno-maybe-uninitialized: g++ 15 at -O2 (CI's Ubuntu 26.04) reports the
-    # int16 depthwise convolution's FastRequantizer64 (qdepthwiseconv2d.hpp)
-    # as maybe used uninitialized; it is read only when initWindow returned
-    # true, which set every field. g++ 13 is silent.
-    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-Wno-maybe-uninitialized",
-                    "-o", exe, src, f"-I{gen}",
+    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-o", exe, src, f"-I{gen}",
                     f"-I{TINYMIND}/cpp", f"-I{TINYMIND}/cpp/include", f"-I{TINYMIND}/include",
                     "-DTINYMIND_ENABLE_QUANTIZATION=1", "-DTINYMIND_ENABLE_FLOAT=0",
                     "-DTINYMIND_ENABLE_STD=0"], check=True)

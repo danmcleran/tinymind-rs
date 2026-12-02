@@ -864,12 +864,7 @@ echo "== palette"
 # random tensors; tests/palette_sweep.rs checks the Rust layers against the
 # committed golden.
 mkdir -p "$TMP/palette"
-# -Wno-stringop-overflow: g++ 15 at -O3 (CI's Ubuntu 26.04) reports a write
-# past the 12-byte row buffer in qpalette.hpp's decodeRun for the 12x4 5-bit
-# dense case. Every write there is bounded by i < n or i + 8 <= n, so it is a
-# false positive (g++ 13 is silent, and ASan finds nothing); only this program
-# turns the warning off.
-g++ -O3 -Wall -Wextra -Werror -Wpedantic -Wno-stringop-overflow -o "$TMP/palette/palette_sweep" "$ROOT/scripts/cpp/palette_sweep.cpp" \
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/palette/palette_sweep" "$ROOT/scripts/cpp/palette_sweep.cpp" \
   -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" -DTINYMIND_ENABLE_QUANTIZATION=1
 "$TMP/palette/palette_sweep" > "$TMP/palette/stdout.txt"
 if cmp -s "$TMP/palette/stdout.txt" "$ROOT/tests/golden/palette/stdout.txt"; then

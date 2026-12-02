@@ -259,12 +259,14 @@ Not exercised: `forward_in_place_b` for an element-wise Mul (the planner
 picked a both times), QLinearMul/QLinearConcat (QOperator; parser-level).
 panic-never: all ten forwards (planted reachable asserts in se.rs and
 bcadd_arena.rs fail the link). MSRV job skips `onnx_layers_golden` (arena,
-1.88). CI's palette sweep needs `-Wno-stringop-overflow` (g++ 15 false
-positive, see int8.md). `test_import_tflite.py`'s C++ build needs
-`-Wno-maybe-uninitialized` since the 16x8 CNN (2026-12-02): g++ 15 at -O2
-flags `FastRequantizer64` in the int16 depthwise convolution
-(qdepthwiseconv2d.hpp:258), which is read only after `initWindow` returned
-true and set every field; g++ 13 here is silent, so only CI shows it.
+1.88). g++ 15 (CI's Ubuntu 26.04) false positives in tinymind headers
+(`-Wmaybe-uninitialized` on `FastRequantizer64` in the 16x8 depthwise,
+first hit by `test_import_tflite.py`'s s16_cnn; `-Wstringop-overflow` in
+qpalette.hpp `decodeRun`) were worked around with `-Wno-*` flags, reported
+(2026-12-02 handoff) and fixed upstream with GCC-only pragmas in tinymind
+#341 (`11e5b82`, Cortex-M code unchanged); the flags were dropped at that
+ref. tinymind now gates g++ -O2/-O3 -Werror (`make check-gcc-opt`): a new
+g++-only warning from its headers is a tinymind bug, report it back.
 
 ## MobileNetV3 example, TFLite palette options, weight bytes (phase 4 of the v21.0 plan, 2026-12-01, `63aa6bb`)
 

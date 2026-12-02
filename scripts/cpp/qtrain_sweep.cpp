@@ -276,15 +276,19 @@ namespace
     {
         if (step == 1)
         {
+            // An entry at the count (out of range, skipped since
+            // tinymind #341) between two in-range ones.
             list[0] = static_cast<uint16_t>(channels - 1);
-            list[1] = 0;
-            count = 2;
+            list[1] = static_cast<uint16_t>(channels);
+            list[2] = 0;
+            count = 3;
             return list;
         }
         if (step == 2)
         {
             list[0] = static_cast<uint16_t>(channels / 2);
-            count = 1;
+            list[1] = 65535; // out of range, skipped
+            count = 2;
             return list;
         }
         count = 0;
@@ -346,7 +350,7 @@ namespace
             std::vector<V> twice(once);
             Backward::inputDeltas(setup.weights.data(), setup.scales, deltas.data(), twice.data(), true);
             Backward::updateBiases(setup.biases.data(), setup.scales, deltas.data(), rate);
-            uint16_t list[2];
+            uint16_t list[3];
             std::size_t count = 0;
             const uint16_t* channels = stepChannels(step, Channels, list, count);
             Backward::updateWeights(setup.weights.data(), setup.input.data(), setup.zeroPoint, setup.scales,
