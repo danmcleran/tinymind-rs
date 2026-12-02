@@ -1722,3 +1722,342 @@ onnx_pools_palette_blob 15: -100 -68 -69 61
   layer 4 n=72 distinct=33 hash=0x435dc738
   layer 5 n=6 distinct=6 hash=0xeac02b54
   layer 6 n=4 distinct=4 hash=0xa0c68945
+onnx_gelu_blob input zero_point=8 scale=0x3cdc344f arena=280 weights=660 layout=0xc1844040 payload=1508
+onnx_gelu_blob 0: 99 124 64 103 -128
+  layer 0 n=216 distinct=132 hash=0xcda01c95
+  layer 1 n=216 distinct=84 hash=0x20c786e8
+  layer 2 n=64 distinct=55 hash=0x9f782b32
+  layer 3 n=64 distinct=51 hash=0xe19fe60d
+  layer 4 n=64 distinct=57 hash=0x302272ae
+  layer 5 n=5 distinct=5 hash=0x86cbbb21
+onnx_gelu_blob 1: -1 28 44 -5 -51
+  layer 0 n=216 distinct=86 hash=0x212e69ed
+  layer 1 n=216 distinct=62 hash=0xe64d577e
+  layer 2 n=64 distinct=47 hash=0xd32473eb
+  layer 3 n=64 distinct=47 hash=0x4872dc30
+  layer 4 n=64 distinct=40 hash=0x17fac897
+  layer 5 n=5 distinct=5 hash=0x4c5d0986
+onnx_gelu_blob 2: -47 67 118 8 -39
+  layer 0 n=216 distinct=134 hash=0x0e1f3648
+  layer 1 n=216 distinct=80 hash=0xd10187f7
+  layer 2 n=64 distinct=53 hash=0x288dd3d0
+  layer 3 n=64 distinct=50 hash=0x25622b49
+  layer 4 n=64 distinct=52 hash=0xb267c1db
+  layer 5 n=5 distinct=5 hash=0xe26412b6
+onnx_gelu_blob 3: 9 57 73 20 -89
+  layer 0 n=216 distinct=98 hash=0x02c93dca
+  layer 1 n=216 distinct=61 hash=0x869104e7
+  layer 2 n=64 distinct=45 hash=0xe89fb8ed
+  layer 3 n=64 distinct=43 hash=0x1e69bc27
+  layer 4 n=64 distinct=44 hash=0x187035f3
+  layer 5 n=5 distinct=5 hash=0xdc9c5787
+onnx_gelu_blob 4: -2 51 89 73 -122
+  layer 0 n=216 distinct=130 hash=0x81008f9b
+  layer 1 n=216 distinct=77 hash=0x543b1eac
+  layer 2 n=64 distinct=53 hash=0x1d916eb3
+  layer 3 n=64 distinct=49 hash=0x0350d302
+  layer 4 n=64 distinct=53 hash=0xde970ddb
+  layer 5 n=5 distinct=5 hash=0xf1f4a60e
+onnx_gelu_blob 5: 14 69 21 36 -79
+  layer 0 n=216 distinct=95 hash=0x625aa16a
+  layer 1 n=216 distinct=66 hash=0x4dd081b9
+  layer 2 n=64 distinct=49 hash=0x11467037
+  layer 3 n=64 distinct=47 hash=0x3e2fea36
+  layer 4 n=64 distinct=48 hash=0xdbd95d92
+  layer 5 n=5 distinct=5 hash=0xb1c9d1a4
+onnx_gelu_blob 6: 112 127 64 127 -63
+  layer 0 n=216 distinct=135 hash=0x95dcdf70
+  layer 1 n=216 distinct=87 hash=0x4ee7a2c5
+  layer 2 n=64 distinct=54 hash=0xd3c4452f
+  layer 3 n=64 distinct=54 hash=0x6bccc85d
+  layer 4 n=64 distinct=49 hash=0x8a136715
+  layer 5 n=5 distinct=4 hash=0xf98c5af4
+onnx_gelu_blob 7: -33 53 41 5 -84
+  layer 0 n=216 distinct=89 hash=0x0c2faaa3
+  layer 1 n=216 distinct=62 hash=0x3a202862
+  layer 2 n=64 distinct=49 hash=0x6d8a3d23
+  layer 3 n=64 distinct=45 hash=0x45209bff
+  layer 4 n=64 distinct=44 hash=0x1c318a4b
+  layer 5 n=5 distinct=5 hash=0xe43de931
+onnx_gelu_blob 8: 31 40 101 37 -128
+  layer 0 n=216 distinct=131 hash=0x7d8b1a0c
+  layer 1 n=216 distinct=88 hash=0x8a4a9d68
+  layer 2 n=64 distinct=53 hash=0x02490e9f
+  layer 3 n=64 distinct=48 hash=0x396a0dd1
+  layer 4 n=64 distinct=54 hash=0x5ea9eb6a
+  layer 5 n=5 distinct=5 hash=0xfc833510
+onnx_gelu_blob 9: -1 71 55 10 -64
+  layer 0 n=216 distinct=84 hash=0x9e3b1b16
+  layer 1 n=216 distinct=62 hash=0x0e5a2938
+  layer 2 n=64 distinct=46 hash=0xd6b573b9
+  layer 3 n=64 distinct=46 hash=0x02fa70fd
+  layer 4 n=64 distinct=44 hash=0x315d81a6
+  layer 5 n=5 distinct=5 hash=0xa5e54e8e
+onnx_gelu_blob 10: 10 104 16 -84 -98
+  layer 0 n=216 distinct=126 hash=0x253a96af
+  layer 1 n=216 distinct=74 hash=0xc63dc209
+  layer 2 n=64 distinct=53 hash=0xefaf13db
+  layer 3 n=64 distinct=51 hash=0xb5820229
+  layer 4 n=64 distinct=52 hash=0xc1af35f3
+  layer 5 n=5 distinct=5 hash=0x2eea4f37
+onnx_gelu_blob 11: -24 26 68 -66 -57
+  layer 0 n=216 distinct=99 hash=0x646ebef3
+  layer 1 n=216 distinct=68 hash=0xa5514040
+  layer 2 n=64 distinct=46 hash=0xe18166d4
+  layer 3 n=64 distinct=42 hash=0x54a63a57
+  layer 4 n=64 distinct=43 hash=0xb0a0d707
+  layer 5 n=5 distinct=5 hash=0x4b4a2416
+onnx_gelu_blob 12: 127 83 124 83 -89
+  layer 0 n=216 distinct=135 hash=0xc294dc9a
+  layer 1 n=216 distinct=85 hash=0x6e9233c7
+  layer 2 n=64 distinct=55 hash=0xc6bfcfd9
+  layer 3 n=64 distinct=54 hash=0xbd75f093
+  layer 4 n=64 distinct=49 hash=0x28806af3
+  layer 5 n=5 distinct=4 hash=0x17d18e63
+onnx_gelu_blob 13: 25 54 76 -12 -66
+  layer 0 n=216 distinct=94 hash=0x2ba8d9b2
+  layer 1 n=216 distinct=59 hash=0x42318e0e
+  layer 2 n=64 distinct=45 hash=0xb89d0b69
+  layer 3 n=64 distinct=43 hash=0xfa5271b8
+  layer 4 n=64 distinct=42 hash=0x570eff8e
+  layer 5 n=5 distinct=5 hash=0x1852a040
+onnx_gelu_blob 14: 63 103 88 65 -121
+  layer 0 n=216 distinct=143 hash=0x16cc1063
+  layer 1 n=216 distinct=89 hash=0xd60adc80
+  layer 2 n=64 distinct=49 hash=0xa2b71e83
+  layer 3 n=64 distinct=49 hash=0x1fab89b4
+  layer 4 n=64 distinct=52 hash=0xf0bc75c1
+  layer 5 n=5 distinct=5 hash=0x50540aed
+onnx_gelu_blob 15: 7 51 10 7 -69
+  layer 0 n=216 distinct=90 hash=0x84ffb09c
+  layer 1 n=216 distinct=62 hash=0xb38787f6
+  layer 2 n=64 distinct=46 hash=0x5ccacc6c
+  layer 3 n=64 distinct=43 hash=0x61642244
+  layer 4 n=64 distinct=43 hash=0x369f1de6
+  layer 5 n=5 distinct=4 hash=0x1715e909
+onnx_gelu input zero_point=8 scale=0x3cdc344f arena=280 weights=660
+onnx_gelu 0: 126 119 73 -30 -128
+  layer 0 n=216 distinct=140 hash=0x3dc4313b
+  layer 1 n=216 distinct=79 hash=0x3dd562c1
+  layer 2 n=64 distinct=56 hash=0x71b60005
+  layer 3 n=64 distinct=54 hash=0x83ff285b
+  layer 4 n=64 distinct=57 hash=0x27773453
+  layer 5 n=5 distinct=5 hash=0x4c33b84b
+onnx_gelu 1: 36 72 70 -48 -39
+  layer 0 n=216 distinct=93 hash=0xdf32bf33
+  layer 1 n=216 distinct=66 hash=0x6443290b
+  layer 2 n=64 distinct=52 hash=0x56cbc7af
+  layer 3 n=64 distinct=49 hash=0xdad15e58
+  layer 4 n=64 distinct=45 hash=0xadd8588d
+  layer 5 n=5 distinct=5 hash=0x326db242
+onnx_gelu 2: -101 75 127 -33 -128
+  layer 0 n=216 distinct=130 hash=0x77603ad6
+  layer 1 n=216 distinct=76 hash=0xca8a4a93
+  layer 2 n=64 distinct=49 hash=0x9226c4f5
+  layer 3 n=64 distinct=48 hash=0xf9fe85d9
+  layer 4 n=64 distinct=53 hash=0x733409f4
+  layer 5 n=5 distinct=5 hash=0x740a6383
+onnx_gelu 3: -4 51 66 -14 -50
+  layer 0 n=216 distinct=81 hash=0x1a383ee3
+  layer 1 n=216 distinct=55 hash=0x3d970b01
+  layer 2 n=64 distinct=48 hash=0x03020c26
+  layer 3 n=64 distinct=48 hash=0x101b2bc5
+  layer 4 n=64 distinct=45 hash=0x0f277c33
+  layer 5 n=5 distinct=5 hash=0xc672dfee
+onnx_gelu 4: 22 54 127 -74 -90
+  layer 0 n=216 distinct=142 hash=0xd07a8a77
+  layer 1 n=216 distinct=88 hash=0xbace645e
+  layer 2 n=64 distinct=51 hash=0x0221af62
+  layer 3 n=64 distinct=49 hash=0xc8ac9c69
+  layer 4 n=64 distinct=54 hash=0x04ba79ff
+  layer 5 n=5 distinct=5 hash=0xcdde31d2
+onnx_gelu 5: -16 72 33 0 -46
+  layer 0 n=216 distinct=92 hash=0xf30785fe
+  layer 1 n=216 distinct=60 hash=0x8e30a2a6
+  layer 2 n=64 distinct=44 hash=0xedbd6684
+  layer 3 n=64 distinct=41 hash=0xa282b92b
+  layer 4 n=64 distinct=46 hash=0x0570ba99
+  layer 5 n=5 distinct=5 hash=0xfdc88702
+onnx_gelu 6: 85 89 66 29 -61
+  layer 0 n=216 distinct=140 hash=0xd8a0c26b
+  layer 1 n=216 distinct=88 hash=0x14b367d9
+  layer 2 n=64 distinct=50 hash=0xabfb5385
+  layer 3 n=64 distinct=45 hash=0x24eda8d3
+  layer 4 n=64 distinct=52 hash=0x889418ae
+  layer 5 n=5 distinct=5 hash=0x74e9a253
+onnx_gelu 7: 0 53 44 -5 -41
+  layer 0 n=216 distinct=91 hash=0x6f4b7ba2
+  layer 1 n=216 distinct=67 hash=0x8d9466e2
+  layer 2 n=64 distinct=47 hash=0x296ed89e
+  layer 3 n=64 distinct=45 hash=0xc6370262
+  layer 4 n=64 distinct=47 hash=0x97610461
+  layer 5 n=5 distinct=5 hash=0x7ffa5ca0
+onnx_gelu 8: 25 35 -10 -14 7
+  layer 0 n=216 distinct=134 hash=0x02717d89
+  layer 1 n=216 distinct=83 hash=0xb0ce72da
+  layer 2 n=64 distinct=54 hash=0x6412734e
+  layer 3 n=64 distinct=49 hash=0x131fe939
+  layer 4 n=64 distinct=53 hash=0x00cc959f
+  layer 5 n=5 distinct=5 hash=0xbbfd8bc2
+onnx_gelu 9: -9 46 62 -11 -91
+  layer 0 n=216 distinct=97 hash=0x64f68334
+  layer 1 n=216 distinct=62 hash=0x0af5fbc9
+  layer 2 n=64 distinct=48 hash=0x0b38d6c2
+  layer 3 n=64 distinct=48 hash=0x33aee809
+  layer 4 n=64 distinct=46 hash=0x39c22233
+  layer 5 n=5 distinct=5 hash=0x5fee5890
+onnx_gelu 10: -54 27 30 1 -10
+  layer 0 n=216 distinct=146 hash=0xf59fec41
+  layer 1 n=216 distinct=83 hash=0x6188a9ff
+  layer 2 n=64 distinct=57 hash=0x6e67106d
+  layer 3 n=64 distinct=54 hash=0xed849b92
+  layer 4 n=64 distinct=53 hash=0xf5dffbd4
+  layer 5 n=5 distinct=5 hash=0x99c4dc0b
+onnx_gelu 11: -26 42 50 -38 -64
+  layer 0 n=216 distinct=92 hash=0x969dcbb9
+  layer 1 n=216 distinct=60 hash=0x15469f60
+  layer 2 n=64 distinct=48 hash=0xf4ce3e39
+  layer 3 n=64 distinct=47 hash=0x4c0dc2c4
+  layer 4 n=64 distinct=45 hash=0xf8bc4966
+  layer 5 n=5 distinct=5 hash=0xe56442b3
+onnx_gelu 12: -27 69 30 -37 -85
+  layer 0 n=216 distinct=138 hash=0x031dae8c
+  layer 1 n=216 distinct=89 hash=0x6e5658f4
+  layer 2 n=64 distinct=58 hash=0x3a4cb3d2
+  layer 3 n=64 distinct=55 hash=0xffee8e27
+  layer 4 n=64 distinct=53 hash=0x6e9a1c7d
+  layer 5 n=5 distinct=5 hash=0xe60beea9
+onnx_gelu 13: 33 31 56 17 -60
+  layer 0 n=216 distinct=98 hash=0xeb48d978
+  layer 1 n=216 distinct=66 hash=0xafdc6607
+  layer 2 n=64 distinct=44 hash=0x09e7bdd9
+  layer 3 n=64 distinct=42 hash=0xaab3ab4a
+  layer 4 n=64 distinct=48 hash=0x24e32f7c
+  layer 5 n=5 distinct=5 hash=0x9bba91f6
+onnx_gelu 14: -49 94 60 25 -128
+  layer 0 n=216 distinct=137 hash=0x8c64fa2b
+  layer 1 n=216 distinct=83 hash=0x5ba3ee03
+  layer 2 n=64 distinct=54 hash=0x78d58ddc
+  layer 3 n=64 distinct=52 hash=0x2bc2cb19
+  layer 4 n=64 distinct=48 hash=0x194869f2
+  layer 5 n=5 distinct=5 hash=0x9612d555
+onnx_gelu 15: 12 67 80 -2 -81
+  layer 0 n=216 distinct=85 hash=0xe4055934
+  layer 1 n=216 distinct=57 hash=0x07495059
+  layer 2 n=64 distinct=49 hash=0x1ff7531b
+  layer 3 n=64 distinct=46 hash=0x414e051a
+  layer 4 n=64 distinct=39 hash=0x6e66c9e3
+  layer 5 n=5 distinct=5 hash=0x08232d67
+onnx_gelu_qop input zero_point=8 scale=0x3cdc344f arena=280 weights=660
+onnx_gelu_qop 0: 45 75 -34 13 53
+  layer 0 n=216 distinct=130 hash=0xd475c97c
+  layer 1 n=216 distinct=86 hash=0x39f6a70a
+  layer 2 n=64 distinct=48 hash=0x8c9e8092
+  layer 3 n=64 distinct=46 hash=0x1124b041
+  layer 4 n=64 distinct=55 hash=0x3949b446
+  layer 5 n=5 distinct=5 hash=0x39cdcce7
+onnx_gelu_qop 1: 69 1 52 57 -77
+  layer 0 n=216 distinct=81 hash=0xdb698369
+  layer 1 n=216 distinct=59 hash=0xdf422251
+  layer 2 n=64 distinct=43 hash=0xc078738a
+  layer 3 n=64 distinct=42 hash=0x93425ae4
+  layer 4 n=64 distinct=55 hash=0x1ac345d5
+  layer 5 n=5 distinct=5 hash=0x7e15c025
+onnx_gelu_qop 2: 38 -1 -21 21 -100
+  layer 0 n=216 distinct=133 hash=0x0925423e
+  layer 1 n=216 distinct=86 hash=0xc2b21dae
+  layer 2 n=64 distinct=49 hash=0xed161a02
+  layer 3 n=64 distinct=48 hash=0x52b1559a
+  layer 4 n=64 distinct=53 hash=0xc2fcb210
+  layer 5 n=5 distinct=5 hash=0x63acf942
+onnx_gelu_qop 3: 70 -7 44 33 -114
+  layer 0 n=216 distinct=76 hash=0xc834b747
+  layer 1 n=216 distinct=59 hash=0x82f9f2f8
+  layer 2 n=64 distinct=43 hash=0xd9dc8014
+  layer 3 n=64 distinct=40 hash=0x2bb99236
+  layer 4 n=64 distinct=49 hash=0xaa46b3ee
+  layer 5 n=5 distinct=5 hash=0x4a3edda3
+onnx_gelu_qop 4: 44 -5 -50 87 -91
+  layer 0 n=216 distinct=138 hash=0xdd77520a
+  layer 1 n=216 distinct=82 hash=0x8fd05457
+  layer 2 n=64 distinct=51 hash=0x3e0faa2d
+  layer 3 n=64 distinct=49 hash=0x06c4e10e
+  layer 4 n=64 distinct=50 hash=0xf946accb
+  layer 5 n=5 distinct=5 hash=0x59ffd5f6
+onnx_gelu_qop 5: 77 4 22 58 -100
+  layer 0 n=216 distinct=86 hash=0x36ccd0b4
+  layer 1 n=216 distinct=59 hash=0x1cf2405e
+  layer 2 n=64 distinct=44 hash=0x4d533d84
+  layer 3 n=64 distinct=41 hash=0xc9a67d4f
+  layer 4 n=64 distinct=54 hash=0xda1718fb
+  layer 5 n=5 distinct=5 hash=0x08950618
+onnx_gelu_qop 6: 68 -22 1 82 -128
+  layer 0 n=216 distinct=131 hash=0xd2b237e4
+  layer 1 n=216 distinct=78 hash=0xf9ee58cc
+  layer 2 n=64 distinct=53 hash=0x334dbb7a
+  layer 3 n=64 distinct=52 hash=0x10e825e2
+  layer 4 n=64 distinct=56 hash=0x38d4d39b
+  layer 5 n=5 distinct=5 hash=0x2b3dcbbc
+onnx_gelu_qop 7: 52 -1 31 53 -113
+  layer 0 n=216 distinct=84 hash=0x1abebe5a
+  layer 1 n=216 distinct=62 hash=0x85494e01
+  layer 2 n=64 distinct=48 hash=0x957aa831
+  layer 3 n=64 distinct=45 hash=0x63841695
+  layer 4 n=64 distinct=49 hash=0xfedf2bbb
+  layer 5 n=5 distinct=5 hash=0x23bd20d9
+onnx_gelu_qop 8: 39 49 18 2 -15
+  layer 0 n=216 distinct=133 hash=0x5adeaf6d
+  layer 1 n=216 distinct=81 hash=0x8ea26f40
+  layer 2 n=64 distinct=52 hash=0xcca06231
+  layer 3 n=64 distinct=51 hash=0x5cc728bd
+  layer 4 n=64 distinct=51 hash=0x0e105edb
+  layer 5 n=5 distinct=5 hash=0xb5e245dc
+onnx_gelu_qop 9: 38 -4 24 68 -92
+  layer 0 n=216 distinct=90 hash=0x2e304608
+  layer 1 n=216 distinct=61 hash=0x4c20e1c9
+  layer 2 n=64 distinct=42 hash=0x9eb0816c
+  layer 3 n=64 distinct=41 hash=0xd978ef14
+  layer 4 n=64 distinct=55 hash=0x53dc2876
+  layer 5 n=5 distinct=5 hash=0x8c853c75
+onnx_gelu_qop 10: 38 -9 12 82 -128
+  layer 0 n=216 distinct=131 hash=0xc8c1dfbd
+  layer 1 n=216 distinct=82 hash=0x3ea5a99c
+  layer 2 n=64 distinct=53 hash=0x3d51e91c
+  layer 3 n=64 distinct=52 hash=0xc4e7c24d
+  layer 4 n=64 distinct=57 hash=0x8723def9
+  layer 5 n=5 distinct=5 hash=0x513291c0
+onnx_gelu_qop 11: 57 14 27 63 -89
+  layer 0 n=216 distinct=80 hash=0x6188f01b
+  layer 1 n=216 distinct=58 hash=0x64fe0234
+  layer 2 n=64 distinct=45 hash=0x5fbae421
+  layer 3 n=64 distinct=44 hash=0xa9904adf
+  layer 4 n=64 distinct=51 hash=0x852ad016
+  layer 5 n=5 distinct=5 hash=0x66ac6ad5
+onnx_gelu_qop 12: 33 24 -16 51 -46
+  layer 0 n=216 distinct=138 hash=0x5e0cc7b5
+  layer 1 n=216 distinct=82 hash=0x55b21b6c
+  layer 2 n=64 distinct=52 hash=0x44da67aa
+  layer 3 n=64 distinct=51 hash=0x3468d7c8
+  layer 4 n=64 distinct=55 hash=0xbf807a59
+  layer 5 n=5 distinct=5 hash=0x81a5a145
+onnx_gelu_qop 13: 73 -12 53 44 -104
+  layer 0 n=216 distinct=77 hash=0x26306083
+  layer 1 n=216 distinct=56 hash=0xf004d720
+  layer 2 n=64 distinct=45 hash=0x4d8b4f5e
+  layer 3 n=64 distinct=44 hash=0x39ceba89
+  layer 4 n=64 distinct=55 hash=0x5eb7d84e
+  layer 5 n=5 distinct=5 hash=0x0ddef543
+onnx_gelu_qop 14: 53 32 45 34 -14
+  layer 0 n=216 distinct=131 hash=0x02c41a94
+  layer 1 n=216 distinct=87 hash=0xbc09825b
+  layer 2 n=64 distinct=51 hash=0x4403b8e4
+  layer 3 n=64 distinct=49 hash=0x6eda38d4
+  layer 4 n=64 distinct=53 hash=0x02e7d38d
+  layer 5 n=5 distinct=5 hash=0x86881f77
+onnx_gelu_qop 15: 102 -3 43 4 -80
+  layer 0 n=216 distinct=87 hash=0x6c21695f
+  layer 1 n=216 distinct=61 hash=0x6e77731f
+  layer 2 n=64 distinct=48 hash=0x8929767c
+  layer 3 n=64 distinct=46 hash=0x0de541dd
+  layer 4 n=64 distinct=51 hash=0xe70acddc
+  layer 5 n=5 distinct=5 hash=0xf74db5d9

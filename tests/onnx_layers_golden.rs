@@ -4,8 +4,9 @@
 // hard-swish / hard-sigmoid tables.
 //
 // tests/onnx_layers/ holds what tools/import_onnx/example_layers.py writes for
-// five models (tools/import_onnx/models/{se,dilgroup,tconv,pools,bcadd}.onnx)
-// and one with int16 activations (maxpools_16x8, from maxpools.onnx):
+// five models (tools/import_onnx/models/{se,dilgroup,tconv,pools,bcadd}.onnx),
+// one with int16 activations (maxpools_16x8, from maxpools.onnx) and, since
+// tinymind (C++) v22.0, two with GELU (gelu, gelu_qop: exact and tanh forms):
 // each in the importer's default form (`<model>.rs`, a buffer per shape on
 // the stack) and its arena form (`<model>_arena.rs`). For 16 inputs per model
 // the test runs both, requires the same output, and prints the output and,
@@ -33,6 +34,14 @@ mod bcadd_arena;
 mod dilgroup;
 #[path = "onnx_layers/dilgroup_arena.rs"]
 mod dilgroup_arena;
+#[path = "onnx_layers/gelu.rs"]
+mod gelu;
+#[path = "onnx_layers/gelu_arena.rs"]
+mod gelu_arena;
+#[path = "onnx_layers/gelu_qop.rs"]
+mod gelu_qop;
+#[path = "onnx_layers/gelu_qop_arena.rs"]
+mod gelu_qop_arena;
 #[path = "onnx_layers/maxpools_16x8.rs"]
 mod maxpools_16x8;
 #[path = "onnx_layers/maxpools_16x8_arena.rs"]
@@ -56,6 +65,8 @@ mod tconv_arena;
 mod bcadd_blob;
 #[path = "onnx_layers/dilgroup_blob.rs"]
 mod dilgroup_blob;
+#[path = "onnx_layers/gelu_blob.rs"]
+mod gelu_blob;
 #[path = "onnx_layers/pools_blob.rs"]
 mod pools_blob;
 #[path = "onnx_layers/pools_palette_blob.rs"]
@@ -134,9 +145,55 @@ impl maxpools_16x8_arena::Hook for Trace {
     }
 }
 
+/// One int8 model in both forms: its header line, then for 16 inputs its
+/// output and every layer's trace through the arena form's hook.
+macro_rules! run_model {
+    ($rng:ident, $out:ident, $m:ident, $arena:ident) => {{
+        let rng = &mut *$rng;
+        let out = &mut *$out;
+        let name = concat!("onnx_", stringify!($m));
+        writeln!(
+            out,
+            "{name} input zero_point={} scale=0x{:08x} arena={} weights={}",
+            $m::INPUT_ZERO_POINT,
+            $m::INPUT_SCALE.to_bits(),
+            $arena::ARENA_BYTES,
+            $arena::WEIGHT_BYTES
+        )
+        .unwrap();
+        assert_eq!($m::INPUT_ZERO_POINT, $arena::INPUT_ZERO_POINT);
+        let mut arena = [0i8; $arena::ARENA_BYTES];
+        for s in 0..16 {
+            let mut x = $m::Input::default();
+            fill(
+                rng,
+                s,
+                $m::INPUT_ZERO_POINT,
+                x.as_flattened_mut().as_flattened_mut(),
+            );
+            let mut trace = Trace(String::new());
+            let y = $arena::forward_with_hook(&x, &mut arena, &mut trace);
+            assert_eq!(
+                $m::forward(&x),
+                y,
+                "{name} {s}: the stack and arena forms differ"
+            );
+            let v: Vec<String> = y.iter().map(i8::to_string).collect();
+            writeln!(out, "{name} {s}: {}", v.join(" ")).unwrap();
+            out.push_str(&trace.0);
+        }
+    }};
+}
+
 macro_rules! models {
-    ($($m:ident, $arena:ident;)*) => {
+    ($($m:ident, $arena:ident;)* ; $($m2:ident, $arena2:ident;)*) => {
         $(impl $arena::Hook for Trace {
+            fn after(&mut self, layer: usize, output: &[i8]) {
+                self.layer(layer, output, 1);
+            }
+        })*
+
+        $(impl $arena2::Hook for Trace {
             fn after(&mut self, layer: usize, output: &[i8]) {
                 self.layer(layer, output, 1);
             }
@@ -146,35 +203,20 @@ macro_rules! models {
             let mut rng = Lcg(1);
             let mut out = run_plain(&mut rng);
             run_blobs(&mut rng, &mut out);
+            run_after(&mut rng, &mut out);
             out
         }
 
+        /// The models added after the blob ones (tinymind (C++) v22.0's
+        /// GELU), so the earlier lines of the golden stay as they were.
+        fn run_after(rng: &mut Lcg, out: &mut String) {
+            $(run_model!(rng, out, $m2, $arena2);)*
+        }
+
         fn run_plain(rng: &mut Lcg) -> String {
-            let mut out = String::new();
-            $(
-                let name = concat!("onnx_", stringify!($m));
-                writeln!(
-                    out,
-                    "{name} input zero_point={} scale=0x{:08x} arena={} weights={}",
-                    $m::INPUT_ZERO_POINT,
-                    $m::INPUT_SCALE.to_bits(),
-                    $arena::ARENA_BYTES,
-                    $arena::WEIGHT_BYTES
-                )
-                .unwrap();
-                assert_eq!($m::INPUT_ZERO_POINT, $arena::INPUT_ZERO_POINT);
-                let mut arena = [0i8; $arena::ARENA_BYTES];
-                for s in 0..16 {
-                    let mut x = $m::Input::default();
-                    fill(rng, s, $m::INPUT_ZERO_POINT, x.as_flattened_mut().as_flattened_mut());
-                    let mut trace = Trace(String::new());
-                    let y = $arena::forward_with_hook(&x, &mut arena, &mut trace);
-                    assert_eq!($m::forward(&x), y, "{name} {s}: the stack and arena forms differ");
-                    let v: Vec<String> = y.iter().map(i8::to_string).collect();
-                    writeln!(out, "{name} {s}: {}", v.join(" ")).unwrap();
-                    out.push_str(&trace.0);
-                }
-            )*
+            let mut text = String::new();
+            let out = &mut text;
+            $(run_model!(rng, out, $m, $arena);)*
             // The 16x8 model (int16 activations), after the int8 ones.
             let (m, name) = (&maxpools_16x8::INPUT_SCALE, "onnx_maxpools_16x8");
             writeln!(
@@ -197,7 +239,7 @@ macro_rules! models {
                 writeln!(out, "{name} {s}: {}", v.join(" ")).unwrap();
                 out.push_str(&trace.0);
             }
-            out
+            text
         }
     };
 }
@@ -253,6 +295,7 @@ blobs! {
     pools_blob, "pools_blob.bin";
     bcadd_blob, "bcadd_blob.bin";
     pools_palette_blob, "pools_palette_blob.bin";
+    gelu_blob, "gelu_blob.bin";
 }
 
 models! {
@@ -261,6 +304,9 @@ models! {
     tconv, tconv_arena;
     pools, pools_arena;
     bcadd, bcadd_arena;
+    ;
+    gelu, gelu_arena;
+    gelu_qop, gelu_qop_arena;
 }
 
 #[test]

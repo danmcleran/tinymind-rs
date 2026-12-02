@@ -79,6 +79,7 @@ of tinymind (C++)'s code generator.
 | `MUL` by a constant scalar (Keras' `hard_sigmoid`) or a `[1, 1, 1, C]` channel vector (a squeeze-excite gate) | `QMulBroadcast` |
 | `CONCATENATION` along the channels | one `QConcatSlice` per input (`QConcatSliceRequantized` for an input on another grid) |
 | `HARD_SWISH` | a 256-entry table of TFLite Micro's int16 fixed-point results |
+| `GELU` (exact or `approximate`; int8 only) | a 256-entry table as TensorFlow Lite's int8 GELU kernel builds it (TFLite Micro has no GELU kernel) |
 | `MAX_POOL_2D`, `AVERAGE_POOL_2D` (VALID or SAME) | `QMaxPool2D`; `QAvgPool2D`, or `QGlobalAvgPool2D` over the whole map; a padded window covers its input taps only, and an average divides by their count, as TFLite Micro's do |
 | `MEAN` over height and width | TFLite Micro's integer mean: the window sum through one requantizer |
 | `SOFTMAX` (the model's output) | `QSoftmax`, with the model's beta |
@@ -176,7 +177,7 @@ softmax covers more than one frame.
   model. A planted zero point in the blob form's MEAN or RELU fails it.
 - The ONNX importer's `tests/onnx_layers_golden.rs` checks the back end's
   records of tinymind (C++) v21.0 (general and transposed convolutions,
-  padded pools, broadcast operations, concatenation, hard-swish), which the
+  padded pools, broadcast operations, concatenation, hard-swish, GELU), which the
   TFLite front end shares.
 - `mlperf.py kws --importer` and `mlperf.py ic --importer` import the MLPerf
   Tiny DS-CNN and ResNet-8 and compare the output hash with tinymind (C++)'s.

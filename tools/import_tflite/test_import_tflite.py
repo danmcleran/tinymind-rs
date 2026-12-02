@@ -103,7 +103,25 @@ def strided():
     return g, g.logistic(x), {}
 
 
-MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided)]
+def gelu():
+    """GELU, exact and with the tanh approximation (tinymind (C++) v22.0's
+    Gelu record: a 256-entry table as TensorFlow Lite's int8 GELU kernel
+    builds it), each after a convolution, then a dense layer. TFLite Micro
+    has no GELU kernel, so the reference is the C++ importer only."""
+    g = tb.Graph(25, (1, 6, 6, 2), 0.03, 4)
+    x = g.conv(g.input, 6, 3)
+    x = g.gelu(x)
+    x = g.conv(x, 4, 3, padding="valid")
+    x = g.gelu(x, approximate=True)
+    x = g.reshape(x, [1, 64])
+    return g, g.dense(x, 5), {}
+
+
+MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu)]
+
+# TFLite Micro has no kernel for these models' operators (it refuses GELU at
+# allocation).
+NO_TFLM = ("gelu",)
 
 
 def stream_h():
@@ -378,7 +396,7 @@ def main():
                 info[f"{name}_step"] = info[name]
                 xs = windows
                 info[name + ":window"] = window
-            if tflm_runtime is not None:
+            if tflm_runtime is not None and name not in NO_TFLM:
                 ref[name] = tflm(blob, xs, int_in, int_out, io.get("float_input", False),
                                  io.get("float_output", False))
             for kind in ("forward", "local") if name == "cnn" else ("forward",):
@@ -446,6 +464,8 @@ def main():
                 notes.append(f"{'IDENTICAL' if same else 'DIFFERENT'} to forward() over each window")
             elif m["kind"] == "palette" or key.endswith("_palette_blob"):
                 notes.append("palettized: not TFLite Micro's codes")
+            elif name in NO_TFLM:
+                notes.append("TFLite Micro has no kernel for it")
             elif name in ref:
                 same = got[key] == ref[name]
                 ok = ok and same

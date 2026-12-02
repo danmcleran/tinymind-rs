@@ -2332,8 +2332,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"    let v{i} = {tag}.forward({ref(x)});")
             steps.append((i, "value", f"{tag}.forward({{x0}})", None))
             continue
-        elif layer.op_type in ("Sigmoid", "Tanh", "Relu", "HardSwish", "HardSigmoid"):
-            if layer.op_type in ("HardSwish", "HardSigmoid") and layer.lut is None:
+        elif layer.op_type in ("Sigmoid", "Tanh", "Relu", "HardSwish", "HardSigmoid", "Gelu"):
+            if layer.op_type in ("HardSwish", "HardSigmoid", "Gelu") and layer.lut is None:
                 raise ValueError(f"{layer.name}: a {layer.op_type} needs the parser's table")
             if x not in shapes:
                 raise ValueError(f"{layer.name}: the model must start with a layer that has weights")
@@ -2365,7 +2365,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                     lut = [int(v) for v in layer.lut]
                     if len(lut) != 256 or any(v < -128 or v > 127 for v in lut):
                         raise ValueError(f"{layer.name}: a lookup table needs 256 int8 entries")
-                    how = "TFLite Micro's fixed-point results, as a table"
+                    how = ("the table TensorFlow Lite's int8 GELU kernel builds" if layer.op_type == "Gelu"
+                           else "TFLite Micro's fixed-point results, as a table")
                 else:
                     lut = build_lut(layer.op_type, layer.input_scale, layer.input_zp,
                                     layer.output_scale, layer.output_zp)

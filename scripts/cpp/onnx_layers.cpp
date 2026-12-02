@@ -7,7 +7,8 @@
 // run in their weight-blob form (the generator's weights_blob=True:
 // onnx_<model>_blob.hpp, binding onnx_<model>_blob.bin from the directory
 // given as the first argument), one of them palettized too
-// (pools_palette_blob). It prints each model's input grid, arena and weight
+// (pools_palette_blob). Two more models (gelu, gelu_qop, and gelu_blob) run
+// v22.0's GELU tables, exact and tanh, last. It prints each model's input grid, arena and weight
 // bytes (kModelArenaSize, kModelWeightBytes; for a blob model also its layout
 // hash and payload size) and, for 16 inputs per model, the output and,
 // through the generated forward()'s hook, the size, number of distinct values
@@ -34,6 +35,9 @@
 #include "onnx_pools_blob.hpp"
 #include "onnx_bcadd_blob.hpp"
 #include "onnx_pools_palette_blob.hpp"
+#include "onnx_gelu_blob.hpp"
+#include "onnx_gelu.hpp"
+#include "onnx_gelu_qop.hpp"
 
 static const int kSamples = 16;
 
@@ -196,5 +200,9 @@ int main(int argc, char** argv)
     RUN_BLOB(pools_blob);
     RUN_BLOB(bcadd_blob);
     RUN_BLOB(pools_palette_blob);
+    // tinymind v22.0's GELU, after the others so their lines stay as they were.
+    RUN_BLOB(gelu_blob);
+    RUN(gelu);
+    RUN(gelu_qop);
     return 0;
 }

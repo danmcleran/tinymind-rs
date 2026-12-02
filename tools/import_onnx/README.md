@@ -175,6 +175,7 @@ connection too):
 | a standalone `Relu` (same grid in and out) | `qrelu` |
 | `Sigmoid` / `QLinearSigmoid`, `Tanh` | a 256-entry table (`apply_lut`), built as tinymind (C++)'s `buildQSigmoidLUT` / `buildQTanhLUT` build it |
 | `HardSwish`, `HardSigmoid` (opset 13 exports hard-swish as `x * HardSigmoid(x)`: a table and a `Mul`) | the 256-entry table tinymind (C++)'s parser computes |
+| `Gelu` (opset 20; exact or `approximate="tanh"`; below opset 20 torch writes `Erf` / `Tanh` arithmetic, refused) | the 256-entry table tinymind (C++)'s parser computes, as TensorFlow Lite's int8 GELU kernel builds it |
 | `Softmax` / `QLinearSoftmax` over a vector, as the last layer | `QSoftmax` (TFLite Micro's int8 softmax) |
 | `Flatten`, `Reshape` to 2D, `Identity` | no layer: a dense layer reads the feature map in place |
 
@@ -196,7 +197,7 @@ in). As tinymind (C++)'s code generator does, a dilated or grouped
 convolution refuses `activation_bits=16`, `int4_conv`, `palette_bits` and
 streaming, a transposed one `activation_bits=16` and streaming, and with
 `activation_bits=16` a broadcast or constant `Add`, a `Mul`, a `Concat` and
-the hard-swish and hard-sigmoid tables are refused.
+the hard-swish, hard-sigmoid and GELU tables are refused.
 
 Two results differ from ONNX Runtime's by design:
 
@@ -222,19 +223,20 @@ Two results differ from ONNX Runtime's by design:
   `arena=True`) from the `.onnx` files that example commits, the two weight
   blobs it binds (`data/digits_int8.bin`, `data/digits_qat_int8.bin`), and
   `onnx_digits_reference.rs` from its `reference.hpp`.
-- `models/*.onnx`: eleven small models, the first five the examples' (`cnn`: QDQ, per-channel
+- `models/*.onnx`: thirteen small models, the first five the examples' (`cnn`: QDQ, per-channel
   weights, strided, pointwise and padded convolutions, tanh, sigmoid, softmax;
   `cnn_qop`: QOperator, per-tensor weights, sigmoid; `mlp`: a MatMul with a
   separate bias Add, tanh, softmax; `resnet` (QDQ, per-channel) and
   `resnet_qop` (QOperator, per-tensor, `QLinearSoftmax`): max pooling, a
   depthwise and a pointwise convolution added to the tanh of the block's
-  input, a sigmoid, average and global average pooling), the other six
-  the test models of the records of tinymind (C++) v21.0 (`se`: hard-swish,
+  input, a sigmoid, average and global average pooling), the other eight
+  the test models of the records of tinymind (C++) v21.0 and v22.0 (`se`: hard-swish,
   a squeeze-and-excite gate, element-wise, broadcast and constant `Mul`, a
   three-way `Concat`; `dilgroup`: dilated, grouped and depth-multiplier
   convolutions; `tconv`: transposed convolutions; `pools`: padded and
   `ceil_mode` max and average pools; `bcadd`: broadcast and constant `Add`;
-  `maxpools`: padded max pools between layers the 16x8 form covers),
+  `maxpools`: padded max pools between layers the 16x8 form covers;
+  `gelu` (QDQ) and `gelu_qop` (QOperator): GELU, exact and tanh, opset 20),
   built by `make_models.py` (needs torch and onnxruntime).
 - `example_onnx.py`: writes `examples/common/imported_onnx_*_model.rs`
   (`--rust`), or tinymind (C++)'s header for a model plus a C++ forward pass

@@ -58,6 +58,12 @@ MODELS = {
              "a scalar constant, and a pooled 1 x 1 x C map added to the map it came from, on a\n"
              "3 x 8 x 7 input (tools/import_onnx/models/bcadd.onnx: QOperator format,\n"
              "per-channel weights).",
+    "gelu": "GELU, exact and with the tanh approximation (tinymind (C++) v22.0's Gelu record, a\n"
+            "256-entry table as TensorFlow Lite's int8 GELU kernel builds it): Conv 3x3 + GELU,\n"
+            "Conv 3x3 + GELU (tanh), pointwise Conv, Linear, on a 2 x 8 x 8 input\n"
+            "(tools/import_onnx/models/gelu.onnx: QDQ format, per-channel weights, opset 20).",
+    "gelu_qop": "The GELU model in QOperator form\n"
+                "(tools/import_onnx/models/gelu_qop.onnx: per-tensor weights, opset 20).",
     "maxpools_16x8": "Padded max pools with int16 activations (16x8): Conv 3x3, a padded 3x3 max pool,\n"
                      "a 3x3 / 2 max pool whose last window runs past the input, pointwise Conv, global\n"
                      "average pool, Linear, on a 2 x 9 x 14 input\n"
@@ -71,6 +77,7 @@ VARIANTS = {
     "maxpools_16x8": ("maxpools", dict(activation_bits=16), "int16x8"),
     **{f"{m}_blob": (m, dict(weights_blob=True), "blob") for m in ("se", "dilgroup", "tconv", "pools", "bcadd")},
     "pools_palette_blob": ("pools", dict(palette_bits=3, weights_blob=True), "blob"),
+    "gelu_blob": ("gelu", dict(weights_blob=True), "blob"),
 }
 for _blob, (_model, _opts, _) in VARIANTS.items():
     if _opts.get("weights_blob"):

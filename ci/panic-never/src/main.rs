@@ -399,6 +399,10 @@ mod onnx_layers_bcadd_arena;
 mod onnx_layers_dilgroup;
 #[path = "../../../tests/onnx_layers/dilgroup_arena.rs"]
 mod onnx_layers_dilgroup_arena;
+#[path = "../../../tests/onnx_layers/gelu.rs"]
+mod onnx_layers_gelu;
+#[path = "../../../tests/onnx_layers/gelu_arena.rs"]
+mod onnx_layers_gelu_arena;
 #[path = "../../../tests/onnx_layers/maxpools_16x8.rs"]
 mod onnx_layers_maxpools_16x8;
 #[path = "../../../tests/onnx_layers/maxpools_16x8_arena.rs"]
@@ -1603,6 +1607,14 @@ pub extern "C" fn _start() -> ! {
     black_box(onnx_layers_bcadd_arena::forward(
         &black_box(onnx_layers_bcadd_arena::Input::default()),
         black_box(&mut arena_bcadd),
+    ));
+    black_box(onnx_layers_gelu::forward(&black_box(
+        onnx_layers_gelu::Input::default(),
+    )));
+    let mut arena_gelu: onnx_layers_gelu_arena::Arena = [0; onnx_layers_gelu_arena::ARENA_BYTES];
+    black_box(onnx_layers_gelu_arena::forward(
+        &black_box(onnx_layers_gelu_arena::Input::default()),
+        black_box(&mut arena_gelu),
     ));
     black_box(onnx_layers_maxpools_16x8::forward(&black_box(
         onnx_layers_maxpools_16x8::Input::default(),
