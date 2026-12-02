@@ -1,0 +1,683 @@
+// On-device training (`int8::train`) and the Q arithmetic it adds
+// (`QValueRoundUp`, `mul_int`) against tinymind (C++) v23.0's
+// `cpp/qtrain.hpp` and `cpp/qformat.hpp`. tests/golden/qtrain/stdout.txt is
+// the output of scripts/cpp/qtrain_sweep.cpp (scripts/compare-with-cpp.sh
+// rebuilds it and diffs it with the golden); this test draws the same
+// inputs from the same generator, runs the Rust passes and prints the same
+// lines. Each layer case runs four masked steps (input deltas, again with
+// accumulate, biases, then the weights of all, two or one channel) in f64,
+// f32, Q16.16 and Q12.20 with rounded products.
+
+mod common;
+
+use std::fmt::Write;
+
+use tinymind::int8::train::{
+    QTrainScales, TrainValue, mask_clamped_deltas, mask_saturated_deltas,
+    mask_saturated_deltas_per_channel,
+};
+use tinymind::int8::{
+    QAvgPool2D, QConv2DPerChannel, QDense, QDensePerChannel, QDepthwiseConv2D, QGlobalAvgPool2D,
+    QMaxPool2D, QPointwiseConv2D, Requantizer,
+};
+use tinymind::{Q16_16, QValue, QValueRoundUp};
+
+const GOLDEN: &str = include_str!("golden/qtrain/stdout.txt");
+
+type Q12R = QValueRoundUp<i32, 20>;
+
+struct Lcg(u32);
+
+impl Lcg {
+    fn next(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.0
+    }
+    fn pick(&mut self, n: u32) -> u32 {
+        (self.next() >> 8) % n
+    }
+    fn i8(&mut self) -> i8 {
+        (self.pick(256) as i32 - 128) as i8
+    }
+}
+
+struct Fnv(u64);
+
+impl Fnv {
+    fn new() -> Self {
+        Fnv(0xCBF2_9CE4_8422_2325)
+    }
+    fn bytes(&mut self, bits: u64, count: usize) {
+        for b in 0..count {
+            self.0 = (self.0 ^ ((bits >> (8 * b)) & 0xFF)).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+    }
+}
+
+/// A delta type as the C++ program converts and prints it.
+trait Val: TrainValue {
+    const NAME: &'static str;
+    const BYTES: usize;
+    fn of(x: f64) -> Self;
+    fn bits(self) -> u64;
+}
+
+impl Val for f64 {
+    const NAME: &'static str = "f64";
+    const BYTES: usize = 8;
+    fn of(x: f64) -> Self {
+        x
+    }
+    fn bits(self) -> u64 {
+        self.to_bits()
+    }
+}
+
+impl Val for f32 {
+    const NAME: &'static str = "f32";
+    const BYTES: usize = 4;
+    fn of(x: f64) -> Self {
+        x as f32
+    }
+    fn bits(self) -> u64 {
+        u64::from(self.to_bits())
+    }
+}
+
+impl Val for Q16_16 {
+    const NAME: &'static str = "q16.16";
+    const BYTES: usize = 4;
+    fn of(x: f64) -> Self {
+        Q16_16::from_f64_trunc(x)
+    }
+    fn bits(self) -> u64 {
+        u64::from(self.raw() as u32)
+    }
+}
+
+impl Val for Q12R {
+    const NAME: &'static str = "q12.20r";
+    const BYTES: usize = 4;
+    fn of(x: f64) -> Self {
+        Q12R::from_f64_trunc(x)
+    }
+    fn bits(self) -> u64 {
+        u64::from(self.raw() as u32)
+    }
+}
+
+fn hash_values<V: Val>(v: &[V]) -> u64 {
+    let mut f = Fnv::new();
+    v.iter().for_each(|x| f.bytes(x.bits(), V::BYTES));
+    f.0
+}
+
+fn hash_weights(w: &[i8]) -> u64 {
+    let mut f = Fnv::new();
+    w.iter().for_each(|&x| f.bytes(u64::from(x as u8), 1));
+    f.0
+}
+
+fn hash_biases(b: &[i32]) -> u64 {
+    let mut f = Fnv::new();
+    b.iter().for_each(|&x| f.bytes(u64::from(x as u32), 4));
+    f.0
+}
+
+/// An element type (not an array), so `Flat` has one impl per array.
+trait Leaf: Copy {}
+impl Leaf for i8 {}
+impl<V: Val> Leaf for V {}
+
+/// Nested arrays seen flat.
+trait Flat<T: Leaf> {
+    fn filled(z: T) -> Self;
+    fn flat(&self) -> &[T];
+    fn flat_mut(&mut self) -> &mut [T];
+}
+
+impl<T: Leaf, const A: usize> Flat<T> for [T; A] {
+    fn filled(z: T) -> Self {
+        [z; A]
+    }
+    fn flat(&self) -> &[T] {
+        self
+    }
+    fn flat_mut(&mut self) -> &mut [T] {
+        self
+    }
+}
+
+impl<T: Leaf, const A: usize, const B: usize> Flat<T> for [[T; A]; B] {
+    fn filled(z: T) -> Self {
+        [[z; A]; B]
+    }
+    fn flat(&self) -> &[T] {
+        self.as_flattened()
+    }
+    fn flat_mut(&mut self) -> &mut [T] {
+        self.as_flattened_mut()
+    }
+}
+
+impl<T: Leaf, const A: usize, const B: usize, const C: usize> Flat<T> for [[[T; A]; B]; C] {
+    fn filled(z: T) -> Self {
+        [[[z; A]; B]; C]
+    }
+    fn flat(&self) -> &[T] {
+        self.as_flattened().as_flattened()
+    }
+    fn flat_mut(&mut self) -> &mut [T] {
+        self.as_flattened_mut().as_flattened_mut()
+    }
+}
+
+impl<T: Leaf, const A: usize, const B: usize, const C: usize, const D: usize> Flat<T>
+    for [[[[T; A]; B]; C]; D]
+{
+    fn filled(z: T) -> Self {
+        [[[[z; A]; B]; C]; D]
+    }
+    fn flat(&self) -> &[T] {
+        self.as_flattened().as_flattened().as_flattened()
+    }
+    fn flat_mut(&mut self) -> &mut [T] {
+        self.as_flattened_mut()
+            .as_flattened_mut()
+            .as_flattened_mut()
+    }
+}
+
+fn draw_deltas<V: Val>(rng: &mut Lcg, deltas: &mut [V]) {
+    for d in deltas {
+        *d = if rng.pick(4) == 0 {
+            V::of(0.0)
+        } else {
+            V::of((f64::from(rng.pick(4096)) - 2048.0) / 1024.0)
+        };
+    }
+}
+
+fn draw_output(rng: &mut Lcg, qmin: i8, qmax: i8) -> i8 {
+    match rng.pick(4) {
+        0 => qmin,
+        1 => qmax,
+        _ => rng.i8(),
+    }
+}
+
+fn draw_requantizer(rng: &mut Lcg) -> Requantizer {
+    let qmin = (rng.pick(32) as i32 - 128) as i8;
+    let qmax = (127 - rng.pick(32) as i32) as i8;
+    Requantizer {
+        multiplier: 0,
+        shift: 0,
+        zero_point: 0,
+        qmin,
+        qmax,
+    }
+}
+
+fn mask_per_channel<V: Val, const CH: usize>(rng: &mut Lcg, deltas: &mut [[V; CH]]) {
+    let rqs: [Requantizer; CH] = core::array::from_fn(|_| draw_requantizer(rng));
+    let mut output = vec![[0i8; CH]; deltas.len()];
+    for pixel in &mut output {
+        for (y, rq) in pixel.iter_mut().zip(&rqs) {
+            *y = draw_output(rng, rq.qmin, rq.qmax);
+        }
+    }
+    mask_saturated_deltas_per_channel(&output, &rqs, deltas);
+}
+
+fn mask_one<V: Val>(rng: &mut Lcg, deltas: &mut [V], per_tensor: bool) {
+    let rq = draw_requantizer(rng);
+    let output: Vec<i8> = (0..deltas.len())
+        .map(|_| draw_output(rng, rq.qmin, rq.qmax))
+        .collect();
+    if per_tensor {
+        mask_saturated_deltas(&output, &rq, deltas);
+    } else {
+        mask_clamped_deltas(&output, rq.qmin, rq.qmax, deltas);
+    }
+}
+
+fn step_channels(step: usize, channels: usize) -> Option<Vec<u16>> {
+    match step {
+        1 => Some(vec![(channels - 1) as u16, 0]),
+        2 => Some(vec![(channels / 2) as u16]),
+        _ => None,
+    }
+}
+
+/// The scales, drawn after the input zero point.
+struct Scales<V, const CH: usize> {
+    input: V,
+    inverse_input: V,
+    weight: [V; CH],
+    inverse_weight: [V; CH],
+}
+
+impl<V: Val, const CH: usize> Scales<V, CH> {
+    fn draw(rng: &mut Lcg) -> Self {
+        let input_scale = 0.002 + 0.00006 * f64::from(rng.pick(1000));
+        let mut weight = [V::ZERO; CH];
+        let mut inverse_weight = [V::ZERO; CH];
+        for (w, i) in weight.iter_mut().zip(&mut inverse_weight) {
+            let s = 0.001 + 0.00002 * f64::from(rng.pick(1000));
+            *w = V::of(s);
+            *i = V::of(1.0 / s);
+        }
+        Scales {
+            input: V::of(input_scale),
+            inverse_input: V::of(1.0 / input_scale),
+            weight,
+            inverse_weight,
+        }
+    }
+    fn view(&self) -> QTrainScales<'_, V, CH> {
+        QTrainScales {
+            input_scale: self.input,
+            inverse_input_scale: self.inverse_input,
+            weight_scales: &self.weight,
+            inverse_weight_scales: &self.inverse_weight,
+        }
+    }
+}
+
+type InputDeltas<'f, V, const CH: usize, Wt, Dt, Idt> =
+    &'f dyn Fn(&Wt, &QTrainScales<'_, V, CH>, &Dt, &mut Idt, bool);
+type UpdateBiases<'f, V, const CH: usize, Dt> =
+    &'f dyn Fn(&mut [i32; CH], &QTrainScales<'_, V, CH>, &Dt, V);
+type UpdateWeights<'f, V, const CH: usize, Wt, It, Dt> =
+    &'f dyn Fn(&mut Wt, &It, i8, &QTrainScales<'_, V, CH>, &Dt, V, Option<&[u16]>);
+
+/// A layer with parameters, as the C++ `runLayer`. `per_tensor` masks with
+/// one requantizer (dense), else one per channel (`Dt` is then pixels of
+/// `CH` deltas).
+#[allow(clippy::too_many_arguments)]
+fn run_layer<
+    V: Val,
+    const CH: usize,
+    Wt: Flat<i8>,
+    It: Flat<i8>,
+    Dt: Flat<V>,
+    Idt: Flat<V> + Clone,
+>(
+    out: &mut String,
+    name: &str,
+    seed: u32,
+    learning_rate: f64,
+    per_tensor: bool,
+    input_deltas: InputDeltas<'_, V, CH, Wt, Dt, Idt>,
+    update_biases: UpdateBiases<'_, V, CH, Dt>,
+    update_weights: UpdateWeights<'_, V, CH, Wt, It, Dt>,
+) {
+    let mut rng = Lcg(seed);
+    let zp = rng.i8();
+    let scales = Scales::<V, CH>::draw(&mut rng);
+    let mut weights = Wt::filled(0);
+    for w in weights.flat_mut() {
+        *w = (rng.pick(255) as i32 - 127) as i8;
+    }
+    let mut biases = [0i32; CH];
+    for b in &mut biases {
+        *b = rng.pick(1 << 21) as i32 - (1 << 20);
+    }
+    let mut input = It::filled(0);
+    for x in input.flat_mut() {
+        *x = rng.i8();
+    }
+    let rate = V::of(learning_rate);
+    let mut deltas = Dt::filled(V::ZERO);
+    let mut once = Idt::filled(V::of(99.0));
+    for step in 0..4 {
+        draw_deltas(&mut rng, deltas.flat_mut());
+        if per_tensor {
+            mask_one(&mut rng, deltas.flat_mut(), true);
+        } else {
+            // as_chunks_mut needs Rust 1.88; the tests also run on the MSRV.
+            let mut pixels: Vec<[V; CH]> = deltas
+                .flat()
+                .chunks_exact(CH)
+                .map(|p| p.try_into().unwrap())
+                .collect();
+            mask_per_channel(&mut rng, &mut pixels);
+            deltas.flat_mut().copy_from_slice(pixels.as_flattened());
+        }
+        input_deltas(&weights, &scales.view(), &deltas, &mut once, false);
+        let mut twice = once.clone();
+        input_deltas(&weights, &scales.view(), &deltas, &mut twice, true);
+        update_biases(&mut biases, &scales.view(), &deltas, rate);
+        let channels = step_channels(step, CH);
+        update_weights(
+            &mut weights,
+            &input,
+            zp,
+            &scales.view(),
+            &deltas,
+            rate,
+            channels.as_deref(),
+        );
+        let (o, t) = (once.flat(), twice.flat());
+        writeln!(
+            out,
+            "{name} {} t={step} in={:016x} in2={:016x} b={:016x} w={:016x} d0={:x} d1={:x} dn={:x} b0={} bn={}",
+            V::NAME,
+            hash_values(o),
+            hash_values(t),
+            hash_biases(&biases),
+            hash_weights(weights.flat()),
+            o[0].bits(),
+            o[1].bits(),
+            o[o.len() - 1].bits(),
+            biases[0],
+            biases[CH - 1],
+        )
+        .unwrap();
+    }
+}
+
+fn print_pool<V: Val>(out: &mut String, name: &str, step: usize, once: &[V], twice: &[V]) {
+    writeln!(
+        out,
+        "{name} {} t={step} in={:016x} in2={:016x} d0={:x} dn={:x}",
+        V::NAME,
+        hash_values(once),
+        hash_values(twice),
+        once[0].bits(),
+        once[once.len() - 1].bits(),
+    )
+    .unwrap();
+}
+
+/// tinymind (C++) `detail::poolWindow`.
+fn pool_window(o: usize, s: usize, p: usize, k: usize, n: usize) -> (usize, usize) {
+    let start = o * s;
+    (
+        start.saturating_sub(p),
+        (start + k).saturating_sub(p).min(n),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_max_pool<
+    V: Val,
+    const H: usize,
+    const W: usize,
+    const C: usize,
+    const OH: usize,
+    const OW: usize,
+    const KH: usize,
+    const KW: usize,
+    const SH: usize,
+    const SW: usize,
+    const PT: usize,
+    const PB: usize,
+    const PL: usize,
+    const PR: usize,
+>(
+    out: &mut String,
+    name: &str,
+    seed: u32,
+) {
+    let mut rng = Lcg(seed);
+    let mut input = [[[0i8; C]; W]; H];
+    for x in input.flat_mut() {
+        *x = (rng.pick(8) as i32 - 4) as i8;
+    }
+    let mut output = [[[0i8; C]; OW]; OH];
+    for (oh, row) in output.iter_mut().enumerate() {
+        let (ih0, ih1) = pool_window(oh, SH, PT, KH, H);
+        for (ow, pixel) in row.iter_mut().enumerate() {
+            let (iw0, iw1) = pool_window(ow, SW, PL, KW, W);
+            for (c, y) in pixel.iter_mut().enumerate() {
+                let mut m = -128i8;
+                for r in &input[ih0..ih1] {
+                    for x in &r[iw0..iw1] {
+                        m = m.max(x[c]);
+                    }
+                }
+                *y = m;
+            }
+        }
+    }
+    let mut deltas = [[[V::ZERO; C]; OW]; OH];
+    let mut once = [[[V::of(99.0); C]; W]; H];
+    for step in 0..4 {
+        draw_deltas(&mut rng, deltas.flat_mut());
+        QMaxPool2D::<KH, KW, SH, SW, PT, PB, PL, PR>::input_deltas(
+            &input, &output, &deltas, &mut once, false,
+        );
+        let mut twice = once;
+        QMaxPool2D::<KH, KW, SH, SW, PT, PB, PL, PR>::input_deltas(
+            &input, &output, &deltas, &mut twice, true,
+        );
+        print_pool(out, name, step, once.flat(), twice.flat());
+    }
+}
+
+/// An average pool's input-delta pass over flat output deltas.
+type AvgPool<'f, V, const H: usize, const W: usize, const C: usize, const O: usize> =
+    &'f dyn Fn(&[V; O], &mut [[[V; C]; W]; H], bool);
+
+fn run_avg_pool<V: Val, const H: usize, const W: usize, const C: usize, const O: usize>(
+    out: &mut String,
+    name: &str,
+    seed: u32,
+    pool: AvgPool<'_, V, H, W, C, O>,
+) {
+    let mut rng = Lcg(seed);
+    let mut deltas = [V::ZERO; O];
+    let mut once = [[[V::of(99.0); C]; W]; H];
+    for step in 0..4 {
+        draw_deltas(&mut rng, &mut deltas);
+        mask_one(&mut rng, &mut deltas, false);
+        pool(&deltas, &mut once, false);
+        let mut twice = once;
+        pool(&deltas, &mut twice, true);
+        print_pool(out, name, step, once.flat(), twice.flat());
+    }
+}
+
+/// Views `O` flat deltas as `[[[V; C]; OW]; OH]`.
+fn shaped<V: Val, const C: usize, const OW: usize, const OH: usize, const O: usize>(
+    flat: &[V; O],
+) -> [[[V; C]; OW]; OH] {
+    let mut shaped = [[[flat[0]; C]; OW]; OH];
+    shaped.flat_mut().copy_from_slice(flat);
+    shaped
+}
+
+fn run_layers<V: Val>(out: &mut String) {
+    run_layer::<V, 5, [[i8; 12]; 5], [i8; 12], [V; 5], [V; 12]>(
+        out,
+        "dense12x5",
+        0x7124_A001,
+        0.01,
+        true,
+        &|w, s, d, i, a| QDense::<12, 5>::input_deltas(w, s, d, i, a),
+        &|b, s, d, r| QDense::<12, 5>::update_biases(b, s, d, r),
+        &|w, x, zp, s, d, r, c| QDense::<12, 5>::update_weights(w, x, zp, s, d, r, c),
+    );
+    run_layer::<V, 3, [[i8; 7]; 3], [i8; 7], [V; 3], [V; 7]>(
+        out,
+        "dense7x3_big",
+        0x7124_A002,
+        4.0,
+        true,
+        &|w, s, d, i, a| QDensePerChannel::<7, 3>::input_deltas(w, s, d, i, a),
+        &|b, s, d, r| QDensePerChannel::<7, 3>::update_biases(b, s, d, r),
+        &|w, x, zp, s, d, r, c| QDensePerChannel::<7, 3>::update_weights(w, x, zp, s, d, r, c),
+    );
+    // Pointwise through its own type here; the 1x1 convolution form is
+    // checked against it in pointwise_equals_1x1_convolution.
+    run_layer::<V, 5, [[i8; 6]; 5], [[[i8; 6]; 4]; 3], [[[V; 5]; 4]; 3], [[[V; 6]; 4]; 3]>(
+        out,
+        "pw3x4x6x5",
+        0x7124_A003,
+        0.01,
+        false,
+        &|w, s, d, i, a| QPointwiseConv2D::<6, 5>::input_deltas(w, s, d, i, a),
+        &|b, s, d, r| QPointwiseConv2D::<6, 5>::update_biases(b, s, d, r),
+        &|w, x, zp, s, d, r, c| QPointwiseConv2D::<6, 5>::update_weights(w, x, zp, s, d, r, c),
+    );
+    type Conv1 = QConv2DPerChannel<'static, 3, 3, 3, 4, 1, 1, 1, 1, 1, 1>;
+    run_layer::<V, 4, [[[[i8; 3]; 3]; 3]; 4], [[[i8; 3]; 7]; 6], [[[V; 4]; 7]; 6], [[[V; 3]; 7]; 6]>(
+        out,
+        "conv6x7x3_k3p1",
+        0x7124_A004,
+        0.01,
+        false,
+        &|w, s, d, i, a| Conv1::input_deltas(w, s, d, i, a),
+        &|b, s, d, r| Conv1::update_biases(b, s, d, r),
+        &|w, x, zp, s, d, r, c| Conv1::update_weights(w, x, zp, s, d, r, c),
+    );
+    type Conv2 = tinymind::int8::QConv2D<'static, 2, 3, 2, 3, 2, 1, 1, 0, 0, 1>;
+    run_layer::<V, 3, [[[[i8; 2]; 2]; 3]; 3], [[[i8; 2]; 6]; 7], [[[V; 3]; 6]; 3], [[[V; 2]; 6]; 7]>(
+        out,
+        "conv7x6x2_k3x2s2x1",
+        0x7124_A005,
+        0.02,
+        false,
+        &|w, s, d, i, a| Conv2::input_deltas(w, s, d, i, a),
+        &|b, s, d, r| Conv2::update_biases(b, s, d, r),
+        &|w, x, zp, s, d, r, c| Conv2::update_weights(w, x, zp, s, d, r, c),
+    );
+    type Dw1 = QDepthwiseConv2D<'static, 4, 3, 3, 1, 1, 1, 1, 1, 1>;
+    run_layer::<V, 4, [[[i8; 3]; 3]; 4], [[[i8; 4]; 5]; 6], [[[V; 4]; 5]; 6], [[[V; 4]; 5]; 6]>(
+        out,
+        "dw6x5x4_k3p1",
+        0x7124_A006,
+        0.01,
+        false,
+        &|w, s, d, i, a| Dw1::input_deltas(w, s, d, i, a),
+        &|b, s, d, r| Dw1::update_biases(b, s, d, r),
+        &|w, x, zp, s, d, r, c| Dw1::update_weights(w, x, zp, s, d, r, c),
+    );
+    type Dw2 = QDepthwiseConv2D<'static, 3, 3, 3, 2, 2, 0, 1, 1, 0>;
+    run_layer::<V, 3, [[[i8; 3]; 3]; 3], [[[i8; 3]; 7]; 7], [[[V; 3]; 3]; 3], [[[V; 3]; 7]; 7]>(
+        out,
+        "dw7x7x3_k3s2",
+        0x7124_A007,
+        2.0,
+        false,
+        &|w, s, d, i, a| Dw2::input_deltas(w, s, d, i, a),
+        &|b, s, d, r| Dw2::update_biases(b, s, d, r),
+        &|w, x, zp, s, d, r, c| Dw2::update_weights(w, x, zp, s, d, r, c),
+    );
+    run_max_pool::<V, 6, 6, 3, 3, 3, 2, 2, 2, 2, 0, 0, 0, 0>(out, "max6x6x3_k2", 0x7124_A008);
+    run_max_pool::<V, 5, 5, 2, 3, 3, 3, 3, 2, 2, 1, 1, 1, 1>(out, "max5x5x2_k3s2p1", 0x7124_A009);
+    run_avg_pool::<V, 6, 6, 3, 27>(out, "avg6x6x3_k2", 0x7124_A00A, &|d, i, a| {
+        QAvgPool2D::<2, 2>::input_deltas(&shaped::<V, 3, 3, 3, 27>(d), i, a)
+    });
+    run_avg_pool::<V, 5, 5, 2, 18>(out, "avg5x5x2_k3s2p1", 0x7124_A00B, &|d, i, a| {
+        QAvgPool2D::<3, 3, 2, 2, 1, 1, 1, 1>::input_deltas(&shaped::<V, 2, 3, 3, 18>(d), i, a)
+    });
+    run_avg_pool::<V, 4, 3, 5, 5>(out, "gap4x3x5", 0x7124_A00C, &|d, i, a| {
+        QGlobalAvgPool2D::input_deltas(d, i, a)
+    });
+}
+
+macro_rules! run_multiply {
+    ($out:expr, $name:literal, $seed:expr, $q:ty, $raw:ty, $frac:expr) => {{
+        let bits = <$raw>::BITS;
+        let lo = -(1i64 << (bits - 1));
+        let hi = (1i64 << (bits - 1)) - 1;
+        let half = 1i64 << ($frac - 1);
+        let mut values = vec![
+            lo,
+            lo + 1,
+            -half - 1,
+            -half,
+            -3,
+            -1,
+            0,
+            1,
+            3,
+            half,
+            half + 1,
+            hi - 1,
+            hi,
+        ];
+        let mut rng = Lcg($seed);
+        for _ in 0..200 {
+            values.push(i64::from(rng.next() as $raw));
+        }
+        let mut product = Fnv::new();
+        let mut integer = Fnv::new();
+        write!($out, "{} mul", $name).unwrap();
+        let mut shown = 0;
+        for &a in &values {
+            for &b in &values {
+                let p = <$q>::from_raw(a as $raw) * <$q>::from_raw(b as $raw);
+                let raw = i32::from(p.raw()) as u32;
+                product.bytes(u64::from(raw), 4);
+                if shown < 8 && a != 0 && b != 0 && (a & 1) != 0 {
+                    write!($out, " {}", raw as i32).unwrap();
+                    shown += 1;
+                }
+            }
+            for n in [0, 1, -1, 3, -7, 1000, -32768, i32::MAX, i32::MIN] {
+                let p = <$q>::from_raw(a as $raw).mul_int(n);
+                integer.bytes(u64::from(i32::from(p.raw()) as u32), 4);
+            }
+        }
+        writeln!($out, " hash={:016x} int={:016x}", product.0, integer.0).unwrap();
+    }};
+}
+
+fn sweep() -> String {
+    let mut out = String::new();
+    run_multiply!(out, "q12.20r", 0x5EED_0101, QValueRoundUp<i32, 20>, i32, 20);
+    run_multiply!(out, "q16.16r", 0x5EED_0102, QValueRoundUp<i32, 16>, i32, 16);
+    run_multiply!(out, "q8.8r", 0x5EED_0103, QValueRoundUp<i16, 8>, i16, 8);
+    run_multiply!(out, "q1.15r", 0x5EED_0104, QValueRoundUp<i16, 15>, i16, 15);
+    run_multiply!(out, "q16.16", 0x5EED_0105, QValue<i32, 16>, i32, 16);
+    run_multiply!(out, "q8.8", 0x5EED_0106, QValue<i16, 8>, i16, 8);
+    run_layers::<f64>(&mut out);
+    run_layers::<f32>(&mut out);
+    run_layers::<Q16_16>(&mut out);
+    run_layers::<Q12R>(&mut out);
+    out
+}
+
+#[test]
+fn training_matches_cpp() {
+    common::assert_same("qtrain stdout.txt", sweep().as_bytes(), GOLDEN.as_bytes());
+}
+
+/// A pointwise layer and the 1x1 convolution of the same weights train
+/// identically (the C++ uses QPointwiseBackward for both forms).
+#[test]
+fn pointwise_equals_1x1_convolution() {
+    fn check<V: Val>() {
+        let mut rng = Lcg(0xC0DE_0001);
+        let scales = Scales::<V, 5>::draw(&mut rng);
+        let mut flat = [[0i8; 6]; 5];
+        for w in flat.flat_mut() {
+            *w = rng.i8().max(-127);
+        }
+        let mut conv: [[[[i8; 6]; 1]; 1]; 5] = core::array::from_fn(|f| [[flat[f]]]);
+        let mut input = [[[0i8; 6]; 4]; 3];
+        for x in input.flat_mut() {
+            *x = rng.i8();
+        }
+        let mut deltas = [[[V::ZERO; 5]; 4]; 3];
+        draw_deltas(&mut rng, deltas.flat_mut());
+        let (mut a, mut b) = ([[[V::ZERO; 6]; 4]; 3], [[[V::ZERO; 6]; 4]; 3]);
+        type Pw = QPointwiseConv2D<'static, 6, 5>;
+        type Conv = QConv2DPerChannel<'static, 6, 1, 1, 5>;
+        Pw::input_deltas(&flat, &scales.view(), &deltas, &mut a, false);
+        Conv::input_deltas(&conv, &scales.view(), &deltas, &mut b, false);
+        assert_eq!(hash_values(a.flat()), hash_values(b.flat()));
+        let rate = V::of(0.5);
+        Pw::update_weights(&mut flat, &input, 3, &scales.view(), &deltas, rate, None);
+        Conv::update_weights(&mut conv, &input, 3, &scales.view(), &deltas, rate, None);
+        assert_eq!(flat.flat(), conv.flat());
+        assert_ne!(flat.flat(), [[0i8; 6]; 5].flat());
+    }
+    check::<f64>();
+    check::<f32>();
+    check::<Q16_16>();
+    check::<Q12R>();
+}

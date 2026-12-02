@@ -25,9 +25,10 @@ macro_rules! format_proofs {
     ($module:ident, $s:ty, $frac:expr) => {
         mod $module {
             use super::congruent;
-            use crate::qformat::{QValue, Scalar};
+            use crate::qformat::{QValue, QValueRoundUp, Scalar};
 
             type Q = QValue<$s, $frac>;
+            type R = QValueRoundUp<$s, $frac>;
             const FRAC: u32 = $frac;
             const BITS: u32 = <$s>::BITS;
 
@@ -164,6 +165,54 @@ macro_rules! format_proofs {
                 let (a, b) = (any(), any());
                 assert!((a < b) == (a.raw() < b.raw()));
                 assert!((a == b) == (a.raw() == b.raw()));
+            }
+
+            /// `QValueRoundUp` (C++ RoundUpPolicy): the exact product rounded
+            /// to nearest, ties up, then wrapped.
+            #[kani::proof]
+            fn round_up_mul_rounds_half_up_then_wraps() {
+                let (a, b) = (any(), any());
+                let (ra, rb) = (R::from_raw(a.raw()), R::from_raw(b.raw()));
+                let p = i128::from(wide(a)) * i128::from(wide(b));
+                // n is p / 2^FRAC rounded to nearest, ties up:
+                // n * 2^FRAC - half <= p < n * 2^FRAC + half.
+                let n: i64 = kani::any();
+                let scaled = i128::from(n) * (1i128 << FRAC);
+                let half = 1i128 << (FRAC - 1);
+                kani::assume(scaled - half <= p && p < scaled + half);
+                assert!(congruent(i64::from((ra * rb).raw()), n, BITS));
+            }
+
+            /// `mul_int` (C++ `QValue * int`) is the exact product wrapped,
+            /// in both types.
+            #[kani::proof]
+            fn mul_int_wraps() {
+                let a = any();
+                let n: i32 = kani::any();
+                let r = a.mul_int(n);
+                assert!(congruent(wide(r), wide(a) * i64::from(n), BITS));
+                assert!(R::from_raw(a.raw()).mul_int(n).raw() == r.raw());
+            }
+
+            /// The training step's `round_product` (C++
+            /// `QTrainValue::roundProduct`): the raw words' product over
+            /// 2^(2 FRAC), rounded to nearest, ties away from zero, in both
+            /// types.
+            #[kani::proof]
+            fn round_product_rounds_half_away() {
+                use crate::int8::train::sealed::TrainArith;
+                let (a, b) = (any(), any());
+                let p = i128::from(wide(a)) * i128::from(wide(b));
+                let n: i64 = kani::any();
+                let scaled = i128::from(n) * (1i128 << (2 * FRAC));
+                let half = 1i128 << (2 * FRAC - 1);
+                if p >= 0 {
+                    kani::assume(p - half < scaled && scaled <= p + half);
+                } else {
+                    kani::assume(p - half <= scaled && scaled < p + half);
+                }
+                assert!(a.round_product(b) == n);
+                assert!(R::from_raw(a.raw()).round_product(R::from_raw(b.raw())) == n);
             }
         }
     };
@@ -1989,5 +2038,131 @@ mod weight_blob {
             }
         }
         assert_eq!(crc32(&data), !crc);
+    }
+}
+
+/// On-device training (`crate::int8::train`) in Q12.20 with rounded
+/// products, the format tinymind (C++) generates training code in.
+mod train {
+    use crate::QValueRoundUp;
+    use crate::int8::train::QTrainScales;
+    use crate::int8::{
+        QAvgPool2D, QConv2DPerChannel, QDense, QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D,
+    };
+
+    // The passes' indexing does not depend on the value type, and their
+    // arithmetic is proven per format above (`round_up_mul_*`, `mul_int_*`,
+    // `round_product_*`), so these use the narrowest format and the smallest
+    // shapes that reach every path: with Q12.20 and 2x2 windows the depthwise
+    // and pools harness ran an hour of symex and then out of memory, and a
+    // 2x2 convolution in Q8.8 ran past 10 minutes.
+    type V = QValueRoundUp<i16, 8>;
+
+    fn v() -> V {
+        V::from_raw(kani::any())
+    }
+
+    fn channels<const N: usize>(list: &[u16; N]) -> Option<&[u16]> {
+        if kani::any() { Some(list) } else { None }
+    }
+
+    /// Dense: every pass, any values, scales and channel lists (listed
+    /// channels in or out of range).
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn train_dense_never_panics() {
+        let (ws, iws) = ([v(), v()], [v(), v()]);
+        let scales = QTrainScales {
+            input_scale: v(),
+            inverse_input_scale: v(),
+            weight_scales: &ws,
+            inverse_weight_scales: &iws,
+        };
+        let list: [u16; 2] = kani::any();
+        let mut w: [[i8; 2]; 2] = kani::any();
+        let mut b: [i32; 2] = kani::any();
+        let d = [v(), v()];
+        let mut id = [v(), v()];
+        QDense::<2, 2>::input_deltas(&w, &scales, &d, &mut id, kani::any());
+        QDense::<2, 2>::update_biases(&mut b, &scales, &d, v());
+        let x: [i8; 2] = kani::any();
+        QDense::<2, 2>::update_weights(&mut w, &x, kani::any(), &scales, &d, v(), channels(&list));
+    }
+
+    /// A per-channel convolution whose window hangs over the top padding:
+    /// 2x1 input, 2x1 kernel, one filter, every filter updated. With a
+    /// channel list (even a fixed one) `update_weights` took 6 to 8 minutes
+    /// and 14 GB, against 16 s without; the list path is `for_each_channel`,
+    /// proven in the dense and depthwise harnesses, and panic-never runs the
+    /// convolution with a list.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn train_conv_never_panics() {
+        let (ws, iws) = ([v()], [v()]);
+        let scales = QTrainScales {
+            input_scale: v(),
+            inverse_input_scale: v(),
+            weight_scales: &ws,
+            inverse_weight_scales: &iws,
+        };
+        let mut b: [i32; 1] = kani::any();
+        type Conv = QConv2DPerChannel<'static, 1, 2, 1, 1, 1, 1, 1, 0, 0, 0>;
+        let mut w: [[[[i8; 1]; 1]; 2]; 1] = kani::any();
+        let d = [[[v()]], [[v()]]];
+        let mut id = [[[v()]], [[v()]]];
+        Conv::input_deltas(&w, &scales, &d, &mut id, kani::any());
+        Conv::update_biases(&mut b, &scales, &d, v());
+        let input: [[[i8; 1]; 1]; 2] = kani::any();
+        Conv::update_weights(&mut w, &input, kani::any(), &scales, &d, v(), None);
+    }
+
+    /// A depthwise convolution with the same overhanging window.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn train_depthwise_never_panics() {
+        let (ws, iws) = ([v()], [v()]);
+        let scales = QTrainScales {
+            input_scale: v(),
+            inverse_input_scale: v(),
+            weight_scales: &ws,
+            inverse_weight_scales: &iws,
+        };
+        let list: [u16; 2] = kani::any();
+        let mut b: [i32; 1] = kani::any();
+        type Dw = QDepthwiseConv2D<'static, 1, 2, 1, 1, 1, 1, 0, 0, 0>;
+        let mut w: [[[i8; 1]; 2]; 1] = kani::any();
+        let d = [[[v()]], [[v()]]];
+        let mut id = [[[v()]], [[v()]]];
+        Dw::input_deltas(&w, &scales, &d, &mut id, kani::any());
+        Dw::update_biases(&mut b, &scales, &d, v());
+        let input: [[[i8; 1]; 1]; 2] = kani::any();
+        Dw::update_weights(
+            &mut w,
+            &input,
+            kani::any(),
+            &scales,
+            &d,
+            v(),
+            channels(&list),
+        );
+    }
+
+    /// Padded max and average pools and the global average pool.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn train_pools_never_panic() {
+        let input: [[[i8; 1]; 2]; 2] = kani::any();
+        let output: [[[i8; 1]; 2]; 2] = kani::any();
+        let d = [[[v()], [v()]], [[v()], [v()]]];
+        let mut id = [[[v()], [v()]], [[v()], [v()]]];
+        QMaxPool2D::<2, 2, 1, 1, 1, 0, 0, 1>::input_deltas(
+            &input,
+            &output,
+            &d,
+            &mut id,
+            kani::any(),
+        );
+        QAvgPool2D::<2, 2, 1, 1, 1, 0, 0, 1>::input_deltas(&d, &mut id, kani::any());
+        QGlobalAvgPool2D::input_deltas(&[v()], &mut id, kani::any());
     }
 }

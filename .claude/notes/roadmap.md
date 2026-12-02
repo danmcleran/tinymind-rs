@@ -19,7 +19,10 @@ what to port next, and update it when a step is done.
   E. `QDetectionPostProcess` (qdetection.hpp; f64/f32 basic arithmetic in
      core; Scratch with an extra const for the accumulator size) + sweep;
   F. qtrain.hpp backward passes and sparse SGD (needs `QValue * int`, a
-     round-half-up multiply, a sealed train-value trait) + Kani;
+     round-half-up multiply, a sealed train-value trait) + Kani. Dan chose
+     (2026-12-02) option (a): a new type `QValueRoundUp` beside `QValue`
+     (not a policy parameter on `QValue`, not floats only), a sealed
+     `TrainValue`; done, see int8.md "On-device training";
   G. `trainable=` back end (backward(), copy the training planner verbatim);
   H. `int8_on_device_training` example (MT19937, generated models);
   I. TFLite SSD import (after E); J. bench detect and train groups.

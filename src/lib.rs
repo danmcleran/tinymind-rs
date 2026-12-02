@@ -27,7 +27,9 @@
 //! a TFLite-exact softmax, LSTM and GRU cells, int4 weights packed two per
 //! byte, palettized weights (TFLite Micro's LUT compression), weight blobs that
 //! bind a generated model's trained values at run time (tinymind (C++)'s
-//! format), SSD detection post-processing, radix-2 FFTs on 16-bit
+//! format), SSD detection post-processing, on-device training of a frozen
+//! int8 network (backward passes and sparse SGD updates of its int8 weights
+//! and biases), radix-2 FFTs on 16-bit
 //! samples, complex or real-input, a log-mel spectrogram and MFCC front end,
 //! and anomaly scores, k-means with an on-device trainer or a diagonal
 //! Gaussian mixture), TFLite's 16x8 scheme with int16 activations and int8
@@ -122,4 +124,4 @@ pub use optimizer::{Adam, Optimizer, RmsProp, Sgd};
 pub use optimizer::{AdamFloat, RmsPropFloat};
 #[allow(deprecated)]
 pub use qformat::Fixed;
-pub use qformat::{Q8_8, Q16_16, QValue, Scalar, Sqrt};
+pub use qformat::{Q8_8, Q16_16, QValue, QValueRoundUp, Scalar, Sqrt};

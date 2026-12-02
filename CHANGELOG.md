@@ -24,6 +24,24 @@ break the API).
   convolution and depthwise layers with `i32` biases and accumulators and
   `Requantizer32`, as TFLite Micro runs a 16x8 model whose file holds int32
   biases. `tests/int16x8_sweep.rs` checks them against the C++.
+- On-device training of a frozen int8 network, `int8::train` (tinymind (C++)
+  v23.0's `cpp/qtrain.hpp`): backward passes (`input_deltas`) and SGD steps
+  on the biases (`update_biases`) and on all or chosen output channels'
+  weights (`update_weights`) as associated functions of `QDense`,
+  `QDensePerChannel`, `QPointwiseConv2D`, `QPointwiseConv2DPerChannel`,
+  `QConv2D`, `QConv2DPerChannel` and `QDepthwiseConv2D`; delta passes for
+  `QMaxPool2D`, `QAvgPool2D` and `QGlobalAvgPool2D`; the masks
+  `mask_saturated_deltas`, `mask_saturated_deltas_per_channel` and
+  `mask_clamped_deltas`; `QTrainScales`; and `TrainValue`, the sealed trait
+  over the delta types (`f32`, `f64`, `QValue`, `QValueRoundUp`).
+  `tests/qtrain_sweep.rs` checks every pass against the C++ in four value
+  types.
+- `QValueRoundUp<S, FRAC>`: `QValue` with tinymind (C++)'s `RoundUpPolicy`,
+  whose multiply rounds to nearest (ties up) instead of flooring; the
+  training code tinymind (C++) generates uses Q12.20 in this form
+  (`QValueRoundUp<i32, 20>`). Every other operation is `QValue`'s.
+- `QValue::mul_int` (C++ `QValue * int`): multiply by a whole number,
+  exact, then wrapped to the storage width.
 - Detection post-processing, `int8::detection` (tinymind (C++) v22.0's
   `cpp/qdetection.hpp`): `QDetectionPostProcess` (TensorFlow Lite's
   `TFLite_Detection_PostProcess` with TensorFlow Lite Micro's results, fast
