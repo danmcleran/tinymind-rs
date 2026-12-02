@@ -24,6 +24,13 @@ break the API).
   convolution and depthwise layers with `i32` biases and accumulators and
   `Requantizer32`, as TFLite Micro runs a 16x8 model whose file holds int32
   biases. `tests/int16x8_sweep.rs` checks them against the C++.
+- The TFLite importer imports 16x8 models (int16 activations, int8
+  weights, int64 or int32 biases) as tinymind (C++) v22.0's does, bit-exact
+  with TensorFlow Lite Micro: `int16x8` layers on the model's own grids,
+  `int16x8::acc32` for int32 biases, `sigmoid_int16` / `tanh_int16` and
+  `QSoftmax::forward_micro`. `tools/import_tflite/test_import_tflite.py`
+  checks four 16x8 models against the C++ importer (every layer) and TFLite
+  Micro.
 - Both importers write GELU (tinymind (C++) v22.0's Gelu record: exact or
   the tanh approximation, a 256-entry int8 table as TensorFlow Lite's int8
   GELU kernel builds it; ONNX opset 20). Two ONNX test models (`gelu`,

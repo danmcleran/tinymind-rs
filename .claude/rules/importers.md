@@ -260,7 +260,11 @@ picked a both times), QLinearMul/QLinearConcat (QOperator; parser-level).
 panic-never: all ten forwards (planted reachable asserts in se.rs and
 bcadd_arena.rs fail the link). MSRV job skips `onnx_layers_golden` (arena,
 1.88). CI's palette sweep needs `-Wno-stringop-overflow` (g++ 15 false
-positive, see int8.md).
+positive, see int8.md). `test_import_tflite.py`'s C++ build needs
+`-Wno-maybe-uninitialized` since the 16x8 CNN (2026-12-02): g++ 15 at -O2
+flags `FastRequantizer64` in the int16 depthwise convolution
+(qdepthwiseconv2d.hpp:258), which is read only after `initWindow` returned
+true and set every field; g++ 13 here is silent, so only CI shows it.
 
 ## MobileNetV3 example, TFLite palette options, weight bytes (phase 4 of the v21.0 plan, 2026-12-01, `63aa6bb`)
 
@@ -386,3 +390,41 @@ table shifted one entry) fails onnx_layers at line 1839 and the TFLite test
 (gelu, gelu_palette; the blob forms bind the table from the verbatim
 writer's blob, so they are not affected by a back-end table bug).
 panic-never: gelu and gelu_arena forwards.
+
+## Native 16x8 TFLite import (phase D of the v23.0 plan, 2026-12-02, `aeb687c`, tinymind #329)
+
+`emit_rust_module` writes records with `activation_bits == 16` (a 16x8
+TFLite model's own int16 grids, clamps, int64 or int32 biases and
+requantizers) as the C++ `_emit_layer_16x8_native` does: the C++ checks
+(no mixing, `activation_bits=16` required, its op list); Conv / Depthwise /
+Dense through `cg._bias_accumulator` (verbatim): int32 -> `acc32::` types
+with `Requantizer32` and `[i32; N]` biases, else the i64 layers;
+per-channel or depthwise -> requantizer arrays (a single one repeated);
+`input_zero_point: 0`; MaxPool / AvgPool2D unchanged (the int16x8 pools
+now exist); Mean -> `MEAN16_FN` (i16, `Requantizer32`, zero point 0);
+Add -> `qadd_params` on the record's scales (not `int16_grid`), clamp
+from the record; Sigmoid / Tanh -> `sigmoid_int16` / `tanh_int16` with the
+record's multiplier and shift; Relu -> `max(0)` without the grid check
+(the C++ does not check); Softmax -> `softmax16_params(scale, beta)` and
+`forward_micro`; module and layer grids: the record's scale, zero point 0
+(softmax 2^-15). `import_tflite_model` passes `activation_bits=16` when the
+first record is 16-bit (as the C++). Module header says "a 16x8
+TensorFlow Lite model". `tflite_build.py` gained `sixteen` / `int32_bias`
+(symmetric int16 activations, int64 or int32 biases, softmax / LOGISTIC /
+TANH on 2^-15). `test_import_tflite.py`: four 16x8 models (s16_cnn: conv
+RELU, depthwise, pointwise, ADD RELU, max and avg pools, per-channel dense,
+softmax; s16_gap: VALID conv, depthwise RELU6, MEAN, dense, LOGISTIC;
+s16_mlp: float I/O, dense, TANH, dense, dense; s16_bias32: int32 biases,
+conv RELU, global avg pool, reshape, dense), the harness generalised to an
+element type (traces hash each value's LE bytes; int8 hashes unchanged; C++
+`Trace::after` a template); every output and layer identical to the C++
+importer's model.hpp and to TFLite Micro, first run (s16_cnn's dense gain
+0.001: at 0.05 the softmax gave 2 distinct values). No blob / palette
+variants (both refuse 16x8). Plants that fail: sigmoid as tanh (s16_gap),
+int32 bias through the i64 layers (s16_bias32), ADD clamp dropped (s16_cnn),
+MEAN shift + 1 (s16_gap). Softmax with TFLite's tables passed (the rows
+never reach reciprocal entries 160 / 294), so the test also requires
+`forward_micro(` in the Rust module iff the C++ header has
+`QSoftmaxInt16MicroTables` (that plant fails it). The depthwise int32-bias
+refusal (parser, verbatim) is checked. Not on the boards; no generated 16x8
+TFLite module is committed (the test writes them in a temp dir).

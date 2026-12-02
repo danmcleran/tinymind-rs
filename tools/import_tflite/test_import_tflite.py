@@ -124,6 +124,55 @@ MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("
 NO_TFLM = ("gelu",)
 
 
+def s16_cnn():
+    """16x8 (tinymind (C++) v22.0): a SAME conv + fused RELU, depthwise, a
+    pointwise conv, a residual ADD + RELU, max and average pools,
+    per-channel dense, softmax (TFLite Micro's int16 tables)."""
+    g = tb.Graph(31, (1, 8, 8, 2), 0.0002, 0, sixteen=True)
+    a = g.conv(g.input, 6, 3, act="relu")
+    b = g.depthwise(a, 3)
+    b = g.conv(b, 6, 1)
+    c = g.add(a, b, act="relu")
+    c = g.max_pool(c, 2)
+    c = g.avg_pool(c, 2)
+    d = g.dense(c, 7, per_channel=True, gain=0.001)
+    return g, g.softmax(d), {}
+
+
+def s16_gap():
+    """16x8: VALID conv, depthwise + RELU6, MEAN, dense, LOGISTIC."""
+    g = tb.Graph(32, (1, 7, 6, 3), 0.0003, 0, sixteen=True)
+    x = g.conv(g.input, 5, 3, padding="valid")
+    x = g.depthwise(x, 3, act="relu6")
+    x = g.mean(x)
+    x = g.dense(x, 4, gain=0.05)
+    return g, g.logistic(x), {}
+
+
+def s16_mlp():
+    """16x8 with float input and output: dense, TANH, dense, dense."""
+    g = tb.Graph(33, (1, 12), 0.0001, 0, sixteen=True)
+    x = g.dense(g.input, 16)
+    x = g.tanh(x)
+    x = g.dense(x, 10)
+    return g, g.dense(x, 4, per_channel=True), dict(float_input=True, float_output=True)
+
+
+def s16_bias32():
+    """16x8 with int32 biases (TFLite Micro then accumulates and requantizes
+    in 32 bits): conv + RELU, a global average pool, per-channel dense."""
+    g = tb.Graph(34, (1, 6, 6, 2), 0.0002, 0, sixteen=True, int32_bias=True)
+    x = g.conv(g.input, 6, 3, act="relu")
+    x = g.avg_pool(x, 6)
+    x = g.reshape(x, [1, 6])
+    return g, g.dense(x, 5, per_channel=True, gain=0.1), {}
+
+
+# 16x8 models (int16 activations): no weight-blob or palettized form (both
+# take int8 activations), and their modules' element type is i16.
+SIXTEEN_MODELS = [("s16_cnn", s16_cnn), ("s16_gap", s16_gap), ("s16_mlp", s16_mlp), ("s16_bias32", s16_bias32)]
+
+
 def stream_h():
     """Time along H (a [T][1][C] input): VALID convolutions over time, a
     per-channel depthwise one over 4 frames with RELU6, a pointwise one, a
@@ -157,7 +206,8 @@ STREAM_MODELS = [("stream_h", stream_h), ("stream_w", stream_w)]
 STREAM_FRAMES = 30
 
 
-def tflm(model: bytes, xs: np.ndarray, int_in: tuple, int_out: tuple, float_in: bool, float_out: bool) -> list:
+def tflm(model: bytes, xs: np.ndarray, int_in: tuple, int_out: tuple, float_in: bool, float_out: bool,
+         qrange: tuple = (-128, 127)) -> list:
     """TFLite Micro on each int8 input; a float input is fed the input's real
     value (which QUANTIZE maps back exactly), a float output is read back onto
     its int8 grid."""
@@ -172,7 +222,7 @@ def tflm(model: bytes, xs: np.ndarray, int_in: tuple, int_out: tuple, float_in: 
         y = np.array(it.get_output(0)).reshape(-1)
         if float_out:
             s, z = int_out
-            y = np.clip(np.rint(y / np.float32(s)) + z, -128, 127)
+            y = np.clip(np.rint(y / np.float32(s)) + z, *qrange)
         out.append([int(v) for v in y])
     return out
 
@@ -199,9 +249,9 @@ def run_rust(modules: list, tmp: str) -> dict:
         if m["kind"] != "local":
             main.append(f"struct Trace{m['name']}(u64);\n"
                         f"impl {m['name']}::Hook for Trace{m['name']} {{\n"
-                        "    fn after(&mut self, layer: usize, output: &[i8]) {\n"
+                        f"    fn after(&mut self, layer: usize, output: &[{m.get('dtype', 'i8')}]) {{\n"
                         "        self.0 = fnv(self.0, layer as u8);\n"
-                        "        for &v in output { self.0 = fnv(self.0, v as u8); }\n"
+                        "        for &v in output { for b in v.to_le_bytes() { self.0 = fnv(self.0, b); } }\n"
                         "    }\n}")
     main.append("fn main() {")
     for m in modules:
@@ -209,7 +259,9 @@ def run_rust(modules: list, tmp: str) -> dict:
         flat = ", ".join(str(int(v)) for v in xs.reshape(-1))
         each = xs.size // len(xs)
         flat_out = (".as_flattened().as_flattened()" if m["out_map"] else ".iter()")
-        main.append(f"    let xs: [i8; {xs.size}] = [{flat}];")
+        dtype = m.get("dtype", "i8")
+        elem = 2 if dtype == "i16" else 1
+        main.append(f"    let xs: [{dtype}; {xs.size}] = [{flat}];")
         if m["kind"] == "blob":
             main += [f"    let blob: Vec<i8> = std::fs::read({_rust_str(m['blob'])}).unwrap()"
                      ".into_iter().map(|b| b as i8).collect();",
@@ -232,7 +284,7 @@ def run_rust(modules: list, tmp: str) -> dict:
                      "        for (d, &v) in input" + ".as_flattened_mut()" * (len(m["shape"]) - 1)
                      + ".iter_mut().zip(x) { *d = v; }"]
             if m["kind"] == "blob":
-                main += [f"        let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES];",
+                main += [f"        let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES / {elem}];",
                          f"        let mut trace = Trace{name}(0xcbf2_9ce4_8422_2325);",
                          f"        let y = {name}::forward_with_hook(&params, &input, &mut arena, &mut trace);",
                          "        traces.push(trace.0);",
@@ -244,7 +296,7 @@ def run_rust(modules: list, tmp: str) -> dict:
                          "        }",
                          f"        assert_eq!(by_layer, y, \"{name}: forward_layer\");"]
             elif m["kind"] in ("forward", "palette"):
-                main += [f"        let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES];",
+                main += [f"        let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES / {elem}];",
                          f"        let mut trace = Trace{name}(0xcbf2_9ce4_8422_2325);",
                          f"        let y = {name}::forward_with_hook(&input, &mut arena, &mut trace);",
                          "        traces.push(trace.0);",
@@ -295,20 +347,26 @@ def run_cpp(models: list, tmp: str) -> dict:
                        + m.get("args", []) + (["--weights-blob", "--blob", f"{name}.bin"] if m.get("blob") else []),
                        check=True, capture_output=True)
         lines.append(f'#include "{name}_model.hpp"')
+    lines.append("#include <type_traits>")
     lines.append("struct Trace\n{\n    uint64_t h = 0xcbf29ce484222325ull;\n"
                  "    void put(uint8_t b) { h = (h ^ b) * 0x100000001b3ull; }\n"
                  "    void before(std::size_t) {}\n"
-                 "    void after(std::size_t layer, const int8_t* out, std::size_t n)\n"
+                 "    template<typename T>\n"
+                 "    void after(std::size_t layer, const T* out, std::size_t n)\n"
                  "    {\n        put(static_cast<uint8_t>(layer));\n"
-                 "        for (std::size_t i = 0; i < n; ++i) put(static_cast<uint8_t>(out[i]));\n    }\n};")
+                 "        for (std::size_t i = 0; i < n; ++i)\n        {\n"
+                 "            const auto u = static_cast<typename std::make_unsigned<T>::type>(out[i]);\n"
+                 "            for (std::size_t b = 0; b < sizeof(T); ++b) put(static_cast<uint8_t>(u >> (8 * b)));\n"
+                 "        }\n    }\n};")
     lines.append("int main()\n{")
     for m in models:
         name, x = m["name"], m["xs"]
         ns = f"m_{name}"
         flat = ", ".join(str(int(v)) for v in x.reshape(-1))
-        lines += [f"    {{ static const int8_t xs[{x.size}] = {{{flat}}};",
-                  f"      alignas({ns}::kModelArenaAlignment) static int8_t arena[{ns}::kModelArenaSize + 1];",
-                  f"      int8_t y[{ns}::kModelOutputSize];",
+        ct = "int16_t" if m.get("dtype") == "i16" else "int8_t"
+        lines += [f"    {{ static const {ct} xs[{x.size}] = {{{flat}}};",
+                  f"      alignas({ns}::kModelArenaAlignment) static {ct} arena[{ns}::kModelArenaSize / sizeof({ct}) + 1];",
+                  f"      {ct} y[{ns}::kModelOutputSize];",
                   f"      static uint64_t traces[{len(x)}];",
                   f"      std::printf(\"{name}\\n\");"]
         if m["streaming"]:
@@ -339,7 +397,12 @@ def run_cpp(models: list, tmp: str) -> dict:
     with open(src, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     exe = os.path.join(gen, "main")
-    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-o", exe, src, f"-I{gen}",
+    # -Wno-maybe-uninitialized: g++ 15 at -O2 (CI's Ubuntu 26.04) reports the
+    # int16 depthwise convolution's FastRequantizer64 (qdepthwiseconv2d.hpp)
+    # as maybe used uninitialized; it is read only when initWindow returned
+    # true, which set every field. g++ 13 is silent.
+    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-Wno-maybe-uninitialized",
+                    "-o", exe, src, f"-I{gen}",
                     f"-I{TINYMIND}/cpp", f"-I{TINYMIND}/cpp/include", f"-I{TINYMIND}/include",
                     "-DTINYMIND_ENABLE_QUANTIZATION=1", "-DTINYMIND_ENABLE_FLOAT=0",
                     "-DTINYMIND_ENABLE_STD=0"], check=True)
@@ -363,14 +426,21 @@ def main():
     clamped = []
     with tempfile.TemporaryDirectory() as tmp:
         modules, cpp_models, ref, info = [], [], {}, {}
-        for name, build in MODELS + STREAM_MODELS:
+        for name, build in MODELS + STREAM_MODELS + SIXTEEN_MODELS:
             streaming = (name, build) in STREAM_MODELS
+            sixteen = (name, build) in SIXTEEN_MODELS
+            dtype = "i16" if sixteen else "i8"
             g, out, io = build()
             blob = g.build(out, **io)
             path = os.path.join(tmp, name + ".tflite")
             with open(path, "wb") as f:
                 f.write(blob)
             layers = tt.parse_tflite_model(path)
+            if sixteen:
+                # Records of a 16x8 model, with the bias type its file holds.
+                bias_type = np.int32 if name == "s16_bias32" else np.int64
+                assert all(l.activation_bits == 16 for l in layers), name
+                assert all(l.bias.dtype == bias_type for l in layers if l.bias is not None), name
             clamped += [f"{name}/{l.name}" for l in layers if l.act_min > -128 or l.act_max < 127]
             int_in = (layers[0].input_scale, layers[0].input_zp)
             int_out = (layers[-1].output_scale, layers[-1].output_zp)
@@ -398,15 +468,16 @@ def main():
                 info[name + ":window"] = window
             if tflm_runtime is not None and name not in NO_TFLM:
                 ref[name] = tflm(blob, xs, int_in, int_out, io.get("float_input", False),
-                                 io.get("float_output", False))
+                                 io.get("float_output", False), (-32768, 32767) if sixteen else (-128, 127))
             for kind in ("forward", "local") if name == "cnn" else ("forward",):
                 key = name if kind == "forward" else f"{name}_local"
                 rs = os.path.join(tmp, f"{key}.rs")
                 tt.import_tflite_model(path, rs, key, arena=kind == "forward")
-                modules.append(dict(name=key, path=rs, kind=kind, xs=xs, shape=xs.shape[1:], out_map=out_map))
+                modules.append(dict(name=key, path=rs, kind=kind, xs=xs, shape=xs.shape[1:], out_map=out_map,
+                                    dtype=dtype))
                 info[key] = info[name]
-            cpp_models.append(dict(name=name, path=path, xs=xs, streaming=False))
-            if not streaming:
+            cpp_models.append(dict(name=name, path=path, xs=xs, streaming=False, dtype=dtype))
+            if not streaming and not sixteen:
                 # Weight blobs: the module binds its trained values from the
                 # blob our importer writes; tinymind (C++)'s importer, given
                 # --weights-blob, binds its own; the two blobs must be the
@@ -435,6 +506,30 @@ def main():
                                        args=["--palette-bits", "2"] + ([] if per_channel else ["--palette-per-tensor"])))
         got = run_rust(modules, tmp)
         cpp = run_cpp(cpp_models, tmp)
+        # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the
+        # two tables differ in two reciprocal entries these models' rows do
+        # not reach, so the outputs alone would not tell them apart.
+        for name, _ in SIXTEEN_MODELS:
+            hpp = open(os.path.join(tmp, "cpp", f"{name}_model.hpp")).read()
+            rs = open(os.path.join(tmp, f"{name}.rs")).read()
+            same = ("QSoftmaxInt16MicroTables" in hpp) == ("forward_micro(" in rs)
+            bad += not same
+            if "QSoftmaxInt16MicroTables" in hpp or not same:
+                print(f"{name}: TFLite Micro's int16 softmax tables "
+                      f"{'in both modules' if same else 'DIFFERENT from the C++ module'}")
+        # TFLite Micro reads an int16 depthwise convolution's int32 bias as
+        # int64, so the importer refuses such a model.
+        g = tb.Graph(35, (1, 5, 5, 2), 0.0002, 0, sixteen=True, int32_bias=True)
+        out = g.depthwise(g.input, 3)
+        bad_model = os.path.join(tmp, "s16_dw_bias32.tflite")
+        with open(bad_model, "wb") as f:
+            f.write(g.build(out))
+        try:
+            tt.parse_tflite_model(bad_model)
+            print("s16_dw_bias32: NOT refused (an int16 depthwise convolution with int32 biases)")
+            bad += 1
+        except ValueError as e:
+            print(f"s16_dw_bias32: refused ({e})")
         for m in modules:
             if m["kind"] == "blob":
                 ours = open(m["blob"], "rb").read()
