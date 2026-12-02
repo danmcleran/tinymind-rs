@@ -8,8 +8,8 @@
 use core::fmt::Write;
 
 use tinymind::int16x8::{
-    LUT_SIZE, QAdd, QConv2D, QConv2DPerChannel, QDense, QDepthwiseConv2D, QMaxPool2D, QSoftmax,
-    Requantizer, Requantizer32, apply_lut,
+    LUT_SIZE, QAdd, QAvgPool2D, QConv2D, QConv2DPerChannel, QDense, QDepthwiseConv2D,
+    QGlobalAvgPool2D, QMaxPool2D, QSoftmax, Requantizer, Requantizer32, acc32, apply_lut,
 };
 
 /// What the sweep needs from `int16x8::calibration` (std only).
@@ -73,6 +73,42 @@ impl Lcg {
             qmin,
             qmax,
         }
+    }
+
+    /// The C++ `randRq32`: [`Self::rq`]'s shape, shifts 0 to 19.
+    fn rq32(&mut self) -> Requantizer32 {
+        let multiplier = self.multiplier();
+        let shift = self.draw(20) as i32;
+        let zero_point = if self.draw(2) == 0 { 0 } else { self.i16() / 4 };
+        let range = self.draw(3);
+        let qmin = match range {
+            0 => zero_point,
+            1 => -20000,
+            _ => -32768,
+        };
+        let qmax = if range == 1 { 25000 } else { 32767 };
+        Requantizer32 {
+            multiplier,
+            shift,
+            zero_point,
+            qmin,
+            qmax,
+        }
+    }
+
+    /// Inputs below 2^11 for the `i32` accumulators (C++ `smallI16`).
+    fn small_i16(&mut self) -> i16 {
+        self.i16() >> 5
+    }
+
+    /// The C++ `smallBias`: below 2^23.
+    fn small_bias(&mut self) -> i32 {
+        (self.next() as i32) >> 9
+    }
+
+    fn biases32<const N: usize>(&mut self) -> ([i32; N], bool) {
+        let use_them = self.draw(4) != 0;
+        (core::array::from_fn(|_| self.small_bias()), use_them)
     }
 
     fn fine_rq(&mut self) -> Requantizer {
@@ -452,6 +488,196 @@ fn softmax_rows<const N: usize>(
     }
     writeln!(out, "softmax {name} 0x{:08X}", h.0).unwrap();
 }
+fn dense32<const IN: usize, const OUT: usize>(out: &mut impl Write, rng: &mut Lcg, name: &str) {
+    let mut h = Hash::new();
+    for t in 0..4 {
+        let zp = if t == 0 { 0 } else { rng.i16() >> 6 };
+        let x: [i16; IN] = core::array::from_fn(|_| rng.small_i16());
+        let mut w = [[0i8; IN]; OUT];
+        for v in w.iter_mut().flatten() {
+            *v = rng.i8();
+        }
+        let (b, use_bias) = rng.biases32::<OUT>();
+        let rqs: [Requantizer32; OUT] = core::array::from_fn(|_| rng.rq32());
+        let biases = use_bias.then_some(&b);
+        let y = if t % 2 == 0 {
+            let layer: acc32::QDense<'_, IN, OUT> = acc32::QDense {
+                weights: &w,
+                biases,
+                input_zero_point: zp,
+                requantizer: rqs[0],
+            };
+            layer.forward(&x)
+        } else {
+            let layer: acc32::QDensePerChannel<'_, IN, OUT> = acc32::QDensePerChannel {
+                weights: &w,
+                biases,
+                input_zero_point: zp,
+                requantizers: &rqs,
+            };
+            layer.forward(&x)
+        };
+        h.add_all(&y);
+    }
+    writeln!(out, "dense32 {name} 0x{:08X}", h.0).unwrap();
+}
+
+#[allow(clippy::too_many_arguments)]
+fn conv32<
+    const PER_CHANNEL: bool,
+    const H: usize,
+    const W: usize,
+    const C: usize,
+    const KH: usize,
+    const KW: usize,
+    const SH: usize,
+    const SW: usize,
+    const F: usize,
+    const PT: usize,
+    const PB: usize,
+    const PL: usize,
+    const PR: usize,
+    const OH: usize,
+    const OW: usize,
+>(
+    out: &mut impl Write,
+    rng: &mut Lcg,
+    name: &str,
+) {
+    let mut h = Hash::new();
+    for t in 0..3 {
+        let zp = if t == 0 { 0 } else { rng.i16() >> 6 };
+        let x = nested::<H, W, C, i16>(|| rng.small_i16());
+        let mut w = [[[[0i8; C]; KW]; KH]; F];
+        for v in w.iter_mut().flatten().flatten().flatten() {
+            *v = rng.i8();
+        }
+        let (b, use_bias) = rng.biases32::<F>();
+        let rqs: [Requantizer32; F] = core::array::from_fn(|_| rng.rq32());
+        let mut y = [[[0i16; F]; OW]; OH];
+        let biases = use_bias.then_some(&b);
+        if PER_CHANNEL {
+            let layer: acc32::QConv2DPerChannel<'_, C, KH, KW, F, SH, SW, PT, PB, PL, PR> =
+                acc32::QConv2DPerChannel {
+                    weights: &w,
+                    biases,
+                    input_zero_point: zp,
+                    requantizers: &rqs,
+                };
+            layer.forward(&x, &mut y);
+        } else {
+            let layer: acc32::QConv2D<'_, C, KH, KW, F, SH, SW, PT, PB, PL, PR> = acc32::QConv2D {
+                weights: &w,
+                biases,
+                input_zero_point: zp,
+                requantizer: rqs[0],
+            };
+            layer.forward(&x, &mut y);
+        }
+        h.add_all(y.iter().flatten().flatten());
+    }
+    let kind = if PER_CHANNEL {
+        "conv32-per-channel"
+    } else {
+        "conv32"
+    };
+    writeln!(out, "{kind} {name} 0x{:08X}", h.0).unwrap();
+}
+
+#[allow(clippy::too_many_arguments)]
+fn depthwise32<
+    const H: usize,
+    const W: usize,
+    const C: usize,
+    const KH: usize,
+    const KW: usize,
+    const SH: usize,
+    const SW: usize,
+    const PT: usize,
+    const PB: usize,
+    const PL: usize,
+    const PR: usize,
+    const OH: usize,
+    const OW: usize,
+>(
+    out: &mut impl Write,
+    rng: &mut Lcg,
+    name: &str,
+) {
+    let mut h = Hash::new();
+    for t in 0..3 {
+        let zp = if t == 0 { 0 } else { rng.i16() >> 6 };
+        let x = nested::<H, W, C, i16>(|| rng.small_i16());
+        let w = nested::<C, KH, KW, i8>(|| rng.i8());
+        let (b, use_bias) = rng.biases32::<C>();
+        let rqs: [Requantizer32; C] = core::array::from_fn(|_| rng.rq32());
+        let layer: acc32::QDepthwiseConv2D<'_, C, KH, KW, SH, SW, PT, PB, PL, PR> =
+            acc32::QDepthwiseConv2D {
+                weights: &w,
+                biases: use_bias.then_some(&b),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            };
+        let mut y = [[[0i16; C]; OW]; OH];
+        layer.forward(&x, &mut y);
+        h.add_all(y.iter().flatten().flatten());
+    }
+    writeln!(out, "depthwise32 {name} 0x{:08X}", h.0).unwrap();
+}
+
+/// The C++ `poolRange`: full, narrow, and empty (qmin > qmax).
+fn pool_range(t: usize) -> (i16, i16) {
+    match t {
+        0 => (-32768, 32767),
+        1 => (-9000, 12000),
+        _ => (500, -500),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn avg_pool<
+    const H: usize,
+    const W: usize,
+    const C: usize,
+    const PH: usize,
+    const PW: usize,
+    const SH: usize,
+    const SW: usize,
+    const PT: usize,
+    const PB: usize,
+    const PL: usize,
+    const PR: usize,
+    const OH: usize,
+    const OW: usize,
+>(
+    out: &mut impl Write,
+    rng: &mut Lcg,
+    name: &str,
+) {
+    let mut h = Hash::new();
+    for t in 0..3 {
+        let x = nested::<H, W, C, i16>(|| rng.i16());
+        let (qmin, qmax) = pool_range(t);
+        let mut y = [[[0i16; C]; OW]; OH];
+        QAvgPool2D::<PH, PW, SH, SW, PT, PB, PL, PR> { qmin, qmax }.forward(&x, &mut y);
+        h.add_all(y.iter().flatten().flatten());
+    }
+    writeln!(out, "avgpool {name} 0x{:08X}", h.0).unwrap();
+}
+
+fn global_avg_pool<const H: usize, const W: usize, const C: usize>(
+    out: &mut impl Write,
+    rng: &mut Lcg,
+    name: &str,
+) {
+    let mut h = Hash::new();
+    for t in 0..3 {
+        let x = nested::<H, W, C, i16>(|| rng.i16());
+        let (qmin, qmax) = pool_range(t);
+        h.add_all(&QGlobalAvgPool2D { qmin, qmax }.forward(&x));
+    }
+    writeln!(out, "globalavgpool {name} 0x{:08X}", h.0).unwrap();
+}
 
 /// The whole sweep, in the golden's order.
 pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
@@ -481,4 +707,25 @@ pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
     max_pool::<7, 5, 2, 3, 3, 2, 2, 1, 1, 1, 1, 4, 3>(out, rng, "3x3-s2-pad");
     max_pool::<6, 9, 3, 3, 3, 2, 2, 0, 1, 0, 1, 3, 4>(out, rng, "3x3-s2-ceil");
     max_pool::<5, 4, 2, 2, 3, 1, 1, 1, 0, 2, 0, 5, 4>(out, rng, "2x3-asym");
+    // int32 biases and accumulators, and the int16 average pools (tinymind
+    // (C++) v22.0), after everything else (as the C++ sweep).
+    dense32::<1, 1>(out, rng, "1x1");
+    dense32::<7, 5>(out, rng, "7x5");
+    dense32::<300, 3>(out, rng, "300x3");
+    conv32::<false, 5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1, 5, 6>(out, rng, "3x3-pad");
+    conv32::<true, 5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1, 5, 6>(out, rng, "3x3-pad");
+    conv32::<true, 7, 7, 1, 3, 2, 2, 1, 3, 2, 0, 1, 1, 4, 8>(out, rng, "strided-asym");
+    conv32::<true, 4, 4, 9, 1, 1, 1, 1, 5, 0, 0, 0, 0, 4, 4>(out, rng, "pointwise");
+    conv32::<true, 9, 9, 4, 9, 9, 1, 1, 2, 0, 0, 0, 0, 1, 1>(out, rng, "324-taps");
+    depthwise32::<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1, 6, 5>(out, rng, "3x3-pad");
+    depthwise32::<8, 8, 4, 5, 5, 2, 1, 2, 2, 0, 1, 4, 5>(out, rng, "5x5-strided");
+    depthwise32::<17, 18, 2, 17, 17, 1, 1, 0, 0, 1, 1, 1, 4>(out, rng, "289-taps");
+    avg_pool::<6, 6, 3, 2, 2, 2, 2, 0, 0, 0, 0, 3, 3>(out, rng, "2x2");
+    avg_pool::<7, 5, 2, 3, 2, 2, 1, 0, 0, 0, 0, 3, 4>(out, rng, "3x2-strided");
+    avg_pool::<7, 5, 2, 3, 3, 2, 2, 1, 1, 1, 1, 4, 3>(out, rng, "3x3-s2-pad");
+    avg_pool::<6, 9, 3, 3, 3, 2, 2, 0, 1, 0, 1, 3, 4>(out, rng, "3x3-s2-ceil");
+    avg_pool::<5, 4, 2, 2, 3, 1, 1, 1, 0, 2, 0, 5, 4>(out, rng, "2x3-asym");
+    global_avg_pool::<4, 5, 3>(out, rng, "4x5x3");
+    global_avg_pool::<1, 1, 6>(out, rng, "1x1x6");
+    global_avg_pool::<16, 16, 2>(out, rng, "16x16x2");
 }

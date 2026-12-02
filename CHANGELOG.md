@@ -18,6 +18,12 @@ break the API).
   `int16x8::calibration::build_softmax_micro_luts`. `tests/int16_micro_sweep.rs`
   checks them against the C++ over every int16 input and on tinymind (C++)'s
   TFLite Micro golden.
+- 16x8 average pooling, `int16x8::QAvgPool2D` (optionally padded) and
+  `int16x8::QGlobalAvgPool2D` (C++ `QAvgPool2D` / `QGlobalAvgPool2D` with
+  int16 storage and an int32 sum), and `int16x8::acc32`: the 16x8 dense,
+  convolution and depthwise layers with `i32` biases and accumulators and
+  `Requantizer32`, as TFLite Micro runs a 16x8 model whose file holds int32
+  biases. `tests/int16x8_sweep.rs` checks them against the C++.
 - Both importers write GELU (tinymind (C++) v22.0's Gelu record: exact or
   the tanh approximation, a 256-entry int8 table as TensorFlow Lite's int8
   GELU kernel builds it; ONNX opset 20). Two ONNX test models (`gelu`,

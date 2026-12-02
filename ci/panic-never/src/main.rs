@@ -799,6 +799,60 @@ fn int16x8_layers() {
         black_box(24576),
         black_box(12),
     ));
+    // The int16 average pools and the i32-accumulator layers (v22.0).
+    let (lo, hi) = (black_box(-32768i16), black_box(32767i16));
+    let mut pooled = black_box([[[0i16; 2]; 3]; 2]);
+    int16x8::QAvgPool2D::<2, 2, 2, 2> { qmin: lo, qmax: hi }.forward(&map, &mut pooled);
+    let mut padded = black_box([[[0i16; 2]; 3]; 3]);
+    int16x8::QAvgPool2D::<3, 3, 2, 2, 1, 1, 1, 1> { qmin: lo, qmax: hi }.forward(&map, &mut padded);
+    black_box((&pooled, &padded));
+    black_box(int16x8::QGlobalAvgPool2D { qmin: lo, qmax: hi }.forward(&map));
+    let rq32 = black_box(int16x8::Requantizer32 {
+        multiplier: black_box(1 << 30),
+        shift: black_box(4),
+        zero_point: black_box(0),
+        qmin: lo,
+        qmax: hi,
+    });
+    let b32 = black_box([black_box(1i32 << 20); 4]);
+    let rqs32 = black_box([rq32; 4]);
+    let dense32: int16x8::acc32::QDense<'_, 16, 4> = black_box(int16x8::acc32::QDense {
+        weights: &w,
+        biases: if black_box(true) { Some(&b32) } else { None },
+        input_zero_point: black_box(0),
+        requantizer: rq32,
+    });
+    black_box(dense32.forward(&x));
+    let per32: int16x8::acc32::QDensePerChannel<'_, 16, 4> =
+        black_box(int16x8::acc32::QDensePerChannel {
+            weights: &w,
+            biases: None,
+            input_zero_point: black_box(0),
+            requantizers: &rqs32,
+        });
+    black_box(per32.forward(&x));
+    let conv32: int16x8::acc32::QConv2DPerChannel<'_, 2, 3, 3, 4, 2, 1, 1, 1, 1, 1> =
+        black_box(int16x8::acc32::QConv2DPerChannel {
+            weights: &cw,
+            biases: Some(&b32),
+            input_zero_point: black_box(1),
+            requantizers: &rqs32,
+        });
+    let mut y32 = black_box([[[0i16; 4]; 6]; 3]);
+    conv32.forward(&map, &mut y32);
+    black_box(&y32);
+    let dww = black_box([[[black_box(2i8); 3]; 3]; 2]);
+    let rqs32_2 = black_box([rq32; 2]);
+    let dw32: int16x8::acc32::QDepthwiseConv2D<'_, 2, 3, 3, 1, 1, 1, 1, 1, 1> =
+        black_box(int16x8::acc32::QDepthwiseConv2D {
+            weights: &dww,
+            biases: None,
+            input_zero_point: black_box(0),
+            requantizers: &rqs32_2,
+        });
+    let mut ydw = black_box([[[0i16; 2]; 6]; 5]);
+    dw32.forward(&map, &mut ydw);
+    black_box(&ydw);
 }
 
 /// Convolutions and pooling: padded and unpadded, strided, per tensor and per
