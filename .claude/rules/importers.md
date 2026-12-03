@@ -22,6 +22,10 @@ paths:
   - "tests/onnx_layers_golden.rs"
   - "tests/onnx_layers/**"
   - "scripts/cpp/onnx_layers.cpp"
+  - "tests/onnx_train_golden.rs"
+  - "tests/onnx_train/**"
+  - "scripts/cpp/onnx_train.cpp"
+  - "tools/import_onnx/example_train.py"
 ---
 
 # Importers (PyTorch, TFLite, trees) and their examples
@@ -430,3 +434,47 @@ never reach reciprocal entries 160 / 294), so the test also requires
 `QSoftmaxInt16MicroTables` (that plant fails it). The depthwise int32-bias
 refusal (parser, verbatim) is checked. Not on the boards; no generated 16x8
 TFLite module is committed (the test writes them in a temp dir).
+
+## Trainable models (phase G of the v23.0 plan, 2026-12-02, `11e5b82`, tinymind #335-#340)
+
+`trainable=` / `train_value_type=` in `emit_rust_module` (both importers;
+TFLite CLI `--train LAYER=WHAT`, `--train-value-type`). The C++ generator's
+training section (C++ lines after `weights_blob_for` up to
+`emit_model_header`: `plan_training`, `plan_deltas`, `parse_train_args`,
+`train_format`, `_train_literal`, and the dead C++ emitters) is appended to
+our `tinymind_model_codegen.py`; the stream range check now ends before
+`def emit_model_header` (ours: EOF), so it covers the blob emitters and the
+training planner too. Needed `import re` outside the range.
+
+Rust emission (`_train_parts`, after `_arena_forward`, which takes
+`keep=train.keep` for plan_memory): each trained layer static becomes
+`fn <tag>_layer(params: &Trainable) -> Ty<'_, ..>` (weights/biases fields
+replaced; `biases: None` becomes `Some(&params.x_biases)` over zeros, as the
+C++); chunks' `TAG.forward(` -> `tag_layer(params).forward(`. Scales statics
+`<TAG>_TRAIN_{WEIGHT_SCALES,INVERSE_WEIGHT_SCALES,SCALES}` for every weight
+layer (and AveragePool, a depthwise) in first..=logits, as the C++, so the
+refusals match; literals via `_train_value` (calls cg._train_literal for its
+refusals; f32 `_f32_literal`, f64 positional shortest, Q `from_raw(round)`).
+`backward` follows `_emit_backward` statement for statement (same `written`
+order for accumulate); two scratch regions via one `split_at_mut` at the
+higher offset (asserted disjoint); layer functions called as
+`<Ty<'static, ..>>::input_deltas` with the static's own type; Mean and
+AvgPool2D backward as `QAvgPool2D<kh,kw,sh,sw,pads>` from geometry (C++
+QAvgPoolBackward); max pool no mask (C++ none). C++ runs Dense as a 1x1
+QPointwiseConv2DPerChannel, ours QDense[PerChannel]: equal.
+
+Check: `example_train.py` (6 cases: pools double / q12.20, onnx digits
+(residual Add) float / q12.20, tflite digits (MEAN) double, mlp q16.16
+softmax), `scripts/cpp/onnx_train.cpp` (4 steps; hashes output, whole delta
+scratch, every trained array), `tests/onnx_train_golden.rs`. Matched on the
+first run. Per-case lr/delta shifts chosen so every array moves (lr 1/16
+saturated Q12.20 in a step or two, and lr 1/256 left pools' conv0 biases
+frozen); still one step each where pools_q12_20's channel-list weights and
+mlp's weights round to no change. Plants that fail it: accumulate always
+false, weight-op mask dropped, channel list missing its first entry, softmax
+probability x2, keep ignored in the plan, Mean accumulating onto stale
+deltas. Equivalent on this data: Mean's mask dropped (its output never
+clamps). No standalone Relu record in the test models (ONNX fuses it), so
+the Relu branch is unchecked. 16-bit train types are refused for these
+models' scales (< 128 steps), as the C++.
+

@@ -64,6 +64,15 @@ break the API).
   `gelu_qop`) run through `tests/onnx_layers_golden.rs` against the code
   generator of tinymind (C++), in weight-blob form too, and the TFLite
   importer's test adds a GELU model.
+- Both importers write trainable models (tinymind (C++) v23.0's
+  `trainable=`; the TFLite importer's `--train LAYER=WHAT` and
+  `--train-value-type`): the named dense, convolution and depthwise layers'
+  biases, weights or channels live in a `Trainable` that `forward` reads,
+  and `backward` takes one SGD step through `int8::train` from the logits'
+  deltas (`cross_entropy_deltas` for a softmax model), in `f32`, `f64` or a
+  `QValueRoundUp`, with tinymind (C++)'s plan of the arena and the delta
+  scratch. `tests/onnx_train_golden.rs` checks six cases against the code
+  generator of tinymind (C++), step by step.
 
 ### Changed
 

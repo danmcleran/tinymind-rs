@@ -55,7 +55,14 @@ keeps no trained value: `bind_weights(&blob)` checks a weight blob
 `forward` then takes; the blob goes to `--blob` (default: the module's path
 with `.bin`), with `--model-version` in its header. `--blob-for HASH` writes
 only the blob, refused unless the model's architecture has that
-`LAYOUT_HASH`. Blob and layout are tinymind (C++)'s, byte for byte.
+`LAYOUT_HASH`. Blob and layout are tinymind (C++)'s, byte for byte. `--train
+LAYER=WHAT` (repeatable; WHAT is `bias`, `weights` or a comma-separated list
+of output channels) trains those layers on the device, with
+`--train-value-type` `float` (default), `double` or `qI.F` (such as
+`q12.20`): the module gets a `Trainable` that `forward` reads, a
+`backward` that takes one SGD step from the logits' deltas, and for a
+softmax model `cross_entropy_deltas`, as tinymind (C++)'s importer's options
+of those names (see the ONNX importer's README, "On-device training").
 
 Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
 code, unchanged: TFLite Micro's integer arithmetic (requantizer multipliers
@@ -194,6 +201,10 @@ softmax covers more than one frame.
   records of tinymind (C++) v21.0 (general and transposed convolutions,
   padded pools, broadcast operations, concatenation, hard-swish, GELU), which the
   TFLite front end shares.
+- The ONNX importer's `tests/onnx_train_golden.rs` checks trainable modules
+  against tinymind (C++)'s generated `backward()`, one of them this
+  importer's, of `examples/tflite_digits_int8`'s model (an addition, a max
+  pool and MEAN on the path, trained from softmax cross-entropy).
 - `mlperf.py kws --importer` and `mlperf.py ic --importer` import the MLPerf
   Tiny DS-CNN and ResNet-8 and compare the output hash with tinymind (C++)'s.
   `mlperf.py sww` imports the MLPerf Tiny streaming wake word model both ways,

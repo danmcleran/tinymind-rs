@@ -36,18 +36,24 @@ numbers. It names this importer `ti`, as tinymind (C++)'s does its own:
 lround and quantize_multiplier are the parser's, verbatim in both.
 
 A second range is verbatim too, from the "Streaming: one new input frame per
-call." banner to the end of the file (also compared by the script): how a
-model over a window of frames runs one new frame per call (StreamPlan,
-plan_stream), which tinymind_import_onnx.py's streaming back end follows; the
-C++ code emitters that follow it (dead code here); and the weight blob
+call." banner to the end of the file, which is everything before tinymind
+(C++)'s emit_model_header (also compared by the script): how a model over a
+window of frames runs one new frame per call (StreamPlan, plan_stream), which
+tinymind_import_onnx.py's streaming back end follows; the weight blob
 (cpp/qweightblob.hpp): each record's fields in blob order (_blob_layers), the
 payload layout and the layout hash, and the blob writer (weights_blob), so a
-blob written by either importer binds into the code of both.
+blob written by either importer binds into the code of both; and on-device
+training (cpp/qtrain.hpp): the trainable= spec (plan_training,
+parse_train_args, train_format), the delta scratch plan (plan_deltas) and the
+train value constants (_train_literal), which tinymind_import_onnx.py's
+trainable back end follows. The C++ code emitters among them are dead code
+here.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -1533,3 +1539,460 @@ def weights_blob(layers, palette_bits: Optional[int] = None, palette_per_channel
 
 def weights_blob_for(layers, palette_bits, palette_per_channel):
     return weights_blob(layers, palette_bits, palette_per_channel)
+
+
+_BLOB_MEMBER = {"i8v": "const int8_t* {n};", "u8v": "const uint8_t* {n};", "i32a": "int32_t {n}[{c}];",
+                "rqa": "tinymind::Requantizer<int32_t, int8_t> {n}[{c}];",
+                "rq": "tinymind::Requantizer<int32_t, int8_t> {n};", "i32": "int32_t {n};", "i8": "int8_t {n};",
+                "f32": "float {n};"}
+
+
+def _blob_bind_line(f: BlobField, off: int) -> str:
+    at = f"payload + {off}"
+    if f.kind == "i8v":
+        return f"        params.{f.name} = reinterpret_cast<const int8_t*>({at});\n"
+    if f.kind == "u8v":
+        return f"        params.{f.name} = {at};\n"
+    if f.kind == "i32a":
+        return f"        tinymind::weight_blob::readInt32s({at}, {f.count}, params.{f.name});\n"
+    if f.kind == "rqa":
+        return f"        ok = tinymind::weight_blob::readRequantizers({at}, {f.count}, params.{f.name}) && ok;\n"
+    if f.kind == "rq":
+        return f"        ok = tinymind::weight_blob::readRequantizer({at}, params.{f.name}) && ok;\n"
+    if f.kind == "i32":
+        lo = "INT32_MIN" if f.lo == INT32_MIN else str(f.lo)
+        hi = "INT32_MAX" if f.hi == INT32_MAX else str(f.hi)
+        return f"        ok = tinymind::weight_blob::readInt32({at}, {lo}, {hi}, params.{f.name}) && ok;\n"
+    if f.kind == "i8":
+        return f"        ok = tinymind::weight_blob::readInt8({at}, params.{f.name}) && ok;\n"
+    return f"        tinymind::weight_blob::readFloat({at}, params.{f.name});\n"
+
+
+# ----------------------------------------------------------------------------
+# On-device training (cpp/qtrain.hpp): a backward() through the last layers.
+# ----------------------------------------------------------------------------
+
+# Records backward() can pass deltas through, and those it can train.
+TRAIN_WEIGHT_OPS = ("Dense", "Conv", "DepthwiseConv")
+BACKWARD_OPS = TRAIN_WEIGHT_OPS + ("AveragePool", "MaxPool", "AvgPool2D", "Mean", "Relu", "Add")
+TRAIN_VALUE_TYPES = ("float", "double", "qI.F (a signed QValue of 16 or 32 bits, e.g. q12.20)")
+
+
+def train_format(value_type: str):
+    """(fixed bits, fractional bits) of a "qI.F" train_value_type, or None for
+    float and double. Raises ValueError for anything else."""
+    if value_type in ("float", "double"):
+        return None
+    m = re.fullmatch(r"q(\d+)\.(\d+)", value_type)
+    if m is None:
+        raise ValueError(f"train_value_type must be float, double or qI.F (e.g. q12.20), not {value_type!r}")
+    fixed, frac = int(m.group(1)), int(m.group(2))
+    if fixed + frac not in (16, 32) or fixed < 2 or frac < 8:
+        raise ValueError(f"train_value_type {value_type}: a qI.F type is 16 or 32 bits wide, with at least 2 "
+                         "integer bits and 8 fractional ones (the softmax grid is 1/256)")
+    return fixed, frac
+
+
+@dataclass
+class TrainPlan:
+    first: int                 # the earliest layer backward() reaches (the earliest trained one)
+    logits: int                # the layer whose output the caller's deltas are for
+    specs: dict                # layer index -> (train biases, weight channels: None, "all" or a list)
+    keep: frozenset            # tensors backward() reads, live to the end of the model
+    delta_size: int            # ModelTrainValue elements of delta scratch
+    path: tuple = ()           # the layers backward() runs, in the order it runs them
+    delta_offsets: dict = field(default_factory=dict)   # tensor -> offset of its deltas in the scratch
+
+
+def plan_training(layers, trainable: dict) -> TrainPlan:
+    """Check a trainable= spec against the records and work out what
+    backward() walks: every layer on a path from a trained layer to the
+    logits (the model's output, or the input of a final Softmax), in reverse
+    order. A tensor that several of those layers read (a residual block's
+    input) takes the sum of their deltas.
+
+    trainable maps a layer name (as in the records, or sanitized) to "bias"
+    (its biases), "weights" (its biases and every weight) or a list of output
+    channels (its biases and those channels' weights)."""
+    if not trainable:
+        raise ValueError("trainable names no layer")
+    index = {}
+    for i, layer in enumerate(layers):
+        index[layer.name] = i
+        index[ti.sanitize(layer.name)] = i
+    specs = {}
+    for name, what in trainable.items():
+        if name not in index:
+            raise ValueError(f"trainable: no layer named {name}")
+        i = index[name]
+        layer = layers[i]
+        if layer.op_type not in TRAIN_WEIGHT_OPS or _is_general_conv(layer):
+            raise ValueError(f"{layer.name}: only dense, convolution and depthwise layers train, not "
+                             f"{'a dilated or grouped convolution' if _is_general_conv(layer) else layer.op_type}")
+        channels = _train_channels(layer)
+        if what == "bias":
+            weights = None
+        elif what == "weights":
+            weights = "all"
+        elif isinstance(what, (list, tuple)) and what:
+            weights = sorted({int(c) for c in what})
+            if weights[0] < 0 or weights[-1] >= channels:
+                raise ValueError(f"{layer.name}: trainable channels must be in 0..{channels - 1}")
+        else:
+            raise ValueError(f"{layer.name}: trainable takes \"bias\", \"weights\" or a list of channels, "
+                             f"not {what!r}")
+        specs[i] = (True, weights)
+    last = len(layers) - 1
+    logits = last - 1 if layers[last].op_type == "Softmax" else last
+    for later in layers[logits + 1:]:
+        if later.op_type != "Softmax" or list(later.sources) != [logits]:
+            raise ValueError(f"{later.name}: only a softmax may follow the logits")
+    # The layers that depend on a trained layer, and those the logits depend on.
+    downstream = set()
+    for i, layer in enumerate(layers):
+        if i in specs or any(j in downstream for j in layer.sources):
+            downstream.add(i)
+    upstream = {logits}
+    for i in range(logits, -1, -1):
+        if i in upstream:
+            upstream.update(j for j in layers[i].sources if j >= 0)
+    for i in specs:
+        if i not in upstream:
+            raise ValueError(f"{layers[i].name}: does not feed the logits, so training it changes nothing")
+    path = sorted(downstream & upstream, reverse=True)
+    for i in path:
+        layer = layers[i]
+        if layer.op_type not in BACKWARD_OPS or _is_general_conv(layer):
+            raise ValueError(f"{layer.name}: backward() cannot pass deltas through {layer.op_type}; train only "
+                             "layers after it")
+        if layer.op_type == "Add" and (layer.weight is not None or len(layer.sources) != 2):
+            raise ValueError(f"{layer.name}: backward() passes deltas through an Add of two tensors only, not a "
+                             "constant operand")
+    keep = set(path)
+    for i in path:
+        keep.update(j for j in layers[i].sources if j >= 0)
+    return TrainPlan(first=min(path), logits=logits, specs=specs, keep=frozenset(keep), delta_size=0,
+                     path=tuple(path))
+
+
+def plan_deltas(layers, sizes: dict, train: TrainPlan) -> None:
+    """Give each tensor on backward()'s path an offset in the delta scratch:
+    live from the step of its first reader (backward() runs the path in
+    reverse) to the step of the layer that wrote it, the logits from before
+    the first step, at offset 0, where the caller writes them. Greedy by
+    size, as the activation arena is planned."""
+    for i in train.path:
+        if layers[i].op_type == "Add" and any(sizes[j] != sizes[i] for j in layers[i].sources):
+            raise ValueError(f"{layers[i].name}: backward() passes deltas through an Add of two equal-sized "
+                             "tensors only, not a broadcast one")
+    step = {i: k for k, i in enumerate(train.path)}
+    on_path = set(train.path)
+    live = {train.logits: (-1, step[train.logits])}
+    for i in train.path:
+        for j in layers[i].sources:
+            if j in on_path:
+                first, last = live.get(j, (step[i], step[j]))
+                live[j] = (min(first, step[i]), step[j])
+    others = [j for j in live if j != train.logits]
+    # The bytes live at the busiest step: no plan is smaller.
+    bound = max(sum(sizes[j] for j in live if live[j][0] <= t <= live[j][1]) for t in range(-1, len(train.path)))
+
+    def place(order, from_top):
+        offsets = {train.logits: 0}
+        placed = [(0, sizes[train.logits], live[train.logits])]
+        for j in order:
+            lo, hi = live[j]
+            busy = sorted((off, off + size) for off, size, (a, b) in placed if a <= hi and lo <= b)
+            if from_top:
+                # The highest gap under the bound that holds it.
+                top, chosen = bound, None
+                for start, end in reversed(busy):
+                    if end <= top and top - end >= sizes[j]:
+                        chosen = top - sizes[j]
+                        break
+                    top = min(top, start)
+                if chosen is None:
+                    if top < sizes[j]:
+                        return None
+                    chosen = top - sizes[j]
+                offset = chosen
+            else:
+                offset = 0
+                for start, end in busy:
+                    if offset + sizes[j] <= start:
+                        break
+                    offset = max(offset, end)
+            offsets[j] = offset
+            placed.append((offset, sizes[j], live[j]))
+        return offsets
+
+    orders = [sorted(others, key=lambda j: (-sizes[j], j)), sorted(others, key=lambda j: (live[j][0], j))]
+    best = None
+    for order in orders:
+        for from_top in (False, True):
+            offsets = place(order, from_top)
+            if offsets is None:
+                continue
+            size = max(off + sizes[j] for j, off in offsets.items())
+            if best is None or size < best[0]:
+                best = (size, offsets)
+    train.delta_size, train.delta_offsets = best
+
+
+def parse_train_args(items) -> dict:
+    """The trainable= spec from command-line LAYER=WHAT items: WHAT is bias,
+    weights, or a comma-separated list of output channels."""
+    spec = {}
+    for item in items:
+        name, sep, what = item.partition("=")
+        if not sep or not name or not what:
+            raise ValueError(f"--train takes LAYER=WHAT, not {item!r}")
+        if what in ("bias", "weights"):
+            spec[name] = what
+        else:
+            try:
+                spec[name] = [int(c) for c in what.split(",")]
+            except ValueError:
+                raise ValueError(f"--train {item}: WHAT is bias, weights or a list of channels") from None
+    return spec
+
+
+def _train_channels(layer) -> int:
+    g = layer.geometry
+    if layer.op_type == "Dense":
+        return g["NumOutputs"]
+    if layer.op_type == "Conv":
+        return g["NumFilters"]
+    return g["InputChannels"]
+
+
+def _train_literal(value: float, value_type: str, what: str = "") -> str:
+    """value as a ModelTrainValue constant. For a qI.F type it is the raw word,
+    rounded to nearest; a value the format cannot hold, or (what given, a
+    scale) one it would keep to fewer than 128 steps, is refused."""
+    if value_type == "float":
+        return f"{_f32(value)!r}f"
+    fmt = train_format(value_type)
+    if fmt is None:
+        return repr(float(value))
+    fixed, frac = fmt
+    raw = int(round(value * (1 << frac)))
+    if abs(raw) >= 1 << (fixed + frac - 1):
+        raise ValueError(f"train_value_type {value_type} cannot hold {what or 'the constant'} {value!r}: "
+                         "use more integer bits")
+    if what and value != 0.0 and abs(raw) < 128:
+        raise ValueError(f"train_value_type {value_type} keeps {what} {value!r} to {abs(raw)} steps: "
+                         "use more fractional bits")
+    return f"ModelTrainValue(static_cast<ModelTrainValue::FullWidthFieldType>({raw}))"
+
+
+def _train_scales(p: list, layer, nm: str, value_type: str) -> None:
+    """The QTrainScales of a weight layer on backward()'s path."""
+    channels = _train_channels(layer)
+    scales = list(layer.weight_scales) if layer.per_channel else [layer.weight_scales[0]] * channels
+    input_what = layer.name + "'s input scale"
+    ws = ", ".join(_train_literal(v, value_type, f"{layer.name}'s weight scale") for v in scales)
+    iws = ", ".join(_train_literal(1.0 / v, value_type, f"{layer.name}'s inverse weight scale") for v in scales)
+    p.append(f"        constexpr ModelTrainValue {nm}_train_weight_scales[{channels}] = {{{ws}}};\n")
+    p.append(f"        constexpr ModelTrainValue {nm}_train_inverse_weight_scales[{channels}] = {{{iws}}};\n")
+    p.append(f"        constexpr tinymind::QTrainScales<ModelTrainValue> {nm}_train_scales = {{"
+             f"{_train_literal(layer.input_scale, value_type, input_what)}, "
+             f"{_train_literal(1.0 / layer.input_scale, value_type, 'the inverse of ' + input_what)}, "
+             f"{nm}_train_weight_scales, {nm}_train_inverse_weight_scales}};\n")
+
+
+def _make_trainable(p: list, body: list, p_start: int, b_start: int, layer, nm: str, k: str, spec) -> None:
+    """Turn a trained layer's constexpr layer object into one built in
+    forward() over the ModelTrainable params."""
+    decl = f"        constexpr {nm}_type {nm}_layer = {{"
+    hits = [j for j in range(p_start, len(p)) if p[j].startswith(decl)]
+    if len(hits) != 1:
+        raise AssertionError(f"{layer.name}: no single layer object to make trainable")
+    line = p.pop(hits[0])
+    init = line[len(f"        constexpr {nm}_type {nm}_layer = "):].rstrip().rstrip(";")
+    _, weights = spec
+    if weights is not None:
+        init = init.replace(f"{{{k}_Weights,", f"{{params.{nm}_weights,", 1)
+    bias = f"{k}_Biases" if layer.bias is not None else "nullptr"
+    init = init.replace(f", {bias}, ", f", params.{nm}_biases, ", 1)
+    init = init.replace(f"{nm}_requantizers", f"model_detail::{nm}_requantizers")
+    call = f"        model_detail::{nm}_layer.forward("
+    for j in range(b_start, len(body)):
+        if body[j].startswith(call):
+            body[j] = (f"        {{\n            const model_detail::{nm}_type {nm}_layer = {init};\n"
+                       f"            {nm}_layer.forward(" + body[j][len(call):].rstrip("\n") + "\n        }\n")
+            return
+    raise AssertionError(f"{layer.name}: no forward() call to make trainable")
+
+
+def _emit_training(p: list, layers, sizes: dict, train: TrainPlan, value_type: str) -> None:
+    """ModelTrainable, initTrainable() and crossEntropyDeltas()."""
+    last = len(layers) - 1
+    p.append("\n    // Training (cpp/qtrain.hpp). The trained parameters live in a ModelTrainable in\n"
+             "    // RAM, which forward() reads; initTrainable() fills it with the shipped values.\n"
+             "    // After forward(), backward() takes the deltas (-dL/dz, in real units) of the\n"
+             "    // logits, the output of layer kModelLogitLayer, in the first kModelLogitSize\n"
+             "    // elements of deltas (kModelDeltaSize elements of caller-owned scratch), and\n"
+             "    // takes one SGD step on every trained parameter. The arena and the input\n"
+             "    // must be left as forward() left them.\n")
+    p.append(f"    constexpr std::size_t kModelTrainFirstLayer = {train.first};\n")
+    p.append(f"    constexpr std::size_t kModelLogitLayer      = {train.logits};\n")
+    p.append(f"    constexpr std::size_t kModelLogitSize       = {sizes[train.logits]};\n")
+    p.append(f"    constexpr std::size_t kModelDeltaSize       = {train.delta_size};\n\n")
+    p.append("    struct ModelTrainable\n    {\n")
+    trained_bytes = 0
+    for i in sorted(train.specs):
+        layer = layers[i]
+        nm = ti.sanitize(layer.name)
+        channels = _train_channels(layer)
+        p.append(f"        int32_t {nm}_biases[{channels}];\n")
+        trained_bytes += 4 * channels
+        if train.specs[i][1] is not None:
+            p.append(f"        int8_t {nm}_weights[{layer.weight.size}];\n")
+            trained_bytes += int(layer.weight.size)
+    p.append("    };\n\n")
+    p.append("    inline void initTrainable(ModelTrainable& params)\n    {\n")
+    for i in sorted(train.specs):
+        layer = layers[i]
+        nm = ti.sanitize(layer.name)
+        k = f"k{nm}"
+        channels = _train_channels(layer)
+        if layer.bias is not None:
+            p.append(f"        for (std::size_t c = 0; c < {channels}; ++c)\n        {{\n"
+                     f"            params.{nm}_biases[c] = {k}_Biases[c];\n        }}\n")
+        else:
+            p.append(f"        for (std::size_t c = 0; c < {channels}; ++c)\n        {{\n"
+                     f"            params.{nm}_biases[c] = 0;\n        }}\n")
+        if train.specs[i][1] is not None:
+            p.append(f"        for (std::size_t w = 0; w < {layer.weight.size}; ++w)\n        {{\n"
+                     f"            params.{nm}_weights[w] = {k}_Weights[w];\n        }}\n")
+    p.append("    }\n\n")
+    if layers[last].op_type == "Softmax":
+        beta = layers[last].beta
+        p.append("    /**\n"
+                 "     * The logits' deltas for softmax cross-entropy against class label, from the\n"
+                 "     * model's softmax output: beta x (target - probability).\n"
+                 "     */\n")
+        p.append(f"    inline void crossEntropyDeltas(const int8_t* output, std::size_t label, ModelTrainValue* deltas)\n"
+                 "    {\n"
+                 f"        for (std::size_t k = 0; k < {sizes[last]}; ++k)\n        {{\n")
+        fmt = train_format(value_type)
+        if fmt is None:
+            p.append(f"            const ModelTrainValue probability = static_cast<ModelTrainValue>(output[k] - "
+                     f"({SOFTMAX_OUTPUT_ZERO_POINT})) * {_train_literal(SOFTMAX_OUTPUT_SCALE, value_type)};\n")
+        else:
+            # The softmax grid is 1/256: the probability's raw word is the
+            # output's offset from its zero point, shifted to the format.
+            p.append("            const ModelTrainValue probability(static_cast<ModelTrainValue::FullWidthFieldType>(\n"
+                     f"                static_cast<int32_t>(output[k] - ({SOFTMAX_OUTPUT_ZERO_POINT})) * {1 << (fmt[1] - 8)}));\n")
+        p.append(f"            const ModelTrainValue target = (k == label) ? {_train_literal(1.0, value_type)} : "
+                 f"{_train_literal(0.0, value_type)};\n")
+        if beta == 1.0:
+            p.append("            deltas[k] = target - probability;\n")
+        else:
+            p.append(f"            deltas[k] = {_train_literal(beta, value_type)} * (target - probability);\n")
+        p.append("        }\n    }\n\n")
+    p.append(f"    constexpr std::size_t kModelTrainableBytes = {trained_bytes};\n\n")
+
+
+def _emit_backward(p: list, layers, sizes: dict, train: TrainPlan, ptr) -> None:
+    """backward(): from the logits' deltas down every layer on the path, in
+    reverse order. Each tensor's deltas live at their planned offset in the
+    scratch; a tensor that several layers read is written by the first of
+    them to run and added to by the rest."""
+    p.append("    /**\n"
+             "     * One SGD step on every trained parameter, from deltas[0, kModelLogitSize): the\n"
+             "     * logits' deltas, -dL/dz in real units (crossEntropyDeltas() writes them for a\n"
+             "     * softmax model). Run it after forward() with the same params, input, output and\n"
+             "     * arena, left as forward() left them. deltas is kModelDeltaSize elements of\n"
+             "     * scratch and is overwritten.\n"
+             "     */\n")
+    p.append("    inline void backward(ModelTrainable& params, const int8_t* input, const int8_t* output, int8_t* arena,\n"
+             "                         ModelTrainValue* deltas, const ModelTrainValue learningRate)\n    {\n"
+             "        (void)params;\n        (void)input;\n        (void)output;\n        (void)arena;\n"
+             "        (void)learningRate;\n")
+    on_path = set(train.path)
+    written = {train.logits}
+
+    def at(j: int) -> str:
+        offset = train.delta_offsets[j]
+        return "deltas" if offset == 0 else f"(deltas + {offset})"
+
+    def target(j: int):
+        """The deltas of source j and whether they are added to."""
+        accumulate = j in written
+        written.add(j)
+        return at(j), "true" if accumulate else "false"
+
+    def copy_down(d: str, n: int, j: int) -> None:
+        dst, accumulate = target(j)
+        op = "+=" if accumulate == "true" else "="
+        p.append(f"        for (std::size_t k = 0; k < {n}; ++k)\n        {{\n"
+                 f"            {dst}[k] {op} {d}[k];\n        }}\n")
+
+    for i in train.path:
+        layer = layers[i]
+        nm = ti.sanitize(layer.name)
+        k = f"k{nm}"
+        g = layer.geometry
+        out = ptr(i)
+        src = ptr(layer.sources[0])
+        n = sizes[i]
+        d = at(i)
+        below = [j for j in layer.sources if j in on_path]
+        reads = ", ".join("input" if j < 0 else ti.sanitize(layers[j].name) for j in layer.sources)
+        p.append(f"        // [{i}] {layer.op_type} {nm} <- {reads}\n")
+        if layer.op_type in TRAIN_WEIGHT_OPS or layer.op_type == "AveragePool":
+            spec = train.specs.get(i)
+            weights = (f"params.{nm}_weights" if spec is not None and spec[1] is not None else f"{k}_Weights")
+            back = f"tinymind::QBackward<model_detail::{nm}_type, ModelTrainValue>"
+            p.append(f"        tinymind::qMaskClampedDeltas<int8_t, ModelTrainValue>({out}, {layer.act_min}, "
+                     f"{layer.act_max}, {n}, {d});\n")
+            if below:
+                dst, accumulate = target(below[0])
+                p.append(f"        {back}::inputDeltas({weights}, model_detail::{nm}_train_scales, {d}, {dst}, "
+                         f"{accumulate});\n")
+            if spec is not None:
+                p.append(f"        {back}::updateBiases(params.{nm}_biases, model_detail::{nm}_train_scales, {d}, "
+                         "learningRate);\n")
+                if spec[1] is not None:
+                    if spec[1] == "all":
+                        chans, count = "nullptr", 0
+                    else:
+                        chans, count = f"model_detail::{nm}_train_channels", len(spec[1])
+                    p.append(f"        {back}::updateWeights(params.{nm}_weights, {src}, {layer.input_zp}, "
+                             f"model_detail::{nm}_train_scales, {d}, learningRate, {chans}, {count});\n")
+        elif layer.op_type == "Relu":
+            p.append(f"        tinymind::qMaskClampedDeltas<int8_t, ModelTrainValue>({out}, {layer.output_zp}, 127, "
+                     f"{n}, {d});\n")
+            if below:
+                copy_down(d, n, below[0])
+        elif layer.op_type == "Add":
+            # out = a + b in real units: each operand takes the masked deltas.
+            p.append(f"        tinymind::qMaskClampedDeltas<int8_t, ModelTrainValue>({out}, {layer.act_min}, "
+                     f"{layer.act_max}, {n}, {d});\n")
+            for j in below:
+                copy_down(d, n, j)
+        elif layer.op_type == "MaxPool":
+            if below:
+                dst, accumulate = target(below[0])
+                p.append(f"        tinymind::QMaxPoolBackward<ModelTrainValue, {g['InputHeight']}, {g['InputWidth']}, "
+                         f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {g['StrideH']}, "
+                         f"{g['StrideW']}, {g.get('PadTop', 0)}, {g.get('PadBottom', 0)}, {g.get('PadLeft', 0)}, "
+                         f"{g.get('PadRight', 0)}>::inputDeltas({src}, {out}, {d}, {dst}, {accumulate});\n")
+        else:   # AvgPool2D, Mean
+            if layer.op_type == "Mean":
+                kh, kw, sh, sw, pads = g["InputHeight"], g["InputWidth"], 1, 1, (0, 0, 0, 0)
+            else:
+                kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
+                pads = tuple(g.get(x, 0) for x in ("PadTop", "PadBottom", "PadLeft", "PadRight"))
+            p.append(f"        tinymind::qMaskClampedDeltas<int8_t, ModelTrainValue>({out}, {layer.act_min}, "
+                     f"{layer.act_max}, {n}, {d});\n")
+            if below:
+                dst, accumulate = target(below[0])
+                p.append(f"        tinymind::QAvgPoolBackward<ModelTrainValue, {g['InputHeight']}, {g['InputWidth']}, "
+                         f"{g['InputChannels']}, {kh}, {kw}, {sh}, {sw}, {pads[0]}, {pads[1]}, {pads[2]}, "
+                         f"{pads[3]}>::inputDeltas({d}, {dst}, {accumulate});\n")
+    p.append("    }\n")
+
+

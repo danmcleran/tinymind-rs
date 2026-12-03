@@ -1124,6 +1124,42 @@ for f in se_blob dilgroup_blob tconv_blob pools_blob bcadd_blob pools_palette_bl
   fi
 done
 
+echo "== onnx_train (ONNX importer, tinymind v23.0's trainable models)"
+# Needs onnx in PYTHON. The cases of tools/import_onnx/example_train.py (the
+# pools model trained in double and Q12.20, tinymind's digits model, with its
+# residual Add, in float and Q12.20, its TFLite digits model, with MEAN, in
+# double, the MLP's last Linear in Q16.16; the last two from softmax
+# cross-entropy) go through tinymind's own code generator with
+# trainable= into train_<case>.hpp; onnx_train.cpp runs four forward and
+# backward() steps of each and hashes the output, the delta scratch and every
+# trained array. tests/onnx_train_golden.rs runs the Rust modules against the
+# same golden. -ffp-contract=off: the float and double cases must not fuse
+# multiply-adds (g++ 15 on CI builds for x86-64-v3, which has FMA).
+mkdir -p "$TMP/onnx_train"
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_train.py" --cpp "$TMP/onnx_train" >/dev/null
+g++ -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/onnx_train/onnx_train" "$ROOT/scripts/cpp/onnx_train.cpp" \
+  -I"$TMP/onnx_train" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1
+"$TMP/onnx_train/onnx_train" > "$TMP/onnx_train/stdout.txt"
+if cmp -s "$TMP/onnx_train/stdout.txt" "$ROOT/tests/golden/onnx_train/stdout.txt"; then
+  same "onnx_train stdout.txt (C++ vs tests/golden/onnx_train)"
+else
+  echo "DIFFERENT  onnx_train stdout.txt (C++ vs tests/golden/onnx_train)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test onnx_train_golden >/dev/null 2>&1 \
+  && same "onnx_train Rust vs tests/golden/onnx_train" \
+  || { echo "DIFFERENT  onnx_train Rust vs tests/golden/onnx_train"; status=1; }
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_train.py" --rust "$TMP/onnx_train/rs" >/dev/null
+for f in pools_double pools_q12_20 digits_float digits_q12_20 tflite_digits_double mlp_q16_16; do
+  if cmp -s "$TMP/onnx_train/rs/$f.rs" "$ROOT/tests/onnx_train/$f.rs"; then
+    same "onnx_train tests/onnx_train/$f.rs (regenerated)"
+  else
+    echo "DIFFERENT  onnx_train tests/onnx_train/$f.rs (regenerated)"
+    status=1
+  fi
+done
+
 # The arena planner, the int4 and 16x8 helpers and the palette clustering
 # are tinymind's code generator's, unchanged: everything from its "Static
 # memory planning" banner to the end of pack_palette_indices (v21.0, #319).
@@ -1346,13 +1382,15 @@ done
 # call." banner through plan_stream, the helpers after it, and the weight-blob
 # section (_blob_layers, the layout hash, weights_blob) to the end of
 # weights_blob_for (v21.0, #320).
-stream_range() { awk '/^# Streaming: one new input frame per call\./{p=1} p{print} p && /^    return weights_blob\(layers, palette_bits, palette_per_channel\)$/{exit}' "$1"; }
+# The range ends before tinymind's emit_model_header (in ours, at the end of
+# the file): it takes in the weight blob and the on-device training planner.
+stream_range() { awk '/^# Streaming: one new input frame per call\./{p=1} /^def emit_model_header/{exit} p{print}' "$1"; }
 if [ -n "$(stream_range "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py")" ] && \
    cmp -s <(stream_range "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py") \
           <(stream_range "$ROOT/tools/import_onnx/tinymind_model_codegen.py"); then
-  same "import_onnx streaming planner and weight-blob writer (tinymind's plan_stream and weights_blob, verbatim)"
+  same "import_onnx streaming planner, weight-blob writer and training planner (tinymind's plan_stream, weights_blob and plan_training, verbatim)"
 else
-  echo "DIFFERENT  import_onnx streaming planner and weight-blob writer vs tinymind's apps/import_onnx/tinymind_model_codegen.py"
+  echo "DIFFERENT  import_onnx streaming planner, weight-blob writer and training planner vs tinymind's apps/import_onnx/tinymind_model_codegen.py"
   status=1
 fi
 
@@ -1555,6 +1593,8 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp "$TMP/onnx/cpp.txt" "$KEEP_CPP_OUTPUT/imported_onnx/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/onnx_layers"
   cp "$TMP/onnx_layers/stdout.txt" "$KEEP_CPP_OUTPUT/onnx_layers/stdout.txt"
+  mkdir -p "$KEEP_CPP_OUTPUT/onnx_train"
+  cp "$TMP/onnx_train/stdout.txt" "$KEEP_CPP_OUTPUT/onnx_train/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/conv"
   cp "$TMP/conv/stdout.txt" "$KEEP_CPP_OUTPUT/conv/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/compose"

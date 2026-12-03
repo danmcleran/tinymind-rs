@@ -1400,7 +1400,8 @@ def _flat(expr: str, is_map: bool) -> str:
     return f"{expr}.as_flattened().as_flattened()" if is_map else f"&{expr}[..]"
 
 
-def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int, grids, stream=None):
+def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int, grids, stream=None,
+                   keep: frozenset = frozenset()):
     """The plan constants and the per-layer code of an arena module (see
     emit_rust_module's arena and streaming options): tinymind (C++)'s
     plan_memory over the same byte sizes its generator uses (elements times
@@ -1420,7 +1421,7 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
     sizes = {j: int(np.prod(shapes[j][1:])) for j in [-1] + list(range(n))}
     hist = stream.history if stream is not None else {}
     plan = cg.plan_memory(layers, {j: v * elem for j, v in sizes.items()}, alignment=4, in_place=True,
-                          skip=frozenset(hist))
+                          skip=frozenset(hist), keep=keep)
     cg.check_plan(plan)
     buffer_of = {i: b for b in plan.buffers for i in b.layers}
     inp = "frame" if stream is not None else "input"
@@ -1851,6 +1852,342 @@ fn blob_view4<const A: usize, const B: usize, const C: usize, const D: usize>(
 """.split("\n")
 
 
+# On-device training (emit_rust_module's trainable): the layer types a
+# trained layer runs as, all of which int8::train gives a backward pass.
+_TRAIN_LAYER_TYPES = ("QDense", "QDensePerChannel", "QConv2D", "QConv2DPerChannel", "QPointwiseConv2D",
+                      "QPointwiseConv2DPerChannel", "QDepthwiseConv2D")
+
+
+def _train_value(value: float, value_type: str, what: str = "") -> str:
+    """value as a TrainValue constant: tinymind (C++)'s _train_literal (its
+    refusals, and for a qI.F type the same raw word, rounded to nearest)
+    written in Rust."""
+    import numpy as np
+
+    cg = _codegen()
+    cg._train_literal(value, value_type, what)
+    if value_type == "float":
+        return _f32_literal(value)
+    if value_type == "double":
+        s = np.format_float_positional(np.float64(value), unique=True, trim="0")
+        return s + "0" if s.endswith(".") else s
+    _, frac = cg.train_format(value_type)
+    return f"TrainValue::from_raw({int(round(value * (1 << frac)))})"
+
+
+def _train_value_type(value_type: str) -> str:
+    """The Rust type of a train_value_type: f32, f64, or the round-half-up
+    QValue tinymind (C++)'s generator uses (QValue<I, F, true, RoundUpPolicy>)."""
+    fmt = _codegen().train_format(value_type)
+    if fmt is None:
+        return "f32" if value_type == "float" else "f64"
+    fixed, frac = fmt
+    return f"QValueRoundUp<{'i32' if fixed + frac == 32 else 'i16'}, {frac}>"
+
+
+def _train_parts(layers, train, decls: list, decl_start: list, chunks: list, shapes, plan,
+                 value_type: str) -> dict:
+    """The trainable form of an arena module (emit_rust_module's trainable),
+    from the module it would write otherwise, as tinymind (C++)'s generator
+    writes model.hpp's (its _make_trainable, _train_scales, _emit_training and
+    _emit_backward, in tinymind_model_codegen.py): the trained layers' biases
+    and weights move into a `Trainable` that `forward` reads, each trained
+    layer static becomes a function building the layer over it, and
+    `backward` walks train.path (plan_training, verbatim) with the deltas at
+    the offsets plan_deltas (verbatim) gives them."""
+    import numpy as np
+
+    cg = _codegen()
+    n = len(layers)
+    last = n - 1
+    sizes = {j: int(np.prod(shapes[j][1:])) for j in [-1] + list(range(n))}
+    cg.plan_deltas(layers, sizes, train)
+    bounds = decl_start + [len(decls)]
+
+    # Each layer's statics: (index in decls, name, type, initializer).
+    statics: dict[int, list] = {}
+    for i in range(n):
+        statics[i] = []
+        for k in range(bounds[i], bounds[i + 1]):
+            body = "\n".join(x for x in decls[k].strip().split("\n") if not x.startswith("///")).strip()
+            if body.startswith("static "):
+                m = _STATIC_DECL.match(body)
+                if m is None:
+                    raise ValueError(f"{layers[i].name}: cannot read the static {body[:60]!r}")
+                statics[i].append((k, m.group(1), m.group(2), m.group(3).strip()))
+
+    def layer_static(i):
+        hits = [s for s in statics[i] if s[2].split("<")[0] in _TRAIN_LAYER_TYPES]
+        if len(hits) != 1:
+            raise AssertionError(f"{layers[i].name}: no single layer static")
+        return hits[0]
+
+    def weights_static(i):
+        hits = [s for s in statics[i] if s[1].endswith("_WEIGHTS")]
+        if len(hits) != 1:
+            raise AssertionError(f"{layers[i].name}: no single weights static")
+        return hits[0]
+
+    decls = list(decls)
+    chunks = [list(c) for c in chunks]
+    weight_ops = cg.TRAIN_WEIGHT_OPS + ("AveragePool",)
+
+    # The trained layers: a function over `params` in place of the static.
+    fields = []
+    trained_bytes = 0
+    for i in sorted(train.specs):
+        layer = layers[i]
+        k, tag, ty, init = layer_static(i)
+        t = tag.lower()
+        channels = cg._train_channels(layer)
+        _, wname, wty, _ = weights_static(i)
+        fields.append((f"{t}_biases", f"[i32; {channels}]",
+                       f"{tag}_BIASES" if layer.bias is not None else f"[0; {channels}]"))
+        trained_bytes += 4 * channels
+        if train.specs[i][1] is not None:
+            fields.append((f"{t}_weights", wty, wname))
+            trained_bytes += int(layer.weight.size)
+            new = init.replace(f"weights: &{wname},", f"weights: &params.{t}_weights,", 1)
+            if new == init:
+                raise AssertionError(f"{layer.name}: no weights field in {init[:60]!r}")
+            init = new
+        old_b = f"biases: Some(&{tag}_BIASES)," if layer.bias is not None else "biases: None,"
+        new = init.replace(old_b, f"biases: Some(&params.{t}_biases),", 1)
+        if new == init:
+            raise AssertionError(f"{layer.name}: no biases field in {init[:60]!r}")
+        decls[k] = (f"fn {t}_layer(params: &Trainable) -> {ty.replace(chr(39) + 'static', chr(39) + '_')} {{\n"
+                    f"    {new}\n}}\n")
+        hit = False
+        for c, line in enumerate(chunks[i]):
+            new_line = re.sub(rf"\b{tag}\.forward\(", f"{t}_layer(params).forward(", line)
+            hit = hit or new_line != line
+            chunks[i][c] = new_line
+        if not hit:
+            raise AssertionError(f"{layer.name}: no forward() call to make trainable")
+
+    # Scales for backward(), as tinymind (C++)'s generator writes them: every
+    # weight layer from the first trained one to the logits.
+    tv = "TrainValue"
+    scale_lines = ["// Scales for `backward` (tinymind (C++)'s generator writes the same values)."]
+    scales_of = {}
+    for i in range(train.first, train.logits + 1):
+        layer = layers[i]
+        if layer.op_type in weight_ops:
+            k, tag, ty, _ = (layer_static(i) if layer.op_type != "AveragePool"
+                             else next(s for s in statics[i] if s[2].startswith("QDepthwiseConv2D")))
+            channels = cg._train_channels(layer)
+            scales = (list(layer.weight_scales) if layer.per_channel
+                      else [layer.weight_scales[0]] * channels)
+            input_what = layer.name + "'s input scale"
+            ws = ", ".join(_train_value(v, value_type, f"{layer.name}'s weight scale") for v in scales)
+            iws = ", ".join(_train_value(1.0 / v, value_type, f"{layer.name}'s inverse weight scale")
+                            for v in scales)
+            scale_lines += [
+                f"static {tag}_TRAIN_WEIGHT_SCALES: [{tv}; {channels}] = [{ws}];",
+                f"static {tag}_TRAIN_INVERSE_WEIGHT_SCALES: [{tv}; {channels}] = [{iws}];",
+                f"static {tag}_TRAIN_SCALES: QTrainScales<'static, {tv}, {channels}> = QTrainScales {{ "
+                f"input_scale: {_train_value(layer.input_scale, value_type, input_what)}, "
+                f"inverse_input_scale: "
+                f"{_train_value(1.0 / layer.input_scale, value_type, 'the inverse of ' + input_what)}, "
+                f"weight_scales: &{tag}_TRAIN_WEIGHT_SCALES, "
+                f"inverse_weight_scales: &{tag}_TRAIN_INVERSE_WEIGHT_SCALES }};"]
+            scales_of[i] = (tag, ty)
+        spec = train.specs.get(i)
+        if spec is not None and isinstance(spec[1], list):
+            tag = layer_static(i)[1]
+            scale_lines.append(f"static {tag}_TRAIN_CHANNELS: [u16; {len(spec[1])}] = "
+                               f"[{', '.join(str(c) for c in spec[1])}];")
+    scale_lines.append("")
+
+    # The Trainable params, the constants, and the softmax cross-entropy deltas.
+    lines = [f"/// The value type `backward` computes in ({value_type}).",
+             f"pub type TrainValue = {_train_value_type(value_type)};",
+             "/// The earliest layer `backward` reaches (the earliest trained one).",
+             f"pub const TRAIN_FIRST_LAYER: usize = {train.first};",
+             "/// The layer whose output the deltas `backward` takes are for (the logits).",
+             f"pub const LOGIT_LAYER: usize = {train.logits};",
+             "/// Values of the logits (the deltas `backward` takes first).",
+             f"pub const LOGIT_SIZE: usize = {sizes[train.logits]};",
+             "/// Values of delta scratch `backward` takes.",
+             f"pub const DELTA_SIZE: usize = {train.delta_size};",
+             "/// Bytes of trained values in a [`Trainable`].",
+             f"pub const TRAINABLE_BYTES: usize = {trained_bytes};",
+             "",
+             "/// The trained biases and weights, in RAM: `forward` reads them, and `backward`",
+             "/// takes one SGD step on them. [`Trainable::new`] gives the shipped values.",
+             "#[derive(Clone, Debug)]",
+             "pub struct Trainable {"]
+    for name, ty, _ in fields:
+        lines += [f"    /// `{name}`.", f"    pub {name}: {ty},"]
+    lines += ["}", "",
+              "impl Trainable {",
+              "    /// The shipped values (tinymind (C++)'s `initTrainable`).",
+              "    pub fn new() -> Self {",
+              "        Trainable {"]
+    lines += [f"            {name}: {init}," for name, _, init in fields]
+    lines += ["        }", "    }", "}", "",
+              "impl Default for Trainable {",
+              "    fn default() -> Self {",
+              "        Self::new()",
+              "    }",
+              "}", ""]
+    if layers[last].op_type == "Softmax":
+        beta = layers[last].beta
+        zp = cg.SOFTMAX_OUTPUT_ZERO_POINT
+        fmt = cg.train_format(value_type)
+        offset = f"(i32::from(y) - ({zp}))"
+        if fmt is None:
+            prob = f"{offset} as {tv} * {_train_value(cg.SOFTMAX_OUTPUT_SCALE, value_type)}"
+        else:
+            # The softmax grid is 1/256: the probability's raw word is the
+            # output's offset from its zero point, shifted to the format.
+            raw = offset if fmt[1] == 8 else f"{offset} * {1 << (fmt[1] - 8)}"
+            prob = f"{tv}::from_raw({raw}{' as i16' if fmt[0] + fmt[1] == 16 else ''})"
+        diff = "target - probability"
+        lines += ["/// The logits' deltas for softmax cross-entropy against class `label`, from the",
+                  "/// model's softmax output: beta x (target - probability) (tinymind (C++)'s",
+                  "/// `crossEntropyDeltas`).",
+                  "pub fn cross_entropy_deltas(output: &Output, label: usize, deltas: &mut [TrainValue]) {",
+                  "    for (k, (d, &y)) in deltas.iter_mut().zip(output.iter()).enumerate() {",
+                  f"        let probability = {prob};",
+                  f"        let target = if k == label {{ {_train_value(1.0, value_type)} }} else {{ "
+                  f"{_train_value(0.0, value_type)} }};",
+                  f"        *d = {diff if beta == 1.0 else _train_value(beta, value_type) + ' * (' + diff + ')'};",
+                  "    }", "}", ""]
+
+    # backward(): tinymind (C++)'s _emit_backward, statement for statement.
+    on_path = set(train.path)
+    written = {train.logits}
+    off = train.delta_offsets
+
+    def target(j):
+        accumulate = j in written
+        written.add(j)
+        return "true" if accumulate else "false"
+
+    def typed(d, s, mut=False):
+        f = ("view" if d[0] == "map" else "view1") + ("_mut" if mut else "")
+        return f"{f}::<_, {', '.join(str(v) for v in d[1:])}>({s})"
+
+    def out_flat(i):
+        if i == last:
+            return _flat("output", shapes[i][0] == "map")
+        return f"&arena[{plan.offsets[i]}..{plan.offsets[i] + sizes[i]}]"
+
+    def out_view(i):
+        return "output" if i == last else typed(shapes[i], f"&arena[{plan.offsets[i]}..{plan.offsets[i] + sizes[i]}]")
+
+    def in_dims(i):
+        """The dimensions layer i reads its first input with."""
+        g = layers[i].geometry
+        if layers[i].op_type == "Dense":
+            return ("vec", g["NumInputs"])
+        return ("map", g["InputHeight"], g["InputWidth"], g["InputChannels"])
+
+    def src_view(i):
+        j, d = layers[i].sources[0], in_dims(i)
+        if j < 0:
+            return _flat_input(shapes, d[1]) if d[0] == "vec" else "input"
+        return typed(d, f"&arena[{plan.offsets[j]}..{plan.offsets[j] + sizes[j]}]")
+
+    def d_view(i, d=None):
+        return typed(d or shapes[i], f"&deltas[{off[i]}..{off[i] + sizes[i]}]")
+
+    def split(i, j, stmt, d_dims=None, dst_dims=None):
+        """stmt with {d} (layer i's deltas) and {dst} (tensor j's, writable)
+        from the two halves of the scratch."""
+        ai, ni, aj, nj = off[i], sizes[i], off[j], sizes[j]
+        if not (ai + ni <= aj or aj + nj <= ai):
+            raise AssertionError(f"deltas of {layers[i].name} and {layers[j].name} overlap")
+        if ai < aj:
+            d, dst = f"&lo[{ai}..{ai + ni}]", f"&mut hi[..{nj}]"
+        else:
+            d, dst = f"&hi[..{ni}]", f"&mut lo[{aj}..{aj + nj}]"
+        if d_dims is not None:
+            d, dst = typed(d_dims, d), typed(dst_dims, dst, mut=True)
+        return ["{", f"    let (lo, hi) = deltas.split_at_mut({max(ai, aj)});",
+                "    " + stmt.replace("{d}", d).replace("{dst}", dst), "}"]
+
+    def copy_down(i, j):
+        op = "+=" if target(j) == "true" else "="
+        return split(i, j, f"for (t, &s) in {{dst}}.iter_mut().zip({{d}}) {{ *t {op} s; }}")
+
+    def mask(i, lo, hi):
+        return f"mask_clamped_deltas({out_flat(i)}, {lo}, {hi}, &mut deltas[{off[i]}..{off[i] + sizes[i]}]);"
+
+    body = []
+    for i in train.path:
+        layer = layers[i]
+        op = layer.op_type
+        g = layer.geometry
+        below = [j for j in layer.sources if j in on_path]
+        reads = ", ".join("input" if j < 0 else sanitize(layers[j].name) for j in layer.sources)
+        body.append(f"// [{i}] {op} {sanitize(layer.name)} <- {reads}")
+        if op in weight_ops:
+            tag, ty = scales_of[i]
+            spec = train.specs.get(i)
+            t = tag.lower()
+            weights = (f"&params.{t}_weights" if spec is not None and spec[1] is not None
+                       else f"&{tag}_WEIGHTS")
+            body.append(mask(i, layer.act_min, layer.act_max))
+            if below:
+                acc = target(below[0])
+                body += split(i, below[0], f"<{ty}>::input_deltas({weights}, &{tag}_TRAIN_SCALES, {{d}}, "
+                                           f"{{dst}}, {acc});", shapes[i], in_dims(i))
+            if spec is not None:
+                body.append(f"<{ty}>::update_biases(&mut params.{t}_biases, &{tag}_TRAIN_SCALES, {d_view(i)}, "
+                            "learning_rate);")
+                if spec[1] is not None:
+                    chans = "None" if spec[1] == "all" else f"Some(&{tag}_TRAIN_CHANNELS)"
+                    body.append(f"<{ty}>::update_weights(&mut params.{t}_weights, {src_view(i)}, {layer.input_zp}, "
+                                f"&{tag}_TRAIN_SCALES, {d_view(i)}, learning_rate, {chans});")
+        elif op == "Relu":
+            body.append(mask(i, layer.output_zp, 127))
+            if below:
+                body += copy_down(i, below[0])
+        elif op == "Add":
+            body.append(mask(i, layer.act_min, layer.act_max))
+            for j in below:
+                body += copy_down(i, j)
+        elif op == "MaxPool":
+            if below:
+                ty = next(s[2] for s in statics[i] if s[2].startswith("QMaxPool2D"))
+                acc = target(below[0])
+                body += split(i, below[0], f"<{ty}>::input_deltas({src_view(i)}, {out_view(i)}, {{d}}, {{dst}}, "
+                                           f"{acc});", shapes[i], in_dims(i))
+        else:  # AvgPool2D, Mean
+            if op == "Mean":
+                kh, kw, sh, sw, pads = g["InputHeight"], g["InputWidth"], 1, 1, (0, 0, 0, 0)
+            else:
+                kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
+                pads = tuple(g.get(x, 0) for x in ("PadTop", "PadBottom", "PadLeft", "PadRight"))
+            body.append(mask(i, layer.act_min, layer.act_max))
+            if below:
+                acc = target(below[0])
+                ty = f"QAvgPool2D<{kh}, {kw}, {sh}, {sw}, {', '.join(str(p) for p in pads)}>"
+                body += split(i, below[0], f"<{ty}>::input_deltas({{d}}, {{dst}}, {acc});", shapes[i], in_dims(i))
+    backward = ["/// One SGD step on every trained value, from `deltas[..LOGIT_SIZE]`: the logits'",
+                "/// deltas, -dL/dz in real units"
+                + (" ([`cross_entropy_deltas`] writes them for this softmax" if layers[last].op_type == "Softmax"
+                   else ""),
+                *(["/// model)."] if layers[last].op_type == "Softmax" else []),
+                "/// Run it after [`forward`] with the same `params`, `input`, `output` and `arena`,",
+                "/// left as `forward` left them. `deltas` is scratch and is overwritten (tinymind",
+                "/// (C++)'s generated `backward`, step for step).",
+                "pub fn backward(",
+                "    params: &mut Trainable,",
+                "    input: &Input,",
+                "    output: &Output,",
+                "    arena: &Arena,",
+                f"    deltas: &mut [{tv}; DELTA_SIZE],",
+                f"    learning_rate: {tv},",
+                ") {",
+                "    let _ = (input, output, arena);"]
+    backward += ["    " + x if x else x for x in body] + ["}"]
+    return {"decls": decls, "chunks": chunks, "scales": scale_lines, "lines": lines, "backward": backward,
+            "trained_bytes": trained_bytes}
+
+
 def _flat_input(shapes, count):
     if shapes[-1][0] == "map":
         return f"input.as_flattened().as_flattened().first_chunk::<{count}>().expect(\"{count} values\")"
@@ -1876,7 +2213,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
                      activation_bits: int = 8, arena: bool = False, source: str = "onnx",
                      streaming: bool = False, palette_bits: Optional[int] = None,
-                     palette_per_channel: bool = True, weights_blob: bool = False) -> None:
+                     palette_per_channel: bool = True, weights_blob: bool = False,
+                     trainable: Optional[dict] = None, train_value_type: str = "float") -> None:
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -1957,7 +2295,20 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     offsets and the LAYOUT_HASH come from tinymind (C++)'s own `_blob_layers`
     (tinymind_model_codegen.py, verbatim), so a blob written by either
     project's `weights_blob()` binds into the module, and `forward` takes the
-    params: `forward(&params, &input, &mut arena)`."""
+    params: `forward(&params, &input, &mut arena)`.
+
+    trainable (needs arena; int8 activations and weights, no streaming or
+    weights_blob): train these layers on the device (`tinymind::int8::train`),
+    as tinymind (C++)'s generator does with the same option and the same plan
+    (plan_training and plan_deltas, verbatim in tinymind_model_codegen.py):
+    trainable maps a layer name to "bias", "weights" or a list of output
+    channels. Their biases (and weights) live in a `Trainable` that
+    `forward(&params, &input, &mut arena)` reads; every tensor backward reads
+    stays live in the arena to the end of the model; `backward(&mut params,
+    &input, &output, &arena, &mut deltas, learning_rate)` takes the logits'
+    deltas and one SGD step, in train_value_type ("float", "double" or a
+    "qI.F" QValueRoundUp); a model ending in Softmax also gets
+    `cross_entropy_deltas`."""
     import numpy as np
 
     if source not in ("onnx", "tflite"):
@@ -1998,6 +2349,17 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                          "activation_bits=16, int4_dense, int4_conv and streaming")
     if weights_blob and not arena:
         raise ValueError("weights_blob needs the arena option")
+    train = None
+    if trainable is not None:
+        # tinymind (C++)'s emit_model_header's check (its detection option
+        # has no counterpart here), and the arena its backward() reads.
+        if wide or int4_dense or int4_conv or palette_bits is not None or streaming or weights_blob:
+            raise ValueError("trainable covers int8 activations and weights; it excludes activation_bits=16, "
+                             "int4_dense, int4_conv, palette_bits, streaming and weights_blob")
+        if not arena:
+            raise ValueError("trainable needs the arena option")
+        _codegen().train_format(train_value_type)
+        train = _codegen().plan_training(layers, trainable)
     # tinymind (C++)'s emit_model_header's checks on the v21.0 records.
     if any(l.op_type == "ConvTranspose" for l in layers) and (wide or streaming):
         raise ValueError("a transposed convolution takes int8 activations; it excludes activation_bits=16 and "
@@ -2632,7 +2994,11 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             return (layers[i].output_scale, layers[i].output_zp)
 
         plan_lines, chunks, out_slices, plan = _arena_forward(
-            layers, steps, shapes, act, 2 if wide else 1, weight_bytes, [grid(i) for i in range(n)], stream)
+            layers, steps, shapes, act, 2 if wide else 1, weight_bytes, [grid(i) for i in range(n)], stream,
+            keep=train.keep if train is not None else frozenset())
+        if train is not None:
+            trn = _train_parts(layers, train, decls, decl_start, chunks, shapes, plan, train_value_type)
+            decls, chunks = trn["decls"], trn["chunks"]
         if weights_blob:
             blob = _blob_parts(layers, decls, decl_start, chunks, palette_bits, palette_per_channel)
             decls, chunks = blob["decls"], blob["chunks"]
@@ -2693,6 +3059,10 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                  "#![allow(clippy::incompatible_msrv)]"] if arena else []),
               "",
               "use tinymind::int16x8::*;" if wide else "use tinymind::int8::*;",
+              *(["use tinymind::int8::train::{QTrainScales, mask_clamped_deltas};"]
+                + (["use tinymind::QValueRoundUp;"] if _codegen().train_format(train_value_type) is not None
+                   else [])
+                if train is not None else []),
               *(["use tinymind::int8::weight_blob::{self, WeightBlobError, WeightBlobHeader};"]
                 if weights_blob else []),
               ""]
@@ -2747,6 +3117,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     lines += decls
     if weights_blob:
         lines += blob["params"]
+    if train is not None:
+        lines += trn["scales"] + trn["lines"]
     if uses_mean:
         lines += MEAN16_FN if native else MEAN_FN
     if arena:
@@ -2779,17 +3151,21 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             hooked += indent(chunks[i], "    ")
             hooked.append(f"    hook.after({i}, {out_slices[i]});")
         out_zeros = _zeros(shapes[n - 1][1:], act)
-        if stream is None and weights_blob:
-            lines += ["/// Run the network with the bound `params` on an input on their input grid, with",
-                      "/// every intermediate activation in `arena` (its contents need not be kept between",
-                      "/// calls).",
-                      "pub fn forward(params: &Params<'_>, input: &Input, arena: &mut Arena) -> Output {",
+        params_ty = "Params<'_>" if weights_blob else "Trainable"
+        if stream is None and (weights_blob or train is not None):
+            lines += (["/// Run the network with the bound `params` on an input on their input grid, with",
+                       "/// every intermediate activation in `arena` (its contents need not be kept between",
+                       "/// calls)."] if weights_blob else
+                      ["/// Run the network with the trained values in `params` on an input in the `INPUT`",
+                       "/// grid, with every intermediate activation in `arena` (`backward` reads it after",
+                       "/// this call; otherwise its contents need not be kept between calls)."]) + [
+                      f"pub fn forward(params: &{params_ty}, input: &Input, arena: &mut Arena) -> Output {{",
                       "    forward_with_hook(params, input, arena, &mut NoHook)",
                       "}",
                       "",
                       "/// [`forward`], calling `hook` around every layer.",
                       "pub fn forward_with_hook<H: Hook>(",
-                      "    params: &Params<'_>,",
+                      f"    params: &{params_ty},",
                       "    input: &Input,",
                       "    arena: &mut Arena,",
                       "    hook: &mut H,",
@@ -2803,7 +3179,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                       "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.",
                       "pub fn forward_layer(",
                       "    layer: usize,",
-                      "    params: &Params<'_>,",
+                      f"    params: &{params_ty},",
                       "    input: &Input,",
                       "    arena: &mut Arena,",
                       "    output: &mut Output,",
@@ -2812,6 +3188,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             for i in range(n):
                 lines += [f"        {i} => {{"] + indent(chunks[i], "            ") + ["        }"]
             lines += ["        _ => {}", "    }", "}"]
+            if train is not None:
+                lines += [""] + trn["backward"]
         elif stream is None:
             lines += ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
                       "/// activation in `arena` (its contents need not be kept between calls).",
@@ -2879,7 +3257,8 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
                       model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
                       activation_bits: int = 8, arena: bool = False, palette_bits: Optional[int] = None,
                       palette_per_channel: bool = True, weights_blob: bool = False,
-                      blob_path: Optional[str] = None, model_version: int = 0) -> list[OnnxQuantizedLayer]:
+                      blob_path: Optional[str] = None, model_version: int = 0,
+                      trainable: Optional[dict] = None, train_value_type: str = "float") -> list[OnnxQuantizedLayer]:
     """Top level: parse the quantized ONNX model, check its graph, and write
     the Rust module (options as emit_rust_module). With weights_blob and a
     blob_path, also write the model's weight blob there (write_weights_blob).
@@ -2888,7 +3267,8 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
     check_graph(model_path, layers)
     emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
                      activation_bits=activation_bits, arena=arena, palette_bits=palette_bits,
-                     palette_per_channel=palette_per_channel, weights_blob=weights_blob)
+                     palette_per_channel=palette_per_channel, weights_blob=weights_blob,
+                     trainable=trainable, train_value_type=train_value_type)
     if weights_blob and blob_path is not None:
         write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers

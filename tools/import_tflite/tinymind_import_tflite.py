@@ -1190,7 +1190,8 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
                         arena: bool = True, int4_dense: bool = False, int4_conv: bool = False,
                         streaming: bool = False, palette_bits: Optional[int] = None,
                         palette_per_channel: bool = True, weights_blob: bool = False,
-                        blob_path: Optional[str] = None, model_version: int = 0) -> list:
+                        blob_path: Optional[str] = None, model_version: int = 0,
+                        trainable: Optional[dict] = None, train_value_type: str = "float") -> list:
     """Parse a .tflite model and write its Rust module (options as
     tinymind_import_onnx.emit_rust_module; arena by default, as tinymind
     (C++)'s model.hpp). int4_dense / int4_conv requantize those layers'
@@ -1203,7 +1204,9 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     every output channel already holds at most 2^palette_bits distinct codes.
     weights_blob: the module keeps no trained value and binds them at run time
     from a weight blob (written to blob_path when given), as tinymind (C++)'s
-    importer's option of that name. Returns the records."""
+    importer's option of that name. trainable: layers to train on the device,
+    with a generated `backward` in train_value_type (see emit_rust_module), as
+    tinymind (C++)'s importer's options of those names. Returns the records."""
     layers = parse_tflite_model(model_path)
     # A 16x8 model's records carry their int16 grids; generate them as such
     # (as tinymind (C++)'s import_tflite_model does).
@@ -1211,7 +1214,7 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     ti.emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
                         arena=arena, source="tflite", streaming=streaming, palette_bits=palette_bits,
                         palette_per_channel=palette_per_channel, weights_blob=weights_blob,
-                        activation_bits=bits)
+                        activation_bits=bits, trainable=trainable, train_value_type=train_value_type)
     if weights_blob and blob_path is not None:
         ti.write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers
@@ -1244,7 +1247,14 @@ def main(argv=None) -> int:
                     help="the model version stored in the blob's header")
     ap.add_argument("--streaming", action="store_true",
                     help="write step(), which takes one input frame per call, instead of forward()")
+    ap.add_argument("--train", action="append", default=None, metavar="LAYER=WHAT",
+                    help="train LAYER on the device: WHAT is bias, weights, or a comma-separated list of output "
+                         "channels (their weights and every bias); the module then has a backward(). Repeatable")
+    ap.add_argument("--train-value-type", default="float", metavar="TYPE",
+                    help="the type backward() computes deltas in: float (default), double, or qI.F, a signed "
+                         "fixed-point QValue of 16 or 32 bits such as q12.20 (no floating point on the target)")
     args = ap.parse_args(argv)
+    trainable = ti._codegen().parse_train_args(args.train) if args.train else None
     blob_path = args.blob or os.path.splitext(args.output)[0] + ".bin"
     if args.blob_for is not None:
         blob = ti.write_weights_blob(blob_path, parse_tflite_model(args.model), args.palette_bits,
@@ -1259,7 +1269,8 @@ def main(argv=None) -> int:
                                  palette_per_channel=not args.palette_per_tensor,
                                  weights_blob=args.weights_blob,
                                  blob_path=blob_path if args.weights_blob else None,
-                                 model_version=args.model_version)
+                                 model_version=args.model_version, trainable=trainable,
+                                 train_value_type=args.train_value_type)
     if args.weights_blob:
         print(f"wrote {blob_path}")
     io = model_io(args.model)
