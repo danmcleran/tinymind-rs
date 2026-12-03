@@ -36,7 +36,7 @@
 //! multiply and an add, which the C++ ensures with `volatile`s.
 //!
 //! The work space is a caller-provided [`QDetectionScratch`]: about 29 bytes
-//! per anchor plus 512 (57 KB for SSD MobileNet's 1,917 anchors), so on a
+//! per anchor plus 512 (56 KB for SSD MobileNet's 1,917 anchors), so on a
 //! device it belongs in a `static` or a long-lived struct, not on a small
 //! stack. The C++ sizes the regular form's accumulator `MAX + min(DPC, NB)`;
 //! here it holds `MAX`, which gives the same results (an entry pushed past

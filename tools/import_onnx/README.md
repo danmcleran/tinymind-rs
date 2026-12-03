@@ -285,12 +285,16 @@ Two results differ from ONNX Runtime's by design:
   `resnet_int4`, `cnn_16x8`, `resnet_qop_16x8`); for them `--cpp` runs
   tinymind (C++)'s own code generator, which writes the whole C++ model.
 - `example_layers.py`: writes `tests/onnx_layers/*.rs`, the five test
-  models and `maxpools` with int16 activations (`maxpools_16x8`), each in the
-  default and the arena form, and the five int8 models in weight-blob form
-  with their blobs (`<model>_blob.rs`, `.bin`; `pools_palette_blob`
-  palettized too) (`--rust`), or tinymind (C++)'s code generator's
+  models of v21.0's records, `maxpools` with int16 activations
+  (`maxpools_16x8`) and v22.0's GELU models (`gelu`, QDQ, and `gelu_qop`,
+  QOperator), each in the default and the arena form, and six int8 models in
+  weight-blob form with their blobs (`<model>_blob.rs`, `.bin`;
+  `pools_palette_blob` palettized too, `gelu_blob`) (`--rust`), or tinymind (C++)'s code generator's
   `onnx_<model>.hpp` (and blob) for each (`--cpp`), which
   `scripts/cpp/onnx_layers.cpp` runs.
+- `example_training.py`: writes `examples/common/on_device_training_*_model.rs`,
+  the twelve trainable models of tinymind (C++)'s `examples/int8_on_device_training`
+  (six methods, `f32` and Q12.20 deltas), from its digits model.
 - `example_train.py`: writes `tests/onnx_train/*.rs`, six trainable modules
   (`pools` in double and Q12.20, tinymind (C++)'s `onnx_digits_int8` model in
   float and Q12.20, its `tflite_digits_int8` model through the TFLite importer
@@ -322,13 +326,13 @@ Two results differ from ONNX Runtime's by design:
   placement, the in-place addition's operands swapped, 16x8 offsets in bytes
   instead of elements) fail `tests/onnx_digits_golden.rs`. `tests/imported_onnx_golden.rs` checks the example against the C++
   output in `cargo test`.
-- `scripts/compare-with-cpp.sh` runs the six test models through
+- `scripts/compare-with-cpp.sh` runs the eight test models through
   tinymind (C++)'s own code generator and traces every layer's output (its
   size, distinct values and hash) through the generated `forward()`'s hook,
   16 inputs per model; `tests/onnx_layers_golden.rs` runs the modules written
   here, requires the default and arena forms to agree, traces the arena form
   through its hook, and must print the same (`tests/golden/onnx_layers/`).
-  The twelve modules are regenerated and compared. Planted defects in the back
+  The 23 modules and seven blobs are regenerated and compared. Planted defects in the back
   end (dilation height and width swapped, a transposed convolution's top
   padding dropped, pool padding in the wrong order, a constant operand
   reversed, a `Mul`'s zero points swapped, a requantized concatenation slice

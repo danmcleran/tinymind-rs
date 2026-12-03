@@ -235,6 +235,9 @@ sensitive to placement (see below).
 | Digits CNN from ONNX, int8 / int4 / palettized / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x7779D53D`, `0x4C676A3B`) | match | match |
 | Digits CNN bound from its weight blob: hash = the int8 model's (`0xE7304483`), the bind succeeds | match | match |
 | MobileNetV3 from TFLite: hash = TFLite Micro's outputs' (`0xBAA285DC`) | match | - |
+| Detection post-processing, 192 anchors, fast / regular NMS: hashes = tinymind (C++)'s (`0xCA63CE97`, `0xE1B27CA4`) | match | match |
+| Detection post-processing, SSD MobileNet v1 shape: hash = tinymind (C++)'s (`0xB7A832B9`) | match | - |
+| On-device training of the digits CNN, six methods, `f32` and Q12.20: hashes of the trained logits = tinymind (C++)'s (`HASH_TRAIN_*`) | match | biases only (the other methods do not fit its RAM) |
 | MLPerf Tiny DS-CNN (translated from TFLite) output hash = tinymind (C++)'s (`0xF623A166`) | match | - |
 | MLPerf Tiny ResNet-8 (translated from TFLite) output hash = tinymind (C++)'s (`0x8897F6ED`) | match | - |
 | MLPerf Tiny streaming wake word (imported from TFLite), `forward` and `step`: output hash = tinymind (C++)'s (`0x9D79D229`) | match | - |
@@ -244,7 +247,9 @@ Every tinymind (C++) and TFLM figure below is from tinymind (C++)'s `-O3` builds
 (`benchmarks/framework_comparison_f411`, its `results/raw_*_O3.txt`), as
 re-measured for tinymind (C++) v18.2 (the MLPerf DS-CNN and ResNet-8 figures are from its v20.0
 results, the streaming wake word and the tier1 model figures from its v21.0
-results, as their sections say). Its summary
+results, detection from its v22.0 and training from its v23.0 results, as
+their sections say; the L031's `f32` training images are compared at
+`-O2`, as tinymind (C++)'s are measured). Its summary
 reports list RAM as the larger of the `-O2` and `-O3` builds, so the RAM figures
 here are recomputed from the `-O3` raw results.
 
@@ -461,7 +466,7 @@ Scratch: 6,132 B (192 anchors) and 56,156 B (1,917), the C++'s 6,632 /
 32,644 B (31,452). The Rust keeps the scratch on the stack (stack 57,112 B
 and 7,288 B), the C++ in static RAM.
 
-The M0+ is within 5%. The M4F gap is **software double arithmetic**: each
+On the M0+ the Rust takes 5.4% (fast) and 3.1% (regular) more cycles. The M4F gap is **software double arithmetic**: each
 box decodes through four f64 multiplies and two f64 adds (TFLite Micro's
 arithmetic, which the results must match), and the M4F's FPU is
 single-precision, so those are library calls. On the F411, 1,000 f64
@@ -901,9 +906,10 @@ model cycles, so every timing reads 0: this checks correctness, on Arm code,
 on every pull request (CI's `cpp-equivalence` job); timings need the boards.
 `CORES=m4 OPTS=3 WORKLOADS="mlp kws" scripts/qemu-bench.sh` runs a subset.
 
-The `sweeps` workload (`src/sweeps.rs`) runs every host test sweep but the
-fine-tuning heads' (whose on-device check is the `head` workload) on the
-device: convolution and pooling, addition, composition (multiply, concat,
+The `sweeps` workload (`src/sweeps.rs`) runs every test sweep under
+`tests/sweeps/` on the device (not the fine-tuning heads', weight-blob, int16
+Micro, detection or training sweeps, which run on the host only; the heads,
+detection and training are checked on the device by their own workloads): convolution and pooling, addition, composition (multiply, concat,
 pad), softmax, the FFT (with tinymind (C++)'s twiddle tables from the
 golden), the int8 LSTM and GRU cells, LSTM training, decision trees and
 Q-learning, and the qformat oracle (feature `sweeps-a`), and tinymind (C++)
@@ -943,7 +949,7 @@ Some of the host's report is not reproduced on the device:
   only make their draws, to keep the generator in step.
 - The anomaly sweep's built Gaussians (trials 3 to 5) are only hashed: 120 of
   138 lines run on the device. The int4 sweep's float quantizer lines (24 of
-  28 run) and the 16x8 sweep's built sigmoid and tanh tables (70 of 78 run)
+  28 run) and the 16x8 sweep's built sigmoid and tanh tables (92 of 100 run)
   stay on the host; the 16x8 additions and softmaxes take the C++'s
   parameters from the golden.
 

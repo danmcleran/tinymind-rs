@@ -33,9 +33,9 @@ nav_exclude: true
 
 - **`no_std` and allocation-free.** The library needs only Rust's `core` library, not `std` or `alloc`, so it builds for bare-metal targets with no operating system. Two optional features add more: `std` for the host-side int8 and 16x8 calibration helpers, and `libm` for floating-point tanh, sigmoid, the float optimizers and the heads' softmax without `std`. Networks are plain fixed-size arrays sized by const generics: no heap, no global state.
 - **Fixed point and floating point, as in tinymind (C++).** Both libraries run networks in fixed point and in floating point. The fixed-point value types are Q-format integers (Q16.16 and Q8.8), int8 in the TFLite/CMSIS-NN affine model, and the int8, uint8 or int16 feature grids of the decision trees, so training and inference need no FPU, and activations come from lookup tables. The same networks run on `f32` and `f64`, with tanh and sigmoid from the math library (feature `std`, or `libm` without std); with `std` on a glibc host they train bit for bit like tinymind (C++)'s `float` and `double` networks.
-- **No `unsafe`, no reachable panics.** The library is `#![forbid(unsafe_code)]`, and CI links a Cortex-M firmware image that calls every public function and every generated example model's `forward` (and the streaming model's `step`), and whose panic handler does not exist: any panic path left after optimisation would fail the build.
+- **No `unsafe`, no reachable panics.** The library is `#![forbid(unsafe_code)]`, and CI links a Cortex-M firmware image that calls every public function (the training passes of `int8::train` included) and every generated inference example model's `forward` (and the streaming model's `step`), and whose panic handler does not exist: any panic path left after optimisation would fail the build.
 - **Bit-exact with C++.** The port is checked byte for byte against tinymind (C++)'s own C++ build on every pull request. See [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence).
-- **Built for microcontrollers, checked on them.** CI builds the library for Cortex-M4F (`thumbv7em-none-eabihf`) and Cortex-M0+ (`thumbv6m-none-eabi`), and it has been run on an STM32F411 and an STM32L031: int8 inference and on-device training match the C++ bit for bit there, at about tinymind (C++)'s code size. See [On-board results]({{ site.baseurl }}/benchmarks). Minimum Rust version: 1.85 (the `onnx_digits_int8`, `tflite_digits_int8`, `tflite_mobilenet_v3_int8` and `tflite_streaming_int8` examples need 1.88).
+- **Built for microcontrollers, checked on them.** CI builds the library for Cortex-M4F (`thumbv7em-none-eabihf`) and Cortex-M0+ (`thumbv6m-none-eabi`), and it has been run on an STM32F411 and an STM32L031: int8 inference and on-device training match the C++ bit for bit there, at about tinymind (C++)'s code size. See [On-board results]({{ site.baseurl }}/benchmarks). Minimum Rust version: 1.85 (the `onnx_digits_int8`, `tflite_digits_int8`, `tflite_mobilenet_v3_int8`, `tflite_streaming_int8` and `int8_on_device_training` examples need 1.88).
 
 How the port is checked, and what Rust's guarantees did and did not buy: [Bit for bit]({{ site.baseurl }}/bit-for-bit).
 
@@ -45,8 +45,8 @@ The port covers what nineteen of tinymind (C++)'s examples use (XOR, iris, handw
 
 | Ported | Not yet ported |
 |---|---|
-| Q16.16 (`i32`) and Q8.8 (`i16`) arithmetic, Truncate and Wrap policies | Other Q formats, saturating and rounding policies |
-| ReLU, linear, and tanh and sigmoid via lookup tables; int8 inference (requantizer, dense layers, 2D convolution (standard, depthwise and pointwise; dilated, grouped or with a depth multiplier; transposed), pooling (also padded), elementwise addition and multiplication (also with a broadcast scalar or per-channel operand), padding, concatenation of any number of inputs, quantized ReLU, int8 activation tables, softmax bit-exact with TFLite's, LSTM and GRU cells, int4 weights packed two per byte, palettized weights (TFLite Micro's LUT compression), weight blobs (a generated model's trained values bound at run time, tinymind (C++)'s format), radix-2 FFTs on 16-bit samples, complex or real-input; TFLite's 16x8 scheme with int16 activations; a log-mel spectrogram and MFCCs, anomaly scores (k-means with an on-device trainer, diagonal Gaussian mixture)); quantized decision trees and gradient-boosted ensembles, with an importer for scikit-learn, XGBoost and LightGBM models; importers for PyTorch models, int8 ONNX models quantized by ONNX Runtime and int8 TFLite models | The other activations (capped and leaky ReLU, ...) |
+| Q16.16 (`i32`) and Q8.8 (`i16`) arithmetic, Truncate and Wrap policies, and the round-half-up multiply (`QValueRoundUp`, tinymind (C++)'s RoundUpPolicy) | Other Q formats, saturating policies |
+| ReLU, linear, and tanh and sigmoid via lookup tables; int8 inference (requantizer, dense layers, 2D convolution (standard, depthwise and pointwise; dilated, grouped or with a depth multiplier; transposed), pooling (also padded), elementwise addition and multiplication (also with a broadcast scalar or per-channel operand), padding, concatenation of any number of inputs, quantized ReLU, int8 activation tables, softmax bit-exact with TFLite's, LSTM and GRU cells, int4 weights packed two per byte, palettized weights (TFLite Micro's LUT compression), weight blobs (a generated model's trained values bound at run time, tinymind (C++)'s format), radix-2 FFTs on 16-bit samples, complex or real-input; TFLite's 16x8 scheme with int16 activations; SSD detection post-processing; a log-mel spectrogram and MFCCs, anomaly scores (k-means with an on-device trainer, diagonal Gaussian mixture)); quantized decision trees and gradient-boosted ensembles, with an importer for scikit-learn, XGBoost and LightGBM models; importers for PyTorch models, int8 ONNX models quantized by ONNX Runtime, and int8 and 16x8 TFLite models, SSD detectors among them | The other activations (capped and leaky ReLU, ...) |
 | Trainable networks with up to seven hidden layers (SGD with momentum, Adam or RMSprop; optional gradient clipping, L2 weight decay and a step-decay learning-rate schedule; early stopping; scheduled sampling for recurrent networks; the class from the output logits, `predicted_class`); inference-only networks of the same depths (weights only, can live in flash) | The rest of the int8 family (attention, state-space cells), SIMD |
 | Floating-point (`f32`, `f64`) networks, trained with SGD or tinymind (C++)'s floating-point Adam and RMSprop | |
 | Q-learning (`QLearner`) over a Q table or a deep Q-network (`QNetwork`), with tinymind (C++)'s maze and deep Q-network maze examples | |
@@ -94,11 +94,11 @@ To use the library from another project:
 
 ```toml
 [dependencies]
-tinymind = "0.3.11"
+tinymind = "0.3.12"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.3.11", features = ["std"] }
+# tinymind = { version = "0.3.12", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.3.11", features = ["libm"] }
+# tinymind = { version = "0.3.12", features = ["libm"] }
 ```
 
 The [API reference]({{ site.baseurl }}/api/tinymind/) starts with a complete example that trains XOR; it runs as a test on every build.

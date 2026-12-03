@@ -43,7 +43,7 @@
 //! `output`; the defaults for the data are this repository's
 //! `data/optdigits.tra` and `data/optdigits.tes` (not in the published crate;
 //! clone the repository to run this example). It runs about five million
-//! forward passes: a few minutes in release. The generated modules use the
+//! forward passes: about two minutes in release. The generated modules use the
 //! importer's arena option, which needs Rust 1.88.
 
 use std::fs;
