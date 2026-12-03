@@ -84,9 +84,10 @@ built for the same boards with the same models, inputs and compiler settings:
   window and 274,092 per frame with `step`, 34% and 20% fewer than the C++'s
   portable build.
 - Detection post-processing (192 anchors, fast NMS): the C++'s hash in
-  134,601 cycles on the M4F and 649,525 on the M0+, 1.8 times and 5% more
-  than the C++ (on the M4F its double arithmetic runs in Rust's software
-  routines, about half as fast as the C++ toolchain's).
+  107,082 cycles on the M4F and 653,218 on the M0+, 42% and 6% more than the
+  C++. On the M4F its double arithmetic runs in Rust's software routines,
+  about half as fast as the C++ toolchain's; linked with the toolchain's
+  (libgcc's) instead, the Rust takes 79,937 cycles, 6% more.
 - On-device training of the digits CNN (`int8_on_device_training`'s
   models): the C++'s hashes, `forward` in 310,822 cycles on the M4F (29%
   fewer than the C++'s) and `backward` in 40,040 (biases, Q12.20) to 278,735;
