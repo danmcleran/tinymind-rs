@@ -501,3 +501,28 @@ Plants that fail it: Q12.20 conversion truncating, the epoch shuffle
 dropped, black level 0.16. The generated `backward` doc once split
 "tinymind\n/// (C++)" across lines: cpp-name.py flags that in examples/.
 
+## TFLite SSD import (phase I, 2026-12-02, `11e5b82`, tinymind #331/#333)
+
+Back end for the DetectionPostProcess record (the front end came verbatim in
+phase A): `emit_rust_module` writes `DET<i>` statics (anchors `[[f32; 4]; NB]`,
+the four `[f64; 256]` decode tables deduplicated as `_emit_detection` does,
+`QDetectionPostProcess<'static, NB, NCB, NC, MAX, REGULAR, DPC, STRIDE>`),
+a `detect` step (heads viewed with a `view2` helper emitted only for
+detection modules), `Output = QDetections<MAX>`, `DetectionScratch` passed to
+forward / forward_with_hook / forward_layer (the C++ placement-news it into
+the arena: unsafe here; so the plan has no last_scratch and ARENA_BYTES is
+smaller than kModelArenaSize), no OUTPUT_SCALE/ZERO_POINT, hook `after(last,
+&[])` like the C++'s nullptr/0. Arena form only. A Concat with Pixels 1 (axis
+1 of [1, N, k] heads) reads each input flat as 1x1x(Nk) (`flat_reads`,
+`dims()` in `_arena_forward`), arena only. `tflite_build.py`: custom opcodes
+(("CUSTOM", name) in opcodes), custom options (flexbuffers), list outputs,
+`concat_rows`, `detection()` (the C++ test's graft_detection). The
+ssd() builder must `share` the conv outputs before RESHAPE (sharing the
+reshape outputs makes RESHAPE requantize, which the parser refuses), and an
+input scale of 0.0005 keeps every anchor decodable (0.02 failed the
+empty-box refusal). Test: det_fast (1 map, background, fast, max 100,
+score 0.8: 78-100 per input; max 40 filled every input) and det_regular (2
+maps, regular, 12 per class: 18-24): Rust = C++ model.hpp = TFLM, first run.
+Plants that fail: x table for y (only the regular model, whose y/x scales
+differ), score zp + 1, heads swapped.
+

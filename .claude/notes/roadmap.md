@@ -27,7 +27,7 @@ what to port next, and update it when a step is done.
      done, see importers.md "Trainable models");
   H. `int8_on_device_training` example (MT19937, generated models; done,
      see importers.md);
-  I. TFLite SSD import (after E); J. bench detect and train groups.
+  I. TFLite SSD import (after E; done, see importers.md); J. bench detect and train groups.
   Not ported: `buildQGeluLUT` (erf: not in core/std at MSRV; the importers
   compute the table in Python), qformat constexpr (C++ only), the
   arena-overlaid detection scratch (needs unsafe; pass the scratch apart).

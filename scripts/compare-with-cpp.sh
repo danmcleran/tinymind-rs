@@ -1487,7 +1487,7 @@ echo "== import_tflite (TFLite importer)"
 # against tinymind's hashes.
 if TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_import_tflite.py" \
      > "$TMP/tflite_import.txt" 2>&1; then
-  same "TFLite importer, every supported operator, hooks, forward_layer and step(): output = tinymind's importer (model.hpp)"
+  same "TFLite importer, every supported operator, SSD detection, hooks, forward_layer and step(): output = tinymind's importer (model.hpp)"
 else
   cat "$TMP/tflite_import.txt"
   echo "DIFFERENT  TFLite importer operator models vs tinymind's importer"
