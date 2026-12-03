@@ -30,7 +30,9 @@ what to port next, and update it when a step is done.
   I. TFLite SSD import (after E; done, see importers.md); J. bench detect and
      train groups (done, see bench.md). Follow-ups from J: the generated arena
      forward's M0+ stack (~4 KB; only the bias training image fits the L031),
-     and F411 detection's soft-f64 cost (compiler_builtins 2x libgcc).
+     and F411 detection's soft-f64 cost (compiler_builtins 2x libgcc;
+     2026-12-03: half the gap was `decoded` not inlined, fixed; the rest
+     closes with libgcc's objects linked by the application, see bench.md).
   Not ported: `buildQGeluLUT` (erf: not in core/std at MSRV; the importers
   compute the table in Python), qformat constexpr (C++ only), the
   arena-overlaid detection scratch (needs unsafe; pass the scratch apart).

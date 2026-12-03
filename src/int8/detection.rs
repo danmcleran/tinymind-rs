@@ -349,6 +349,14 @@ impl<
     }
 
     /// The decoded box of `anchor`, decoded on first use, and its area.
+    ///
+    /// Always inlined, with the decode itself kept out of line: the
+    /// non-maximum suppression asks for every candidate's box once per kept
+    /// box, nearly always an anchor already decoded, so the check must cost
+    /// a load and a branch, not a call returning the box through memory.
+    /// Left to LLVM, whether this was inlined depended on the caller and
+    /// moved the fast form by about a fifth on a Cortex-M4.
+    #[inline(always)]
     fn decoded(
         &self,
         box_encodings: &[[i8; STRIDE]; NB],
@@ -362,14 +370,26 @@ impl<
         ) {
             (Some(done), Some(b), Some(ar)) => {
                 if !*done {
-                    *b = self.decode(box_encodings, anchor);
-                    *ar = area(b);
+                    self.decode_into(box_encodings, anchor, b, ar);
                     *done = true;
                 }
                 (*b, *ar)
             }
             _ => (QDetectionBox::default(), 0.0),
         }
+    }
+
+    /// Decode `anchor` into `b` and its area into `ar` (the first use).
+    #[inline(never)]
+    fn decode_into(
+        &self,
+        box_encodings: &[[i8; STRIDE]; NB],
+        anchor: usize,
+        b: &mut QDetectionBox,
+        ar: &mut f32,
+    ) {
+        *b = self.decode(box_encodings, anchor);
+        *ar = area(b);
     }
 
     /// TFLite Micro's `NonMaxSuppressionSingleClassHelper` over `score(i)`

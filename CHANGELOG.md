@@ -7,6 +7,22 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- `QDetectionPostProcess` takes about a fifth fewer cycles on a Cortex-M4F
+  (fast form 134,601 -> 107,082, regular 137,530 -> 111,942, SSD MobileNet
+  v1 shape 6,273,200 -> 4,873,167 on the board benchmark) and 0.6% more on a
+  Cortex-M0+: the lookup of an already decoded box, which the non-maximum
+  suppression makes for every candidate against every kept box, is always
+  inlined now, with the decode itself kept out of line. Whether LLVM inlined
+  it had depended on the calling code. Outputs are unchanged. The 0.3.12
+  notes put the whole Cortex-M4F gap to tinymind (C++) down to Rust's
+  software double routines; they were half of it. The rest is that gap:
+  42% (fast), 26% (regular) and 33% (SSD) more cycles than tinymind (C++),
+  and with the GCC toolchain's double routines linked instead (libgcc's
+  object files passed to the linker, `docs/benchmarks.md`) 6% more, 4.4%
+  fewer and 4.2% more.
+
 ## [0.3.12] - 2026-12-02
 
 ### Added

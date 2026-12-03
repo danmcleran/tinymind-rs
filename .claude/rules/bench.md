@@ -247,16 +247,20 @@ tier1_common's `lcg`/`makeDetectionInput`, asserted first against the
 golden's small set (anchors, boxes, scores). Both use an insertion-sort
 median (`crate::median`'s sort_unstable put 4 KB on the M0+: the L031
 detect image overflowed by 3.9 KB with it). All hashes match (F411 15,
-L031 detect + bias images). **Detection, F411 is 1.6-1.8x the C++**
+L031 detect + bias images). **Detection, F411 was 1.6-1.8x the C++**
+(corrected 2026-12-03, see below: half of it was `decoded` not inlined)
 (fast 134,601 / 75,411; regular 137,530 / 88,855; SSD 6,273,200 /
 3,663,992), L031 within 5% (649,525 / 616,184; 722,127 / 700,163). Cause
 measured: compiler_builtins soft f64 is 1.96x libgcc's on the F411 (1,000
 dmul+dadd: 320,796 vs 164,040 via a C++ micro-image built with the
 framework_comparison board code in the scratchpad); SSD decode of all
-1,917 anchors 2.46M of a 4.94M call. With LTO compiler_builtins'
-__aeabi_* are local, so `-C link-arg=libgcc.a` does not override them.
-SSD timing is layout-sensitive: 4,943,103 with an extra profiling
-function in the image, 6,267,100-6,273,200 without. Four running maxima
+1,917 anchors 2.46M of a 4.94M call. WRONG (2026-12-03): "with LTO
+compiler_builtins' __aeabi_* are local, so libgcc cannot override them".
+They are LOCAL in the ELF only because the linker always makes
+STV_HIDDEN symbols local in its output. `-C link-arg=libgcc.a` does nothing
+because an archive is searched only for undefined symbols; libgcc's
+OBJECT files as link-args do override (see 2026-12-03). The "layout
+sensitivity" (4,943,103 with an extra profiling function) was inlining. Four running maxima
 (library, as the C++ #333) moved nothing measurable. **Training**: the
 generated Trainable is now `const fn new` + in-place `reset`; bench keeps
 params, deltas (per method's DELTA_SIZE) and arena in statics through
@@ -271,3 +275,31 @@ stack. Follow-up: shrink the arena forward's M0+ stack. bias f32 opt 2:
 fwd 827,553 / 789,093, bwd 2,048,176 / 1,654,986; bias q opt 3: fwd
 720,483 / 786,797, bwd 80,662 / 372,237. Raw: session scratchpad
 `bench-final/`, `bench-j/`, `prof/`, `micro/`.
+
+2026-12-03, detection gap re-examined (Dan asked after 0.3.12). (1) libgcc
+override works: extract `_arm_muldivdf3.o _arm_addsubdf3.o
+_arm_truncdfsf2.o` from `thumb/v7e-m+fp/hard/libgcc.a` and pass each as
+`-C link-arg=<obj>` (CARGO_TARGET_THUMBV7EM_NONE_EABIHF_RUSTFLAGS joins the
+config's flags); LTO on, no duplicate-symbol error (compiler_builtins has one
+object per routine), ELF then has libgcc's 596 B dmul / 630 B dadd instead of
+the 22 B `__aeabi_dmul` shim + 792 B generic `__muldf3` (864 B `__adddf3`).
+addsubdf3.o also carries f2d/i2d/l2d/ui2d/ul2d. (2) Profiling (C++ image in
+scratchpad `detprof/`: framework_comparison board code + tier1_common.hpp +
+tables.h, built like `micro/`): decode of all 192 anchors C++ 126,700, Rust
+~246,000 (Rust routines) / ~143,000 (libgcc). Adding the profiling code
+(even never called) moved Rust fast 133,932 -> 108,045: not placement but
+inlining. In the stock image `run_one` inlined `forward` (3,292 B) with
+`decoded` out of line (a call per NMS candidate per kept box, box returned
+through memory); in the profiling image `forward` was out of line with
+`decoded` inlined. Fix (library, PR detection-decoded-inline):
+`#[inline(always)] decoded` + `#[inline(never)] decode_into`. F411 fast
+134,601 -> 107,082, regular 137,530 -> 111,942, SSD 6,273,200 -> 4,873,167
+(detect-ssd image fast/regular 107,662 / 112,420); profiling layout 110,191
+(layout-independent now). With libgcc + fix: 79,937 / 84,923 / 3,817,734
+(C++ 75,411 / 88,855 / 3,663,992: +6% / -4.4% / +4.2%). L031 +0.6%
+(653,218 / 726,710; was 649,525 / 722,127). Sizes F411 SSD image 433,788
+(libgcc 433,740), L031 32,408; stack 57,080 / 7,196. v6-m libgcc double
+routines are soft-fp C (muldf3.o etc., need __clzsi2): L031 detect image
+overflowed flash by 1,144 B with them; not measured. Bench default stays
+Rust's routines (users get those); libgcc is a documented recipe and an
+extra column. Raw: session scratchpad `detfix/`, `detprof/`.

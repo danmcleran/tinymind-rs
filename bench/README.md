@@ -453,36 +453,65 @@ under its 32 KB (28,612 B now). Raw reports: session scratchpad `bench-digits/`,
 tinymind (C++)'s tier1 detection workload (v22.0, #333), median cycles over
 33 calls cycling through the input sets, every hash matching. The C++
 figures are tinymind (C++)'s `raw_detect_*_O3.txt` (gcc `-O3`). Measured
-2026-12-02 (rustc 1.100.0).
+2026-12-03 (rustc 1.100.0).
 
-| Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
-|---|---:|---:|---:|---:|
-| 192 anchors x 3 classes, fast NMS | 134,601 | **75,411** | 649,525 | **616,184** |
-| the same, regular NMS (10 per class) | 137,530 | **88,855** | 722,127 | **700,163** |
-| SSD MobileNet v1 shape, 1,917 x 90, fast NMS | 6,273,200 (62.7 ms) | **3,663,992** | - | - |
+| Median cycles | F411 Rust | F411 Rust, libgcc's double routines | F411 C++ | L031 Rust | L031 C++ |
+|---|---:|---:|---:|---:|---:|
+| 192 anchors x 3 classes, fast NMS | 107,082 | 79,937 | **75,411** | 653,218 | **616,184** |
+| the same, regular NMS (10 per class) | 111,942 | **84,923** | 88,855 | 726,710 | **700,163** |
+| SSD MobileNet v1 shape, 1,917 x 90, fast NMS | 4,873,167 (48.7 ms) | 3,817,734 | **3,663,992** | - | - |
 
 Scratch: 6,132 B (192 anchors) and 56,156 B (1,917), the C++'s 6,632 /
-6,180 / 56,656. Images: F411 434,092 B with the SSD (C++ 422,264), L031
-32,644 B (31,452). The Rust keeps the scratch on the stack (stack 57,112 B
-and 7,288 B), the C++ in static RAM.
+6,180 / 56,656. Images: F411 433,788 B with the SSD (C++ 422,264), L031
+32,408 B (31,452). The Rust keeps the scratch on the stack (stack 57,080 B
+and 7,196 B), the C++ in static RAM.
 
-On the M0+ the Rust takes 5.4% (fast) and 3.1% (regular) more cycles. The M4F gap is **software double arithmetic**: each
-box decodes through four f64 multiplies and two f64 adds (TFLite Micro's
-arithmetic, which the results must match), and the M4F's FPU is
-single-precision, so those are library calls. On the F411, 1,000 f64
-multiply-adds take 320,796 cycles with Rust's `compiler_builtins` and
-164,040 with libgcc's (the C++ build's), 1.96x; decoding all 1,917 SSD
-anchors took 2.46M of the 4.94M cycles of one SSD call in a profiling image.
-At libgcc's speed the decode would take about 1.25M, and the rest of the
-post-processing is level with the C++. With LTO, `compiler_builtins`'
-`__aeabi_dmul` and friends become local symbols, so linking libgcc ahead of
-them does not replace them. On the M0+ both sides call soft-float
-routines for every float operation and the gap closes.
+On the M4F the Rust takes 42% (fast), 26% (regular) and 33% (SSD) more
+cycles than the C++; on the M0+ 6.0% and 3.8% more. The M4F gap is
+**software double arithmetic**. Each box decodes through four f64
+multiplies and two f64 adds (TFLite Micro's arithmetic, which the results
+must match), and the M4F's FPU is single-precision, so those are library
+calls: in the Rust build `compiler_builtins`' routines, written in generic
+Rust; in the C++ build libgcc's, hand-written Thumb-2 assembly. On the F411,
+1,000 f64 multiply-adds take 320,796 cycles with the first and 164,040 with
+the second (1.96x), and decoding all 192 anchors of a set took about 246,000
+cycles against the C++'s 126,700 in a profiling image (1,281 and 660 per box).
 
-The SSD figure moves with code layout: a profiling image with one extra
-function timed 4,943,103 cycles for the same call (the decode loop and the
-soft-float routines it calls compete for the flash accelerator's lines).
-The figure above is the image as built. Finding each anchor's best class
+An application can link libgcc's routines in place of Rust's (the second
+column): pass libgcc's object files to the linker, which then never takes
+Rust's from `compiler_builtins` (each routine there is its own object in an
+archive, searched only for symbols still undefined). This works with LTO and
+needs no `unsafe`:
+
+```
+LG=$(arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -print-libgcc-file-name)
+arm-none-eabi-ar x "$LG" _arm_muldivdf3.o _arm_addsubdf3.o _arm_truncdfsf2.o
+CARGO_TARGET_THUMBV7EM_NONE_EABIHF_RUSTFLAGS="-C link-arg=$PWD/_arm_muldivdf3.o \
+  -C link-arg=$PWD/_arm_addsubdf3.o -C link-arg=$PWD/_arm_truncdfsf2.o" \
+  WORKLOADS="detect detect-ssd" bench/run.sh f411
+```
+
+(`_arm_addsubdf3.o` also holds the integer and float to double conversions.)
+Passing `libgcc.a` itself changes nothing: an archive is searched only for
+symbols still undefined, and `compiler_builtins` already defines these.
+With libgcc's routines the Rust takes 6% more cycles than the C++ in the fast
+form, 4.4% fewer in the regular form and 4.2% more on the SSD shape, and the
+SSD image is 48 bytes smaller. On the M0+ libgcc's double routines are
+compiled C, not assembly, and with them the L031 detection image overflows
+its 32 KB flash by 1,144 bytes; not measured.
+
+Until 2026-12-03 the Rust took 134,601 cycles (fast), 137,530 (regular) and
+6,273,200 (SSD) on the F411, and the 0.3.12 notes put the whole gap down to
+the double routines. They were half of it. The other half was whether
+LLVM inlined `decoded`, the cached-box lookup that the non-maximum
+suppression makes for every candidate against every kept box: in the bench
+image it was a call returning the box through memory, and adding an unused
+profiling function to the image changed that inlining and moved the fast form
+to 108,045 cycles. `decoded` is now always inlined, with the decode itself
+kept out of line: 107,082 (fast) in the bench image and 110,191 with the
+profiling code compiled in, and on the M0+ 0.6% more cycles than before (the
+added call). The SSD figure that once moved between 4,943,103 and 6,273,200
+with layout was most likely the same effect. Finding each anchor's best class
 over four running maxima (as the C++, since #333) instead of `max()` moved
 nothing measurable.
 
