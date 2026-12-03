@@ -469,8 +469,24 @@ impl<
         scratch: &mut QDetectionScratch<NB, MAX>,
     ) -> usize {
         for (best, row) in scratch.best_score.iter_mut().zip(class_scores) {
+            // The largest score, over four running maxima so that the
+            // comparisons do not wait on each other (as the C++).
             let classes = row.get(Self::LABEL_OFFSET..).unwrap_or(&[]);
-            *best = classes.iter().copied().max().unwrap_or(0);
+            let first = classes.first().copied().unwrap_or(0);
+            let mut m = [first; 4];
+            let mut quads = classes.chunks_exact(4);
+            for q in &mut quads {
+                if let [a, b, c, d] = *q {
+                    m[0] = m[0].max(a);
+                    m[1] = m[1].max(b);
+                    m[2] = m[2].max(c);
+                    m[3] = m[3].max(d);
+                }
+            }
+            for &v in quads.remainder() {
+                m[0] = m[0].max(v);
+            }
+            *best = m[0].max(m[1]).max(m[2].max(m[3]));
         }
         let num_selected = self.suppress(
             box_encodings,

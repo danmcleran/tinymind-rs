@@ -183,6 +183,21 @@ Bound from the blob the model takes 16% more cycles than its int8 module on the 
 
 The palettized model's weights take 1,678 bytes against 3,408 in int8. Each convolution decodes its weights onto the stack and runs the int8 kernel, and the dense layer decodes one row at a time; with weights that are run-time data rather than constants the compiler can fold in, the convolutions take a little longer than the int8 model's. The MobileNetV3 image is 94,628 bytes on the F411 (tinymind (C++)'s, 62,096), 21,738 of them weights; at more than 32 KB neither fits the L031.
 
+## Detection post-processing and on-device training
+
+tinymind (C++)'s on-board detection and training workloads, every hash matching tinymind (C++)'s (gcc `-O3`; measured 2026-12-02):
+
+| Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
+|---|---:|---:|---:|---:|
+| detection, 192 anchors, fast NMS | 134,601 | **75,411** | 649,525 | **616,184** |
+| detection, 192 anchors, regular NMS | 137,530 | **88,855** | 722,127 | **700,163** |
+| detection, SSD MobileNet v1 shape (1,917 x 90) | 6,273,200 | **3,663,992** | - | - |
+| training the dense head: `forward` | **310,822** | 436,604 | | |
+| training the dense head: `backward` (f32 / Q12.20) | 136,700 / 134,283 | **125,708 / 99,135** | | |
+| training the biases: `backward` (f32 / Q12.20) | **54,626 / 40,040** | 69,851 / 53,526 | | |
+
+On the M4F, detection decodes each box in double arithmetic (the result must equal TensorFlow Lite Micro's), and the chip's FPU is single-precision: Rust's software double routines take about twice the cycles of the C++ toolchain's (1,000 multiply-adds: 320,796 against 164,040), which is most of the gap; on the M0+, where every float operation is a library call on both sides, the Rust is within 5%. The generated training `forward` takes 29% fewer cycles than the C++'s; `backward` takes from 9% more (head) to 22% fewer (biases) with `f32` deltas, and from 35% more (head) to 25% fewer (biases) with Q12.20 ones. On the L031 only the biases-only training fits the 8 KB of RAM (its Q12.20 `backward` takes 80,662 cycles, the C++'s 372,237); the other methods' generated code needs more stack than the C++'s. Every method and the per-image details: `bench/README.md`.
+
 ## MLPerf Tiny streaming wake word
 
 The MLPerf Tiny v1.3 streaming wake word reference model (a 1D DS-CNN over 30 frames of 40 log-mel values, 3 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) twice, as tinymind (C++)'s benchmark does: `forward` over the whole window, which the reference firmware reruns every 32 ms, and `step`, which takes one new frame per call and keeps the frames each layer still needs in its state. Timed as tinymind (C++)'s benchmark times it: `forward` on 8 windows of seeded quiet frames, `step` on each window's newest frame after an untimed replay of the frames before it. Both give tinymind (C++)'s output hash. Same caveats as above. Measured 2026-12-01 (Rust 1.100.0); C++ and TFLM figures are tinymind (C++)'s v21.0 results.

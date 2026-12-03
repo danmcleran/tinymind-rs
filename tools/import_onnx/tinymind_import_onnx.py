@@ -2041,11 +2041,15 @@ def _train_parts(layers, train, decls: list, decl_start: list, chunks: list, sha
         lines += [f"    /// `{name}`.", f"    pub {name}: {ty},"]
     lines += ["}", "",
               "impl Trainable {",
-              "    /// The shipped values (tinymind (C++)'s `initTrainable`).",
-              "    pub fn new() -> Self {",
+              "    /// The shipped values (`const`, so a `static` can hold them).",
+              "    pub const fn new() -> Self {",
               "        Trainable {"]
     lines += [f"            {name}: {init}," for name, _, init in fields]
-    lines += ["        }", "    }", "}", "",
+    lines += ["        }", "    }", "",
+              "    /// Restore the shipped values in place (tinymind (C++)'s `initTrainable`).",
+              "    pub fn reset(&mut self) {"]
+    lines += [f"        self.{name} = {init};" for name, _, init in fields]
+    lines += ["    }", "}", "",
               "impl Default for Trainable {",
               "    fn default() -> Self {",
               "        Self::new()",

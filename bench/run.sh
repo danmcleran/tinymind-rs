@@ -43,6 +43,9 @@ run_image() { # board target cfg serial features name
   # requantizer paths) and 28.5 KB at 2; tinymind (C++)'s tier1 measured -O2
   # too, so that is the comparison.
   [ -z "${OPT:-}" ] && [ "$board-$name" = l031-digits-blob ] && opt=2
+  # The L031's float training images fit its flash at 2 only, as the C++'s
+  # (its Makefile runs them at -O2); the q12.20 ones fit at 3.
+  [ -z "${OPT:-}" ] && [ "$board" = l031 ] && [[ "$name" =~ ^train-(head|bias|bias-head|sparse|last-two)$ ]] && opt=2
   (cd "$HERE" && CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build -q --release --target "$target" --features "$features")
   elf="$HERE/target/$target/release/tinymind-bench"
   cp "$elf" "$OUT/$board-$name.elf"
@@ -65,14 +68,26 @@ for board in "${@:-f411 l031}"; do
   for b in $board; do
     read -r target cfg serial n <<< "$(board_info "$b")"
     python3 -I "$HERE/gen.py" "$n" >/dev/null
-    wls="${WORKLOADS:-baseline mlp profile xor-q16 xor-q8 anomaly fft head features trees kws kws-profile digits-int8 digits-int4 digits-palette digits-16x8 digits-blob mnv3}"
+    wls="${WORKLOADS:-baseline mlp profile xor-q16 xor-q8 anomaly fft head features trees kws kws-profile digits-int8 digits-int4 digits-palette digits-16x8 digits-blob mnv3 detect-ssd train train-q}"
     # The MobileNetV3 needs more than the L031's 32 KB of flash (as the C++).
     [ "$b" = l031 ] && wls="${wls/ mnv3/}"
+    # Detection: the SSD's 1,917 anchors are the F411's alone (as the C++).
+    [ "$b" = l031 ] && wls="${wls/detect-ssd/detect}"
+    # Training: the L031's 8 KB of RAM holds one method at a time, so one
+    # image per method (train-<method>, train-q-<method>), as the C++. Only
+    # the biases-only method fits it here: the others need 9.4 to 11.6 KB
+    # (the generated forward's stack on the M0+, about 4 KB, plus the trained
+    # values, deltas and arena), where the C++'s need 7 to 7.4 KB. Name any
+    # other train-<method> in WORKLOADS to try it.
+    [ "$b" = l031 ] && wls="${wls/ train train-q/ train-bias train-q-bias}"
     # The whole features image overflows the L031's 32 KB at opt-level 3: run
     # it there as two images, the log-mel front end and the anomaly scores.
     [ "$b" = l031 ] && wls="${wls/features/features-mel features-anomaly}"
     for wl in $wls; do
       features="$b"; [ "$wl" = baseline ] || features="$b,$wl"
+      if [[ "$wl" =~ ^(train|train-q)-(head|bias|bias-head|sparse|last-two)$ ]]; then
+        features="$b,${BASH_REMATCH[1]},train-only-${BASH_REMATCH[2]}"
+      fi
       echo "### $b $wl"
       run_image "$b" "$target" "$cfg" "$serial" "$features" "$wl"
     done

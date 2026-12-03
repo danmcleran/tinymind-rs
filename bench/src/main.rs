@@ -15,6 +15,8 @@ compile_error!("one MLPerf model per image: enable one of mlperf-kws, mlperf-ic,
 #[cfg(feature = "anomaly")]
 mod anomaly;
 mod board;
+#[cfg(feature = "detect")]
+mod detect;
 // build.rs sets cfg(digits) for exactly one tier1 model feature.
 #[cfg(digits)]
 mod digits;
@@ -41,6 +43,9 @@ mod kws;
     feature = "mlperf-sww",
     feature = "sweeps-a",
     feature = "sweeps-b",
+    feature = "detect",
+    feature = "train",
+    feature = "train-q",
     digits
 )))]
 mod mlp;
@@ -50,6 +55,8 @@ mod mlperf;
 mod sweeps;
 #[cfg(feature = "mlperf-sww")]
 mod sww;
+#[cfg(any(feature = "train", feature = "train-q"))]
+mod train;
 #[cfg(feature = "trees")]
 mod trees;
 #[cfg(any(feature = "xor-q16", feature = "xor-q8"))]
@@ -92,11 +99,18 @@ fn main() -> ! {
         feature = "mlperf-sww",
         feature = "sweeps-a",
         feature = "sweeps-b",
+        feature = "detect",
+        feature = "train",
+        feature = "train-q",
         digits
     )))]
     mlp::run(&mut out);
     #[cfg(digits)]
     digits::run(&mut out);
+    #[cfg(feature = "detect")]
+    detect::run(&mut out);
+    #[cfg(any(feature = "train", feature = "train-q"))]
+    train::run(&mut out);
     #[cfg(feature = "kws")]
     kws::run(&mut out);
     #[cfg(any(feature = "mlperf-kws", feature = "mlperf-ic"))]
