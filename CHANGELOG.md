@@ -90,9 +90,9 @@ break the API).
 
 ### Changed
 
-- Checked against tinymind (C++) v23.0 plus #341 (`TINYMIND_REF` 11e5b82),
-  which turns off two g++ 15 false-positive warnings in its headers and
-  skips an out-of-range channel in the training passes' channel lists, as
+- Checked against tinymind (C++) v23.1 (`TINYMIND_REF` f581b97), whose
+  headers build without two g++ 15 false-positive warnings and whose
+  training passes skip an out-of-range channel in a channel list, as
   `int8::train` already did. The ONNX
   and TFLite importers' copies of tinymind (C++)'s parsers, flatbuffer reader
   and code-generator helpers follow v23.0, so they parse its new records

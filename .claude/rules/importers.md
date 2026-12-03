@@ -271,9 +271,12 @@ bcadd_arena.rs fail the link). MSRV job skips `onnx_layers_golden` (arena,
 (`-Wmaybe-uninitialized` on `FastRequantizer64` in the 16x8 depthwise,
 first hit by `test_import_tflite.py`'s s16_cnn; `-Wstringop-overflow` in
 qpalette.hpp `decodeRun`) were worked around with `-Wno-*` flags, reported
-(2026-12-02 handoff) and fixed upstream with GCC-only pragmas in tinymind
-#341 (`11e5b82`, Cortex-M code unchanged); the flags were dropped at that
-ref. tinymind now gates g++ -O2/-O3 -Werror (`make check-gcc-opt`): a new
+(2026-12-02 handoff) and fixed upstream in tinymind #341 (`11e5b82`,
+GCC-only pragmas), then #344 (`f581b97`, v23.1: the warning types
+zero-initialized instead, no maybe-uninitialized pragma left; the palette
+pragma stays); the flags were dropped at 11e5b82, and g++ 15 at f581b97
+(tinymind-ci podman image as `g++` on PATH) builds test_import_tflite.py
+clean, s16_cnn and both SSD detectors included. tinymind now gates g++ -O2/-O3 -Werror (`make check-gcc-opt`): a new
 g++-only warning from its headers is a tinymind bug, report it back.
 
 ## MobileNetV3 example, TFLite palette options, weight bytes (phase 4 of the v21.0 plan, 2026-12-01, `63aa6bb`)
