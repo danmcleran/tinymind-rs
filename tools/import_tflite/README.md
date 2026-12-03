@@ -115,6 +115,23 @@ refused (TFLite Micro reads them as int64), and so are GELU, hard-swish,
 `MUL`, `CONCATENATION`, broadcast or constant `ADD`, palettes, weight blobs
 and streaming in a 16x8 model.
 
+An **SSD detector** that ends in TensorFlow Lite's
+`TFLite_Detection_PostProcess` (a box head and a class head, each behind a
+`DEQUANTIZE`, and the float anchors; fast or regular non-maximum
+suppression) is imported as tinymind (C++) v22.0's importer imports it, and
+matches TFLite Micro bit for bit: the last layer is a
+`tinymind::int8::detection::QDetectionPostProcess` with the anchors and the
+box-decoding tables as constants, and `forward(&input, &mut arena, &mut
+scratch)` returns its `QDetections` (`Output`; at most `MAX_DETECTIONS`
+boxes, classes and scores). The detection step's working state,
+`DetectionScratch`, is the caller's: tinymind (C++)'s model.hpp places it in
+the arena, which safe Rust cannot, so `ARENA_BYTES` here leaves it out.
+Heads joined along the anchors (a `CONCATENATION` along axis 1 of two
+feature maps' heads) are supported. The importer refuses, as the C++ one
+does, a model with more than one class per detection in the fast form, or an
+anchor that some int8 box encoding would decode to an empty box (which TFLite
+Micro rejects); detection needs the arena form and int8 activations.
+
 Every arena module also has a `Hook` trait, called by `forward_with_hook`
 before and after every layer with the layer's output (its grid in
 `LAYER_OUTPUT_SIZES`, `LAYER_OUTPUT_SCALES`, `LAYER_OUTPUT_ZERO_POINTS`), to
@@ -201,6 +218,16 @@ softmax covers more than one frame.
   records of tinymind (C++) v21.0 (general and transposed convolutions,
   padded pools, broadcast operations, concatenation, hard-swish, GELU), which the
   TFLite front end shares.
+- `test_import_tflite.py` builds two SSD detectors with `tflite_build.py`
+  (a one-map model with a background column and fast NMS, 288 anchors; a
+  two-map model whose heads are joined along the anchors, regular NMS with a
+  per-class limit, 360 anchors), imports each with this importer and with
+  tinymind (C++)'s, and compares every detection (count, box bit patterns,
+  class, score bits) on 24 inputs: equal to tinymind (C++)'s model.hpp and,
+  with the `tflite-micro` package, to TFLite Micro. It requires some inputs
+  to find boxes and none to fill the output, and checks `forward_layer` and
+  `forward_with_hook` against `forward`. Planted defects (the x center table
+  read for y, the score zero point one off, the heads swapped) each fail it.
 - The ONNX importer's `tests/onnx_train_golden.rs` checks trainable modules
   against tinymind (C++)'s generated `backward()`, one of them this
   importer's, of `examples/tflite_digits_int8`'s model (an addition, a max

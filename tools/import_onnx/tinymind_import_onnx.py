@@ -1298,6 +1298,14 @@ def _f32_literal(x: float) -> str:
     return s + "0" if s.endswith(".") else s
 
 
+def _f64_literal(x: float) -> str:
+    """The shortest decimal that round-trips the float64 value, positional."""
+    import numpy as np
+
+    s = np.format_float_positional(np.float64(x), unique=True, trim="0")
+    return s + "0" if s.endswith(".") else s
+
+
 def _rq_literal(multiplier: int, shift: int, zero_point: int, qmin: int = -128, qmax: int = 127,
                 type_name: str = "Requantizer") -> str:
     return (f"{type_name} {{ multiplier: {multiplier}, shift: {shift}, zero_point: {zero_point}, "
@@ -1401,7 +1409,7 @@ def _flat(expr: str, is_map: bool) -> str:
 
 
 def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int, grids, stream=None,
-                   keep: frozenset = frozenset()):
+                   keep: frozenset = frozenset(), flat_reads=None):
     """The plan constants and the per-layer code of an arena module (see
     emit_rust_module's arena and streaming options): tinymind (C++)'s
     plan_memory over the same byte sizes its generator uses (elements times
@@ -1428,6 +1436,8 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
 
     def dims(j, reader=None):
         """The dimensions tensor j is read with (by `reader`) or written with."""
+        if flat_reads and (reader, j) in flat_reads:
+            return flat_reads[(reader, j)]
         if reader is not None and layers[reader].op_type in _MAP_READERS and layers[reader].sources[0] == j:
             g = layers[reader].geometry
             return ("map", g["InputHeight"], g["InputWidth"], g["InputChannels"])
@@ -1537,6 +1547,17 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
             elif kind == "concat":
                 for k, j in enumerate(srcs):
                     code.append(f"{call}_{k}.forward({read(j)}, output);")
+            elif kind == "detect":
+                stride, ncb, nb = extra
+
+                def heads(j, cols):
+                    b, a, _ = loc(j, i)
+                    return f"view2::<_, {nb}, {cols}>(&{b}[{a}..{a + nb * cols}])"
+
+                code.append(f"{call}.forward({heads(srcs[0], stride)}, {heads(srcs[1], ncb)}, output, scratch);")
+                out_slices[i] = "&[]"
+                chunks[i] = code
+                continue
             else:  # elementwise
                 code.append(f"*output = *{read(srcs[0])};")
                 code.append("for x in " + ("output.as_flattened_mut().as_flattened_mut()"
@@ -1869,8 +1890,7 @@ def _train_value(value: float, value_type: str, what: str = "") -> str:
     if value_type == "float":
         return _f32_literal(value)
     if value_type == "double":
-        s = np.format_float_positional(np.float64(value), unique=True, trim="0")
-        return s + "0" if s.endswith(".") else s
+        return _f64_literal(value)
     _, frac = cg.train_format(value_type)
     return f"TrainValue::from_raw({int(round(value * (1 << frac)))})"
 
@@ -2377,6 +2397,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                                  "(a TFLite pool, mean, fixed-point activation table, softmax beta or "
                                  "fused-activation clamp)")
     uses_mean = False
+    detection = None  # (anchors, max detections, box stride, class columns) of a final detection step
+    flat_reads: dict = {}  # (reader, tensor) -> the shape a whole-tensor Concat reads it as
     stream = None
     if streaming:
         if not arena:
@@ -2678,7 +2700,20 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             chans, out_c = g["InputChannels"], g["OutputChannels"]
             if len(chans) != len(layer.sources) or sum(chans) != out_c:
                 raise ValueError(f"{layer.name}: a Concat of {chans} channels into {out_c}")
+            if g["Pixels"] == 1 and not all(j >= 0 and shapes.get(j) == ("map", 1, 1, c)
+                                            for j, c in zip(layer.sources, chans)):
+                # A join along the anchors of [1, N, k] tensors (TFLite's
+                # CONCATENATION along axis 1 of an SSD's heads): each input
+                # whole, read as a 1 x 1 x (N k) map.
+                if not arena:
+                    raise ValueError(f"{layer.name}: a concatenation of whole tensors needs the arena option")
+                for j, c in zip(layer.sources, chans):
+                    if j < 0 or j not in shapes or int(np.prod(shapes[j][1:])) != c:
+                        raise ValueError(f"{layer.name}: input {label(j)} does not hold {c} values")
+                    flat_reads[(i, j)] = ("map", 1, 1, c)
             first = shapes.get(layer.sources[0]) if layer.sources[0] >= 0 else None
+            if (i, layer.sources[0]) in flat_reads:
+                first = flat_reads[(i, layer.sources[0])]
             if first is None or first[0] != "map" or first[1] * first[2] != g["Pixels"]:
                 raise ValueError(f"{layer.name}: only a channel Concat of layers' feature maps is supported")
             h, w = first[1], first[2]
@@ -2690,7 +2725,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             for k, (j, c, sc, zp) in enumerate(zip(layer.sources, chans, g["InputScales"], g["InputZeroPoints"])):
                 if j < 0:
                     raise ValueError(f"{layer.name}: only a channel Concat of layers' feature maps is supported")
-                reads(layer, j, ("map", h, w, c), "a Concat")
+                if (i, j) not in flat_reads:
+                    reads(layer, j, ("map", h, w, c), "a Concat")
                 if _f32(sc) == _f32(layer.output_scale) and int(zp) == int(layer.output_zp):
                     decls.append(f"static {tag}_{k}: QConcatSlice<{offset}> = QConcatSlice;")
                 else:
@@ -2814,6 +2850,55 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"    for x in {out}.as_flattened_mut().as_flattened_mut() {{")
             body.append(f"        *x = {fn('*x')};")
             body.append("    }")
+            continue
+        elif layer.op_type == "DetectionPostProcess":
+            # TFLite_Detection_PostProcess, as tinymind (C++)'s generator
+            # writes it (its _emit_detection: the same tables and constants),
+            # with the scratch passed apart instead of placed in the arena.
+            if i != n - 1:
+                raise ValueError(f"{layer.name}: a detection post-processing step must be the model's last layer")
+            if wide or not arena or streaming or weights_blob or int4_dense or int4_conv or palette_bits is not None:
+                raise ValueError("a detection post-processing step takes int8 heads in the arena form; it "
+                                 "excludes activation_bits=16, int4, palettes, streaming and weights_blob")
+            cgd = _codegen()
+            nb, ncb, nc = g["NumBoxes"], g["NumClassesWithBackground"], g["NumClasses"]
+            mx, stride = g["MaxDetections"], g["BoxStride"]
+            for j, cols in ((layer.sources[0], stride), (layer.sources[1], ncb)):
+                if j < 0 or j not in shapes or int(np.prod(shapes[j][1:])) != nb * cols:
+                    raise ValueError(f"{layer.name}: a head of {nb} x {cols} int8 values expected")
+            tag = f"DET{i}"
+            hh = cgd.detection_half_size_table(layer.input_scale, layer.input_zp, g["HScale"])
+            ww = cgd.detection_half_size_table(layer.input_scale, layer.input_zp, g["WScale"])
+            yy = cgd.detection_center_table(layer.input_scale, layer.input_zp, g["YScale"])
+            xx = cgd.detection_center_table(layer.input_scale, layer.input_zp, g["XScale"])
+            threshold = cgd.detection_score_threshold(layer.input_b_scale, layer.input_b_zp, g["ScoreThreshold"])
+            decls.append(f"/// {what}: TFLite's detection post-processing over {nb} anchors, {nc} classes"
+                         f"{' after a background column' if ncb > nc else ''}, at most {mx} detections, "
+                         f"{'regular NMS (' + str(g['DetectionsPerClass']) + ' per class)' if g['RegularNms'] else 'fast NMS'}"
+                         ". Anchors (y, x, h, w), and per int8 box encoding y / y_scale, x / x_scale, "
+                         "0.5 * exp(h / h_scale) and 0.5 * exp(w / w_scale) (a table shared when equal).")
+            anchors = [_f32_literal(v) for v in g["Anchors"]]
+            decls.append(f"static {tag}_ANCHORS: [[f32; 4]; {nb}] = ["
+                         + ", ".join("[" + ", ".join(anchors[4 * k:4 * k + 4]) + "]" for k in range(nb)) + "];")
+            names = {}
+            for key, table in (("CENTER_Y", yy), ("CENTER_X", xx), ("HALF_H", hh), ("HALF_W", ww)):
+                if next((nm_ for nm_, t in names.items() if t == table), None) is None:
+                    decls.append(f"static {tag}_{key}: [f64; 256] = ["
+                                 + ", ".join(_f64_literal(v) for v in table) + "];")
+                    names[f"{tag}_{key}"] = table
+            look = {k: next(nm_ for nm_, t in names.items() if t == table)
+                    for k, table in (("y", yy), ("x", xx), ("h", hh), ("w", ww))}
+            decls.append(f"static {tag}: QDetectionPostProcess<'static, {nb}, {ncb}, {nc}, {mx}, "
+                         f"{'true' if g['RegularNms'] else 'false'}, {g['DetectionsPerClass']}, {stride}> = "
+                         f"QDetectionPostProcess {{ params: QDetectionParams {{ y_center_table: &{look['y']}, "
+                         f"x_center_table: &{look['x']}, h_half_size_table: &{look['h']}, "
+                         f"w_half_size_table: &{look['w']}, anchors: &{tag}_ANCHORS, "
+                         f"score_scale: {_f32_literal(layer.input_b_scale)}, "
+                         f"score_zero_point: {layer.input_b_zp}, score_threshold: {threshold}, "
+                         f"iou_threshold: {_f32_literal(g['IouThreshold'])} }} }};\n")
+            detection = (nb, mx, stride, ncb)
+            shapes[i] = ("det", 0)
+            steps.append((i, "detect", tag, (stride, ncb, nb)))
             continue
         else:
             raise ValueError(f"{layer.name}: no Rust back end for {layer.op_type}")
@@ -2985,6 +3070,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     body = [f"    let mut b{k} = {_zeros(shape[1:], act)};" for k, (shape, _) in enumerate(buffers)] + body
     if arena:
         def grid(i):
+            if layers[i].op_type == "DetectionPostProcess":
+                return (0.0, 0)  # its output is no activation
             if layers[i].op_type == "Softmax":
                 return (cg.SOFTMAX16_OUTPUT_SCALE, 0) if wide else (1.0 / 256.0, -128)
             if wide and native:
@@ -2995,7 +3082,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
 
         plan_lines, chunks, out_slices, plan = _arena_forward(
             layers, steps, shapes, act, 2 if wide else 1, weight_bytes, [grid(i) for i in range(n)], stream,
-            keep=train.keep if train is not None else frozenset())
+            keep=train.keep if train is not None else frozenset(), flat_reads=flat_reads)
         if train is not None:
             trn = _train_parts(layers, train, decls, decl_start, chunks, shapes, plan, train_value_type)
             decls, chunks = trn["decls"], trn["chunks"]
@@ -3065,6 +3152,9 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 if train is not None else []),
               *(["use tinymind::int8::weight_blob::{self, WeightBlobError, WeightBlobHeader};"]
                 if weights_blob else []),
+              *(["use tinymind::int8::detection::{",
+                 "    QDetectionParams, QDetectionPostProcess, QDetectionScratch, QDetections,",
+                 "};"] if detection is not None else []),
               ""]
     if stream is not None:
         lines.append(f"/// One input frame: {stream.frame_size[-1]} values ({'a row' if stream.time_axis == 'H' else 'a column'}"
@@ -3077,19 +3167,32 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         lines.append("/// The input vector.")
     if stream is None:
         lines.append(f"pub type Input = {_rust_type(in_shape[1:], act)};")
-    lines.append("/// The output vector." if shape[0] == "vec" else
-                 f"/// The output: {_shape_text(shape)} (NHWC).")
-    lines.append(f"pub type Output = {_rust_type(shape[1:], act)};")
+    if detection is not None:
+        nb, mx, _, _ = detection
+        lines += [f"/// The output: at most {mx} detections (boxes in the anchors' normalized",
+                  "/// coordinates, classes, scores), as TFLite_Detection_PostProcess writes them.",
+                  f"pub type Output = QDetections<{mx}>;",
+                  "/// Most detections `forward` reports.",
+                  f"pub const MAX_DETECTIONS: usize = {mx};",
+                  "/// The detection step's scratch, which the caller passes to `forward`. The",
+                  "/// model.hpp tinymind (C++)'s generator writes places it in the arena instead,",
+                  "/// which safe Rust cannot do.",
+                  f"pub type DetectionScratch = QDetectionScratch<{nb}, {mx}>;"]
+    else:
+        lines.append("/// The output vector." if shape[0] == "vec" else
+                     f"/// The output: {_shape_text(shape)} (NHWC).")
+        lines.append(f"pub type Output = {_rust_type(shape[1:], act)};")
     softmax_note = (" The last layer is a softmax: its output is on TFLite's\n/// probability grid, "
                     "1/256, not on the 1/255 grid ONNX Runtime gives it."
                     if layers[-1].op_type == "Softmax" and source == "onnx" else "")
     if not weights_blob:
         lines += [f"/// Scale of the input tensor.\npub const INPUT_SCALE: f32 = {_f32_literal(in_scale)};",
-                  f"/// Zero point of the input tensor.\npub const INPUT_ZERO_POINT: {act} = {in_zp};",
-                  f"/// Scale of the output tensor.{softmax_note}\npub const OUTPUT_SCALE: f32 = "
-                  f"{_f32_literal(out_scale)};",
-                  f"/// Zero point of the output tensor.\npub const OUTPUT_ZERO_POINT: {act} = {out_zp};",
-                  ""]
+                  f"/// Zero point of the input tensor.\npub const INPUT_ZERO_POINT: {act} = {in_zp};"]
+        if detection is None:
+            lines += [f"/// Scale of the output tensor.{softmax_note}\npub const OUTPUT_SCALE: f32 = "
+                      f"{_f32_literal(out_scale)};",
+                      f"/// Zero point of the output tensor.\npub const OUTPUT_ZERO_POINT: {act} = {out_zp};"]
+        lines.append("")
     if arena:
         lines += plan_lines
     if stream is not None:
@@ -3123,6 +3226,14 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         lines += MEAN16_FN if native else MEAN_FN
     if arena:
         lines += ARENA_VIEWS
+        if detection is not None:
+            lines += ["/// The `[[T; C]; R]` stored at the start of `s` (a detection head: a row per",
+                      "/// anchor).",
+                      "fn view2<T, const R: usize, const C: usize>(s: &[T]) -> &[[T; C]; R] {",
+                      "    let (rows, _) = s.as_chunks::<C>();",
+                      "    rows.first_chunk::<R>().expect(\"the arena plan gives every head its size\")",
+                      "}",
+                      ""]
         lines += [f"/// Called around every layer of `{'step' if stream is not None else 'forward'}_with_hook`: "
                   "`before(layer)` before layer",
                   "/// `layer` (an index into `LAYER_NAMES`), `after(layer, output)` after it, with its",
@@ -3190,6 +3301,40 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             lines += ["        _ => {}", "    }", "}"]
             if train is not None:
                 lines += [""] + trn["backward"]
+        elif stream is None and detection is not None:
+            lines += ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
+                      "/// activation in `arena` and the detection step's working state in `scratch`",
+                      "/// (neither's contents need be kept between calls).",
+                      "pub fn forward(input: &Input, arena: &mut Arena, scratch: &mut DetectionScratch) -> Output {",
+                      "    forward_with_hook(input, arena, scratch, &mut NoHook)",
+                      "}",
+                      "",
+                      "/// [`forward`], calling `hook` around every layer (the detection step, the last,",
+                      "/// reports no output).",
+                      "pub fn forward_with_hook<H: Hook>(",
+                      "    input: &Input,",
+                      "    arena: &mut Arena,",
+                      "    scratch: &mut DetectionScratch,",
+                      "    hook: &mut H,",
+                      ") -> Output {",
+                      "    let mut out = QDetections::default();",
+                      "    let output = &mut out;"] + hooked + ["    out", "}", ""]
+            lines += ["/// Run one layer of [`forward`]: calling it for layer 0, 1, ..., `LAYER_NAMES.len() - 1`",
+                      "/// in turn computes what `forward` does, the last layer writing `output`, so the",
+                      "/// work can be spread across ticks or between other tasks. `arena` must be left",
+                      "/// alone between the calls, and `input` must stay the same until layer",
+                      "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.",
+                      "pub fn forward_layer(",
+                      "    layer: usize,",
+                      "    input: &Input,",
+                      "    arena: &mut Arena,",
+                      "    scratch: &mut DetectionScratch,",
+                      "    output: &mut Output,",
+                      ") {",
+                      "    match layer {"]
+            for i in range(n):
+                lines += [f"        {i} => {{"] + indent(chunks[i], "            ") + ["        }"]
+            lines += ["        _ => {}", "    }", "}"]
         elif stream is None:
             lines += ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
                       "/// activation in `arena` (its contents need not be kept between calls).",

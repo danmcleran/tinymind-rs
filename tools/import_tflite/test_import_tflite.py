@@ -404,6 +404,241 @@ def run_cpp(models: list, tmp: str) -> dict:
     return _parse(subprocess.run([exe], check=True, capture_output=True, text=True).stdout)
 
 
+# Detection post-processing (TFLite_Detection_PostProcess, tinymind (C++)
+# v22.0's SSD import): two-head models built here, as tinymind (C++)'s own
+# importer test builds them with Keras.
+
+def grid_anchors(sizes, per_cell):
+    """Center-size anchors (y, x, h, w), per_cell per cell of each map in
+    NHWC order, as the heads lay them out (tinymind (C++)'s test's)."""
+    out = []
+    for side in sizes:
+        for r in range(side):
+            for c in range(side):
+                for a in range(per_cell):
+                    sz = (1.5 + a) / side
+                    out.append(((r + 0.5) / side, (c + 0.5) / side, sz, sz * (1.0 + 0.5 * a)))
+    return np.array(out, np.float32)
+
+
+def ssd(seed: int, maps: int, classes: int, background: bool, per_cell: int = 2):
+    """A two-head detector: a trunk, then per feature map a box head
+    (per_cell anchors x 4 encodings per cell) and a class head, reshaped to
+    [1, anchors, ...] and joined along the anchors, the class scores through
+    a sigmoid. A small input scale keeps the box encodings in the range where
+    every anchor decodes to a box (the importer refuses a model otherwise)."""
+    cb = classes + (1 if background else 0)
+    g = tb.Graph(seed, (1, 12, 12, 3), 0.0005, -5)
+    y = g.conv(g.input, 8, 3, act="relu")
+    box_maps, score_maps, sizes = [], [], []
+    for k in range(maps):
+        if k:
+            y = g.max_pool(y, 2)
+        f = g.conv(y, 8, 3, act="relu")
+        box_maps.append(g.conv(f, per_cell * 4, 1))
+        score_maps.append(g.conv(f, per_cell * cb, 1))
+        sizes.append(12 // (2 ** k))
+    if maps > 1:
+        # One grid per head across the maps, as a converter gives tensors
+        # it concatenates (on the convolutions, so RESHAPE keeps it).
+        g.share(box_maps[0], box_maps[1])
+        g.share(score_maps[0], score_maps[1])
+    boxes = [g.reshape(t, (1, side * side * per_cell, 4)) for t, side in zip(box_maps, sizes)]
+    scores = [g.reshape(t, (1, side * side * per_cell, cb)) for t, side in zip(score_maps, sizes)]
+    if maps > 1:
+        b, c = g.concat_rows(boxes[0], boxes[1]), g.concat_rows(scores[0], scores[1])
+    else:
+        b, c = boxes[0], scores[0]
+    return g, b, g.logistic(c), grid_anchors(sizes, per_cell)
+
+
+def detection_options(classes, max_det, regular=False, per_class=100, score=0.3, iou=0.5,
+                      scales=(10.0, 10.0, 5.0, 5.0)):
+    return dict(max_detections=max_det, max_classes_per_detection=1, detections_per_class=per_class,
+                use_regular_nms=regular, nms_score_threshold=float(score), nms_iou_threshold=float(iou),
+                num_classes=classes, y_scale=scales[0], x_scale=scales[1], h_scale=scales[2], w_scale=scales[3])
+
+
+DETECTION_MODELS = [
+    # name, seed, maps, classes, background, options
+    ("det_fast", 41, 1, 3, True, detection_options(3, 100, score=0.8, iou=0.3)),
+    ("det_regular", 42, 2, 2, False, detection_options(2, 40, regular=True, per_class=12, score=0.8, iou=0.3,
+                                                       scales=(8.0, 10.0, 4.0, 5.0))),
+]
+
+
+def tflm_detections(blob, xs):
+    """TFLite Micro's detections: per input the count, then per detection
+    the box (four float bit patterns), the class and the score's bits."""
+    rows = []
+    for x in xs:
+        it = tflm_runtime.Interpreter.from_bytes(blob, arena_size=1 << 22)
+        it.set_input(x[None], 0)
+        it.invoke()
+        k = int(np.array(it.get_output(3)).reshape(-1)[0])
+        boxes = np.array(it.get_output(0), np.float32).reshape(-1, 4)[:k].view(np.uint32)
+        classes = np.array(it.get_output(1)).reshape(-1)[:k].astype(np.int64)
+        scores = np.array(it.get_output(2), np.float32).reshape(-1)[:k].view(np.uint32)
+        row = [k]
+        for j in range(k):
+            row += [int(v) for v in boxes[j]] + [int(classes[j]), int(scores[j])]
+        rows.append(row)
+    return rows
+
+
+def detection_rust(models: list, tmp: str) -> dict:
+    """Each detection module's rows (as tflm_detections) from one cargo
+    program, which also requires forward_layer and forward_with_hook to give
+    forward's detections."""
+    main = []
+    for m in models:
+        main.append(f"#[path = {_rust_str(m['rs'])}]\nmod {m['name']};")
+    main.append("struct Count(usize);")
+    main.append("fn main() {")
+    for m in models:
+        name, xs = m["name"], m["xs"]
+        each = xs.size // len(xs)
+        flat = ", ".join(str(int(v)) for v in xs.reshape(-1))
+        main += [f"    let xs: [i8; {xs.size}] = [{flat}];",
+                 f"    println!(\"{name}\");",
+                 f"    let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES];",
+                 f"    let mut scratch = {name}::DetectionScratch::default();",
+                 f"    impl {name}::Hook for Count {{ fn after(&mut self, _: usize, _: &[i8]) {{ self.0 += 1; }} }}",
+                 f"    for x in xs.chunks_exact({each}) {{",
+                 f"        let mut input: {name}::Input = Default::default();",
+                 "        for (d, &v) in input.as_flattened_mut().as_flattened_mut().iter_mut().zip(x) { *d = v; }",
+                 f"        let out = {name}::forward(&input, &mut arena, &mut scratch);",
+                 "        let mut hooks = Count(0);",
+                 f"        let hooked = {name}::forward_with_hook(&input, &mut arena, &mut scratch, &mut hooks);",
+                 f"        assert_eq!(hooks.0, {name}::LAYER_NAMES.len());",
+                 "        let mut layered = Default::default();",
+                 "        arena.fill(0x5A);",
+                 f"        for layer in 0..{name}::LAYER_NAMES.len() {{",
+                 f"            {name}::forward_layer(layer, &input, &mut arena, &mut scratch, &mut layered);",
+                 "        }",
+                 "        for o in [&hooked, &layered] {",
+                 "            assert_eq!(o.count, out.count);",
+                 "            assert_eq!(o.classes, out.classes);",
+                 "            assert!(o.scores.iter().zip(&out.scores).all(|(a, b)| a.to_bits() == b.to_bits()));",
+                 "            assert!(o.boxes.iter().zip(&out.boxes).all(|(a, b)| [a.ymin, a.xmin, a.ymax, a.xmax]",
+                 "                .iter().zip([b.ymin, b.xmin, b.ymax, b.xmax]).all(|(p, q)| p.to_bits() == q.to_bits())));",
+                 "        }",
+                 "        print!(\"{}\", out.count);",
+                 "        for k in 0..out.count {",
+                 "            let b = &out.boxes[k];",
+                 "            print!(\" {} {} {} {} {} {}\", b.ymin.to_bits(), b.xmin.to_bits(), b.ymax.to_bits(),",
+                 "                   b.xmax.to_bits(), out.classes[k], out.scores[k].to_bits());",
+                 "        }",
+                 "        println!();",
+                 "    }"]
+    main.append("}")
+    proj = os.path.join(tmp, "rust_detection")
+    os.makedirs(os.path.join(proj, "src"))
+    with open(os.path.join(proj, "Cargo.toml"), "w") as fh:
+        fh.write('[package]\nname = "verify_detection"\nversion = "0.0.0"\nedition = "2024"\n\n'
+                 f'[dependencies]\ntinymind = {{ path = {_rust_str(ROOT)} }}\n\n[workspace]\n')
+    with open(os.path.join(proj, "src", "main.rs"), "w") as fh:
+        fh.write("\n".join(main) + "\n")
+    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, "target", "tflite-import-test"))
+    run = subprocess.run(["cargo", "run", "--release", "--quiet", "--offline"], cwd=proj, env=env,
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.exit("cargo failed:\n" + run.stderr)
+    return _parse(run.stdout)
+
+
+def detection_cpp(models: list, tmp: str) -> dict:
+    """tinymind (C++)'s importer on each detection model, its model.hpp run
+    on the same inputs (forwardLayer() over every layer must give forward()'s
+    detections), printing the same rows."""
+    gen = os.path.join(tmp, "cpp_detection")
+    os.makedirs(gen)
+    script = os.path.join(TINYMIND, "apps", "import_tflite", "tinymind_import_tflite.py")
+    lines = ["#include <cstdio>", "#include <cstdint>", "#include <cstring>"]
+    for m in models:
+        subprocess.run([sys.executable, "-I", "-B", script, m["path"], "--namespace", f"m_{m['name']}",
+                        "--out-dir", gen, "--weights", f"{m['name']}_weights.hpp",
+                        "--model-header", f"{m['name']}_model.hpp"], check=True, capture_output=True)
+        lines.append(f'#include "{m["name"]}_model.hpp"')
+    lines += ["static uint32_t bitsOf(float v) { uint32_t b; std::memcpy(&b, &v, sizeof(b)); return b; }",
+              "template<typename D> static bool same(const D& a, const D& b)",
+              "{ return a.count == b.count && std::memcmp(a.boxes, b.boxes, sizeof(a.boxes)) == 0 &&",
+              "  std::memcmp(a.classes, b.classes, sizeof(a.classes)) == 0 &&",
+              "  std::memcmp(a.scores, b.scores, sizeof(a.scores)) == 0; }",
+              "int main()\n{"]
+    for m in models:
+        ns, x = f"m_{m['name']}", m["xs"]
+        flat = ", ".join(str(int(v)) for v in x.reshape(-1))
+        lines += [f"    {{ static const int8_t xs[{x.size}] = {{{flat}}};",
+                  f"      alignas({ns}::kModelArenaAlignment) static int8_t arena[{ns}::kModelArenaSize];",
+                  f"      std::printf(\"{m['name']}\\n\");",
+                  f"      for (int n = 0; n < {len(x)}; ++n)",
+                  f"      {{ const int8_t* in = xs + n * {ns}::kModelInputSize;",
+                  f"        {ns}::ModelDetections out, layered;",
+                  f"        {ns}::forward(in, out, arena);",
+                  f"        for (std::size_t l = 0; l < {ns}::kModelLayerCount; ++l) {ns}::forwardLayer(l, in, layered, arena);",
+                  "        if (!same(out, layered)) return 4;",
+                  "        std::printf(\"%u\", static_cast<unsigned>(out.count));",
+                  "        for (std::size_t k = 0; k < out.count; ++k)",
+                  "            std::printf(\" %u %u %u %u %d %u\", bitsOf(out.boxes[k].ymin), bitsOf(out.boxes[k].xmin),",
+                  "                        bitsOf(out.boxes[k].ymax), bitsOf(out.boxes[k].xmax),",
+                  "                        static_cast<int>(out.classes[k]), bitsOf(out.scores[k]));",
+                  "        std::printf(\"\\n\"); } }"]
+    lines.append("    return 0;\n}")
+    src = os.path.join(gen, "main.cpp")
+    with open(src, "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+    exe = os.path.join(gen, "main")
+    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-o", exe, src, f"-I{gen}",
+                    f"-I{TINYMIND}/cpp", f"-I{TINYMIND}/cpp/include", f"-I{TINYMIND}/include",
+                    "-DTINYMIND_ENABLE_QUANTIZATION=1", "-DTINYMIND_ENABLE_FLOAT=0",
+                    "-DTINYMIND_ENABLE_STD=0"], check=True)
+    return _parse(subprocess.run([exe], check=True, capture_output=True, text=True).stdout)
+
+
+def detection_checks(tmp: str) -> int:
+    """The detection models through both importers and TFLite Micro; prints a
+    line per model and returns the number that differ."""
+    models = []
+    for name, seed, maps, classes, background, options in DETECTION_MODELS:
+        g, boxes, scores, anchors = ssd(seed, maps, classes, background)
+        blob = g.build(g.detection(boxes, scores, anchors, **options))
+        path = os.path.join(tmp, name + ".tflite")
+        with open(path, "wb") as f:
+            f.write(blob)
+        rs = os.path.join(tmp, name + ".rs")
+        layers = tt.import_tflite_model(path, rs, name)
+        xs = np.random.default_rng(seed).integers(-128, 128, (24, 12, 12, 3)).astype(np.int8)
+        models.append(dict(name=name, path=path, rs=rs, xs=xs, blob=blob, layers=layers, options=options))
+    got = detection_rust(models, tmp)
+    cpp = detection_cpp(models, tmp)
+    bad = 0
+    for m in models:
+        name = m["name"]
+        rows = got[name]
+        counts = [r[0] for r in rows]
+        notes = [f"{'IDENTICAL' if rows == cpp[name] else 'DIFFERENT'} to tinymind (C++)'s importer"]
+        ok = rows == cpp[name]
+        if tflm_runtime is not None:
+            same = rows == tflm_detections(m["blob"], m["xs"])
+            ok = ok and same
+            notes.append(f"{'IDENTICAL' if same else 'DIFFERENT'} to TFLite Micro")
+        else:
+            notes.append("TFLite Micro not installed, not compared")
+        # The comparison decides something only when some inputs find boxes
+        # and none fills the output.
+        live = max(counts) > 0 and min(counts) < m["options"]["max_detections"]
+        if not live:
+            notes.append(f"detections per input {counts}: the comparison decides nothing")
+        ok = ok and live
+        bad += not ok
+        g = m["layers"][-1].geometry
+        print(f"{name}: {len(m['layers'])} layers ({', '.join(l.op_type for l in m['layers'])}), "
+              f"{g['NumBoxes']} anchors, {'regular' if g['RegularNms'] else 'fast'} NMS, detections per input "
+              f"{min(counts)} to {max(counts)} ({sum(counts)} in all): {'; '.join(notes)}")
+    return bad
+
+
 def _parse(text: str) -> dict:
     """Sections: a line with a name, then one line of integers per input."""
     out, name = {}, None
@@ -501,6 +736,7 @@ def main():
                                        args=["--palette-bits", "2"] + ([] if per_channel else ["--palette-per-tensor"])))
         got = run_rust(modules, tmp)
         cpp = run_cpp(cpp_models, tmp)
+        bad += detection_checks(tmp)
         # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the
         # two tables differ in two reciprocal entries these models' rows do
         # not reach, so the outputs alone would not tell them apart.

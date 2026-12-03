@@ -64,6 +64,13 @@ break the API).
   `gelu_qop`) run through `tests/onnx_layers_golden.rs` against the code
   generator of tinymind (C++), in weight-blob form too, and the TFLite
   importer's test adds a GELU model.
+- The TFLite importer imports SSD detectors ending in
+  `TFLite_Detection_PostProcess` (tinymind (C++) v22.0's): the module's last
+  layer is an `int8::detection::QDetectionPostProcess` and `forward` returns
+  its `QDetections`, with the detection scratch passed by the caller; heads
+  joined along the anchors are supported. `test_import_tflite.py` checks two
+  detectors (fast and regular NMS) against tinymind (C++)'s importer and
+  TFLite Micro, detection for detection.
 - `int8_on_device_training` example, a port of tinymind (C++) v23.0's: the
   int8 digits CNN adapted on the device to a new sensor (blur, black level
   and gain, then also a one-pixel move) from 1 to 10 labelled digits per
@@ -83,14 +90,14 @@ break the API).
 
 ### Changed
 
-- Checked against tinymind (C++) v23.0 plus #341 (`TINYMIND_REF` 11e5b82),
-  which turns off two g++ 15 false-positive warnings in its headers and
-  skips an out-of-range channel in the training passes' channel lists, as
+- Checked against tinymind (C++) v23.1 (`TINYMIND_REF` f581b97), whose
+  headers build without two g++ 15 false-positive warnings and whose
+  training passes skip an out-of-range channel in a channel list, as
   `int8::train` already did. The ONNX
   and TFLite importers' copies of tinymind (C++)'s parsers, flatbuffer reader
   and code-generator helpers follow v23.0, so they parse its new records
-  (GELU, 16x8 TFLite models, TFLite's SSD detection post-processing); the
-  Rust back end refuses those with an error until it writes them.
+  (GELU, 16x8 TFLite models, TFLite's SSD detection post-processing), and
+  their Rust back end writes all three.
 
 ## [0.3.11] - 2026-12-01
 

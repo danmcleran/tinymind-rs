@@ -4,7 +4,8 @@ builders.
 
 A `Graph` holds tensors and operators; `conv`, `depthwise`, `dense`, `add`,
 `mul`, `pad`, `concat`, the pools, `mean`, `softmax`, `logistic`, `tanh`,
-`relu` and `reshape` add a layer (those with weights get deterministic random
+`relu` and `reshape` add a layer, `concat_rows` joins [1, N, k] tensors
+along N, and `detection` ends the model in TFLite_Detection_PostProcess (those with weights get deterministic random
 int8 weights and int32 biases) and calibrate
 each new activation's scale from a float forward pass over sample inputs, so
 outputs spread over the int8 range rather than saturating; a fused ReLU's
@@ -324,6 +325,51 @@ class Graph:
                  tflite.BuiltinOptions.ConcatenationOptions, {"axis": 3})
         return out
 
+    def concat_rows(self, a: int, b: int) -> int:
+        """CONCATENATION along axis 1 of two [1, N, k] tensors on one
+        quantization (an SSD's heads joined along the anchors)."""
+        s, z = self._q(a)
+        assert self._q(b) == (s, z), "concat inputs must share their quantization"
+        y = np.concatenate([self._real(a), self._real(b)], axis=1)
+        out = self._add(_Tensor((1,) + y.shape[1:], _INT8, [float(s)], [z], name="concat_rows"))
+        self.values[out] = y
+        self._op(tflite.BuiltinOperator.CONCATENATION, [a, b], [out],
+                 tflite.BuiltinOptions.ConcatenationOptions, {"axis": 1})
+        return out
+
+    def detection(self, boxes: int, scores: int, anchors, **options) -> list:
+        """TFLite_Detection_PostProcess over int8 heads `boxes` [1, N, 4] and
+        `scores` [1, N, classes]: a DEQUANTIZE per head, a constant float
+        anchor tensor (N x 4: y, x, h, w) and the custom operator with its
+        flexbuffer options (max_detections, use_regular_nms, ... as TFLite
+        names them), as a converter writes it. Returns the four float outputs
+        (boxes, classes, scores, count) for `build(outputs=...)`."""
+        from flatbuffers import flexbuffers
+        floats = []
+        for t in (boxes, scores):
+            f = self._add(_Tensor(self.tensors[t].shape, _FLOAT32, name=self.tensors[t].name + "_float"))
+            self._op(tflite.BuiltinOperator.DEQUANTIZE, [t], [f], 0, {})
+            floats.append(f)
+        n = self.tensors[boxes].shape[1]
+        a = self._add(_Tensor((n, 4), _FLOAT32, None, None, np.asarray(anchors, np.float32), name="anchors"))
+        m = options["max_detections"]
+        outs = [self._add(_Tensor((1, m, 4), _FLOAT32, name="detection_boxes")),
+                self._add(_Tensor((1, m), _FLOAT32, name="detection_classes")),
+                self._add(_Tensor((1, m), _FLOAT32, name="detection_scores")),
+                self._add(_Tensor((1,), _FLOAT32, name="num_detections"))]
+        fbb = flexbuffers.Builder()
+        with fbb.Map():
+            for k, v in options.items():
+                if isinstance(v, bool):
+                    fbb.Bool(k, v)
+                elif isinstance(v, int):
+                    fbb.Int(k, v)
+                else:
+                    fbb.Float(k, v)
+        self._op(("CUSTOM", "TFLite_Detection_PostProcess"), floats + [a], outs, 0,
+                 {"custom": bytes(fbb.Finish())})
+        return outs
+
     def share(self, a: int, b: int):
         """Give activations `a` and `b` one quantization covering both (as a
         converter does before concatenating them)."""
@@ -334,10 +380,11 @@ class Graph:
         for t in (a, b):
             self.tensors[t].scales, self.tensors[t].zps = [scale], [zp]
 
-    def build(self, output: int, float_input: bool = False, float_output: bool = False) -> bytes:
+    def build(self, output, float_input: bool = False, float_output: bool = False) -> bytes:
         """The model's bytes. float_input: the model takes a float32 tensor and
         QUANTIZEs it onto the int8 input's grid; float_output: it DEQUANTIZEs
-        its int8 output to float32."""
+        its int8 output to float32. output may be a list of tensors (the
+        outputs of `detection`)."""
         model_in, model_out = self.input, output
         saved = (list(self.tensors), list(self.ops), list(self.opcodes))
         if float_input:
@@ -400,6 +447,7 @@ class Graph:
         ops = []
         for opcode, inputs, outputs, otype, o in self.ops:
             shape_vec = ivec(o["shape"]) if otype == tflite.BuiltinOptions.ReshapeOptions else None
+            custom = b.CreateNumpyVector(np.frombuffer(o["custom"], np.uint8)) if "custom" in o else None
             opt = None
             if otype == tflite.BuiltinOptions.Conv2DOptions:
                 tflite.Conv2DOptionsStart(b)
@@ -473,6 +521,9 @@ class Graph:
             tflite.OperatorAddBuiltinOptionsType(b, otype)
             if opt is not None:
                 tflite.OperatorAddBuiltinOptions(b, opt)
+            if custom is not None:
+                tflite.OperatorAddCustomOptions(b, custom)
+                tflite.OperatorAddCustomOptionsFormat(b, tflite.CustomOptionsFormat.FLEXBUFFERS)
             ops.append(tflite.OperatorEnd(b))
 
         def table_vector(items):
@@ -482,7 +533,7 @@ class Graph:
             return b.EndVector()
 
         tv, opv = table_vector(tensors), table_vector(ops)
-        inv, outv = ivec([model_input]), ivec([output])
+        inv, outv = ivec([model_input]), ivec(output if isinstance(output, list) else [output])
         tflite.SubGraphStart(b)
         tflite.SubGraphAddTensors(b, tv)
         tflite.SubGraphAddInputs(b, inv)
@@ -492,9 +543,14 @@ class Graph:
 
         codes = []
         for code in self.opcodes:
+            name = None
+            if isinstance(code, tuple):  # ("CUSTOM", its name)
+                name, code = b.CreateString(code[1]), tflite.BuiltinOperator.CUSTOM
             tflite.OperatorCodeStart(b)
             tflite.OperatorCodeAddDeprecatedBuiltinCode(b, min(code, 127))
             tflite.OperatorCodeAddBuiltinCode(b, code)
+            if name is not None:
+                tflite.OperatorCodeAddCustomCode(b, name)
             tflite.OperatorCodeAddVersion(b, 1)
             codes.append(tflite.OperatorCodeEnd(b))
         cv, sv, bv = table_vector(codes), table_vector([sub]), table_vector(buffers)

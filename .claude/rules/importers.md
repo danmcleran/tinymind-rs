@@ -271,9 +271,12 @@ bcadd_arena.rs fail the link). MSRV job skips `onnx_layers_golden` (arena,
 (`-Wmaybe-uninitialized` on `FastRequantizer64` in the 16x8 depthwise,
 first hit by `test_import_tflite.py`'s s16_cnn; `-Wstringop-overflow` in
 qpalette.hpp `decodeRun`) were worked around with `-Wno-*` flags, reported
-(2026-12-02 handoff) and fixed upstream with GCC-only pragmas in tinymind
-#341 (`11e5b82`, Cortex-M code unchanged); the flags were dropped at that
-ref. tinymind now gates g++ -O2/-O3 -Werror (`make check-gcc-opt`): a new
+(2026-12-02 handoff) and fixed upstream in tinymind #341 (`11e5b82`,
+GCC-only pragmas), then #344 (`f581b97`, v23.1: the warning types
+zero-initialized instead, no maybe-uninitialized pragma left; the palette
+pragma stays); the flags were dropped at 11e5b82, and g++ 15 at f581b97
+(tinymind-ci podman image as `g++` on PATH) builds test_import_tflite.py
+clean, s16_cnn and both SSD detectors included. tinymind now gates g++ -O2/-O3 -Werror (`make check-gcc-opt`): a new
 g++-only warning from its headers is a tinymind bug, report it back.
 
 ## MobileNetV3 example, TFLite palette options, weight bytes (phase 4 of the v21.0 plan, 2026-12-01, `63aa6bb`)
@@ -500,4 +503,29 @@ recomputed (one per method, both scenarios, all shot counts, f32 and q):
 Plants that fail it: Q12.20 conversion truncating, the epoch shuffle
 dropped, black level 0.16. The generated `backward` doc once split
 "tinymind\n/// (C++)" across lines: cpp-name.py flags that in examples/.
+
+## TFLite SSD import (phase I, 2026-12-02, `11e5b82`, tinymind #331/#333)
+
+Back end for the DetectionPostProcess record (the front end came verbatim in
+phase A): `emit_rust_module` writes `DET<i>` statics (anchors `[[f32; 4]; NB]`,
+the four `[f64; 256]` decode tables deduplicated as `_emit_detection` does,
+`QDetectionPostProcess<'static, NB, NCB, NC, MAX, REGULAR, DPC, STRIDE>`),
+a `detect` step (heads viewed with a `view2` helper emitted only for
+detection modules), `Output = QDetections<MAX>`, `DetectionScratch` passed to
+forward / forward_with_hook / forward_layer (the C++ placement-news it into
+the arena: unsafe here; so the plan has no last_scratch and ARENA_BYTES is
+smaller than kModelArenaSize), no OUTPUT_SCALE/ZERO_POINT, hook `after(last,
+&[])` like the C++'s nullptr/0. Arena form only. A Concat with Pixels 1 (axis
+1 of [1, N, k] heads) reads each input flat as 1x1x(Nk) (`flat_reads`,
+`dims()` in `_arena_forward`), arena only. `tflite_build.py`: custom opcodes
+(("CUSTOM", name) in opcodes), custom options (flexbuffers), list outputs,
+`concat_rows`, `detection()` (the C++ test's graft_detection). The
+ssd() builder must `share` the conv outputs before RESHAPE (sharing the
+reshape outputs makes RESHAPE requantize, which the parser refuses), and an
+input scale of 0.0005 keeps every anchor decodable (0.02 failed the
+empty-box refusal). Test: det_fast (1 map, background, fast, max 100,
+score 0.8: 78-100 per input; max 40 filled every input) and det_regular (2
+maps, regular, 12 per class: 18-24): Rust = C++ model.hpp = TFLM, first run.
+Plants that fail: x table for y (only the regular model, whose y/x scales
+differ), score zp + 1, heads swapped.
 
