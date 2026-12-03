@@ -280,8 +280,10 @@ fwd 827,553 / 789,093, bwd 2,048,176 / 1,654,986; bias q opt 3: fwd
 override works: extract `_arm_muldivdf3.o _arm_addsubdf3.o
 _arm_truncdfsf2.o` from `thumb/v7e-m+fp/hard/libgcc.a` and pass each as
 `-C link-arg=<obj>` (CARGO_TARGET_THUMBV7EM_NONE_EABIHF_RUSTFLAGS joins the
-config's flags); LTO on, no duplicate-symbol error (compiler_builtins has one
-object per routine), ELF then has libgcc's 596 B dmul / 630 B dadd instead of
+config's flags); LTO on, no duplicate-symbol error: compiler_builtins'
+routines are WEAK (`nm` on its rlib: W __aeabi_dmul etc.; rustc puts
+link-arg objects after the rlib, so the weak copies are pulled, then lose
+to libgcc's strong ones and are gc'd; corrected by the 0.3.13 audit), ELF then has libgcc's 596 B dmul / 630 B dadd instead of
 the 22 B `__aeabi_dmul` shim + 792 B generic `__muldf3` (864 B `__adddf3`).
 addsubdf3.o also carries f2d/i2d/l2d/ui2d/ul2d. (2) Profiling (C++ image in
 scratchpad `detprof/`: framework_comparison board code + tier1_common.hpp +
