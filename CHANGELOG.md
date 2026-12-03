@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-02
+
 ### Added
 
 - TFLite Micro's int16 LOGISTIC and TANH (tinymind (C++) v22.0's
@@ -89,11 +91,19 @@ break the API).
   params) and `reset` restores the shipped values in place.
   `tests/onnx_train_golden.rs` checks six cases against the code generator
   of tinymind (C++), step by step.
+- In the repository: the board benchmark's `detect` / `detect-ssd` and
+  `train` / `train-q` workloads (tinymind (C++)'s tier1 detection and
+  training groups), with tinymind (C++)'s hashes on both boards: detection
+  in 134,601 cycles (192 anchors, fast NMS) on the Cortex-M4F and 649,525
+  on the M0+, the SSD shape in 62.7 ms on the M4F; the digits CNN's
+  training `forward` in 310,822 cycles on the M4F, 29% fewer than the
+  C++'s, and its `backward` from 40,040 (biases, Q12.20) to 278,735
+  cycles. Detection takes 1.5 to 1.8 times tinymind (C++)'s cycles on the
+  M4F (software double arithmetic) and on the M0+ only the biases-only
+  training method fits the 8 KB of RAM.
 
 ### Changed
 
-- `QDetectionPostProcess` finds each anchor's best class over four running
-  maxima, as tinymind (C++) does since #333; the results are the same.
 - Checked against tinymind (C++) v23.1 (`TINYMIND_REF` f581b97), whose
   headers build without two g++ 15 false-positive warnings and whose
   training passes skip an out-of-range channel in a channel list, as
@@ -1035,7 +1045,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.11...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.12...HEAD
+[0.3.12]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.10...v0.3.11
 [0.3.10]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.9...v0.3.10
 [0.3.9]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.8...v0.3.9

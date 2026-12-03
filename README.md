@@ -33,7 +33,7 @@ ReLU, activation tables, a softmax that is bit-exact with TFLite's, LSTM and
 GRU cells, int4 weights packed two per byte, palettized weights (1- to 7-bit
 indices into tables of int8 values, as TFLite Micro's LUT compression), weight
 blobs (a generated model's trained values bound at run time from one byte
-image, tinymind (C++)'s format), and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution, depthwise, max pooling, addition, activation tables and softmax), a fixed-point log-mel spectrogram and MFCC front end, int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and a diagonal Gaussian mixture), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
+image, tinymind (C++)'s format), and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution and depthwise layers with `i64` or `i32` biases, max and average pooling, addition, activation tables, softmax, and TFLite Micro's int16 sigmoid, tanh and softmax), SSD detection post-processing (TFLite's, with TFLite Micro's results), on-device training of a frozen int8 network (backward passes, sparse SGD in `f32`, `f64` or fixed point), a fixed-point log-mel spectrogram and MFCC front end, int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and a diagonal Gaussian mixture), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
 
 The library is `no_std` by default. The `std` feature adds host-side calibration
 helpers (`int8::calibration`, `int16x8::calibration`) that turn float scales into
@@ -83,6 +83,14 @@ built for the same boards with the same models, inputs and compiler settings:
   TFLite: the C++'s output hash both ways, 3,551,210 cycles over a whole
   window and 274,092 per frame with `step`, 34% and 20% fewer than the C++'s
   portable build.
+- Detection post-processing (192 anchors, fast NMS): the C++'s hash in
+  134,601 cycles on the M4F and 649,525 on the M0+, 1.8 times and 5% more
+  than the C++ (on the M4F its double arithmetic runs in Rust's software
+  routines, about half as fast as the C++ toolchain's).
+- On-device training of the digits CNN (`int8_on_device_training`'s
+  models): the C++'s hashes, `forward` in 310,822 cycles on the M4F (29%
+  fewer than the C++'s) and `backward` in 40,040 (biases, Q12.20) to 278,735;
+  on the M0+ only the biases-only method fits the 8 KB of RAM.
 
 On the M4F, tinymind (C++)'s build with the Cortex-M4's DSP instructions (SMLAD)
 is faster than the Rust on every inference model measured (the digits CNN in int8:
@@ -99,11 +107,11 @@ the results page lists the settings to measure. Results and method:
 
 ```toml
 [dependencies]
-tinymind = "0.3.11"
+tinymind = "0.3.12"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.3.11", features = ["std"] }
+# tinymind = { version = "0.3.12", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.3.11", features = ["libm"] }
+# tinymind = { version = "0.3.12", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
@@ -378,7 +386,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   `tests/imported_lstm_golden.rs` for the PyTorch importer's models, and
   `tests/imported_onnx_golden.rs` for the ONNX importer's,
   `tests/onnx_layers_golden.rs` for its modules of the layers of
-  tinymind (C++) v21.0 (six models, every layer's output, the int8 ones also
+  tinymind (C++) v21.0 and v22.0 (eight models, every layer's output, the int8 ones also
   bound from their weight blobs, against `tests/golden/onnx_layers/`),
   `tests/onnx_train_golden.rs` for its trainable modules (six cases, four
   training steps each, against `tests/golden/onnx_train/`), and
@@ -572,7 +580,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   models that use every operator and fused activation it takes (stride 2,
   SAME and VALID padding, per-channel and per-tensor weights, MEAN with and
   without kept dimensions, a softmax with beta 0.5, float inputs and outputs,
-  two models streaming over time) and imports each with this importer and
+  two models streaming over time, four 16x8 models, a GELU model, and two SSD
+  detectors ending in TFLite's detection post-processing, compared detection
+  for detection) and imports each with this importer and
   with tinymind (C++)'s, whose `model.hpp` it builds; every output byte must
   be equal, every layer's output too (through the hooks), `forward_layer`
   must give `forward`'s output, `step` must give tinymind (C++)'s `step`
@@ -596,7 +606,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++)'s on 504 and 48 calibrations; `test_ops.py` checks PAD, MUL and
   CONCATENATION on generated models against TFLite's reference kernels (LiteRT).
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
-  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, int8 xor, GBDT) with the flags their
+  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, int8_on_device_training, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
   example does, runs both sides, and compares every output file (232 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
@@ -632,7 +642,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   and a training step rounds the exact product of its raw words half away from
   zero, and that the training passes of every int8 layer and pool never panic.
 - `ci/panic-never` is a Cortex-M firmware image that calls every public function
-  and every generated example model's `forward` (and the streaming model's
+  (the training passes of `int8::train` included) and every generated
+  inference example model's `forward` (and the streaming model's
   `reset` and `step`, the hooks and `forward_layer`, and a weight-blob module's `bind_weights`), and whose panic handler is an undefined symbol, so CI fails to link it if any
   panic path survives optimisation (M0+ and M4F, three optimisation levels).
 - `scripts/qemu-bench.sh` runs the on-board checks in `bench/` under QEMU, on a
@@ -640,7 +651,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   optimisation levels: every workload's output hash (the int8 MLP and CNNs,
   the MLPerf models, xor training, the anomaly demo, the FFT, the fine-tuning heads, the trees,
   the log-mel and anomaly-score features benchmark, the digits CNN from ONNX in int8, int4, palettized and 16x8, and bound from its weight blob,
-  the MobileNetV3 from TFLite) must match, as
+  the MobileNetV3 from TFLite, detection post-processing and the digits CNN's
+  on-device training in `f32` and Q12.20) must match, as
   on the boards. It also runs the convolution and pooling, LSTM, decision-tree
   and Q-learning sweeps on Cortex-M, along with the addition, composition,
   softmax, FFT, 16x8, int4, anomaly-score and log-mel sweeps, the general and

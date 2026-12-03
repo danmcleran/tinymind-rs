@@ -1,7 +1,9 @@
 //! Rust port of the tinymind (C++) neural network library. Both libraries run
 //! networks in fixed point (Q formats) and in floating point (`f32` and `f64`).
 //!
-//! Scope: Q16.16 and Q8.8 arithmetic and a fixed-point square root ([`Sqrt`]); ReLU, [`Linear`] and the tanh and sigmoid
+//! Scope: Q16.16 and Q8.8 arithmetic, the round-half-up multiply of
+//! [`QValueRoundUp`] (the training passes' fixed-point deltas), and a
+//! fixed-point square root ([`Sqrt`]); ReLU, [`Linear`] and the tanh and sigmoid
 //! lookup-table activations; `f32` and `f64` as network value types (their
 //! [`Tanh`] and [`Sigmoid`] need the `std` or `libm` feature, as do the
 //! floating-point `AdamFloat` and `RmsPropFloat` and the `f32`/`f64` softmax
