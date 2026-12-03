@@ -355,7 +355,7 @@ impl<
     /// box, nearly always an anchor already decoded, so the check must cost
     /// a load and a branch, not a call returning the box through memory.
     /// Left to LLVM, whether this was inlined depended on the caller and
-    /// moved the fast form by about a fifth on a Cortex-M4.
+    /// moved the fast form by about a fifth on a Cortex-M4F.
     #[inline(always)]
     fn decoded(
         &self,

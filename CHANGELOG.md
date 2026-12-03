@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-03
+
 ### Changed
 
 - `QDetectionPostProcess` takes about a fifth fewer cycles on a Cortex-M4F
@@ -17,9 +19,9 @@ break the API).
   inlined now, with the decode itself kept out of line. Whether LLVM inlined
   it had depended on the calling code. Outputs are unchanged. The 0.3.12
   notes put the whole Cortex-M4F gap to tinymind (C++) down to Rust's
-  software double routines; they were half of it. The rest is that gap:
-  42% (fast), 26% (regular) and 33% (SSD) more cycles than tinymind (C++),
-  and with the GCC toolchain's double routines linked instead (libgcc's
+  software double routines; they were half of it. The rest is still
+  theirs: the Rust now takes 42% (fast), 26% (regular) and 33% (SSD) more
+  cycles than tinymind (C++), and with the GCC toolchain's double routines linked instead (libgcc's
   object files passed to the linker, `docs/benchmarks.md`) 6% more, 4.4%
   fewer and 4.2% more.
 
@@ -1061,7 +1063,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.12...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.13...HEAD
+[0.3.13]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.10...v0.3.11
 [0.3.10]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.9...v0.3.10

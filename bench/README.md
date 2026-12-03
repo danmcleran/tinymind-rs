@@ -461,6 +461,10 @@ figures are tinymind (C++)'s `raw_detect_*_O3.txt` (gcc `-O3`). Measured
 | the same, regular NMS (10 per class) | 111,942 | **84,923** | 88,855 | 726,710 | **700,163** |
 | SSD MobileNet v1 shape, 1,917 x 90, fast NMS | 4,873,167 (48.7 ms) | 3,817,734 | **3,663,992** | - | - |
 
+The F411's 192-anchor figures come from the `detect` image; the
+`detect-ssd` image, which `bench/run.sh f411` runs by default, times them
+at 107,662 and 112,420 (80,031 and 85,002 with libgcc's routines).
+
 Scratch: 6,132 B (192 anchors) and 56,156 B (1,917), the C++'s 6,632 /
 6,180 / 56,656. Images: F411 433,788 B with the SSD (C++ 422,264), L031
 32,408 B (31,452). The Rust keeps the scratch on the stack (stack 57,080 B
@@ -478,22 +482,24 @@ the second (1.96x), and decoding all 192 anchors of a set took about 246,000
 cycles against the C++'s 126,700 in a profiling image (1,281 and 660 per box).
 
 An application can link libgcc's routines in place of Rust's (the second
-column): pass libgcc's object files to the linker, which then never takes
-Rust's from `compiler_builtins` (each routine there is its own object in an
-archive, searched only for symbols still undefined). This works with LTO and
-needs no `unsafe`:
+column): pass libgcc's object files to the linker. `compiler_builtins`
+defines its routines as weak symbols, so libgcc's strong definitions take
+their place, and Rust's, left unreferenced, are dropped from the image. This
+works with LTO and needs no `unsafe`:
 
 ```
 LG=$(arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -print-libgcc-file-name)
-arm-none-eabi-ar x "$LG" _arm_muldivdf3.o _arm_addsubdf3.o _arm_truncdfsf2.o
-CARGO_TARGET_THUMBV7EM_NONE_EABIHF_RUSTFLAGS="-C link-arg=$PWD/_arm_muldivdf3.o \
-  -C link-arg=$PWD/_arm_addsubdf3.o -C link-arg=$PWD/_arm_truncdfsf2.o" \
+D=$(mktemp -d)
+(cd "$D" && arm-none-eabi-ar x "$LG" _arm_muldivdf3.o _arm_addsubdf3.o _arm_truncdfsf2.o)
+CARGO_TARGET_THUMBV7EM_NONE_EABIHF_RUSTFLAGS="-C link-arg=$D/_arm_muldivdf3.o \
+  -C link-arg=$D/_arm_addsubdf3.o -C link-arg=$D/_arm_truncdfsf2.o" \
   WORKLOADS="detect detect-ssd" bench/run.sh f411
 ```
 
 (`_arm_addsubdf3.o` also holds the integer and float to double conversions.)
 Passing `libgcc.a` itself changes nothing: an archive is searched only for
-symbols still undefined, and `compiler_builtins` already defines these.
+symbols still undefined, and `compiler_builtins` already defines these
+(weakly). Every output hash matched with libgcc's routines.
 With libgcc's routines the Rust takes 6% more cycles than the C++ in the fast
 form, 4.4% fewer in the regular form and 4.2% more on the SSD shape, and the
 SSD image is 48 bytes smaller. On the M0+ libgcc's double routines are
