@@ -34,13 +34,25 @@ fn golden(name: &str) -> String {
     std::fs::read_to_string(Path::new(GOLDEN).join(name)).expect("golden file")
 }
 
-fn experiment() -> on_device_training_driver::Experiment {
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
-    on_device_training_driver::load_experiment(
+/// The data, or None in a copy of the crate without it: the data files are
+/// left out of the published crate (Cargo.toml `exclude`). A git checkout
+/// must have them.
+fn experiment() -> Option<on_device_training_driver::Experiment> {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let data = Path::new(root).join("data");
+    if !data.join("optdigits.tra").exists() {
+        assert!(
+            !Path::new(root).join(".git").exists(),
+            "data/optdigits.tra is missing from the checkout"
+        );
+        eprintln!("skipping: data/optdigits.* not in this copy of the crate");
+        return None;
+    }
+    let ex = on_device_training_driver::load_experiment(
         &data.join("optdigits.tra"),
         &data.join("optdigits.tes"),
-    )
-    .expect("the optical digits data")
+    );
+    Some(ex.expect("the optical digits data"))
 }
 
 #[test]
@@ -55,7 +67,10 @@ fn memory_csv_matches_cpp() {
 
 #[test]
 fn shipped_model_matches_cpp() {
-    let (line, rows) = experiment().shipped();
+    let Some(mut ex) = experiment() else {
+        return;
+    };
+    let (line, rows) = ex.shipped();
     let stdout = golden("stdout.txt");
     assert_eq!(
         Some(line.as_str()),
@@ -70,7 +85,9 @@ fn shipped_model_matches_cpp() {
 #[test]
 fn adapted_runs_match_cpp() {
     let results = golden("int8_on_device_training.csv");
-    let mut ex = experiment();
+    let Some(mut ex) = experiment() else {
+        return;
+    };
     // (scenario, method, shots, seed): every method, both scenarios, every
     // number of shots.
     let picks = [
