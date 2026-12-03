@@ -214,12 +214,18 @@ pub struct Trainable {
 }
 
 impl Trainable {
-    /// The shipped values (tinymind (C++)'s `initTrainable`).
-    pub fn new() -> Self {
+    /// The shipped values (`const`, so a `static` can hold them).
+    pub const fn new() -> Self {
         Trainable {
             fc2_biases: FC2_BIASES,
             fc2_weights: FC2_WEIGHTS,
         }
+    }
+
+    /// Restore the shipped values in place (tinymind (C++)'s `initTrainable`).
+    pub fn reset(&mut self) {
+        self.fc2_biases = FC2_BIASES;
+        self.fc2_weights = FC2_WEIGHTS;
     }
 }
 

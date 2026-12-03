@@ -85,11 +85,15 @@ break the API).
   and `backward` takes one SGD step through `int8::train` from the logits'
   deltas (`cross_entropy_deltas` for a softmax model), in `f32`, `f64` or a
   `QValueRoundUp`, with tinymind (C++)'s plan of the arena and the delta
-  scratch. `tests/onnx_train_golden.rs` checks six cases against the code
-  generator of tinymind (C++), step by step.
+  scratch. `Trainable::new` is a `const fn` (a `static` can hold the
+  params) and `reset` restores the shipped values in place.
+  `tests/onnx_train_golden.rs` checks six cases against the code generator
+  of tinymind (C++), step by step.
 
 ### Changed
 
+- `QDetectionPostProcess` finds each anchor's best class over four running
+  maxima, as tinymind (C++) does since #333; the results are the same.
 - Checked against tinymind (C++) v23.1 (`TINYMIND_REF` f581b97), whose
   headers build without two g++ 15 false-positive warnings and whose
   training passes skip an out-of-range channel in a channel list, as

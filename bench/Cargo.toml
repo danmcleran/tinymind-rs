@@ -10,7 +10,9 @@ publish = false
 
 [dependencies]
 tinymind = { path = ".." }
-cortex-m = "0.7"
+# critical-section-single-core: cortex_m::singleton! (the training workload's static
+# storage) needs a critical-section implementation.
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7"
 # Output and exit under QEMU (features qemu-m4, qemu-m0).
 cortex-m-semihosting = { version = "0.5", optional = true }
@@ -71,6 +73,22 @@ digits-palette = []
 # is timed too.
 digits-blob = []
 mnv3 = []
+# tinymind (C++)'s tier1 detection workload: QDetectionPostProcess over a
+# 192-anchor detector, fast and regular NMS; detect-ssd adds SSD MobileNet
+# v1's 1,917 anchors x 90 classes (F411 only, as the C++).
+detect = []
+detect-ssd = ["detect"]
+# tinymind (C++)'s tier1 training workload: forward() and the generated
+# backward() of examples/int8_on_device_training's models, every method with
+# f32 deltas (train) or Q12.20 ones (train-q); a train-only-<method> feature
+# keeps one method (one image per method on the L031, as the C++).
+train = []
+train-q = []
+train-only-head = []
+train-only-bias = []
+train-only-bias-head = []
+train-only-sparse = []
+train-only-last-two = []
 # The host test sweeps (tests/sweeps/) against their committed goldens:
 # correctness only, for QEMU (scripts/qemu-bench.sh) or a board. The whole
 # image overflows the F411's 512 KB of flash; each half fits at opt-level s.
