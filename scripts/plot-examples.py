@@ -48,6 +48,7 @@ ONNX_DIGITS = os.path.join(ROOT, "target", "release", "examples", "onnx_digits_i
 TFLITE_DIGITS = os.path.join(ROOT, "target", "release", "examples", "tflite_digits_int8")
 TFLITE_STREAMING = os.path.join(ROOT, "target", "release", "examples", "tflite_streaming_int8")
 TFLITE_MNV3 = os.path.join(ROOT, "target", "release", "examples", "tflite_mobilenet_v3_int8")
+ON_DEVICE_TRAINING = os.path.join(ROOT, "target", "release", "examples", "int8_on_device_training")
 MNV3_GATE_TITLES = ["block 1 gate (after the 3x3 / 2 depthwise, 16 channels)",
                     "block 3 gate (after the 5x5 depthwise, 72 channels)"]
 GAS_NAMES = ["Ethanol", "Ethylene", "Ammonia", "Acetaldehyde", "Acetone", "Toluene"]
@@ -719,6 +720,59 @@ def vibration(out_dir, png):
     tp.finish(fig, png)
 
 
+ODT_SCENARIOS = [("photometric", "blur, black level, gain"), ("moved", "the same, moved one pixel")]
+ODT_METHODS = [
+    ("none", "no adaptation", 7, "--", "x"),
+    ("head", "head only", 1, "-", "^"),
+    ("bias", "biases only", 4, "-", "v"),
+    ("bias_head", "biases + head", 3, "-", "D"),
+    ("sparse", "sparse (4/16 channels) + head", 2, "-", "o"),
+    ("last_two", "last two layers", 0, "-", "s"),
+    ("all_bias_head", "all biases (through the residual) + head", 5, "--", "P"),
+]
+
+
+def on_device_training(out_dir, png):
+    """The figure tinymind's examples/int8_on_device_training/plot.py draws:
+    accuracy on the shifted test set and on the original one against labelled
+    shots per class, for each method and both scenarios (mean and standard
+    deviation over 10 draws of the shots)."""
+    rows = {}
+    with open(os.path.join(out_dir, "int8_on_device_training_summary.csv"), newline="") as f:
+        for r in csv.DictReader(f):
+            rows[(r["scenario"], r["method"], int(r["shots"]))] = (
+                float(r["shifted_mean"]), float(r["shifted_sd"]), float(r["original_mean"]), float(r["original_sd"]))
+    shots = sorted({k[2] for k in rows})
+
+    tp.apply_style()
+    fig, axes = tp.plt.subplots(2, 2, figsize=(13, 9), sharex=True)
+    fig.suptitle("tinymind-rs: training the int8 digits model on the device after its input shifts",
+                 fontsize=14, fontweight="bold")
+    for col, (scenario, what) in enumerate(ODT_SCENARIOS):
+        for row, (index, domain) in enumerate(((0, "shifted"), (2, "original"))):
+            ax = axes[row][col]
+            for key, label, color, style, marker in ODT_METHODS:
+                color = tp.PALETTE[color]
+                ys = [rows[(scenario, key, k)][index] for k in shots]
+                sd = [rows[(scenario, key, k)][index + 1] for k in shots]
+                ax.plot(shots, ys, color=color, linestyle=style, marker=marker, markersize=6, label=label)
+                ax.fill_between(shots, [y - d for y, d in zip(ys, sd)], [y + d for y, d in zip(ys, sd)],
+                                color=color, alpha=0.12, linewidth=0)
+            ax.set_xscale("log")
+            ax.set_xticks(shots)
+            ax.set_xticklabels([str(k) for k in shots])
+            ax.minorticks_off()
+            ax.set_ylim(0.0, 1.0)
+            ax.set_ylabel(f"accuracy, {domain} test set")
+            if row == 1:
+                ax.set_xlabel("labelled shots per class")
+            ax.set_title(f"{scenario} ({what}): {domain} digits", fontsize=10, color=tp.MUTED)
+    axes[0][0].legend(loc="lower right", fontsize=8)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    fig.savefig(png)
+    tp.plt.close(fig)
+
+
 def onnx_digits(out_dir, png):
     """The figure tinymind's examples/onnx_digits_int8/plot.py draws: the arena
     plan, the int8 model's confusion matrix and the logit error of the int8
@@ -1024,7 +1078,7 @@ def tflite_streaming(out_dir, png):
 def main():
     if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
                                            LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
-                                           TFLITE_MNV3, TFLITE_STREAMING)):
+                                           TFLITE_MNV3, TFLITE_STREAMING, ON_DEVICE_TRAINING)):
         sys.exit("build first: cargo build --release --examples --features std")
     os.makedirs(OUT, exist_ok=True)
     for fmt, label, slug in FORMATS:
@@ -1123,6 +1177,12 @@ def main():
         subprocess.run([TFLITE_STREAMING, tmp], check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "tflite_streaming_int8.png")
         tflite_streaming(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        # The whole experiment: about two minutes.
+        subprocess.run([ON_DEVICE_TRAINING, tmp], check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "int8_on_device_training.png")
+        on_device_training(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
 
 

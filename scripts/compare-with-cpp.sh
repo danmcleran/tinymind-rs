@@ -1235,6 +1235,54 @@ for f in digits_int8.bin digits_qat_int8.bin; do
   fi
 done
 
+echo "== int8_on_device_training (ONNX importer, trainable models)"
+# tinymind's example adapts the onnx_digits_int8 model on a few shifted
+# digits per class through the backward() of the models its generate.py
+# wrote with trainable= (model_<method>.hpp and model_<method>_q.hpp, one per
+# method, f32 and q12.20 deltas); ours runs the modules
+# tools/import_onnx/example_training.py generates from the same .onnx file.
+# The whole experiment runs on both sides (about two minutes each in
+# release): every output file must be byte-identical. Flags from its
+# Makefile's release target, plus -ffp-contract=off (the sensor shift and
+# the softmax deltas are float arithmetic). The C++ reads both data files
+# from ../../optical_digits, relative to where it runs.
+mkdir -p "$TMP/odt/optical_digits" "$TMP/odt/run/cpp" "$TMP/odt/rust" "$TMP/odt/gen"
+cp "$TINYMIND_DIR/examples/optical_digits/optdigits.tra" "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" \
+  "$TMP/odt/optical_digits/"
+g++ -g -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/odt/int8_on_device_training" \
+  "$TINYMIND_DIR/examples/int8_on_device_training/int8_on_device_training.cpp" \
+  -I"$TINYMIND_DIR/examples/int8_on_device_training" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" \
+  -I"$TINYMIND_DIR/include" -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
+(cd "$TMP/odt/run/cpp" && ../../int8_on_device_training > stdout.txt)
+"$ROOT/target/release/examples/int8_on_device_training" "$TMP/odt/rust" \
+  "$TINYMIND_DIR/examples/optical_digits/optdigits.tra" "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" \
+  > "$TMP/odt/rust/stdout.txt"
+for f in stdout.txt int8_on_device_training.csv int8_on_device_training_summary.csv \
+         int8_on_device_training_memory.csv; do
+  if cmp -s "$TMP/odt/run/cpp/$f" "$TMP/odt/rust/$f"; then
+    same "int8_on_device_training $f"
+  else
+    echo "DIFFERENT  int8_on_device_training $f"
+    status=1
+  fi
+done
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test on_device_training_golden >/dev/null 2>&1 \
+  && same "int8_on_device_training Rust vs tests/golden/on_device_training (memory, shipped model, six runs)" \
+  || { echo "DIFFERENT  int8_on_device_training Rust vs tests/golden/on_device_training"; status=1; }
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_training.py" "$TMP/odt/gen" >/dev/null
+odt_models=0
+for f in "$ROOT"/examples/common/on_device_training_*_model.rs; do
+  b="$(basename "$f")"
+  odt_models=$((odt_models + 1))
+  cmp -s "$TMP/odt/gen/$b" "$f" || { echo "DIFFERENT  int8_on_device_training examples/common/$b (regenerated)"; status=1; }
+done
+if [ "$odt_models" -eq 12 ] && [ "$(ls "$TMP/odt/gen" | wc -l)" -eq 12 ]; then
+  same "int8_on_device_training examples/common/on_device_training_*_model.rs (12 regenerated)"
+else
+  echo "DIFFERENT  int8_on_device_training: $odt_models committed modules, $(ls "$TMP/odt/gen" | wc -l) generated"
+  status=1
+fi
+
 echo "== tflite_digits_int8 (TFLite importer)"
 # tinymind's example runs the model.hpp its train.py generated from the
 # .tflite file it commits; ours runs the module
@@ -1558,6 +1606,10 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   mkdir -p "$KEEP_CPP_OUTPUT/onnx_digits"
   cp "$TMP/onnx_digits/run/cpp/stdout.txt" "$TMP/onnx_digits/run/cpp/onnx_digits_int8_plan.csv" \
     "$TMP/onnx_digits/run/cpp/onnx_digits_int8_summary.csv" "$KEEP_CPP_OUTPUT/onnx_digits/"
+  mkdir -p "$KEEP_CPP_OUTPUT/on_device_training"
+  cp "$TMP/odt/run/cpp/stdout.txt" "$TMP/odt/run/cpp/int8_on_device_training.csv" \
+    "$TMP/odt/run/cpp/int8_on_device_training_summary.csv" "$TMP/odt/run/cpp/int8_on_device_training_memory.csv" \
+    "$KEEP_CPP_OUTPUT/on_device_training/"
   mkdir -p "$KEEP_CPP_OUTPUT/logmel" "$KEEP_CPP_OUTPUT/vibration"
   cp "$TMP/logmel/cpp/stdout.txt" "$TMP/logmel/cpp/logmel_vibration_error.csv" "$KEEP_CPP_OUTPUT/logmel/"
   cp "$TMP/vibration/cpp/stdout.txt" "$TMP/vibration/cpp/vibration_anomaly_summary.csv" "$KEEP_CPP_OUTPUT/vibration/"
