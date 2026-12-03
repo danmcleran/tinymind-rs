@@ -26,6 +26,10 @@ paths:
   - "tests/onnx_train/**"
   - "scripts/cpp/onnx_train.cpp"
   - "tools/import_onnx/example_train.py"
+  - "examples/int8_on_device_training.rs"
+  - "examples/common/on_device_training_driver.rs"
+  - "tools/import_onnx/example_training.py"
+  - "tests/on_device_training_golden.rs"
 ---
 
 # Importers (PyTorch, TFLite, trees) and their examples
@@ -477,4 +481,23 @@ deltas. Equivalent on this data: Mean's mask dropped (its output never
 clamps). No standalone Relu record in the test models (ONNX fuses it), so
 the Relu branch is unchecked. 16-bit train types are refused for these
 models' scales (< 128 steps), as the C++.
+
+## int8_on_device_training example (phase H, 2026-12-02, `11e5b82`)
+
+Port of tinymind's examples/int8_on_device_training (C++ v23.0). 12 modules
+`examples/common/on_device_training_<method>[_q]_model.rs` from
+`tools/import_onnx/example_training.py` (generate.py's METHODS verbatim; the
+C++'s committed model_*.hpp come from tinymind's generator: arena and delta
+sizes equal ours for all 12). Driver: MT19937 from `std_random.rs`, draws
+`rng() % n` (the C++ avoids <random> distributions), floatToQValue for
+Q12.20 = `(x * 2^20 +- 0.5f) as i32` in f32, std::exp(float) = glibc expf =
+Rust f32::exp on Linux. Matched byte for byte on the first run (stdout and
+3 CSVs); C++ -O3 125 s, Rust release 123 s. Compare script runs the whole
+experiment both sides (+~4 min CI) with -ffp-contract=off. Golden test
+(debug, ~28 s): memory CSV, shipped line + `none` rows, 6 results rows
+recomputed (one per method, both scenarios, all shot counts, f32 and q):
+`Experiment::results_row` (dead in the example, `allow(dead_code)`).
+Plants that fail it: Q12.20 conversion truncating, the epoch shuffle
+dropped, black level 0.16. The generated `backward` doc once split
+"tinymind\n/// (C++)" across lines: cpp-name.py flags that in examples/.
 

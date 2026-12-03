@@ -1,0 +1,7 @@
+method,trainable_bytes,delta_bytes,fixed_delta_bytes,arena_bytes
+head,2600,40,40,1024
+bias,136,1536,1536,1024
+bias_head,2696,1536,1536,1024
+sparse,2824,1536,1536,1024
+last_two,2792,1064,1064,1024
+all_bias_head,2760,6144,6144,2048

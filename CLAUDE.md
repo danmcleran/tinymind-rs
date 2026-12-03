@@ -117,6 +117,7 @@ cargo run --release --example onnx_digits_int8   # args: [out_dir] [test set, de
 cargo run --release --example tflite_digits_int8 # args as onnx_digits_int8; exits 1 if any output differs from TFLite Micro's
 cargo run --release --example tflite_mobilenet_v3_int8 # args as onnx_digits_int8; exits 1 if any output differs from TFLite Micro's
 cargo run --release --example tflite_streaming_int8 # args: [out_dir]; step() and forward(); exits 1 on any difference from TFLite Micro
+cargo run --release --example int8_on_device_training # args: [out_dir] [train set] [test set]; ~2 min (the whole experiment)
 cargo test --all-features           # unit tests + golden tests against the C++ outputs (int8 needs std)
 cargo clippy --all-targets --all-features -- -D warnings
 cargo fmt --check
@@ -184,6 +185,7 @@ The third column is the notes file in `.claude/rules/`.
 | `tools/import_pytorch/tinymind_import.py` | `apps/import_pytorch/tinymind_import.py` | `importers.md` |
 | `tools/import_onnx/tinymind_import_onnx.py`, `example_onnx.py`, `make_models.py`, `test_onnx.py`, `examples/imported_onnx.rs`, `examples/common/imported_onnx_*`, `scripts/cpp/imported_onnx.cpp` | `apps/import_onnx/tinymind_import_onnx.py` (parser verbatim) + the C++ int8 layers | `importers.md` |
 | `tools/import_onnx/example_layers.py`, `tests/onnx_layers/*.rs`, `tests/onnx_layers_golden.rs`, `scripts/cpp/onnx_layers.cpp`, `tools/import_onnx/models/{se,dilgroup,tconv,pools,bcadd,maxpools}.onnx` | the ONNX back end's v21.0 records, checked against `apps/import_onnx/tinymind_model_codegen.py`'s generated model.hpp (every layer through its hook) | `importers.md` |
+| `examples/int8_on_device_training.rs`, `examples/common/on_device_training_{driver,*_model}.rs`, `tools/import_onnx/example_training.py`, `tests/on_device_training_golden.rs` | `examples/int8_on_device_training` (`int8_on_device_training.cpp`; its `generate.py`'s METHODS, regenerated with our importer) | `importers.md` |
 | `tools/import_onnx/example_train.py`, `tests/onnx_train/*.rs`, `tests/onnx_train_golden.rs`, `scripts/cpp/onnx_train.cpp`; `trainable=` in both importers (`_train_parts`) | `apps/import_onnx/tinymind_model_codegen.py` (`plan_training`, `plan_deltas`, `_train_literal` verbatim; `_emit_training`, `_emit_backward`, `_make_trainable` rewritten as Rust), v23.0 | `importers.md` |
 | `tools/import_onnx/tinymind_model_codegen.py`, `tinymind_qat.py`, the int4/16x8 variants (`examples/common/imported_onnx_*_{int4,16x8}_model.rs`) | `apps/import_onnx/tinymind_model_codegen.py` (planner and helpers verbatim; the C++ check runs the whole generator), `apps/import_onnx/tinymind_qat.py` (verbatim) | `importers.md` |
 | `examples/onnx_digits_int8.rs`, `examples/common/onnx_digits_{driver,model,int4_model,16x8_model,palette_model,reference}.rs`, `tools/import_onnx/example_digits.py`, `tests/onnx_digits_golden.rs`, `bench/src/digits.rs` | `examples/onnx_digits_int8` (its `models/*.onnx` through our importer's arena option; `reference.hpp` extracted), `benchmarks/tier1_onboard` digits groups | `importers.md` |

@@ -64,6 +64,13 @@ break the API).
   `gelu_qop`) run through `tests/onnx_layers_golden.rs` against the code
   generator of tinymind (C++), in weight-blob form too, and the TFLite
   importer's test adds a GELU model.
+- `int8_on_device_training` example, a port of tinymind (C++) v23.0's: the
+  int8 digits CNN adapted on the device to a new sensor (blur, black level
+  and gain, then also a one-pixel move) from 1 to 10 labelled digits per
+  class, six ways (head, biases, biases and head, a sparse update, the last
+  two layers, every bias through the residual block), in `f32` and in
+  Q12.20, through twelve trainable modules from the ONNX importer. Its
+  stdout and CSVs equal the C++ example's byte for byte.
 - Both importers write trainable models (tinymind (C++) v23.0's
   `trainable=`; the TFLite importer's `--train LAYER=WHAT` and
   `--train-value-type`): the named dense, convolution and depthwise layers'

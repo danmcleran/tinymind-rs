@@ -117,7 +117,7 @@ jobs:
         # arena option, which needs Rust 1.88 (`as_chunks`). The library itself
         # builds on the MSRV.
         run: |
-          skip='^(onnx_digits_int8|onnx_digits_golden|tflite_digits_int8|tflite_digits_golden|tflite_mobilenet_v3_int8|tflite_mobilenet_v3_golden|tflite_streaming_int8|tflite_streaming_golden|onnx_layers_golden|onnx_train_golden)$'
+          skip='^(onnx_digits_int8|onnx_digits_golden|tflite_digits_int8|tflite_digits_golden|tflite_mobilenet_v3_int8|tflite_mobilenet_v3_golden|tflite_streaming_int8|tflite_streaming_golden|onnx_layers_golden|onnx_train_golden|int8_on_device_training|on_device_training_golden)$'
           targets=()
           for f in tests/*.rs; do
             t="$(basename "$f" .rs)"; [[ "$t" =~ $skip ]] || targets+=(--test "$t")

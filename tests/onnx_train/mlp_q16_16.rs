@@ -375,8 +375,8 @@ pub fn forward_layer(
 /// deltas, -dL/dz in real units ([`cross_entropy_deltas`] writes them for this softmax
 /// model).
 /// Run it after [`forward`] with the same `params`, `input`, `output` and `arena`,
-/// left as `forward` left them. `deltas` is scratch and is overwritten (tinymind
-/// (C++)'s generated `backward`, step for step).
+/// left as `forward` left them. `deltas` is scratch and is overwritten. The steps
+/// are those of the `backward` tinymind (C++)'s generator writes, in its order.
 pub fn backward(
     params: &mut Trainable,
     input: &Input,

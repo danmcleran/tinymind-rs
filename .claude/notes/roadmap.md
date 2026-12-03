@@ -25,7 +25,8 @@ what to port next, and update it when a step is done.
      `TrainValue`; done, see int8.md "On-device training";
   G. `trainable=` back end (backward(), copy the training planner verbatim;
      done, see importers.md "Trainable models");
-  H. `int8_on_device_training` example (MT19937, generated models);
+  H. `int8_on_device_training` example (MT19937, generated models; done,
+     see importers.md);
   I. TFLite SSD import (after E); J. bench detect and train groups.
   Not ported: `buildQGeluLUT` (erf: not in core/std at MSRV; the importers
   compute the table in Python), qformat constexpr (C++ only), the
