@@ -5,8 +5,8 @@
 //! `cpp/qsoftmax_fixedpoint.hpp`, `cpp/qlstm.hpp`, `cpp/qgru.hpp`,
 //! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
 //! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
-//! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp` and
-//! `cpp/qlayout.hpp`.
+//! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`,
+//! `cpp/qlayout.hpp`, `cpp/qminmax.hpp` and `cpp/qprelu.hpp`.
 //!
 //! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
 //! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
@@ -191,6 +191,16 @@
 //! copies one slice along an axis (SLICE, STRIDED_SLICE, a SPLIT output),
 //! as a Keras LSTM's graph reads its last time step.
 //!
+//! # Elementwise operators of TensorFlow Lite
+//!
+//! [`QSub`] and [`QSubBroadcast`] are TFLite's SUB, with [`QAdd`]'s fields
+//! and parameters (TFLite prepares SUB as ADD); the broadcast form takes the
+//! smaller operand on either side (`REVERSED`). [`QMinMaxBroadcast`] is
+//! MAXIMUM or MINIMUM of tensors on one grid, [`QReduceMax`] and [`QArgMax`]
+//! the maximum and the index of the first maximum along an axis, and
+//! [`QPRelu`] PRELU with an int8 slope tensor. [`QPad2D::forward_channels`]
+//! pads along the channels too (PAD, PADV2).
+//!
 //! # FFT
 //!
 //! [`QFft1D`] is a radix-2 FFT for vibration, audio or IMU front ends: 16-bit
@@ -238,14 +248,16 @@ pub(crate) mod fft;
 pub(crate) mod int4;
 pub(crate) mod layout;
 pub(crate) mod mel;
+pub(crate) mod minmax;
 pub(crate) mod palette;
 pub(crate) mod pool;
+pub(crate) mod prelu;
 pub(crate) mod recurrent;
 pub(crate) mod sequence;
 pub mod train;
 pub mod weight_blob;
 
-pub use add::{QAdd, QAddBroadcast, Tensor};
+pub use add::{QAdd, QAddBroadcast, QSub, QSubBroadcast, Tensor};
 pub use anomaly::{QDiagGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer};
 pub use compose::{QConcat, QConcatSlice, QConcatSliceRequantized, QMul, QMulBroadcast, QPad2D};
 pub use conv::{
@@ -259,11 +271,13 @@ pub use int4::{
 };
 pub use layout::QSlice;
 pub use mel::{QLogMelSpectrogram, QMelWorkspace, QMfcc};
+pub use minmax::{QArgMax, QMinMaxBroadcast, QReduceMax};
 pub use palette::{
     PALETTE_DECODE_MAX_WEIGHTS, Palette, QConv2DPalettized, QDensePalettized,
     QDepthwiseConv2DPalettized, pack_palette_indices, palette_index, palette_packed_bytes,
 };
 pub use pool::{QAvgPool2D, QGlobalAvgPool2D, QMaxPool2D};
+pub use prelu::QPRelu;
 pub use recurrent::{CellStorage, QGruCell, QLstmCell};
 pub use sequence::{QLstmSequence, QSvdf, SvdfState};
 

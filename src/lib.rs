@@ -23,9 +23,10 @@
 //! (`predicted_class`), which the saturating sigmoid table cannot tie; int8
 //! affine-quantized inference ([`int8`]: dense layers, 2D convolutions (standard,
 //! depthwise and pointwise; dilated, grouped or with a depth multiplier;
-//! transposed), pooling (also padded), elementwise addition and
-//! multiplication (also with a broadcast operand), padding, concatenation,
-//! quantized activations,
+//! transposed), pooling (also padded), elementwise addition, subtraction,
+//! multiplication, maximum and minimum (also with a broadcast operand), PReLU,
+//! padding (along the channels too), concatenation, the maximum and arg-max
+//! along an axis, quantized activations,
 //! a TFLite-exact softmax, LSTM and GRU cells, TFLite's integer LSTM over a
 //! whole sequence and SVDF, slices, int4 weights packed two per
 //! byte, palettized weights (TFLite Micro's LUT compression), weight blobs that

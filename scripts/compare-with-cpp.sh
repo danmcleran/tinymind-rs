@@ -917,6 +917,27 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test sequence_sweep >/dev/nul
   && same "sequence Rust vs tests/golden/sequence" \
   || { echo "DIFFERENT  sequence Rust vs tests/golden/sequence"; status=1; }
 
+echo "== elementwise"
+# tinymind's QSub[Broadcast] (with buildQAddParams), QMinMaxBroadcast,
+# QReduceMax, QArgMax, QPRelu and channel-padding QPad2D (v24.0);
+# tests/elementwise_sweep.rs checks the Rust layers against the committed
+# golden.
+mkdir -p "$TMP/elementwise"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/elementwise/elementwise_sweep" \
+  "$ROOT/scripts/cpp/elementwise_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
+"$TMP/elementwise/elementwise_sweep" > "$TMP/elementwise/stdout.txt"
+if cmp -s "$TMP/elementwise/stdout.txt" "$ROOT/tests/golden/elementwise/stdout.txt"; then
+  same "elementwise stdout.txt (C++ vs tests/golden/elementwise)"
+else
+  echo "DIFFERENT  elementwise stdout.txt (C++ vs tests/golden/elementwise)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test elementwise_sweep >/dev/null 2>&1 \
+  && same "elementwise Rust vs tests/golden/elementwise" \
+  || { echo "DIFFERENT  elementwise Rust vs tests/golden/elementwise"; status=1; }
+
 echo "== kws_int8"
 # tinymind's examples/kws_cortex_m_int8, compiled unchanged inside
 # scripts/cpp/kws_int8_dump.cpp, which prints every tensor (its own stdout

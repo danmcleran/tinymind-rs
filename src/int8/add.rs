@@ -1,4 +1,5 @@
-//! Int8 elementwise addition, ported from tinymind (C++) `cpp/qadd.hpp`.
+//! Int8 elementwise addition and subtraction, ported from tinymind (C++)
+//! `cpp/qadd.hpp`.
 //! Re-exported from [`int8`](super).
 
 use super::{FastRequantizer, Requantizer, multiply_by_quantized_multiplier, saturating_shl};
@@ -180,11 +181,25 @@ impl QAdd {
     /// keeps its own loop over three slices (its code on the boards is
     /// tuned).
     fn add_elements<'o>(&self, n: usize, elements: impl Iterator<Item = (&'o mut i8, i8, i8)>) {
+        self.combine_elements(n, elements, i32::wrapping_add);
+    }
+
+    /// The loop over `n` (output slot, a, b) triples shared by addition and
+    /// subtraction: each input rescaled as [`forward`](Self::forward) does
+    /// (tabulated from 256 elements), `combine` applied to the two rescaled
+    /// values, the result requantized.
+    #[inline(always)]
+    fn combine_elements<'o>(
+        &self,
+        n: usize,
+        elements: impl Iterator<Item = (&'o mut i8, i8, i8)>,
+        combine: impl Fn(i32, i32) -> i32,
+    ) {
         if n < TABLE_MIN_ELEMENTS {
             for (o, x, y) in elements {
                 *o = self
                     .output_requantizer
-                    .apply(self.scaled_a(x).wrapping_add(self.scaled_b(y)));
+                    .apply(combine(self.scaled_a(x), self.scaled_b(y)));
             }
             return;
         }
@@ -195,9 +210,8 @@ impl QAdd {
             *ta = self.scaled_a(x);
             *tb = self.scaled_b(x);
         }
-        let sum = |x: i8, y: i8| {
-            table_a[usize::from(x as u8)].wrapping_add(table_b[usize::from(y as u8)])
-        };
+        let sum =
+            |x: i8, y: i8| combine(table_a[usize::from(x as u8)], table_b[usize::from(y as u8)]);
         match FastRequantizer::new(&self.output_requantizer) {
             Some(rq) => {
                 for (o, x, y) in elements {
@@ -356,6 +370,246 @@ impl QAddBroadcast {
                 let x = *o;
                 (o, x, y)
             }),
+        );
+    }
+}
+
+/// Elementwise subtraction, `a - b`, of two int8 tensors with their own
+/// scales and zero points (C++ `QSub`, TFLite SUB): [`QAdd`]'s parameters
+/// and rescaling (TFLite Micro prepares SUB exactly as ADD, so
+/// `calibration::build_add` builds them), with the two rescaled inputs
+/// subtracted instead of added. Negating an input and adding is not the
+/// same: the rescaling rounds a tie away from zero only for a positive
+/// value.
+///
+/// ```
+/// use tinymind::int8::{QSub, Requantizer};
+///
+/// // Every grid the same, as in QAdd's example: the differences.
+/// let sub = QSub {
+///     input_a_zero_point: 0,
+///     input_b_zero_point: 0,
+///     left_shift: 20,
+///     input_a_multiplier: 1 << 30,
+///     input_a_shift: 0,
+///     input_b_multiplier: 1 << 30,
+///     input_b_shift: 0,
+///     output_requantizer: Requantizer { multiplier: 1 << 30, shift: 18, zero_point: 0, qmin: -128, qmax: 127 },
+/// };
+/// let mut d = [0i8; 3];
+/// sub.forward(&[10i8, -20, 7], &[5, 100, -7], &mut d);
+/// assert_eq!(d, [5, -120, 14]);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QSub {
+    /// Zero point of the first input (the minuend).
+    pub input_a_zero_point: i8,
+    /// Zero point of the second input (the subtrahend).
+    pub input_b_zero_point: i8,
+    /// As [`QAdd::left_shift`].
+    pub left_shift: i32,
+    /// Q0.31 multiplier rescaling the first input to the common scale.
+    pub input_a_multiplier: i32,
+    /// Shift for `input_a_multiplier` (positive divides, as in [`Requantizer`]).
+    pub input_a_shift: i32,
+    /// Q0.31 multiplier rescaling the second input to the common scale.
+    pub input_b_multiplier: i32,
+    /// Shift for `input_b_multiplier`.
+    pub input_b_shift: i32,
+    /// Rescales the `i32` difference to the output, as in [`QAdd`].
+    pub output_requantizer: Requantizer,
+}
+
+/// The [`QAdd`] holding a subtraction's parameters, whose element loop the
+/// subtraction runs with `-` for `+`.
+#[allow(clippy::too_many_arguments)]
+const fn add_with(
+    input_a_zero_point: i8,
+    input_b_zero_point: i8,
+    left_shift: i32,
+    input_a_multiplier: i32,
+    input_a_shift: i32,
+    input_b_multiplier: i32,
+    input_b_shift: i32,
+    output_requantizer: Requantizer,
+) -> QAdd {
+    QAdd {
+        input_a_zero_point,
+        input_b_zero_point,
+        left_shift,
+        input_a_multiplier,
+        input_a_shift,
+        input_b_multiplier,
+        input_b_shift,
+        output_requantizer,
+    }
+}
+
+impl QSub {
+    fn as_add(&self) -> QAdd {
+        add_with(
+            self.input_a_zero_point,
+            self.input_b_zero_point,
+            self.left_shift,
+            self.input_a_multiplier,
+            self.input_a_shift,
+            self.input_b_multiplier,
+            self.input_b_shift,
+            self.output_requantizer,
+        )
+    }
+
+    /// `out = a - b` element by element; the three tensors have one type, as
+    /// in [`QAdd::forward`]. From 256 elements each input's rescaling is
+    /// tabulated first.
+    pub fn forward<T: Tensor>(&self, a: &T, b: &T, out: &mut T) {
+        let out = out.as_flat_mut();
+        let n = out.len();
+        let triples = out.iter_mut().zip(a.as_flat()).zip(b.as_flat());
+        self.as_add().combine_elements(
+            n,
+            triples.map(|((o, &x), &y)| (o, x, y)),
+            i32::wrapping_sub,
+        );
+    }
+
+    /// `a = a - b`: [`forward`](Self::forward) written over the first input.
+    pub fn forward_in_place<T: Tensor>(&self, a: &mut T, b: &T) {
+        let a = a.as_flat_mut();
+        let n = a.len();
+        let pairs = a.iter_mut().zip(b.as_flat());
+        self.as_add().combine_elements(
+            n,
+            pairs.map(|(o, &y)| {
+                let x = *o;
+                (o, x, y)
+            }),
+            i32::wrapping_sub,
+        );
+    }
+
+    /// `b = a - b`: [`forward`](Self::forward) written over the second input.
+    pub fn forward_in_place_b<T: Tensor>(&self, a: &T, b: &mut T) {
+        let b = b.as_flat_mut();
+        let n = b.len();
+        let pairs = b.iter_mut().zip(a.as_flat());
+        self.as_add().combine_elements(
+            n,
+            pairs.map(|(o, &x)| {
+                let y = *o;
+                (o, x, y)
+            }),
+            i32::wrapping_sub,
+        );
+    }
+}
+
+/// [`QSub`] with the second operand broadcast, as [`QAddBroadcast`]: `a`
+/// holds `N` values and `b` holds `NB`, `NB` dividing `N`, and `a[i]` meets
+/// `b[i % NB]` (C++ `QSubBroadcast`). Subtraction does not commute, so
+/// `REVERSED` says which operand is the minuend: `false` (the default)
+/// computes `a - b`, `true` computes `b - a`, a SUB whose first operand is
+/// the broadcast one (passed as `b`, with its own parameters).
+///
+/// ```
+/// use tinymind::int8::{QSubBroadcast, Requantizer};
+///
+/// let rq = Requantizer { multiplier: 1 << 30, shift: 18, zero_point: 0, qmin: -128, qmax: 127 };
+/// let sub = QSubBroadcast::<true> {
+///     input_a_zero_point: 0,
+///     input_b_zero_point: 0,
+///     left_shift: 20,
+///     input_a_multiplier: 1 << 30,
+///     input_a_shift: 0,
+///     input_b_multiplier: 1 << 30,
+///     input_b_shift: 0,
+///     output_requantizer: rq,
+/// };
+/// let mut d = [0i8; 4];
+/// sub.forward(&[1i8, 2, 3, 4], &[10i8], &mut d); // 10 - a
+/// assert_eq!(d, [9, 8, 7, 6]);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QSubBroadcast<const REVERSED: bool = false> {
+    /// Zero point of the first input.
+    pub input_a_zero_point: i8,
+    /// Zero point of the second (broadcast) input.
+    pub input_b_zero_point: i8,
+    /// As [`QAdd::left_shift`].
+    pub left_shift: i32,
+    /// Q0.31 multiplier rescaling the first input to the common scale.
+    pub input_a_multiplier: i32,
+    /// Shift for `input_a_multiplier` (positive divides, as in [`Requantizer`]).
+    pub input_a_shift: i32,
+    /// Q0.31 multiplier rescaling the second input to the common scale.
+    pub input_b_multiplier: i32,
+    /// Shift for `input_b_multiplier`.
+    pub input_b_shift: i32,
+    /// Rescales the `i32` difference to the output, as in [`QAdd`].
+    pub output_requantizer: Requantizer,
+}
+
+impl<const REVERSED: bool> QSubBroadcast<REVERSED> {
+    fn as_add(&self) -> QAdd {
+        add_with(
+            self.input_a_zero_point,
+            self.input_b_zero_point,
+            self.left_shift,
+            self.input_a_multiplier,
+            self.input_a_shift,
+            self.input_b_multiplier,
+            self.input_b_shift,
+            self.output_requantizer,
+        )
+    }
+
+    /// The rescaled operands' difference in the layer's order.
+    fn difference(sa: i32, sb: i32) -> i32 {
+        if REVERSED {
+            sb.wrapping_sub(sa)
+        } else {
+            sa.wrapping_sub(sb)
+        }
+    }
+
+    /// `out[i] = a[i] - b[i % NB]` (`b[i % NB] - a[i]` when `REVERSED`).
+    /// `out` has `a`'s type; `b`'s size must divide `a`'s (a compile error
+    /// otherwise).
+    pub fn forward<A: Tensor, B: Tensor>(&self, a: &A, b: &B, out: &mut A) {
+        const {
+            assert!(
+                broadcasts(A::LEN, B::LEN),
+                "QSubBroadcast: b's size must divide a's"
+            )
+        };
+        let out = out.as_flat_mut();
+        let n = out.len();
+        let pairs = out
+            .iter_mut()
+            .zip(a.as_flat())
+            .zip(b.as_flat().iter().cycle());
+        self.as_add()
+            .combine_elements(n, pairs.map(|((o, &x), &y)| (o, x, y)), Self::difference);
+    }
+
+    /// [`forward`](Self::forward) written over `a`.
+    pub fn forward_in_place<A: Tensor, B: Tensor>(&self, a: &mut A, b: &B) {
+        const {
+            assert!(
+                broadcasts(A::LEN, B::LEN),
+                "QSubBroadcast: b's size must divide a's"
+            )
+        };
+        let a = a.as_flat_mut();
+        let n = a.len();
+        let pairs = a.iter_mut().zip(b.as_flat().iter().cycle());
+        self.as_add().combine_elements(
+            n,
+            pairs.map(|(o, &y)| {
+                let x = *o;
+                (o, x, y)
+            }),
+            Self::difference,
         );
     }
 }

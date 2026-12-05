@@ -2571,10 +2571,11 @@ _BLOB_PER_CHANNEL = ("QConv2DPerChannel", "QPointwiseConv2DPerChannel", "QDenseP
 _BLOB_PALETTE = ("QDensePalettized", "QConv2DPalettized", "QDepthwiseConv2DPalettized")
 _BLOB_LAYER_TYPES = (_BLOB_PER_TENSOR + _BLOB_PER_CHANNEL + _BLOB_PALETTE
                      + ("QAvgPool2D", "QGlobalAvgPool2D", "QAdd", "QAddBroadcast", "QMul", "QMulBroadcast",
-                        "QSoftmax", "QConcatSliceRequantized", "QLstmSequence", "QSvdf"))
+                        "QSoftmax", "QConcatSliceRequantized", "QLstmSequence", "QSvdf", "QSub", "QSubBroadcast",
+                        "QPRelu", "QPad2D"))
 _BLOB_DATA_SUFFIX = (("_REQUANTIZERS", "requantizers"), ("_REQUANTIZER", "requantizer"), ("_WEIGHTS", "weights"),
                      ("_BIASES", "biases"), ("_INDICES", "indices"), ("_VALUES", "values"), ("_LUT", "lut"),
-                     ("_B", "b"), ("_RECURRENT", "recurrent"), ("_TIME", "time"))
+                     ("_B", "b"), ("_RECURRENT", "recurrent"), ("_TIME", "time"), ("_ALPHA", "alpha"))
 _STATIC_DECL = re.compile(r"static (\w+): (.+?) = (.*?);?\s*$", re.S)
 
 
@@ -2672,7 +2673,7 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
                         f"input_zero_point: self.{member('input_zp')}, {rq} }}")
             elif base in ("QAvgPool2D", "QGlobalAvgPool2D"):
                 init = f"{base} {{ qmin: self.{member('qmin')}, qmax: self.{member('qmax')} }}"
-            elif base in ("QAdd", "QAddBroadcast"):
+            elif base in ("QAdd", "QAddBroadcast", "QSub", "QSubBroadcast"):
                 init = (f"{base} {{ input_a_zero_point: self.{member('a_zp')}, "
                         f"input_b_zero_point: self.{member('b_zp')}, left_shift: self.{member('left_shift')}, "
                         f"input_a_multiplier: self.{member('a_multiplier')}, "
@@ -2683,6 +2684,12 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
             elif base in ("QMul", "QMulBroadcast"):
                 init = (f"{base} {{ input_a_zero_point: self.{member('a_zp')}, "
                         f"input_b_zero_point: self.{member('b_zp')}, {rq_one} }}")
+            elif base == "QPRelu":
+                init = (f"QPRelu {{ input_zero_point: self.{member('input_zp')}, "
+                        f"alpha_zero_point: self.{member('alpha_zp')}, positive: self.{member('positive')}, "
+                        f"negative: self.{member('negative')} }}")
+            elif base == "QPad2D":
+                init = f"QPad2D {{ pad_value: self.{member('pad_value')} }}"
             elif base == "QSoftmax":
                 init = (f"QSoftmax {{ input_multiplier: self.{member('multiplier')}, "
                         f"input_left_shift: self.{member('left_shift')}, diff_min: self.{member('diff_min')} }}")
@@ -3549,6 +3556,26 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"    {tag}.forward({ref(x)}, &mut {out});")
             steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
             continue
+        elif layer.op_type == "Pad":
+            if wide:
+                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a Pad")
+            h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
+            pt, pb, pl, pr = g["PadTop"], g["PadBottom"], g["PadLeft"], g["PadRight"]
+            pcf, pcb = g["PadChannelFront"], g["PadChannelBack"]
+            reads(layer, x, ("map", h, w, c), "a pad")
+            oh, ow, oc = h + pt + pb, w + pl + pr, c + pcf + pcb
+            tag = f"PAD{i}"
+            params = f"{pt}, {pb}, {pl}, {pr}" + (f", {pcf}, {pcb}" if pcf or pcb else "")
+            method = "forward_channels" if pcf or pcb else "forward"
+            decls.append(f"/// {what}: padding {pt}/{pb}/{pl}/{pr} (top/bottom/left/right)"
+                         + (f" and {pcf}/{pcb} channels (front/back)" if pcf or pcb else "")
+                         + f" of {g['PadValue']}, {h}x{w}x{c} -> {oh}x{ow}x{oc}.")
+            decls.append(f"static {tag}: QPad2D<{params}> = QPad2D {{ pad_value: {g['PadValue']} }};\n")
+            shapes[i] = ("map", oh, ow, oc)
+            out = new_buffer(i, shapes[i])
+            body.append(f"    {tag}.{method}({ref(x)}, &mut {out});")
+            steps.append((i, "into", f"{tag}.{method}({{x0}}, {{y}})", None))
+            continue
         elif layer.op_type in ("AvgPool2D", "Mean"):
             h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
             reads(layer, x, ("map", h, w, c), "an average" if layer.op_type == "Mean" else "an average pool")
@@ -3593,7 +3620,9 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"    let v{i} = {call.replace('{x0}', ref(x))};")
             steps.append((i, "value", call, None))
             continue
-        elif layer.op_type in ("Add", "Mul"):
+        elif layer.op_type in ("Add", "Mul", "Sub", "Maximum", "Minimum", "PRelu"):
+            if wide and layer.op_type in ("Sub", "Maximum", "Minimum", "PRelu"):
+                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
             y = layer.sources[1] if len(layer.sources) > 1 else None
             if x >= 0:
                 shape = shapes[x]
@@ -3615,7 +3644,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             tag = f"{layer.op_type.upper()}{i}"
             const_b = None
             if layer.weight is not None:
-                const_b = f"{tag}_B"
+                const_b = f"{tag}_ALPHA" if layer.op_type == "PRelu" else f"{tag}_B"
                 vals = [int(v) for v in layer.weight.reshape(-1)]
                 if len(vals) != nb:
                     raise ValueError(f"{layer.name}: a constant operand of {len(vals)} values, expected {nb}")
@@ -3625,7 +3654,41 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 # tinymind (C++) counts a constant operand in kModelWeightBytes.
                 weight_bytes += len(vals)
             b_text = ("a scalar" if nb == 1 else f"{nb} values") + (" (a constant)" if const_b else "")
-            if layer.op_type == "Mul":
+            if layer.op_type == "Sub":
+                (ma, sa), (mb, sb), (mo, so) = build_qadd_params(layer.input_scale, layer.input_b_scale,
+                                                                 layer.output_scale)
+                reversed_ = bool(g.get("Reversed"))
+                if broadcast or reversed_:
+                    ty = f"QSubBroadcast<{'true' if reversed_ else 'false'}>"
+                    how = (f"{b_text} minus it, repeated over it" if reversed_
+                           else f"minus {b_text}, repeated over it")
+                else:
+                    ty, how = "QSub", "elementwise difference"
+                decls.append(f"/// {what}: {how}, {_shape_text(shape)}; parameters as tinymind "
+                             "(C++)'s\n/// buildQAddParams builds them (TFLite prepares SUB as ADD).")
+                decls.append(f"static {tag}: {ty} = {ty.split('<')[0]} {{ input_a_zero_point: {layer.input_zp}, "
+                             f"input_b_zero_point: {layer.input_b_zp}, left_shift: 20, input_a_multiplier: {ma}, "
+                             f"input_a_shift: {sa}, input_b_multiplier: {mb}, input_b_shift: {sb}, "
+                             f"output_requantizer: {_rq_literal(mo, so, layer.output_zp, layer.act_min, layer.act_max)} "
+                             "};\n")
+            elif layer.op_type in ("Maximum", "Minimum"):
+                maximum = layer.op_type == "Maximum"
+                ty = f"QMinMaxBroadcast<{'true' if maximum else 'false'}>"
+                how = ("larger" if maximum else "smaller") + (f" of each value and {b_text}" if broadcast
+                                                               else " of the two, elementwise")
+                decls.append(f"/// {what}: the {how}, {_shape_text(shape)} (one grid, so the stored values "
+                             "compare).")
+                decls.append(f"static {tag}: {ty} = QMinMaxBroadcast;\n")
+            elif layer.op_type == "PRelu":
+                if const_b is None:
+                    raise ValueError(f"{layer.name}: a PRelu needs a constant alpha")
+                pos = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp)
+                neg = _rq_literal(layer.multipliers[1], layer.shifts[1], layer.output_zp)
+                decls.append(f"/// {what}: PReLU, slopes from {b_text} (zero point {layer.input_b_zp}), "
+                             f"{_shape_text(shape)}.")
+                decls.append(f"static {tag}: QPRelu = QPRelu {{ input_zero_point: {layer.input_zp}, "
+                             f"alpha_zero_point: {layer.input_b_zp}, positive: {pos}, negative: {neg} }};\n")
+            elif layer.op_type == "Mul":
                 if wide:
                     raise ValueError(f"{layer.name}: activation_bits=16 does not cover a Mul")
                 if g["Size"] != size:
@@ -3762,9 +3825,12 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"    let v{i} = {tag}.forward({ref(x)});")
             steps.append((i, "value", f"{tag}.forward({{x0}})", None))
             continue
-        elif layer.op_type in ("Sigmoid", "Tanh", "Relu", "HardSwish", "HardSigmoid", "Gelu"):
-            if layer.op_type in ("HardSwish", "HardSigmoid", "Gelu") and layer.lut is None:
+        elif layer.op_type in ("Sigmoid", "Tanh", "Relu", "HardSwish", "HardSigmoid", "Gelu", "LeakyRelu",
+                               "Lookup"):
+            if layer.op_type in ("HardSwish", "HardSigmoid", "Gelu", "LeakyRelu", "Lookup") and layer.lut is None:
                 raise ValueError(f"{layer.name}: a {layer.op_type} needs the parser's table")
+            if wide and layer.op_type in ("LeakyRelu", "Lookup"):
+                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
             if x not in shapes:
                 raise ValueError(f"{layer.name}: the model must start with a layer that has weights")
             if layer.op_type == "Relu":
@@ -3805,8 +3871,10 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                     lut = [int(v) for v in layer.lut]
                     if len(lut) != 256 or any(v < -128 or v > 127 for v in lut):
                         raise ValueError(f"{layer.name}: a lookup table needs 256 int8 entries")
-                    how = ("the table TensorFlow Lite's int8 GELU kernel builds" if layer.op_type == "Gelu"
-                           else "TFLite Micro's fixed-point results, as a table")
+                    how = {"Gelu": "the table TensorFlow Lite's int8 GELU kernel builds",
+                           "LeakyRelu": "TFLite Micro's LEAKY_RELU results, as a table",
+                           "Lookup": "a table that requantizes it"}.get(
+                        layer.op_type, "TFLite Micro's fixed-point results, as a table")
                 else:
                     lut = build_lut(layer.op_type, layer.input_scale, layer.input_zp,
                                     layer.output_scale, layer.output_zp)
@@ -3835,7 +3903,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"        *x = {fn('*x')};")
             body.append("    }")
             continue
-        elif layer.op_type in ("LSTMSequence", "SVDF", "Slice"):
+        elif layer.op_type in ("LSTMSequence", "SVDF", "Slice", "ReduceMax", "ArgMax"):
             # TFLite's sequence layers and slices (tinymind (C++) v24.0): each
             # reads its input with its own dimensions, which the arena's views
             # give (a stack value cannot be reinterpreted on Rust 1.85).
@@ -3849,6 +3917,9 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             elif layer.op_type == "SVDF":
                 n_in = g["NumInputs"]
                 in_dims, out_shape = ("vec", n_in), ("vec", g["NumUnits"])
+            elif layer.op_type in ("ReduceMax", "ArgMax"):
+                outer, axis, inner = g["Outer"], g["Reduce" if layer.op_type == "ReduceMax" else "Axis"], g["Inner"]
+                in_dims, out_shape = ("map", outer, axis, inner), ("map", 1, outer, inner)
             else:
                 outer, axis, inner = g["Outer"], g["AxisIn"], g["Inner"]
                 in_dims, out_shape = ("map", outer, axis, inner), ("map", outer, g["Length"], inner)
@@ -3917,6 +3988,14 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                              f"output_multiplier: {layer.multipliers[0]}, output_shift: {layer.shifts[0]} }};\n")
                 stateful.append((sanitize(layer.name), tag, f"[[{st}; {memory}]; {filters}]", f"[[0; {memory}]; {filters}]"))
                 call = f"{tag}.forward({{x0}}, &mut state.{sanitize(layer.name)}, {{y}})"
+            elif layer.op_type in ("ReduceMax", "ArgMax"):
+                tag = f"{layer.op_type.upper()}{i}"
+                ty = "QReduceMax" if layer.op_type == "ReduceMax" else "QArgMax"
+                how = "the maximum" if layer.op_type == "ReduceMax" else "the index (i8) of the first maximum"
+                decls.append(f"/// {what}: {how} over the middle axis of {outer} x {axis} x {inner} "
+                             f"-> {outer} x {inner}.")
+                decls.append(f"static {tag}: {ty} = {ty};\n")
+                call = f"{tag}.forward({{x0}}, &mut {{y}}[0])"
             else:
                 tag = f"SLICE{i}"
                 decls.append(f"/// {what}: values {g['Offset']}..{g['Offset'] + g['Length']} of an axis of {axis} "
