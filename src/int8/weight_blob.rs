@@ -264,6 +264,20 @@ pub fn read_i32s(payload: &[i8], offset: usize, out: &mut [i32]) -> bool {
     ok
 }
 
+/// `out.len()` little-endian `i16`s from `offset` (C++ `readInt16s`: an
+/// SVDF's int16 time weights).
+#[inline(never)]
+pub fn read_i16s(payload: &[i8], offset: usize, out: &mut [i16]) -> bool {
+    let mut ok = true;
+    for (i, v) in out.iter_mut().enumerate() {
+        match le16(payload, offset.wrapping_add(i.wrapping_mul(2))) {
+            Some(u) => *v = u as u16 as i16,
+            None => ok = false,
+        }
+    }
+    ok
+}
+
 /// One little-endian `i32` at `offset`, if it lies in `lo..=hi` (C++
 /// `readInt32`).
 #[inline(never)]
@@ -346,6 +360,12 @@ pub fn read_requantizer(payload: &[i8], offset: usize) -> Option<Requantizer> {
 pub fn i32_array<const N: usize>(payload: &[i8], offset: usize) -> Option<[i32; N]> {
     let mut out = [0i32; N];
     read_i32s(payload, offset, &mut out).then_some(out)
+}
+
+/// `N` little-endian `i16`s at `offset` ([`read_i16s`] into a new array).
+pub fn i16_array<const N: usize>(payload: &[i8], offset: usize) -> Option<[i16; N]> {
+    let mut out = [0i16; N];
+    read_i16s(payload, offset, &mut out).then_some(out)
 }
 
 /// `N` bytes at `offset` as `u8` ([`read_u8s`] into a new array).

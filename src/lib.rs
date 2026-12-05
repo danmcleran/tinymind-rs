@@ -26,7 +26,8 @@
 //! transposed), pooling (also padded), elementwise addition and
 //! multiplication (also with a broadcast operand), padding, concatenation,
 //! quantized activations,
-//! a TFLite-exact softmax, LSTM and GRU cells, int4 weights packed two per
+//! a TFLite-exact softmax, LSTM and GRU cells, TFLite's integer LSTM over a
+//! whole sequence and SVDF, slices, int4 weights packed two per
 //! byte, palettized weights (TFLite Micro's LUT compression), weight blobs that
 //! bind a generated model's trained values at run time (tinymind (C++)'s
 //! format), SSD detection post-processing, on-device training of a frozen

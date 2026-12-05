@@ -897,6 +897,26 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test recurrent
   && same "recurrent_int8 Rust vs tests/golden/recurrent_int8" \
   || { echo "DIFFERENT  recurrent_int8 Rust vs tests/golden/recurrent_int8"; status=1; }
 
+echo "== sequence"
+# tinymind's QLSTMSequence (TFLite's integer UNIDIRECTIONAL_SEQUENCE_LSTM) and
+# QSVDF (int8 and int16 state); tests/sequence_sweep.rs checks the Rust layers
+# against the committed golden.
+mkdir -p "$TMP/sequence"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/sequence/sequence_sweep" \
+  "$ROOT/scripts/cpp/sequence_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/sequence/sequence_sweep" > "$TMP/sequence/stdout.txt"
+if cmp -s "$TMP/sequence/stdout.txt" "$ROOT/tests/golden/sequence/stdout.txt"; then
+  same "sequence stdout.txt (C++ vs tests/golden/sequence)"
+else
+  echo "DIFFERENT  sequence stdout.txt (C++ vs tests/golden/sequence)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test sequence_sweep >/dev/null 2>&1 \
+  && same "sequence Rust vs tests/golden/sequence" \
+  || { echo "DIFFERENT  sequence Rust vs tests/golden/sequence"; status=1; }
+
 echo "== kws_int8"
 # tinymind's examples/kws_cortex_m_int8, compiled unchanged inside
 # scripts/cpp/kws_int8_dump.cpp, which prints every tensor (its own stdout

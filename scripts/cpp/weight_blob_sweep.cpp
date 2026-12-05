@@ -206,5 +206,22 @@ int main()
                     static_cast<int>(rq[1].multiplier), static_cast<int>(rq[1].shift),
                     static_cast<int>(rq[1].zero_point), static_cast<int>(rq[1].qmin), static_cast<int>(rq[1].qmax));
     }
+
+    // readInt16s (v24.0, an SVDF's int16 time weights), appended so the lines
+    // above are unchanged: five values from a random odd offset, so both
+    // signs and both bytes of every value vary.
+    for (int t = 0; t < 40; ++t)
+    {
+        uint8_t p[16];
+        for (uint8_t& b : p)
+        {
+            b = nextByte();
+        }
+        const uint32_t at = 1u + 2u * pick(3u);
+        int16_t v[5];
+        tinymind::weight_blob::readInt16s(p + at, 5, v);
+        std::printf("i16s %d at %u: %d %d %d %d %d\n", t, static_cast<unsigned>(at), static_cast<int>(v[0]),
+                    static_cast<int>(v[1]), static_cast<int>(v[2]), static_cast<int>(v[3]), static_cast<int>(v[4]));
+    }
     return 0;
 }

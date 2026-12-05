@@ -98,6 +98,11 @@ def write_cpp(model: str, out_dir: str) -> None:
     tm = os.environ.get("TINYMIND_DIR", os.path.join(ROOT, "..", "tinymind"))
     onnx, opts, nested = variant(model)
     extra = f", nested_namespace={nested!r}, **{opts!r}" if nested else ""
+    # overlap=False: tinymind (C++) v24.0 overlaps a layer's output with its
+    # input by default, which shrinks the arena the goldens record; the
+    # Rust modules do not overlap yet (outputs are the same either way).
+    # TEMPORARY, until the overlap port.
+    extra += ", overlap=False"
     script = (
         "import sys\n"
         f"sys.path.insert(0, {os.path.join(tm, 'apps', 'import_onnx')!r})\n"

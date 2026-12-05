@@ -529,3 +529,53 @@ maps, regular, 12 per class: 18-24): Rust = C++ model.hpp = TFLM, first run.
 Plants that fail: x table for y (only the regular model, whose y/x scales
 differ), score zp + 1, heads swapped.
 
+
+## v24.0 sync and TFLite sequence import (step 1 of the v24.0 plan, 2026-12-05, `ac3e306`, tinymind #349-#351, #361)
+
+Verbatim ranges re-spliced from v24.0 (ONNX parser, both codegen ranges, the
+TFLite front end incl. #361's depth-multiplier-over-one-channel as a plain
+conv, `tflite_flatbuffer.py`); our codegen file needed a trailing blank line
+for `stream_range` (C++ has `def emit_model_header` after it). Every
+existing golden and regenerated module unchanged except as below.
+**Overlap (TEMPORARY):** v24.0's C++ generator overlaps a layer's output
+with its input by default (#359/#360, qoverlap.hpp), which shrinks the
+arena the onnx_layers/onnx_train goldens record; `example_layers.py`,
+`example_onnx.py`, `example_train.py` call it with `overlap=False` and
+`test_import_tflite.py` passes `--no-overlap` (`CPP_NO_OVERLAP`) until the
+overlap port (step 6). With overlap on, the C++ also fails its own
+static_assert for a one-row output (TFLite `pools` avgpool2, `stream_w`):
+`overlap_displacement` (apps/import_onnx/tinymind_model_codegen.py:225)
+returns 0 when `band >= out_h` with `band_rows` None; written up for Dan
+with a tested one-line patch and the repro in
+`~/Documents/tinymind/tinymind-rs-findings-2026-12-05/`.
+
+Back end: LSTMSequence -> `QLstmSequence` (`("map", 1, T, IN)` ->
+`("map", 1, T, H)`; weights/recurrent `[[[i8; IN]; H]; 4]`, biases
+`[[i32; H]; 4]`); SVDF -> `QSvdf` (`("vec", IN)` -> `("vec", UNITS)`),
+time weights `[[S; M]; F]`; Slice -> `QSlice<Offset>` over
+`(Outer, Axis, Inner)`, readers of another shape via `flat_reads`. Arena
+only; wide refused. **Stateful modules:** a model with an SVDF gets `pub
+struct State` (one pub field per SVDF, `new()`, Default, Clone/Debug/Eq),
+`reset([params,] &mut State)` (state zp; TFLM's initial variable tensor),
+and `state: &mut State` in forward / forward_with_hook / forward_layer (C++
+`ModelState`, `forward(.., state, arena, hook)`). SVDF refuses streaming and
+trainable (as the C++). Blob: `_BLOB_LAYER_TYPES` + QLstmSequence/QSvdf,
+nested i32/i16 arrays bound via generated `blob_{et}_array2` (emitted only
+when used), `read_i16s` for int16 time weights.
+Check (`test_import_tflite.py`): `tflite_build.py` gained `lstm` (float
+calibration, pow2 cell scale, variable h/c tensors, Keras options),
+`svdf` (frames as a stream; int8 state scale = feature max / 190 so the
+largest clamp and, with a nonzero state zp, wrap), `slice`,
+`strided_slice` (masks); models `lstm_ops` (two LSTMs, STRIDED_SLICE,
+SLICE, last-step STRIDED_SLICE with shrink, dense), `lstm_clip`, and
+STATE_MODELS svdf16, svdf8 (zp -50), svdf8r1 (zp 40), svdf16r3,
+svdfchain, each also `_blob`. Stateful runs: one stream from `reset`
+(C++ ModelState memset 0x5A then `reset`; TFLM one interpreter across
+frames); Rust also asserts forward == forward_with_hook == forward_layer
+loop (output and state, from cloned states) and that `reset` restarts the
+stream. Every model and blob byte identical to the C++ importer and TFLM.
+Plants that fail it: LSTM clip ignored, hidden zp = input zp, no reset
+(state zeros), blob SVDF state zp from the output zp, slice offset/axis,
+int8 state saturating instead of wrapping (passed until the builder's
+state scale made the clamp and wrap reachable: 1/2 of the feature max
+never clamped).

@@ -50,6 +50,14 @@ try:
 except ImportError:
     tflm_runtime = None
 
+# --no-overlap: tinymind (C++) v24.0 overlaps a layer's output with its input
+# by default, and its planner gives a layer with one output row (pools'
+# avgpool2, stream_w's pools) displacement 0 where qoverlap.hpp needs the
+# row's bytes, so that model.hpp fails its static_assert (reported). Outputs
+# do not depend on the plan, and the Rust modules do not overlap yet.
+# TEMPORARY, until the overlap port.
+CPP_NO_OVERLAP = ["--no-overlap"]
+
 TINYMIND = os.environ.get("TINYMIND_DIR", os.path.join(os.path.dirname(ROOT), "tinymind"))
 
 
@@ -117,7 +125,21 @@ def gelu():
     return g, g.dense(x, 5), {}
 
 
-MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu)]
+def onechan():
+    """A depth multiplier over a one-channel input, as TFLite Micro's
+    person_detect starts (tinymind (C++) v24.0 #361 imports it as the plain
+    convolution it is), then a strided depthwise, a pointwise conv and a
+    dense layer."""
+    g = tb.Graph(26, (1, 10, 9, 1), 0.04, -3)
+    x = g.depthwise(g.input, 3, act="relu", multiplier=6)
+    x = g.depthwise(x, 3, act="relu", stride=2)
+    x = g.conv(x, 8, 1, act="relu")
+    x = g.reshape(x, [1, 5 * 5 * 8])
+    return g, g.dense(x, 5, gain=0.1), {}
+
+
+MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu),
+          ("onechan", onechan)]
 
 # TFLite Micro has no kernel for these models' operators (it refuses GELU at
 # allocation).
@@ -206,17 +228,66 @@ STREAM_MODELS = [("stream_h", stream_h), ("stream_w", stream_w)]
 STREAM_FRAMES = 30
 
 
+def lstm_ops():
+    """Two stacked LSTMs with a STRIDED_SLICE and a SLICE between them; the
+    second, as a Keras LSTM without return_sequences converts, reads its last
+    time step through another STRIDED_SLICE (shrinking the time axis); a
+    dense layer after (tinymind (C++)'s test model, built without Keras)."""
+    g = tb.Graph(30, (1, 12, 6), 0.03, 5)
+    y = g.lstm(g.input, 10)
+    y = g.strided_slice(y, [0, 2, 0], [1, 12, 10])
+    y = g.slice(y, [0, 0, 1], [1, -1, 8])
+    y = g.lstm(y, 8)
+    y = g.strided_slice(y, [0, -1, 0], [0, 0, 0], begin_mask=5, end_mask=5, shrink_axis_mask=2)
+    return g, g.dense(y, 5, gain=3.0), {}
+
+
+def lstm_clip():
+    """One LSTM whose cell clip cuts, its whole sequence out."""
+    g = tb.Graph(31, (1, 10, 4), 0.03, -7)
+    return g, g.lstm(g.input, 6, cell_clip=0.6, gain=2.0), {}
+
+
+def _svdf(seed: int, specs):
+    """An int8 model of SVDF and dense layers over a frame of 12 inputs (the
+    C++ test's svdf_net shapes); each spec is ("svdf", Graph.svdf's options)
+    or ("fc", units)."""
+    def build():
+        g = tb.Graph(40 + seed, (1, 12), 0.05, -3, samples=30)
+        y = g.input
+        for kind, o in specs:
+            y = g.svdf(y, **o) if kind == "svdf" else g.dense(y, o)
+        return g, y, {}
+    return build
+
+
+SEQUENCE_MODELS = [("lstm_ops", lstm_ops), ("lstm_clip", lstm_clip)]
+# Stateful: each model's samples are one stream of frames, run in order from
+# reset() (TFLM: one interpreter for the whole stream).
+STATE_MODELS = [
+    ("svdf16", _svdf(0, [("svdf", dict(units=5, rank=2, memory=6, state_bits=16))])),
+    ("svdf8", _svdf(1, [("svdf", dict(units=5, rank=2, memory=6, state_bits=8, state_zp=-50))])),
+    ("svdf8r1", _svdf(2, [("svdf", dict(units=7, rank=1, memory=6, state_bits=8, state_zp=40))])),
+    ("svdf16r3", _svdf(3, [("svdf", dict(units=4, rank=3, memory=10, state_bits=16))])),
+    ("svdfchain", _svdf(4, [("svdf", dict(units=8, rank=2, memory=6, state_bits=16)), ("fc", 10),
+                            ("svdf", dict(units=6, rank=2, memory=4, state_bits=8, state_zp=-50)),
+                            ("fc", 3)])),
+]
+
+
 def tflm(model: bytes, xs: np.ndarray, int_in: tuple, int_out: tuple, float_in: bool, float_out: bool,
-         qrange: tuple = (-128, 127)) -> list:
+         qrange: tuple = (-128, 127), stateful: bool = False) -> list:
     """TFLite Micro on each int8 input; a float input is fed the input's real
     value (which QUANTIZE maps back exactly), a float output is read back onto
-    its int8 grid."""
+    its int8 grid. stateful: one interpreter for every input in turn (a
+    model with variable tensors, fed a stream of frames)."""
     out = []
     for x in xs:
         if float_in:
             s, z = int_in
             x = ((x.astype(np.float32) - z) * np.float32(s)).astype(np.float32)
-        it = tflm_runtime.Interpreter.from_bytes(model)
+        if not stateful or not out:
+            it = tflm_runtime.Interpreter.from_bytes(model)
         it.set_input(x[None], 0)
         it.invoke()
         y = np.array(it.get_output(0)).reshape(-1)
@@ -262,13 +333,41 @@ def run_rust(modules: list, tmp: str) -> dict:
         dtype = m.get("dtype", "i8")
         elem = 2 if dtype == "i16" else 1
         main.append(f"    let xs: [{dtype}; {xs.size}] = [{flat}];")
-        if m["kind"] == "blob":
+        if m["kind"] == "blob" or m.get("blob"):
             main += [f"    let blob: Vec<i8> = std::fs::read({_rust_str(m['blob'])}).unwrap()"
                      ".into_iter().map(|b| b as i8).collect();",
                      f"    let params = {name}::bind_weights(&blob).expect(\"{name}: the blob binds\");"]
         main.append("    let mut traces: Vec<u64> = Vec::new();")
         main.append(f"    println!(\"{name}\");")
-        if m["kind"] == "step":
+        if m["kind"] == "state":
+            # One stream from reset(); forward() and forward_layer() from a
+            # copy of the state before each frame must give the same output
+            # and the same state; reset() then restarts the stream.
+            pp = "&params, " if m.get("blob") else ""
+            main += [f"    let mut state = {name}::State::new();",
+                     f"    {name}::reset({pp}&mut state);",
+                     "    let fresh = state.clone();",
+                     f"    let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES];",
+                     "    let mut first = None;",
+                     f"    for x in xs.chunks_exact({each}) {{",
+                     f"        let mut input: {name}::Input = Default::default();",
+                     "        for (d, &v) in input.iter_mut().zip(x) { *d = v; }",
+                     "        let before = state.clone();",
+                     f"        let mut trace = Trace{name}(0xcbf2_9ce4_8422_2325);",
+                     f"        let y = {name}::forward_with_hook({pp}&input, &mut state, &mut arena, &mut trace);",
+                     "        traces.push(trace.0);",
+                     "        let mut again = before.clone();",
+                     f"        assert_eq!(y, {name}::forward({pp}&input, &mut again, &mut arena));",
+                     "        assert_eq!(again, state);",
+                     "        let mut layered = before;",
+                     "        let mut by_layer = y;",
+                     "        arena.fill(0x5A);",
+                     f"        for layer in 0..{name}::LAYER_NAMES.len() {{",
+                     f"            {name}::forward_layer(layer, {pp}&input, &mut layered, &mut arena, &mut by_layer);",
+                     "        }",
+                     f"        assert_eq!((by_layer, &layered), (y, &state), \"{name}: forward_layer\");",
+                     "        if first.is_none() { first = Some((input, y)); }"]
+        elif m["kind"] == "step":
             main += [f"    let mut state: {name}::State = [0; {name}::STATE_BYTES];",
                      f"    let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES];",
                      f"    {name}::reset(&mut state);",
@@ -312,6 +411,11 @@ def run_rust(modules: list, tmp: str) -> dict:
         main += [f"        for v in y{flat_out} {{ print!(\"{{v}} \"); }}",
                  "        println!();",
                  "    }"]
+        if m["kind"] == "state":
+            pp = "&params, " if m.get("blob") else ""
+            main += ["    let (input, y) = first.unwrap();",
+                     "    let mut state = fresh;",
+                     f"    assert_eq!({name}::forward({pp}&input, &mut state, &mut arena), y, \"{name}: reset\");"]
         if m["kind"] != "local":
             main += [f"    println!(\"{name}:trace\");",
                      "    for t in traces { println!(\"{t}\"); }"]
@@ -343,7 +447,8 @@ def run_cpp(models: list, tmp: str) -> dict:
         name = m["name"]
         subprocess.run([sys.executable, "-I", "-B", script, m["path"], "--namespace", f"m_{name}",
                         "--out-dir", gen, "--weights", f"{name}_weights.hpp",
-                        "--model-header", f"{name}_model.hpp"] + (["--streaming"] if m["streaming"] else [])
+                        "--model-header", f"{name}_model.hpp", *CPP_NO_OVERLAP]
+                       + (["--streaming"] if m["streaming"] else [])
                        + m.get("args", []) + (["--weights-blob", "--blob", f"{name}.bin"] if m.get("blob") else []),
                        check=True, capture_output=True)
         lines.append(f'#include "{name}_model.hpp"')
@@ -372,6 +477,9 @@ def run_cpp(models: list, tmp: str) -> dict:
         if m["streaming"]:
             lines += [f"      alignas({ns}::kModelStateAlignment) static int8_t state[{ns}::kModelStateSize];",
                       f"      {ns}::reset(state);"]
+        if m.get("stateful"):
+            lines += [f"      static {ns}::ModelState state;",
+                      "      std::memset(&state, 0x5A, sizeof(state));"]
         if m.get("blob"):
             lines += [f"      static uint8_t blob[{ns}::kModelBlobSize];",
                       f"      std::FILE* bf = std::fopen(\"{os.path.join(gen, name + '.bin')}\", \"rb\");",
@@ -379,10 +487,15 @@ def run_cpp(models: list, tmp: str) -> dict:
                       "      if (bf) std::fclose(bf);",
                       f"      static {ns}::ModelParams params;",
                       f"      if ({ns}::bindWeights(blob, bn, params) != tinymind::WeightBlobStatus::Ok) return 1;"]
+        if m.get("stateful"):
+            lines.append(f"      {ns}::reset({'params, ' if m.get('blob') else ''}state);")
         lines.append(f"      for (int n = 0; n < {len(x)}; ++n)\n      {{ Trace trace;")
         if m["streaming"]:
             lines.append(f"        std::memset(arena, 0x5A, sizeof(arena));\n"
                          f"        {ns}::step(xs + n * {ns}::kModelInputSize, y, state, arena, trace);")
+        elif m.get("stateful"):
+            lines.append(f"        {ns}::forward({'params, ' if m.get('blob') else ''}xs + n * {ns}::kModelInputSize, y, "
+                         "state, arena, trace);")
         elif m.get("blob"):
             lines.append(f"        {ns}::forward(params, xs + n * {ns}::kModelInputSize, y, arena, trace);")
         else:
@@ -558,7 +671,8 @@ def detection_cpp(models: list, tmp: str) -> dict:
     for m in models:
         subprocess.run([sys.executable, "-I", "-B", script, m["path"], "--namespace", f"m_{m['name']}",
                         "--out-dir", gen, "--weights", f"{m['name']}_weights.hpp",
-                        "--model-header", f"{m['name']}_model.hpp"], check=True, capture_output=True)
+                        "--model-header", f"{m['name']}_model.hpp", *CPP_NO_OVERLAP], check=True,
+                       capture_output=True)
         lines.append(f'#include "{m["name"]}_model.hpp"')
     lines += ["static uint32_t bitsOf(float v) { uint32_t b; std::memcpy(&b, &v, sizeof(b)); return b; }",
               "template<typename D> static bool same(const D& a, const D& b)",
@@ -656,9 +770,11 @@ def main():
     clamped = []
     with tempfile.TemporaryDirectory() as tmp:
         modules, cpp_models, ref, info = [], [], {}, {}
-        for name, build in MODELS + STREAM_MODELS + SIXTEEN_MODELS:
+        for name, build in MODELS + STREAM_MODELS + SIXTEEN_MODELS + SEQUENCE_MODELS + STATE_MODELS:
             streaming = (name, build) in STREAM_MODELS
             sixteen = (name, build) in SIXTEEN_MODELS
+            stateful = (name, build) in STATE_MODELS
+            sequence = stateful or (name, build) in SEQUENCE_MODELS
             dtype = "i16" if sixteen else "i8"
             g, out, io = build()
             blob = g.build(out, **io)
@@ -674,7 +790,8 @@ def main():
             clamped += [f"{name}/{l.name}" for l in layers if l.act_min > -128 or l.act_max < 127]
             int_in = (layers[0].input_scale, layers[0].input_zp)
             int_out = (layers[-1].output_scale, layers[-1].output_zp)
-            out_map = len(g.tensors[out].shape) == 4
+            # A sequence's [1, T, n] is a map (1, T, n) in the Rust module.
+            out_map = len(g.tensors[out].shape) >= 3
             info[name] = [l.op_type for l in layers]
             xs = g.samples
             if streaming:
@@ -698,16 +815,28 @@ def main():
                 info[name + ":window"] = window
             if tflm_runtime is not None and name not in NO_TFLM:
                 ref[name] = tflm(blob, xs, int_in, int_out, io.get("float_input", False),
-                                 io.get("float_output", False), (-32768, 32767) if sixteen else (-128, 127))
+                                 io.get("float_output", False), (-32768, 32767) if sixteen else (-128, 127),
+                                 stateful=stateful)
             for kind in ("forward", "local") if name == "cnn" else ("forward",):
                 key = name if kind == "forward" else f"{name}_local"
                 rs = os.path.join(tmp, f"{key}.rs")
                 tt.import_tflite_model(path, rs, key, arena=kind == "forward")
-                modules.append(dict(name=key, path=rs, kind=kind, xs=xs, shape=xs.shape[1:], out_map=out_map,
+                modules.append(dict(name=key, path=rs, kind="state" if stateful else kind, xs=xs,
+                                    shape=((1,) if len(xs.shape) == 3 else ()) + xs.shape[1:], out_map=out_map,
                                     dtype=dtype))
                 info[key] = info[name]
-            cpp_models.append(dict(name=name, path=path, xs=xs, streaming=False, dtype=dtype))
-            if not streaming and not sixteen:
+            cpp_models.append(dict(name=name, path=path, xs=xs, streaming=False, dtype=dtype, stateful=stateful))
+            if sequence:
+                key = f"{name}_blob"
+                rs = os.path.join(tmp, f"{key}.rs")
+                blob = os.path.join(tmp, f"{key}.bin")
+                tt.import_tflite_model(path, rs, key, weights_blob=True, blob_path=blob)
+                modules.append(dict(name=key, path=rs, kind="state" if stateful else "blob", xs=xs,
+                                    shape=((1,) if len(xs.shape) == 3 else ()) + xs.shape[1:], out_map=out_map,
+                                    blob=blob))
+                info[key] = info[name]
+                cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False, blob=blob, stateful=stateful))
+            if not streaming and not sixteen and not sequence:
                 # Weight blobs: the module binds its trained values from the
                 # blob our importer writes; tinymind (C++)'s importer, given
                 # --weights-blob, binds its own; the two blobs must be the
@@ -762,7 +891,7 @@ def main():
         except ValueError as e:
             print(f"s16_dw_bias32: refused ({e})")
         for m in modules:
-            if m["kind"] == "blob":
+            if m.get("blob"):
                 ours = open(m["blob"], "rb").read()
                 theirs = open(os.path.join(tmp, "cpp", m["name"] + ".bin"), "rb").read()
                 same = ours == theirs

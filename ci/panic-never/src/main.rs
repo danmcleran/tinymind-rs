@@ -17,10 +17,10 @@ use tinymind::int8::{
     QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized, QConv2DPerChannel, QConvTranspose2D,
     QDense, QDenseInt4, QDensePalettized, QDensePerChannel, QDepthwiseConv2D, QDepthwiseConv2DInt4,
     QDepthwiseConv2DPalettized, QDiagGaussianAnomaly, QFft1D, QGlobalAvgPool2D, QGruCell,
-    QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QLstmCell, QMaxPool2D,
-    QMelWorkspace, QMfcc, QMul, QMulBroadcast, QPad2D, QPointwiseConv2D,
-    QPointwiseConv2DPerChannel, QRFft1D, QSoftmax, Requantizer, pack_palette_indices,
-    palette_index,
+    QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QLstmCell, QLstmSequence,
+    QMaxPool2D, QMelWorkspace, QMfcc, QMul, QMulBroadcast, QPad2D, QPointwiseConv2D,
+    QPointwiseConv2DPerChannel, QRFft1D, QSlice, QSoftmax, QSvdf, Requantizer,
+    pack_palette_indices, palette_index,
 };
 use tinymind::int16x8;
 use tinymind::qlearn;
@@ -1344,6 +1344,89 @@ fn int8_recurrent<C: int8::CellStorage, const IN: usize, const HID: usize>(cell_
     black_box(&h);
 }
 
+/// TFLite's int8 sequence layers with every field, input and state opaque.
+fn int8_sequence<const IN: usize, const HID: usize, const T: usize>() {
+    let wx = black_box([[[1i8; IN]; HID]; 4]);
+    let wh = black_box([[[1i8; HID]; HID]; 4]);
+    let b = black_box([[1i32; HID]; 4]);
+    let lstm: QLstmSequence<'_, IN, HID> = QLstmSequence {
+        input_weights: &wx,
+        recurrent_weights: &wh,
+        biases: &b,
+        input_zero_point: black_box(1),
+        hidden_zero_point: black_box(-1),
+        input_multipliers: black_box([1 << 30; 4]),
+        input_shifts: black_box([2; 4]),
+        recurrent_multipliers: black_box([1 << 30; 4]),
+        recurrent_shifts: black_box([2; 4]),
+        forget_cell_multiplier: black_box(1 << 30),
+        forget_cell_shift: black_box(14),
+        input_cell_multiplier: black_box(1 << 30),
+        input_cell_shift: black_box(18),
+        cell_tanh_multiplier: black_box(6),
+        cell_tanh_shift: black_box(0),
+        output_multiplier: black_box(1 << 30),
+        output_shift: black_box(22),
+        cell_clip: black_box(-5),
+    };
+    let x = black_box([[2i8; IN]; T]);
+    let mut y = [[0i8; HID]; T];
+    lstm.forward(&x, &mut y);
+    black_box(&y);
+    let mut h = black_box([3i8; HID]);
+    let mut c = black_box([4i16; HID]);
+    lstm.step(&x[0], &mut h, &mut c);
+    lstm.reset(&mut h, &mut c);
+    black_box((&h, &c));
+
+    let wf = black_box([[1i8; IN]; 6]);
+    let wt8 = black_box([[1i8; 5]; 6]);
+    let wt16 = black_box([[1i16; 5]; 6]);
+    let sb = black_box([1i32; 3]);
+    let s8: QSvdf<'_, i8, IN, 3, 2, 5, 6> = QSvdf {
+        feature_weights: &wf,
+        time_weights: &wt8,
+        biases: &sb,
+        input_zero_point: black_box(1),
+        state_zero_point: black_box(-3),
+        output_zero_point: black_box(2),
+        feature_multiplier: black_box(1 << 30),
+        feature_shift: black_box(3),
+        output_multiplier: black_box(1 << 30),
+        output_shift: black_box(5),
+    };
+    let s16: QSvdf<'_, i16, IN, 3, 2, 5, 6> = QSvdf {
+        feature_weights: &wf,
+        time_weights: &wt16,
+        biases: &sb,
+        input_zero_point: black_box(1),
+        state_zero_point: black_box(0),
+        output_zero_point: black_box(2),
+        feature_multiplier: black_box(1 << 30),
+        feature_shift: black_box(3),
+        output_multiplier: black_box(1 << 30),
+        output_shift: black_box(5),
+    };
+    let mut st8 = black_box([[0i8; 5]; 6]);
+    let mut st16 = black_box([[0i16; 5]; 6]);
+    let mut out = [0i8; 3];
+    s8.reset(&mut st8);
+    s8.forward(&x[0], &mut st8, &mut out);
+    s16.reset(&mut st16);
+    s16.forward(&x[0], &mut st16, &mut out);
+    black_box((&st8, &st16, &out));
+
+    // Slices as the importer writes them: a time step, a channel, a middle run.
+    let mut step = [[[0i8; HID]; 1]; 1];
+    QSlice::<0>.forward(&[y], &mut step);
+    let chans: [[[i8; 1]; HID]; T] = black_box(y.map(|r| r.map(|v| [v])));
+    let mut first = [[[0i8; 1]; 1]; T];
+    QSlice::<0>.forward(&chans, &mut first);
+    let mut mid = [[[0i8; 3]; 3]; 2];
+    QSlice::<2>.forward(&black_box([[[1i8; 3]; 5]; 2]), &mut mid);
+    black_box((&step, &first, &mid));
+}
+
 /// Trees and ensembles with every field opaque, so any index may be out of
 /// range: the walk, the ensemble and the validity checks must stay total.
 fn trees<T: Copy + Into<i32>>(threshold: T, input: T) {
@@ -1617,7 +1700,7 @@ fn training<V: tinymind::int8::train::TrainValue>(raw: fn(i32) -> V) {
 
 fn weight_blobs() {
     use tinymind::int8::weight_blob::{
-        check_weight_blob, crc32, i32_array, payload, read_f32, read_i8, read_i32,
+        check_weight_blob, crc32, i16_array, i32_array, payload, read_f32, read_i8, read_i32,
         read_requantizer, requantizer_array, u8_array, view_i8,
     };
     let bytes: &[i8] = black_box(&DIGITS_BLOB[..]);
@@ -1634,6 +1717,7 @@ fn weight_blobs() {
     black_box(read_f32(p, at));
     black_box(read_requantizer(p, at));
     black_box(i32_array::<3>(p, at));
+    black_box(i16_array::<3>(p, at));
     black_box(u8_array::<5>(p, at));
     black_box(requantizer_array::<2>(p, at));
     black_box(view_i8::<9>(p, at));
@@ -1683,6 +1767,8 @@ pub extern "C" fn _start() -> ! {
     int8_recurrent::<i8, 3, 16>(black_box(0));
     int8_recurrent::<i16, 3, 16>(black_box(0));
     int8_recurrent::<i8, 5, 7>(black_box(0));
+    int8_sequence::<6, 10, 12>();
+    int8_sequence::<1, 1, 1>();
     trees::<i8>(black_box(1), black_box(2));
     trees::<u8>(black_box(1), black_box(2));
     trees::<i16>(black_box(1), black_box(2));

@@ -375,6 +375,39 @@ def hard_swish_lut(input_scale: float, input_zero_point: int, output_scale: floa
     return lut
 
 
+def leaky_relu_lut(input_scale: float, input_zero_point: int, output_scale: float, output_zero_point: int,
+                   alpha: float) -> list:
+    """TFLM's int8 LEAKY_RELU (reference_ops::QuantizeLeakyRelu with the
+    parameters LeakyReluPrepare computes) for every int8 input; entry k is the
+    output for input k - 128. The multipliers' ratios are taken in double
+    from the float32 scales and alpha, as TFLM has done since tflite-micro
+    #3274 (2026-10-13; it took them in float32 before)."""
+    f = np.float32
+    s_in, s_out, a = float(f(input_scale)), float(f(output_scale)), float(f(alpha))
+    return leaky_relu_table(input_zero_point, output_zero_point, quantize_multiplier_tflite(s_in * a / s_out),
+                            quantize_multiplier_tflite(s_in / s_out))
+
+
+def leaky_relu_table(input_zero_point: int, output_zero_point: int, alpha_multiplier: tuple,
+                     identity_multiplier: tuple) -> list:
+    """QuantizeLeakyRelu for every int8 input, given the alpha and identity
+    (multiplier, shift) pairs: a negative alpha's multiplier is made positive
+    and the product negated, as the kernel does."""
+    alpha_mult, alpha_shift = alpha_multiplier
+    negative = alpha_mult < 0
+    alpha_mult = -alpha_mult if negative else alpha_mult
+    lut = []
+    for q in range(-128, 128):
+        x = q - input_zero_point
+        if x >= 0:
+            out = output_zero_point + multiply_by_quantized_multiplier(x, *identity_multiplier)
+        else:
+            v = multiply_by_quantized_multiplier(x, alpha_mult, alpha_shift)
+            out = output_zero_point + (-v if negative else v)
+        lut.append(max(-128, min(127, out)))
+    return lut
+
+
 def activation_range(act: int, scale: float, zero_point: int, label: str, bits: int = 8) -> tuple[int, int]:
     """TFLite CalculateActivationRangeQuantized for an int8 (or int16) output."""
     qmin, qmax = (-128, 127) if bits == 8 else (-32768, 32767)
@@ -470,7 +503,19 @@ _NAME_STEM = {"CONV_2D": "conv", "DEPTHWISE_CONV_2D": "dwconv", "FULLY_CONNECTED
               "MAX_POOL_2D": "maxpool", "AVERAGE_POOL_2D": "avgpool", "MEAN": "mean", "SOFTMAX": "softmax",
               "LOGISTIC": "sigmoid", "TANH": "tanh", "RELU": "relu", "MUL": "mul", "CONCATENATION": "concat",
               "HARD_SWISH": "hardswish", "TRANSPOSE_CONV": "tconv", "GELU": "gelu",
-              "CUSTOM:TFLite_Detection_PostProcess": "detection"}
+              "CUSTOM:TFLite_Detection_PostProcess": "detection", "SUB": "sub", "MAXIMUM": "max",
+              "MINIMUM": "min", "LEAKY_RELU": "leakyrelu", "PRELU": "prelu", "PAD": "pad", "PADV2": "pad",
+              "RESIZE_NEAREST_NEIGHBOR": "resize", "RESIZE_BILINEAR": "resize",
+              "SPLIT": "split", "SPLIT_V": "split", "TRANSPOSE": "transpose", "BATCH_MATMUL": "matmul",
+              "REDUCE_MAX": "reducemax", "ARG_MAX": "argmax", "STRIDED_SLICE": "slice", "SLICE": "slice",
+              "UNIDIRECTIONAL_SEQUENCE_LSTM": "lstm", "SVDF": "svdf"}
+
+
+def _as_4d(shape: list, label: str, what: str) -> list:
+    """A shape of rank 1 to 4 with leading 1s added up to rank 4."""
+    if not 1 <= len(shape) <= 4:
+        raise ValueError(f"{label}: {what} has rank {len(shape)}; ranks 1 to 4 are supported")
+    return [1] * (4 - len(shape)) + list(shape)
 
 
 def _same_pads(in_size: int, kernel: int, stride: int) -> tuple[int, int, int]:
@@ -722,6 +767,28 @@ def parse_tflite_model(model) -> list:
             shifts.append(-sh)
         return mults, shifts
 
+    def broadcast_pair(op, label: str, a: int, b: int, y: int) -> tuple:
+        """The operands of a two-input element-wise op as (a, b, reversed,
+        len(a), len(b)), the broadcast operand b. TFLM broadcasts by shape; a
+        kernel pairing a[i] with b[i % len(b)] computes the same for a
+        scalar and for a vector along the last (channel) axis. reversed: the
+        operands were swapped to put the broadcast one second."""
+        na, nb, ny = (int(np.prod(T[t].shape)) for t in (a, b, y))
+        reversed_ = False
+        if na < nb:
+            a, b, na, nb, reversed_ = b, a, nb, na, True
+        sa_shape, sb_shape = list(T[a].shape), list(T[b].shape)
+        if na != ny:
+            raise ValueError(f"{label}: an output of {ny} values from {na} and {nb}")
+        trailing = [d for d in sb_shape if d != 1]
+        if nb != na and not (nb == 1 or (len(trailing) == 1 and sa_shape and sa_shape[-1] == nb
+                                          and sb_shape[-1] == nb)):
+            raise ValueError(f"{label}: broadcasting {sa_shape} and {sb_shape} is supported for a scalar or "
+                             "a vector along the last axis only")
+        if nb == na and [d for d in sa_shape if d != 1] != [d for d in sb_shape if d != 1]:
+            raise ValueError(f"{label}: operands of shapes {sa_shape} and {sb_shape} are not supported")
+        return a, b, reversed_, na, nb
+
     def add_record(op, rec) -> None:
         if wide:
             rec.activation_bits = 16
@@ -774,6 +841,7 @@ def parse_tflite_model(model) -> list:
             oh_t, ow_t, f = nhwc(y, label)
             wq, ws, qdim = weights(wt, label, )
             groups = 1
+            multiplier = False
             if depthwise:
                 if wq.shape[0] != 1 or wq.shape[3] % c != 0:
                     raise ValueError(f"{label}: depthwise weights {list(wq.shape)} for {c} input channels")
@@ -787,7 +855,10 @@ def parse_tflite_model(model) -> list:
                     # Depth multiplier M: output channel c * M + m reads input
                     # channel c, a grouped convolution with C groups (OHWI, one
                     # input channel per filter).
+                    # With one input channel that is a plain convolution
+                    # (one group), which QConv2D runs.
                     groups = c
+                    multiplier = True
                     tm_w = np.ascontiguousarray(np.transpose(wq[0], (2, 0, 1))[..., None])
             else:
                 f_w, kh, kw, wc = wq.shape
@@ -829,8 +900,9 @@ def parse_tflite_model(model) -> list:
                 # group per channel and one input channel per filter.
                 groups = c
                 tm_w = np.ascontiguousarray(tm_w[..., None])
-            if general:
+            if general or multiplier:
                 refuse_wide(label, "a dilated or grouped convolution, or a depth multiplier above 1,")
+            if general:
                 # QConv2DGeneral (only these records carry the keys, so other
                 # models' headers are unchanged).
                 geometry.update({"DilationH": dh, "DilationW": dw, "Groups": groups})
@@ -842,7 +914,7 @@ def parse_tflite_model(model) -> list:
                 raise ValueError(f"{label}: TFLite Micro reads the int32 bias of an int16 depthwise convolution as "
                                  "int64; convert the 16x8 model with int64 biases (the converter's default)")
             add_record(op, ti.OnnxQuantizedLayer(
-                op_type="DepthwiseConv" if depthwise and not general else "Conv", name=name, input_name=T[x].name,
+                op_type="DepthwiseConv" if depthwise and not general and not multiplier else "Conv", name=name, input_name=T[x].name,
                 input_scale=s_in, input_zp=z_in, output_scale=s_out, output_zp=z_out, output_name=T[y].name,
                 weight=tm_w.astype(np.int8), weight_scale=ws[0], weight_scales=ws, per_channel=len(ws) > 1,
                 bias=b_q, bias_scale=s_in * ws[0], multipliers=mults, shifts=shifts,
@@ -1158,6 +1230,511 @@ def parse_tflite_model(model) -> list:
                 output_scale=s_out, output_zp=z_out, output_name=T[y].name, sources=[source(x, label)]))
             continue
 
+        if op.op in ("SUB", "MAXIMUM", "MINIMUM"):
+            refuse_wide(label, op.op)
+            a, b, y = op.inputs[0], op.inputs[1], op.outputs[0]
+            a, b, reversed_, na, nb = broadcast_pair(op, label, a, b, y)
+            sa, za = qparams(a, label)
+            sb, zb = qparams(b, label)
+            so, zo = qparams(y, label)
+            if T[a].data is not None:
+                raise ValueError(f"{label}: a {op.op} of two constants is not supported")
+            constant = T[b].data is not None
+            geometry = {"Size": na, "BroadcastSize": nb}
+            if op.op == "SUB":
+                act_min, act_max = activation_range(o["fused_activation_function"], so, zo, label, bits)
+                if reversed_:
+                    geometry["Reversed"] = True
+                op_type = "Sub"
+            else:
+                # TFLite runs MAXIMUM / MINIMUM on the stored values, which is
+                # exact only when every operand shares the output's grid.
+                if any(np.float32(s) != np.float32(so) or z != zo for s, z in ((sa, za), (sb, zb))):
+                    raise ValueError(f"{label}: {op.op} operands on different grids from the output's are not "
+                                     "supported (TFLite compares the stored values)")
+                act_min, act_max = full_range
+                op_type = "Maximum" if op.op == "MAXIMUM" else "Minimum"
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type=op_type, name=name, input_name=T[a].name, input_scale=sa, input_zp=za,
+                output_scale=so, output_zp=zo, output_name=T[y].name, input_b_name=T[b].name,
+                input_b_scale=sb, input_b_zp=zb,
+                weight=(np.asarray(T[b].data).astype(np.int8).reshape(-1) if constant else None),
+                geometry=geometry, sources=[source(a, label)] + ([] if constant else [source(b, label)]),
+                act_min=act_min, act_max=act_max))
+            continue
+
+        if op.op == "LEAKY_RELU":
+            refuse_wide(label, "LEAKY_RELU")
+            x, y = op.inputs[0], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="LeakyRelu", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name, sources=[source(x, label)],
+                lut=leaky_relu_lut(s_in, z_in, s_out, z_out, float(o["alpha"]))))
+            continue
+
+        if op.op == "PRELU":
+            refuse_wide(label, "PRELU")
+            x, al, y = op.inputs[0], op.inputs[1], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            ta = T[al]
+            if ta.data is None or ta.type != fb.INT8 or len(ta.scales) != 1 or len(ta.zero_points) != 1:
+                raise ValueError(f"{label}: alpha {ta.name!r} is not a per-tensor quantized int8 constant")
+            n = int(np.prod(T[x].shape))
+            nb = int(np.prod(ta.shape)) if len(ta.shape) else 1
+            xs, as_ = list(T[x].shape), list(ta.shape)
+            if list(T[y].shape) != xs:
+                raise ValueError(f"{label}: output {T[y].shape} differs from input {xs}")
+            # alpha broadcasts against the input; in[i] meets alpha[i % NB]
+            # when alpha, less its leading 1s, is the input's trailing axes
+            # (one slope per channel, per pixel and channel, or a scalar).
+            core = list(as_)
+            while core and core[0] == 1:
+                core = core[1:]
+            if nb != 1 and (n % nb != 0 or (core and xs[len(xs) - len(core):] != core)):
+                raise ValueError(f"{label}: alpha of shape {as_} does not broadcast along the trailing axes of "
+                                 f"{xs}")
+            sal, zal = float(ta.scales[0]), int(ta.zero_points[0])
+            m1, s1 = quantize_multiplier_tflite(float(np.float32(s_in)) / float(np.float32(s_out)))
+            m2, s2 = quantize_multiplier_tflite(float(np.float32(s_in)) * float(np.float32(sal))
+                                                / float(np.float32(s_out)))
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="PRelu", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name, input_b_name=ta.name,
+                input_b_scale=sal, input_b_zp=zal, weight=np.asarray(ta.data).astype(np.int8).reshape(-1),
+                multipliers=[m1, m2], shifts=[-s1, -s2], geometry={"Size": n, "BroadcastSize": nb},
+                sources=[source(x, label)]))
+            continue
+
+        if op.op in ("PAD", "PADV2"):
+            refuse_wide(label, op.op)
+            x, pt_, y = op.inputs[0], op.inputs[1], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            if np.float32(s_in) != np.float32(s_out) or z_in != z_out:
+                raise ValueError(f"{label}: a pad that changes the grid is not supported")
+            if T[pt_].data is None:
+                raise ValueError(f"{label}: the paddings are not a constant")
+            rank = len(T[x].shape)
+            pads = np.asarray(T[pt_].data).astype(np.int64).reshape(-1, 2)
+            if pads.shape[0] != rank:
+                raise ValueError(f"{label}: {pads.shape[0]} padding rows for a rank-{rank} input")
+            if (pads < 0).any():
+                raise ValueError(f"{label}: negative paddings are not supported")
+            shape4 = _as_4d(list(T[x].shape), label, "the input")
+            pads4 = [[0, 0]] * (4 - rank) + pads.tolist()
+            if shape4[0] != 1 or pads4[0] != [0, 0]:
+                raise ValueError(f"{label}: padding the batch axis is not supported")
+            pad_value = z_out
+            if op.op == "PADV2" and len(op.inputs) > 2 and op.inputs[2] >= 0:
+                tc = T[op.inputs[2]]
+                if tc.data is None or tc.type != fb.INT8 or tc.data.size != 1:
+                    raise ValueError(f"{label}: the pad value is not an int8 scalar constant")
+                pad_value = int(np.asarray(tc.data).reshape(-1)[0])
+            h, w, c = shape4[1:]
+            geometry = {"InputHeight": h, "InputWidth": w, "InputChannels": c,
+                        "PadTop": int(pads4[1][0]), "PadBottom": int(pads4[1][1]),
+                        "PadLeft": int(pads4[2][0]), "PadRight": int(pads4[2][1]),
+                        "PadChannelFront": int(pads4[3][0]), "PadChannelBack": int(pads4[3][1]),
+                        "PadValue": pad_value}
+            out4 = [h + geometry["PadTop"] + geometry["PadBottom"], w + geometry["PadLeft"] + geometry["PadRight"],
+                    c + geometry["PadChannelFront"] + geometry["PadChannelBack"]]
+            if int(np.prod(T[y].shape)) != int(np.prod(out4)):
+                raise ValueError(f"{label}: computed output {out4}, the model says {T[y].shape}")
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Pad", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name, geometry=geometry,
+                sources=[source(x, label)]))
+            continue
+
+        if op.op in ("RESIZE_NEAREST_NEIGHBOR", "RESIZE_BILINEAR"):
+            refuse_wide(label, op.op)
+            x, y = op.inputs[0], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            if np.float32(s_in) != np.float32(s_out) or z_in != z_out:
+                raise ValueError(f"{label}: a resize that changes the grid is not supported")
+            shape, oshape = list(T[x].shape), list(T[y].shape)
+            if len(shape) != 4 or len(oshape) != 4 or shape[0] != 1 or oshape[0] != 1 or shape[3] != oshape[3]:
+                raise ValueError(f"{label}: resizing {shape} to {oshape} is not supported; only the H and W of "
+                                 "a [1, H, W, C] tensor")
+            ts = op.inputs[1]
+            if T[ts].data is not None and [int(v) for v in np.asarray(T[ts].data).reshape(-1)] != oshape[1:3]:
+                raise ValueError(f"{label}: the size tensor disagrees with the output shape {oshape}")
+            align = bool(op.options.get("align_corners", False))
+            half = bool(op.options.get("half_pixel_centers", False))
+            if op.op == "RESIZE_BILINEAR":
+                if align and half:
+                    raise ValueError(f"{label}: align_corners and half_pixel_centers cannot both be set "
+                                     "(TFLite Micro refuses it too)")
+                for i, o in ((shape[1], oshape[1]), (shape[2], oshape[2])):
+                    if ti.bilinear_reads_past_input(i, o, align, half):
+                        raise ValueError(f"{label}: resizing {i} to {o} reads past the input in TFLite's kernel")
+            geometry = {"InputHeight": shape[1], "InputWidth": shape[2], "InputChannels": shape[3],
+                        "OutputHeight": oshape[1], "OutputWidth": oshape[2], "AlignCorners": align,
+                        "HalfPixelCenters": half}
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="ResizeNearest" if op.op == "RESIZE_NEAREST_NEIGHBOR" else "ResizeBilinear",
+                name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in, output_scale=s_out,
+                output_zp=z_out, output_name=T[y].name, geometry=geometry, sources=[source(x, label)]))
+            continue
+
+        if op.op in ("SPLIT", "SPLIT_V"):
+            refuse_wide(label, op.op)
+            if op.op == "SPLIT":
+                ax, x = op.inputs[0], op.inputs[1]
+            else:
+                x, ax = op.inputs[0], op.inputs[2]
+            s_in, z_in = qparams(x, label)
+            if T[ax].data is None:
+                raise ValueError(f"{label}: the axis is not a constant")
+            shape = list(T[x].shape)
+            axis = int(np.asarray(T[ax].data).reshape(-1)[0]) % len(shape)
+            outer, inner = int(np.prod(shape[:axis])), int(np.prod(shape[axis + 1:]))
+            offset = 0
+            for k, y in enumerate(op.outputs):
+                s_out, z_out = qparams(y, label)
+                if np.float32(s_in) != np.float32(s_out) or z_in != z_out:
+                    raise ValueError(f"{label}: a split that changes the grid is not supported")
+                oshape = list(T[y].shape)
+                if len(oshape) != len(shape) or oshape[:axis] + oshape[axis + 1:] != shape[:axis] + shape[axis + 1:]:
+                    raise ValueError(f"{label}: output {k} has shape {oshape}, from {shape} split along {axis}")
+                length = oshape[axis]
+                origin[y] = len(layers)
+                layers.append(ti.OnnxQuantizedLayer(
+                    op_type="Slice", name=f"{name}_{k}", input_name=T[x].name, input_scale=s_in,
+                    input_zp=z_in, output_scale=s_out, output_zp=z_out, output_name=T[y].name,
+                    geometry={"Outer": outer, "AxisIn": shape[axis], "Inner": inner, "Offset": offset,
+                              "Length": length},
+                    sources=[source(x, label)]))
+                offset += length
+            if offset != shape[axis]:
+                raise ValueError(f"{label}: the outputs cover {offset} of the axis's {shape[axis]} values")
+            continue
+
+        if op.op == "TRANSPOSE":
+            refuse_wide(label, op.op)
+            x, tp, y = op.inputs[0], op.inputs[1], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            if np.float32(s_in) != np.float32(s_out) or z_in != z_out:
+                raise ValueError(f"{label}: a transpose that changes the grid is not supported")
+            if T[tp].data is None:
+                raise ValueError(f"{label}: the permutation is not a constant")
+            dims, perm = transpose_canonical(list(T[x].shape), [int(v) for v in np.asarray(T[tp].data).reshape(-1)])
+            if len(dims) > 4:
+                raise ValueError(f"{label}: a transpose that still has {len(dims)} dimensions after dropping "
+                                 "the size-1 ones and merging the ones that stay together is not supported "
+                                 "(at most 4)")
+            pad = 4 - len(dims)
+            dims4 = [1] * pad + dims
+            perm4 = list(range(pad)) + [p + pad for p in perm]
+            geometry = {f"D{k}": dims4[k] for k in range(4)}
+            geometry.update({f"P{k}": perm4[k] for k in range(4)})
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Transpose", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name, geometry=geometry,
+                sources=[source(x, label)]))
+            continue
+
+        if op.op == "BATCH_MATMUL":
+            refuse_wide(label, op.op)
+            lhs, rhs, y = op.inputs[0], op.inputs[1], op.outputs[0]
+            if T[lhs].data is not None:
+                raise ValueError(f"{label}: a constant left operand is not supported")
+            constant = T[rhs].data is not None
+            if constant and T[rhs].type != fb.INT8:
+                raise ValueError(f"{label}: the constant right operand is not int8")
+            sl, zl = qparams(lhs, label)
+            if constant:
+                if len(T[rhs].scales) != 1 or len(T[rhs].zero_points) != 1:
+                    raise ValueError(f"{label}: the constant right operand is not quantized per tensor")
+                sr, zr = float(T[rhs].scales[0]), int(T[rhs].zero_points[0])
+            else:
+                sr, zr = qparams(rhs, label)
+            so, zo = qparams(y, label)
+            adj_x, adj_y = bool(o.get("adj_x", False)), bool(o.get("adj_y", False))
+            ls, rs, ys = list(T[lhs].shape), list(T[rhs].shape), list(T[y].shape)
+            if len(ls) < 2 or len(rs) < 2:
+                raise ValueError(f"{label}: operands of shapes {ls} and {rs} are not matrices")
+            m, kl = (ls[-1], ls[-2]) if adj_x else (ls[-2], ls[-1])
+            kr, n = (rs[-1], rs[-2]) if adj_y else (rs[-2], rs[-1])
+            if kl != kr:
+                raise ValueError(f"{label}: inner dimensions {kl} and {kr} differ")
+            rank = max(len(ls), len(rs))
+            lb = [1] * (rank - len(ls)) + ls[:-2]
+            rb = [1] * (rank - len(rs)) + rs[:-2]
+            ob = [max(a, b) for a, b in zip(lb, rb)]
+            batches = int(np.prod(ob)) if ob else 1
+            flags = {}
+            for side, b in (("Lhs", lb), ("Rhs", rb)):
+                if b == ob:
+                    flags[f"{side}Broadcast"] = False
+                elif int(np.prod(b)) == 1:
+                    flags[f"{side}Broadcast"] = True
+                else:
+                    raise ValueError(f"{label}: broadcasting batch dimensions {lb} and {rb} is supported only "
+                                     "when each operand has all of them or none")
+            if int(np.prod(ys)) != batches * m * n:
+                raise ValueError(f"{label}: computed {batches} x {m} x {n} outputs, the model says {ys}")
+            if kl > 33025:
+                raise ValueError(f"{label}: an inner dimension of {kl} could overflow the int32 sum")
+            q, sh = quantize_multiplier_tflite(sl * sr / so)
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="BatchMatMul", name=name, input_name=T[lhs].name, input_scale=sl, input_zp=zl,
+                output_scale=so, output_zp=zo, output_name=T[y].name, input_b_name=T[rhs].name,
+                input_b_scale=sr, input_b_zp=zr,
+                weight=(np.asarray(T[rhs].data).astype(np.int8).reshape(-1) if constant else None),
+                multipliers=[q], shifts=[-sh],
+                geometry={"Batches": batches, "M": m, "K": kl, "N": n, "AdjX": adj_x, "AdjY": adj_y, **flags},
+                sources=[source(lhs, label)] + ([] if constant else [source(rhs, label)])))
+            continue
+
+        if op.op in ("STRIDED_SLICE", "SLICE"):
+            refuse_wide(label, op.op)
+            x, y = op.inputs[0], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            s_out, z_out = qparams(y, label)
+            if np.float32(s_in) != np.float32(s_out) or z_in != z_out:
+                raise ValueError(f"{label}: a slice that changes the grid is not supported")
+            if any(T[t].data is None for t in op.inputs[1:]):
+                raise ValueError(f"{label}: the slice bounds are not constants")
+            shape = list(T[x].shape)
+            rank = len(shape)
+            begin = [int(v) for v in np.asarray(T[op.inputs[1]].data).reshape(-1)]
+            spans = []
+            if op.op == "SLICE":
+                size = [int(v) for v in np.asarray(T[op.inputs[2]].data).reshape(-1)]
+                for d in range(rank):
+                    b = begin[d]
+                    spans.append((b, shape[d] if size[d] < 0 else b + size[d]))
+            else:
+                end = [int(v) for v in np.asarray(T[op.inputs[2]].data).reshape(-1)]
+                strides = [int(v) for v in np.asarray(T[op.inputs[3]].data).reshape(-1)]
+                if o.get("ellipsis_mask", 0) or o.get("new_axis_mask", 0) or o.get("offset", False):
+                    raise ValueError(f"{label}: ellipsis, new-axis and offset slices are not supported")
+                if any(v != 1 for v in strides):
+                    raise ValueError(f"{label}: strides {strides} are not supported (only 1)")
+                for d in range(rank):
+                    n = shape[d]
+
+                    def bound(v):
+                        v = v + n if v < 0 else v
+                        return min(max(v, 0), n)
+                    b = 0 if (o["begin_mask"] >> d) & 1 else bound(begin[d])
+                    if (o["shrink_axis_mask"] >> d) & 1:
+                        e = b + 1
+                    else:
+                        e = n if (o["end_mask"] >> d) & 1 else bound(end[d])
+                    spans.append((b, e))
+            if any(not 0 <= b < e <= n for (b, e), n in zip(spans, shape)):
+                raise ValueError(f"{label}: an empty or out-of-range slice {spans} of {shape}")
+            cut = [d for d in range(rank) if spans[d] != (0, shape[d])]
+            if len(cut) > 1:
+                raise ValueError(f"{label}: a slice along {len(cut)} axes is not supported (one at most)")
+            axis = cut[0] if cut else 0
+            b, e = spans[axis]
+            if int(np.prod(T[y].shape)) != int(np.prod(shape[:axis])) * (e - b) * int(np.prod(shape[axis + 1:])):
+                raise ValueError(f"{label}: the output {T[y].shape} is not the slice {spans} of {shape}")
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="Slice", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=s_out, output_zp=z_out, output_name=T[y].name,
+                geometry={"Outer": int(np.prod(shape[:axis])), "AxisIn": shape[axis],
+                          "Inner": int(np.prod(shape[axis + 1:])), "Offset": b, "Length": e - b},
+                sources=[source(x, label)]))
+            continue
+
+        if op.op == "SVDF":
+            refuse_wide(label, op.op)
+            if len(op.inputs) != 5 or min(op.inputs) < 0:
+                raise ValueError(f"{label}: an SVDF needs its input, feature and time weights, bias and state "
+                                 "(TFLM refuses one without a bias)")
+            x, wf_t, wt_t, b_t, st_t = op.inputs
+            y = op.outputs[0]
+            if o.get("asymmetric_quantize_inputs", False):
+                raise ValueError(f"{label}: a hybrid (float input) SVDF is not supported")
+            s_x, z_x = qparams(x, label)
+            s_y, z_y = qparams(y, label)
+            xs, ys = list(T[x].shape), list(T[y].shape)
+            if len(xs) != 2 or xs[0] != 1:
+                raise ValueError(f"{label}: the input {xs} is not [1, features] (a batch of one frame)")
+            wf, wf_scales, _ = weights(wf_t, label)
+            if wf.ndim != 2 or wf.shape[1] != xs[1] or len(wf_scales) != 1:
+                raise ValueError(f"{label}: feature weights {list(wf.shape)} with {len(wf_scales)} scales, "
+                                 f"expected [filters, {xs[1]}] per tensor")
+            n_filter = wf.shape[0]
+            rank = int(o.get("rank", 0))
+            if rank <= 0 or n_filter % rank:
+                raise ValueError(f"{label}: rank {rank} does not divide {n_filter} filters")
+            n_unit = n_filter // rank
+            wt, st = T[wt_t], T[st_t]
+            if wt.data is None or wt.type not in (fb.INT8, fb.INT16) or len(wt.scales) != 1 \
+                    or int(wt.zero_points[0]) != 0 or wt.data.ndim != 2 or wt.data.shape[0] != n_filter:
+                raise ValueError(f"{label}: time weights {wt.name!r} are not [{n_filter}, memory] int8 or int16 "
+                                 "constants with one scale and zero point 0")
+            n_mem = wt.data.shape[1]
+            if st.type != wt.type:
+                raise ValueError(f"{label}: the state is {st.type_name} and the time weights {wt.type_name}; "
+                                 "TFLM keeps both in one type")
+            if not st.is_variable or st.data is not None or len(st.scales) != 1 \
+                    or int(np.prod(st.shape)) != n_filter * n_mem:
+                raise ValueError(f"{label}: the state {st.name!r} is not a variable tensor of "
+                                 f"{n_filter * n_mem} values with one scale")
+            bt = T[b_t]
+            if bt.data is None or bt.type != fb.INT32 or bt.data.size != n_unit:
+                raise ValueError(f"{label}: bias {bt.name!r} is not {n_unit} int32 constants")
+            if ys != [1, n_unit]:
+                raise ValueError(f"{label}: the output {ys} is not [1, {n_unit}]")
+            s_s, z_s = float(st.scales[0]), int(st.zero_points[0])
+            # TFLM's preparation: each float32 scale widened to double, the
+            # product and quotient taken in double, then QuantizeMultiplier.
+            # TFLM before tflite-micro #3274 (2026-10-13) took them in float32,
+            # which rounds some ratios one multiplier step differently.
+            m1, sh1 = quantize_multiplier_tflite(float(s_x) * float(wf_scales[0]) / float(s_s))
+            m2, sh2 = quantize_multiplier_tflite(float(s_s) * float(wt.scales[0]) / float(s_y))
+            state_bits = 16 if wt.type == fb.INT16 else 8
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="SVDF", name=name, input_name=T[x].name, input_scale=s_x, input_zp=z_x,
+                output_scale=s_y, output_zp=z_y, output_name=T[y].name,
+                weight=np.asarray(wf).astype(np.int8), weight_scale=wf_scales[0], weight_scales=[wf_scales[0]],
+                bias=bt.data.reshape(-1).astype(np.int32), multipliers=[m2], shifts=[-sh2],
+                time_weight=np.asarray(wt.data).astype(np.int16 if state_bits == 16 else np.int8),
+                geometry={"NumInputs": xs[1], "NumUnits": n_unit, "Rank": rank, "MemorySize": n_mem,
+                          "StateBits": state_bits, "StateZeroPoint": z_s,
+                          "FeatureMultiplier": m1, "FeatureShift": -sh1},
+                sources=[source(x, label)]))
+            continue
+
+        if op.op == "UNIDIRECTIONAL_SEQUENCE_LSTM":
+            refuse_wide(label, op.op)
+            ins = list(op.inputs) + [-1] * (24 - len(op.inputs))
+            x, y = ins[0], op.outputs[0]
+            if any(ins[k] < 0 for k in range(1, 9)):
+                raise ValueError(f"{label}: an LSTM without an input gate (CIFG) is not supported")
+            for ks, what in (((9, 10, 11), "peephole connections"), ((16, 17), "a projection layer"),
+                             ((20, 21, 22, 23), "layer normalization")):
+                if any(ins[k] >= 0 for k in ks):
+                    raise ValueError(f"{label}: an LSTM with {what} is not supported")
+            if o.get("fused_activation_function", 0) != fb.ACT_TANH:
+                raise ValueError(f"{label}: an LSTM whose cell activation is "
+                                 f"{fb.ACT_NAMES.get(o.get('fused_activation_function'), '?')} is not supported "
+                                 "(only TANH)")
+            hs, cs = ins[18], ins[19]
+            if hs < 0 or cs < 0:
+                raise ValueError(f"{label}: the LSTM has no hidden or cell state tensor")
+            s_x, z_x = qparams(x, label)
+            s_y, z_y = qparams(y, label)
+            s_h, z_h = qparams(hs, label)
+            if np.float32(s_h) != np.float32(s_y) or z_h != z_y:
+                raise ValueError(f"{label}: the hidden state and the output are on different grids")
+            cell = T[cs]
+            if cell.type != fb.INT16 or len(cell.scales) != 1 or int(cell.zero_points[0]) != 0:
+                raise ValueError(f"{label}: the cell state is not int16 with one scale and zero point 0")
+            s_c = float(cell.scales[0])
+            pot, power = checked_log2(s_c)
+            if not pot:
+                raise ValueError(f"{label}: the cell state scale {s_c} is not a power of two")
+            left = 12 + power
+            cell_tanh = (3 << left, 0) if left >= 0 else (3, -left)
+            if cell_tanh[0] > 32767 or cell_tanh[1] > 30:
+                raise ValueError(f"{label}: a cell state scale of 2^{power} is out of range")
+            xs = list(T[x].shape)
+            if len(xs) != 3:
+                raise ValueError(f"{label}: the input {xs} is not [batch, time, features]")
+            batch, steps = (xs[1], xs[0]) if o.get("time_major", False) else (xs[0], xs[1])
+            if batch != 1:
+                raise ValueError(f"{label}: a batch of {batch} sequences is not supported (batch 1)")
+            n_in, n_hid = xs[2], T[hs].shape[-1]
+            wx, wh, bs, im, ish, rm, rsh = [], [], [], [], [], [], []
+            for g in range(4):     # TFLite's tensor order is the gate order i, f, g (cell), o
+                for t, lst, cols, scales_m, scales_s, s_act in ((ins[1 + g], wx, n_in, im, ish, s_x),
+                                                                (ins[5 + g], wh, n_hid, rm, rsh, s_h)):
+                    wq, ws, _ = weights(t, label)
+                    if list(wq.shape) != [n_hid, cols] or len(ws) != 1:
+                        raise ValueError(f"{label}: gate weights {T[t].name!r} are {list(wq.shape)} with "
+                                         f"{len(ws)} scales, expected [{n_hid}, {cols}] per tensor")
+                    lst.append(np.asarray(wq).astype(np.int8))
+                    # TFLM's FULLY_CONNECTED preparation into the gates' Q3.12
+                    # (scale 2^-12): the float32 scales' product in double,
+                    # since tflite-micro #3274 (2026-10-13; float32 before).
+                    q, sh = quantize_multiplier_tflite(float(s_act) * float(ws[0]) / 2.0 ** -12)
+                    scales_m.append(q)
+                    scales_s.append(-sh)
+                bt = T[ins[12 + g]]
+                if bt.data is None or bt.type != fb.INT32 or bt.data.size != n_hid:
+                    raise ValueError(f"{label}: gate bias {bt.name!r} is not {n_hid} int32 constants")
+                bs.append(bt.data.reshape(-1).astype(np.int32))
+            sc = float(np.float32(s_c))
+
+            def inter(a: float, b: float, out: float) -> tuple[int, int]:
+                q, sh = quantize_multiplier_tflite(a * b / out)
+                return q, -sh
+            fc_m, fc_s = inter(2.0 ** -15, sc, sc)
+            ig_m, ig_s = inter(2.0 ** -15, 2.0 ** -15, sc)
+            out_m, out_s = inter(2.0 ** -15, 2.0 ** -15, float(np.float32(s_h)))
+            clip = 0
+            cell_clip = float(np.float32(o.get("cell_clip", 0.0)))
+            if cell_clip > 0:
+                clip = int(min(max(cell_clip / sc, -32768.0), 32767.0))   # static_cast<int16_t>: truncates
+                if clip <= 0:
+                    raise ValueError(f"{label}: a cell clip of {cell_clip} rounds to 0 on the cell state's grid")
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="LSTMSequence", name=name, input_name=T[x].name, input_scale=s_x, input_zp=z_x,
+                output_scale=s_y, output_zp=z_y, output_name=T[y].name,
+                weight=np.concatenate([np.stack(wx).reshape(-1), np.stack(wh).reshape(-1)]).astype(np.int8),
+                weight_scale=float(T[ins[1]].scales[0]), weight_scales=[float(T[ins[1]].scales[0])],
+                bias=np.concatenate(bs).astype(np.int32), multipliers=[out_m], shifts=[out_s],
+                geometry={"NumInputs": n_in, "NumHidden": n_hid, "TimeSteps": steps,
+                          "InputMultipliers": im, "InputShifts": ish,
+                          "RecurrentMultipliers": rm, "RecurrentShifts": rsh,
+                          "ForgetCellMultiplier": fc_m, "ForgetCellShift": fc_s,
+                          "InputCellMultiplier": ig_m, "InputCellShift": ig_s,
+                          "CellTanhMultiplier": cell_tanh[0], "CellTanhShift": cell_tanh[1],
+                          "CellClip": clip},
+                sources=[source(x, label)]))
+            continue
+
+        if op.op in ("REDUCE_MAX", "ARG_MAX"):
+            refuse_wide(label, op.op)
+            x, ax, y = op.inputs[0], op.inputs[1], op.outputs[0]
+            s_in, z_in = qparams(x, label)
+            if T[ax].data is None:
+                raise ValueError(f"{label}: the axes are not a constant")
+            shape = list(T[x].shape)
+            axes = sorted({int(v) % len(shape) for v in np.asarray(T[ax].data).reshape(-1)})
+            if not axes or axes != list(range(axes[0], axes[-1] + 1)):
+                raise ValueError(f"{label}: reducing over axes {axes} is not supported; only a contiguous run "
+                                 "of axes")
+            outer = int(np.prod(shape[:axes[0]]))
+            middle = int(np.prod(shape[axes[0]:axes[-1] + 1]))
+            inner = int(np.prod(shape[axes[-1] + 1:]))
+            if op.op == "REDUCE_MAX":
+                s_out, z_out = qparams(y, label)
+                if np.float32(s_in) != np.float32(s_out) or z_in != z_out:
+                    raise ValueError(f"{label}: a REDUCE_MAX that changes the grid is not supported "
+                                     "(TFLite Micro refuses it too)")
+                add_record(op, ti.OnnxQuantizedLayer(
+                    op_type="ReduceMax", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                    output_scale=s_out, output_zp=z_out, output_name=T[y].name,
+                    geometry={"Outer": outer, "Reduce": middle, "Inner": inner}, sources=[source(x, label)]))
+                continue
+            if len(axes) != 1:
+                raise ValueError(f"{label}: ARG_MAX over {len(axes)} axes")
+            if T[y].type not in (fb.INT32, fb.INT64):
+                raise ValueError(f"{label}: output {T[y].name!r} is {T[y].type_name}, not int32 or int64")
+            if y != model_out:
+                raise ValueError(f"{label}: ARG_MAX must write the model's output; its indices are not an "
+                                 "activation a later layer could read")
+            if middle > 128:
+                raise ValueError(f"{label}: ARG_MAX over {middle} values; the int8 output holds indices up to 127")
+            add_record(op, ti.OnnxQuantizedLayer(
+                op_type="ArgMax", name=name, input_name=T[x].name, input_scale=s_in, input_zp=z_in,
+                output_scale=1.0, output_zp=0, output_name=T[y].name,
+                geometry={"Outer": outer, "Axis": middle, "Inner": inner}, sources=[source(x, label)]))
+            continue
+
         if op is detection:
             refuse_wide(label, DETECTION_POSTPROCESS)
             add_record(op, detection_record(op, name, label, T, det_heads, qparams, source))
@@ -1177,6 +1754,8 @@ def parse_tflite_model(model) -> list:
         raise ValueError("the model's output is not written by its last layer")
     return layers
 
+
+transpose_canonical = ti.transpose_canonical
 
 def model_io(model) -> dict:
     """The tensors at the model's boundary: whether the input / output are

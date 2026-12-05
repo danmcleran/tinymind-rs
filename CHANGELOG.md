@@ -7,6 +7,32 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- TensorFlow Lite's sequence layers, from tinymind (C++) v24.0:
+  `int8::QLstmSequence` (`QLSTMSequence`), the integer
+  UNIDIRECTIONAL_SEQUENCE_LSTM a Keras LSTM converts to, computed as
+  TensorFlow Lite Micro computes it (gate pre-activations in Q3.12, TFLite
+  Micro's int16 sigmoid and tanh, an int16 cell state, an optional cell
+  clip), over a whole sequence (`forward`) or one step (`step`); and
+  `int8::QSvdf` (`QSVDF`), the SVDF layer of keyword-spotting models, whose
+  history the caller keeps between frames in an `i8` or `i16` state
+  (`int8::SvdfState`; an `i8` state wraps as TensorFlow Lite Micro's does).
+  `tests/sequence_sweep.rs` checks both against the C++ on random layers.
+- `int8::QSlice` (tinymind (C++)'s `QSlice`, `cpp/qlayout.hpp`): one slice
+  along an axis, as TensorFlow Lite's SLICE, STRIDED_SLICE and SPLIT take
+  one.
+- `int8::weight_blob::read_i16s` and `i16_array` (C++ `readInt16s`), for an
+  SVDF's int16 time weights in a weight blob.
+- The TensorFlow Lite importer takes Keras LSTMs (UNIDIRECTIONAL_SEQUENCE_LSTM
+  with the STRIDED_SLICE and SLICE ops around it) and SVDF layers, as
+  tinymind (C++) v24.0's does. A model with an SVDF is stateful: its module
+  has a `State` the caller owns, passed to `forward`, `forward_with_hook` and
+  `forward_layer`, and a `reset` that writes TensorFlow Lite Micro's initial
+  state. Weight blobs cover both layers. `test_import_tflite.py` checks two
+  LSTM and five SVDF models, and their blob forms, against tinymind (C++)'s
+  importer and TensorFlow Lite Micro.
+
 ## [0.3.13] - 2026-12-03
 
 ### Changed

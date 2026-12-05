@@ -4,8 +4,9 @@
 //! `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`, `cpp/qactivations.hpp`,
 //! `cpp/qsoftmax_fixedpoint.hpp`, `cpp/qlstm.hpp`, `cpp/qgru.hpp`,
 //! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
-//! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp` and
-//! `cpp/qtrain.hpp`.
+//! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
+//! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp` and
+//! `cpp/qlayout.hpp`.
 //!
 //! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
 //! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
@@ -174,6 +175,22 @@
 //! grids; `calibration` builds the tables and the rescaling parameters from
 //! float scales.
 //!
+//! # TensorFlow Lite sequence layers
+//!
+//! [`QLstmSequence`] is TFLite's integer UNIDIRECTIONAL_SEQUENCE_LSTM, the
+//! operator a Keras LSTM converts to, computed as TFLite Micro computes it:
+//! gate pre-activations rescaled into Q3.12, TFLite Micro's int16 sigmoid and
+//! tanh, an int16 cell state on a power-of-two scale, optionally clipped. It
+//! runs a whole sequence from a zero state (`forward`) or one step from the
+//! caller's state (`step`); the importers write its parameters from the
+//! model's scales. [`QSvdf`] is TFLite's SVDF, the layer of Google's
+//! keyword-spotting models: each frame, every filter's feature is pushed onto
+//! a history of the last `MEMORY` values (an `i8` or `i16` state the caller
+//! keeps between frames, as TFLite Micro keeps its variable tensor), and each
+//! unit sums its filters' histories against their time weights. [`QSlice`]
+//! copies one slice along an axis (SLICE, STRIDED_SLICE, a SPLIT output),
+//! as a Keras LSTM's graph reads its last time step.
+//!
 //! # FFT
 //!
 //! [`QFft1D`] is a radix-2 FFT for vibration, audio or IMU front ends: 16-bit
@@ -219,10 +236,12 @@ pub(crate) mod conv_general;
 pub mod detection;
 pub(crate) mod fft;
 pub(crate) mod int4;
+pub(crate) mod layout;
 pub(crate) mod mel;
 pub(crate) mod palette;
 pub(crate) mod pool;
 pub(crate) mod recurrent;
+pub(crate) mod sequence;
 pub mod train;
 pub mod weight_blob;
 
@@ -238,6 +257,7 @@ pub use int4::{
     INT4_UNPACK_MAX_WEIGHTS, QConv2DInt4, QDenseInt4, QDepthwiseConv2DInt4, int4_packed_bytes,
     pack_int4, unpack_int4,
 };
+pub use layout::QSlice;
 pub use mel::{QLogMelSpectrogram, QMelWorkspace, QMfcc};
 pub use palette::{
     PALETTE_DECODE_MAX_WEIGHTS, Palette, QConv2DPalettized, QDensePalettized,
@@ -245,6 +265,7 @@ pub use palette::{
 };
 pub use pool::{QAvgPool2D, QGlobalAvgPool2D, QMaxPool2D};
 pub use recurrent::{CellStorage, QGruCell, QLstmCell};
+pub use sequence::{QLstmSequence, QSvdf, SvdfState};
 
 /// Saturating rounding doubling high multiply: `(a * b + 2^30) >> 31`, the
 /// Q0.31 multiply of gemmlowp and TFLite, with `i32::MIN * i32::MIN` saturated

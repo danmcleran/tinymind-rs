@@ -78,6 +78,10 @@ def write_cpp_variant(variant: str, out_dir: str) -> None:
     import subprocess
     model, opts, nested = VARIANTS[variant]
     tm = os.environ.get("TINYMIND_DIR", os.path.join(ROOT, "..", "tinymind"))
+    # overlap=False: tinymind (C++) v24.0 overlaps a layer's output with its
+    # input by default, which shrinks the arena the goldens record; the
+    # Rust modules do not overlap yet (outputs are the same either way).
+    # TEMPORARY, until the overlap port.
     script = (
         "import sys\n"
         f"sys.path.insert(0, {os.path.join(tm, 'apps', 'import_onnx')!r})\n"
@@ -85,7 +89,7 @@ def write_cpp_variant(variant: str, out_dir: str) -> None:
         f"cg.import_onnx_model_with_code({model_path(model)!r}, "
         f"{os.path.join(out_dir, f'onnx_{variant}_weights.hpp')!r}, "
         f"{os.path.join(out_dir, f'onnx_{variant}.hpp')!r}, {('onnx_' + variant)!r}, "
-        f"nested_namespace={nested!r}, **{opts!r})\n")
+        f"nested_namespace={nested!r}, overlap=False, **{opts!r})\n")
     subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
 
 
