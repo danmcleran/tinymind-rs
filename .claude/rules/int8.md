@@ -38,6 +38,8 @@ paths:
   - "tests/softmax_tflite.rs"
   - "tests/kws_int8_golden.rs"
   - "tests/int8_xor_golden.rs"
+  - "tests/sequence_sweep.rs"
+  - "scripts/cpp/sequence_sweep.cpp"
   - "scripts/cpp/conv_sweep.cpp"
   - "scripts/cpp/add_sweep.cpp"
   - "scripts/cpp/compose_sweep.cpp"
@@ -883,3 +885,37 @@ Q12.20r (every pass, a channel list with an out-of-range entry, the masks)
 and QValueRoundUp/`mul_int` in `arithmetic`; a planted `input_deltas[r][c]`
 in the conv pass fails the M0+ link at s.
 
+
+## `src/int8/sequence.rs`, `src/int8/layout.rs` (re-exported from `int8`): TFLite sequence layers
+
+C++ source: `cpp/qlstmsequence.hpp` (`QLSTMSequence`), `cpp/qsvdf.hpp`
+(`QSVDF`), `cpp/qlayout.hpp` (`QSlice` only) (tinymind #349-#351, v24.0)
+
+2026-12-05 at `ac3e306`, step 1 of the v24.0 plan. `QLstmSequence<'a, IN,
+HID>` (C++ `T` is the forward input's outer array length, not a type param):
+TFLM's integer LSTM, gates rescaled into Q3.12, `sigmoid_int16`/`tanh_int16`
+with TFLM's fixed parameters, int16 cell on a power-of-two scale (forget and
+input products rescaled separately), optional clip, hidden = output grid
+(variable tensor). `forward` from zero state, `step` from the caller's
+`(hidden, cell)`, `reset`. `QSvdf<'a, S: SvdfState, IN, UNITS, RANK, MEMORY,
+FILTERS>`: FILTERS = UNITS * RANK is a const param (`[..; F]` arrays; const
+assert); sealed `SvdfState`; the feature is clamped to the state type's range,
+then the state zp added and the sum narrowed with `as` (TFLM's kernel: an i8
+state with a nonzero zp wraps; i16 zp is 0, so it never does); state
+`[[S; MEMORY]; FILTERS]`, history shift `for m in 1..MEMORY` (a
+`copy_within` kept a panic path at opt z); `reset` fills the state zp.
+`QSlice<OFFSET>` over `[OUTER][AXIS][INNER]` (TFLite SLICE, unit-stride
+STRIDED_SLICE, SPLIT pieces), generic over T. LSTM `step` written as zips
+(index loops kept bounds checks at z). Checked by `tests/sequence_sweep.rs`
+(golden `scripts/cpp/sequence_sweep.cpp`, seed 0x5EED0024, ASan+UBSan clean,
+-O1 = -O3): LSTM 1x1..16x16 x 3 trials (trial 1 clipped), forward + step from
+a random state; SVDF i16 and i8 state, ranks 1-3, from reset and a random
+state, 20 frames, output and state hashed per frame; > 150 distinct outputs
+each asserted. Matched on the first run. Kani `mod sequence`: LSTM step and
+two SVDF harnesses (unwind 6), `slice_copies_its_window`. panic-never:
+`int8_sequence::<6,10,12>` and `<1,1,1>` (LSTM forward/step/reset, both SVDF
+states, three slices), 3/s/z both cores. `weight_blob::read_i16s` /
+`i16_array` (C++ `readInt16s`, #349, for SVDF int16 time weights): 40 `i16s`
+rows appended to the weight_blob sweep (first 540 lines unchanged, 580),
+plus a past-the-end unit check; in Kani `decoders_never_panic` and
+panic-never.

@@ -5,6 +5,21 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **v24.0 plan (2026-12-05; tinymind v24.0 = `ac3e306`, #346-#362 since
+  f581b97).** Dan approved steps 1-6 without per-step asks (releases still
+  need his go-ahead). One PR each, additive:
+  1. re-sync the verbatim ranges + TINYMIND_REF, #361, QLstmSequence / QSvdf
+     / QSlice and their TFLite import (#349-#351) (done, see int8.md and
+     importers.md "v24.0 sync");
+  2. QSub (qadd.hpp), qminmax, qprelu, PAD import (#346);
+  3. qresize, qlayout transpose/split, qbatchmatmul (#347, #348);
+  4. ONNX importer ops (#352-#354);
+  5. test-time adaptation (qtta.hpp, #355-#358; tables.h's kTtaTargets /
+     HASH_TTA already in the features golden);
+  6. in-place codegen (qoverlap.hpp, qbanded.hpp, #359/#360): design pass
+     first (an output overlapping its input in safe Rust), then drop the
+     TEMPORARY `overlap=False` / `--no-overlap` in the C++ generator calls.
+  Skipped: #362 (RVV intrinsics).
 - **v23.0 plan (2026-12-02; tinymind v22.0 + v23.0 = `aeb687c`, #329-#340
   since 63aa6bb).** Dan: "import all relevant features for the next release",
   merge each phase's PR when green. One PR per phase, additive:

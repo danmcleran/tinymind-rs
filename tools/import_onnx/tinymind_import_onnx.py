@@ -154,6 +154,8 @@ class OnnxQuantizedLayer:
                    when the source runtime defines them (TFLite's fixed-point
                    kernels) rather than tinymind's float-built tables.
     beta         : Softmax only: the softmax's beta.
+    time_weight  : SVDF only: the time weights, [filters][memory], int8 or
+                   int16 (the type of the layer's state).
     activation_bits : 8, or 16 for a record of a 16x8 model whose int16
                    grids, clamps and int64 (or int32) biases come from the
                    source (the TFLite importer's), not from widening an int8
@@ -189,6 +191,7 @@ class OnnxQuantizedLayer:
     beta: float = 1.0
     inputs: list = field(default_factory=list)   # Concat: (name, scale, zero point) per input
     activation_bits: int = 8
+    time_weight: object = None   # SVDF only: the time weights [filters][memory], int8 or int16
 
 
 # The weight an average pool's depthwise record gives every tap. With weight
@@ -282,6 +285,8 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             x = np.asarray(inits[node.input[0]], dtype=np.float32)
             q = np.rint(x / scale.reshape(())) + int(np.asarray(zp_arr).reshape(-1)[0])
             inits[node.output[0]] = np.clip(q, info.min, info.max).astype(dtype)
+
+    folded = fold_shape_arithmetic(model, inits)
 
     producer = {}
     consumers: dict[str, list] = {}
@@ -659,6 +664,8 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             alpha = a.get("alpha", 0.2 if node.op_type == "HardSigmoid" else 1.0 / 6.0)
             beta = a.get("beta", 0.5)
             lut = hard_activation_lut(node.op_type, alpha, beta, x_scale, x_zp, y_scale, y_zp)
+        elif node.op_type == "LeakyRelu":
+            lut = leaky_relu_lut(attrs(node).get("alpha", 0.01), x_scale, x_zp, y_scale, y_zp)
         elif node.op_type == "Gelu":
             approximate = attrs(node).get("approximate", b"none")
             approximate = approximate.decode() if isinstance(approximate, bytes) else str(approximate)
@@ -981,9 +988,709 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
                                          input_scale=xs, input_zp=xz, output_name=node.output[0],
                                          output_scale=ys, output_zp=yz))
 
+    # -------------------------------------- float ops between DQ and Q
+    # ONNX Runtime leaves Sub, Max, Min and PRelu in float in both formats:
+    # DequantizeLinear -> op -> QuantizeLinear, every step in float32.
+    def float_operands(node, label):
+        """The two operands of a float binary op: (tensor, scale, zp, None)
+        for a dequantized activation, (None, None, None, float32 values) for
+        a constant (an initializer, or the DequantizeLinear of one, evaluated
+        in float32 as ONNX Runtime does)."""
+        if len(node.input) != 2:
+            raise ValueError(f"{label}: a {node.op_type} of {len(node.input)} inputs is not supported (two)")
+        out = []
+        for t in node.input:
+            if is_constant(t):
+                if t in inits:
+                    k = np.asarray(inits[t], dtype=np.float32)
+                else:
+                    _, q, scales, zp, axis = dq_constant(t, label)
+                    if np.asarray(scales).size != 1:
+                        raise ValueError(f"{label}: a per-axis quantized {node.op_type} constant is not supported")
+                    k = ((np.asarray(q).astype(np.float32) - np.float32(zp.reshape(-1)[0]))
+                         * np.float32(np.asarray(scales).reshape(-1)[0]))
+                out.append((None, None, None, k))
+            else:
+                out.append(dq_activation(t, label) + (None,))
+        if out[0][3] is not None and out[1][3] is not None:
+            raise ValueError(f"{label}: a {node.op_type} of two constants is not supported")
+        return out
+
+    def broadcast_layout(label, kind, sa, sb):
+        """(len(a), len(b)) for an element-wise op whose operand b is the
+        same shape as a, a scalar, or a channel vector ([1, C, 1, 1] or
+        [C, 1, 1]) over an NCHW map; tinymind pairs a[i] with b[i % len(b)]
+        over NHWC, which is a channel vector's broadcast."""
+        na, nb = int(np.prod(sa)), int(np.prod(sb))
+        if nb == na:
+            if [d for d in sa if d != 1] != [d for d in sb if d != 1]:
+                raise ValueError(f"{label}: {kind} of shapes {sa} and {sb} is not supported")
+        elif nb != 1:
+            channel_vector = (len(sa) == 4 and int(sa[1]) == nb and len(sb) in (3, 4)
+                              and [int(d) for d in sb[-2:]] == [1, 1])
+            if not channel_vector:
+                raise ValueError(f"{label}: {kind} broadcasting {sb} over {sa} is supported for a scalar or a "
+                                 "[1, C, 1, 1] channel vector only")
+        return na, nb
+
+    def nhwc_constant(values, sa, na):
+        """A constant operand's values in tinymind's order: a full-size one
+        transposed from NCHW to NHWC, a scalar or channel vector as is."""
+        v = np.asarray(values).reshape(-1)
+        if v.size == na and len(sa) == 4:
+            v = np.transpose(v.reshape(sa), (0, 2, 3, 1)).reshape(-1)
+        return v
+
+    lookup_count = [0]
+
+    def lookup_record(label, src, s_in, z_in, y_scale, y_zp, lut, what):
+        """A 256-entry table layer from src's grid; returns the tensor it
+        writes, named after the op it serves."""
+        lookup_count[0] += 1
+        name = f"{label}_{what}"
+        out = f"{label}::{what}{lookup_count[0]}"
+        same_shape(out, src)
+        layers.append(OnnxQuantizedLayer(op_type="Lookup", name=name, input_name=src, input_scale=s_in,
+                                         input_zp=z_in, output_name=out, output_scale=y_scale,
+                                         output_zp=y_zp, lut=lut,
+                                         geometry={"Size": int(np.prod(shapes[src]))} if src in shapes else {}))
+        return out
+
+    def parse_float_minmax(node):
+        """Max / Min onto the output's grid: QuantizeLinear never reorders
+        two values, so Q(max(x, y)) = max(Q(x), Q(y)); each activation
+        operand on another grid passes through a table to the output grid
+        first, a constant is quantized onto it, and the comparison runs on
+        one grid, which is ONNX Runtime's result for every input."""
+        label = node_label(node)
+        kind = "Maximum" if node.op_type == "Max" else "Minimum"
+        q_out = quantized_output(node.output[0], label)
+        if q_out is None:
+            raise ValueError(f"{label}: {node.op_type} output is not quantized by a single QuantizeLinear")
+        y_scale, y_zp, y_name = q_out
+        ops_ = float_operands(node, label)
+        if ops_[0][3] is not None or (ops_[1][3] is None and int(np.prod(shapes.get(ops_[0][0], [1])))
+                                      < int(np.prod(shapes.get(ops_[1][0], [1])))):
+            ops_.reverse()   # commutative: the activation, or the larger one, first
+        (a, sa_, za, _), (b, sb_, zb, k) = ops_
+        shape_a = shapes.get(a)
+        shape_b = list(k.shape) if k is not None else shapes.get(b)
+        if shape_a is None or shape_b is None:
+            raise ValueError(f"{label}: {node.op_type} operand shapes are unknown")
+        na, nb = broadcast_layout(label, node.op_type, shape_a, shape_b)
+        if np.float32(sa_) != np.float32(y_scale) or za != y_zp:
+            a = lookup_record(label, a, sa_, za, y_scale, y_zp, requantize_lut(sa_, za, y_scale, y_zp), "a")
+        weight = None
+        if k is not None:
+            weight = np.clip(np.rint(nhwc_constant(k, shape_a, na) / np.float32(y_scale)) + y_zp,
+                             -128, 127).astype(np.int8)
+        elif np.float32(sb_) != np.float32(y_scale) or zb != y_zp:
+            b = lookup_record(label, b, sb_, zb, y_scale, y_zp, requantize_lut(sb_, zb, y_scale, y_zp), "b")
+        same_shape(y_name, a)
+        layers.append(OnnxQuantizedLayer(
+            op_type=kind, name=label, input_name=a, input_scale=y_scale, input_zp=y_zp, output_name=y_name,
+            output_scale=y_scale, output_zp=y_zp, input_b_name="" if k is not None else b,
+            input_b_scale=y_scale, input_b_zp=y_zp, weight=weight, geometry={"Size": na, "BroadcastSize": nb}))
+
+    def parse_float_sub(node):
+        """Sub of two activations, or of an activation and a constant. A
+        scalar constant is a table of ONNX Runtime's float result, exact;
+        otherwise QSubBroadcast, TFLite's integer SUB, within one step of
+        ONNX Runtime's float arithmetic, with a constant operand quantized
+        symmetrically to int8 at its own scale."""
+        label = node_label(node)
+        q_out = quantized_output(node.output[0], label)
+        if q_out is None:
+            raise ValueError(f"{label}: Sub output is not quantized by a single QuantizeLinear")
+        y_scale, y_zp, y_name = q_out
+        ops_ = float_operands(node, label)
+        reversed_ = False
+        if ops_[0][3] is not None or (ops_[1][3] is None and int(np.prod(shapes.get(ops_[0][0], [1])))
+                                      < int(np.prod(shapes.get(ops_[1][0], [1])))):
+            ops_.reverse()
+            reversed_ = True    # the result is b - a
+        (a, sa_, za, _), (b, sb_, zb, k) = ops_
+        shape_a = shapes.get(a)
+        shape_b = list(k.shape) if k is not None else shapes.get(b)
+        if shape_a is None or shape_b is None:
+            raise ValueError(f"{label}: Sub operand shapes are unknown")
+        na, nb = broadcast_layout(label, "Sub", shape_a, shape_b)
+        same_shape(y_name, a)
+        if k is not None and k.size == 1:
+            kv = np.float32(k.reshape(-1)[0])
+            x = (np.arange(-128, 128, dtype=np.float32) - np.float32(za)) * np.float32(sa_)
+            r = (kv - x) if reversed_ else (x - kv)
+            lut = [int(v) for v in np.clip(np.rint(r / np.float32(y_scale)) + y_zp, -128, 127)]
+            layers.append(OnnxQuantizedLayer(op_type="Lookup", name=label, input_name=a, input_scale=sa_,
+                                             input_zp=za, output_name=y_name, output_scale=y_scale,
+                                             output_zp=y_zp, lut=lut, geometry={"Size": na}))
+            return
+        weight, b_scale, b_zp = None, sb_, zb
+        if k is not None:
+            kv = nhwc_constant(k, shape_a, na).astype(np.float64)
+            peak = float(np.max(np.abs(kv)))
+            b_scale, b_zp = (peak / 127.0 if peak > 0 else 1.0), 0
+            weight = np.clip(np.rint(kv / b_scale), -127, 127).astype(np.int8)
+        geometry = {"Size": na, "BroadcastSize": nb}
+        if reversed_:
+            geometry["Reversed"] = True
+        layers.append(OnnxQuantizedLayer(
+            op_type="Sub", name=label, input_name=a, input_scale=sa_, input_zp=za, output_name=y_name,
+            output_scale=y_scale, output_zp=y_zp, input_b_name="" if k is not None else b,
+            input_b_scale=b_scale, input_b_zp=b_zp, weight=weight, geometry=geometry))
+
+    def parse_float_prelu(node):
+        """PRelu with a constant slope (a scalar or one per channel):
+        QPRelu, TFLite's integer PRELU, with the slope quantized
+        symmetrically to int8, within one step of ONNX Runtime's float
+        arithmetic."""
+        label = node_label(node)
+        q_out = quantized_output(node.output[0], label)
+        if q_out is None:
+            raise ValueError(f"{label}: PRelu output is not quantized by a single QuantizeLinear")
+        y_scale, y_zp, y_name = q_out
+        x, xs, xz = dq_activation(node.input[0], label)
+        if not is_constant(node.input[1]):
+            raise ValueError(f"{label}: a PRelu slope that is not a constant is not supported")
+        (_, _, _, _), (_, _, _, slope) = float_operands(node, label)
+        shape_x = shapes.get(x)
+        if shape_x is None:
+            raise ValueError(f"{label}: PRelu input shape is unknown")
+        n, nb = broadcast_layout(label, "PRelu", shape_x, list(slope.shape))
+        sv = nhwc_constant(slope, shape_x, n).astype(np.float64)
+        peak = float(np.max(np.abs(sv)))
+        s_al = peak / 127.0 if peak > 0 else 1.0
+        alpha = np.clip(np.rint(sv / s_al), -127, 127).astype(np.int8)
+        m1, sh1 = quantize_multiplier(xs / y_scale)
+        m2, sh2 = quantize_multiplier(xs * s_al / y_scale)
+        same_shape(y_name, x)
+        layers.append(OnnxQuantizedLayer(
+            op_type="PRelu", name=label, input_name=x, input_scale=xs, input_zp=xz, output_name=y_name,
+            output_scale=y_scale, output_zp=y_zp, input_b_name="", input_b_scale=s_al, input_b_zp=0,
+            weight=alpha, multipliers=[m1, m2], shifts=[sh1, sh2], geometry={"Size": n, "BroadcastSize": nb}))
+
+    def parse_qop_leaky_relu(node):
+        label = node_label(node)  # (X, Xs, Xz, Ys, Yz)
+        xs, xz = qop_activation_params(node, 1, 2, label)
+        ys, yz = qop_activation_params(node, 3, 4, label)
+        same_shape(node.output[0], node.input[0])
+        layers.append(OnnxQuantizedLayer(
+            op_type="LeakyRelu", name=label, input_name=node.input[0], input_scale=xs, input_zp=xz,
+            output_name=node.output[0], output_scale=ys, output_zp=yz,
+            lut=leaky_relu_lut(attrs(node).get("alpha", 0.01), xs, xz, ys, yz)))
+
+    # ------------------------------------------- layout ops (Pad, Resize, ...)
+    # They move values without changing them. In QDQ form ONNX Runtime puts
+    # them between a DequantizeLinear and a QuantizeLinear, usually of the
+    # same grid; in QOperator form it runs Pad, Resize, Split and Transpose
+    # on the int8 tensor itself and leaves Slice in float, quantized onto a
+    # grid of its own.
+    # A float tensor that is an int8 tensor's values moved by layout ops
+    # in float (DequantizeLinear -> Slice -> Transpose -> QuantizeLinear):
+    # float_moved[t] = (the int8 tensor a record writes, scale, zp).
+    float_moved: dict[str, tuple] = {}
+    LAYOUT_OPS = ("Pad", "Resize", "Split", "Slice", "Transpose", "ReduceMax")
+
+    def quantized_after_moves(tensor, label):
+        """quantized_output, through a float Flatten, Reshape or Identity
+        (a ReduceMax flattened for a Gemm): those move nothing, and the
+        parser follows them on both sides."""
+        t = tensor
+        while True:
+            users = consumers.get(t, [])
+            if len(users) == 1 and users[0].op_type in ("Flatten", "Reshape", "Identity"):
+                t = users[0].output[0]
+                continue
+            return quantized_output(t, label)
+
+    def in_float(node):
+        return dq_source(node.input[0]) is not None or node.input[0] in float_moved
+
+    def grid_preserving_io(node, label, what):
+        """(input tensor, scale, zp, [(output tensor, raw output, scale, zp)
+        per output]); raw is the op's own output name, and the output tensor
+        is None for an output nothing reads. An output that only another
+        layout op reads, in float, stays on the input's grid."""
+        if in_float(node):
+            if node.input[0] in float_moved:
+                x, xs, xz = float_moved[node.input[0]]
+            else:
+                x, xs, xz = dq_activation(node.input[0], label)
+            outs = []
+            for o in node.output:
+                users = consumers.get(o, [])
+                if not users:
+                    outs.append((None, o, xs, xz))
+                    continue
+                if len(users) == 1 and users[0].op_type in LAYOUT_OPS:
+                    float_moved[o] = (f"{o}::int8", xs, xz)
+                    outs.append((f"{o}::int8", o, xs, xz))
+                    continue
+                q = quantized_after_moves(o, label)
+                if q is None:
+                    raise ValueError(f"{label}: {what} output {o} is not quantized by a single QuantizeLinear")
+                outs.append((q[2], o, q[0], q[1]))
+        else:
+            x = node.input[0]
+            xs, xz = int8_grid(x, label)
+            outs = [(o if consumers.get(o) else None, o, xs, xz) for o in node.output]
+        return x, xs, xz, outs
+
+    def append_moved(layer, y, ys, yz, shape):
+        """Append a layer that moves int8 values in its input's grid, writing
+        y. When y's QuantizeLinear puts it on another grid (ONNX Runtime ran
+        the op in float), the layer writes an intermediate tensor and a
+        Lookup table requantizes it: QuantizeLinear(DequantizeLinear(v)) of
+        each moved value, which is ONNX Runtime's result exactly."""
+        if np.float32(ys) == np.float32(layer.input_scale) and yz == layer.input_zp:
+            layer.output_name = y
+            layers.append(layer)
+            return
+        mid = f"{y}::input_grid"
+        shapes[mid] = list(shape)
+        layer.output_name = mid
+        layers.append(layer)
+        layers.append(OnnxQuantizedLayer(
+            op_type="Lookup", name=f"{layer.name}_requantize", input_name=mid, input_scale=layer.input_scale,
+            input_zp=layer.input_zp, output_name=y, output_scale=ys, output_zp=yz,
+            lut=requantize_lut(layer.input_scale, layer.input_zp, ys, yz), geometry={"Size": int(np.prod(shape))}))
+
+    def memory_layout(tensor, label, what):
+        """(dimensions in tinymind's memory order, ONNX axis -> memory axis)
+        of a tensor: a 4-D NCHW map is held as NHWC; a lower rank as is,
+        unless it is a flattened [C, H, W] map, which tinymind holds in H, W,
+        C order and ONNX indexes in C, H, W order."""
+        shape = shapes.get(tensor)
+        if shape is None:
+            raise ValueError(f"{label}: the shape of the {what} input is unknown")
+        chw = flat_chw.get(tensor)
+        if chw is not None and chw[0] != 1 and chw[1] * chw[2] != 1:
+            raise ValueError(f"{label}: a {what} of a flattened [C, H, W] map, which tinymind holds in "
+                             "H, W, C order, is not supported")
+        if len(shape) == 4:
+            return [shape[0], shape[2], shape[3], shape[1]], {0: 0, 1: 3, 2: 1, 3: 2}
+        if 1 <= len(shape) <= 3:
+            return list(shape), {d: d for d in range(len(shape))}
+        raise ValueError(f"{label}: a {what} of a rank-{len(shape)} tensor is not supported")
+
+    def const_ints(tensor, label, what):
+        if tensor not in inits:
+            raise ValueError(f"{label}: the {what} is not a constant")
+        return [int(v) for v in np.asarray(inits[tensor]).reshape(-1)]
+
+    def set_shape(names, shape):
+        for n in names:
+            if n is not None:
+                shapes[n] = list(shape)
+
+    def parse_pad(node):
+        label = node_label(node)
+        a = attrs(node)
+        mode = a.get("mode", b"constant")
+        mode = mode.decode() if isinstance(mode, bytes) else str(mode)
+        if mode != "constant":
+            raise ValueError(f"{label}: Pad mode={mode} is not supported (constant only)")
+        x, xs, xz, ((y, raw, ys, yz),) = grid_preserving_io(node, label, "Pad")
+        shape = shapes.get(node.input[0])
+        mem, axis_of = memory_layout(node.input[0], label, "Pad")
+        rank = len(shape)
+        pads = const_ints(node.input[1], label, "pads") if len(node.input) > 1 and node.input[1] \
+            else list(a.get("pads", []))
+        axes = list(range(rank))
+        if len(node.input) > 3 and node.input[3]:
+            axes = [v % rank for v in const_ints(node.input[3], label, "axes")]
+        if len(pads) != 2 * len(axes):
+            raise ValueError(f"{label}: {len(pads)} pads for {len(axes)} axes")
+        if any(v < 0 for v in pads):
+            raise ValueError(f"{label}: negative pads (a crop) are not supported")
+        before, after = [0] * rank, [0] * rank
+        for i, ax in enumerate(axes):
+            before[ax], after[ax] = pads[i], pads[i + len(axes)]
+        mb, me = [0] * rank, [0] * rank
+        for d in range(rank):
+            mb[axis_of[d]], me[axis_of[d]] = before[d], after[d]
+        pad4 = 4 - rank
+        mem4, mb4, me4 = [1] * pad4 + mem, [0] * pad4 + mb, [0] * pad4 + me
+        if mem4[0] != 1 or mb4[0] or me4[0]:
+            raise ValueError(f"{label}: padding the batch axis, or a batch of more than one, is not supported")
+        cv = node.input[2] if len(node.input) > 2 and node.input[2] else ""
+        if in_float(node):
+            # A float pad value, quantized by the QuantizeLinear after the Pad.
+            value = 0.0
+            if cv:
+                if not is_constant(cv):
+                    raise ValueError(f"{label}: the pad value is not a constant")
+                value = float(np.asarray(dq_constant(cv, label)[0], dtype=np.float32).reshape(-1)[0])
+            pad_value = int(np.clip(np.rint(np.float32(value) / np.float32(xs)) + xz, -128, 127))
+            if value != 0.0 and (np.float32(ys) != np.float32(xs) or yz != xz or raw in float_moved):
+                # Padded in the input's grid then requantized, the value
+                # would round twice; 0 is exact on every grid.
+                raise ValueError(f"{label}: a Pad with value {value} that is not quantized onto the input's "
+                                 "grid is not supported")
+        else:
+            # Padding the int8 tensor itself: the value is int8 (0 without one).
+            pad_value = 0
+            if cv:
+                v = np.asarray(inits.get(cv, np.zeros(2)))
+                if v.dtype != np.int8 or v.size != 1:
+                    raise ValueError(f"{label}: the pad value is not an int8 scalar constant")
+                pad_value = int(v.reshape(-1)[0])
+        h, w, c = mem4[1:]
+        geometry = {"InputHeight": h, "InputWidth": w, "InputChannels": c,
+                    "PadTop": mb4[1], "PadBottom": me4[1], "PadLeft": mb4[2], "PadRight": me4[2],
+                    "PadChannelFront": mb4[3], "PadChannelBack": me4[3], "PadValue": pad_value}
+        out_shape = [shape[d] + before[d] + after[d] for d in range(rank)]
+        set_shape((raw, y), out_shape)
+        append_moved(OnnxQuantizedLayer(op_type="Pad", name=label, input_name=x, input_scale=xs, input_zp=xz,
+                                        output_scale=xs, output_zp=xz, geometry=geometry),
+                     y or raw, ys, yz, out_shape)
+
+    def parse_resize(node):
+        label = node_label(node)
+        a = attrs(node)
+
+        def text(key, default):
+            v = a.get(key, default)
+            return v.decode() if isinstance(v, bytes) else str(v)
+        mode = text("mode", "nearest")
+        transform = text("coordinate_transformation_mode", "half_pixel")
+        nearest_mode = text("nearest_mode", "round_prefer_floor")
+        if mode not in ("nearest", "linear"):
+            raise ValueError(f"{label}: Resize mode={mode} is not supported (nearest and linear)")
+        if a.get("antialias", 0) or a.get("exclude_outside", 0) or "axes" in a:
+            raise ValueError(f"{label}: Resize with antialias, exclude_outside or axes is not supported")
+        if text("keep_aspect_ratio_policy", "stretch") != "stretch":
+            raise ValueError(f"{label}: keep_aspect_ratio_policy other than stretch is not supported")
+        x, xs, xz, ((y, raw, ys, yz),) = grid_preserving_io(node, label, "Resize")
+        shape = shapes.get(node.input[0])
+        if shape is None or len(shape) != 4 or shape[0] != 1:
+            raise ValueError(f"{label}: resizing {shape} is not supported; only the H and W of a [1, C, H, W] map")
+        scales_t = node.input[2] if len(node.input) > 2 and node.input[2] else ""
+        if len(node.input) == 2:    # opset 10: (X, scales)
+            scales_t = node.input[1]
+        sizes_t = node.input[3] if len(node.input) > 3 and node.input[3] else ""
+        if sizes_t:
+            out = const_ints(sizes_t, label, "sizes")
+            if len(out) != 4:
+                raise ValueError(f"{label}: {len(out)} sizes for a rank-4 input")
+            ratio = [float(np.float32(o) / np.float32(i)) for i, o in zip(shape, out)]
+        elif scales_t and scales_t in inits and np.asarray(inits[scales_t]).size == 4:
+            ratio = [float(v) for v in np.asarray(inits[scales_t], dtype=np.float32).reshape(-1)]
+            out = [int(np.float32(i) * np.float32(r)) for i, r in zip(shape, ratio)]
+        else:
+            raise ValueError(f"{label}: the Resize scales or sizes are not a constant")
+        if out[0] != shape[0] or out[1] != shape[1]:
+            raise ValueError(f"{label}: resizing {shape} to {out} is not supported; only H and W")
+        h, w, c = shape[2], shape[3], shape[1]
+        geometry = {"InputHeight": h, "InputWidth": w, "InputChannels": c,
+                    "OutputHeight": out[2], "OutputWidth": out[3]}
+        if mode == "nearest":
+            geometry.update({"AlignCorners": False, "HalfPixelCenters": False,
+                             "RowIndices": ort_nearest_indices(h, out[2], ratio[2], transform, nearest_mode),
+                             "ColumnIndices": ort_nearest_indices(w, out[3], ratio[3], transform, nearest_mode)})
+            kind = "ResizeNearest"
+        else:
+            flags = {"align_corners": (True, False), "asymmetric": (False, False), "half_pixel": (False, True),
+                     "pytorch_half_pixel": (False, True)}
+            if transform not in flags or (transform == "pytorch_half_pixel" and min(out[2], out[3]) < 2):
+                raise ValueError(f"{label}: a linear Resize with coordinate_transformation_mode={transform} "
+                                 "is not supported")
+            if not in_float(node):
+                raise ValueError(f"{label}: a linear Resize in QOperator form is not supported: ONNX Runtime "
+                                 "interpolates the int8 tensor in float and truncates toward zero, which "
+                                 "TFLite's kernel does not; quantize in QDQ form, where it rounds to nearest")
+            if np.float32(ys) != np.float32(xs) or yz != xz or raw in float_moved:
+                raise ValueError(f"{label}: a linear Resize whose result is not quantized onto its input's grid "
+                                 "is not supported")
+            align, half = flags[transform]
+            for i, o, r in ((h, out[2], ratio[2]), (w, out[3], ratio[3])):
+                if not sizes_t and o != i * r:
+                    raise ValueError(f"{label}: a linear Resize by {r}, which does not give a whole output "
+                                     f"size from {i}, is not supported")
+                if bilinear_reads_past_input(i, o, align, half):
+                    raise ValueError(f"{label}: resizing {i} to {o} reads past the input in TFLite's kernel")
+            geometry.update({"AlignCorners": align, "HalfPixelCenters": half})
+            kind = "ResizeBilinear"
+        set_shape((raw, y), out)
+        append_moved(OnnxQuantizedLayer(op_type=kind, name=label, input_name=x, input_scale=xs, input_zp=xz,
+                                        output_scale=xs, output_zp=xz, geometry=geometry), y or raw, ys, yz, out)
+
+    def slice_record(name, x, xs, xz, y, ys, yz, mem, axis, offset, length, shape):
+        append_moved(OnnxQuantizedLayer(
+            op_type="Slice", name=name, input_name=x, input_scale=xs, input_zp=xz,
+            output_scale=xs, output_zp=xz,
+            geometry={"Outer": int(np.prod(mem[:axis])), "AxisIn": mem[axis],
+                      "Inner": int(np.prod(mem[axis + 1:])), "Offset": offset, "Length": length}),
+            y, ys, yz, shape)
+
+    def parse_split(node):
+        label = node_label(node)
+        a = attrs(node)
+        x, xs, xz, outs = grid_preserving_io(node, label, "Split")
+        shape = shapes.get(node.input[0])
+        mem, axis_of = memory_layout(node.input[0], label, "Split")
+        axis = a.get("axis", 0) % len(shape)
+        n = len(node.output)
+        if len(node.input) > 1 and node.input[1]:
+            parts = const_ints(node.input[1], label, "split")
+        elif "split" in a:
+            parts = [int(v) for v in a["split"]]
+        else:   # equal parts; opset 18's num_outputs makes the last one smaller
+            step = -(-shape[axis] // n)
+            parts = [min(step, shape[axis] - k * step) for k in range(n)]
+        if len(parts) != n or sum(parts) != shape[axis] or min(parts) < 1:
+            raise ValueError(f"{label}: split {parts} of an axis of {shape[axis]} into {n} outputs")
+        offset = 0
+        for k, ((y, raw, ys, yz), length) in enumerate(zip(outs, parts)):
+            out_shape = list(shape)
+            out_shape[axis] = length
+            set_shape((raw, y), out_shape)
+            if y is not None:
+                slice_record(f"{label}_{k}", x, xs, xz, y, ys, yz, mem, axis_of[axis], offset, length, out_shape)
+            offset += length
+
+    def parse_slice(node):
+        label = node_label(node)
+        x, xs, xz, ((y, raw, ys, yz),) = grid_preserving_io(node, label, "Slice")
+        shape = shapes.get(node.input[0])
+        mem, axis_of = memory_layout(node.input[0], label, "Slice")
+        rank = len(shape)
+        if len(node.input) > 1:
+            starts = const_ints(node.input[1], label, "starts")
+            ends = const_ints(node.input[2], label, "ends")
+            axes = const_ints(node.input[3], label, "axes") if len(node.input) > 3 and node.input[3] \
+                else list(range(len(starts)))
+            steps = const_ints(node.input[4], label, "steps") if len(node.input) > 4 and node.input[4] \
+                else [1] * len(starts)
+        else:   # opset < 10: attributes
+            a = attrs(node)
+            starts, ends = list(a["starts"]), list(a["ends"])
+            axes = list(a.get("axes", range(len(starts))))
+            steps = [1] * len(starts)
+        if any(v != 1 for v in steps):
+            raise ValueError(f"{label}: a Slice with steps {steps} is not supported (1 only)")
+        spans = [(0, d) for d in shape]
+        for st, en, ax in zip(starts, ends, axes):
+            ax %= rank
+            dim = shape[ax]
+            st = min(max(st + dim if st < 0 else st, 0), dim)
+            en = min(max(en + dim if en < 0 else en, 0), dim)
+            spans[ax] = (st, en)
+        if any(not 0 <= b < e <= d for (b, e), d in zip(spans, shape)):
+            raise ValueError(f"{label}: an empty slice {spans} of {shape}")
+        cut = [d for d in range(rank) if spans[d] != (0, shape[d])]
+        if len(cut) > 1:
+            raise ValueError(f"{label}: a Slice along {len(cut)} axes is not supported (one at most)")
+        axis = cut[0] if cut else 0
+        b, e = spans[axis]
+        out_shape = list(shape)
+        out_shape[axis] = e - b
+        set_shape((raw, y), out_shape)
+        slice_record(label, x, xs, xz, y or raw, ys, yz, mem, axis_of[axis], b, e - b, out_shape)
+
+    def parse_transpose(node):
+        label = node_label(node)
+        x, xs, xz, ((y, raw, ys, yz),) = grid_preserving_io(node, label, "Transpose")
+        shape = shapes.get(node.input[0])
+        mem, axis_of = memory_layout(node.input[0], label, "Transpose")
+        rank = len(shape)
+        perm = [int(v) for v in attrs(node).get("perm", list(range(rank))[::-1])]
+        if sorted(perm) != list(range(rank)):
+            raise ValueError(f"{label}: {perm} is not a permutation of {rank} dimensions")
+        out_shape = [shape[p] for p in perm]
+        # Output memory axis k is ONNX output axis m_out[k], which reads ONNX
+        # input axis perm[...], held at memory axis axis_of[...].
+        m_out = [0, 2, 3, 1] if rank == 4 else list(range(rank))
+        mem_perm = [axis_of[perm[m_out[k]]] for k in range(rank)]
+        dims, p = transpose_canonical(mem, mem_perm)
+        if len(dims) > 4:
+            raise ValueError(f"{label}: a transpose that still has {len(dims)} dimensions after dropping the "
+                             "size-1 ones and merging the ones that stay together is not supported (at most 4)")
+        pad = 4 - len(dims)
+        dims4 = [1] * pad + dims
+        perm4 = list(range(pad)) + [v + pad for v in p]
+        geometry = {f"D{k}": dims4[k] for k in range(4)}
+        geometry.update({f"P{k}": perm4[k] for k in range(4)})
+        set_shape((raw, y), out_shape)
+        append_moved(OnnxQuantizedLayer(op_type="Transpose", name=label, input_name=x, input_scale=xs,
+                                        input_zp=xz, output_scale=xs, output_zp=xz, geometry=geometry),
+                     y or raw, ys, yz, out_shape)
+
+    def reduced_layout(label, what, tensor, axes, keepdims):
+        """(outer, reduced, inner, output shape) of a reduction over the ONNX
+        axes of tensor, in tinymind's memory order: the reduced axes must be
+        one run there (size-1 axes between them are taken along), and a
+        result of rank below 4 must keep its axes in ONNX's order, since
+        only a 4-D tensor is held as NHWC."""
+        shape = shapes.get(tensor)
+        mem, axis_of = memory_layout(tensor, label, what)
+        rank = len(shape)
+        reduced = sorted({a % rank for a in axes})
+        lo = min(axis_of[a] for a in reduced)
+        hi = max(axis_of[a] for a in reduced)
+        inside = {axis_of[a] for a in reduced}
+        if any(mem[d] != 1 for d in range(lo, hi + 1) if d not in inside):
+            raise ValueError(f"{label}: a {what} over axes {reduced} of {shape}, which are not adjacent in "
+                             "tinymind's NHWC order, is not supported")
+        keep = [a for a in range(rank) if a not in reduced]
+        out_shape = [1 if a in reduced else shape[a] for a in range(rank)] if keepdims else \
+            [shape[a] for a in keep]
+        if len(out_shape) != 4:
+            order = [a for a in keep if shape[a] != 1]
+            if order != sorted(order, key=lambda a: axis_of[a]):
+                raise ValueError(f"{label}: a {what} whose result {out_shape} would be held in another order "
+                                 "than ONNX's is not supported (keepdims=1 keeps a map's NHWC order)")
+        return (int(np.prod(mem[:lo])), int(np.prod(mem[lo:hi + 1])), int(np.prod(mem[hi + 1:])), out_shape)
+
+    def reduce_axes(node, label):
+        a = attrs(node)
+        rank = len(shapes.get(node.input[0]) or [])
+        if len(node.input) > 1 and node.input[1]:
+            axes = const_ints(node.input[1], label, "axes")
+        else:
+            axes = list(a.get("axes", []))
+        if not axes:
+            if a.get("noop_with_empty_axes", 0):
+                raise ValueError(f"{label}: a {node.op_type} with no axes and noop_with_empty_axes is not "
+                                 "supported")
+            axes = list(range(rank))
+        return axes, bool(a.get("keepdims", 1))
+
+    def parse_reduce_max(node):
+        """ReduceMax keeps its input's grid, as a move does: ONNX Runtime
+        leaves it in float and quantizes the result onto a grid of its own,
+        so the max runs on the input's grid and a Lookup table requantizes
+        it (QuantizeLinear never reorders two values, so this is exact)."""
+        label = node_label(node)
+        x, xs, xz, ((y, raw, ys, yz),) = grid_preserving_io(node, label, "ReduceMax")
+        axes, keepdims = reduce_axes(node, label)
+        outer, middle, inner, out_shape = reduced_layout(label, "ReduceMax", node.input[0], axes, keepdims)
+        set_shape((raw, y), out_shape)
+        append_moved(OnnxQuantizedLayer(op_type="ReduceMax", name=label, input_name=x, input_scale=xs,
+                                        input_zp=xz, output_scale=xs, output_zp=xz,
+                                        geometry={"Outer": outer, "Reduce": middle, "Inner": inner}),
+                     y or raw, ys, yz, out_shape)
+
+    graph_outputs = {o.name for o in graph.output}
+
+    def parse_argmax(node):
+        """ArgMax over one axis, as the model's output: the index of the
+        first largest int8 value, which is the first largest dequantized
+        one (dequantizing never reorders two values)."""
+        label = node_label(node)
+        a = attrs(node)
+        if a.get("select_last_index", 0):
+            raise ValueError(f"{label}: ArgMax with select_last_index=1 is not supported (the first index)")
+        t = node.output[0]
+        while len(consumers.get(t, [])) == 1 and consumers[t][0].op_type == "Identity":
+            t = consumers[t][0].output[0]
+        if t not in graph_outputs or consumers.get(t):
+            raise ValueError(f"{label}: ArgMax must write the model's output; its indices are not an "
+                             "activation a later layer could read")
+        if in_float(node):
+            x, xs, xz = float_moved[node.input[0]] if node.input[0] in float_moved else \
+                dq_activation(node.input[0], label)
+        else:
+            x = node.input[0]
+            xs, xz = int8_grid(x, label)
+        outer, middle, inner, out_shape = reduced_layout(label, "ArgMax", node.input[0], [a.get("axis", 0)],
+                                                         bool(a.get("keepdims", 1)))
+        if middle > 128:
+            raise ValueError(f"{label}: ArgMax over {middle} values; the int8 output holds indices up to 127")
+        shapes[node.output[0]] = out_shape
+        layers.append(OnnxQuantizedLayer(op_type="ArgMax", name=label, input_name=x, input_scale=xs,
+                                         input_zp=xz, output_name=node.output[0], output_scale=1.0, output_zp=0,
+                                         geometry={"Outer": outer, "Axis": middle, "Inner": inner}))
+
+    def to_onnx_order(label, tensor, scale, zp, mem, what):
+        """The int8 tensor in ONNX's order: a 4-D map with more than one
+        channel goes through a Transpose record from NHWC to NCHW."""
+        if len(mem) != 4 or mem[3] == 1:
+            return tensor
+        dims, p = transpose_canonical(mem, [0, 3, 1, 2])
+        pad = 4 - len(dims)
+        geometry = {f"D{k}": ([1] * pad + dims)[k] for k in range(4)}
+        geometry.update({f"P{k}": (list(range(pad)) + [v + pad for v in p])[k] for k in range(4)})
+        out = f"{label}::{what}_nchw"
+        layers.append(OnnxQuantizedLayer(op_type="Transpose", name=f"{label}_{what}_nchw", input_name=tensor,
+                                         input_scale=scale, input_zp=zp, output_name=out, output_scale=scale,
+                                         output_zp=zp, geometry=geometry))
+        return out
+
+    def parse_activation_matmul(node):
+        """MatMul of two activations (QDQ: DequantizeLinear inputs and a
+        QuantizeLinear; QOperator: QLinearMatMul): QBatchMatMul, TFLite's
+        integer BATCH_MATMUL, within one step of ONNX Runtime. An operand
+        that is a 4-D map with channels is moved to ONNX's NCHW order by a
+        Transpose record, and the result moved back to NHWC."""
+        label = node_label(node)
+        if node.op_type == "QLinearMatMul":
+            a_t, as_, az, b_t, bs, bz, ys_t, yz_t = node.input[:8]
+            sa, za = scalar_scale(as_, label), int(zero_point(az, label)[0])
+            sb, zb = scalar_scale(bs, label), int(zero_point(bz, label)[0])
+            ys, yz = scalar_scale(ys_t, label), int(zero_point(yz_t, label)[0])
+            ta, tb, y = a_t, b_t, node.output[0]
+            sa_t, sb_t = a_t, b_t
+        else:
+            ta, sa, za = dq_activation(node.input[0], label)
+            tb, sb, zb = dq_activation(node.input[1], label)
+            q_out = quantized_output(node.output[0], label)
+            if q_out is None:
+                raise ValueError(f"{label}: MatMul output is not quantized by a single QuantizeLinear")
+            ys, yz, y = q_out
+            sa_t, sb_t = node.input[0], node.input[1]
+        la, lb = shapes.get(sa_t), shapes.get(sb_t)
+        if la is None or lb is None or len(la) < 2 or len(lb) < 2:
+            raise ValueError(f"{label}: MatMul of shapes {la} and {lb} is not supported (matrices or batches "
+                             "of them)")
+        mem_a, _ = memory_layout(sa_t, label, "MatMul")
+        mem_b, _ = memory_layout(sb_t, label, "MatMul")
+        m, k = la[-2], la[-1]
+        kb, n = lb[-2], lb[-1]
+        if k != kb:
+            raise ValueError(f"{label}: inner dimensions {k} and {kb} differ")
+        if k > 33025:
+            raise ValueError(f"{label}: an inner dimension of {k} could overflow the int32 sum")
+        rank = max(len(la), len(lb))
+        ba = [1] * (rank - len(la)) + la[:-2]
+        bb = [1] * (rank - len(lb)) + lb[:-2]
+        ob = [max(p, q) for p, q in zip(ba, bb)]
+        flags = {}
+        for side, bd in (("Lhs", ba), ("Rhs", bb)):
+            if bd == ob:
+                flags[f"{side}Broadcast"] = False
+            elif int(np.prod(bd)) == 1:
+                flags[f"{side}Broadcast"] = True
+            else:
+                raise ValueError(f"{label}: broadcasting batch dimensions {ba} and {bb} is supported only when "
+                                 "each operand has all of them or none")
+        out_shape = ob + [m, n]
+        ta = to_onnx_order(label, ta, sa, za, mem_a, "a")
+        tb = to_onnx_order(label, tb, sb, zb, mem_b, "b")
+        q, sh = quantize_multiplier(sa * sb / ys)
+        back = len(out_shape) == 4 and out_shape[1] != 1
+        out = f"{y}::nchw" if back else y
+        shapes[out] = out_shape
+        layers.append(OnnxQuantizedLayer(
+            op_type="BatchMatMul", name=label, input_name=ta, input_scale=sa, input_zp=za, output_name=out,
+            output_scale=ys, output_zp=yz, input_b_name=tb, input_b_scale=sb, input_b_zp=zb,
+            multipliers=[q], shifts=[sh],
+            geometry={"Batches": int(np.prod(ob)) if ob else 1, "M": m, "K": k, "N": n, "AdjX": False,
+                      "AdjY": False, **flags}))
+        shapes[y] = out_shape
+        if back:
+            c, h, w = out_shape[1:]
+            dims, p = transpose_canonical([1, c, h, w], [0, 2, 3, 1])
+            pad = 4 - len(dims)
+            geometry = {f"D{j}": ([1] * pad + dims)[j] for j in range(4)}
+            geometry.update({f"P{j}": (list(range(pad)) + [v + pad for v in p])[j] for j in range(4)})
+            layers.append(OnnxQuantizedLayer(op_type="Transpose", name=f"{label}_nhwc", input_name=out,
+                                             input_scale=ys, input_zp=yz, output_name=y, output_scale=ys,
+                                             output_zp=yz, geometry=geometry))
+
     # ------------------------------------------------------------- walk
     for node in graph.node:
-        if id(node) in skip_nodes:
+        if id(node) in skip_nodes or (node.output and node.output[0] in folded):
             continue
         op = node.op_type
         if op in ("QuantizeLinear", "DequantizeLinear"):
@@ -1005,6 +1712,12 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
                 raise ValueError(f"{node_label(node)}: only a Reshape to 2D (a flatten) is supported")
             flatten_to_2d(node.output[0], node.input[0])
             continue
+        if op == "MatMul" and not is_constant(node.input[1]):
+            parse_activation_matmul(node)
+            continue
+        if op == "QLinearMatMul" and node.input[3] not in inits:
+            parse_activation_matmul(node)
+            continue
         if op in ("Conv", "Gemm", "MatMul", "ConvTranspose"):
             parse_qdq_weight_node(node)
             continue
@@ -1015,8 +1728,41 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
                 if len(users) == 1 and users[0].op_type == "QLinearAdd":
                     skip_nodes.add(id(users[0]))
             continue
-        if op in ("Relu", "Sigmoid", "Tanh", "Softmax", "HardSigmoid", "HardSwish", "Gelu"):
+        if op in ("Relu", "Sigmoid", "Tanh", "Softmax", "HardSigmoid", "HardSwish", "Gelu", "LeakyRelu"):
             parse_qdq_activation(node)
+            continue
+        if op == "QLinearLeakyRelu":
+            parse_qop_leaky_relu(node)
+            continue
+        if op in ("Max", "Min"):
+            parse_float_minmax(node)
+            continue
+        if op == "Sub":
+            parse_float_sub(node)
+            continue
+        if op == "PRelu":
+            parse_float_prelu(node)
+            continue
+        if op == "Pad":
+            parse_pad(node)
+            continue
+        if op == "Resize":
+            parse_resize(node)
+            continue
+        if op == "Split":
+            parse_split(node)
+            continue
+        if op == "Slice":
+            parse_slice(node)
+            continue
+        if op == "Transpose":
+            parse_transpose(node)
+            continue
+        if op == "ReduceMax":
+            parse_reduce_max(node)
+            continue
+        if op == "ArgMax":
+            parse_argmax(node)
             continue
         if op == "Mul":
             parse_qdq_mul(node)
@@ -1056,8 +1802,9 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             continue
         raise ValueError(f"unsupported ONNX op {op} (node {node.name or node.output[0]}); "
                          "tinymind_import_onnx maps Conv (depthwise too), Gemm, MatMul(+Add), Add, "
-                         "Mul, Concat, MaxPool, AveragePool, GlobalAveragePool, Relu, Sigmoid, Tanh, Softmax, "
-                         "HardSigmoid, HardSwish, Gelu (opset 20), "
+                         "Mul, Sub, Max, Min, Concat, MaxPool, AveragePool, GlobalAveragePool, Relu, Sigmoid, "
+                         "Tanh, Softmax, HardSigmoid, HardSwish, LeakyRelu, PRelu, Gelu (opset 20), Pad, "
+                         "Resize, Split, Slice, Transpose, ReduceMax, ArgMax, MatMul of two activations, "
                          "Flatten, Reshape-to-2D and their QOperator forms")
     check_layer_graph(graph, inits, layers)
     return layers
@@ -1080,6 +1827,182 @@ def hard_activation_lut(kind: str, alpha: float, beta: float, in_scale: float, i
         q = int(np.rint(f(y / f(out_scale)))) + int(out_zp)
         lut.append(max(-128, min(127, q)))
     return lut
+
+
+def transpose_canonical(shape: list, perm: list) -> tuple[list, list]:
+    """The same transpose with the size-1 dimensions dropped and the
+    dimensions that stay adjacent and in order merged: (dims, perm) of the
+    smallest equivalent rank. The copy is the same element for element.
+    Shared by the ONNX and TFLite importers."""
+    import numpy as np
+    if sorted(perm) != list(range(len(shape))):
+        raise ValueError(f"Transpose: {perm} is not a permutation of {len(shape)} dimensions")
+    keep = [d for d in range(len(shape)) if shape[d] != 1]
+    renum = {d: i for i, d in enumerate(keep)}
+    dims = [shape[d] for d in keep]
+    p = [renum[d] for d in perm if d in renum]
+    # Merge output positions k, k + 1 that read input dimensions j, j + 1.
+    groups = []
+    for d in p:
+        if groups and groups[-1][-1] + 1 == d:
+            groups[-1].append(d)
+        else:
+            groups.append([d])
+    order = sorted(range(len(groups)), key=lambda g: groups[g][0])
+    new_dims = [int(np.prod([dims[d] for d in groups[g]])) for g in order]
+    rank_of = {g: i for i, g in enumerate(order)}
+    return new_dims, [rank_of[g] for g in range(len(groups))]
+
+
+def bilinear_reads_past_input(in_size: int, out_size: int, align_corners: bool, half_pixel: bool) -> bool:
+    """Whether TFLite's integer bilinear kernel (QResizeBilinear2D) reads
+    past the end of the input when resizing in_size to out_size: it does
+    not clamp the lower tap, so such sizes are refused."""
+    import numpy as np
+    if align_corners and out_size > 1:
+        sc = ((1 << 10) * (in_size - 1) + (out_size - 1) // 2) // (out_size - 1)
+    else:
+        sc = ((1 << 10) * in_size + out_size // 2) // out_size
+    last = (out_size - 1) * sc + ((sc // 2 - (1 << 9)) if half_pixel else 0)
+    return int(np.trunc(last / (1 << 10))) > in_size - 1
+
+
+def ort_nearest_indices(in_size: int, out_size: int, scale: float, transform: str, nearest_mode: str) -> list:
+    """The input index ONNX Runtime's nearest Resize reads for each output
+    coordinate, evaluated in float32 as it evaluates it: the coordinate
+    transformation, then the rounding nearest_mode names, then a clamp to
+    the input. scale is ONNX Runtime's float32 output/input ratio."""
+    import numpy as np
+    f = np.float32
+    s, lo, lr = f(scale), f(in_size), f(out_size)
+    out = []
+    for xi in range(out_size):
+        x = f(xi)
+        if transform == "half_pixel":
+            v = f(f(f(x + f(0.5)) / s) - f(0.5))
+        elif transform == "pytorch_half_pixel":
+            v = f(f(f(x + f(0.5)) / s) - f(0.5)) if out_size > 1 else f(0.0)
+        elif transform == "tf_half_pixel_for_nn":
+            v = f(f(x + f(0.5)) / s)
+        elif transform == "align_corners":
+            v = f(0.0) if out_size == 1 else f(f(x * f(lo - f(1))) / f(lr - f(1)))
+        elif transform == "asymmetric":
+            v = f(x / s)
+        else:
+            raise ValueError(f"coordinate_transformation_mode={transform} is not supported for a nearest Resize")
+        fl = math.floor(float(v))
+        if nearest_mode == "round_prefer_floor":
+            index = fl if float(v) == fl + 0.5 else int(math.copysign(math.floor(abs(float(v)) + 0.5), float(v)))
+        elif nearest_mode == "round_prefer_ceil":
+            index = int(math.copysign(math.floor(abs(float(v)) + 0.5), float(v)))
+        elif nearest_mode == "floor":
+            index = fl
+        elif nearest_mode == "ceil":
+            index = math.ceil(float(v))
+        else:
+            raise ValueError(f"nearest_mode={nearest_mode} is not supported")
+        out.append(min(max(index, 0), in_size - 1))
+    return out
+
+
+# Ops whose integer results the shape arithmetic torch exports (a Pad's
+# pads, a Resize's sizes) is made of.
+FOLDABLE_OPS = ("Shape", "ConstantOfShape", "Concat", "Slice", "Reshape", "Transpose", "Cast", "Gather",
+                "Unsqueeze", "Squeeze", "Add", "Sub", "Mul", "Div", "Floor", "Ceil", "Neg", "Range", "Expand",
+                "Identity", "Min", "Max", "Equal", "Where", "ReduceProd", "Size")
+
+
+def fold_shape_arithmetic(model, inits: dict) -> set:
+    """Evaluate the integer shape arithmetic in a graph, as
+    onnxruntime.quantization's quant_pre_process would before quantizing:
+    each node in FOLDABLE_OPS whose inputs are all constants and whose
+    outputs are int32 or int64, and each Shape of a tensor whose shape
+    shape inference knows. A shape that depends on folded values (the
+    output of a Pad whose pads were computed) is known only once they are,
+    so folding and shape inference alternate until nothing more folds.
+    Their outputs go into inits; returns the folded nodes' first output
+    names, by which the parser skips them (a node's Python wrapper, and so
+    its id(), does not outlive the loop that made it)."""
+    import numpy as np
+    import onnx
+    from onnx import numpy_helper
+    from onnx.reference import ReferenceEvaluator
+
+    folded: set = set()
+    folded_values: list = []
+    nodes = list(model.graph.node)
+    while True:
+        work = onnx.ModelProto()
+        work.CopyFrom(model)
+        del work.graph.node[:]
+        work.graph.node.extend(n for n in nodes if n.output[0] not in folded)
+        work.graph.initializer.extend(numpy_helper.from_array(np.asarray(inits[t]), t) for t in folded_values)
+        static: dict[str, list] = {}
+        try:
+            inferred = onnx.shape_inference.infer_shapes(work)
+            infos = list(inferred.graph.value_info) + list(inferred.graph.input) + list(inferred.graph.output)
+        except Exception:  # noqa: BLE001 - a graph shape inference cannot read keeps its shape arithmetic
+            infos = list(model.graph.input)
+        for vi in infos:
+            tt = vi.type.tensor_type
+            if tt.HasField("shape"):
+                static[vi.name] = [d.dim_value if d.HasField("dim_value") and d.dim_value > 0 else None
+                                   for d in tt.shape.dim]
+        for vi in model.graph.input:   # a dynamic model-input dimension is 1, as the parser takes it
+            if vi.name in static:
+                static[vi.name] = [1 if d is None else d for d in static[vi.name]]
+        progress = False
+        for node in nodes:
+            if node.op_type not in FOLDABLE_OPS or node.output[0] in folded:
+                continue
+            ins = [t for t in node.input if t]
+            if node.op_type == "Shape":
+                if not ins or any(d is None for d in static.get(ins[0], [None])):
+                    continue
+                a = {x.name: onnx.helper.get_attribute_value(x) for x in node.attribute}
+                shape = np.array(static[ins[0]], dtype=np.int64)
+                outs = [shape[a.get("start", 0):a.get("end", len(shape))]]
+            else:
+                if not all(t in inits for t in ins):
+                    continue
+                try:
+                    outs = ReferenceEvaluator(node).run(None, {t: inits[t] for t in ins})
+                except Exception:  # noqa: BLE001 - a node the reference cannot run is left to the parser
+                    continue
+                if not all(np.asarray(o).dtype in (np.int32, np.int64) for o in outs):
+                    continue
+            for name, v in zip(node.output, outs):
+                inits[name] = np.asarray(v)
+                folded_values.append(name)
+            folded.add(node.output[0])
+            progress = True
+        if not progress:
+            return folded
+
+def float_lut(fn, in_scale: float, in_zp: int, out_scale: float, out_zp: int) -> list:
+    """The 256-entry int8 table of fn as ONNX Runtime evaluates it between a
+    DequantizeLinear and a QuantizeLinear: each int8 input dequantized in
+    float32, fn in float32, divided by the output scale and rounded half to
+    even onto the output grid. Entry k is the output for the input k - 128."""
+    import numpy as np
+    f = np.float32
+    x = (np.arange(-128, 128, dtype=np.float32) - f(in_zp)) * f(in_scale)
+    y = np.asarray(fn(x), dtype=np.float32)
+    return [int(v) for v in np.clip(np.rint(y / f(out_scale)) + int(out_zp), -128, 127)]
+
+
+def requantize_lut(in_scale: float, in_zp: int, out_scale: float, out_zp: int) -> list:
+    """DequantizeLinear then QuantizeLinear onto another grid, as a table."""
+    return float_lut(lambda x: x, in_scale, in_zp, out_scale, out_zp)
+
+
+def leaky_relu_lut(alpha: float, in_scale: float, in_zp: int, out_scale: float, out_zp: int) -> list:
+    """LeakyRelu's table: ONNX Runtime fuses DequantizeLinear -> LeakyRelu ->
+    QuantizeLinear into QLinearLeakyRelu, whose table is this float32
+    evaluation (checked against ONNX Runtime for every input in the tests)."""
+    import numpy as np
+    a = np.float32(alpha)
+    return float_lut(lambda x: np.where(x >= 0, x, x * a), in_scale, in_zp, out_scale, out_zp)
 
 
 def gelu_lut(in_scale: float, in_zp: int, out_scale: float, out_zp: int, approximate: bool) -> list:
@@ -1129,7 +2052,7 @@ def check_layer_graph(graph, inits, layers: list[OnnxQuantizedLayer]) -> None:
     written: dict[str, int] = {}
     for i, layer in enumerate(layers):
         reads = [(layer.input_name, layer.input_scale, layer.input_zp)]
-        if layer.op_type in ("Add", "Mul") and layer.weight is None:
+        if layer.op_type in ("Add", "Mul", "Sub", "Maximum", "Minimum", "BatchMatMul") and layer.weight is None:
             reads.append((layer.input_b_name, layer.input_b_scale, layer.input_b_zp))
         if layer.op_type == "Concat":
             reads = list(layer.inputs)
@@ -1648,10 +2571,10 @@ _BLOB_PER_CHANNEL = ("QConv2DPerChannel", "QPointwiseConv2DPerChannel", "QDenseP
 _BLOB_PALETTE = ("QDensePalettized", "QConv2DPalettized", "QDepthwiseConv2DPalettized")
 _BLOB_LAYER_TYPES = (_BLOB_PER_TENSOR + _BLOB_PER_CHANNEL + _BLOB_PALETTE
                      + ("QAvgPool2D", "QGlobalAvgPool2D", "QAdd", "QAddBroadcast", "QMul", "QMulBroadcast",
-                        "QSoftmax", "QConcatSliceRequantized"))
+                        "QSoftmax", "QConcatSliceRequantized", "QLstmSequence", "QSvdf"))
 _BLOB_DATA_SUFFIX = (("_REQUANTIZERS", "requantizers"), ("_REQUANTIZER", "requantizer"), ("_WEIGHTS", "weights"),
                      ("_BIASES", "biases"), ("_INDICES", "indices"), ("_VALUES", "values"), ("_LUT", "lut"),
-                     ("_B", "b"))
+                     ("_B", "b"), ("_RECURRENT", "recurrent"), ("_TIME", "time"))
 _STATIC_DECL = re.compile(r"static (\w+): (.+?) = (.*?);?\s*$", re.S)
 
 
@@ -1713,8 +2636,10 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
                 suffix = next((sfx for end, sfx in _BLOB_DATA_SUFFIX if name.endswith(end)), None)
                 if suffix is None:
                     raise ValueError(f"{layer.name}: no blob field for the static {name}")
-                if suffix == "weights":
-                    rust_type[by["weights"].name] = f"&'a {ty}"
+                if suffix in ("weights", "recurrent", "time") and by[suffix].kind == "i8v":
+                    rust_type[by[suffix].name] = f"&'a {ty}"
+                elif by[suffix].kind in ("i32a", "i16a") and ty.startswith("[["):
+                    rust_type[by[suffix].name] = ty    # decoded into a nested array
                 use = f"params.{member(suffix)}"
                 if by[suffix].kind not in ("i8v",):
                     use = "&" + use
@@ -1761,6 +2686,35 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
             elif base == "QSoftmax":
                 init = (f"QSoftmax {{ input_multiplier: self.{member('multiplier')}, "
                         f"input_left_shift: self.{member('left_shift')}, diff_min: self.{member('diff_min')} }}")
+            elif base == "QLstmSequence":
+                def arr(key, m=member):
+                    return "[" + ", ".join(f"self.{m(f'{key}_{k}')}" for k in range(4)) + "]"
+                scalars = ", ".join(f"{field}: self.{member(key)}" for field, key in (
+                    ("forget_cell_multiplier", "ForgetCellMultiplier"), ("forget_cell_shift", "ForgetCellShift"),
+                    ("input_cell_multiplier", "InputCellMultiplier"), ("input_cell_shift", "InputCellShift"),
+                    ("cell_tanh_multiplier", "CellTanhMultiplier"), ("cell_tanh_shift", "CellTanhShift"),
+                    ("output_multiplier", "OutputMultiplier"), ("output_shift", "OutputShift"),
+                    ("cell_clip", "CellClip")))
+                # The zero points are int32 fields checked to -128..=127.
+                init = (f"QLstmSequence {{ input_weights: self.{member('weights')}, "
+                        f"recurrent_weights: self.{member('recurrent')}, biases: &self.{member('biases')}, "
+                        f"input_zero_point: self.{member('InputZeroPoint')} as i8, "
+                        f"hidden_zero_point: self.{member('HiddenZeroPoint')} as i8, "
+                        f"input_multipliers: {arr('InputMultipliers')}, input_shifts: {arr('InputShifts')}, "
+                        f"recurrent_multipliers: {arr('RecurrentMultipliers')}, "
+                        f"recurrent_shifts: {arr('RecurrentShifts')}, {scalars} }}")
+            elif base == "QSvdf":
+                time = by["time"]
+                init = (f"QSvdf {{ feature_weights: self.{member('weights')}, "
+                        f"time_weights: {'self.' if time.kind == 'i8v' else '&self.'}{member('time')}, "
+                        f"biases: &self.{member('biases')}, "
+                        f"input_zero_point: self.{member('InputZeroPoint')} as i8, "
+                        f"state_zero_point: self.{member('StateZeroPoint')}, "
+                        f"output_zero_point: self.{member('OutputZeroPoint')} as i8, "
+                        f"feature_multiplier: self.{member('FeatureMultiplier')}, "
+                        f"feature_shift: self.{member('FeatureShift')}, "
+                        f"output_multiplier: self.{member('OutputMultiplier')}, "
+                        f"output_shift: self.{member('OutputShift')} }}")
             elif base == "QConcatSliceRequantized":
                 init = (f"QConcatSliceRequantized {{ input_zero_point: self.{member(sl + 'input_zp')}, "
                         f"{rq_one} }}")
@@ -1785,6 +2739,7 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
               "#[derive(Clone, Debug)]",
               "pub struct Params<'a> {"]
     binds = []
+    nested: set = set()   # element types decoded into nested arrays (blob_*_array2 helpers)
     for f, off in zip(fields, offsets):
         m = _blob_field_name(f.name)
         if f.kind == "i8v":
@@ -1795,8 +2750,17 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
             get = f"blob_view{len(dims)}::<{', '.join(str(d) for d in dims)}>(p, {off})"
         elif f.kind == "u8v":
             ty, get = f"[u8; {f.count}]", f"weight_blob::u8_array::<{f.count}>(p, {off})"
-        elif f.kind == "i32a":
-            ty, get = f"[i32; {f.count}]", f"weight_blob::i32_array::<{f.count}>(p, {off})"
+        elif f.kind in ("i32a", "i16a"):
+            et = "i32" if f.kind == "i32a" else "i16"
+            ty = rust_type.get(f.name, f"[{et}; {f.count}]")
+            dims = [int(d) for d in re.findall(r"; (\d+)\]", ty)][::-1]
+            if math.prod(dims) != f.count:
+                raise ValueError(f"{f.name}: {ty} holds {math.prod(dims)} values, the blob {f.count}")
+            if len(dims) == 1:
+                get = f"weight_blob::{et}_array::<{f.count}>(p, {off})"
+            else:
+                get = f"blob_{et}_array2::<{dims[0]}, {dims[1]}>(p, {off})"
+                nested.add(et)
         elif f.kind == "rqa":
             ty, get = f"[Requantizer; {f.count}]", f"weight_blob::requantizer_array::<{f.count}>(p, {off})"
         elif f.kind == "rq":
@@ -1841,6 +2805,12 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
                "}",
                "",
                "impl Params<'_> {"] + ["    " + m if m else m for m in methods] + ["}", ""]
+    for et in sorted(nested):
+        params += [f"/// `[[{et}; B]; A]` decoded from byte `at` of the payload (C++ `readInt{et[1:]}s`).",
+                   f"fn blob_{et}_array2<const A: usize, const B: usize>(p: &[i8], at: usize) -> Option<[[{et}; B]; A]> {{",
+                   f"    let mut out = [[0; B]; A];",
+                   f"    weight_blob::read_{et}s(p, at, out.as_flattened_mut()).then_some(out)",
+                   "}", ""]
     weight_bytes = sum(bl.weight_bytes for bl in blob_layers)
     return dict(decls=kept, chunks=new_chunks, params=params + BLOB_VIEWS, weight_bytes=weight_bytes,
                 layout_hash=layout_hash, payload_size=payload_size)
@@ -2391,6 +3361,15 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     if any(_is_general_conv(l) for l in layers) and (wide or int4_conv or streaming or palette_bits is not None):
         raise ValueError("a dilated or grouped convolution (QConv2DGeneral) takes int8 activations and weights; "
                          "it excludes activation_bits=16, int4_conv, palette_bits and streaming")
+    if any(l.op_type == "SVDF" for l in layers) and (wide or streaming or trainable is not None):
+        # tinymind (C++)'s emit_model_header's check (its detection option has
+        # no counterpart here: a detection step is a record, refused below).
+        svdf = next(l for l in layers if l.op_type == "SVDF")
+        raise ValueError(f"{svdf.name}: an SVDF keeps a state between calls; it takes int8 activations "
+                         "and excludes activation_bits=16, streaming, trainable and detection")
+    if any(l.op_type == "SVDF" for l in layers) and any(l.op_type == "DetectionPostProcess" for l in layers):
+        raise ValueError("an SVDF keeps a state between calls; it takes int8 activations and excludes "
+                         "activation_bits=16, streaming, trainable and detection")
     cg = _codegen() if (wide or int4_dense or int4_conv or palette_bits is not None or weights_blob) else None
     act = "i16" if wide else "i8"
     if wide and not native:
@@ -2401,6 +3380,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                                  "(a TFLite pool, mean, fixed-point activation table, softmax beta or "
                                  "fused-activation clamp)")
     uses_mean = False
+    stateful: list = []  # (State field, layer static, Rust type, zeros) per SVDF
     detection = None  # (anchors, max detections, box stride, class columns) of a final detection step
     flat_reads: dict = {}  # (reader, tensor) -> the shape a whole-tensor Concat reads it as
     stream = None
@@ -2855,6 +3835,97 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"        *x = {fn('*x')};")
             body.append("    }")
             continue
+        elif layer.op_type in ("LSTMSequence", "SVDF", "Slice"):
+            # TFLite's sequence layers and slices (tinymind (C++) v24.0): each
+            # reads its input with its own dimensions, which the arena's views
+            # give (a stack value cannot be reinterpreted on Rust 1.85).
+            if not arena:
+                raise ValueError(f"{layer.name}: a {layer.op_type} needs the arena option")
+            if wide:
+                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
+            if layer.op_type == "LSTMSequence":
+                steps_t, n_in, hid = g["TimeSteps"], g["NumInputs"], g["NumHidden"]
+                in_dims, out_shape = ("map", 1, steps_t, n_in), ("map", 1, steps_t, hid)
+            elif layer.op_type == "SVDF":
+                n_in = g["NumInputs"]
+                in_dims, out_shape = ("vec", n_in), ("vec", g["NumUnits"])
+            else:
+                outer, axis, inner = g["Outer"], g["AxisIn"], g["Inner"]
+                in_dims, out_shape = ("map", outer, axis, inner), ("map", outer, g["Length"], inner)
+            if x < 0:
+                if -1 not in shapes:
+                    shapes[-1] = in_dims
+                elif shapes[-1] != in_dims:
+                    raise ValueError(f"{layer.name}: reads the model's input {_shape_text(shapes[-1])} as "
+                                     f"{_shape_text(in_dims)}")
+            else:
+                if x not in shapes or int(np.prod(shapes[x][1:])) != int(np.prod(in_dims[1:])):
+                    raise ValueError(f"{layer.name}: {label(x)} does not hold {int(np.prod(in_dims[1:]))} values")
+                if shapes[x] != in_dims:
+                    flat_reads[(i, x)] = in_dims
+            if layer.op_type == "LSTMSequence":
+                tag = f"LSTM{i}"
+                w = np.asarray(layer.weight).reshape(-1)
+                split = 4 * hid * n_in
+                weight_bytes += int(w.size)
+                decls.append(f"/// {what}: TFLite's integer LSTM over {steps_t} time steps, {n_in} inputs -> "
+                             f"{hid} hidden units (gates i, f, g, o), every step's hidden state out"
+                             + (f", the cell clipped to +-{g['CellClip']}" if g["CellClip"] else "") + ".")
+                decls.append(f"static {tag}_WEIGHTS: {_rust_type((4, hid, n_in))} = "
+                             f"{_rust_nested(w[:split].reshape(4, hid, n_in))};")
+                decls.append(f"static {tag}_RECURRENT: {_rust_type((4, hid, hid))} = "
+                             f"{_rust_nested(w[split:].reshape(4, hid, hid))};")
+                decls.append(f"static {tag}_BIASES: [[i32; {hid}]; 4] = "
+                             f"{_rust_nested(np.asarray(layer.bias).reshape(4, hid))};")
+
+                def arr(key):
+                    return "[" + ", ".join(str(int(v)) for v in g[key]) + "]"
+                decls.append(f"static {tag}: QLstmSequence<'static, {n_in}, {hid}> = QLstmSequence {{ "
+                             f"input_weights: &{tag}_WEIGHTS, recurrent_weights: &{tag}_RECURRENT, "
+                             f"biases: &{tag}_BIASES, input_zero_point: {layer.input_zp}, "
+                             f"hidden_zero_point: {layer.output_zp}, "
+                             f"input_multipliers: {arr('InputMultipliers')}, input_shifts: {arr('InputShifts')}, "
+                             f"recurrent_multipliers: {arr('RecurrentMultipliers')}, "
+                             f"recurrent_shifts: {arr('RecurrentShifts')}, "
+                             f"forget_cell_multiplier: {g['ForgetCellMultiplier']}, "
+                             f"forget_cell_shift: {g['ForgetCellShift']}, "
+                             f"input_cell_multiplier: {g['InputCellMultiplier']}, "
+                             f"input_cell_shift: {g['InputCellShift']}, "
+                             f"cell_tanh_multiplier: {g['CellTanhMultiplier']}, "
+                             f"cell_tanh_shift: {g['CellTanhShift']}, "
+                             f"output_multiplier: {layer.multipliers[0]}, output_shift: {layer.shifts[0]}, "
+                             f"cell_clip: {g['CellClip']} }};\n")
+                call = f"{tag}.forward(&{{x0}}[0], &mut {{y}}[0])"
+            elif layer.op_type == "SVDF":
+                tag = f"SVDF{i}"
+                units, rank, memory = g["NumUnits"], g["Rank"], g["MemorySize"]
+                filters = units * rank
+                st = "i16" if g["StateBits"] == 16 else "i8"
+                weight_bytes += int(layer.weight.size) + int(layer.time_weight.size) * g["StateBits"] // 8
+                decls.append(f"/// {what}: TFLite's SVDF, {n_in} inputs -> {units} units of rank {rank} over the "
+                             f"last {memory} frames, {st} state (`State::{sanitize(layer.name)}`).")
+                decls.append(f"static {tag}_WEIGHTS: {_rust_type((filters, n_in))} = "
+                             f"{_rust_nested(np.asarray(layer.weight).reshape(filters, n_in))};")
+                decls.append(f"static {tag}_TIME: {_rust_type((filters, memory), st)} = "
+                             f"{_rust_nested(np.asarray(layer.time_weight).reshape(filters, memory))};")
+                decls.append(f"static {tag}_BIASES: [i32; {units}] = {_rust_nested(np.asarray(layer.bias))};")
+                decls.append(f"static {tag}: QSvdf<'static, {st}, {n_in}, {units}, {rank}, {memory}, {filters}> = "
+                             f"QSvdf {{ feature_weights: &{tag}_WEIGHTS, time_weights: &{tag}_TIME, "
+                             f"biases: &{tag}_BIASES, input_zero_point: {layer.input_zp}, "
+                             f"state_zero_point: {g['StateZeroPoint']}, output_zero_point: {layer.output_zp}, "
+                             f"feature_multiplier: {g['FeatureMultiplier']}, feature_shift: {g['FeatureShift']}, "
+                             f"output_multiplier: {layer.multipliers[0]}, output_shift: {layer.shifts[0]} }};\n")
+                stateful.append((sanitize(layer.name), tag, f"[[{st}; {memory}]; {filters}]", f"[[0; {memory}]; {filters}]"))
+                call = f"{tag}.forward({{x0}}, &mut state.{sanitize(layer.name)}, {{y}})"
+            else:
+                tag = f"SLICE{i}"
+                decls.append(f"/// {what}: values {g['Offset']}..{g['Offset'] + g['Length']} of an axis of {axis} "
+                             f"({outer} x {axis} x {inner} -> {outer} x {g['Length']} x {inner}), copied.")
+                decls.append(f"static {tag}: QSlice<{g['Offset']}> = QSlice;\n")
+                call = f"{tag}.forward({{x0}}, {{y}})"
+            shapes[i] = out_shape
+            steps.append((i, "into", call, None))
+            continue
         elif layer.op_type == "DetectionPostProcess":
             # TFLite_Detection_PostProcess, as tinymind (C++)'s generator
             # writes it (its _emit_detection: the same tables and constants),
@@ -3067,7 +4138,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
 
     # The last value is the function's value (clippy::let_and_return).
     last = val(n - 1)
-    if body[-1].startswith(f"    let {last} = ") and body[-1].endswith(";"):
+    if body and body[-1].startswith(f"    let {last} = ") and body[-1].endswith(";"):
         body[-1] = "    " + body[-1][len(f"    let {last} = "):-1]
     else:
         body.append(f"    {last}")
@@ -3222,6 +4293,35 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                   f"pub const INPUT_LAST_READER: usize = {input_last};",
                   ""]
     lines += decls
+    if stateful:
+        lines += ["/// What the model keeps between calls, as TFLite Micro keeps its variable tensors",
+                  "/// between `Invoke()` calls: each SVDF layer's history of its last values per filter,",
+                  "/// oldest first. Owned by the caller; [`reset`] it before the first frame, and again",
+                  "/// to start a new stream.",
+                  "#[derive(Clone, Debug, PartialEq, Eq)]",
+                  "pub struct State {"]
+        for field, tag, ty, _ in stateful:
+            lines += [f"    /// `{field}`'s history, `[filter][m]`.", f"    pub {field}: {ty},"]
+        lines += ["}", "",
+                  "impl State {",
+                  "    /// A state of zeros; [`reset`] gives the one TFLite Micro starts from.",
+                  "    pub const fn new() -> Self {",
+                  "        Self {"]
+        lines += [f"            {field}: {zeros}," for field, _, _, zeros in stateful]
+        lines += ["        }", "    }", "}", "",
+                  "impl Default for State {",
+                  "    fn default() -> Self {",
+                  "        Self::new()",
+                  "    }",
+                  "}", ""]
+        rp = "params: &Params<'_>, " if weights_blob else ""
+        lines += ["/// Write TFLite Micro's initial state (each SVDF history at its zero point for an",
+                  "/// int8 state, 0 for an int16 one).",
+                  f"pub fn reset({rp}state: &mut State) {{"]
+        for field, tag, _, _ in stateful:
+            layer_ref = f"params.{tag.lower()}()" if weights_blob else tag
+            lines.append(f"    {layer_ref}.reset(&mut state.{field});")
+        lines += ["}", ""]
     if weights_blob:
         lines += blob["params"]
     if train is not None:
@@ -3267,6 +4367,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             hooked.append(f"    hook.after({i}, {out_slices[i]});")
         out_zeros = _zeros(shapes[n - 1][1:], act)
         params_ty = "Params<'_>" if weights_blob else "Trainable"
+        sp = "state: &mut State, " if stateful else ""
+        sa = "state, " if stateful else ""
         if stream is None and (weights_blob or train is not None):
             lines += (["/// Run the network with the bound `params` on an input on their input grid, with",
                        "/// every intermediate activation in `arena` (its contents need not be kept between",
@@ -3274,14 +4376,15 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                       ["/// Run the network with the trained values in `params` on an input in the `INPUT`",
                        "/// grid, with every intermediate activation in `arena` (`backward` reads it after",
                        "/// this call; otherwise its contents need not be kept between calls)."]) + [
-                      f"pub fn forward(params: &{params_ty}, input: &Input, arena: &mut Arena) -> Output {{",
-                      "    forward_with_hook(params, input, arena, &mut NoHook)",
+                      f"pub fn forward(params: &{params_ty}, input: &Input, {sp}arena: &mut Arena) -> Output {{",
+                      f"    forward_with_hook(params, input, {sa}arena, &mut NoHook)",
                       "}",
                       "",
                       "/// [`forward`], calling `hook` around every layer.",
                       "pub fn forward_with_hook<H: Hook>(",
                       f"    params: &{params_ty},",
                       "    input: &Input,",
+                      *(["    state: &mut State,"] if stateful else []),
                       "    arena: &mut Arena,",
                       "    hook: &mut H,",
                       ") -> Output {",
@@ -3296,6 +4399,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                       "    layer: usize,",
                       f"    params: &{params_ty},",
                       "    input: &Input,",
+                      *(["    state: &mut State,"] if stateful else []),
                       "    arena: &mut Arena,",
                       "    output: &mut Output,",
                       ") {",
@@ -3341,13 +4445,16 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             lines += ["        _ => {}", "    }", "}"]
         elif stream is None:
             lines += ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
-                      "/// activation in `arena` (its contents need not be kept between calls).",
-                      "pub fn forward(input: &Input, arena: &mut Arena) -> Output {",
-                      "    forward_with_hook(input, arena, &mut NoHook)",
+                      "/// activation in `arena` (its contents need not be kept between calls)"
+                      + ("." if not stateful else ";"),
+                      *(["/// `state` carries each SVDF's history from one call (one frame) to the next."]
+                        if stateful else []),
+                      f"pub fn forward(input: &Input, {sp}arena: &mut Arena) -> Output {{",
+                      f"    forward_with_hook(input, {sa}arena, &mut NoHook)",
                       "}",
                       "",
                       "/// [`forward`], calling `hook` around every layer.",
-                      "pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H) -> Output {",
+                      f"pub fn forward_with_hook<H: Hook>(input: &Input, {sp}arena: &mut Arena, hook: &mut H) -> Output {{",
                       f"    let mut out = {out_zeros};",
                       "    let output = &mut out;"] + hooked + ["    out", "}", ""]
             lines += ["/// Run one layer of [`forward`]: calling it for layer 0, 1, ..., `LAYER_NAMES.len() - 1`",
@@ -3355,7 +4462,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                       "/// work can be spread across ticks or between other tasks. `arena` must be left",
                       "/// alone between the calls, and `input` must stay the same until layer",
                       "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.",
-                      "pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mut Output) {",
+                      f"pub fn forward_layer(layer: usize, input: &Input, {sp}arena: &mut Arena, output: &mut Output) {{",
                       "    match layer {"]
             for i in range(n):
                 lines += [f"        {i} => {{"] + indent(chunks[i], "            ") + ["        }"]

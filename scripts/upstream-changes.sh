@@ -74,6 +74,9 @@ PORTED=(
   cpp/qpad.hpp
   cpp/qlstm.hpp
   cpp/qgru.hpp
+  cpp/qlstmsequence.hpp
+  cpp/qsvdf.hpp
+  cpp/qlayout.hpp
   cpp/qconcat.hpp
   cpp/qconvgeneral.hpp
   cpp/qconvtranspose2d.hpp

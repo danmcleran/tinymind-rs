@@ -83,7 +83,7 @@ class MemoryPlan:
     offsets: dict            # layer index -> arena offset of its output
     arena_size: int          # bytes the planned arena needs
     unshared_size: int       # bytes if every output had its own buffer
-    lower_bound: int         # bytes live at the busiest layer; no plan beats it
+    lower_bound: int         # bytes live at the busiest layer (an overlapped pair at its least); no plan beats it
     alignment: int
 
 
@@ -93,14 +93,135 @@ def _align(n: int, alignment: int) -> int:
 
 # Records whose kernel reads element j before it writes element j and touches
 # no other element, so the output may overwrite an input of the same size.
-IN_PLACE_OPS = ("Relu", "Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Gelu", "Add", "Mul")
+IN_PLACE_OPS = ("Relu", "Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Gelu", "Add", "Mul", "Sub", "Maximum",
+                "Minimum", "LeakyRelu", "PRelu", "Lookup")
 
 # Element-wise activations a 256-entry int8 table computes (layer.lut).
-LUT_OPS = ("Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Gelu")
+LUT_OPS = ("Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Gelu", "LeakyRelu", "Lookup")
+
+
+def _place_first_fit(buffers) -> None:
+    """TFLite Micro's greedy-by-size: the largest buffer first, each at the
+    lowest aligned offset that overlaps no buffer it is live beside."""
+    placed: list[PlannedBuffer] = []
+    for buf in sorted(buffers, key=lambda b: (-b.size, b.first)):
+        clashes = sorted((p for p in placed if p.first <= buf.last and buf.first <= p.last),
+                         key=lambda p: p.offset)
+        offset = 0
+        for p in clashes:
+            if offset + buf.size <= p.offset:
+                break
+            offset = max(offset, p.offset + p.size)
+        buf.offset = offset
+        placed.append(buf)
+
+
+def _place_overlapping(buffers, below: dict) -> None:
+    """Greedy-by-size placement where some pairs may share bytes.
+
+    below maps id(buffer) to [(source buffer, d)]: the buffer holds a layer's
+    output that may lie over that source, its input, as long as it starts at
+    least d bytes below it (cpp/qoverlap.hpp); the two are live together only
+    during that layer. Offsets may go negative while placing, since an output
+    goes below its input, and are shifted to start at 0 at the end. Each
+    buffer takes the candidate offset that keeps the arena's extent smallest.
+    """
+    above: dict = {}
+    for b in buffers:
+        for src, d in below.get(id(b), ()):
+            above.setdefault(id(src), []).append((b, d))
+    placed: list[PlannedBuffer] = []
+    placed_ids: set = set()
+    lo, hi = 0, 0
+    for buf in sorted(buffers, key=lambda b: (-b.size, b.first)):
+        clashes = [p for p in placed if p.first <= buf.last and buf.first <= p.last]
+        under = {id(q): d for q, d in below.get(id(buf), ()) if id(q) in placed_ids}
+        over = {id(q): d for q, d in above.get(id(buf), ()) if id(q) in placed_ids}
+
+        def fits(x: int) -> bool:
+            for p in clashes:
+                if x + buf.size <= p.offset or p.offset + p.size <= x:
+                    continue
+                if id(p) in under and x <= p.offset - under[id(p)]:
+                    continue
+                if id(p) in over and x >= p.offset + over[id(p)]:
+                    continue
+                return False
+            return True
+
+        candidates = {0}
+        for p in clashes:
+            candidates.add(p.offset + p.size)
+            candidates.add(p.offset - buf.size)
+            if id(p) in under:
+                candidates.add(p.offset - under[id(p)])
+            if id(p) in over:
+                candidates.add(p.offset + over[id(p)])
+        best = None
+        for x in sorted(candidates, key=lambda c: (max(hi, c + buf.size) - min(lo, c) if placed
+                                                   else buf.size, abs(c), c)):
+            if fits(x):
+                best = x
+                break
+        buf.offset = best
+        lo = min(lo, best) if placed else best
+        hi = max(hi, best + buf.size) if placed else best + buf.size
+        placed.append(buf)
+        placed_ids.add(id(buf))
+    for b in buffers:
+        b.offset -= lo
+
+
+def overlap_displacement(layer, elem: int, band_rows: Optional[int] = None) -> Optional[int]:
+    """The bytes a layer's output must start below its input to overlap it
+    (QOverlap<Layer>::displacement() in cpp/qoverlap.hpp), or None for a
+    layer whose kernel rereads its whole input (depthwise, pointwise, global
+    pooling, dilated or grouped convolutions). The caller excludes int4 and
+    palettized convolutions.
+
+    band_rows: the displacement of a depthwise or pointwise layer run in
+    bands of that many output rows (QBanded in cpp/qbanded.hpp), or None for
+    a layer with fewer output rows than that or of another kind; the other
+    layers then give None."""
+    op = layer.op_type
+    g = layer.geometry or {}
+    if band_rows is not None:
+        if op == "Conv" and _is_pointwise(layer):
+            out_c = g["NumFilters"]
+        elif op in ("DepthwiseConv", "AveragePool") and not _is_general_conv(layer):
+            out_c = g["InputChannels"]
+        else:
+            return None
+    elif op == "Conv":
+        if _is_general_conv(layer) or _is_pointwise(layer):
+            return None
+        out_c = g["NumFilters"]
+    elif op == "MaxPool":
+        out_c = g["InputChannels"]
+    elif op == "AvgPool2D":
+        if g["KernelHeight"] == g["InputHeight"] and g["KernelWidth"] == g["InputWidth"] and not _pool_pads(g):
+            return None
+        out_c = g["InputChannels"]
+    else:
+        return None
+    h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
+    pad_top = g.get("PadTop", 0)
+    out_h = (h + pad_top + g.get("PadBottom", 0) - g["KernelHeight"]) // g["StrideH"] + 1
+    out_w = (w + g.get("PadLeft", 0) + g.get("PadRight", 0) - g["KernelWidth"]) // g["StrideW"] + 1
+    row_in, row_out = w * c * elem, out_w * out_c * elem
+    band = 1 if band_rows is None else band_rows
+    if band >= out_h:
+        return None if band_rows is not None else 0
+    worst = 0
+    for r in range((out_h + band - 1) // band):
+        dead = min(h, max(0, r * band * g["StrideH"] - pad_top))
+        worst = max(worst, min(out_h, (r + 1) * band) * row_out - dead * row_in)
+    return worst
 
 
 def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
-                skip: frozenset = frozenset(), last_scratch: int = 0, keep: frozenset = frozenset()) -> MemoryPlan:
+                skip: frozenset = frozenset(), last_scratch: int = 0, keep: frozenset = frozenset(),
+                overlap: Optional[dict] = None) -> MemoryPlan:
     """Give every intermediate output an offset into one arena.
 
     A layer's output is live from the layer that writes it to the last layer
@@ -119,6 +240,13 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
     each at the lowest aligned offset that overlaps no buffer it is live
     beside. The result is never above the unshared total and is usually at
     or near lower_bound, the bytes live during the busiest layer.
+
+    overlap maps a layer index to the bytes its output must start below its
+    input to share bytes with it (overlap_displacement). When that input dies
+    at the layer, the pair may overlap; the planner then also places with
+    overlaps allowed and keeps whichever arena is smaller, so a model never
+    gets a larger arena than without them. lower_bound counts the bytes an
+    overlapped pair needs at the least, max(output, displacement + input).
     """
     n = len(layers)
     last_use = {i: i for i in range(n)}
@@ -157,20 +285,40 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
         buffers.append(target)
         owner[n - 1] = target
 
-    placed: list[PlannedBuffer] = []
-    for buf in sorted(buffers, key=lambda b: (-b.size, b.first)):
-        clashes = sorted((p for p in placed if p.first <= buf.last and buf.first <= p.last),
-                         key=lambda p: p.offset)
-        offset = 0
-        for p in clashes:
-            if offset + buf.size <= p.offset:
-                break
-            offset = max(offset, p.offset + p.size)
-        buf.offset = offset
-        placed.append(buf)
+    # Pairs that may overlap: a layer with a displacement whose one input is
+    # an activation that dies with it.
+    below: dict = {}
+    saving = {}
+    for i, d in (overlap or {}).items():
+        if i not in owner or d is None:
+            continue
+        srcs = layers[i].sources
+        if len(srcs) != 1 or srcs[0] < 0 or srcs[0] not in owner:
+            continue
+        out_buf, in_buf = owner[i], owner[srcs[0]]
+        if in_buf.last != i or out_buf.first != i or out_buf is in_buf:
+            continue
+        d = _align(d, alignment)
+        if d >= out_buf.size:
+            continue  # the output would clear its input anyway: nothing to share
+        below.setdefault(id(out_buf), []).append((in_buf, d))
+        saving[i] = out_buf.size + in_buf.size - max(out_buf.size, d + in_buf.size)
 
+    _place_first_fit(buffers)
     arena = max((b.offset + b.size for b in buffers), default=0)
-    lower = max((sum(b.size for b in buffers if b.first <= t <= b.last) for t in range(n)), default=0)
+    if below and any(v > 0 for v in saving.values()):
+        first_fit = [b.offset for b in buffers]
+        for b in buffers:
+            b.offset = None
+        _place_overlapping(buffers, below)
+        overlapped = max((b.offset + b.size for b in buffers), default=0)
+        if overlapped < arena:
+            arena = overlapped
+        else:
+            for b, x in zip(buffers, first_fit):
+                b.offset = x
+    lower = max((sum(b.size for b in buffers if b.first <= t <= b.last) - saving.get(t, 0) for t in range(n)),
+                default=0)
     unshared = (sum(_align(sizes[i], alignment) for i in range(n - 1) if i not in skip)
                 + (_align(last_scratch, alignment) if last_scratch else 0))
     offsets = {i: owner[i].offset for i in owner}
@@ -178,8 +326,21 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
                       unshared_size=unshared, lower_bound=lower, alignment=alignment)
 
 
-def check_plan(plan: MemoryPlan) -> None:
-    """Raise AssertionError if two buffers that are live together overlap."""
+def check_plan(plan: MemoryPlan, layers=None, overlap: Optional[dict] = None) -> None:
+    """Raise AssertionError if two buffers that are live together overlap,
+    other than a layer's output lying at least its displacement below its
+    input (overlap, as given to plan_memory)."""
+    allowed = {}
+    for i, d in (overlap or {}).items():
+        if d is None or layers is None or i not in plan.offsets or len(layers[i].sources) != 1:
+            continue
+        j = layers[i].sources[0]
+        if j in plan.offsets:
+            allowed[(i, j)] = _align(d, plan.alignment)
+    owners = {}
+    for b in plan.buffers:
+        for i in b.layers:
+            owners.setdefault(id(b), []).append(i)
     for a in plan.buffers:
         assert a.offset >= 0 and a.offset % plan.alignment == 0, a
         for b in plan.buffers:
@@ -187,7 +348,14 @@ def check_plan(plan: MemoryPlan) -> None:
                 continue
             live_together = a.first <= b.last and b.first <= a.last
             disjoint = a.offset + a.size <= b.offset or b.offset + b.size <= a.offset
-            assert not live_together or disjoint, (a, b)
+            if not live_together or disjoint:
+                continue
+            # a holds an overlapped output and b its input.
+            ok = any((i, j) in allowed and b.offset - a.offset >= allowed[(i, j)]
+                     for i in owners.get(id(a), ()) for j in owners.get(id(b), ()))
+            ok = ok or any((i, j) in allowed and a.offset - b.offset >= allowed[(i, j)]
+                           for i in owners.get(id(b), ()) for j in owners.get(id(a), ()))
+            assert ok, (a, b)
 
 
 # ----------------------------------------------------------------------------
@@ -436,7 +604,159 @@ def output_size(layer, sizes: dict) -> int:
         return g["OutputHeight"] * g["OutputWidth"] * g["NumFilters"]
     if layer.op_type == "DetectionPostProcess":
         return 0        # writes the caller's QDetections, not an activation
+    if layer.op_type == "Pad":
+        return math.prod(_pad_output_shape(g))
+    if layer.op_type in ("ReduceMax", "ArgMax"):
+        return g["Outer"] * g["Inner"]
+    if layer.op_type in RESIZE_OPS:
+        return g["OutputHeight"] * g["OutputWidth"] * g["InputChannels"]
+    if layer.op_type == "Slice":
+        return g["Outer"] * g["Length"] * g["Inner"]
+    if layer.op_type == "BatchMatMul":
+        return g["Batches"] * g["M"] * g["N"]
+    if layer.op_type == "LSTMSequence":
+        return g["TimeSteps"] * g["NumHidden"]
+    if layer.op_type == "SVDF":
+        return g["NumUnits"]
     return sizes[layer.sources[0]]
+
+
+def _pad_output_shape(g: dict) -> tuple:
+    return (g["InputHeight"] + g["PadTop"] + g["PadBottom"], g["InputWidth"] + g["PadLeft"] + g["PadRight"],
+            g["InputChannels"] + g["PadChannelFront"] + g["PadChannelBack"])
+
+
+def _pad_typedef(g: dict, nm: str) -> str:
+    return (f"typedef tinymind::QPad2D<int8_t, {g['InputHeight']}, {g['InputWidth']}, {g['InputChannels']}, "
+            f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}, {g['PadChannelFront']}, "
+            f"{g['PadChannelBack']}> {nm}_type;")
+
+
+RESIZE_OPS = ("ResizeNearest", "ResizeBilinear")
+
+
+def _f32(v: float) -> float:
+    import struct
+    return struct.unpack("<f", struct.pack("<f", v))[0]
+
+
+def nearest_indices(in_size: int, out_size: int, align_corners: bool, half_pixel_centers: bool) -> list:
+    """TFLite's GetNearestNeighbor for every output coordinate, evaluated in
+    float32 as TFLite evaluates it. A float32 quotient or product rounded to
+    the nearest float32 is the double one rounded once more, which is exact
+    here: the double quotient of two small integers, and the product of two
+    float32 values, are rounded only once to float32."""
+    if align_corners and out_size > 1:
+        scale = _f32(_f32(in_size - 1) / _f32(out_size - 1))
+    else:
+        scale = _f32(_f32(in_size) / _f32(out_size))
+    offset = 0.5 if half_pixel_centers else 0.0
+    out = []
+    for x in range(out_size):
+        v = _f32(_f32(x + offset) * scale)
+        # TfLiteRound rounds half away from zero; v >= 0.
+        index = min(math.floor(v + 0.5) if align_corners else math.floor(v), in_size - 1)
+        out.append(max(0, index) if half_pixel_centers else index)
+    return out
+
+
+def _resize_decls(layer, nm: str) -> tuple:
+    """The layer's typedef and the declarations it needs (a nearest resize's
+    index tables), and its initializer, inside model_detail."""
+    g = layer.geometry
+    dims = (f"{g['InputHeight']}, {g['InputWidth']}, {g['InputChannels']}, {g['OutputHeight']}, "
+            f"{g['OutputWidth']}")
+    if layer.op_type == "ResizeBilinear":
+        flags = f"{'true' if g['AlignCorners'] else 'false'}, {'true' if g['HalfPixelCenters'] else 'false'}"
+        return f"typedef tinymind::QResizeBilinear2D<int8_t, {dims}, {flags}> {nm}_type;", "", "{}"
+    tables = []
+    for axis, key, (i, o) in (("rows", "RowIndices", (g["InputHeight"], g["OutputHeight"])),
+                              ("columns", "ColumnIndices", (g["InputWidth"], g["OutputWidth"]))):
+        # An ONNX Resize carries its own tables (ONNX Runtime's coordinate
+        # transformations and rounding modes); a TFLite one has TFLite's.
+        idx = list(g[key]) if key in g else nearest_indices(i, o, g["AlignCorners"], g["HalfPixelCenters"])
+        tables.append(f"        constexpr uint16_t {nm}_{axis}[{o}] = {{\n            "
+                      + _rows(idx, 16, str) + "\n        };\n")
+    return (f"typedef tinymind::QResizeNearest2D<int8_t, {dims}> {nm}_type;", "".join(tables),
+            f"{{model_detail::{nm}_rows, model_detail::{nm}_columns}}")
+
+
+def _layout_typedef(layer, nm: str) -> str:
+    """A Slice's or a Transpose's typedef."""
+    g = layer.geometry
+    if layer.op_type == "Slice":
+        return (f"typedef tinymind::QSlice<int8_t, {g['Outer']}, {g['AxisIn']}, {g['Inner']}, {g['Offset']}, "
+                f"{g['Length']}> {nm}_type;")
+    dims = ", ".join(str(g[f"D{k}"]) for k in range(4))
+    perm = ", ".join(str(g[f"P{k}"]) for k in range(4))
+    return f"typedef tinymind::QTranspose<int8_t, {dims}, {perm}> {nm}_type;"
+
+
+def _batch_matmul_typedef(g: dict, nm: str) -> str:
+    flags = ", ".join("true" if g[k] else "false" for k in ("AdjX", "AdjY", "LhsBroadcast", "RhsBroadcast"))
+    return (f"typedef tinymind::QBatchMatMul<int8_t, {g['Batches']}, {g['M']}, {g['K']}, {g['N']}, {flags}> "
+            f"{nm}_type;")
+
+
+def _lstm_typedef(g: dict, nm: str) -> str:
+    return (f"typedef tinymind::QLSTMSequence<int8_t, {g['NumInputs']}, {g['NumHidden']}, {g['TimeSteps']}> "
+            f"{nm}_type;")
+
+
+def _lstm_init(layer, weights: str, recurrent: str, biases: str, scalar) -> str:
+    """QLSTMSequence's aggregate initializer; scalar(key, k) spells
+    geometry[key][k] (k None for a scalar) as the generated code reads it."""
+    def arr(key):
+        return "{" + ", ".join(scalar(key, k) for k in range(4)) + "}"
+    ones = ", ".join(scalar(k, None) for k in ("ForgetCellMultiplier", "ForgetCellShift", "InputCellMultiplier",
+                                               "InputCellShift", "CellTanhMultiplier", "CellTanhShift"))
+    return (f"{{{weights}, {recurrent}, {biases}, {scalar('InputZeroPoint', None)}, "
+            f"{scalar('HiddenZeroPoint', None)}, {arr('InputMultipliers')}, {arr('InputShifts')}, "
+            f"{arr('RecurrentMultipliers')}, {arr('RecurrentShifts')}, {ones}, {scalar('OutputMultiplier', None)}, "
+            f"{scalar('OutputShift', None)}, {scalar('CellClip', None)}}}")
+
+
+def _lstm_values(layer) -> dict:
+    """Every QLSTMSequence parameter by name: the geometry's, the zero points
+    and the output rescale."""
+    v = dict(layer.geometry)
+    v.update({"InputZeroPoint": layer.input_zp, "HiddenZeroPoint": layer.output_zp,
+              "OutputMultiplier": layer.multipliers[0], "OutputShift": layer.shifts[0]})
+    return v
+
+
+def _svdf_typedef(g: dict, nm: str) -> str:
+    st = "int16_t" if g["StateBits"] == 16 else "int8_t"
+    return (f"typedef tinymind::QSVDF<int8_t, {st}, {g['NumInputs']}, {g['NumUnits']}, {g['Rank']}, "
+            f"{g['MemorySize']}> {nm}_type;")
+
+
+_SVDF_SCALARS = ("InputZeroPoint", "StateZeroPoint", "OutputZeroPoint", "FeatureMultiplier", "FeatureShift",
+                 "OutputMultiplier", "OutputShift")
+
+
+def _svdf_init(feature: str, time: str, biases: str, scalar) -> str:
+    """QSVDF's aggregate initializer; scalar(key) spells a parameter as the
+    generated code reads it."""
+    return "{" + ", ".join([feature, time, biases] + [scalar(k) for k in _SVDF_SCALARS]) + "}"
+
+
+def _svdf_values(layer) -> dict:
+    """Every QSVDF parameter by name."""
+    v = dict(layer.geometry)
+    v.update({"InputZeroPoint": layer.input_zp, "OutputZeroPoint": layer.output_zp,
+              "OutputMultiplier": layer.multipliers[0], "OutputShift": layer.shifts[0]})
+    return v
+
+
+def _sub_typedef(g: dict, nm: str, n) -> str:
+    rev = ", true" if g.get("Reversed") else ""
+    return f"typedef tinymind::QSubBroadcast<int8_t, int8_t, int8_t, {n}, {g['BroadcastSize']}{rev}> {nm}_type;"
+
+
+def _minmax_typedef(layer, nm: str, n) -> str:
+    return (f"typedef tinymind::QMinMaxBroadcast<int8_t, {n}, {layer.geometry['BroadcastSize']}, "
+            f"{'true' if layer.op_type == 'Maximum' else 'false'}> {nm}_type;")
 
 
 def detection_half_size_table(box_scale: float, box_zp: int, size_scale: float) -> list:
@@ -517,6 +837,25 @@ def input_size(layer) -> Optional[int]:
         return g["NumInputs"]
     if "InputHeight" in g:
         return g["InputHeight"] * g["InputWidth"] * g["InputChannels"]
+    if layer.op_type == "LSTMSequence":
+        return g["TimeSteps"] * g["NumInputs"]
+    if layer.op_type == "SVDF":
+        return g["NumInputs"]
+    if layer.op_type == "Slice":
+        return g["Outer"] * g["AxisIn"] * g["Inner"]
+    if layer.op_type == "Transpose":
+        return g["D0"] * g["D1"] * g["D2"] * g["D3"]
+    if layer.op_type == "ReduceMax":
+        return g["Outer"] * g["Reduce"] * g["Inner"]
+    if layer.op_type == "ArgMax":
+        return g["Outer"] * g["Axis"] * g["Inner"]
+    if "Size" in g and layer.sources:
+        # An element-wise layer: Size values in its first operand,
+        # BroadcastSize in its second.
+        if layer.sources[0] == -1:
+            return g["Size"]
+        if len(layer.sources) > 1 and layer.sources[1] == -1:
+            return g.get("BroadcastSize", g["Size"])
     return None
 
 
@@ -758,7 +1097,7 @@ def pack_palette_indices(indices, bits: int) -> list:
 # Records that slide a window over their input; along the time axis the
 # window is what a streaming model keeps a history for.
 WINDOWED_OPS = ("Conv", "DepthwiseConv", "AveragePool", "MaxPool", "AvgPool2D")
-PER_FRAME_OPS = ("Relu", "Sigmoid", "Tanh", "Add")
+PER_FRAME_OPS = ("Relu", "Sigmoid", "Tanh", "Add", "LeakyRelu", "Lookup")
 
 
 @dataclass
@@ -811,6 +1150,23 @@ def _out_shape(layer, shapes: dict) -> tuple:
         return (1, 1, g["InputChannels"])
     if layer.op_type == "Dense":
         return (1, 1, g["NumOutputs"])
+    if layer.op_type == "Pad":
+        return _pad_output_shape(g)
+    if layer.op_type in ("ReduceMax", "ArgMax"):
+        return (1, 1, g["Outer"] * g["Inner"])
+    if layer.op_type in RESIZE_OPS:
+        return (g["OutputHeight"], g["OutputWidth"], g["InputChannels"])
+    if layer.op_type == "Slice":
+        return (1, 1, g["Outer"] * g["Length"] * g["Inner"])
+    if layer.op_type == "Transpose":
+        d = [g[f"D{g[f'P{k}']}"] for k in range(4)]
+        return (d[0] * d[1], d[2], d[3])
+    if layer.op_type == "BatchMatMul":
+        return (g["Batches"], g["M"], g["N"])
+    if layer.op_type == "LSTMSequence":
+        return (1, g["TimeSteps"], g["NumHidden"])
+    if layer.op_type == "SVDF":
+        return (1, 1, g["NumUnits"])
     return shapes[layer.sources[0]]
 
 
@@ -1191,11 +1547,12 @@ INT32_MIN, INT32_MAX = -(1 << 31), (1 << 31) - 1
 
 # Bytes per element of each field kind, and its ModelParams member.
 #   i8v / u8v  int8 / uint8 array, read in place from the blob
+#   i16a       int16 array, decoded into RAM (an SVDF's int16 time weights)
 #   i32a       int32 array, decoded into RAM
 #   rqa / rq   Requantizer<int32_t, int8_t> array / one, decoded and checked
 #   i32 / i8   int32 / int8 scalar (four bytes), decoded and range-checked
 #   f32        float, IEEE 754 bits
-_BLOB_ELEMENT_BYTES = {"i8v": 1, "u8v": 1, "i32a": 4, "rqa": 12, "rq": 12, "i32": 4, "i8": 4, "f32": 4}
+_BLOB_ELEMENT_BYTES = {"i8v": 1, "u8v": 1, "i16a": 2, "i32a": 4, "rqa": 12, "rq": 12, "i32": 4, "i8": 4, "f32": 4}
 
 
 @dataclass
@@ -1214,6 +1571,7 @@ class BlobLayer:
     fields: list             # BlobField, in blob order
     code: str                # forward code; @SRC@, @SRCB@ and @DST@ stand for the buffers
     weight_bytes: int = 0    # weight (or palette) bytes, as kModelWeightBytes counts them
+    reset: str = ""          # a stateful layer's reset() code
 
 
 def _rq_tuple(m, s, zp, qmin=-128, qmax=127) -> tuple:
@@ -1236,6 +1594,7 @@ def _blob_layers(layers, palette_bits: Optional[int] = None, palette_per_channel
         fields: list = []
         typedef = None
         wbytes = 0
+        reset = ""
 
         def rq_values(count):
             if layer.per_channel:
@@ -1402,6 +1761,131 @@ def _blob_layers(layers, palette_bits: Optional[int] = None, palette_per_channel
                        f"{g['BroadcastSize']}> {nm}_type;")
             code = (f"        {{\n            const model_detail::{nm}_type layer = {{{P}a_zp, {P}b_zp, "
                     f"{P}requantizer}};\n            layer.forward(@SRC@, {b}, @DST@);\n        }}\n")
+        elif op == "Sub":
+            a = qadd_params(layer.input_scale, layer.input_b_scale, layer.output_scale)
+            fields.append(BlobField(f"{nm}_a_zp", "i8", 1, int(layer.input_zp)))
+            fields.append(BlobField(f"{nm}_b_zp", "i8", 1, int(layer.input_b_zp)))
+            fields.append(BlobField(f"{nm}_left_shift", "i32", 1, int(a["left_shift"]), 0, 22))
+            fields.append(BlobField(f"{nm}_a_multiplier", "i32", 1, int(a["input_a_multiplier"]), 0, INT32_MAX))
+            fields.append(BlobField(f"{nm}_a_shift", "i32", 1, int(a["input_a_shift"]), -31, 31))
+            fields.append(BlobField(f"{nm}_b_multiplier", "i32", 1, int(a["input_b_multiplier"]), 0, INT32_MAX))
+            fields.append(BlobField(f"{nm}_b_shift", "i32", 1, int(a["input_b_shift"]), -31, 31))
+            fields.append(BlobField(f"{nm}_requantizer", "rq", 1,
+                                    [_rq_tuple(a["output_multiplier"], a["output_shift"], layer.output_zp,
+                                               layer.act_min, layer.act_max)]))
+            b = "@SRCB@"
+            if layer.weight is not None:
+                vals = [int(v) for v in np.asarray(layer.weight).reshape(-1)]
+                fields.append(BlobField(f"{nm}_b", "i8v", len(vals), vals))
+                b = f"{P}b"
+            typedef = _sub_typedef(g, nm, "@SIZE@")
+            code = (f"        {{\n            const model_detail::{nm}_type layer = {{{P}a_zp, {P}b_zp, "
+                    f"{P}left_shift, {P}a_multiplier, {P}a_shift, {P}b_multiplier, {P}b_shift, "
+                    f"{P}requantizer}};\n            layer.forward(@SRC@, {b}, @DST@);\n        }}\n")
+        elif op in ("Maximum", "Minimum"):
+            b = "@SRCB@"
+            if layer.weight is not None:
+                vals = [int(v) for v in np.asarray(layer.weight).reshape(-1)]
+                fields.append(BlobField(f"{nm}_b", "i8v", len(vals), vals))
+                b = f"{P}b"
+            typedef = _minmax_typedef(layer, nm, "@SIZE@")
+            code = (f"        {{\n            const model_detail::{nm}_type layer = {{}};\n"
+                    f"            layer.forward(@SRC@, {b}, @DST@);\n        }}\n")
+        elif op == "PRelu":
+            vals = [int(v) for v in np.asarray(layer.weight).reshape(-1)]
+            fields.append(BlobField(f"{nm}_input_zp", "i8", 1, int(layer.input_zp)))
+            fields.append(BlobField(f"{nm}_alpha_zp", "i8", 1, int(layer.input_b_zp)))
+            fields.append(BlobField(f"{nm}_positive", "rq", 1,
+                                    [_rq_tuple(layer.multipliers[0], layer.shifts[0], layer.output_zp, -128, 127)]))
+            fields.append(BlobField(f"{nm}_negative", "rq", 1,
+                                    [_rq_tuple(layer.multipliers[1], layer.shifts[1], layer.output_zp, -128, 127)]))
+            fields.append(BlobField(f"{nm}_alpha", "i8v", len(vals), vals))
+            typedef = f"typedef tinymind::QPRelu<int8_t, int8_t, @SIZE@, {g['BroadcastSize']}> {nm}_type;"
+            code = (f"        {{\n            const model_detail::{nm}_type layer = {{{P}input_zp, {P}alpha_zp, "
+                    f"{P}positive, {P}negative}};\n            layer.forward(@SRC@, {P}alpha, @DST@);\n        }}\n")
+        elif op == "Pad":
+            fields.append(BlobField(f"{nm}_pad_value", "i8", 1, int(g["PadValue"])))
+            typedef = _pad_typedef(g, nm)
+            code = (f"        {{\n            const model_detail::{nm}_type layer = {{{P}pad_value}};\n"
+                    f"            layer.forward(@SRC@, @DST@);\n        }}\n")
+        elif op in ("ReduceMax", "ArgMax"):
+            if op == "ReduceMax":
+                typedef = (f"typedef tinymind::QReduceMax<int8_t, {g['Outer']}, {g['Reduce']}, {g['Inner']}> "
+                           f"{nm}_type;")
+            else:
+                typedef = (f"typedef tinymind::QArgMax<int8_t, int8_t, {g['Outer']}, {g['Axis']}, {g['Inner']}> "
+                           f"{nm}_type;")
+            code = (f"        {{\n            const model_detail::{nm}_type layer = {{}};\n"
+                    f"            layer.forward(@SRC@, @DST@);\n        }}\n")
+        elif op in ("Slice", "Transpose"):
+            typedef = _layout_typedef(layer, nm)
+            code = (f"        {{\n            const model_detail::{nm}_type layer = {{}};\n"
+                    f"            layer.forward(@SRC@, @DST@);\n        }}\n")
+        elif op == "BatchMatMul":
+            g = layer.geometry
+            fields.append(BlobField(f"{nm}_lhs_zp", "i8", 1, int(layer.input_zp)))
+            fields.append(BlobField(f"{nm}_rhs_zp", "i8", 1, int(layer.input_b_zp)))
+            fields.append(BlobField(f"{nm}_requantizer", "rq", 1,
+                                    [_rq_tuple(layer.multipliers[0], layer.shifts[0], layer.output_zp,
+                                               layer.act_min, layer.act_max)]))
+            b = "@SRCB@"
+            if layer.weight is not None:
+                vals = [int(v) for v in np.asarray(layer.weight).reshape(-1)]
+                fields.append(BlobField(f"{nm}_rhs", "i8v", len(vals), vals))
+                b = f"{P}rhs"
+            typedef = _batch_matmul_typedef(g, nm)
+            code = (f"        {{\n            const model_detail::{nm}_type layer = {{{P}lhs_zp, {P}rhs_zp, "
+                    f"{P}requantizer}};\n            layer.forward(@SRC@, {b}, @DST@);\n        }}\n")
+        elif op == "LSTMSequence":
+            g = layer.geometry
+            vals = _lstm_values(layer)
+            n_in = 4 * g["NumHidden"] * g["NumInputs"]
+            w = [int(v) for v in np.asarray(layer.weight).reshape(-1)]
+            fields.append(BlobField(f"{nm}_weights", "i8v", n_in, w[:n_in]))
+            fields.append(BlobField(f"{nm}_recurrent", "i8v", len(w) - n_in, w[n_in:]))
+            fields.append(BlobField(f"{nm}_biases", "i32a", 4 * g["NumHidden"], [int(b) for b in layer.bias]))
+            wbytes = len(w)
+            ranges = {"InputZeroPoint": (-128, 127), "HiddenZeroPoint": (-128, 127), "CellClip": (0, 32767),
+                      "CellTanhMultiplier": (1, 32767), "CellTanhShift": (0, 30)}
+            for key in ("InputZeroPoint", "HiddenZeroPoint", "InputMultipliers", "InputShifts",
+                        "RecurrentMultipliers", "RecurrentShifts", "ForgetCellMultiplier", "ForgetCellShift",
+                        "InputCellMultiplier", "InputCellShift", "CellTanhMultiplier", "CellTanhShift",
+                        "OutputMultiplier", "OutputShift", "CellClip"):
+                lo, hi = ranges.get(key, (0, INT32_MAX) if "Multiplier" in key else (-31, 31))
+                for k, v in enumerate(vals[key] if isinstance(vals[key], list) else [vals[key]]):
+                    suffix = f"_{k}" if isinstance(vals[key], list) else ""
+                    fields.append(BlobField(f"{nm}_{key}{suffix}", "i32", 1, int(v), lo, hi))
+            typedef = _lstm_typedef(g, nm)
+            init = _lstm_init(layer, f"{P}weights", f"{P}recurrent", f"{P}biases",
+                              lambda key, k: f"{P}{key}" + ("" if k is None else f"_{k}"))
+            code = (f"        {{\n            const model_detail::{nm}_type layer = {init};\n"
+                    f"            layer.forward(@SRC@, @DST@);\n        }}\n")
+        elif op == "SVDF":
+            vals = _svdf_values(layer)
+            w = [int(v) for v in np.asarray(layer.weight).reshape(-1)]
+            tw = [int(v) for v in np.asarray(layer.time_weight).reshape(-1)]
+            fields.append(BlobField(f"{nm}_weights", "i8v", len(w), w))
+            fields.append(BlobField(f"{nm}_time", "i16a" if g["StateBits"] == 16 else "i8v", len(tw), tw))
+            fields.append(BlobField(f"{nm}_biases", "i32a", len(layer.bias), [int(b) for b in layer.bias]))
+            wbytes = len(w) + len(tw) * g["StateBits"] // 8
+            state_range = (-32768, 32767) if g["StateBits"] == 16 else (-128, 127)
+            for key in _SVDF_SCALARS:
+                lo, hi = ((-128, 127) if key in ("InputZeroPoint", "OutputZeroPoint") else
+                          state_range if key == "StateZeroPoint" else
+                          (0, INT32_MAX) if "Multiplier" in key else (-31, 31))
+                fields.append(BlobField(f"{nm}_{key}", "i32", 1, int(vals[key]), lo, hi))
+            typedef = _svdf_typedef(g, nm)
+            init = _svdf_init(f"{P}weights", f"{P}time", f"{P}biases", lambda key: f"{P}{key}")
+            code = (f"        {{\n            const model_detail::{nm}_type layer = {init};\n"
+                    f"            layer.forward(@SRC@, state.{nm}, @DST@);\n        }}\n")
+            reset = (f"        {{\n            const model_detail::{nm}_type layer = {init};\n"
+                     f"            layer.reset(state.{nm});\n        }}\n")
+        elif op in RESIZE_OPS:
+            typedef, decls, init = _resize_decls(layer, nm)
+            if decls:
+                typedef += "\n" + decls.rstrip("\n")
+            code = (f"        {{\n            const model_detail::{nm}_type layer = {init};\n"
+                    f"            layer.forward(@SRC@, @DST@);\n        }}\n")
         elif op == "Concat":
             lines = []
             for k, (ctype, init, fs) in enumerate(_concat_slices(layer, nm)):
@@ -1426,7 +1910,7 @@ def _blob_layers(layers, palette_bits: Optional[int] = None, palette_per_channel
                     f"            @DST@[j] = tinymind::qrelu<int8_t>(@SRC@[j], {P}output_zp);\n        }}\n")
         else:
             raise ValueError(f"{layer.name}: no weight-blob code generation for {op}")
-        out.append(BlobLayer(typedef=typedef, fields=fields, code=code, weight_bytes=wbytes))
+        out.append(BlobLayer(typedef=typedef, fields=fields, code=code, weight_bytes=wbytes, reset=reset))
     return out
 
 
@@ -1481,6 +1965,10 @@ def _pack_field(f: BlobField) -> bytes:
         return bytes((int(v) & 0xFF) for v in vals)
     if f.kind == "u8v":
         return bytes(int(v) for v in vals)
+    if f.kind == "i16a":
+        if any(not -32768 <= int(v) <= 32767 for v in vals):
+            raise ValueError(f"{f.name}: an int16 array value is out of range")
+        return b"".join(struct.pack("<h", int(v)) for v in vals)
     if f.kind == "i32a":
         return b"".join(struct.pack("<i", int(v)) for v in vals)
     if f.kind in ("rq", "rqa"):
@@ -1541,7 +2029,8 @@ def weights_blob_for(layers, palette_bits, palette_per_channel):
     return weights_blob(layers, palette_bits, palette_per_channel)
 
 
-_BLOB_MEMBER = {"i8v": "const int8_t* {n};", "u8v": "const uint8_t* {n};", "i32a": "int32_t {n}[{c}];",
+_BLOB_MEMBER = {"i8v": "const int8_t* {n};", "u8v": "const uint8_t* {n};", "i16a": "int16_t {n}[{c}];",
+                "i32a": "int32_t {n}[{c}];",
                 "rqa": "tinymind::Requantizer<int32_t, int8_t> {n}[{c}];",
                 "rq": "tinymind::Requantizer<int32_t, int8_t> {n};", "i32": "int32_t {n};", "i8": "int8_t {n};",
                 "f32": "float {n};"}
@@ -1553,6 +2042,8 @@ def _blob_bind_line(f: BlobField, off: int) -> str:
         return f"        params.{f.name} = reinterpret_cast<const int8_t*>({at});\n"
     if f.kind == "u8v":
         return f"        params.{f.name} = {at};\n"
+    if f.kind == "i16a":
+        return f"        tinymind::weight_blob::readInt16s({at}, {f.count}, params.{f.name});\n"
     if f.kind == "i32a":
         return f"        tinymind::weight_blob::readInt32s({at}, {f.count}, params.{f.name});\n"
     if f.kind == "rqa":
@@ -1994,5 +2485,118 @@ def _emit_backward(p: list, layers, sizes: dict, train: TrainPlan, ptr) -> None:
                          f"{g['InputChannels']}, {kh}, {kw}, {sh}, {sw}, {pads[0]}, {pads[1]}, {pads[2]}, "
                          f"{pads[3]}>::inputDeltas({d}, {dst}, {accumulate});\n")
     p.append("    }\n")
+
+
+# Test-time adaptation (cpp/qtta.hpp): forwardAdapted() runs chosen layers on
+# recalibrated requantizers and biases.
+
+def plan_adaptation(layers, adapt) -> list:
+    """Check an adapt= list of layer names (as in the records, or sanitized)
+    and return the adapted layers' indices in model order. Only int8
+    convolutions (1x1 ones included) and depthwise convolutions adapt: the
+    layers whose folded BatchNorm the recalibration stands in for."""
+    if not adapt:
+        raise ValueError("adapt names no layer")
+    by_name = {}
+    for i, layer in enumerate(layers):
+        by_name[layer.name] = i
+        by_name[ti.sanitize(layer.name)] = i
+    chosen = set()
+    for name in adapt:
+        if name not in by_name:
+            raise ValueError(f"adapt: no layer named {name}")
+        i = by_name[name]
+        layer = layers[i]
+        if layer.op_type not in ("Conv", "DepthwiseConv") or _is_general_conv(layer):
+            raise ValueError(f"{layer.name}: only convolutions and depthwise convolutions adapt, not "
+                             f"{layer.op_type}" + (" with dilation or groups" if _is_general_conv(layer) else ""))
+        chosen.add(i)
+    return sorted(chosen)
+
+
+def _emit_adaptation(p: list, layers, adapted: list, chunks: list, step: int, act: str, out_param: str,
+                     unused_arena: bool) -> None:
+    """ModelCalibration, ModelAdaptationTargets, ModelAdaptation, calibrate(),
+    initAdaptation() and forwardAdapted()."""
+    names = [ti.sanitize(layers[i].name) for i in adapted]
+    calibrated = list(chunks)
+    adapted_chunks = list(chunks)
+    for i, nm in zip(adapted, names):
+        call = f"        model_detail::{nm}_layer.forward("
+        lines = chunks[i].splitlines(keepends=True)
+        hits = [j for j, line in enumerate(lines) if line.startswith(call)]
+        if len(hits) != 1:
+            raise AssertionError(f"{layers[i].name}: no single forward() call to adapt")
+        line = lines[hits[0]]
+        args = line[len(call):].rstrip().rstrip(";")[:-1]
+        src = args.split(",")[0].strip()
+        calibrated[i] = "".join(lines[:hits[0]] + [f"        calib.{nm}.observe(model_detail::{nm}_layer, {src});\n",
+                                                    line] + lines[hits[0] + 1:])
+        adapted_chunks[i] = "".join(
+            lines[:hits[0]]
+            + [f"        {{\n"
+               f"            model_detail::{nm}_type {nm}_adapted = model_detail::{nm}_layer;\n"
+               f"            if (observe)\n"
+               f"            {{\n"
+               f"                adapt.{nm}.observe({nm}_adapted, {src});\n"
+               f"                adapt.{nm}.update();\n"
+               f"            }}\n"
+               f"            {nm}_adapted.requantizers = adapt.{nm}.requantizers;\n"
+               f"            {nm}_adapted.biases = adapt.{nm}.biases;\n"
+               f"            {nm}_adapted.forward({args});\n"
+               f"        }}\n"]
+            + lines[hits[0] + 1:])
+
+    def members(kind: str) -> str:
+        return "".join(f"        tinymind::{kind}<model_detail::{nm}_type, kModelAdaptPixelStep> {nm};\n"
+                       for nm in names)
+
+    p.append("\n    // Test-time adaptation (cpp/qtta.hpp). calibrate() runs the model on clean\n"
+             "    // frames while measuring the adapted layers' per-channel accumulator\n"
+             "    // statistics; calibrationTargets() copies them out. initAdaptation() starts\n"
+             "    // a ModelAdaptation (in RAM) from such targets, and forwardAdapted() then\n"
+             "    // runs the model with each adapted layer recalibrated toward them: a call\n"
+             "    // that observes folds the frame into running statistics (EMA momentum\n"
+             "    // 2^-momentumShift per observed frame) and updates the layer's\n"
+             "    // requantizers and biases before it runs. forward() still runs the model\n"
+             "    // as shipped.\n")
+    p.append(f"    constexpr std::size_t kModelAdaptPixelStep  = {step};\n")
+    p.append(f"    constexpr std::size_t kModelAdaptedLayers   = {len(adapted)};\n\n")
+    p.append("    struct ModelAdaptationTargets\n    {\n"
+             + "".join(f"        tinymind::QTTATargets<tinymind::detail::TTALayer<model_detail::{nm}_type>::Channels> "
+                       f"{nm};\n" for nm in names)
+             + "    };\n\n")
+    p.append("    struct ModelCalibration\n    {\n" + members("QTTACalibrator") + "    };\n\n")
+    p.append("    struct ModelAdaptation\n    {\n" + members("QTTAAdapter") + "    };\n\n")
+    p.append("    /** Forget every frame calibrate() has seen. */\n"
+             "    inline void resetCalibration(ModelCalibration& calib)\n    {\n"
+             + "".join(f"        calib.{nm}.reset();\n" for nm in names) + "    }\n\n")
+    p.append("    /** forward() on a clean frame, adding it to the adapted layers' targets. */\n"
+             f"    inline void calibrate(ModelCalibration& calib, const {act}* input, {out_param}, {act}* arena)\n"
+             "    {\n" + ("        (void)arena;\n" if unused_arena else "") + "".join(calibrated) + "    }\n\n")
+    p.append("    /** The targets measured over every frame calibrate() has seen. */\n"
+             "    inline void calibrationTargets(const ModelCalibration& calib, ModelAdaptationTargets& targets)\n"
+             "    {\n" + "".join(f"        targets.{nm} = calib.{nm}.targets;\n" for nm in names) + "    }\n\n")
+    p.append("    /**\n"
+             "     * Start adapting from the shipped parameters, with the running statistics at\n"
+             "     * targets, which must outlive adapt.\n"
+             "     */\n"
+             "    inline void initAdaptation(ModelAdaptation& adapt, const ModelAdaptationTargets& targets,\n"
+             "                               uint32_t momentumShift)\n    {\n"
+             + "".join(f"        adapt.{nm}.init(model_detail::{nm}_layer, targets.{nm}, momentumShift);\n"
+                       for nm in names) + "    }\n\n")
+    p.append("    /** Back to the shipped parameters, the running statistics back to the targets. */\n"
+             "    inline void resetAdaptation(ModelAdaptation& adapt)\n    {\n"
+             + "".join(f"        adapt.{nm}.reset();\n" for nm in names) + "    }\n\n")
+    p.append("    /**\n"
+             "     * forward() on the adapted parameters. With observe, each adapted layer\n"
+             "     * first folds this frame into its running statistics and updates its\n"
+             "     * parameters, which costs a scalar pass over every kModelAdaptPixelStep-th\n"
+             "     * output pixel; without it the frame runs on the parameters as they are,\n"
+             "     * at forward()'s cost, so observing one frame in N spreads that cost.\n"
+             "     */\n"
+             f"    inline void forwardAdapted(ModelAdaptation& adapt, const {act}* input, {out_param}, {act}* arena,\n"
+             "                               bool observe = true)\n"
+             "    {\n" + ("        (void)arena;\n" if unused_arena else "") + "".join(adapted_chunks) + "    }\n")
 
 

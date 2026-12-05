@@ -4,7 +4,8 @@ builders.
 
 A `Graph` holds tensors and operators; `conv`, `depthwise`, `dense`, `add`,
 `mul`, `pad`, `concat`, the pools, `mean`, `softmax`, `logistic`, `tanh`,
-`relu` and `reshape` add a layer, `concat_rows` joins [1, N, k] tensors
+`relu`, `reshape`, `lstm` (UNIDIRECTIONAL_SEQUENCE_LSTM), `svdf`, `slice` and
+`strided_slice` add a layer, `concat_rows` joins [1, N, k] tensors
 along N, and `detection` ends the model in TFLite_Detection_PostProcess (those with weights get deterministic random
 int8 weights and int32 biases) and calibrate
 each new activation's scale from a float forward pass over sample inputs, so
@@ -41,9 +42,9 @@ def _apply_act(y: np.ndarray, act: str) -> np.ndarray:
 
 
 class _Tensor:
-    def __init__(self, shape, dtype, scales=None, zps=None, data=None, qdim=0, name=""):
+    def __init__(self, shape, dtype, scales=None, zps=None, data=None, qdim=0, name="", variable=False):
         self.shape, self.dtype, self.scales, self.zps = list(shape), dtype, scales, zps
-        self.data, self.qdim, self.name = data, qdim, name
+        self.data, self.qdim, self.name, self.variable = data, qdim, name, variable
 
 
 class Graph:
@@ -144,10 +145,11 @@ class Graph:
         return np.pad(xr, ((0, 0), pads[0], pads[1], (0, 0)))
 
     def depthwise(self, x: int, k: int, padding: str = "same", act: str = "none", stride: int = 1,
-                  per_channel: bool = True, kw: int = None) -> int:
-        """DEPTHWISE_CONV_2D, depth multiplier 1; a k x kw kernel (kw defaults
-        to k)."""
-        _, H, W, C = self.tensors[x].shape
+                  per_channel: bool = True, kw: int = None, multiplier: int = 1) -> int:
+        """DEPTHWISE_CONV_2D; a k x kw kernel (kw defaults to k) and a depth
+        multiplier (output channel o reads input channel o // multiplier)."""
+        _, H, W, C_in = self.tensors[x].shape
+        C = C_in * multiplier
         kh, kw = k, k if kw is None else kw
         w = self.rng.integers(-127, 128, (1, kh, kw, C)).astype(np.int8)
         n_scales = C if per_channel else 1
@@ -158,6 +160,7 @@ class Graph:
         wt = self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * n_scales, w, 3, "dw_w"))
         bt = self._add(_Tensor(b.shape, self.bias_type, [float(v) for v in bs], [0] * C, b, 0, "dw_b"))
         xr = self._pad_same(self._real(x), kh, stride, kw) if padding == "same" else self._real(x)
+        xr = np.repeat(xr, multiplier, axis=3)
         OH, OW = (xr.shape[1] - kh) // stride + 1, (xr.shape[2] - kw) // stride + 1
         wf = w[0].astype(np.float64) * np.resize(ws, C)[None, None, :]
         y = np.zeros((xr.shape[0], OH, OW, C))
@@ -168,7 +171,7 @@ class Graph:
         y += b * bs.astype(np.float64)
         out = self._activation(_apply_act(y, act), "dwconv", cover=y)
         opts = {"padding": tflite.Padding.SAME if padding == "same" else tflite.Padding.VALID,
-                "act": _ACT[act], "stride": stride}
+                "act": _ACT[act], "stride": stride, "multiplier": multiplier}
         self._op(tflite.BuiltinOperator.DEPTHWISE_CONV_2D, [x, wt, bt], [out],
                  tflite.BuiltinOptions.DepthwiseConv2DOptions, opts)
         return out
@@ -370,6 +373,139 @@ class Graph:
                  {"custom": bytes(fbb.Finish())})
         return outs
 
+    def lstm(self, x: int, units: int, cell_clip: float = 0.0, gain: float = 1.0) -> int:
+        """UNIDIRECTIONAL_SEQUENCE_LSTM over x [1, T, IN] (batch major), every
+        step's hidden state out [1, T, units]: as TFLiteConverter writes a
+        Keras LSTM, without peepholes, projection or layer norm. Per-tensor
+        int8 gate weights, int32 biases on the input's grid times the input
+        weights', an int8 hidden state on the output's grid and an int16 cell
+        state on a power-of-two scale, both variable tensors. cell_clip clips
+        the cell (TFLM clips on the cell's grid; calibration does not)."""
+        _, steps, n_in = self.tensors[x].shape
+        s_x, _ = self._q(x)
+        ws = (gain * self.rng.uniform(0.01, 0.04, 8)).astype(np.float32)
+        wx = [self.rng.integers(-127, 128, (units, n_in)).astype(np.int8) for _ in range(4)]
+        wh = [self.rng.integers(-127, 128, (units, units)).astype(np.int8) for _ in range(4)]
+        bs = [(np.float64(s_x) * np.float64(ws[g])) for g in range(4)]
+        b = [self.rng.integers(-int(0.5 / v), int(0.5 / v), units).astype(np.int32) for v in bs]
+        xr = self._real(x)
+        n = len(self.samples)
+        h = np.zeros((n, units))
+        c = np.zeros((n, units))
+        out = np.zeros((n, steps, units))
+        cells = []
+
+        def sig(v):
+            return 1.0 / (1.0 + np.exp(-v))
+        for t in range(steps):
+            pre = [xr[:, t] @ (wx[g].astype(np.float64) * float(ws[g])).T
+                   + h @ (wh[g].astype(np.float64) * float(ws[4 + g])).T + b[g] * float(np.float32(bs[g]))
+                   for g in range(4)]
+            c = sig(pre[1]) * c + sig(pre[0]) * np.tanh(pre[2])
+            if cell_clip > 0:
+                c = np.clip(c, -cell_clip, cell_clip)
+            cells.append(c)
+            h = sig(pre[3]) * np.tanh(c)
+            out[:, t] = h
+        y = self._activation(out, "lstm")
+        s_y, z_y = self._q(y)
+        c_max = max(float(np.abs(np.array(cells)).max()), 1e-3)
+        s_c = 2.0 ** math.ceil(math.log2(c_max / 32767.0))
+        tensors = [x]
+        for g in range(4):
+            tensors.append(self._add(_Tensor(wx[g].shape, _INT8, [float(ws[g])], [0], wx[g], 0, f"lstm_wx{g}")))
+        for g in range(4):
+            tensors.append(self._add(_Tensor(wh[g].shape, _INT8, [float(ws[4 + g])], [0], wh[g], 0, f"lstm_wh{g}")))
+        tensors += [-1, -1, -1]
+        for g in range(4):
+            tensors.append(self._add(_Tensor(b[g].shape, _INT32, [float(np.float32(bs[g]))], [0], b[g], 0,
+                                             f"lstm_b{g}")))
+        tensors += [-1, -1]
+        tensors.append(self._add(_Tensor((1, units), _INT8, [float(s_y)], [z_y], name="lstm_h", variable=True)))
+        tensors.append(self._add(_Tensor((1, units), _INT16, [s_c], [0], name="lstm_c", variable=True)))
+        tensors += [-1, -1, -1, -1]
+        self._op(tflite.BuiltinOperator.UNIDIRECTIONAL_SEQUENCE_LSTM, tensors, [y],
+                 tflite.BuiltinOptions.UnidirectionalSequenceLSTMOptions, {"cell_clip": cell_clip})
+        return y
+
+    def svdf(self, x: int, units: int, rank: int, memory: int, state_bits: int = 16,
+             state_zp: int = 0, gain: float = 1.0) -> int:
+        """SVDF over x [1, IN], one frame per invocation; the state is a
+        variable tensor [1, units * rank * memory] of state_bits. Calibrated
+        on the samples taken as consecutive frames from a zero state (as
+        `tflm(..., stateful=True)` runs them)."""
+        n_in = self.tensors[x].shape[1]
+        nf = units * rank
+        s_x, _ = self._q(x)
+        st, st_np = (_INT16, np.int16) if state_bits == 16 else (_INT8, np.int8)
+        lim = 2047 if state_bits == 16 else 127
+        s_wf = np.float32(gain * 0.01)
+        s_wt = np.float32(1.0 / lim)
+        wf = self.rng.integers(-127, 128, (nf, n_in)).astype(np.int8)
+        wt = self.rng.integers(-lim, lim + 1, (nf, memory)).astype(st_np)
+        xr = self._real(x).reshape(len(self.samples), n_in)
+        feat = xr @ (wf.astype(np.float64) * float(s_wf)).T          # [frames, filters]
+        # An int16 state covers the feature values; an int8 one two thirds of
+        # them, so the largest clamp to the int8 range and, with a nonzero
+        # state zero point, wrap when stored (as TFLM's kernel does).
+        s_s = np.float32(max(float(np.abs(feat).max()), 1e-6) / (32767.0 if state_bits == 16 else 190.0))
+        bias_scale = np.float32(np.float64(s_s) * np.float64(s_wt))
+        b = self.rng.integers(-int(0.5 / float(bias_scale)), int(0.5 / float(bias_scale)), units).astype(np.int32)
+        hist = np.zeros((nf, memory))
+        out = []
+        for f in range(len(self.samples)):
+            hist = np.concatenate([hist[:, 1:], feat[f][:, None]], axis=1)
+            per = (hist * wt.astype(np.float64) * float(s_wt)).sum(axis=1)
+            out.append(per.reshape(units, rank).sum(axis=1) + b * float(bias_scale))
+        y = self._activation(np.array(out), "svdf")
+        inputs = [x, self._add(_Tensor(wf.shape, _INT8, [float(s_wf)], [0], wf, 0, "svdf_wf")),
+                  self._add(_Tensor(wt.shape, st, [float(s_wt)], [0], wt, 0, "svdf_wt")),
+                  self._add(_Tensor(b.shape, _INT32, [float(bias_scale)], [0], b, 0, "svdf_b")),
+                  self._add(_Tensor((1, nf * memory), st, [float(s_s)], [state_zp], name="svdf_state",
+                                    variable=True))]
+        self._op(tflite.BuiltinOperator.SVDF, inputs, [y], tflite.BuiltinOptions.SVDFOptions, {"rank": rank})
+        return y
+
+    def _copy(self, x: int, value: np.ndarray, name: str) -> int:
+        """A new activation on x's grid holding value (a slice of x)."""
+        t = self._add(_Tensor((1,) + value.shape[1:], self.act, list(self.tensors[x].scales),
+                              list(self.tensors[x].zps), name=name))
+        self.values[t] = value
+        return t
+
+    def slice(self, x: int, begin, size) -> int:
+        """SLICE (size -1: to the end) with constant int32 begin and size."""
+        shape = self.tensors[x].shape
+        ends = [shape[d] if size[d] < 0 else begin[d] + size[d] for d in range(len(shape))]
+        value = self.values[x][tuple([slice(None)] + [slice(b, e) for b, e in zip(begin[1:], ends[1:])])]
+        y = self._copy(x, value, "slice")
+        bt = self._add(_Tensor((len(begin),), _INT32, data=np.asarray(begin, np.int32), name="slice_begin"))
+        st = self._add(_Tensor((len(size),), _INT32, data=np.asarray(size, np.int32), name="slice_size"))
+        self._op(tflite.BuiltinOperator.SLICE, [x, bt, st], [y], tflite.BuiltinOptions.SliceOptions, {})
+        return y
+
+    def strided_slice(self, x: int, begin, end, begin_mask: int = 0, end_mask: int = 0,
+                      shrink_axis_mask: int = 0) -> int:
+        """STRIDED_SLICE with unit strides (what the importer supports)."""
+        shape = self.tensors[x].shape
+        spans = []
+        for d, n in enumerate(shape):
+            b = 0 if (begin_mask >> d) & 1 else (begin[d] + n if begin[d] < 0 else begin[d])
+            if (shrink_axis_mask >> d) & 1:
+                e = b + 1
+            else:
+                e = n if (end_mask >> d) & 1 else (end[d] + n if end[d] < 0 else end[d])
+            spans.append((b, e))
+        value = self.values[x][tuple([slice(None)] + [slice(b, e) for b, e in spans[1:]])]
+        keep = [d for d in range(1, len(shape)) if not (shrink_axis_mask >> d) & 1]
+        value = value.reshape((value.shape[0],) + tuple(value.shape[d] for d in keep))
+        y = self._copy(x, value, "strided_slice")
+        ts = [self._add(_Tensor((len(v),), _INT32, data=np.asarray(v, np.int32), name=nm))
+              for v, nm in ((begin, "ss_begin"), (end, "ss_end"), ([1] * len(shape), "ss_strides"))]
+        self._op(tflite.BuiltinOperator.STRIDED_SLICE, [x] + ts, [y], tflite.BuiltinOptions.StridedSliceOptions,
+                 {"begin_mask": begin_mask, "end_mask": end_mask, "shrink_axis_mask": shrink_axis_mask})
+        return y
+
     def share(self, a: int, b: int):
         """Give activations `a` and `b` one quantization covering both (as a
         converter does before concatenating them)."""
@@ -442,6 +578,8 @@ class Graph:
             tflite.TensorAddName(b, name)
             if quant is not None:
                 tflite.TensorAddQuantization(b, quant)
+            if t.variable:
+                tflite.TensorAddIsVariable(b, True)
             tensors.append(tflite.TensorEnd(b))
 
         ops = []
@@ -470,7 +608,7 @@ class Graph:
                 tflite.DepthwiseConv2DOptionsAddPadding(b, o["padding"])
                 tflite.DepthwiseConv2DOptionsAddStrideW(b, o["stride"])
                 tflite.DepthwiseConv2DOptionsAddStrideH(b, o["stride"])
-                tflite.DepthwiseConv2DOptionsAddDepthMultiplier(b, 1)
+                tflite.DepthwiseConv2DOptionsAddDepthMultiplier(b, o.get("multiplier", 1))
                 tflite.DepthwiseConv2DOptionsAddFusedActivationFunction(b, o["act"])
                 tflite.DepthwiseConv2DOptionsAddDilationWFactor(b, 1)
                 tflite.DepthwiseConv2DOptionsAddDilationHFactor(b, 1)
@@ -513,6 +651,27 @@ class Graph:
                 tflite.ConcatenationOptionsAddAxis(b, o["axis"])
                 tflite.ConcatenationOptionsAddFusedActivationFunction(b, tflite.ActivationFunctionType.NONE)
                 opt = tflite.ConcatenationOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.UnidirectionalSequenceLSTMOptions:
+                tflite.UnidirectionalSequenceLSTMOptionsStart(b)
+                tflite.UnidirectionalSequenceLSTMOptionsAddFusedActivationFunction(
+                    b, tflite.ActivationFunctionType.TANH)
+                tflite.UnidirectionalSequenceLSTMOptionsAddCellClip(b, o["cell_clip"])
+                tflite.UnidirectionalSequenceLSTMOptionsAddTimeMajor(b, False)
+                opt = tflite.UnidirectionalSequenceLSTMOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.SVDFOptions:
+                tflite.SVDFOptionsStart(b)
+                tflite.SVDFOptionsAddRank(b, o["rank"])
+                tflite.SVDFOptionsAddFusedActivationFunction(b, tflite.ActivationFunctionType.NONE)
+                opt = tflite.SVDFOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.SliceOptions:
+                tflite.SliceOptionsStart(b)
+                opt = tflite.SliceOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.StridedSliceOptions:
+                tflite.StridedSliceOptionsStart(b)
+                tflite.StridedSliceOptionsAddBeginMask(b, o["begin_mask"])
+                tflite.StridedSliceOptionsAddEndMask(b, o["end_mask"])
+                tflite.StridedSliceOptionsAddShrinkAxisMask(b, o["shrink_axis_mask"])
+                opt = tflite.StridedSliceOptionsEnd(b)
             iv, ov = ivec(inputs), ivec(outputs)
             tflite.OperatorStart(b)
             tflite.OperatorAddOpcodeIndex(b, opcode)

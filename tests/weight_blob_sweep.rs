@@ -11,8 +11,8 @@ use std::fmt::Write;
 
 use tinymind::int8::Requantizer;
 use tinymind::int8::weight_blob::{
-    WEIGHT_BLOB_MAGIC, WeightBlobError, check_weight_blob, crc32, crc32_update, read_f32, read_i8,
-    read_i32, read_i32s, read_requantizers,
+    WEIGHT_BLOB_MAGIC, WeightBlobError, check_weight_blob, crc32, crc32_update, i16_array,
+    read_f32, read_i8, read_i16s, read_i32, read_i32s, read_requantizers,
 };
 
 /// The C++ program's generator.
@@ -219,6 +219,28 @@ fn sweep() -> String {
         )
         .unwrap();
     }
+
+    // read_i16s (C++ readInt16s), appended after the lines above.
+    for t in 0..40 {
+        let mut p = [0i8; 16];
+        for b in &mut p {
+            *b = rng.byte() as i8;
+        }
+        let at = 1 + 2 * rng.pick(3) as usize;
+        let mut v = [0i16; 5];
+        assert!(read_i16s(&p, at, &mut v));
+        assert_eq!(i16_array::<5>(&p, at), Some(v));
+        writeln!(
+            out,
+            "i16s {t} at {at}: {} {} {} {} {}",
+            v[0], v[1], v[2], v[3], v[4]
+        )
+        .unwrap();
+    }
+    // Past the end: false, and the values that fit are still read.
+    let mut v = [0i16; 3];
+    assert!(!read_i16s(&[1, 0, 2, 0, 3], 0, &mut v));
+    assert_eq!(v, [1, 2, 0]);
     out
 }
 
