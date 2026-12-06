@@ -68,7 +68,11 @@ depthwise layers to a drifting input at test time, every
 `--adapt-pixel-step N`-th output pixel feeding the statistics: the module
 gets `calibrate`, `calibration_targets`, `init_adaptation` and
 `forward_adapted` (see the ONNX importer's README, "Test-time
-adaptation").
+adaptation"). `--no-overlap` keeps every layer's output apart from its input in the
+arena (by default a convolution or pool whose input dies with it may write
+over it); `--overlap-all` also lets depthwise and pointwise layers do so, in
+bands of `--overlap-band-rows N` output rows (see the ONNX importer's README,
+"One planned arena").
 
 Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
 code, unchanged: TFLite Micro's integer arithmetic (requantizer multipliers

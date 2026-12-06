@@ -2278,6 +2278,24 @@ ARENA_VIEWS = [
 ]
 
 
+# The checked views of the bands an overlapped layer runs in a loop (see
+# _banded_layer).
+BAND_VIEWS = [
+    "/// [`view`], or `None` if `s` is too short.",
+    "fn try_view<T, const H: usize, const W: usize, const C: usize>(s: &[T]) -> Option<&[[[T; C]; W]; H]> {",
+    "    s.as_chunks::<C>().0.as_chunks::<W>().0.first_chunk::<H>()",
+    "}",
+    "",
+    "/// [`view_mut`] of `s`, or `None` if there is no `s` or it is too short.",
+    "fn try_view_mut<T, const H: usize, const W: usize, const C: usize>(",
+    "    s: Option<&mut [T]>,",
+    ") -> Option<&mut [[[T; C]; W]; H]> {",
+    "    s?.as_chunks_mut::<C>().0.as_chunks_mut::<W>().0.first_chunk_mut::<H>()",
+    "}",
+    "",
+]
+
+
 # TFLite's integer MEAN, for a module with a Mean record.
 MEAN_FN = [
     "/// TFLite's integer MEAN over height and width (TFLite Micro's `QuantizedMeanOrSum`):",
@@ -2332,7 +2350,7 @@ def _flat(expr: str, is_map: bool) -> str:
 
 
 def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int, grids, stream=None,
-                   keep: frozenset = frozenset(), flat_reads=None):
+                   keep: frozenset = frozenset(), flat_reads=None, overlap=None, static_types=None):
     """The plan constants and the per-layer code of an arena module (see
     emit_rust_module's arena and streaming options): tinymind (C++)'s
     plan_memory over the same byte sizes its generator uses (elements times
@@ -2341,6 +2359,11 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
     that splits the arena (or the state) around the layer's output and views
     its inputs below or above it. The last layer writes `output`, as the C++
     writes the caller's output buffer.
+
+    overlap maps a layer to the bytes its output must start below its input
+    to share bytes with it (tinymind (C++)'s generator's `overlaps`, passed
+    to plan_memory); a layer the plan does overlap runs in bands of rows
+    (_banded_layer), and static_types gives its static's type.
 
     Returns (plan lines, per-layer code blocks, per-layer output slices for
     the hook)."""
@@ -2352,8 +2375,17 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
     sizes = {j: int(np.prod(shapes[j][1:])) for j in [-1] + list(range(n))}
     hist = stream.history if stream is not None else {}
     plan = cg.plan_memory(layers, {j: v * elem for j, v in sizes.items()}, alignment=4, in_place=True,
-                          skip=frozenset(hist), keep=keep)
-    cg.check_plan(plan)
+                          skip=frozenset(hist), keep=keep, overlap=overlap or {})
+    cg.check_plan(plan, layers, overlap or {})
+    # The layers whose output shares bytes with their input, and the bytes
+    # from the output's start to the input's (the C++ generator's `overlapped`).
+    overlapped = {}
+    for i in sorted(overlap or {}):
+        j = layers[i].sources[0]
+        if i in plan.offsets and j in plan.offsets:
+            gap = plan.offsets[j] - plan.offsets[i]
+            if 0 <= gap < sizes[i] * elem:
+                overlapped[i] = gap
     buffer_of = {i: b for b in plan.buffers for i in b.layers}
     inp = "frame" if stream is not None else "input"
 
@@ -2492,6 +2524,16 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
             continue
 
         tb, o, m = loc(i)
+        if i in overlapped:
+            if kind != "into":
+                raise AssertionError(f"{layer.name}: an overlapped layer must write a map")
+            j = srcs[0]
+            _, a, mj = loc(j, i)
+            code += _banded_layer(layer, call, static_types or {}, shapes[j], shapes[i], a, o,
+                                  overlapped[i] // elem, typed(dims(j, i), f"&{tb}[{a}..{a + mj}]"), tb)
+            out_slices[i] = f"&{tb}[{o}..{o + m}]"
+            chunks[i] = code
+            continue
         used = set()
 
         def part(j, tb=tb, o=o, m=m, used=used, reader=i):
@@ -2562,6 +2604,139 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
         out_slices[i] = f"&{tb}[{o}..{o + m}]"
         chunks[i] = code
     return lines, [chunks[i] for i in range(n)], [out_slices[i] for i in range(n)], plan
+
+def _overlap_rows(h: int, oh: int, sh: int, pt: int, row_in: int, row_out: int, band: int) -> int:
+    """Values a layer's output must start below its input when it runs in
+    bands of `band` output rows: tinymind (C++)'s overlapDisplacement
+    (cpp/qoverlap.hpp), in elements."""
+    worst = 0
+    r = 0
+    while r * band < oh:
+        start = r * band * sh
+        lo = min(h, start - pt if start > pt else 0)
+        done = min(oh, (r + 1) * band)
+        worst = max(worst, done * row_out - lo * row_in)
+        r += 1
+    return worst
+
+
+def _banded_layer(layer, call: str, static_types: dict, in_shape, out_shape, in_at: int, out_at: int,
+                  gap: int, x0: str, arena: str) -> list:
+    """The code of a layer whose output overlaps its input (tinymind (C++)'s
+    QOverlap and QBanded): the layer runs one band of output rows at a time,
+    each band the same kernel over the input rows it reads (the layer's top
+    padding on the first band, its bottom padding on the last), so each band
+    is a plain forward() over two slices of the arena that do not overlap:
+    every byte of a band's output lies below the first input row it reads
+    (the plan's gap is at least the displacement for those bands). Bands are
+    as tall as the gap allows; the outputs are those of forward(), bit for
+    bit, whatever the band height. `gap` and the offsets are in elements."""
+    m = re.fullmatch(r"(.*?)(\w+)\.forward\(\{x0\}, \{y\}\)", call, re.S)
+    if m is None:
+        raise AssertionError(f"{layer.name}: no forward() call to band: {call!r}")
+    prefix, expr = m.group(1).strip(), m.group(2)
+    tag = expr
+    if expr == "layer":
+        t = re.search(r"\.\.(\w+) \}", prefix)
+        tag = t.group(1) if t else None
+    ty = static_types.get(tag)
+    if ty is None:
+        raise AssertionError(f"{layer.name}: no static type for {tag}")
+    base = ty.split("<")[0]
+    short = base.rsplit("::", 1)[-1]
+    g = layer.geometry
+    _, h, w, c = in_shape
+    _, oh, ow, f = out_shape
+    if short in ("QPointwiseConv2D", "QPointwiseConv2DPerChannel"):
+        kh = kw = sh = sw = 1
+        pt = pb = pl = pr = 0
+    else:
+        kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
+        pt, pb, pl, pr = (g.get(k, 0) for k in ("PadTop", "PadBottom", "PadLeft", "PadRight"))
+    row_in, row_out = w * c, ow * f
+    fits = [b for b in range(1, oh) if _overlap_rows(h, oh, sh, pt, row_in, row_out, b) <= gap]
+    if not fits:
+        need = _overlap_rows(h, oh, sh, pt, row_in, row_out, 1)
+        raise ValueError(f"{layer.name}: the arena plan puts its output {gap} values below its input, fewer "
+                         f"than the {need} its kernel needs to write over it; generate the model with "
+                         "overlap=False")
+    band = max(fits)
+
+    def band_type(ptb, pbb):
+        if short in ("QConv2D", "QConv2DPerChannel"):
+            rq = "requantizers" if short.endswith("PerChannel") else "requantizer"
+            return (f"{base}<'_, {c}, {kh}, {kw}, {f}, {sh}, {sw}, {ptb}, {pbb}, {pl}, {pr}>",
+                    f"{base} {{ weights: layer.weights, biases: layer.biases, "
+                    f"input_zero_point: layer.input_zero_point, {rq}: layer.{rq} }}")
+        if short == "QDepthwiseConv2D":
+            return (f"{base}<'_, {c}, {kh}, {kw}, {sh}, {sw}, {ptb}, {pbb}, {pl}, {pr}>",
+                    f"{base} {{ weights: layer.weights, biases: layer.biases, "
+                    "input_zero_point: layer.input_zero_point, requantizers: layer.requantizers }")
+        if short == "QMaxPool2D":
+            return f"{base}<{kh}, {kw}, {sh}, {sw}, {ptb}, {pbb}, {pl}, {pr}>", base
+        if short == "QAvgPool2D":
+            return (f"{base}<{kh}, {kw}, {sh}, {sw}, {ptb}, {pbb}, {pl}, {pr}>",
+                    f"{base} {{ qmin: layer.qmin, qmax: layer.qmax }}")
+        if short in ("QPointwiseConv2D", "QPointwiseConv2DPerChannel"):
+            return None, "layer"
+        raise AssertionError(f"{layer.name}: {base} cannot overlap its input")
+
+    # Bands: (input row, input rows, output row, output rows, top pad, bottom pad).
+    bands = []
+    r0 = 0
+    while r0 < oh:
+        nb = min(oh, r0 + band) - r0
+        start = r0 * sh - pt if r0 * sh > pt else 0
+        end = (r0 + nb - 1) * sh + kh - pt
+        bands.append((start, min(end, h) - start, r0, nb, pt - r0 * sh if r0 * sh < pt else 0,
+                      end - h if end > h else 0))
+        r0 += nb
+    groups = []
+    for b in bands:
+        if groups and (groups[-1][0][1], *groups[-1][0][3:]) == (b[1], *b[3:]):
+            groups[-1].append(b)
+        else:
+            groups.append([b])
+
+    code = ["{"]
+    if prefix:
+        code.append("    " + prefix.replace("{x0}", x0))
+    if expr != "layer" and short != "QMaxPool2D":
+        code.append(f"    let layer = {expr};")
+    code.append(f"    // `{layer.name}` writes its output {gap} values below its input, over it, "
+                f"{band} row{'s' if band != 1 else ''} at a time.")
+    for k, grp in enumerate(groups):
+        start, rows, r, nb, ptb, pbb = grp[0]
+        bty, init = band_type(ptb, pbb)
+        name = f"band{k}"
+        code.append(f"    let {name}: {bty} = {init};" if bty else f"    let {name} = {init};")
+        src = f"view::<_, {rows}, {w}, {c}>(hi)"
+        if len(grp) == 1:
+            code += ["    {",
+                     f"        let (lo, hi) = {arena}.split_at_mut({in_at + start * row_in});",
+                     f"        {name}.forward({src}, view_mut::<_, {nb}, {ow}, {f}>(&mut lo[{out_at + r * row_out}..]));",
+                     "    }"]
+        else:
+            if grp[0][4] != 0:
+                raise AssertionError(f"{layer.name}: a repeated band with top padding")
+            def at(base, step):
+                return f"{base} + k * {step}" if base else f"k * {step}"
+
+            # Offsets that depend on k: checked forms, so that no panic path
+            # depends on LLVM proving them in range (the plan guarantees they
+            # are; a band out of range would be skipped).
+            code += [f"    for k in 0..{len(grp)} {{",
+                     f"        if let Some((lo, hi)) = {arena}.split_at_mut_checked("
+                     f"{at(in_at + start * row_in, band * sh * row_in)}) {{",
+                     f"            if let (Some(x), Some(y)) = (try_view::<_, {rows}, {w}, {c}>(hi), "
+                     f"try_view_mut::<_, {nb}, {ow}, {f}>(lo.get_mut({at(out_at + r * row_out, band * row_out)}..))) {{",
+                     f"                {name}.forward(x, y);",
+                     "            }",
+                     "        }",
+                     "    }"]
+    code.append("}")
+    return code
+
 
 # The weight-blob form (emit_rust_module's weights_blob): the layer types the
 # accessors build, by the requantizer field they take.
@@ -2739,7 +2914,7 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
             methods += (docs if k == 0 else []) + ["#[inline]",
                                                     f"fn {method}(&self) -> {ty.replace(chr(39) + 'static', chr(39) + '_')} {{",
                                                     f"    {init}", "}"]
-            code = [re.sub(rf"\b{name}\.", f"params.{method}().", c) for c in code]
+            code = [re.sub(rf"\b{name}(?=[.;])", f"params.{method}()", c) for c in code]
         dropped = [name for name, ty, init in statics if init != ty.split("<")[0]
                    and ty.split("<")[0] not in _BLOB_KEPT_TYPES and not ty.startswith("[u16")]
         for c in code:
@@ -2966,6 +3141,7 @@ def _train_parts(layers, train, decls: list, decl_start: list, chunks: list, sha
         hit = False
         for c, line in enumerate(chunks[i]):
             new_line = re.sub(rf"\b{tag}\.forward\(", f"{t}_layer(params).forward(", line)
+            new_line = re.sub(rf"= {tag};", f"= {t}_layer(params);", new_line)
             hit = hit or new_line != line
             chunks[i][c] = new_line
         if not hit:
@@ -3307,7 +3483,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      streaming: bool = False, palette_bits: Optional[int] = None,
                      palette_per_channel: bool = True, weights_blob: bool = False,
                      trainable: Optional[dict] = None, train_value_type: str = "float",
-                     adapt: Optional[list] = None, adapt_pixel_step: int = 1) -> None:
+                     adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
+                     overlap_band_rows: int = 1) -> None:
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -3526,6 +3703,11 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             if any(j >= i for j in layer.sources):
                 raise ValueError(f"{layer.name}: reads a layer that runs after it")
         layers, stream = _codegen().plan_stream(layers)
+
+    if overlap not in (True, False, "all"):
+        raise ValueError(f"overlap must be True, False or 'all', not {overlap!r}")
+    if overlap_band_rows < 1:
+        raise ValueError("overlap_band_rows must be at least 1")
 
     decls: list[str] = []
     body: list[str] = []
@@ -4475,9 +4657,31 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 return (cg.int16_grid(layers[i].output_scale, layers[i].output_zp).scale, 0)
             return (layers[i].output_scale, layers[i].output_zp)
 
+        # tinymind (C++)'s emit_model_header's overlap planning: a
+        # convolution or pool whose input dies with it may write its output
+        # over that input; with overlap="all" also a depthwise or pointwise
+        # layer, run in bands of overlap_band_rows rows.
+        overlaps = {}
+        if overlap and stream is None:
+            for i, layer in enumerate(layers[:-1]):
+                if layer.op_type == "Conv" and (int4_conv or palette_bits is not None):
+                    continue
+                d = _codegen().overlap_displacement(layer, 2 if wide else 1)
+                if d is None and overlap == "all" and not wide and not int4_conv \
+                        and palette_bits is None and train is None and i not in adapted:
+                    d = _codegen().overlap_displacement(layer, 1, overlap_band_rows)
+                if d is not None:
+                    overlaps[i] = d
+        static_types = {}
+        for decl in decls:
+            body_ = "\n".join(x for x in decl.strip().split("\n") if not x.startswith("///")).strip()
+            m = _STATIC_DECL.match(body_) if body_.startswith("static ") else None
+            if m:
+                static_types[m.group(1)] = m.group(2)
         plan_lines, chunks, out_slices, plan = _arena_forward(
             layers, steps, shapes, act, 2 if wide else 1, weight_bytes, [grid(i) for i in range(n)], stream,
-            keep=train.keep if train is not None else frozenset(), flat_reads=flat_reads)
+            keep=train.keep if train is not None else frozenset(), flat_reads=flat_reads, overlap=overlaps,
+            static_types=static_types)
         if adapted:
             for i, kind, _, _ in steps:
                 if i in adapted and (kind != "into" or i not in adapt_info):
@@ -4486,7 +4690,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             def adapt_variant(make):
                 return _arena_forward(
                     layers, [(i, k, make(i, c) if i in adapted else c, e) for i, k, c, e in steps], shapes, act,
-                    1, weight_bytes, [grid(i) for i in range(n)], stream, flat_reads=flat_reads)[1]
+                    1, weight_bytes, [grid(i) for i in range(n)], stream, flat_reads=flat_reads, overlap=overlaps,
+                    static_types=static_types)[1]
 
             def calibrate_call(i, call):
                 tag = adapt_info[i][0]
@@ -4496,8 +4701,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 tag, ty = adapt_info[i][:2]
                 f = tag.lower()
                 return (f"if observe {{ adapt.{f}.observe(&{tag}, {{x0}}); adapt.{f}.update(); }} "
-                        f"{ty} {{ requantizers: &adapt.{f}.requantizers, biases: Some(&adapt.{f}.biases), "
-                        f"..{tag} }}.forward({{x0}}, {{y}})")
+                        f"let layer = {ty} {{ requantizers: &adapt.{f}.requantizers, "
+                        f"biases: Some(&adapt.{f}.biases), ..{tag} }}; layer.forward({{x0}}, {{y}})")
 
             calibrate_chunks = adapt_variant(calibrate_call)
             adapted_chunks = adapt_variant(adapted_call)
@@ -4673,6 +4878,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         lines += MEAN16_FN if native else MEAN_FN
     if arena:
         lines += ARENA_VIEWS
+        if any("try_view" in c for chunk in chunks for c in chunk):
+            lines += BAND_VIEWS
         if detection is not None:
             lines += ["/// The `[[T; C]; R]` stored at the start of `s` (a detection head: a row per",
                       "/// anchor).",
@@ -4862,7 +5069,8 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
                       palette_per_channel: bool = True, weights_blob: bool = False,
                       blob_path: Optional[str] = None, model_version: int = 0,
                       trainable: Optional[dict] = None, train_value_type: str = "float",
-                      adapt: Optional[list] = None, adapt_pixel_step: int = 1) -> list[OnnxQuantizedLayer]:
+                      adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
+                      overlap_band_rows: int = 1) -> list[OnnxQuantizedLayer]:
     """Top level: parse the quantized ONNX model, check its graph, and write
     the Rust module (options as emit_rust_module). With weights_blob and a
     blob_path, also write the model's weight blob there (write_weights_blob).
@@ -4873,7 +5081,7 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
                      activation_bits=activation_bits, arena=arena, palette_bits=palette_bits,
                      palette_per_channel=palette_per_channel, weights_blob=weights_blob,
                      trainable=trainable, train_value_type=train_value_type, adapt=adapt,
-                     adapt_pixel_step=adapt_pixel_step)
+                     adapt_pixel_step=adapt_pixel_step, overlap=overlap, overlap_band_rows=overlap_band_rows)
     if weights_blob and blob_path is not None:
         write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers

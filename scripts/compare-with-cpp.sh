@@ -1246,7 +1246,8 @@ done
 echo "== onnx_adapt (both importers, tinymind v24.0's adaptive models)"
 # Needs onnx in PYTHON. The cases of tools/import_onnx/example_adapt.py (the
 # pools model's 3x3 and pointwise convolutions at pixel step 2, gelu_qop's
-# per-tensor convolutions adapted with a requantizer per channel, tinymind's
+# per-tensor convolutions adapted with a requantizer per channel, and its middle
+# one, which overlaps its input in the arena, tinymind's
 # ONNX digits model's 3x3, depthwise and pointwise convolutions at step 3 and
 # its TFLite digits model's convolutions and depthwise layer) go through
 # tinymind's own code generator with adapt= into adapt_<case>.hpp;
@@ -1270,7 +1271,7 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test onnx_adapt_golden >/dev/
   && same "onnx_adapt Rust vs tests/golden/onnx_adapt" \
   || { echo "DIFFERENT  onnx_adapt Rust vs tests/golden/onnx_adapt"; status=1; }
 TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_adapt.py" --rust "$TMP/onnx_adapt/rs" >/dev/null
-for f in pools gelu digits tflite_digits; do
+for f in pools gelu gelu_mid digits tflite_digits; do
   if cmp -s "$TMP/onnx_adapt/rs/$f.rs" "$ROOT/tests/onnx_adapt/$f.rs"; then
     same "onnx_adapt tests/onnx_adapt/$f.rs (regenerated)"
   else

@@ -134,10 +134,6 @@ def write_cpp(case: str, out_dir: str) -> None:
     else:
         importer = "import tinymind_model_codegen as cg\n"
         call = "cg.import_onnx_model_with_code("
-    # overlap=False: tinymind (C++) v24.0 overlaps a layer's output with its
-    # input by default, which shrinks the arena the goldens record; the
-    # Rust modules do not overlap yet (outputs are the same either way).
-    # TEMPORARY, until the overlap port.
     script = (
         "import sys\n"
         f"sys.path.insert(0, {os.path.join(tinymind_dir(), 'apps', 'import_onnx')!r})\n"
@@ -145,7 +141,7 @@ def write_cpp(case: str, out_dir: str) -> None:
         f"{call}{case_model(case)!r}, "
         f"{os.path.join(out_dir, f'train_{case}_weights.hpp')!r}, "
         f"{os.path.join(out_dir, f'train_{case}.hpp')!r}, {('train_' + case)!r}, "
-        f"trainable={spec!r}, train_value_type={value_type!r}, overlap=False)\n")
+        f"trainable={spec!r}, train_value_type={value_type!r})\n")
     subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
 
 

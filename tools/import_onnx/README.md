@@ -115,6 +115,23 @@ and views the parts as tensors with `as_chunks`, so the module needs Rust
 1.88 (the crate builds on 1.85). It combines with the int4 and 16x8 options
 (a 16x8 arena is `[i16; ARENA_BYTES / 2]`).
 
+By default a convolution or pool whose input dies with it may also write its
+output over that input (`overlap=True`, tinymind (C++)'s v24.0 default): such
+a layer writes its output rows in order and never reads an input row again
+once it has moved past it, so the planner may place the output partly over
+the input, as long as each output row lands on input rows already read. The planner keeps
+whichever arena is smaller, so no model needs more memory than without it.
+In the module an overlapped layer runs in bands of output rows, each band the
+same layer over the input rows it reads (the top padding on the first band,
+the bottom padding on the last): each band's output and input are two
+separate slices of the arena, so safe Rust can hold both, and the outputs are
+`forward`'s, bit for bit. A layer whose bands differ in shape carries a copy
+of its kernel for each shape. `overlap="all"` also lets depthwise and
+pointwise layers overlap their input, run in bands of `overlap_band_rows`
+output rows (tinymind (C++)'s `QBanded`): a smaller arena for more time,
+since every band repeats the layer's per-channel set-up. `overlap=False`
+keeps every output apart from its input.
+
 ### Weight blobs (`weights_blob=True`)
 
 ```python
@@ -352,9 +369,9 @@ Two results differ from ONNX Runtime's by design:
   in double, `mlp` in Q16.16) (`--rust`), or tinymind (C++)'s code
   generator's `train_<case>.hpp` for each (`--cpp`), which
   `scripts/cpp/onnx_train.cpp` runs.
-- `example_adapt.py`: writes `tests/onnx_adapt/*.rs`, four adaptive modules
+- `example_adapt.py`: writes `tests/onnx_adapt/*.rs`, five adaptive modules
   (`pools` at pixel step 2, `gelu` from `gelu_qop`'s per-tensor
-  convolutions, tinymind (C++)'s `onnx_digits_int8` model at step 3, its
+  convolutions, `gelu_mid` from its middle one, which overlaps its input, tinymind (C++)'s `onnx_digits_int8` model at step 3, its
   `tflite_digits_int8` model through the TFLite importer) (`--rust`), or
   tinymind (C++)'s code generator's `adapt_<case>.hpp` for each (`--cpp`),
   which `scripts/cpp/onnx_adapt.cpp` runs; `--refusals` runs bad `adapt=`
@@ -411,14 +428,14 @@ Two results differ from ONNX Runtime's by design:
   mask dropped, a channel list missing its first entry, the softmax
   probability doubled, the kept tensors not kept in the arena, MEAN's deltas
   added to stale ones) each fail it.
-- `scripts/compare-with-cpp.sh` runs the four adaptive cases through
+- `scripts/compare-with-cpp.sh` runs the five adaptive cases through
   tinymind (C++)'s own code generator with `adapt=`: four clean frames
   through `calibrate` and `forward`, the targets, eight drifting frames
   through `forward` and `forward_adapted` (observing three in four), then a
   reset, hashing the outputs, the targets and each adapter's requantizers,
   biases and running statistics; `tests/onnx_adapt_golden.rs` runs the
   modules written here and must print the same (`tests/golden/onnx_adapt/`).
-  The four modules are regenerated and compared, and 14 bad `adapt=` options
+  The five modules are regenerated and compared, and 14 bad `adapt=` options
   must be refused by both generators with the same message. Planted defects
   in the adaptive back end (the update dropped, `observe` ignored, the
   momentum one off, the requantizers or the biases not adapted, the

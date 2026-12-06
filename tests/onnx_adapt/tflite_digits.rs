@@ -1339,12 +1339,12 @@ pub fn forward_adapted(
             adapt.conv0.observe(&CONV0, input);
             adapt.conv0.update();
         }
-        QConv2DPerChannel {
+        let layer = QConv2DPerChannel {
             requantizers: &adapt.conv0.requantizers,
             biases: Some(&adapt.conv0.biases),
             ..CONV0
-        }
-        .forward(input, view_mut::<_, 8, 8, 8>(y));
+        };
+        layer.forward(input, view_mut::<_, 8, 8, 8>(y));
     }
     {
         let (lo, rest) = arena.split_at_mut(512);
@@ -1353,12 +1353,12 @@ pub fn forward_adapted(
             adapt.dw1.observe(&DW1, view::<_, 8, 8, 8>(&lo[0..512]));
             adapt.dw1.update();
         }
-        QDepthwiseConv2D {
+        let layer = QDepthwiseConv2D {
             requantizers: &adapt.dw1.requantizers,
             biases: Some(&adapt.dw1.biases),
             ..DW1
-        }
-        .forward(view::<_, 8, 8, 8>(&lo[0..512]), view_mut::<_, 8, 8, 8>(y));
+        };
+        layer.forward(view::<_, 8, 8, 8>(&lo[0..512]), view_mut::<_, 8, 8, 8>(y));
     }
     {
         let (lo, rest) = arena.split_at_mut(1024);
@@ -1390,12 +1390,12 @@ pub fn forward_adapted(
                 .observe(&CONV5, view::<_, 4, 4, 8>(&hi[256..384]));
             adapt.conv5.update();
         }
-        QConv2DPerChannel {
+        let layer = QConv2DPerChannel {
             requantizers: &adapt.conv5.requantizers,
             biases: Some(&adapt.conv5.biases),
             ..CONV5
-        }
-        .forward(
+        };
+        layer.forward(
             view::<_, 4, 4, 8>(&hi[256..384]),
             view_mut::<_, 4, 4, 16>(y),
         );

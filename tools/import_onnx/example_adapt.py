@@ -61,6 +61,9 @@ CASES = {
              "tools/import_onnx/models/gelu_qop.onnx (QOperator, per-tensor requantizers),\n"
              "its first and last convolutions adapted, which gives them one requantizer per\n"
              "channel."),
+    "gelu_mid": ("models/gelu_qop.onnx", ["b_Conv_quant"], 1,
+                 "tools/import_onnx/models/gelu_qop.onnx, its middle convolution adapted: the\n"
+                 "arena plan has it write its output over its input, so it runs in bands."),
     "digits": ("digits", ["c1_Conv", "dw_Conv", "pw_Conv"], 3,
                "tinymind (C++)'s examples/onnx_digits_int8/models/digits_int8.onnx, its first\n"
                "convolution and its depthwise and pointwise ones adapted (every third output\n"
@@ -90,10 +93,6 @@ def write_cpp(case: str, out_dir: str) -> None:
     else:
         importer = "import tinymind_model_codegen as cg\n"
         call = "cg.import_onnx_model_with_code("
-    # overlap=False: tinymind (C++) v24.0 overlaps a layer's output with its
-    # input by default, which shrinks the arena; the Rust modules do not
-    # overlap yet (outputs are the same either way). TEMPORARY, until the
-    # overlap port.
     script = (
         "import sys\n"
         f"sys.path.insert(0, {os.path.join(tinymind_dir(), 'apps', 'import_onnx')!r})\n"
@@ -101,7 +100,7 @@ def write_cpp(case: str, out_dir: str) -> None:
         f"{call}{case_model(case)!r}, "
         f"{os.path.join(out_dir, f'adapt_{case}_weights.hpp')!r}, "
         f"{os.path.join(out_dir, f'adapt_{case}.hpp')!r}, {('adapt_' + case)!r}, "
-        f"adapt={adapt!r}, adapt_pixel_step={step!r}, overlap=False)\n")
+        f"adapt={adapt!r}, adapt_pixel_step={step!r})\n")
     subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
 
 
@@ -168,7 +167,7 @@ def check_refusals(tmp: str) -> int:
         f"for model, opts in json.loads({json.dumps([[os.path.join(HERE, m), o] for m, o in REFUSALS])!r}):\n"
         "    try:\n"
         f"        cg.import_onnx_model_with_code(model, {os.path.join(tmp, 'w.hpp')!r}, "
-        f"{os.path.join(tmp, 'm.hpp')!r}, 'refused', overlap=False, **opts)\n"
+        f"{os.path.join(tmp, 'm.hpp')!r}, 'refused', **opts)\n"
         "        out.append(None)\n"
         "    except ValueError as e:\n"
         "        out.append(str(e))\n"

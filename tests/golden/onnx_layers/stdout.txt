@@ -465,7 +465,7 @@ onnx_tconv 15: -128 127 -69
   layer 2 n=3630 distinct=217 hash=0x47da549e
   layer 3 n=5 distinct=5 hash=0x2a879056
   layer 4 n=3 distinct=3 hash=0xf8f79581
-onnx_pools input zero_point=-7 scale=0x3cf8185b arena=1512 weights=240
+onnx_pools input zero_point=-7 scale=0x3cf8185b arena=924 weights=240
 onnx_pools 0: -128 -71 -77 127
   layer 0 n=756 distinct=187 hash=0xd4bfdf5f
   layer 1 n=756 distinct=124 hash=0x7c5f60dc
@@ -739,7 +739,7 @@ onnx_bcadd 15: -54 47 111 -9
   layer 5 n=336 distinct=108 hash=0x4dfc3899
   layer 6 n=6 distinct=5 hash=0x8f16c41b
   layer 7 n=4 distinct=4 hash=0x7865d984
-onnx_maxpools_16x8 input zero_point=0 scale=0x3901ddc3 arena=3024 weights=298
+onnx_maxpools_16x8 input zero_point=0 scale=0x3901ddc3 arena=1848 weights=298
 onnx_maxpools_16x8 0: 22118 -4711 10485 -32767
   layer 0 n=756 distinct=347 hash=0x40f931fc
   layer 1 n=756 distinct=180 hash=0x1818dafe
@@ -1319,7 +1319,7 @@ onnx_tconv_blob 15: -128 127 -69
   layer 2 n=3630 distinct=219 hash=0x4a1b912b
   layer 3 n=5 distinct=5 hash=0x729d585b
   layer 4 n=3 distinct=3 hash=0xf8f79581
-onnx_pools_blob input zero_point=-7 scale=0x3cf8185b arena=1512 weights=240 layout=0xee8f1e7a payload=608
+onnx_pools_blob input zero_point=-7 scale=0x3cf8185b arena=924 weights=240 layout=0xee8f1e7a payload=608
 onnx_pools_blob 0: -128 -73 -78 127
   layer 0 n=756 distinct=190 hash=0x18939f25
   layer 1 n=756 distinct=125 hash=0xc3258cc4
@@ -1593,7 +1593,7 @@ onnx_bcadd_blob 15: -62 26 98 -55
   layer 5 n=336 distinct=104 hash=0x17556b34
   layer 6 n=6 distinct=5 hash=0x649a4b8b
   layer 7 n=4 distinct=4 hash=0xf0e35a5c
-onnx_pools_palette_blob input zero_point=-7 scale=0x3cf8185b arena=1512 weights=264 layout=0x62e4b135 payload=640
+onnx_pools_palette_blob input zero_point=-7 scale=0x3cf8185b arena=924 weights=264 layout=0x62e4b135 payload=640
 onnx_pools_palette_blob 0: -128 -74 -74 127
   layer 0 n=756 distinct=173 hash=0x95601ca1
   layer 1 n=756 distinct=123 hash=0xe4dadd65
@@ -1722,7 +1722,7 @@ onnx_pools_palette_blob 15: -100 -68 -69 61
   layer 4 n=72 distinct=33 hash=0x435dc738
   layer 5 n=6 distinct=6 hash=0xeac02b54
   layer 6 n=4 distinct=4 hash=0xa0c68945
-onnx_gelu_blob input zero_point=8 scale=0x3cdc344f arena=280 weights=660 layout=0xc1844040 payload=1508
+onnx_gelu_blob input zero_point=8 scale=0x3cdc344f arena=232 weights=660 layout=0xc1844040 payload=1508
 onnx_gelu_blob 0: 99 124 64 103 -128
   layer 0 n=216 distinct=132 hash=0xcda01c95
   layer 1 n=216 distinct=84 hash=0x20c786e8
@@ -1835,7 +1835,7 @@ onnx_gelu_blob 15: 7 51 10 7 -69
   layer 3 n=64 distinct=43 hash=0x61642244
   layer 4 n=64 distinct=43 hash=0x369f1de6
   layer 5 n=5 distinct=4 hash=0x1715e909
-onnx_gelu input zero_point=8 scale=0x3cdc344f arena=280 weights=660
+onnx_gelu input zero_point=8 scale=0x3cdc344f arena=232 weights=660
 onnx_gelu 0: 126 119 73 -30 -128
   layer 0 n=216 distinct=140 hash=0x3dc4313b
   layer 1 n=216 distinct=79 hash=0x3dd562c1
@@ -1948,7 +1948,7 @@ onnx_gelu 15: 12 67 80 -2 -81
   layer 3 n=64 distinct=46 hash=0x414e051a
   layer 4 n=64 distinct=39 hash=0x6e66c9e3
   layer 5 n=5 distinct=5 hash=0x08232d67
-onnx_gelu_qop input zero_point=8 scale=0x3cdc344f arena=280 weights=660
+onnx_gelu_qop input zero_point=8 scale=0x3cdc344f arena=232 weights=660
 onnx_gelu_qop 0: 45 75 -34 13 53
   layer 0 n=216 distinct=130 hash=0xd475c97c
   layer 1 n=216 distinct=86 hash=0x39f6a70a
@@ -2801,7 +2801,7 @@ onnx_layout 15: -23 -49 -77 -87 61
   layer 13 n=648 distinct=95 hash=0x80e8c186
   layer 14 n=420 distinct=103 hash=0x2c0d00ba
   layer 15 n=5 distinct=5 hash=0xa8f71c00
-onnx_layout_qop input zero_point=-7 scale=0x3cf8185b arena=1476 weights=1434
+onnx_layout_qop input zero_point=-7 scale=0x3cf8185b arena=1404 weights=1434
 onnx_layout_qop 0: 85 -79 -102 5 -102
   layer 0 n=336 distinct=158 hash=0x03ca4871
   layer 1 n=540 distinct=158 hash=0x605cce01

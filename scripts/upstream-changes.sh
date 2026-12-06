@@ -81,6 +81,8 @@ PORTED=(
   cpp/qresize.hpp
   cpp/qbatchmatmul.hpp
   cpp/qtta.hpp
+  cpp/qoverlap.hpp
+  cpp/qbanded.hpp
   cpp/qprelu.hpp
   cpp/qconcat.hpp
   cpp/qconvgeneral.hpp
