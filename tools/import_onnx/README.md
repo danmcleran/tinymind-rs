@@ -215,6 +215,13 @@ connection too):
 | `Sigmoid` / `QLinearSigmoid`, `Tanh` | a 256-entry table (`apply_lut`), built as tinymind (C++)'s `buildQSigmoidLUT` / `buildQTanhLUT` build it |
 | `HardSwish`, `HardSigmoid` (opset 13 exports hard-swish as `x * HardSigmoid(x)`: a table and a `Mul`) | the 256-entry table tinymind (C++)'s parser computes |
 | `Gelu` (opset 20; exact or `approximate="tanh"`; below opset 20 torch writes `Erf` / `Tanh` arithmetic, refused) | the 256-entry table tinymind (C++)'s parser computes, as TensorFlow Lite's int8 GELU kernel builds it |
+| `Sub` (with a broadcast or constant operand on either side), `Max`, `Min` (operands on one grid), `PRelu`, `LeakyRelu` (tinymind (C++) v24.0; arena form only, as for every row from here) | `QSub` / `QSubBroadcast`, `QMinMaxBroadcast`, `QPRelu`, a table |
+| `Pad` (H, W and the channels; a constant value) | `QPad2D` |
+| `Resize` (nearest or bilinear, H and W) | `QResizeNearest2D` with ONNX Runtime's own index tables, `QResizeBilinear2D` |
+| `Split`, `Slice` | one `QSlice` per output |
+| `Transpose` | `QTranspose` |
+| `MatMul` / `QLinearMatMul` of two activations (either broadcast over the batches) | `QBatchMatMul` |
+| `ReduceMax`, `ArgMax` | `QReduceMax`, `QArgMax` |
 | `Softmax` / `QLinearSoftmax` over a vector, as the last layer | `QSoftmax` (TFLite Micro's int8 softmax) |
 | `Flatten`, `Reshape` to 2D, `Identity` | no layer: a dense layer reads the feature map in place |
 
@@ -277,7 +284,12 @@ Two results differ from ONNX Runtime's by design:
   `ceil_mode` max and average pools; `bcadd`: broadcast and constant `Add`;
   `maxpools`: padded max pools between layers the 16x8 form covers;
   `gelu` (QDQ) and `gelu_qop` (QOperator): GELU, exact and tanh, opset 20),
-  built by `make_models.py` (needs torch and onnxruntime).
+  and seven of v24.0's (`elt0`, `elt1`, `elt2`: `Sub`, `Max`, `Min`, `PRelu`,
+  `LeakyRelu` and tables, with maps, broadcast and constant operands;
+  `layout` (QDQ) and `layout_qop` (QOperator): `Pad`, `Resize`, `Split`,
+  `Slice`, `Transpose`; `attention` (QDQ) and `attention_qop` (QOperator):
+  `MatMul` of two activations, one broadcast, and `ReduceMax`), built by
+  `make_models.py` (needs torch and onnxruntime).
 - `example_onnx.py`: writes `examples/common/imported_onnx_*_model.rs`
   (`--rust`), or tinymind (C++)'s header for a model plus a C++ forward pass
   over tinymind (C++)'s layers (`--cpp`), which `scripts/cpp/imported_onnx.cpp`
@@ -287,9 +299,11 @@ Two results differ from ONNX Runtime's by design:
 - `example_layers.py`: writes `tests/onnx_layers/*.rs`, the five test
   models of v21.0's records, `maxpools` with int16 activations
   (`maxpools_16x8`) and v22.0's GELU models (`gelu`, QDQ, and `gelu_qop`,
-  QOperator), each in the default and the arena form, and six int8 models in
+  QOperator), each in the default and the arena form, v24.0's seven in the
+  arena form only, and nine int8 models in
   weight-blob form with their blobs (`<model>_blob.rs`, `.bin`;
-  `pools_palette_blob` palettized too, `gelu_blob`) (`--rust`), or tinymind (C++)'s code generator's
+  `pools_palette_blob` palettized too, `gelu_blob`, `elt1_blob`,
+  `layout_blob`, `attention_blob`) (`--rust`), or tinymind (C++)'s code generator's
   `onnx_<model>.hpp` (and blob) for each (`--cpp`), which
   `scripts/cpp/onnx_layers.cpp` runs.
 - `example_training.py`: writes `examples/common/on_device_training_*_model.rs`,

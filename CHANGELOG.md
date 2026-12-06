@@ -60,6 +60,15 @@ break the API).
   `test_import_tflite.py` checks two models of them, and their blob and
   palettized forms, against tinymind (C++)'s importer and TensorFlow Lite
   Micro.
+- The ONNX importer takes `Sub`, `Max`, `Min`, `PRelu`, `LeakyRelu`, `Pad`,
+  `Resize` (nearest, with ONNX Runtime's own indices, and bilinear),
+  `Split`, `Slice`, `Transpose`, `MatMul` of two activations, `ReduceMax`
+  and `ArgMax`, as tinymind (C++) v24.0's does, in the arena form;
+  `tests/onnx_layers_golden.rs` checks seven models of them (three in
+  weight-blob form too) against tinymind (C++)'s code generator, layer by
+  layer. An arena layer may now read a tensor of the same size but another
+  shape (a channel slice read by a convolution or a concatenation), as the
+  C++ does.
 
 ## [0.3.13] - 2026-12-03
 

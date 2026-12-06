@@ -273,6 +273,90 @@ class Gelu(nn.Module):
         return self.fc(torch.flatten(self.c(y), 1))
 
 
+class ElementwiseOps(nn.Module):
+    """tinymind (C++) v24.0's ElementwiseOps test model: the element-wise ops
+    ONNX Runtime leaves in float (Sub, Max, Min, PRelu), each between
+    DequantizeLinear inputs and the QuantizeLinear of the convolution after
+    it, and LeakyRelu, which it quantizes. part 0: a Sub of two maps on
+    different grids, then a Max whose operands are both on other grids than
+    its output. part 1: a Min with a per-channel constant, a Sub of a scalar
+    (a table) and a per-channel PRelu. part 2: a broadcast [1, C, 1, 1]
+    minuend and a Sub of a per-channel constant."""
+
+    def __init__(self, part):
+        super().__init__()
+        self.part = part
+        self.a = nn.Conv2d(3, 6, 3, padding=1)
+        self.b = nn.Conv2d(3, 6, 3, padding=1)
+        self.k = nn.Parameter(torch.linspace(-0.5, 0.8, 6).reshape(1, 6, 1, 1))
+        self.p = nn.PReLU(6)
+        self.c = nn.ModuleList([nn.Conv2d(6, 6, 1) for _ in range(3)])
+        self.f = nn.Linear(6 * 8 * 7, 5)
+
+    def forward(self, x):
+        a = self.a(x)
+        if self.part == 0:
+            b = self.b(x)
+            h = self.c[0](a - b)
+            h = self.c[1](torch.maximum(h, nn.functional.leaky_relu(b, 0.2)))
+        elif self.part == 1:
+            h = self.c[0](torch.minimum(a, self.k))
+            h = self.c[1](h - 0.25)
+            h = self.c[2](self.p(h))
+        else:
+            h = self.c[0](nn.functional.adaptive_avg_pool2d(a, 1) - a)
+            h = self.c[1](h - self.k)
+        return self.f(h.flatten(1))
+
+
+class LayoutOps(nn.Module):
+    """tinymind (C++) v24.0's LayoutOps test model: a pad of H and W, then of
+    the channels (both exported by torch as shape arithmetic the importer
+    folds), a nearest resize to a size (more shape arithmetic), a bilinear
+    2x resize (QDQ only), a channel split recombined in reverse, a slice
+    along H and a transpose of H and W."""
+
+    def __init__(self, bilinear):
+        super().__init__()
+        self.bilinear = bilinear
+        self.a = nn.Conv2d(3, 6, 3, padding=1)
+        self.c = nn.ModuleList([nn.Conv2d(6, 6, 1), nn.Conv2d(6, 6, 1), nn.Conv2d(6, 6, 1),
+                                nn.Conv2d(6, 6, 3)])
+        self.f = nn.LazyLinear(5)
+
+    def forward(self, x):
+        h = nn.functional.pad(self.a(x), (1, 2, 0, 1))
+        h = self.c[0](nn.functional.pad(h, (0, 0, 0, 0, 1, 1))[:, 1:7])
+        h = nn.functional.interpolate(h, size=(13, 6), mode="nearest")
+        if self.bilinear:
+            h = nn.functional.interpolate(h, scale_factor=2, mode="bilinear", align_corners=False)
+        h = self.c[1](torch.cat(torch.split(h, [2, 4], dim=1)[::-1], 1))
+        h = self.c[2](h[:, :, 2:11, :].permute(0, 1, 3, 2))
+        return self.f(self.c[3](h).flatten(1))
+
+
+class AttentionReduce(nn.Module):
+    """tinymind (C++) v24.0's AttentionReduce test model: MatMul of two
+    activations, as attention scores (q @ k^T over each channel's H x W map,
+    with an explicit transpose), a second MatMul against a one-channel map
+    broadcast over the channels, and a ReduceMax over H and W (ONNX Runtime
+    leaves it in float and quantizes the result onto a grid of its own)."""
+
+    def __init__(self):
+        super().__init__()
+        self.q = nn.Conv2d(3, 4, 3, padding=1)
+        self.k = nn.Conv2d(3, 4, 1)
+        self.v = nn.Conv2d(3, 1, 1)
+        self.c = nn.Conv2d(4, 6, 1)
+        self.f = nn.Linear(6, 5)
+
+    def forward(self, x):
+        s = self.q(x) @ self.k(x).transpose(2, 3)
+        s = s @ self.v(x)
+        h = self.c(s).amax(dim=(2, 3), keepdim=True)
+        return self.f(h.flatten(1))
+
+
 # name -> (module, input shape, ONNX Runtime format, per-channel weights,
 # gain, torch seed, opset). PyTorch's default initialization shrinks the
 # signal layer by layer, so the weights are scaled by the gain: otherwise the
@@ -294,6 +378,13 @@ MODELS = {
     "maxpools": (MaxPools, (1, 2, 9, 14), QuantFormat.QDQ, True, 1.0, 11, 13),
     "gelu": (Gelu, (1, 2, 8, 8), QuantFormat.QDQ, True, 1.0, 12, 20),
     "gelu_qop": (Gelu, (1, 2, 8, 8), QuantFormat.QOperator, False, 1.0, 13, 20),
+    "elt0": (lambda: ElementwiseOps(0), (1, 3, 8, 7), QuantFormat.QDQ, True, 1.0, 14, 13),
+    "elt1": (lambda: ElementwiseOps(1), (1, 3, 8, 7), QuantFormat.QOperator, True, 1.0, 15, 13),
+    "elt2": (lambda: ElementwiseOps(2), (1, 3, 8, 7), QuantFormat.QDQ, True, 1.0, 16, 13),
+    "layout": (lambda: LayoutOps(True), (1, 3, 8, 7), QuantFormat.QDQ, True, 1.0, 17, 13),
+    "layout_qop": (lambda: LayoutOps(False), (1, 3, 8, 7), QuantFormat.QOperator, True, 1.0, 18, 13),
+    "attention": (AttentionReduce, (1, 3, 6, 5), QuantFormat.QDQ, True, 1.0, 19, 13),
+    "attention_qop": (AttentionReduce, (1, 3, 6, 5), QuantFormat.QOperator, True, 1.0, 20, 13),
 }
 
 
@@ -310,6 +401,9 @@ def build(name: str, out_dir: str) -> str:
     module, shape, fmt, per_channel, gain, seed, opset = MODELS[name]
     torch.manual_seed(seed)
     model = module().eval()
+    if any(isinstance(p, nn.parameter.UninitializedParameter) for p in model.parameters()):
+        with torch.no_grad():
+            model(torch.zeros(shape))   # a LazyLinear takes its size from one forward
     with torch.no_grad():
         for p in model.parameters():
             p.mul_(gain)

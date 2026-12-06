@@ -6,8 +6,11 @@
 // tests/onnx_layers/ holds what tools/import_onnx/example_layers.py writes for
 // five models (tools/import_onnx/models/{se,dilgroup,tconv,pools,bcadd}.onnx),
 // one with int16 activations (maxpools_16x8, from maxpools.onnx) and, since
-// tinymind (C++) v22.0, two with GELU (gelu, gelu_qop: exact and tanh forms):
-// each in the importer's default form (`<model>.rs`, a buffer per shape on
+// tinymind (C++) v22.0, two with GELU (gelu, gelu_qop: exact and tanh forms),
+// and since v24.0 seven of its element-wise, layout, MatMul and ReduceMax
+// records (elt0-2, layout, layout_qop, attention, attention_qop; arena form
+// only, which those records need, three in blob form too): each in the
+// importer's default form (`<model>.rs`, a buffer per shape on
 // the stack) and its arena form (`<model>_arena.rs`). For 16 inputs per model
 // the test runs both, requires the same output, and prints the output and,
 // through the arena form's hook, the size, number of distinct values and
@@ -73,6 +76,29 @@ mod pools_blob;
 mod pools_palette_blob;
 #[path = "onnx_layers/se_blob.rs"]
 mod se_blob;
+
+// tinymind (C++) v24.0's records: arena form only, and three blob forms.
+#[path = "onnx_layers/attention_arena.rs"]
+mod attention_arena;
+#[path = "onnx_layers/attention_blob.rs"]
+mod attention_blob;
+#[path = "onnx_layers/attention_qop_arena.rs"]
+mod attention_qop_arena;
+#[path = "onnx_layers/elt0_arena.rs"]
+mod elt0_arena;
+#[path = "onnx_layers/elt1_arena.rs"]
+mod elt1_arena;
+#[path = "onnx_layers/elt1_blob.rs"]
+mod elt1_blob;
+#[path = "onnx_layers/elt2_arena.rs"]
+mod elt2_arena;
+#[path = "onnx_layers/layout_arena.rs"]
+mod layout_arena;
+#[path = "onnx_layers/layout_blob.rs"]
+mod layout_blob;
+#[path = "onnx_layers/layout_qop_arena.rs"]
+mod layout_qop_arena;
+
 #[path = "onnx_layers/tconv_blob.rs"]
 mod tconv_blob;
 
@@ -204,6 +230,8 @@ macro_rules! models {
             let mut out = run_plain(&mut rng);
             run_blobs(&mut rng, &mut out);
             run_after(&mut rng, &mut out);
+            run_arena_only(&mut rng, &mut out);
+            run_blobs_v24(&mut rng, &mut out);
             out
         }
 
@@ -247,15 +275,53 @@ macro_rules! models {
 /// Each blob model: bind its blob and run it as the others, the input grid
 /// from the bound params; the header line also gives the layout hash and
 /// payload size.
+/// Models only the arena form takes (tinymind (C++) v24.0's records): the
+/// input grid from the arena module, no stack form to compare with.
+macro_rules! arena_models {
+    ($($arena:ident;)*) => {
+        $(impl $arena::Hook for Trace {
+            fn after(&mut self, layer: usize, output: &[i8]) {
+                self.layer(layer, output, 1);
+            }
+        })*
+
+        fn run_arena_only(rng: &mut Lcg, out: &mut String) {
+            $({
+                let name = concat!("onnx_", stringify!($arena)).trim_end_matches("_arena");
+                writeln!(
+                    out,
+                    "{name} input zero_point={} scale=0x{:08x} arena={} weights={}",
+                    $arena::INPUT_ZERO_POINT,
+                    $arena::INPUT_SCALE.to_bits(),
+                    $arena::ARENA_BYTES,
+                    $arena::WEIGHT_BYTES
+                )
+                .unwrap();
+                let mut arena = [0i8; $arena::ARENA_BYTES];
+                for s in 0..16 {
+                    let mut x = $arena::Input::default();
+                    fill(rng, s, $arena::INPUT_ZERO_POINT, x.as_flattened_mut().as_flattened_mut());
+                    let mut trace = Trace(String::new());
+                    let y = $arena::forward_with_hook(&x, &mut arena, &mut trace);
+                    assert_eq!($arena::forward(&x, &mut arena), y, "{name} {s}: forward differs from the hooked run");
+                    let v: Vec<String> = y.iter().map(i8::to_string).collect();
+                    writeln!(out, "{name} {s}: {}", v.join(" ")).unwrap();
+                    out.push_str(&trace.0);
+                }
+            })*
+        }
+    };
+}
+
 macro_rules! blobs {
-    ($($m:ident, $file:literal;)*) => {
+    ($run:ident; $($m:ident, $file:literal;)*) => {
         $(impl $m::Hook for Trace {
             fn after(&mut self, layer: usize, output: &[i8]) {
                 self.layer(layer, output, 1);
             }
         })*
 
-        fn run_blobs(rng: &mut Lcg, out: &mut String) {
+        fn $run(rng: &mut Lcg, out: &mut String) {
             $({
                 static BLOB: [i8; $m::BLOB_SIZE] =
                     blob_from_bytes(include_bytes!(concat!("onnx_layers/", $file)));
@@ -289,6 +355,7 @@ macro_rules! blobs {
 }
 
 blobs! {
+    run_blobs;
     se_blob, "se_blob.bin";
     dilgroup_blob, "dilgroup_blob.bin";
     tconv_blob, "tconv_blob.bin";
@@ -296,6 +363,23 @@ blobs! {
     bcadd_blob, "bcadd_blob.bin";
     pools_palette_blob, "pools_palette_blob.bin";
     gelu_blob, "gelu_blob.bin";
+}
+
+blobs! {
+    run_blobs_v24;
+    elt1_blob, "elt1_blob.bin";
+    layout_blob, "layout_blob.bin";
+    attention_blob, "attention_blob.bin";
+}
+
+arena_models! {
+    elt0_arena;
+    elt1_arena;
+    elt2_arena;
+    layout_arena;
+    layout_qop_arena;
+    attention_arena;
+    attention_qop_arena;
 }
 
 models! {

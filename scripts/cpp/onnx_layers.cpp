@@ -8,7 +8,9 @@
 // onnx_<model>_blob.hpp, binding onnx_<model>_blob.bin from the directory
 // given as the first argument), one of them palettized too
 // (pools_palette_blob). Two more models (gelu, gelu_qop, and gelu_blob) run
-// v22.0's GELU tables, exact and tanh, last. It prints each model's input grid, arena and weight
+// v22.0's GELU tables, exact and tanh, last; after them, v24.0's element-wise,
+// layout, MatMul and ReduceMax records (elt0-2, layout, layout_qop, attention,
+// attention_qop), three of them in blob form too. It prints each model's input grid, arena and weight
 // bytes (kModelArenaSize, kModelWeightBytes; for a blob model also its layout
 // hash and payload size) and, for 16 inputs per model, the output and,
 // through the generated forward()'s hook, the size, number of distinct values
@@ -38,6 +40,16 @@
 #include "onnx_gelu_blob.hpp"
 #include "onnx_gelu.hpp"
 #include "onnx_gelu_qop.hpp"
+#include "onnx_elt0.hpp"
+#include "onnx_elt1.hpp"
+#include "onnx_elt2.hpp"
+#include "onnx_layout.hpp"
+#include "onnx_layout_qop.hpp"
+#include "onnx_attention.hpp"
+#include "onnx_attention_qop.hpp"
+#include "onnx_elt1_blob.hpp"
+#include "onnx_layout_blob.hpp"
+#include "onnx_attention_blob.hpp"
 
 static const int kSamples = 16;
 
@@ -204,5 +216,16 @@ int main(int argc, char** argv)
     RUN_BLOB(gelu_blob);
     RUN(gelu);
     RUN(gelu_qop);
+    // tinymind v24.0's records, after the others.
+    RUN(elt0);
+    RUN(elt1);
+    RUN(elt2);
+    RUN(layout);
+    RUN(layout_qop);
+    RUN(attention);
+    RUN(attention_qop);
+    RUN_BLOB(elt1_blob);
+    RUN_BLOB(layout_blob);
+    RUN_BLOB(attention_blob);
     return 0;
 }
