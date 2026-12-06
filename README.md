@@ -345,6 +345,7 @@ set.
 | `src/int8/layout.rs` | `cpp/qlayout.hpp` (`QSlice`, `QTranspose`): one slice along an axis (TFLite SLICE, STRIDED_SLICE with unit strides, and each output of SPLIT) and a 4-D transpose (TRANSPOSE) |
 | `src/int8/resize.rs` | `cpp/qresize.hpp`: nearest-neighbour resizing by index tables (`QResizeNearest2D`, TFLite RESIZE_NEAREST_NEIGHBOR) and TFLite's integer bilinear resizing with `align_corners` or `half_pixel_centers` (`QResizeBilinear2D`, RESIZE_BILINEAR) |
 | `src/int8/matmul.rs` | `cpp/qbatchmatmul.hpp`: batched int8 matrix products, either operand transposed or broadcast over the batches (`QBatchMatMul`, TFLite BATCH_MATMUL) |
+| `src/int8/tta.rs` | `cpp/qtta.hpp`: forward-only test-time adaptation of int8 convolutions in integer arithmetic (FORGE): `QTtaCalibrator` measures each channel's accumulator statistics on clean frames, `QTtaAdapter` keeps running ones on the device and folds the correction into the layer's requantizers and biases (`QConv2DPerChannel`, `QDepthwiseConv2D`, `QPointwiseConv2DPerChannel`) |
 | `src/int16x8.rs`, `src/int16x8/` | the int16 paths of `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qactivations.hpp`, `cpp/qsoftmax_fixedpoint.hpp` and `cpp/qsoftmax16_tables.hpp`: TFLite's 16x8 scheme (int16 activations, int8 weights, int64 accumulators): the 64-bit requantizer, dense, convolution, depthwise, max-pooling and average-pooling (optionally padded) layers (with `i32` biases too, `int16x8::acc32`), int16 addition, TFLite's 513-entry interpolated int16 activation tables and its int16 softmax, TFLite Micro's int16 sigmoid, tanh and softmax tables, with host-side calibration (feature `std`) |
 | `src/int8/calibration.rs` | `cpp/include/qcalibration.hpp`, `cpp/qactivations.hpp`: host-side calibration (feature `std`) |
 | `src/tree.rs` | `cpp/qtree.hpp`: quantized decision tree (`QDecisionTree`) and gradient-boosted ensemble (`QGbdt`) over a shared node pool; not the compile-time `QStatic*` forms |
@@ -487,6 +488,14 @@ the int8 quantization tiers, SIMD backends, and so on.
   factors (an output whose lower tap passes the input too), and
   `QBatchMatMul` with each operand transposed or broadcast and random zero
   points, requantizer and output range.
+- `tests/tta_sweep.rs` checks test-time adaptation against tinymind (C++)'s
+  `QTTACalibrator` and `QTTAAdapter`: the three layers it takes (padded,
+  strided, pixel steps 1 to 3, without biases), calibration on clean frames
+  and adaptation over frames with a gain and an offset (statistics, scales,
+  adapted requantizers and biases, and the adapted layer's output every
+  frame), and every branch of the channel update (dead channels, both scale
+  clamps, renormalized multipliers, shifts past their range, saturated
+  biases, statistics far from the running mean).
 - `tests/palette_sweep.rs` checks the palettized layers against
   tinymind (C++)'s `QDensePalettized`, `QConv2DPalettized`,
   `QDepthwiseConv2DPalettized` and `packPaletteIndices`: every index width
@@ -635,7 +644,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, int8_on_device_training, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (251 checks today, including
+  example does, runs both sides, and compares every output file (253 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

@@ -213,6 +213,15 @@
 //! either operand transposed or shared by every batch (BATCH_MATMUL, the
 //! `Q K^T` and `weights V` products of an attention layer).
 //!
+//! # Test-time adaptation
+//!
+//! [`QTtaAdapter`] adapts a convolution ([`TtaLayer`]: [`QConv2DPerChannel`],
+//! [`QDepthwiseConv2D`], [`QPointwiseConv2DPerChannel`]) to a drifting input
+//! on the device, with no gradients and no float: it keeps running
+//! per-channel statistics of the layer's accumulator and folds the map back
+//! onto the clean statistics [`QTtaCalibrator`] measured into the layer's
+//! requantizers and biases (FORGE); [`QTtaAdapter`] describes the method.
+//!
 //! # FFT
 //!
 //! [`QFft1D`] is a radix-2 FFT for vibration, audio or IMU front ends: 16-bit
@@ -269,6 +278,7 @@ pub(crate) mod recurrent;
 pub(crate) mod resize;
 pub(crate) mod sequence;
 pub mod train;
+pub(crate) mod tta;
 pub mod weight_blob;
 
 pub use add::{QAdd, QAddBroadcast, QSub, QSubBroadcast, Tensor};
@@ -296,6 +306,7 @@ pub use prelu::QPRelu;
 pub use recurrent::{CellStorage, QGruCell, QLstmCell};
 pub use resize::{QResizeBilinear2D, QResizeNearest2D};
 pub use sequence::{QLstmSequence, QSvdf, SvdfState};
+pub use tta::{QTtaAdapter, QTtaCalibrator, QTtaTargets, TtaLayer};
 
 /// Saturating rounding doubling high multiply: `(a * b + 2^30) >> 31`, the
 /// Q0.31 multiply of gemmlowp and TFLite, with `i32::MIN * i32::MIN` saturated

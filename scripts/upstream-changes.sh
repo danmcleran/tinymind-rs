@@ -80,6 +80,7 @@ PORTED=(
   cpp/qminmax.hpp
   cpp/qresize.hpp
   cpp/qbatchmatmul.hpp
+  cpp/qtta.hpp
   cpp/qprelu.hpp
   cpp/qconcat.hpp
   cpp/qconvgeneral.hpp

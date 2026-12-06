@@ -11,6 +11,8 @@ paths:
   - "scripts/cpp/elementwise_sweep.cpp"
   - "src/int8/resize.rs"
   - "src/int8/matmul.rs"
+  - "tests/tta_sweep.rs"
+  - "scripts/cpp/tta_sweep.cpp"
   - "tests/layout_sweep.rs"
   - "scripts/cpp/layout_sweep.cpp"
   - "tests/qtrain_sweep.rs"
@@ -991,3 +993,57 @@ and adj_x strides, rhs zero point = lhs's. Kani: three harnesses (see
 verification.md). panic-never: `int8_layout()` with opaque tables and
 parameters, an overrunning bilinear and both adj forms; a planted indexed
 nearest row fails the link.
+## `src/int8/tta.rs` (re-exported from `int8`): test-time adaptation
+
+C++ source: `cpp/qtta.hpp` (`QTTACalibrator`, `QTTAAdapter`, `QTTATargets`;
+tinymind #355, #357's rewrite; v24.0)
+
+2026-12-06 at `ac3e306`, step 5a of the v24.0 plan (5b: the importers'
+`adapt=` and the onnx_digits drift example). Rust shape: the input and output
+sizes of the Rust conv types come from `forward`'s arrays, not the type, so
+the output grid is a const parameter: `QTtaAdapter<'a, CH, OH, OW, STEP = 1>`,
+`QTtaCalibrator<CH, OH, OW, STEP = 1>`; `observe<L: TtaLayer<CH>, C, H, W>`
+const-asserts the layer's geometry (`window_fits`, input channels) and at
+least two sampled pixels (also in `new`). `TtaLayer<CH>` is sealed
+(`sealed::Kernel<CH>`: geometry consts, `parameters()`, `accumulate` over the
+flat input with `get`), for `QConv2DPerChannel`, `QDepthwiseConv2D`,
+`QPointwiseConv2DPerChannel`. No `attach`/`init`: `new(requantizers, biases,
+&targets, momentum)` is a `const fn`, and the adapted layer is a struct update
+(`QConv2DPerChannel { requantizers: &tta.requantizers, biases:
+Some(&tta.biases), ..LAYER }`; covariance lets a `'static` layer fill a
+shorter-lived one). Adapter fields `requantizers`, `biases`, `mean_q16`,
+`var_q8` are pub as in the C++; source pointers, targets and momentum private
+(`momentum_shift()` getter). UB made total: accumulators wrap; the
+calibrator's frame count saturates (C++ wraps to 0, then divides by it);
+`adapt_channel`'s shift saturates, a wrapped product of 0 keeps the source;
+bias update `saturating_add`; divisions through `NonZeroU64` (no panic path).
+Sweep `scripts/cpp/tta_sweep.cpp` / `tests/tta_sweep.rs` (seed 0x5EED0027,
+363 lines, ASan+UBSan clean, -O1 = -O3): 7 layer cases (conv 3x3 padded,
+strided asymmetric pad step 2, 1x3 no bias step 3; depthwise strided padded
+momentum 31 -> 30, step 3 no bias; pointwise; pointwise with exactly two
+samples), 5 clean frames then 6 with gain and offset, every statistic,
+scale, requantizer, bias and the adapted layer's output hash per frame, then
+reset; edge block with statistics and targets set directly (19 cases: dead,
+negative target, running 0, both clamps, num shifting, a = 65537 so channel
+3's product rounds to 2^31 and renormalizes, shift past 31, shift clamp -31,
+saturated biases, a case where num's 2^30 threshold moves a by one), non-
+positive multipliers, statistics far from the running mean (saturating
+sums), a two-frame calibrator, and a 10,000-input pointwise with E[d^2] in
+[2^54, 2^55). First draft's edge biases near i32::MAX overflowed the C++
+accumulator (UBSan; the layers' own contract), moved in by 2^20. Matched on
+the first run. Plants that fail (19): shift_round / div_round truncating,
+sqrt `>`, min scale 1/32, halving floors, renormalization dropped, shift
+limit 30, clamp -30, bias delta sign, bias wrapping, pixel row from OW + 1,
+squared mean truncating, depthwise taps transposed, conv PL for PT,
+calibrator's first center 0, momentum clamp 31, scale num threshold 2^31 and
+mean-square limit 2^54 (each after its case was added: both passed first).
+Equivalent: scale guard `>> 7` (a ratio >= 64 clamps to 8 anyway); squares
+saturating from 2^31 (with int32 accumulators a deviation >= 2^31 forces the
+mean deviation past 2^20, so the frame variance is 0 either way).
+panic-never `int8_tta()`: three layers, step 2, opaque everything incl.
+`scale_q16(5)`; 3/s/z both cores; a planted `self.var_q8[c]` in `scale_q16`
+fails the M0+ link at s. Kani: see verification.md. Functional proofs of
+`div_round` (symbolic 64-bit division, > 10 min) and `sqrt_u64` (u128 spec,
+> 12 min) were dropped: unit test `sqrt_is_the_floor` (every value < 5000,
+edges, 200,000 random values over every bit width) and the sweep cover them.
+No board timings yet (#357's tier1 tta workload; 5b or later).
