@@ -145,6 +145,7 @@ cargo run --release --features std --example imported_cnn    # two convolutional
 cargo run --release --features std --example imported_lstm   # two int8 LSTM sequence models written by the PyTorch importer
 cargo run --release --example imported_onnx                  # five int8 models quantized by ONNX Runtime (two residual), and four int4/16x8 variants, via the ONNX importer
 cargo run --release --example onnx_digits_int8 -- output     # a residual digit classifier from tinymind (C++)'s ONNX models, int8/int4/palettized/16x8, in planned arenas
+cargo run --release --example onnx_digits_int8 -- --drift output  # the same int8 model under sensor drift, with and without test-time adaptation
 cargo run --release --example tflite_digits_int8 -- output   # a Keras digit classifier from tinymind (C++)'s .tflite file: TFLite Micro's outputs, bit for bit
 cargo run --release --example tflite_mobilenet_v3_int8 -- output # a 30-layer MobileNetV3 (hard-swish, squeeze-excite) from a .tflite file: TFLite Micro's outputs
 cargo run --release --example tflite_streaming_int8 -- output # a fault detector run one 20 ms frame per step(), and over whole windows: TFLite Micro's outputs
@@ -234,7 +235,14 @@ refused. It writes
 `onnx_digits_int8_plan.csv` and `onnx_digits_int8_summary.csv`
 (arguments `[output_dir] [test_set] [blob_dir]`; the test set,
 `data/optdigits.tes`, and the blobs are not in the published crate, so run it
-from a clone, with Rust 1.88). The
+from a clone, with Rust 1.88). With `--drift` (arguments `[output_dir]
+[train_set] [test_set]`) it measures the int8 model with its convolutions and
+depthwise layer adapted at test time (`QTtaAdapter`, through the importer's
+`adapt=`) on the test digits read through a simulated sensor drift: over 20
+gains and offsets the shipped model averages 92.0% (worst 69.6%), the adapted
+one 96.6% (worst 94.9%), and on a stream whose drift grows the last 300
+digits score 74.7% shipped and 95.7% adapted; it writes
+`onnx_digits_int8_drift.csv` and `onnx_digits_int8_drift_stream.csv`. The
 `tflite_digits_int8` example runs the residual int8 CNN of tinymind (C++)'s
 example of that name, trained in Keras and converted by TFLiteConverter, from
 the module `tools/import_tflite` writes from that example's committed
@@ -318,7 +326,7 @@ set.
 | `examples/gas_sensor_drift.rs` | `examples/gas_sensor_drift/gas_sensor_drift.cpp` |
 | `examples/logmel_vibration.rs` | `examples/logmel_vibration/logmel_vibration.cpp` |
 | `examples/vibration_anomaly.rs` | `examples/vibration_anomaly/vibration_anomaly.cpp` |
-| `examples/onnx_digits_int8.rs` | `examples/onnx_digits_int8/onnx_digits_int8.cpp`, its `model.hpp`, `model_int4.hpp`, `model_int16x8.hpp` and `model_palette.hpp` (regenerated here from its `models/*.onnx` by `tools/import_onnx`) and `reference.hpp` |
+| `examples/onnx_digits_int8.rs` | `examples/onnx_digits_int8/onnx_digits_int8.cpp` (its `--drift` study too), its `model.hpp`, `model_int4.hpp`, `model_int16x8.hpp`, `model_palette.hpp` and `model_adapt.hpp` (regenerated here from its `models/*.onnx` by `tools/import_onnx`) and `reference.hpp` |
 | `examples/tflite_digits_int8.rs` | `examples/tflite_digits_int8/tflite_digits_int8.cpp`, its `model.hpp` (regenerated here from its `models/digits_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
 | `examples/tflite_mobilenet_v3_int8.rs` | `examples/tflite_mobilenet_v3_int8/tflite_mobilenet_v3_int8.cpp`, its `model.hpp` (regenerated here from its `models/mobilenet_v3_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
 | `examples/tflite_streaming_int8.rs` | `examples/tflite_streaming_int8/tflite_streaming_int8.cpp`, its `model.hpp` and `model_stream.hpp` (regenerated here from its `models/streaming_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
@@ -353,7 +361,7 @@ set.
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
 | `tools/import_pytorch/` | `apps/import_pytorch/tinymind_import.py`: the PyTorch importer, emitting Rust |
-| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`, including the general, transposed and grouped convolutions, padded pools, broadcast and constant additions and multiplications, concatenations and hard-swish of tinymind (C++) v21.0, GELU of v22.0, and v24.0's `Sub`, `Max`, `Min`, `PRelu`, `LeakyRelu`, `Pad`, `Resize`, `Split`, `Slice`, `Transpose`, `MatMul` of two activations, `ReduceMax` and `ArgMax` (arena form); with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; with `weights_blob`, a module that binds its trained values at run time from a weight blob, and the blob (tinymind (C++)'s format, written by its code generator's writer, unchanged); with `trainable=`, a module that trains chosen layers on the device (`backward`, through `int8::train`, planned by its code generator's training planner, unchanged); `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
+| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`, including the general, transposed and grouped convolutions, padded pools, broadcast and constant additions and multiplications, concatenations and hard-swish of tinymind (C++) v21.0, GELU of v22.0, and v24.0's `Sub`, `Max`, `Min`, `PRelu`, `LeakyRelu`, `Pad`, `Resize`, `Split`, `Slice`, `Transpose`, `MatMul` of two activations, `ReduceMax` and `ArgMax` (arena form); with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; with `weights_blob`, a module that binds its trained values at run time from a weight blob, and the blob (tinymind (C++)'s format, written by its code generator's writer, unchanged); with `trainable=`, a module that trains chosen layers on the device (`backward`, through `int8::train`, planned by its code generator's training planner, unchanged); with `adapt=`, a module that adapts chosen convolutions to a drifting input at test time (`calibrate`, `forward_adapted`, through `int8::QTtaAdapter`, checked by its code generator's `plan_adaptation`, unchanged); `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
 | `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 and 16x8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call, dilated, grouped, depth-multiplier and transposed convolutions, broadcast and constant additions and multiplications, concatenations, hard-swish and padded pools as tinymind (C++) v21.0's importer takes them, GELU (v22.0), and of v24.0 Keras LSTMs (UNIDIRECTIONAL_SEQUENCE_LSTM with its STRIDED_SLICE and SLICE ops), SVDF (a stateful module: `State`, `reset`), SUB, MAXIMUM, MINIMUM, LEAKY_RELU, PRELU, PAD and PADV2 along the channels, REDUCE_MAX, ARG_MAX, RESIZE_NEAREST_NEIGHBOR, RESIZE_BILINEAR, SPLIT, SPLIT_V, TRANSPOSE and BATCH_MATMUL, with `--palette-bits` palettized weights, with `--weights-blob` a module bound at run time from the weight blob it also writes, with `--train` a module that trains chosen layers on the device, and SSD detectors ending in TFLite's detection post-processing; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
 | `tools/import_trees/` | `apps/import_trees/tinymind_import_trees.py`: the scikit-learn / XGBoost / LightGBM tree importer (scikit-learn's `IsolationForest` as a path-length ensemble), emitting Rust |
 | `examples/imported_trees.rs` | two models written by that importer, checked against tinymind (C++)'s importer + C++ runtime |
@@ -397,9 +405,12 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++) v21.0, v22.0 and v24.0 (fifteen models, every layer's output, the int8 ones also
   bound from their weight blobs, against `tests/golden/onnx_layers/`),
   `tests/onnx_train_golden.rs` for its trainable modules (six cases, four
-  training steps each, against `tests/golden/onnx_train/`), and
+  training steps each, against `tests/golden/onnx_train/`),
+  `tests/onnx_adapt_golden.rs` for its adaptive modules (four cases, clean
+  and drifting frames, every adapter's state, against
+  `tests/golden/onnx_adapt/`), and
   `tests/onnx_digits_golden.rs` for onnx_digits_int8 against
-  `tests/golden/onnx_digits/`, `tests/tflite_digits_golden.rs` for
+  `tests/golden/onnx_digits/` (its drift study in release, `--ignored`), `tests/tflite_digits_golden.rs` for
   tflite_digits_int8 against `tests/golden/tflite_digits/`,
   `tests/tflite_mobilenet_v3_golden.rs` for tflite_mobilenet_v3_int8 against
   `tests/golden/tflite_mobilenet_v3/` and
@@ -644,7 +655,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, int8_on_device_training, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (253 checks today, including
+  example does, runs both sides, and compares every output file (264 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

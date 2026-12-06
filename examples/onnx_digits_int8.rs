@@ -21,12 +21,30 @@
 //! - `onnx_digits_int8_plan.csv`: the arena plan
 //! - `onnx_digits_int8_summary.csv`: the figures above as CSV
 //!
+//! It also checks that the int8 model with its convolutions and depthwise
+//! layer adapted at test time (`tinymind::int8::QTtaAdapter`, the importer's
+//! `adapt=` option) gives the shipped model's logits on every digit until it
+//! observes a frame. With `--drift` it instead measures that adaptive model
+//! on the test digits read through a simulated sensor drift (each pixel
+//! intensity x in [0, 1] read as gain * x + offset, for gains 1 to 0.4 and
+//! offsets -0.10 to +0.30), with clean targets from 256 training digits and
+//! 10 shuffled orders of the test set, and on a stream whose drift grows:
+//!
+//! - stdout: the shipped and adapted accuracies per drift
+//! - `onnx_digits_int8_drift.csv`: per drift, the shipped accuracy and the
+//!   adapted one (mean, deviation and worst over the orders; mean and
+//!   deviation observing one frame in four)
+//! - `onnx_digits_int8_drift_stream.csv`: per digit of the growing-drift
+//!   stream, the drift and whether each model classified it correctly
+//!
 //! Run: `cargo run --release --example onnx_digits_int8 --
-//! [output_dir] [test_set] [blob_dir]`. The default output dir is `output`;
-//! the default test set is this repository's `data/optdigits.tes`, and the
-//! blobs `data/digits_int8.bin` and `data/digits_qat_int8.bin` (not in the
-//! published crate; clone the repository to run this example). The generated
-//! modules use the importer's arena option, which needs Rust 1.88.
+//! [output_dir] [test_set] [blob_dir]`, or `-- --drift [output_dir]
+//! [train_set] [test_set]`. The default output dir is `output`; the default
+//! test set is this repository's `data/optdigits.tes`, the training set
+//! `data/optdigits.tra`, and the blobs `data/digits_int8.bin` and
+//! `data/digits_qat_int8.bin` (not in the published crate; clone the
+//! repository to run this example). The generated modules use the
+//! importer's arena option, which needs Rust 1.88.
 
 use std::fs;
 use std::io::{self, BufWriter, Write};
@@ -36,7 +54,32 @@ use std::path::PathBuf;
 mod onnx_digits_driver;
 
 fn main() -> io::Result<()> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().map(String::as_str) == Some("--drift") {
+        args.next();
+        let out_dir = PathBuf::from(args.next().unwrap_or_else(|| "output".into()));
+        let data = |name: &str| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("data")
+                .join(name)
+        };
+        let train_set = args
+            .next()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| data("optdigits.tra"));
+        let test_set = args
+            .next()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| data("optdigits.tes"));
+        fs::create_dir_all(&out_dir)?;
+        let stdout = io::stdout();
+        let mut stdout = BufWriter::new(stdout.lock());
+        if let Err(e) = onnx_digits_driver::drift(&out_dir, &train_set, &test_set, &mut stdout) {
+            eprintln!("onnx_digits_int8: {e}");
+            std::process::exit(1);
+        }
+        return stdout.flush();
+    }
     let out_dir = PathBuf::from(args.next().unwrap_or_else(|| "output".into()));
     let test_set = args.next().map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data/optdigits.tes"))

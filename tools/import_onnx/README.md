@@ -191,6 +191,43 @@ are the C++ model's. It covers int8 activations and weights in the arena
 form; with `activation_bits=16`, int4, palettes, streaming or
 `weights_blob` it is refused, as by the C++ generator.
 
+### Test-time adaptation (`adapt=`)
+
+```python
+ti.import_onnx_model("model_int8.onnx", "model.rs", "model", arena=True,
+                     adapt=["c1_Conv", "dw_Conv", "pw_Conv"], adapt_pixel_step=4)
+```
+
+```rust
+let mut calibration = model::Calibration::new();
+for frame in &clean_frames {
+    model::calibrate(&mut calibration, frame, &mut arena); // forward() that also measures
+}
+let targets = model::calibration_targets(&calibration); // keep (flash or RAM)
+let mut adaptation = model::init_adaptation(&targets, 5); // EMA momentum 2^-5
+let output = model::forward_adapted(&mut adaptation, &input, &mut arena, true);
+```
+
+The module recalibrates the named convolution and depthwise layers to a
+drifting input on the device, as tinymind (C++)'s generator does with the same
+option (its v24.0 `adapt=`, through `tinymind::int8::QTtaAdapter`):
+`calibrate` runs the model on a clean frame while measuring each adapted
+layer's per-channel accumulator statistics, `calibration_targets` copies them
+out, and `forward_adapted` runs the model with each adapted layer's
+requantizers and biases corrected toward them. With `observe` true a call
+first folds the frame into the running statistics (a scalar pass over every
+`adapt_pixel_step`-th output pixel); with it false the frame runs on the
+parameters as they are, at `forward`'s cost, so a device can observe one frame
+in N. `reset_adaptation` goes back to the shipped parameters, and `forward`
+still runs the model as shipped. An adapted layer keeps a requantizer per
+channel. Only convolutions (1x1 ones included) and depthwise convolutions
+adapt, not dilated or grouped ones; layer names are the records' or
+sanitized ones. It covers int8 activations and weights in the arena form;
+with `activation_bits=16`, int4, palettes, streaming, `weights_blob`,
+`trainable=`, a detection step or an SVDF it is refused, as by the C++
+generator (whose checks, `plan_adaptation`, are in
+`tinymind_model_codegen.py` verbatim).
+
 ## What it supports
 
 Layers from the model's one input to its one output, where every layer reads
@@ -315,6 +352,13 @@ Two results differ from ONNX Runtime's by design:
   in double, `mlp` in Q16.16) (`--rust`), or tinymind (C++)'s code
   generator's `train_<case>.hpp` for each (`--cpp`), which
   `scripts/cpp/onnx_train.cpp` runs.
+- `example_adapt.py`: writes `tests/onnx_adapt/*.rs`, four adaptive modules
+  (`pools` at pixel step 2, `gelu` from `gelu_qop`'s per-tensor
+  convolutions, tinymind (C++)'s `onnx_digits_int8` model at step 3, its
+  `tflite_digits_int8` model through the TFLite importer) (`--rust`), or
+  tinymind (C++)'s code generator's `adapt_<case>.hpp` for each (`--cpp`),
+  which `scripts/cpp/onnx_adapt.cpp` runs; `--refusals` runs bad `adapt=`
+  options through both generators.
 - `test_onnx.py`: checks the example modules against ONNX Runtime and the
   importer's refusals (needs onnxruntime and cargo).
 
@@ -367,6 +411,19 @@ Two results differ from ONNX Runtime's by design:
   mask dropped, a channel list missing its first entry, the softmax
   probability doubled, the kept tensors not kept in the arena, MEAN's deltas
   added to stale ones) each fail it.
+- `scripts/compare-with-cpp.sh` runs the four adaptive cases through
+  tinymind (C++)'s own code generator with `adapt=`: four clean frames
+  through `calibrate` and `forward`, the targets, eight drifting frames
+  through `forward` and `forward_adapted` (observing three in four), then a
+  reset, hashing the outputs, the targets and each adapter's requantizers,
+  biases and running statistics; `tests/onnx_adapt_golden.rs` runs the
+  modules written here and must print the same (`tests/golden/onnx_adapt/`).
+  The four modules are regenerated and compared, and 14 bad `adapt=` options
+  must be refused by both generators with the same message. Planted defects
+  in the adaptive back end (the update dropped, `observe` ignored, the
+  momentum one off, the requantizers or the biases not adapted, the
+  calibrator's pixel step ignored) each fail it. The drift study of the
+  `onnx_digits_int8` example (`--drift`) is compared byte for byte too.
 - `test_onnx.py`: on the same inputs, every output of `onnx_cnn_qop` and
   `onnx_resnet` is within one step of ONNX Runtime's (46 of 48 and 61 of 64
   equal), and the softmax models' probabilities are within 1.5/256 of ONNX

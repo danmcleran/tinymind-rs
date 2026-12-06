@@ -63,6 +63,12 @@ of output channels) trains those layers on the device, with
 `backward` that takes one SGD step from the logits' deltas, and for a
 softmax model `cross_entropy_deltas`, as tinymind (C++)'s importer's options
 of those names (see the ONNX importer's README, "On-device training").
+`--adapt LAYER[,LAYER...]` (repeatable) adapts those convolution or
+depthwise layers to a drifting input at test time, every
+`--adapt-pixel-step N`-th output pixel feeding the statistics: the module
+gets `calibrate`, `calibration_targets`, `init_adaptation` and
+`forward_adapted` (see the ONNX importer's README, "Test-time
+adaptation").
 
 Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
 code, unchanged: TFLite Micro's integer arithmetic (requantizer multipliers
@@ -232,6 +238,9 @@ softmax covers more than one frame.
   against tinymind (C++)'s generated `backward()`, one of them this
   importer's, of `examples/tflite_digits_int8`'s model (an addition, a max
   pool and MEAN on the path, trained from softmax cross-entropy).
+  `tests/onnx_adapt_golden.rs` does the same for adaptive modules against
+  tinymind (C++)'s generated `forwardAdapted()`, one of them this importer's
+  (that model's first and last convolutions and its depthwise layer).
 - `mlperf.py kws --importer` and `mlperf.py ic --importer` import the MLPerf
   Tiny DS-CNN and ResNet-8 and compare the output hash with tinymind (C++)'s.
   `mlperf.py sww` imports the MLPerf Tiny streaming wake word model both ways,

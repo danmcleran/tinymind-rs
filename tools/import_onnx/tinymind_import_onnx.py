@@ -3219,12 +3219,95 @@ def _pool_pads(g) -> str:
     return "" if not any(pads) else ", " + ", ".join(str(int(v)) for v in pads)
 
 
+def _adaptation_lines(layers, adapted, adapt_info, shapes, step: int, out_zeros: str, calibrate_body: list,
+                      adapted_body: list) -> list:
+    """The test-time adaptation API of an arena module (emit_rust_module's
+    adapt): tinymind (C++)'s ModelAdaptationTargets, ModelCalibration,
+    ModelAdaptation, calibrate(), calibrationTargets(), initAdaptation(),
+    resetAdaptation() and forwardAdapted(), one field per adapted layer named
+    after its static."""
+    fields = []
+    for i in adapted:
+        tag, ty, dims, ch = adapt_info[i]
+        fields.append((tag.lower(), tag, ch, shapes[i][1], shapes[i][2], layers[i].name))
+
+    def doc(name):
+        return f"    /// `{name}`."
+
+    lines = ["",
+             "/// Every `ADAPT_PIXEL_STEP`-th output pixel feeds an adapted layer's statistics.",
+             f"pub const ADAPT_PIXEL_STEP: usize = {step};",
+             "/// The layers [`forward_adapted`] adapts, in model order.",
+             f"pub const ADAPTED_LAYERS: [&str; {len(fields)}] = ["
+             + ", ".join('"' + sanitize(name) + '"' for *_, name in fields) + "];",
+             "",
+             "/// Each adapted layer's clean-data statistics ([`calibration_targets`]).",
+             "#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]",
+             "pub struct AdaptationTargets {"]
+    for f, _, ch, _, _, name in fields:
+        lines += [doc(name), f"    pub {f}: QTtaTargets<{ch}>,"]
+    lines += ["}", "",
+              "/// What [`calibrate`] has measured so far, per adapted layer.",
+              "#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]",
+              "pub struct Calibration {"]
+    for f, _, ch, oh, ow, name in fields:
+        lines += [doc(name), f"    pub {f}: QTtaCalibrator<{ch}, {oh}, {ow}, ADAPT_PIXEL_STEP>,"]
+    lines += ["}", "",
+              "impl Calibration {",
+              "    /// No frames yet.",
+              "    pub const fn new() -> Self {",
+              "        Self {"]
+    lines += [f"            {f}: QTtaCalibrator::new()," for f, *_ in fields]
+    lines += ["        }", "    }", "}", "",
+              "/// The adapted layers' running statistics and adapted parameters, from",
+              "/// [`init_adaptation`]; it borrows the targets.",
+              "#[derive(Clone, Copy, Debug)]",
+              "pub struct Adaptation<'a> {"]
+    for f, _, ch, oh, ow, name in fields:
+        lines += [doc(name), f"    pub {f}: QTtaAdapter<'a, {ch}, {oh}, {ow}, ADAPT_PIXEL_STEP>,"]
+    lines += ["}", "",
+              "/// Forget every frame [`calibrate`] has seen.",
+              "pub fn reset_calibration(calib: &mut Calibration) {"]
+    lines += [f"    calib.{f}.reset();" for f, *_ in fields]
+    lines += ["}", "",
+              "/// [`forward`] on a clean frame, adding it to the adapted layers' targets.",
+              "pub fn calibrate(calib: &mut Calibration, input: &Input, arena: &mut Arena) -> Output {",
+              f"    let mut out = {out_zeros};",
+              "    let output = &mut out;"] + calibrate_body + ["    out", "}", "",
+              "/// The targets measured over every frame [`calibrate`] has seen.",
+              "pub fn calibration_targets(calib: &Calibration) -> AdaptationTargets {",
+              "    AdaptationTargets {"]
+    lines += [f"        {f}: calib.{f}.targets," for f, *_ in fields]
+    lines += ["    }", "}", "",
+              "/// Start adapting from the shipped parameters, the running statistics at",
+              "/// `targets`; the running statistics move by `2^-momentum_shift` of a frame's.",
+              "pub fn init_adaptation(targets: &AdaptationTargets, momentum_shift: u32) -> Adaptation<'_> {",
+              "    Adaptation {"]
+    lines += [f"        {f}: QTtaAdapter::new({tag}.requantizers, {tag}.biases, &targets.{f}, momentum_shift),"
+              for f, tag, *_ in fields]
+    lines += ["    }", "}", "",
+              "/// Back to the shipped parameters, the running statistics back to the targets.",
+              "pub fn reset_adaptation(adapt: &mut Adaptation<'_>) {"]
+    lines += [f"    adapt.{f}.reset();" for f, *_ in fields]
+    lines += ["}", "",
+              "/// [`forward`] on the adapted parameters. With `observe`, each adapted layer first",
+              "/// folds this frame into its running statistics and updates its parameters (a",
+              "/// scalar pass over every `ADAPT_PIXEL_STEP`-th output pixel); without it the",
+              "/// frame runs on the parameters as they are, at `forward`'s cost, so observing",
+              "/// one frame in N spreads that cost.",
+              "pub fn forward_adapted(adapt: &mut Adaptation<'_>, input: &Input, arena: &mut Arena, observe: bool) -> Output {",
+              f"    let mut out = {out_zeros};",
+              "    let output = &mut out;"] + adapted_body + ["    out", "}"]
+    return lines
+
+
 def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
                      activation_bits: int = 8, arena: bool = False, source: str = "onnx",
                      streaming: bool = False, palette_bits: Optional[int] = None,
                      palette_per_channel: bool = True, weights_blob: bool = False,
-                     trainable: Optional[dict] = None, train_value_type: str = "float") -> None:
+                     trainable: Optional[dict] = None, train_value_type: str = "float",
+                     adapt: Optional[list] = None, adapt_pixel_step: int = 1) -> None:
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -3318,7 +3401,19 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     &input, &output, &arena, &mut deltas, learning_rate)` takes the logits'
     deltas and one SGD step, in train_value_type ("float", "double" or a
     "qI.F" QValueRoundUp); a model ending in Softmax also gets
-    `cross_entropy_deltas`."""
+    `cross_entropy_deltas`.
+
+    adapt (needs arena; int8 activations and weights, none of the options
+    above): names of convolution and depthwise layers to adapt at test time
+    (`tinymind::int8::QTtaAdapter`), checked by tinymind (C++)'s
+    plan_adaptation (verbatim). The module then also has `calibrate`, which
+    runs the model on a clean frame while measuring the adapted layers'
+    per-channel accumulator statistics, `calibration_targets`,
+    `init_adaptation` and `forward_adapted`, which runs the model with each
+    adapted layer recalibrated toward those targets, as tinymind (C++)'s
+    generator writes calibrate(), initAdaptation() and forwardAdapted(). An
+    adapted layer keeps one requantizer per channel. adapt_pixel_step: the
+    statistics read every adapt_pixel_step-th output pixel."""
     import numpy as np
 
     if source not in ("onnx", "tflite"):
@@ -3370,6 +3465,28 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             raise ValueError("trainable needs the arena option")
         _codegen().train_format(train_value_type)
         train = _codegen().plan_training(layers, trainable)
+    adapted: list = []
+    if adapt is not None:
+        # tinymind (C++)'s emit_model_header's checks, and the arena
+        # forward_adapted runs in.
+        if (wide or int4_dense or int4_conv or palette_bits is not None or streaming or weights_blob
+                or trainable is not None
+                or any(l.op_type in ("SVDF", "DetectionPostProcess") for l in layers)):
+            raise ValueError("adapt covers int8 activations and weights; it excludes activation_bits=16, "
+                             "int4_dense, int4_conv, palette_bits, streaming, weights_blob, trainable, "
+                             "detection and an SVDF")
+        if not arena:
+            raise ValueError("adapt needs the arena option")
+        adapted = _codegen().plan_adaptation(layers, adapt)
+        if adapt_pixel_step < 1:
+            raise ValueError("adapt_pixel_step must be at least 1")
+        for i in adapted:
+            g = layers[i].geometry
+            pixels = g["OutputHeight"] * g["OutputWidth"]
+            if (pixels + adapt_pixel_step - 1) // adapt_pixel_step < 2:
+                raise ValueError(f"{layers[i].name}: adaptation needs at least two sampled output pixels "
+                                 f"({pixels} pixels, adapt_pixel_step {adapt_pixel_step}); one has no variance")
+    adapt_info: dict = {}  # adapted layer -> (static, type, dims, channels)
     # tinymind (C++)'s emit_model_header's checks on the v21.0 records.
     if any(l.op_type == "ConvTranspose" for l in layers) and (wide or streaming):
         raise ValueError("a transposed convolution takes int8 activations; it excludes activation_bits=16 and "
@@ -4311,7 +4428,11 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             if layer.bias is not None:
                 decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(layer.bias)};")
                 biases = f"Some(&{tag}_BIASES)"
-            if layer.per_channel or ty in ("QDepthwiseConv2D", "QConv2DGeneral", "QConvTranspose2D"):
+            if i in adapted and not layer.per_channel and ty in ("QConv2D", "QPointwiseConv2D"):
+                ty += "PerChannel"  # an adapted layer has a requantizer per channel
+            if i in adapted:
+                adapt_info[i] = (tag, ty, dims, n_out)
+            if layer.per_channel or ty in ("QDepthwiseConv2D", "QConv2DGeneral", "QConvTranspose2D") or i in adapted:
                 if layer.per_channel:
                     rqs = "[" + ", ".join(_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
                                           for m, s in zip(layer.multipliers, layer.shifts)) + "]"
@@ -4357,6 +4478,29 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         plan_lines, chunks, out_slices, plan = _arena_forward(
             layers, steps, shapes, act, 2 if wide else 1, weight_bytes, [grid(i) for i in range(n)], stream,
             keep=train.keep if train is not None else frozenset(), flat_reads=flat_reads)
+        if adapted:
+            for i, kind, _, _ in steps:
+                if i in adapted and (kind != "into" or i not in adapt_info):
+                    raise AssertionError(f"{layers[i].name}: no single forward() call to adapt")
+
+            def adapt_variant(make):
+                return _arena_forward(
+                    layers, [(i, k, make(i, c) if i in adapted else c, e) for i, k, c, e in steps], shapes, act,
+                    1, weight_bytes, [grid(i) for i in range(n)], stream, flat_reads=flat_reads)[1]
+
+            def calibrate_call(i, call):
+                tag = adapt_info[i][0]
+                return f"calib.{tag.lower()}.observe(&{tag}, {{x0}}); {call}"
+
+            def adapted_call(i, call):
+                tag, ty = adapt_info[i][:2]
+                f = tag.lower()
+                return (f"if observe {{ adapt.{f}.observe(&{tag}, {{x0}}); adapt.{f}.update(); }} "
+                        f"{ty} {{ requantizers: &adapt.{f}.requantizers, biases: Some(&adapt.{f}.biases), "
+                        f"..{tag} }}.forward({{x0}}, {{y}})")
+
+            calibrate_chunks = adapt_variant(calibrate_call)
+            adapted_chunks = adapt_variant(adapted_call)
         if train is not None:
             trn = _train_parts(layers, train, decls, decl_start, chunks, shapes, plan, train_value_type)
             decls, chunks = trn["decls"], trn["chunks"]
@@ -4666,6 +4810,10 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             for i in range(n):
                 lines += [f"        {i} => {{"] + indent(chunks[i], "            ") + ["        }"]
             lines += ["        _ => {}", "    }", "}"]
+            if adapted:
+                lines += _adaptation_lines(layers, adapted, adapt_info, shapes, adapt_pixel_step, out_zeros,
+                                           [c for i in range(n) for c in indent(calibrate_chunks[i], "    ")],
+                                           [c for i in range(n) for c in indent(adapted_chunks[i], "    ")])
         else:
             in_hist = -1 in stream.history
             reset = []
@@ -4713,7 +4861,8 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
                       activation_bits: int = 8, arena: bool = False, palette_bits: Optional[int] = None,
                       palette_per_channel: bool = True, weights_blob: bool = False,
                       blob_path: Optional[str] = None, model_version: int = 0,
-                      trainable: Optional[dict] = None, train_value_type: str = "float") -> list[OnnxQuantizedLayer]:
+                      trainable: Optional[dict] = None, train_value_type: str = "float",
+                      adapt: Optional[list] = None, adapt_pixel_step: int = 1) -> list[OnnxQuantizedLayer]:
     """Top level: parse the quantized ONNX model, check its graph, and write
     the Rust module (options as emit_rust_module). With weights_blob and a
     blob_path, also write the model's weight blob there (write_weights_blob).
@@ -4723,7 +4872,8 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
     emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
                      activation_bits=activation_bits, arena=arena, palette_bits=palette_bits,
                      palette_per_channel=palette_per_channel, weights_blob=weights_blob,
-                     trainable=trainable, train_value_type=train_value_type)
+                     trainable=trainable, train_value_type=train_value_type, adapt=adapt,
+                     adapt_pixel_step=adapt_pixel_step)
     if weights_blob and blob_path is not None:
         write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers
