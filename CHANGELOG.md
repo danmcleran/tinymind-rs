@@ -98,6 +98,12 @@ break the API).
   that dies with them, run in bands of that many output rows, for a smaller
   arena at some cost in time.
 
+- In the repository: the board benchmark's `tta` workload (tinymind (C++)'s
+  on-board test-time adaptation benchmark: the adaptive digits model
+  calibrated on the board, then adapted to drifted digits; `tta-small` on the
+  L031), checked on the host by `tests/tta_bench.rs`, and the on-board cost
+  of overlapped layers (`bench/README.md`, `docs/benchmarks.md`).
+
 ### Changed
 
 - The importers' arena modules now let a convolution or pool write its

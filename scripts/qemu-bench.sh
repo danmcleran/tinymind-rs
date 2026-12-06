@@ -31,7 +31,9 @@ for core in ${CORES:-m4 m0}; do
     m0) target=thumbv6m-none-eabi machine=(-machine microbit -global nrf51-soc.flash-size=2097152 -global nrf51-soc.sram-size=262144) ;;
     *) echo "qemu-bench: unknown core '$core'" >&2; exit 2 ;;
   esac
-  default="mlp profile xor-q16 xor-q8 anomaly fft head features trees kws kws-profile digits-int8 digits-int4 digits-palette digits-16x8 digits-blob mnv3 detect-ssd train train-q sweeps"
+  default="mlp profile xor-q16 xor-q8 anomaly fft head features trees kws kws-profile digits-int8 digits-int4 digits-palette digits-16x8 digits-blob mnv3 tta detect-ssd train train-q sweeps"
+  # The L031's test-time adaptation image too (forward_adapted alone).
+  [ "$core" = m0 ] && default="$default tta-small"
   if [ "$core" = m4 ]; then
     for wl in mlperf-kws mlperf-ic mlperf-sww; do
       [ -f "src/gen/${wl//-/_}.rs" ] && default="$default $wl"

@@ -66,6 +66,17 @@ samples, so the numbers sit next to the tinymind (C++) ones.
   TensorFlow Lite Micro's outputs). One image per model, as the C++ builds
   them; `mnv3` runs on the F411 only, as the C++'s does: it needs more than
   the L031's 32 KB of flash.
+- **`tta`**, **`tta-small`**: tinymind (C++)'s tier1 test-time adaptation
+  workload (#357): the adaptive digits model
+  (`examples/common/onnx_digits_adapt_model.rs`, its four convolutions
+  adapted, pixel step 4) calibrated on the 8 clean test digits, whose
+  targets must equal `gen_tables.cpp`'s `kTtaTargets`, then adapted to a
+  drifted copy of them (a sensor reading 0.75 x + 0.1), whose outputs over
+  three passes must hash to `HASH_TTA`. Timed: `forward`, `calibrate` and
+  `forward_adapted` observing every frame and none. `tta-small` (the L031,
+  as the C++'s `TTA_BOARD_SMALL`) holds `forward_adapted` alone, the targets
+  from the host's calibration. The helpers are `tests/sweeps/tta_bench.rs`,
+  which `tests/tta_bench.rs` checks on the host.
 - **`detect`**, **`detect-ssd`**: tinymind (C++)'s tier1 detection workload,
   `int8::detection::QDetectionPostProcess` over a small detector's heads
   (192 anchors, 3 classes plus background, 4 input sets) in the fast and the
@@ -424,6 +435,29 @@ from the blob the model takes 16% (F411) and 8% (L031) more cycles than its
 int8 module; the C++ 0.5% and 8%: with the weights in a `static` LLVM folds
 them, and the requantizer forms, into the code (see the run-time layer
 figures in `docs/int8.md`).
+
+Test-time adaptation (`tta`; tinymind (C++) #357). The F411 image calibrates
+on the board and reproduces the host's targets; the L031's (`tta-small`,
+`forward_adapted` alone, as the C++'s) overflows its flash at opt-level 3 and
+is 32,744 B at 2, so it runs at 2 beside tinymind (C++)'s `-O2` figures
+(`raw_tta_l031_O2.txt`; it has no `-O3` L031 run). Arena and frames are
+statics, as the C++'s: on the stack the L031 image needed 9,080 B.
+
+| Median cycles | F411 Rust 3 | F411 C++ -O3 | F411 C++ -O3 +SMLAD | L031 Rust 2 | L031 C++ -O2 |
+|---|---:|---:|---:|---:|---:|
+| `forward` (drifted digit) | 288,621 | 440,221 | **165,651** | | |
+| `calibrate` (clean digit) | 496,817 | 538,222 | **266,603** | | |
+| `forward_adapted`, observing | 555,604 | 560,572 | **287,965** | 1,374,516 | **1,163,952** |
+| `forward_adapted`, not observing | 301,742 | 438,990 | **164,494** | 836,189 | **790,783** |
+
+RAM: `Adaptation` 1,344 B, targets 640 B, `Calibration` 672 B, each equal to
+the C++'s. F411 static 2,060 B, stack 6,824 B; L031 1,548 B and 5,672 B (C++
+4,848 / 616 and 4,180 / 1,444 above its harness). Text: F411 51,628 B (C++
+50,324), L031 32,744 B (29,396). Observing a frame costs 253,862 cycles on the
+M4F and 538,327 on the M0+, against the C++'s 121,582 and 373,169: the
+forward is faster here, the observing pass (the four layers' accumulators
+recomputed at every fourth output pixel) is 2.1x and 1.4x the C++'s; not
+tuned yet.
 
 The MobileNetV3's 21,738 weight bytes and its requantizer and table data
 are 34.5 KB of the F411 image; its `forward`, every layer inlined, 35.7 KB.
@@ -872,6 +906,29 @@ twice). Measured 2026-12-01 (rustc 1.100.0).
   head the widened form took 27% more cycles on the F411 and 13% on the L031,
   so that image is unchanged. Not measured on the M0+ (no single-frame
   pointwise layer of 32 channels or more runs there).
+
+### Overlapped layers (the importers' `overlap=`)
+
+Measured on the F411 (opt-level 3, 2026-12-06) by swapping importer modules
+into the `mlperf-ic` and `mlperf-sww` images; not a standing workload. Every
+hash matched. The digits models and the MobileNetV3 have no layer the plan
+can overlap (their arenas are the same in every mode).
+
+| Model, F411 | Arena | RAM (static + stack) | Text | Median cycles |
+|---|---:|---:|---:|---:|
+| ResNet-8, importer, `overlap=False` | 49,152 B | 57,960 B | 164,776 B | **57,801,819** |
+| ResNet-8, importer, default (10 layers in bands) | 33,792 B | **43,760 B** | 182,952 B | 60,022,390 |
+| Streaming wake word `forward`, default (none overlap) | 6,656 B | | 163,144 B | **3,551,210** |
+| same, `overlap="all"` (8 layers, 1-row bands) | 4,008 B | | 166,232 B | 4,628,997 |
+| same, `overlap="all"`, `overlap_band_rows=4` | 4,992 B | | 167,704 B | 4,237,441 |
+
+By default (convolutions and pools) ResNet-8 needs 24% less RAM for 3.8%
+more cycles; each band shape is a copy of its layer's kernel (18 KB here).
+Depthwise and pointwise layers in bands (`"all"`) cost the wake word model
+30% (19% in 4-row bands), not tuned: a band repeats its kernel's per-call
+set-up and gives the pointwise kernel fewer pixels to pair. For comparison,
+the translator's ResNet-8 (the `mlperf-ic` row above) takes 58,755,508
+cycles with its maps on the stack.
 
 ### Decision trees, imported from scikit-learn
 

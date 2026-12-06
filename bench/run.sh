@@ -43,6 +43,10 @@ run_image() { # board target cfg serial features name
   # requantizer paths) and 28.5 KB at 2; tinymind (C++)'s tier1 measured -O2
   # too, so that is the comparison.
   [ -z "${OPT:-}" ] && [ "$board-$name" = l031-digits-blob ] && opt=2
+  # The L031's test-time adaptation image (forward_adapted alone, as the
+  # C++'s TTA_BOARD_SMALL) overflows its flash at 3 and fits at 2 (32,744
+  # B), the level tinymind (C++)'s tier1 measured it at.
+  [ -z "${OPT:-}" ] && [ "$board-$name" = l031-tta ] && opt=2
   # The L031's float training images fit its flash at 2 only, as the C++'s
   # (its Makefile runs them at -O2); the q12.20 ones fit at 3.
   [ -z "${OPT:-}" ] && [ "$board" = l031 ] && [[ "$name" =~ ^train-(head|bias|bias-head|sparse|last-two)$ ]] && opt=2
@@ -68,7 +72,7 @@ for board in "${@:-f411 l031}"; do
   for b in $board; do
     read -r target cfg serial n <<< "$(board_info "$b")"
     python3 -I "$HERE/gen.py" "$n" >/dev/null
-    wls="${WORKLOADS:-baseline mlp profile xor-q16 xor-q8 anomaly fft head features trees kws kws-profile digits-int8 digits-int4 digits-palette digits-16x8 digits-blob mnv3 detect-ssd train train-q}"
+    wls="${WORKLOADS:-baseline mlp profile xor-q16 xor-q8 anomaly fft head features trees kws kws-profile digits-int8 digits-int4 digits-palette digits-16x8 digits-blob mnv3 tta detect-ssd train train-q}"
     # The MobileNetV3 needs more than the L031's 32 KB of flash (as the C++).
     [ "$b" = l031 ] && wls="${wls/ mnv3/}"
     # Detection: the SSD's 1,917 anchors are the F411's alone (as the C++).
@@ -85,6 +89,7 @@ for board in "${@:-f411 l031}"; do
     [ "$b" = l031 ] && wls="${wls/features/features-mel features-anomaly}"
     for wl in $wls; do
       features="$b"; [ "$wl" = baseline ] || features="$b,$wl"
+      [ "$b-$wl" = l031-tta ] && features="$b,tta-small"
       if [[ "$wl" =~ ^(train|train-q)-(head|bias|bias-head|sparse|last-two)$ ]]; then
         features="$b,${BASH_REMATCH[1]},train-only-${BASH_REMATCH[2]}"
       fi
