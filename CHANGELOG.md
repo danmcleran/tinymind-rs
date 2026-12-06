@@ -9,6 +9,13 @@ break the API).
 
 ### Added
 
+- Test-time adaptation of int8 convolutions, from tinymind (C++) v24.0
+  (`QTtaCalibrator`, `QTtaAdapter`, `QTtaTargets`, `TtaLayer`): forward-only
+  and integer-only (FORGE). The calibrator measures each channel's
+  accumulator statistics on clean frames; on the device the adapter keeps
+  running ones and folds the correction into the requantizers and biases a
+  copy of the layer runs on. `tests/tta_sweep.rs` checks it against
+  tinymind (C++)'s, bit for bit.
 - TensorFlow Lite's sequence layers, from tinymind (C++) v24.0:
   `int8::QLstmSequence` (`QLSTMSequence`), the integer
   UNIDIRECTIONAL_SEQUENCE_LSTM a Keras LSTM converts to, computed as

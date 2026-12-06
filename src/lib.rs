@@ -34,7 +34,8 @@
 //! bind a generated model's trained values at run time (tinymind (C++)'s
 //! format), SSD detection post-processing, on-device training of a frozen
 //! int8 network (backward passes and sparse SGD updates of its int8 weights
-//! and biases), radix-2 FFTs on 16-bit
+//! and biases), test-time adaptation of int8 convolutions to a drifting input
+//! (FORGE, integer only), radix-2 FFTs on 16-bit
 //! samples, complex or real-input, a log-mel spectrogram and MFCC front end,
 //! and anomaly scores, k-means with an on-device trainer or a diagonal
 //! Gaussian mixture), TFLite's 16x8 scheme with int16 activations and int8

@@ -21,7 +21,8 @@ use tinymind::int8::{
     QLstmCell, QLstmSequence, QMaxPool2D, QMelWorkspace, QMfcc, QMinMaxBroadcast, QMul,
     QMulBroadcast, QPRelu, QPad2D, QPointwiseConv2D, QPointwiseConv2DPerChannel, QRFft1D,
     QReduceMax, QResizeBilinear2D, QResizeNearest2D, QSlice, QSoftmax, QSub, QSubBroadcast, QSvdf,
-    QTranspose, Requantizer, pack_palette_indices, palette_index,
+    QTranspose, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer, pack_palette_indices,
+    palette_index,
 };
 use tinymind::int16x8;
 use tinymind::qlearn;
@@ -1539,6 +1540,76 @@ fn int8_layout() {
     black_box((&t, &near, &up, &aligned, &half, &p, &q));
 }
 
+/// Test-time adaptation on the three layers it takes, every parameter,
+/// statistic and input opaque.
+fn int8_tta() {
+    let rq = Requantizer {
+        multiplier: black_box(1 << 30),
+        shift: black_box(4),
+        zero_point: black_box(0),
+        qmin: black_box(-128),
+        qmax: black_box(127),
+    };
+    let rqs = black_box([rq; 4]);
+    let biases: [i32; 4] = black_box([1, -2, 3, -4]);
+    let targets = QTtaTargets {
+        mean_q16: black_box([5; 4]),
+        var_q8: black_box([7; 4]),
+    };
+    let x: [[[i8; 3]; 6]; 5] = black_box([[[1; 3]; 6]; 5]);
+
+    let conv_weights: [[[[i8; 3]; 2]; 3]; 4] = black_box([[[[1; 3]; 2]; 3]; 4]);
+    let conv = QConv2DPerChannel::<3, 3, 2, 4, 2, 1, 1, 0, 1, 1> {
+        weights: &conv_weights,
+        biases: Some(&biases),
+        input_zero_point: black_box(2),
+        requantizers: &rqs,
+    };
+    let mut calibrator = QTtaCalibrator::<4, 2, 7>::new();
+    calibrator.observe(&conv, &x);
+    let mut tta = QTtaAdapter::<4, 2, 7>::new(&rqs, Some(&biases), &targets, black_box(7));
+    tta.mean_q16 = black_box(tta.mean_q16);
+    tta.observe(&conv, &x);
+    tta.update();
+    let adapted = QConv2DPerChannel {
+        requantizers: &tta.requantizers,
+        biases: Some(&tta.biases),
+        ..conv
+    };
+    let mut y = [[[0i8; 4]; 7]; 2];
+    adapted.forward(&x, &mut y);
+    let scale = tta.scale_q16(black_box(5));
+    tta.reset();
+
+    let dw_weights: [[[i8; 3]; 3]; 3] = black_box([[[1; 3]; 3]; 3]);
+    let dw_rqs = black_box([rq; 3]);
+    let dw_targets = QTtaTargets {
+        mean_q16: black_box([5; 3]),
+        var_q8: black_box([7; 3]),
+    };
+    let dw = QDepthwiseConv2D::<3, 3, 3, 1, 1, 1, 1, 1, 1> {
+        weights: &dw_weights,
+        biases: None,
+        input_zero_point: black_box(2),
+        requantizers: &dw_rqs,
+    };
+    let mut dw_tta = QTtaAdapter::<3, 5, 6, 2>::new(&dw_rqs, None, &dw_targets, black_box(40));
+    dw_tta.observe(&dw, &x);
+    dw_tta.update();
+
+    let pw_weights: [[i8; 3]; 4] = black_box([[1; 3]; 4]);
+    let pw = QPointwiseConv2DPerChannel::<3, 4> {
+        weights: &pw_weights,
+        biases: Some(&biases),
+        input_zero_point: black_box(2),
+        requantizers: &rqs,
+    };
+    let mut pw_tta = QTtaAdapter::<4, 5, 6>::new(&rqs, Some(&biases), &targets, black_box(0));
+    pw_tta.observe(&pw, &x);
+    pw_tta.update();
+    black_box((&calibrator, &tta, &y, scale, &dw_tta, &pw_tta));
+}
+
 /// Trees and ensembles with every field opaque, so any index may be out of
 /// range: the walk, the ensemble and the validity checks must stay total.
 fn trees<T: Copy + Into<i32>>(threshold: T, input: T) {
@@ -1882,6 +1953,7 @@ pub extern "C" fn _start() -> ! {
     int8_sequence::<6, 10, 12>();
     int8_sequence::<1, 1, 1>();
     int8_layout();
+    int8_tta();
     trees::<i8>(black_box(1), black_box(2));
     trees::<u8>(black_box(1), black_box(2));
     trees::<i16>(black_box(1), black_box(2));

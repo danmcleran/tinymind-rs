@@ -2400,3 +2400,114 @@ mod sequence {
         svdf_frame::<i16>();
     }
 }
+
+mod tta {
+    use crate::int8::tta::{adapt_channel, scale_q16, shift_round};
+    use crate::int8::{
+        QPointwiseConv2DPerChannel, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer,
+    };
+
+    fn any_requantizer() -> Requantizer {
+        Requantizer {
+            multiplier: kani::any(),
+            shift: kani::any(),
+            zero_point: kani::any(),
+            qmin: kani::any(),
+            qmax: kani::any(),
+        }
+    }
+
+    /// `shift_round` is `x * 2^-k` rounded half away from zero, for every x
+    /// and every shift the adapter uses (momentum up to 30, and 16).
+    #[kani::proof]
+    fn shift_round_is_exact() {
+        let x: i64 = kani::any();
+        let k: u32 = kani::any();
+        kani::assume(k <= 30);
+        let m = i128::from(x).unsigned_abs();
+        let rounded = if k == 0 { m } else { (m + (1 << (k - 1))) >> k } as i128;
+        let spec = if x < 0 { -rounded } else { rounded };
+        assert_eq!(i128::from(shift_round(x, k)), spec);
+    }
+
+    /// The adapted scale is 0 exactly for a non-positive target variance and
+    /// otherwise lies in [1/16, 8], for any variances.
+    #[kani::proof]
+    #[kani::unwind(35)]
+    fn scale_stays_in_range() {
+        let target: i64 = kani::any();
+        let running: i64 = kani::any();
+        let a = scale_q16(target, running);
+        if target <= 0 {
+            assert_eq!(a, 0);
+        } else {
+            assert!((1 << 12..=8 << 16).contains(&a));
+        }
+    }
+
+    /// One channel's update, for any source requantizer, bias, means and
+    /// scale the adapter can produce: the multiplier is renormalized into
+    /// [2^30, 2^31) with a shift in [-31, 31] (or 0 and 0 past 31), and a
+    /// channel with no scale or a non-positive multiplier keeps its source.
+    #[kani::proof]
+    #[kani::unwind(66)]
+    fn adapted_channel_is_normalized() {
+        let source = any_requantizer();
+        let bias: i32 = kani::any();
+        let a: u64 = kani::any();
+        kani::assume(a == 0 || (1 << 12..=8 << 16).contains(&a));
+        let (rq, b) = adapt_channel(&source, bias, a, kani::any(), kani::any());
+        assert_eq!(
+            (rq.zero_point, rq.qmin, rq.qmax),
+            (source.zero_point, source.qmin, source.qmax)
+        );
+        if a == 0 || source.multiplier <= 0 {
+            assert_eq!(
+                (rq.multiplier, rq.shift, b),
+                (source.multiplier, source.shift, bias)
+            );
+        } else {
+            assert!(
+                (rq.multiplier == 0 && rq.shift == 0)
+                    || ((1 << 30..=i32::MAX).contains(&rq.multiplier)
+                        && (-31..=31).contains(&rq.shift))
+            );
+        }
+    }
+
+    /// A calibrator frame, then an adapter's observe, update and reset on a
+    /// 1-channel pointwise layer over 2 pixels, every value symbolic: none
+    /// panics (the C++ sums it wraps would be UB).
+    #[kani::proof]
+    #[kani::unwind(66)]
+    fn adapter_never_panics() {
+        let weights: [[i8; 1]; 1] = kani::any();
+        let biases: [i32; 1] = kani::any();
+        let requantizers = [any_requantizer()];
+        let layer = QPointwiseConv2DPerChannel::<1, 1> {
+            weights: &weights,
+            biases: if kani::any() { Some(&biases) } else { None },
+            input_zero_point: kani::any(),
+            requantizers: &requantizers,
+        };
+        let x: [[[i8; 1]; 1]; 2] = kani::any();
+        let mut calibrator = QTtaCalibrator::<1, 2, 1>::new();
+        calibrator.frames = kani::any();
+        calibrator.targets = QTtaTargets {
+            mean_q16: kani::any(),
+            var_q8: kani::any(),
+        };
+        calibrator.observe(&layer, &x);
+        let targets = QTtaTargets {
+            mean_q16: kani::any(),
+            var_q8: kani::any(),
+        };
+        let mut tta =
+            QTtaAdapter::<1, 2, 1>::new(layer.requantizers, layer.biases, &targets, kani::any());
+        tta.mean_q16 = kani::any();
+        tta.var_q8 = kani::any();
+        tta.observe(&layer, &x);
+        tta.update();
+        tta.reset();
+    }
+}
