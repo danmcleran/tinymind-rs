@@ -129,6 +129,11 @@ impl_float_activations!(f64, f64::tanh, f64::exp);
 impl_float_activations!(f32, libm::tanhf, libm::expf);
 #[cfg(all(feature = "libm", not(feature = "std")))]
 impl_float_activations!(f64, libm::tanh, libm::exp);
+// With both features the std functions are used (bit-identical to glibc, as
+// tinymind (C++) runs on), and libm stays a dependency of the build only
+// because cargo unifies features: say so, or cargo warns that it is unused.
+#[cfg(all(feature = "libm", feature = "std"))]
+use libm as _;
 
 /// Table domain is [-6, 6] with knots 1/8 apart (`cpp/activation.hpp`).
 const MIN_X_TABLE_VALUE: i32 = -6;
