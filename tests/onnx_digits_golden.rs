@@ -74,3 +74,42 @@ fn onnx_digits_matches_cpp_golden() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The drift study (`--drift`, tinymind (C++) #358): the adaptive model on the
+/// test digits through 20 drifted sensors (10 stream orders each) and a
+/// growing drift. About 15 s in release and 8 minutes in debug, so it is
+/// ignored by default; CI runs it with `cargo test --release --test
+/// onnx_digits_golden -- --ignored`.
+#[test]
+#[ignore = "slow in debug; run with --release -- --ignored"]
+fn onnx_digits_drift_matches_cpp_golden() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let data = std::path::Path::new(root).join("data");
+    let (train_set, test_set) = (data.join("optdigits.tra"), data.join("optdigits.tes"));
+    if !test_set.exists() || !train_set.exists() {
+        assert!(
+            !std::path::Path::new(root).join(".git").exists(),
+            "data/optdigits.tra or .tes is missing from the checkout"
+        );
+        eprintln!("skipping: the optical digits are not in this copy of the crate");
+        return;
+    }
+    let dir =
+        std::env::temp_dir().join(format!("tinymind-onnx-digits-drift-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let golden = |f: &str| fs::read(format!("{root}/tests/golden/onnx_digits/{f}")).unwrap();
+
+    let mut stdout = Vec::new();
+    onnx_digits_driver::drift(&dir, &train_set, &test_set, &mut stdout)
+        .expect("onnx_digits_int8 --drift failed");
+    assert_same("drift stdout", &stdout, &golden("drift_stdout.txt"));
+    let f = "onnx_digits_int8_drift.csv";
+    assert_same(f, &fs::read(dir.join(f)).unwrap(), &golden(f));
+    let f = "onnx_digits_int8_drift_stream.csv";
+    let data = fs::read(dir.join(f)).unwrap();
+    let newlines = data.iter().filter(|&&b| b == b'\n').count();
+    assert_eq!((data.len(), newlines), (43_822, 1798), "{f} length, lines");
+    assert_eq!(fnv1a(&data), 0x28e4_6afa_13bf_722e, "{f} FNV-1a");
+    let _ = fs::remove_dir_all(&dir);
+}

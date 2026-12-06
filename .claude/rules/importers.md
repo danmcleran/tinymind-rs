@@ -1,5 +1,9 @@
 ---
 paths:
+  - "tools/import_onnx/example_adapt.py"
+  - "tests/onnx_adapt_golden.rs"
+  - "tests/onnx_adapt/**"
+  - "scripts/cpp/onnx_adapt.cpp"
   - "tools/**"
   - "examples/imported_*.rs"
   - "examples/common/imported_*.rs"
@@ -660,3 +664,61 @@ view with H/W swapped fails to compile; the concat view's H/W swapped is
 equivalent (a channel concat copies pixel by pixel). Not covered by an
 ONNX fixture: ArgMax (TFLite only), a standalone LeakyRelu in QOperator
 form.
+## Adaptive models (step 5b of the v24.0 plan, 2026-12-06, `ac3e306`, tinymind #356-#358)
+
+`adapt=` / `adapt_pixel_step=` in `emit_rust_module` (both importers; TFLite
+CLI `--adapt LAYER[,LAYER...]` repeatable, `--adapt-pixel-step N`, the C++
+help texts). Checks in the C++ order: the exclusion message (16-bit, int4,
+palette, streaming, blob, trainable, detection, SVDF) then
+`cg.plan_adaptation` (verbatim, already in our codegen range), then the
+pixel check (`OutputHeight * OutputWidth`, the C++'s `sizes[i] //
+NumFilters`). Ours also needs `arena`. One order difference: the C++ runs
+its 16x8 record checks before the adapt check, ours after, so a 16x8 model
+with an AveragePool gets a different (still refusing) message.
+Adapted layers are forced per-channel (`QConv2D` / `QPointwiseConv2D` ->
+`...PerChannel`, a repeated requantizer array; depthwise already is).
+Emission: `_arena_forward` is called twice more with the adapted layers'
+step calls rewritten (`calib.f.observe(&TAG, x0); TAG.forward(..)` and
+`if observe { adapt.f.observe(&TAG, x0); adapt.f.update(); } Ty {
+requantizers: &adapt.f.requantizers, biases: Some(&adapt.f.biases), ..TAG
+}.forward(..)`), so calibrate/forward_adapted share forward's arena plan.
+`_adaptation_lines` writes ADAPT_PIXEL_STEP, ADAPTED_LAYERS (sanitized record
+names), `AdaptationTargets` (Default), `Calibration` (`const fn new`),
+`Adaptation<'a>` (borrows the targets), `reset_calibration`, `calibrate`,
+`calibration_targets` (returns, C++ fills an out-param), `init_adaptation`
+(returns), `reset_adaptation`, `forward_adapted(adapt, input, arena,
+observe)` (C++ default `observe = true`; Rust has no defaults). Fields are
+named after the layer statics lower-cased (`conv0`, `dw4`), as the blob
+`Params` methods, not the C++ sanitized names (`c_Conv` would trip
+non_snake_case). Plain arena branch only (the refusals exclude the others).
+
+Check: `example_adapt.py` (pools step 2, gelu_qop per-tensor -> per-channel,
+ONNX digits step 3, TFLite digits through tools/import_tflite) writes
+`tests/onnx_adapt/*.rs` and (`--cpp`) the C++ `adapt_<case>.hpp` +
+`adapt_fields.hpp`; `scripts/cpp/onnx_adapt.cpp` (ASan+UBSan clean, -O1 =
+-O3) and `tests/onnx_adapt_golden.rs`: 4 clean frames (calibrate == forward),
+targets, 8 drift frames (observe 3 in 4) hashing outputs + each adapter's
+requantizers (multiplier, shift), biases, mean, var; reset then a
+non-observing frame == forward (asserted in Rust). Golden 66 lines, matched
+the first run. `--refusals`: 14 bad options through both generators, same
+message (compare-with-cpp). Plants that fail: update dropped, observe
+ignored (trips the reset assert), momentum + 1, requantizers not adapted,
+biases not adapted, calibrator pixel step 1; per-channel not forced fails
+to compile.
+
+Digits example: `onnx_digits_adapt_model.rs` from example_digits.py
+(`adapt=None` means every Conv/DepthwiseConv, as train.py; step 4). `run`
+does #357's silent check (64-digit calibration, momentum 3, every digit
+`forward_adapted(.., false) == forward`, error otherwise; a plant with
+observe true fails onnx_digits_golden). `--drift` (#358) ported in
+`drift()`: 256 training digits, 20 drifts x 10 LCG Fisher-Yates orders x
+(every, quarter), growing drift; stdout and both CSVs byte-identical first
+run (C++ 12 s, Rust release 14 s, debug 8 min). Golden: drift_stdout.txt and
+the grid CSV committed, the stream CSV pinned (43,822 B, 1798 lines, FNV
+0x28e46afa13bf722e); `onnx_digits_drift_matches_cpp_golden` is `#[ignore]`d,
+CI runs it in release (`rust` job step). Plants that fail it: drift rounding
++499, shuffle `>> 7`, quarter phase. compare-with-cpp: +11 (264). Plot:
+`onnx_digits_drift` in plot-examples.py = the C++ plot_drift. panic-never:
+the digits adapt model's calibrate, calibration_targets, init_adaptation,
+forward_adapted, reset_adaptation (planted assert in forward_adapted fails
+the link). Not done: #357's board timings (bench `tta` workload).

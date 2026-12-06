@@ -43,6 +43,25 @@ The model bound from the blob gives the same logits as the int8 module on all 1,
 
 On the boards (tinymind (C++)'s tier1 benchmark digits, [On-board results]({{ site.baseurl }}/benchmarks)), the int8 model takes 287,801 cycles on the Cortex-M4F and 719,369 on the Cortex-M0+, the palettized model 335,273 and 792,859, the 16x8 model 409,122 and 854,511; bound from its blob, 335,057 on the Cortex-M4F, and the bind itself 78,732.
 
-The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
+## Test-time adaptation under sensor drift
+
+The program also checks a sixth module, `onnx_digits_adapt_model.rs`: the int8 model written with the importer's `adapt=` option, its two convolutions, its depthwise layer and its pointwise layer adapted at test time (`QTtaAdapter`, every fourth output pixel sampled). Until it observes a frame it runs on the shipped parameters, and its logits equal `forward`'s on every test digit.
+
+```bash
+cargo run --release --example onnx_digits_int8 -- --drift output
+```
+
+With `--drift` it measures that model on the test digits read through a simulated sensor drift: each pixel intensity x in [0, 1] read as gain * x + offset, for gains from 1 to 0.4 and offsets from -0.10 to +0.30. The clean targets come from the first 256 training digits (`data/optdigits.tra`), which the test stream never sees, and the adapted model runs over 10 shuffled orders of the test set, with an EMA momentum of 1/32. It writes the same files the C++ example writes with `--drift`, byte for byte:
+
+| File | Contents |
+|---|---|
+| `onnx_digits_int8_drift.csv` | Per drift: the shipped accuracy, the adapted one (mean, standard deviation and worst over the 10 orders) and the adapted one observing one frame in four (mean and deviation) |
+| `onnx_digits_int8_drift_stream.csv` | Per digit of a stream whose drift grows (the gain falls from 1 to 0.4 and the offset from 0 to -0.10): the drift and whether the shipped model, the adapted one and the one observing a frame in four classified it correctly |
+
+![Accuracy over the drift grid, shipped and adapted, and over a stream whose drift grows]({{ site.baseurl }}/assets/plots/onnx_digits_int8_drift.png)
+
+Over the 20 drifts the shipped model averages 92.0% (worst 69.6%, at gain 0.4 and offset -0.10) and the adapted one 96.6% (worst 94.9%; the standard deviation over the orders is at most 0.25 points). On undrifted digits adapting costs nothing (97.0% shipped, 97.2% adapted), and observing one frame in four averages 96.5%. On the growing drift, the last 300 digits score 74.7% shipped and 95.7% adapted.
+
+The figures are drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 
 [Source on GitHub](https://github.com/danmcleran/tinymind-rs/blob/master/examples/onnx_digits_int8.rs)

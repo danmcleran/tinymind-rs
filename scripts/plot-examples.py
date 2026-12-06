@@ -773,6 +773,78 @@ def on_device_training(out_dir, png):
     tp.plt.close(fig)
 
 
+def onnx_digits_drift(out_dir, png, rolling_window=150):
+    """The figure tinymind's examples/onnx_digits_int8/plot.py draws from the
+    --drift CSVs: accuracy over the gain and offset grid, shipped against
+    adapted, and rolling accuracy over a stream whose drift grows."""
+    with open(os.path.join(out_dir, "onnx_digits_int8_drift.csv"), newline="") as f:
+        grid = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(f)]
+    with open(os.path.join(out_dir, "onnx_digits_int8_drift_stream.csv"), newline="") as f:
+        stream = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(f)]
+    gains = sorted({r["gain"] for r in grid}, reverse=True)
+    offsets = sorted({r["offset"] for r in grid})
+    cell = {(r["gain"], r["offset"]): r for r in grid}
+
+    tp.apply_style()
+    fig = tp.plt.figure(figsize=(13, 9.5))
+    gs = fig.add_gridspec(2, 2, height_ratios=(1, 1))
+    fig.suptitle("test-time adaptation on the optical digits under a simulated sensor drift (x read as gain x + offset)",
+                 fontsize=13, fontweight="bold")
+    lo = min(min(r["shipped"] for r in grid), min(r["adapted_mean"] for r in grid))
+    for col, (key, title) in enumerate((("shipped", "forward(): the model as shipped"),
+                                        ("adapted_mean", "forward_adapted(), every frame observed (mean of 10 orders)"))):
+        ax = fig.add_subplot(gs[0, col])
+        mat = [[cell[(g, o)][key] * 100.0 for o in offsets] for g in gains]
+        im = ax.imshow(mat, cmap="viridis", vmin=lo * 100.0, vmax=100.0, aspect="auto")
+        for i, g in enumerate(gains):
+            for j, o in enumerate(offsets):
+                v = mat[i][j]
+                ax.text(j, i, "%.1f" % v, ha="center", va="center", fontsize=10,
+                        color="black" if v > (lo * 100.0 + 100.0) / 2.0 else "white")
+        ax.set_xticks(range(len(offsets)))
+        ax.set_xticklabels(["%+.2f" % o for o in offsets])
+        ax.set_yticks(range(len(gains)))
+        ax.set_yticklabels(["%.1f" % g for g in gains])
+        ax.set_xlabel("offset")
+        ax.set_ylabel("gain")
+        ax.grid(False)
+        ax.set_title("%s\naccuracy %%, worst %.1f%%" % (title, min(min(row) for row in mat)),
+                     fontsize=10, color=tp.MUTED)
+        fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+
+    ax = fig.add_subplot(gs[1, :])
+    n = len(stream)
+
+    def rolling(key):
+        xs, ys = [], []
+        total = 0.0
+        for i, r in enumerate(stream):
+            total += r[key]
+            if i >= rolling_window:
+                total -= stream[i - rolling_window][key]
+            if i >= rolling_window - 1:
+                xs.append(i)
+                ys.append(100.0 * total / rolling_window)
+        return xs, ys
+
+    for key, label, color in (("shipped", "forward() (shipped)", tp.PALETTE[3]),
+                              ("adapted", "forward_adapted(), every frame observed", tp.PALETTE[0]),
+                              ("quarter", "forward_adapted(), one frame in four observed", tp.PALETTE[2])):
+        xs, ys = rolling(key)
+        total = sum(r[key] for r in stream) / n
+        ax.plot(xs, ys, label="%s: %.1f%% overall" % (label, 100.0 * total), color=color,
+                linewidth=1.6 if key != "quarter" else 1.2, linestyle="-" if key != "quarter" else "--")
+    ax.set_xlim(0, n - 1)
+    ax.set_xlabel("test digit (stream position); the gain falls from %.1f to %.1f and the offset from %.2f to %.2f"
+                  % (stream[0]["gain"], stream[-1]["gain"], stream[0]["offset"], stream[-1]["offset"]))
+    ax.set_ylabel("accuracy over the last %d digits (%%)" % rolling_window)
+    ax.set_title("a drift that grows over the stream", fontsize=10, color=tp.MUTED)
+    ax.legend(loc="lower left")
+
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    tp.finish(fig, png, show=False)
+
+
 def onnx_digits(out_dir, png):
     """The figure tinymind's examples/onnx_digits_int8/plot.py draws: the arena
     plan, the int8 model's confusion matrix and the logit error of the int8
@@ -1160,6 +1232,11 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "onnx_digits_int8.png")
         onnx_digits(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([ONNX_DIGITS, "--drift", tmp], check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "onnx_digits_int8_drift.png")
+        onnx_digits_drift(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([TFLITE_DIGITS, tmp, os.path.join(ROOT, "data", "optdigits.tes")],

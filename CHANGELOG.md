@@ -16,6 +16,21 @@ break the API).
   running ones and folds the correction into the requantizers and biases a
   copy of the layer runs on. `tests/tta_sweep.rs` checks it against
   tinymind (C++)'s, bit for bit.
+- Both importers write adaptive models (tinymind (C++) v24.0's `adapt=` and
+  `adapt_pixel_step=`; the TFLite importer's `--adapt LAYER[,LAYER...]` and
+  `--adapt-pixel-step N`): the named convolution and depthwise layers adapt
+  to a drifting input at test time through `QTtaAdapter`. The module gets
+  `calibrate` (a `forward` that measures the adapted layers on clean
+  frames), `calibration_targets`, `init_adaptation`, `reset_adaptation` and
+  `forward_adapted`, which observes the frame or not, so a device can
+  observe one frame in N. `tests/onnx_adapt_golden.rs` checks four such
+  modules against tinymind (C++)'s generated `forwardAdapted()`, every
+  adapter's state after every frame.
+- The `onnx_digits_int8` example checks the int8 model with its
+  convolutions and depthwise layer adapted, and with `--drift` measures it
+  under 20 simulated sensor drifts and a growing one, as tinymind (C++)'s
+  example does (byte for byte): 92.0% averaged over the drifts as shipped,
+  96.6% adapted.
 - TensorFlow Lite's sequence layers, from tinymind (C++) v24.0:
   `int8::QLstmSequence` (`QLSTMSequence`), the integer
   UNIDIRECTIONAL_SEQUENCE_LSTM a Keras LSTM converts to, computed as

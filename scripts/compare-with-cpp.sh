@@ -1243,6 +1243,50 @@ for f in pools_double pools_q12_20 digits_float digits_q12_20 tflite_digits_doub
   fi
 done
 
+echo "== onnx_adapt (both importers, tinymind v24.0's adaptive models)"
+# Needs onnx in PYTHON. The cases of tools/import_onnx/example_adapt.py (the
+# pools model's 3x3 and pointwise convolutions at pixel step 2, gelu_qop's
+# per-tensor convolutions adapted with a requantizer per channel, tinymind's
+# ONNX digits model's 3x3, depthwise and pointwise convolutions at step 3 and
+# its TFLite digits model's convolutions and depthwise layer) go through
+# tinymind's own code generator with adapt= into adapt_<case>.hpp;
+# onnx_adapt.cpp runs calibrate(), forwardAdapted() (observing or not) and
+# resetAdaptation() on the same frames as tests/onnx_adapt_golden.rs and hashes
+# the outputs, the targets and every adapter's state. --refusals: bad adapt=
+# options refused by both generators with the same message.
+mkdir -p "$TMP/onnx_adapt"
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_adapt.py" --cpp "$TMP/onnx_adapt" >/dev/null
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/onnx_adapt/onnx_adapt" "$ROOT/scripts/cpp/onnx_adapt.cpp" \
+  -I"$TMP/onnx_adapt" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/onnx_adapt/onnx_adapt" > "$TMP/onnx_adapt/stdout.txt"
+if cmp -s "$TMP/onnx_adapt/stdout.txt" "$ROOT/tests/golden/onnx_adapt/stdout.txt"; then
+  same "onnx_adapt stdout.txt (C++ vs tests/golden/onnx_adapt)"
+else
+  echo "DIFFERENT  onnx_adapt stdout.txt (C++ vs tests/golden/onnx_adapt)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test onnx_adapt_golden >/dev/null 2>&1 \
+  && same "onnx_adapt Rust vs tests/golden/onnx_adapt" \
+  || { echo "DIFFERENT  onnx_adapt Rust vs tests/golden/onnx_adapt"; status=1; }
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_adapt.py" --rust "$TMP/onnx_adapt/rs" >/dev/null
+for f in pools gelu digits tflite_digits; do
+  if cmp -s "$TMP/onnx_adapt/rs/$f.rs" "$ROOT/tests/onnx_adapt/$f.rs"; then
+    same "onnx_adapt tests/onnx_adapt/$f.rs (regenerated)"
+  else
+    echo "DIFFERENT  onnx_adapt tests/onnx_adapt/$f.rs (regenerated)"
+    status=1
+  fi
+done
+if TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_adapt.py" \
+     --refusals "$TMP/onnx_adapt/refusals" > "$TMP/onnx_adapt/refusals.txt"; then
+  same "onnx_adapt refusals ($(wc -l < "$TMP/onnx_adapt/refusals.txt") bad adapt= options, same message)"
+else
+  echo "DIFFERENT  onnx_adapt refusals:"
+  grep DIFFERENT "$TMP/onnx_adapt/refusals.txt"
+  status=1
+fi
+
 # The arena planner, the int4 and 16x8 helpers and the palette clustering
 # are tinymind's code generator's, unchanged: everything from its "Static
 # memory planning" banner to the end of pack_palette_indices (v21.0, #319).
@@ -1293,11 +1337,29 @@ for f in stdout.txt onnx_digits_int8.csv onnx_digits_int8_plan.csv onnx_digits_i
     status=1
   fi
 done
+# The drift study (--drift, tinymind #358): the adaptive model (model_adapt.hpp
+# / onnx_digits_adapt_model.rs) on the test digits through 20 simulated
+# sensor drifts and a growing one, calibrated on 256 training digits, which
+# the C++ reads from ../../optical_digits as well.
+cp "$TINYMIND_DIR/examples/optical_digits/optdigits.tra" "$TMP/onnx_digits/optical_digits/"
+mkdir -p "$TMP/onnx_digits/run/drift" "$TMP/onnx_digits/rust_drift"
+(cd "$TMP/onnx_digits/run/drift" && ../../onnx_digits_int8 --drift > stdout.txt)
+"$ROOT/target/release/examples/onnx_digits_int8" --drift "$TMP/onnx_digits/rust_drift" \
+  "$TINYMIND_DIR/examples/optical_digits/optdigits.tra" "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" \
+  > "$TMP/onnx_digits/rust_drift/stdout.txt"
+for f in stdout.txt onnx_digits_int8_drift.csv onnx_digits_int8_drift_stream.csv; do
+  if cmp -s "$TMP/onnx_digits/run/drift/$f" "$TMP/onnx_digits/rust_drift/$f"; then
+    same "onnx_digits_int8 --drift $f"
+  else
+    echo "DIFFERENT  onnx_digits_int8 --drift $f"
+    status=1
+  fi
+done
 mkdir -p "$TMP/onnx_digits/gen" "$TMP/onnx_digits/blobs"
 TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_digits.py" "$TMP/onnx_digits/gen" \
   "$TMP/onnx_digits/blobs" >/dev/null
 for f in onnx_digits_model.rs onnx_digits_int4_model.rs onnx_digits_16x8_model.rs onnx_digits_palette_model.rs \
-         onnx_digits_blob_model.rs onnx_digits_reference.rs; do
+         onnx_digits_blob_model.rs onnx_digits_adapt_model.rs onnx_digits_reference.rs; do
   if cmp -s "$TMP/onnx_digits/gen/$f" "$ROOT/examples/common/$f"; then
     same "onnx_digits_int8 examples/common/$f (regenerated)"
   else
@@ -1689,6 +1751,8 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   mkdir -p "$KEEP_CPP_OUTPUT/onnx_digits"
   cp "$TMP/onnx_digits/run/cpp/stdout.txt" "$TMP/onnx_digits/run/cpp/onnx_digits_int8_plan.csv" \
     "$TMP/onnx_digits/run/cpp/onnx_digits_int8_summary.csv" "$KEEP_CPP_OUTPUT/onnx_digits/"
+  cp "$TMP/onnx_digits/run/drift/stdout.txt" "$KEEP_CPP_OUTPUT/onnx_digits/drift_stdout.txt"
+  cp "$TMP/onnx_digits/run/drift/onnx_digits_int8_drift.csv" "$KEEP_CPP_OUTPUT/onnx_digits/"
   mkdir -p "$KEEP_CPP_OUTPUT/on_device_training"
   cp "$TMP/odt/run/cpp/stdout.txt" "$TMP/odt/run/cpp/int8_on_device_training.csv" \
     "$TMP/odt/run/cpp/int8_on_device_training_summary.csv" "$TMP/odt/run/cpp/int8_on_device_training_memory.csv" \
@@ -1730,6 +1794,8 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp "$TMP/onnx_layers/stdout.txt" "$KEEP_CPP_OUTPUT/onnx_layers/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/onnx_train"
   cp "$TMP/onnx_train/stdout.txt" "$KEEP_CPP_OUTPUT/onnx_train/stdout.txt"
+  mkdir -p "$KEEP_CPP_OUTPUT/onnx_adapt"
+  cp "$TMP/onnx_adapt/stdout.txt" "$KEEP_CPP_OUTPUT/onnx_adapt/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/conv"
   cp "$TMP/conv/stdout.txt" "$KEEP_CPP_OUTPUT/conv/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/compose"

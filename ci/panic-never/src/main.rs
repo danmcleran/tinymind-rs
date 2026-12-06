@@ -396,6 +396,10 @@ mod onnx_digits;
 /// option: every activation in one arena, viewed with `as_chunks`.
 #[path = "../../../examples/common/onnx_digits_16x8_model.rs"]
 mod onnx_digits_16x8;
+/// The int8 digits model with its convolutions and depthwise layer adapted
+/// at test time (the importer's adapt=).
+#[path = "../../../examples/common/onnx_digits_adapt_model.rs"]
+mod onnx_digits_adapt;
 /// The int8 digits model in weight-blob form, and the blob tinymind (C++)'s
 /// example binds.
 #[path = "../../../examples/common/onnx_digits_blob_model.rs"]
@@ -2009,6 +2013,22 @@ pub extern "C" fn _start() -> ! {
         &black_box(onnx_digits::Input::default()),
         black_box(&mut arena),
     ));
+    let mut arena_a: onnx_digits_adapt::Arena = [0; onnx_digits_adapt::ARENA_BYTES];
+    let mut calibration = onnx_digits_adapt::Calibration::new();
+    black_box(onnx_digits_adapt::calibrate(
+        black_box(&mut calibration),
+        &black_box(onnx_digits_adapt::Input::default()),
+        black_box(&mut arena_a),
+    ));
+    let targets = black_box(onnx_digits_adapt::calibration_targets(&calibration));
+    let mut adaptation = onnx_digits_adapt::init_adaptation(&targets, black_box(5));
+    black_box(onnx_digits_adapt::forward_adapted(
+        black_box(&mut adaptation),
+        &black_box(onnx_digits_adapt::Input::default()),
+        black_box(&mut arena_a),
+        black_box(true),
+    ));
+    onnx_digits_adapt::reset_adaptation(black_box(&mut adaptation));
     let mut arena4: onnx_digits_int4::Arena = [0; onnx_digits_int4::ARENA_BYTES];
     black_box(onnx_digits_int4::forward(
         &black_box(onnx_digits_int4::Input::default()),
