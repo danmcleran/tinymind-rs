@@ -1,0 +1,102 @@
+transpose 2x3x4x5 perm=0123 hash=0xD08F8F7D
+transpose 2x3x4x5 perm=0132 hash=0x8CA7BAE6
+transpose 2x3x4x5 perm=0213 hash=0x2A416AAD
+transpose 2x3x4x5 perm=0231 hash=0xE6FDF82D
+transpose 2x3x4x5 perm=0312 hash=0x99046DE2
+transpose 2x3x4x5 perm=0321 hash=0xAF441B51
+transpose 2x3x4x5 perm=1023 hash=0x398BC1AC
+transpose 2x3x4x5 perm=1032 hash=0x11BADE1C
+transpose 2x3x4x5 perm=1203 hash=0x5A332590
+transpose 2x3x4x5 perm=1230 hash=0xDF507046
+transpose 2x3x4x5 perm=1302 hash=0x43E86BC1
+transpose 2x3x4x5 perm=1320 hash=0x7146689E
+transpose 2x3x4x5 perm=2013 hash=0x8F078394
+transpose 2x3x4x5 perm=2031 hash=0xBA1EF6C8
+transpose 2x3x4x5 perm=2103 hash=0x3A2FB2E6
+transpose 2x3x4x5 perm=2130 hash=0xCB7C7A4E
+transpose 2x3x4x5 perm=2301 hash=0xFB82C2A0
+transpose 2x3x4x5 perm=2310 hash=0x201912CE
+transpose 2x3x4x5 perm=3012 hash=0xB46A405C
+transpose 2x3x4x5 perm=3021 hash=0x792836FF
+transpose 2x3x4x5 perm=3102 hash=0xD45F8AFB
+transpose 2x3x4x5 perm=3120 hash=0xD0C91F3A
+transpose 2x3x4x5 perm=3201 hash=0x847C27FC
+transpose 2x3x4x5 perm=3210 hash=0x5E1E11F8
+transpose 1x3x1x7 perm=0123 hash=0x98247718
+transpose 1x3x1x7 perm=0132 hash=0xA4A2FDDB
+transpose 1x3x1x7 perm=0213 hash=0x46A2C679
+transpose 1x3x1x7 perm=0231 hash=0xB226A99D
+transpose 1x3x1x7 perm=0312 hash=0x2B1B9747
+transpose 1x3x1x7 perm=0321 hash=0xE71748F9
+transpose 1x3x1x7 perm=1023 hash=0x2601196E
+transpose 1x3x1x7 perm=1032 hash=0x44AD0696
+transpose 1x3x1x7 perm=1203 hash=0x17F44D6D
+transpose 1x3x1x7 perm=1230 hash=0x40EBFCCF
+transpose 1x3x1x7 perm=1302 hash=0x1D5D2D59
+transpose 1x3x1x7 perm=1320 hash=0xFCDB9A93
+transpose 1x3x1x7 perm=2013 hash=0x10614F23
+transpose 1x3x1x7 perm=2031 hash=0x04A3FD30
+transpose 1x3x1x7 perm=2103 hash=0x9B912E6D
+transpose 1x3x1x7 perm=2130 hash=0xDC12F609
+transpose 1x3x1x7 perm=2301 hash=0x5DCFECC3
+transpose 1x3x1x7 perm=2310 hash=0x98063FC9
+transpose 1x3x1x7 perm=3012 hash=0x8BC3875B
+transpose 1x3x1x7 perm=3021 hash=0x7D70BE33
+transpose 1x3x1x7 perm=3102 hash=0x1F0336CC
+transpose 1x3x1x7 perm=3120 hash=0xA5DDA564
+transpose 1x3x1x7 perm=3201 hash=0xEC104A93
+transpose 1x3x1x7 perm=3210 hash=0x7B438931
+nearest 4x5x3 -> 7x2 hash=0xE04EC28D
+nearest 1x1x2 -> 3x4 hash=0x41E103DD
+nearest 6x6x1 -> 6x6 hash=0xBECA4569
+nearest 9x4x4 -> 3x8 hash=0xE3913B7A
+nearest 4x5x3 -> 7x2 hash=0x33D7EF06
+nearest 1x1x2 -> 3x4 hash=0x2C4F1C05
+nearest 6x6x1 -> 6x6 hash=0x7AA3DD9D
+nearest 9x4x4 -> 3x8 hash=0xE1189919
+nearest 4x5x3 -> 7x2 hash=0x3F13D740
+nearest 1x1x2 -> 3x4 hash=0x17887D8D
+nearest 6x6x1 -> 6x6 hash=0x5F766179
+nearest 9x4x4 -> 3x8 hash=0x699DCE7D
+bilinear 4x5x3 -> 8x10 align=0 half=0 hash=0x11BC3B4E
+bilinear 4x5x3 -> 8x10 align=1 half=0 hash=0xD6B468B4
+bilinear 4x5x3 -> 8x10 align=0 half=1 hash=0x346B9064
+bilinear 26x6x3 -> 22x9 align=0 half=0 hash=0x3489B6E0
+bilinear 26x6x3 -> 22x9 align=1 half=0 hash=0xF9C890FC
+bilinear 26x6x3 -> 22x9 align=0 half=1 hash=0x9B3C390D
+bilinear 13x11x2 -> 26x22 align=0 half=0 hash=0x957AA70F
+bilinear 13x11x2 -> 26x22 align=1 half=0 hash=0x50E5B216
+bilinear 13x11x2 -> 26x22 align=0 half=1 hash=0x3F7BB615
+bilinear 12x10x4 -> 5x4 align=0 half=0 hash=0xFD467FEC
+bilinear 12x10x4 -> 5x4 align=1 half=0 hash=0xAC9AC3F8
+bilinear 12x10x4 -> 5x4 align=0 half=1 hash=0x95AEA20C
+bilinear 5x7x1 -> 1x1 align=0 half=0 hash=0x140C74BC
+bilinear 5x7x1 -> 1x1 align=1 half=0 hash=0x5B0B5181
+bilinear 5x7x1 -> 1x1 align=0 half=1 hash=0x470B3205
+bilinear 1x1x3 -> 4x5 align=0 half=0 hash=0xE5A344D5
+bilinear 1x1x3 -> 4x5 align=1 half=0 hash=0x67B3B025
+bilinear 1x1x3 -> 4x5 align=0 half=1 hash=0x6A219465
+bilinear 3x4x2 -> 7x11 align=0 half=0 hash=0x8873C1FB
+bilinear 3x4x2 -> 7x11 align=1 half=0 hash=0xFA2F7557
+bilinear 3x4x2 -> 7x11 align=0 half=1 hash=0x2A5FC464
+bilinear 2x2x2 -> 65x65 align=0 half=0 hash=0x272E501E
+matmul b=2 m=3 k=4 n=5 adj=00 bcast=00 hash=0x8A09977F
+matmul b=2 m=3 k=4 n=5 adj=10 bcast=00 hash=0xD286F0F7
+matmul b=2 m=3 k=4 n=5 adj=01 bcast=00 hash=0x089AF4F4
+matmul b=2 m=3 k=4 n=5 adj=11 bcast=00 hash=0x1CDA49BD
+matmul b=3 m=2 k=7 n=1 adj=00 bcast=10 hash=0xA92C6602
+matmul b=4 m=5 k=3 n=2 adj=01 bcast=01 hash=0x64939CCD
+matmul b=3 m=4 k=6 n=3 adj=10 bcast=10 hash=0xFDD51CAB
+matmul b=1 m=1 k=1 n=1 adj=00 bcast=00 hash=0x8B0B9D11
+matmul b=2 m=16 k=64 n=8 adj=01 bcast=00 hash=0xF7EB9D3C
+matmul b=1 m=7 k=300 n=5 adj=00 bcast=01 hash=0xE0C583EA
+matmul b=2 m=3 k=4 n=5 adj=00 bcast=00 hash=0x8209B536
+matmul b=2 m=3 k=4 n=5 adj=10 bcast=00 hash=0x139DE0EA
+matmul b=2 m=3 k=4 n=5 adj=01 bcast=00 hash=0xEFC70B05
+matmul b=2 m=3 k=4 n=5 adj=11 bcast=00 hash=0x817909E6
+matmul b=3 m=2 k=7 n=1 adj=00 bcast=10 hash=0xB36FC63D
+matmul b=4 m=5 k=3 n=2 adj=01 bcast=01 hash=0xEBF5250B
+matmul b=3 m=4 k=6 n=3 adj=10 bcast=10 hash=0xC8992E96
+matmul b=1 m=1 k=1 n=1 adj=00 bcast=00 hash=0x420B2A26
+matmul b=2 m=16 k=64 n=8 adj=01 bcast=00 hash=0xDF9DA90D
+matmul b=1 m=7 k=300 n=5 adj=00 bcast=01 hash=0x48EF18EC

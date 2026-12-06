@@ -175,8 +175,55 @@ def constants():
     return g, g.arg_max(g.dense(y, 9), 1), {}
 
 
+def resizes():
+    """tinymind (C++)'s resize_ops test model: RESIZE_NEAREST_NEIGHBOR and
+    RESIZE_BILINEAR with neither flag, align_corners and half_pixel_centers,
+    upsampling and downsampling by integer and fractional factors. The
+    first maps 26 rows to 22, where TFLite's float32 index differs from the
+    exact quotient (output row 11 reads input row 12, not 13)."""
+    g = tb.Graph(29, (1, 26, 6, 3), 0.03, 5)
+    y = g.conv(g.input, 4, 3)                                                   # 26 x 6
+    y = g.resize(y, 22, 9)                                                      # 22 x 9
+    y = g.resize(y, 13, 11, bilinear=True, align_corners=True)                  # 13 x 11
+    y = g.resize(y, 26, 22, bilinear=True, half_pixel_centers=True)             # 26 x 22
+    y = g.conv(y, 4, 3, padding="valid", stride=2)                              # 12 x 10
+    # Fractional, unlike the C++ model's 24 x 20: doubling gives the same
+    # indices with and without half-pixel centres.
+    y = g.resize(y, 23, 17, half_pixel_centers=True)                            # 23 x 17
+    y = g.resize(y, 9, 7, align_corners=True)                                   # 9 x 7
+    y = g.resize(y, 5, 4, bilinear=True, half_pixel_centers=True)               # 5 x 4
+    y = g.resize(y, 11, 3, bilinear=True)                                       # 11 x 3
+    return g, g.dense(g.reshape(y, (1, 132)), 5), {}
+
+
+def layout():
+    """tinymind (C++)'s layout_ops test model: SPLIT into equal pieces along
+    the channels, SPLIT_V along H, TRANSPOSE (a 4-D one and one that the
+    size-1 dimensions collapse), and BATCH_MATMUL of two activations plain,
+    with adj_y, with adj_x, with the right operand broadcast over the
+    batches, and by a constant."""
+    g = tb.Graph(30, (1, 8, 6, 4), 0.03, -2)
+    y = g.conv(g.input, 8, 3)                                                   # 8 x 6 x 8
+    a, b = g.split(y, 3, 2)                                                     # 8 x 6 x 4 each
+    top, c = g.split(y, 1, [3, 5])                                              # 3 and 5 x 6 x 8
+    t = g.transpose(a, [0, 2, 1, 3])                                            # 6 x 8 x 4
+    q = g.reshape(t, (1, 48, 4))
+    k = g.reshape(b, (1, 48, 4))
+    s = g.batch_matmul(q, k, adj_y=True)                                        # 48 x 48
+    s = g.batch_matmul(s, k)                                                    # 48 x 4
+    gm = g.batch_matmul(s, q, adj_x=True)                                       # 4 x 4
+    h = g.transpose(g.reshape(c, (1, 5, 48)), [0, 2, 1])                        # 48 x 5
+    heads = g.reshape(h, (1, 2, 24, 5))
+    w = g.reshape(g.dense(g.reshape(gm, (1, 16)), 20), (1, 1, 5, 4))
+    m = g.batch_matmul(heads, w)                                                # 2 x 24 x 4
+    # One constant matrix per head.
+    m = g.batch_matmul(m, g.constant(np.linspace(-1, 1, 24).reshape(2, 4, 3), name="rhs"))
+    return g, g.add(g.dense(g.reshape(m, (1, 144)), 5), g.dense(g.reshape(top, (1, 144)), 5)), {}
+
+
 MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu),
-          ("onechan", onechan), ("elementwise", elementwise), ("constants", constants)]
+          ("onechan", onechan), ("elementwise", elementwise), ("constants", constants),
+          ("resizes", resizes), ("layout", layout)]
 
 # TFLite Micro has no kernel for these models' operators (it refuses GELU at
 # allocation).
