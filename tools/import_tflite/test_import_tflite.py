@@ -51,12 +51,6 @@ try:
 except ImportError:
     tflm_runtime = None
 
-# Models whose arena plan the C++ generator gets wrong with overlap on (a
-# layer with one output row planned at displacement 0, below what
-# qoverlap.hpp needs, so its model.hpp fails its own static_assert). Both
-# importers run them with overlap off (--no-overlap, overlap=False), and ours
-# must refuse them with overlap on. Outputs do not depend on the plan.
-OVERLAP_REFUSED = ("pools", "stream_w")
 # Models with depthwise or pointwise layers, also generated with
 # overlap="all" (those layers run in bands of 1 and of 2 output rows).
 OVERLAP_ALL = ("cnn", "strided", "onechan", "overlap")
@@ -550,7 +544,6 @@ def run_cpp(models: list, tmp: str) -> dict:
         subprocess.run([sys.executable, "-I", "-B", script, m["path"], "--namespace", f"m_{name}",
                         "--out-dir", gen, "--weights", f"{name}_weights.hpp",
                         "--model-header", f"{name}_model.hpp"]
-                       + (["--no-overlap"] if m.get("no_overlap") else [])
                        + (["--streaming"] if m["streaming"] else [])
                        + m.get("args", []) + (["--weights-blob", "--blob", f"{name}.bin"] if m.get("blob") else []),
                        check=True, capture_output=True)
@@ -878,8 +871,6 @@ def main():
             sixteen = (name, build) in SIXTEEN_MODELS
             stateful = (name, build) in STATE_MODELS
             sequence = stateful or (name, build) in SEQUENCE_MODELS
-            # Overlap off for the models the C++ plans wrongly (OVERLAP_REFUSED).
-            ov = dict(overlap=False) if name in OVERLAP_REFUSED else {}
             dtype = "i16" if sixteen else "i8"
             g, out, io = build()
             blob = g.build(out, **io)
@@ -922,26 +913,15 @@ def main():
                 ref[name] = tflm(blob, xs, int_in, int_out, io.get("float_input", False),
                                  io.get("float_output", False), (-32768, 32767) if sixteen else (-128, 127),
                                  stateful=stateful)
-            if ov:
-                # Ours refuses the plan the C++ generator writes with overlap on.
-                try:
-                    tt.import_tflite_model(path, os.path.join(tmp, f"{name}_overlap.rs"), name)
-                    refused = ""
-                except ValueError as e:
-                    refused = str(e)
-                ok = "overlap=False" in refused
-                print(f"{'ok  ' if ok else 'FAIL'} {name}: overlap refused ({refused or 'accepted'})")
-                bad += not ok
             for kind in ("forward", "local") if name == "cnn" else ("forward",):
                 key = name if kind == "forward" else f"{name}_local"
                 rs = os.path.join(tmp, f"{key}.rs")
-                tt.import_tflite_model(path, rs, key, arena=kind == "forward", **ov)
+                tt.import_tflite_model(path, rs, key, arena=kind == "forward")
                 modules.append(dict(name=key, path=rs, kind="state" if stateful else kind, xs=xs,
                                     shape=((1,) if len(xs.shape) == 3 else ()) + xs.shape[1:], out_map=out_map,
                                     dtype=dtype))
                 info[key] = info[name]
-            cpp_models.append(dict(name=name, path=path, xs=xs, streaming=False, dtype=dtype, stateful=stateful,
-                                   no_overlap=bool(ov)))
+            cpp_models.append(dict(name=name, path=path, xs=xs, streaming=False, dtype=dtype, stateful=stateful))
             if name in OVERLAP_ALL:
                 for rows in (1, 2):
                     key = f"{name}_overlap_all{rows}"
@@ -956,13 +936,12 @@ def main():
                 key = f"{name}_blob"
                 rs = os.path.join(tmp, f"{key}.rs")
                 blob = os.path.join(tmp, f"{key}.bin")
-                tt.import_tflite_model(path, rs, key, weights_blob=True, blob_path=blob, **ov)
+                tt.import_tflite_model(path, rs, key, weights_blob=True, blob_path=blob)
                 modules.append(dict(name=key, path=rs, kind="state" if stateful else "blob", xs=xs,
                                     shape=((1,) if len(xs.shape) == 3 else ()) + xs.shape[1:], out_map=out_map,
                                     blob=blob))
                 info[key] = info[name]
-                cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False, blob=blob, stateful=stateful,
-                                       no_overlap=bool(ov)))
+                cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False, blob=blob, stateful=stateful))
             if not streaming and not sixteen and not sequence:
                 # Weight blobs: the module binds its trained values from the
                 # blob our importer writes; tinymind (C++)'s importer, given
@@ -973,24 +952,23 @@ def main():
                                                              if name == "cnn" else ()):
                     rs = os.path.join(tmp, f"{key}.rs")
                     blob = os.path.join(tmp, f"{key}.bin")
-                    tt.import_tflite_model(path, rs, key, weights_blob=True, blob_path=blob, **opts, **ov)
+                    tt.import_tflite_model(path, rs, key, weights_blob=True, blob_path=blob, **opts)
                     modules.append(dict(name=key, path=rs, kind="blob", xs=xs, shape=xs.shape[1:], out_map=out_map,
                                         blob=blob))
                     info[key] = info[name]
                     cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False, blob=blob,
-                                           args=["--palette-bits", "2"] if opts else [], no_overlap=bool(ov)))
+                                           args=["--palette-bits", "2"] if opts else []))
                 # Palettized weights (2-bit, so most channels are clustered;
                 # per tensor for the mlp): against the C++ importer's model,
                 # not TFLite Micro, whose codes those are not.
                 key = f"{name}_palette"
                 per_channel = name != "mlp"
                 rs = os.path.join(tmp, f"{key}.rs")
-                tt.import_tflite_model(path, rs, key, palette_bits=2, palette_per_channel=per_channel, **ov)
+                tt.import_tflite_model(path, rs, key, palette_bits=2, palette_per_channel=per_channel)
                 modules.append(dict(name=key, path=rs, kind="palette", xs=xs, shape=xs.shape[1:], out_map=out_map))
                 info[key] = info[name]
                 cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False,
-                                       args=["--palette-bits", "2"] + ([] if per_channel else ["--palette-per-tensor"]),
-                                       no_overlap=bool(ov)))
+                                       args=["--palette-bits", "2"] + ([] if per_channel else ["--palette-per-tensor"])))
         got = run_rust(modules, tmp)
         cpp = run_cpp(cpp_models, tmp)
         bad += detection_checks(tmp)

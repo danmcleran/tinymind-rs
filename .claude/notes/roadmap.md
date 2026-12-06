@@ -20,10 +20,9 @@ what to port next, and update it when a step is done.
      observing pass costs 2.1x (M4F) / 1.4x (M0+) the C++'s;
   6. in-place codegen (qoverlap.hpp, qbanded.hpp, #359/#360) (done: codegen
      only, overlapped layers as bands of rows; importers.md "Overlapped
-     layers"). Left: drop OVERLAP_REFUSED in test_import_tflite.py when the
-     C++ one-row overlap fix lands. Board timings done (bench.md
-     2026-12-06: ResNet-8 -24% RAM for +3.8% cycles; `overlap="all"` +30% on
-     the wake word model, not tuned).
+     layers"); tinymind #364's one-row fix ported (OVERLAP_REFUSED gone).
+     Board timings done (bench.md 2026-12-06: ResNet-8 -24% RAM for +3.8%
+     cycles; `overlap="all"` +30% on the wake word model, not tuned).
   Skipped: #362 (RVV intrinsics).
 - **v23.0 plan (2026-12-02; tinymind v22.0 + v23.0 = `aeb687c`, #329-#340
   since 63aa6bb).** Dan: "import all relevant features for the next release",
