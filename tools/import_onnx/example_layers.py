@@ -68,7 +68,34 @@ MODELS = {
                      "a 3x3 / 2 max pool whose last window runs past the input, pointwise Conv, global\n"
                      "average pool, Linear, on a 2 x 9 x 14 input\n"
                      "(tools/import_onnx/models/maxpools.onnx: QDQ format, per-channel weights).",
+    "elt0": "tinymind (C++) v24.0's element-wise ops, part 0: a Sub of two maps on different\n"
+            "grids, then a Max of two tables' outputs, one a LeakyRelu, on a 3 x 8 x 7 input\n"
+            "(tools/import_onnx/models/elt0.onnx: QDQ format, per-channel weights).",
+    "elt1": "tinymind (C++) v24.0's element-wise ops, part 1: a Min with a per-channel constant,\n"
+            "a Sub of a scalar (a table) and a per-channel PRelu, on a 3 x 8 x 7 input\n"
+            "(tools/import_onnx/models/elt1.onnx: QOperator format, per-channel weights).",
+    "elt2": "tinymind (C++) v24.0's element-wise ops, part 2: a broadcast [1, C, 1, 1] minuend\n"
+            "and a Sub of a per-channel constant, on a 3 x 8 x 7 input\n"
+            "(tools/import_onnx/models/elt2.onnx: QDQ format, per-channel weights).",
+    "layout": "tinymind (C++) v24.0's layout ops: Pad of H and W, then of the channels, a slice,\n"
+              "a nearest resize to 13 x 6 and a bilinear 2x resize (ONNX Runtime's index tables),\n"
+              "a channel split recombined in reverse, a slice along H and a transpose of H and W,\n"
+              "on a 3 x 8 x 7 input (tools/import_onnx/models/layout.onnx: QDQ format, per-channel\n"
+              "weights).",
+    "layout_qop": "The layout model in QOperator form, without the bilinear resize\n"
+                  "(tools/import_onnx/models/layout_qop.onnx: per-channel weights).",
+    "attention": "tinymind (C++) v24.0's MatMul and ReduceMax: attention scores q @ k^T over each\n"
+                 "channel's map, a MatMul by a one-channel map broadcast over the channels, a\n"
+                 "ReduceMax over H and W, on a 3 x 6 x 5 input\n"
+                 "(tools/import_onnx/models/attention.onnx: QDQ format, per-channel weights).",
+    "attention_qop": "The attention model in QOperator form\n"
+                     "(tools/import_onnx/models/attention_qop.onnx: per-channel weights).",
 }
+
+# Models whose records only the arena form takes (tinymind (C++) v24.0's
+# layout and reduction records read their inputs through the arena's views):
+# example_layers writes only <model>_arena.rs for them.
+ARENA_ONLY = ("elt0", "elt1", "elt2", "layout", "layout_qop", "attention", "attention_qop")
 
 # model -> (its .onnx file, options of emit_rust_module / tinymind (C++)'s
 # emit_model_header, the C++ generator's nested namespace); a model not
@@ -78,6 +105,7 @@ VARIANTS = {
     **{f"{m}_blob": (m, dict(weights_blob=True), "blob") for m in ("se", "dilgroup", "tconv", "pools", "bcadd")},
     "pools_palette_blob": ("pools", dict(palette_bits=3, weights_blob=True), "blob"),
     "gelu_blob": ("gelu", dict(weights_blob=True), "blob"),
+    **{f"{m}_blob": (m, dict(weights_blob=True), "blob") for m in ("elt1", "layout", "attention")},
 }
 for _blob, (_model, _opts, _) in VARIANTS.items():
     if _opts.get("weights_blob"):
@@ -133,11 +161,12 @@ def main():
                                               blob_path=os.path.join(args.rust, f"{model}.bin"), **opts)
                 print(f"wrote {model}.rs, {model}.bin: {', '.join(layer.op_type for layer in layers)}")
                 continue
-            for arena in (False, True):
+            for arena in ((True,) if model in ARENA_ONLY else (False, True)):
                 path = os.path.join(args.rust, f"{model}{'_arena' if arena else ''}.rs")
                 layers = ti.import_onnx_model(model_path(onnx), path, f"onnx_{model}",
                                               "The importer's test model " + note, arena=arena, **opts)
-            print(f"wrote {model}.rs, {model}_arena.rs: {', '.join(layer.op_type for layer in layers)}")
+            print(f"wrote {'' if model in ARENA_ONLY else f'{model}.rs, '}{model}_arena.rs: "
+                  f"{', '.join(layer.op_type for layer in layers)}")
         if args.cpp:
             write_cpp(model, args.cpp)
             print(f"wrote {args.cpp}/onnx_{model}.hpp")

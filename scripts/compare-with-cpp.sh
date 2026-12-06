@@ -1165,7 +1165,8 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test onnx_layers_golden >/dev
 "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_layers.py" --rust "$TMP/onnx_layers/rs" >/dev/null
 for f in se se_arena dilgroup dilgroup_arena tconv tconv_arena pools pools_arena bcadd bcadd_arena maxpools_16x8 maxpools_16x8_arena \
          se_blob dilgroup_blob tconv_blob pools_blob bcadd_blob pools_palette_blob \
-         gelu gelu_arena gelu_qop gelu_qop_arena gelu_blob; do
+         gelu gelu_arena gelu_qop gelu_qop_arena gelu_blob \
+         elt0_arena elt1_arena elt2_arena layout_arena layout_qop_arena attention_arena attention_qop_arena elt1_blob layout_blob attention_blob; do
   if cmp -s "$TMP/onnx_layers/rs/$f.rs" "$ROOT/tests/onnx_layers/$f.rs"; then
     same "onnx_layers tests/onnx_layers/$f.rs (regenerated)"
   else
@@ -1175,7 +1176,8 @@ for f in se se_arena dilgroup dilgroup_arena tconv tconv_arena pools pools_arena
 done
 # The weight blobs: tinymind's generator's (which onnx_layers.cpp bound), ours
 # regenerated, and the committed ones the Rust test binds, byte for byte.
-for f in se_blob dilgroup_blob tconv_blob pools_blob bcadd_blob pools_palette_blob gelu_blob; do
+for f in se_blob dilgroup_blob tconv_blob pools_blob bcadd_blob pools_palette_blob gelu_blob \
+         elt1_blob layout_blob attention_blob; do
   if cmp -s "$TMP/onnx_layers/onnx_$f.bin" "$TMP/onnx_layers/rs/$f.bin" \
      && cmp -s "$TMP/onnx_layers/rs/$f.bin" "$ROOT/tests/onnx_layers/$f.bin"; then
     same "onnx_layers tests/onnx_layers/$f.bin (= tinymind's weight blob)"

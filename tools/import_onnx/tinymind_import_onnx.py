@@ -3458,6 +3458,12 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             return
         if j < 0 and -1 not in shapes:
             shapes[-1] = shape
+        if (arena and j >= 0 and shapes[j] != shape
+                and int(np.prod(shapes[j][1:])) == int(np.prod(shape[1:]))):
+            # The arena views a tensor with its reader's dimensions (as
+            # tinymind (C++)'s flat pointers do): only the count must agree.
+            flat_reads[(next(k for k, other in enumerate(layers) if other is layer), j)] = shape
+            return
         if shapes[j] != shape:
             raise ValueError(f"{layer.name}: {what} over {_shape_text(shapes[j]) or shapes[j]}, "
                              f"expected {_shape_text(shape)}")
@@ -3767,6 +3773,18 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                     if j < 0 or j not in shapes or int(np.prod(shapes[j][1:])) != c:
                         raise ValueError(f"{layer.name}: input {label(j)} does not hold {c} values")
                     flat_reads[(i, j)] = ("map", 1, 1, c)
+            if arena:
+                # An input of another shape holding its channels for every
+                # pixel (a channel slice, H*W x C x 1) is viewed on the
+                # concatenation's pixel grid, as tinymind (C++)'s flat
+                # pointers read it.
+                hw = next(((s_[1], s_[2]) for s_ in (shapes.get(j) for j in layer.sources if j >= 0)
+                           if s_ is not None and s_[0] == "map" and s_[1] * s_[2] == g["Pixels"]),
+                          (1, g["Pixels"]))
+                for j, c in zip(layer.sources, chans):
+                    if (j >= 0 and j in shapes and (i, j) not in flat_reads and shapes[j] != ("map", *hw, c)
+                            and int(np.prod(shapes[j][1:])) == g["Pixels"] * c):
+                        flat_reads[(i, j)] = ("map", *hw, c)
             first = shapes.get(layer.sources[0]) if layer.sources[0] >= 0 else None
             if (i, layer.sources[0]) in flat_reads:
                 first = flat_reads[(i, layer.sources[0])]
@@ -3900,7 +3918,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             if shapes[x][0] == "vec":
                 body.append(f"    let v{i} = {val(x)}.map(|x| {fn('x')});")
                 continue
-            if x >= 0 and last_use[x] == i:  # the input dies here: rewrite its buffer
+            if x >= 0 and last_use[x] == i and x in buffer_of:  # the input dies here: rewrite its buffer
                 k = buffer_of[x]
                 buffers[k][1] = i
                 buffer_of[i] = k
