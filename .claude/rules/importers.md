@@ -604,3 +604,29 @@ that fail: Reversed ignored, PReLU rqs swapped, pad channel front/back
 swapped, Maximum as Minimum, reduce Outer/Inner swapped, blob alpha zp from
 input zp, Sub b zp = a zp. The non-arena (local) form of these ops is not
 exercised (no ONNX fixture yet; ReduceMax/ArgMax refuse it).
+
+## TFLite layout import (step 3 of the v24.0 plan, 2026-12-05, `ac3e306`, tinymind #347, #348)
+
+Back end for ResizeNearest, ResizeBilinear, Transpose and BatchMatMul
+records (SPLIT / SPLIT_V arrive as Slice records, already supported).
+Arena only; wide refused. Resize: map -> map, nearest tables
+`RESIZE{i}_ROWS/_COLUMNS: [u16; N]` from the record's RowIndices /
+ColumnIndices (ONNX) or `cg.nearest_indices` (verbatim, TFLite's float32
+mapping). Transpose: `("vec", N)` in and out, so its readers of other
+shapes go through `flat_reads`. BatchMatMul: step kind "add" (its
+`forward(a, b, y)`; not in IN_PLACE_OPS, so never in place), each operand
+read with its own `[LB|RB][..][..]` dims via `flat_reads`, a constant right
+operand `MATMUL{i}_RHS` (counted in WEIGHT_BYTES, as the C++). Blob:
+`QBatchMatMul` built from lhs_zp/rhs_zp/requantizer; `_RHS` suffix, a nested
+`&'a` view; resize tables and their static kept (`_BLOB_KEPT_TYPES`: no blob
+fields, as the C++). `tflite_build.py` gained `resize`, `transpose`, `split`
+(SPLIT or SPLIT_V) and `batch_matmul`. Test models `resizes` and `layout`
+(the C++ test's resize_ops / layout_ops without Keras), in MODELS: matched
+the C++ importer and TFLM on the first run, blobs too. One deviation: the
+C++ model's 12x10 -> 24x20 half-pixel nearest resize gives the same indices
+with the flag dropped (exact doubling), so ours resizes to 23x17 (a plant
+dropping the nearest half-pixel flag passed until then; C++ test gap, for
+Dan). Plants that fail: adj flags swapped (compile error), matmul zps
+swapped, rhs broadcast ignored (size check), bilinear half-pixel dropped,
+nearest half-pixel dropped, transpose perm, constant rhs transposed, blob
+rhs zp from lhs.

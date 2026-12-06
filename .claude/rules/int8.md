@@ -9,6 +9,10 @@ paths:
   - "tests/weight_blob_sweep.rs"
   - "tests/elementwise_sweep.rs"
   - "scripts/cpp/elementwise_sweep.cpp"
+  - "src/int8/resize.rs"
+  - "src/int8/matmul.rs"
+  - "tests/layout_sweep.rs"
+  - "scripts/cpp/layout_sweep.cpp"
   - "tests/qtrain_sweep.rs"
   - "scripts/cpp/qtrain_sweep.cpp"
   - "scripts/cpp/weight_blob_sweep.cpp"
@@ -957,3 +961,33 @@ Kani: `sub_and_prelu_never_panic` (unwind 5, 146 s),
 `compose_never_panics` gained `forward_channels` (23 s). panic-never: every
 new form, 3/s/z both cores (planted reachable `alpha.as_flat()[k % 2]`
 fails the M0+ link at s).
+
+## TFLite layout layers (step 3 of the v24.0 plan, 2026-12-05, `ac3e306`, tinymind #347, #348)
+
+`QTranspose<D0..D3, P0..P3>` (layout.rs; flat `[T; N]` in and out, N a
+const-asserted product: arena views are 3-D at most), `QResizeNearest2D<'a,
+OH, OW>` (resize.rs; borrows `rows`/`columns` u16 tables, an index past the
+input skips its pixels where the C++ reads out of bounds), `QResizeBilinear2D
+<ALIGN_CORNERS, HALF_PIXEL_CENTERS>` (TFLite's ResizeBilinearInteger: Q10
+scales rounded to nearest, both taps from `taps`, the lower one clamped
+after its weight is computed, as the C++; sum rounded half away / 2^20;
+sizes <= 65536 const-asserted), `QBatchMatMul<ADJ_X, ADJ_Y>` (matmul.rs;
+operand batches LB/RB each B or 1, K <= 33025, flat strided `get` reads,
+wrapping i32 sum). Sweep `scripts/cpp/layout_sweep.cpp` /
+`tests/layout_sweep.rs` (seed 0x5EED0026, 102 lines, ASan+UBSan clean,
+-O1 = -O3): matched on the first run. Distinct-value bars run after the
+golden compare (nearest > 100, bilinear > 200, matmul > 150: half the matmul
+cases draw a random narrow output range and sit on its rails; the k=300 case
+spreads little because the zero-point bias dominates the sum; the hash still
+covers every byte). Matmul shift `7 + ceil(log2 K) +- 1`; the first draft's
+`6 + bits/2` saturated whole cases. The drafted 2x2 -> 82x3 "lower tap past
+the input" case never reached it (scale 25, max low 1): 2x2 -> 65x65 does
+(smallest overrun for a 2-row input; found by a passing plant). The
+half-pixel `low < 0` clamp is unreachable under truncating division (C++
+too), so no case. Plants that fail the golden (10): transpose strides
+swapped, nearest rows reversed, bilinear round half up, half-pixel offset
+dropped, lower tap unclamped, scale truncated, lhs broadcast ignored, adj_y
+and adj_x strides, rhs zero point = lhs's. Kani: three harnesses (see
+verification.md). panic-never: `int8_layout()` with opaque tables and
+parameters, an overrunning bilinear and both adj forms; a planted indexed
+nearest row fails the link.

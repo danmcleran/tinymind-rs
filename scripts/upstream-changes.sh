@@ -78,6 +78,8 @@ PORTED=(
   cpp/qsvdf.hpp
   cpp/qlayout.hpp
   cpp/qminmax.hpp
+  cpp/qresize.hpp
+  cpp/qbatchmatmul.hpp
   cpp/qprelu.hpp
   cpp/qconcat.hpp
   cpp/qconvgeneral.hpp

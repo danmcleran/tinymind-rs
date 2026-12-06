@@ -13,15 +13,15 @@ use tinymind::head::{
     SquaredErrorLoss,
 };
 use tinymind::int8::{
-    self, Palette, QAdd, QAddBroadcast, QArgMax, QAvgPool2D, QConcat, QConcatSlice,
+    self, Palette, QAdd, QAddBroadcast, QArgMax, QAvgPool2D, QBatchMatMul, QConcat, QConcatSlice,
     QConcatSliceRequantized, QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized,
     QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4, QDensePalettized, QDensePerChannel,
     QDepthwiseConv2D, QDepthwiseConv2DInt4, QDepthwiseConv2DPalettized, QDiagGaussianAnomaly,
     QFft1D, QGlobalAvgPool2D, QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram,
     QLstmCell, QLstmSequence, QMaxPool2D, QMelWorkspace, QMfcc, QMinMaxBroadcast, QMul,
     QMulBroadcast, QPRelu, QPad2D, QPointwiseConv2D, QPointwiseConv2DPerChannel, QRFft1D,
-    QReduceMax, QSlice, QSoftmax, QSub, QSubBroadcast, QSvdf, Requantizer, pack_palette_indices,
-    palette_index,
+    QReduceMax, QResizeBilinear2D, QResizeNearest2D, QSlice, QSoftmax, QSub, QSubBroadcast, QSvdf,
+    QTranspose, Requantizer, pack_palette_indices, palette_index,
 };
 use tinymind::int16x8;
 use tinymind::qlearn;
@@ -1493,6 +1493,52 @@ fn int8_sequence<const IN: usize, const HID: usize, const T: usize>() {
     black_box((&step, &first, &mid));
 }
 
+/// TFLite's layout layers with opaque tables, zero points and requantizer:
+/// any nearest-neighbour index may be out of range, the bilinear sizes
+/// include one whose lower tap passes the input, and the products cover
+/// both transposes and either operand broadcast.
+fn int8_layout() {
+    let x: [[[i8; 3]; 4]; 2] = black_box([[[1; 3]; 4]; 2]);
+    let mut t = [0i8; 24];
+    QTranspose::<1, 2, 4, 3, 3, 1, 0, 2>.forward(&black_box([1i8; 24]), &mut t);
+    let rows: [u16; 5] = black_box([0; 5]);
+    let columns: [u16; 3] = black_box([0; 3]);
+    let mut near = [[[0i8; 3]; 3]; 5];
+    QResizeNearest2D {
+        rows: &rows,
+        columns: &columns,
+    }
+    .forward(&x, &mut near);
+    let mut up = [[[0i8; 3]; 65]; 3];
+    QResizeBilinear2D::<false, false>.forward(&x, &mut up);
+    let mut aligned = [[[0i8; 3]; 7]; 5];
+    QResizeBilinear2D::<true, false>.forward(&x, &mut aligned);
+    let mut half = [[[0i8; 3]; 1]; 1];
+    QResizeBilinear2D::<false, true>.forward(&x, &mut half);
+    let rq = Requantizer {
+        multiplier: black_box(1 << 30),
+        shift: black_box(4),
+        zero_point: black_box(0),
+        qmin: black_box(-128),
+        qmax: black_box(127),
+    };
+    let mm = QBatchMatMul::<false, false> {
+        lhs_zero_point: black_box(1),
+        rhs_zero_point: black_box(-1),
+        output_requantizer: rq,
+    };
+    let mut p = [[[0i8; 3]; 4]; 2];
+    mm.forward(&black_box([[[1i8; 4]; 4]; 1]), &x, &mut p);
+    let mt = QBatchMatMul::<true, true> {
+        lhs_zero_point: black_box(1),
+        rhs_zero_point: black_box(-1),
+        output_requantizer: rq,
+    };
+    let mut q = [[[0i8; 2]; 3]; 2];
+    mt.forward(&x, &black_box([[[1i8; 4]; 2]; 1]), &mut q);
+    black_box((&t, &near, &up, &aligned, &half, &p, &q));
+}
+
 /// Trees and ensembles with every field opaque, so any index may be out of
 /// range: the walk, the ensemble and the validity checks must stay total.
 fn trees<T: Copy + Into<i32>>(threshold: T, input: T) {
@@ -1835,6 +1881,7 @@ pub extern "C" fn _start() -> ! {
     int8_recurrent::<i8, 5, 7>(black_box(0));
     int8_sequence::<6, 10, 12>();
     int8_sequence::<1, 1, 1>();
+    int8_layout();
     trees::<i8>(black_box(1), black_box(2));
     trees::<u8>(black_box(1), black_box(2));
     trees::<i16>(black_box(1), black_box(2));

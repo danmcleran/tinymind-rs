@@ -47,6 +47,19 @@ break the API).
   tinymind (C++) v24.0's does; `test_import_tflite.py` checks two models of
   them, and their blob and palettized forms, against tinymind (C++)'s
   importer and TensorFlow Lite Micro.
+- TensorFlow Lite's layout operators, from tinymind (C++) v24.0:
+  `int8::QTranspose` (TRANSPOSE, any permutation of four dimensions),
+  `int8::QResizeNearest2D` (RESIZE_NEAREST_NEIGHBOR, by row and column index
+  tables), `int8::QResizeBilinear2D` (RESIZE_BILINEAR, TensorFlow Lite's
+  integer kernel with `align_corners` or `half_pixel_centers`) and
+  `int8::QBatchMatMul` (BATCH_MATMUL, either operand transposed or shared
+  by every batch). `tests/layout_sweep.rs` checks them against the C++.
+- The TensorFlow Lite importer takes RESIZE_NEAREST_NEIGHBOR,
+  RESIZE_BILINEAR, SPLIT, SPLIT_V, TRANSPOSE and BATCH_MATMUL (of two
+  activations or by a constant), as tinymind (C++) v24.0's does;
+  `test_import_tflite.py` checks two models of them, and their blob and
+  palettized forms, against tinymind (C++)'s importer and TensorFlow Lite
+  Micro.
 
 ## [0.3.13] - 2026-12-03
 

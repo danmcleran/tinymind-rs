@@ -938,6 +938,26 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test elementwi
   && same "elementwise Rust vs tests/golden/elementwise" \
   || { echo "DIFFERENT  elementwise Rust vs tests/golden/elementwise"; status=1; }
 
+echo "== layout"
+# tinymind's QTranspose, QResizeNearest2D, QResizeBilinear2D and
+# QBatchMatMul (v24.0); tests/layout_sweep.rs checks the Rust layers against
+# the committed golden.
+mkdir -p "$TMP/layout"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/layout/layout_sweep" \
+  "$ROOT/scripts/cpp/layout_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/layout/layout_sweep" > "$TMP/layout/stdout.txt"
+if cmp -s "$TMP/layout/stdout.txt" "$ROOT/tests/golden/layout/stdout.txt"; then
+  same "layout stdout.txt (C++ vs tests/golden/layout)"
+else
+  echo "DIFFERENT  layout stdout.txt (C++ vs tests/golden/layout)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test layout_sweep >/dev/null 2>&1 \
+  && same "layout Rust vs tests/golden/layout" \
+  || { echo "DIFFERENT  layout Rust vs tests/golden/layout"; status=1; }
+
 echo "== kws_int8"
 # tinymind's examples/kws_cortex_m_int8, compiled unchanged inside
 # scripts/cpp/kws_int8_dump.cpp, which prints every tensor (its own stdout

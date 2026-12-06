@@ -2572,10 +2572,14 @@ _BLOB_PALETTE = ("QDensePalettized", "QConv2DPalettized", "QDepthwiseConv2DPalet
 _BLOB_LAYER_TYPES = (_BLOB_PER_TENSOR + _BLOB_PER_CHANNEL + _BLOB_PALETTE
                      + ("QAvgPool2D", "QGlobalAvgPool2D", "QAdd", "QAddBroadcast", "QMul", "QMulBroadcast",
                         "QSoftmax", "QConcatSliceRequantized", "QLstmSequence", "QSvdf", "QSub", "QSubBroadcast",
-                        "QPRelu", "QPad2D"))
+                        "QPRelu", "QPad2D", "QBatchMatMul"))
+# Statics of layers with no trained value that hold data (a nearest resize's
+# index tables): kept in the weight-blob form, as the C++ keeps them.
+_BLOB_KEPT_TYPES = ("QResizeNearest2D",)
 _BLOB_DATA_SUFFIX = (("_REQUANTIZERS", "requantizers"), ("_REQUANTIZER", "requantizer"), ("_WEIGHTS", "weights"),
                      ("_BIASES", "biases"), ("_INDICES", "indices"), ("_VALUES", "values"), ("_LUT", "lut"),
-                     ("_B", "b"), ("_RECURRENT", "recurrent"), ("_TIME", "time"), ("_ALPHA", "alpha"))
+                     ("_B", "b"), ("_RECURRENT", "recurrent"), ("_TIME", "time"), ("_ALPHA", "alpha"),
+                     ("_RHS", "rhs"))
 _STATIC_DECL = re.compile(r"static (\w+): (.+?) = (.*?);?\s*$", re.S)
 
 
@@ -2629,7 +2633,7 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
         layer_statics, units = [], []
         for name, ty, init in statics:
             base = ty.split("<")[0]
-            if init == base:
+            if init == base or base in _BLOB_KEPT_TYPES or ty.startswith("[u16"):
                 units.append(f"static {name}: {ty} = {init};")
             elif base in _BLOB_LAYER_TYPES:
                 layer_statics.append((name, ty, base))
@@ -2637,7 +2641,7 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
                 suffix = next((sfx for end, sfx in _BLOB_DATA_SUFFIX if name.endswith(end)), None)
                 if suffix is None:
                     raise ValueError(f"{layer.name}: no blob field for the static {name}")
-                if suffix in ("weights", "recurrent", "time") and by[suffix].kind == "i8v":
+                if suffix in ("weights", "recurrent", "time", "rhs") and by[suffix].kind == "i8v":
                     rust_type[by[suffix].name] = f"&'a {ty}"
                 elif by[suffix].kind in ("i32a", "i16a") and ty.startswith("[["):
                     rust_type[by[suffix].name] = ty    # decoded into a nested array
@@ -2688,6 +2692,10 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
                 init = (f"QPRelu {{ input_zero_point: self.{member('input_zp')}, "
                         f"alpha_zero_point: self.{member('alpha_zp')}, positive: self.{member('positive')}, "
                         f"negative: self.{member('negative')} }}")
+            elif base == "QBatchMatMul":
+                init = (f"QBatchMatMul {{ lhs_zero_point: self.{member('lhs_zp')}, "
+                        f"rhs_zero_point: self.{member('rhs_zp')}, "
+                        f"output_requantizer: self.{member('requantizer')} }}")
             elif base == "QPad2D":
                 init = f"QPad2D {{ pad_value: self.{member('pad_value')} }}"
             elif base == "QSoftmax":
@@ -2732,7 +2740,8 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
                                                     f"fn {method}(&self) -> {ty.replace(chr(39) + 'static', chr(39) + '_')} {{",
                                                     f"    {init}", "}"]
             code = [re.sub(rf"\b{name}\.", f"params.{method}().", c) for c in code]
-        dropped = [name for name, ty, init in statics if init != ty.split("<")[0]]
+        dropped = [name for name, ty, init in statics if init != ty.split("<")[0]
+                   and ty.split("<")[0] not in _BLOB_KEPT_TYPES and not ty.startswith("[u16")]
         for c in code:
             for name in dropped:
                 if re.search(rf"\b{name}\b", c):
@@ -3902,6 +3911,99 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             body.append(f"    for x in {out}.as_flattened_mut().as_flattened_mut() {{")
             body.append(f"        *x = {fn('*x')};")
             body.append("    }")
+            continue
+        elif layer.op_type in ("ResizeNearest", "ResizeBilinear", "Transpose", "BatchMatMul"):
+            # TFLite's layout layers (tinymind (C++) v24.0): each reads its
+            # inputs with its own dimensions, through the arena's views.
+            if not arena:
+                raise ValueError(f"{layer.name}: a {layer.op_type} needs the arena option")
+            if wide:
+                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
+            if layer.op_type == "BatchMatMul":
+                b_, m_, k_, n_ = g["Batches"], g["M"], g["K"], g["N"]
+                lb = 1 if g["LhsBroadcast"] else b_
+                rb = 1 if g["RhsBroadcast"] else b_
+                lhs_dims = ("map", lb, *((k_, m_) if g["AdjX"] else (m_, k_)))
+                rhs_dims = ("map", rb, *((n_, k_) if g["AdjY"] else (k_, n_)))
+                operands = [(layer.sources[0], lhs_dims)]
+                if layer.weight is None:
+                    operands.append((layer.sources[1], rhs_dims))
+                out_shape = ("map", b_, m_, n_)
+            elif layer.op_type == "Transpose":
+                count = math.prod(g[f"D{k}"] for k in range(4))
+                operands, out_shape = [(x, ("vec", count))], ("vec", count)
+            else:
+                operands = [(x, ("map", g["InputHeight"], g["InputWidth"], g["InputChannels"]))]
+                out_shape = ("map", g["OutputHeight"], g["OutputWidth"], g["InputChannels"])
+            for j, in_dims in operands:
+                if j < 0:
+                    if -1 not in shapes:
+                        shapes[-1] = in_dims
+                    elif shapes[-1] != in_dims:
+                        raise ValueError(f"{layer.name}: reads the model's input {_shape_text(shapes[-1])} as "
+                                         f"{_shape_text(in_dims)}")
+                else:
+                    if j not in shapes or int(np.prod(shapes[j][1:])) != int(np.prod(in_dims[1:])):
+                        raise ValueError(f"{layer.name}: {label(j)} does not hold "
+                                         f"{int(np.prod(in_dims[1:]))} values")
+                    if shapes[j] != in_dims:
+                        flat_reads[(i, j)] = in_dims
+            if layer.op_type == "BatchMatMul":
+                tag = f"MATMUL{i}"
+                adj = f"{'true' if g['AdjX'] else 'false'}, {'true' if g['AdjY'] else 'false'}"
+                decls.append(f"/// {what}: TFLite's BATCH_MATMUL, {b_} x ({m_} x {k_}) . ({k_} x {n_})"
+                             + (", the left operand transposed" if g["AdjX"] else "")
+                             + (", the right operand transposed" if g["AdjY"] else "")
+                             + (", one left matrix for every batch" if g["LhsBroadcast"] else "")
+                             + (", one right matrix for every batch" if g["RhsBroadcast"] else "")
+                             + (", by a constant" if layer.weight is not None else "") + ".")
+                extra = None
+                if layer.weight is not None:
+                    w = np.asarray(layer.weight).reshape(rhs_dims[1:])
+                    weight_bytes += int(w.size)
+                    decls.append(f"static {tag}_RHS: {_rust_type(rhs_dims[1:])} = {_rust_nested(w)};")
+                    extra = f"{tag}_RHS"
+                rq = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp,
+                                 layer.act_min, layer.act_max)
+                decls.append(f"static {tag}: QBatchMatMul<{adj}> = QBatchMatMul {{ "
+                             f"lhs_zero_point: {layer.input_zp}, rhs_zero_point: {layer.input_b_zp}, "
+                             f"output_requantizer: {rq} }};\n")
+                shapes[i] = out_shape
+                steps.append((i, "add", tag, extra))
+                continue
+            if layer.op_type == "Transpose":
+                tag = f"TRANSPOSE{i}"
+                dims = ", ".join(str(g[f"D{k}"]) for k in range(4))
+                perm = ", ".join(str(g[f"P{k}"]) for k in range(4))
+                decls.append(f"/// {what}: dimensions {' x '.join(str(g[f'D{k}']) for k in range(4))} permuted "
+                             f"as {perm.replace(', ', ', ')}, copied.")
+                decls.append(f"static {tag}: QTranspose<{dims}, {perm}> = QTranspose;\n")
+            elif layer.op_type == "ResizeBilinear":
+                tag = f"RESIZE{i}"
+                flags = f"{'true' if g['AlignCorners'] else 'false'}, {'true' if g['HalfPixelCenters'] else 'false'}"
+                decls.append(f"/// {what}: TFLite's integer bilinear resize, {g['InputHeight']} x "
+                             f"{g['InputWidth']} -> {g['OutputHeight']} x {g['OutputWidth']}"
+                             + (", align_corners" if g["AlignCorners"] else "")
+                             + (", half_pixel_centers" if g["HalfPixelCenters"] else "") + ".")
+                decls.append(f"static {tag}: QResizeBilinear2D<{flags}> = QResizeBilinear2D;\n")
+            else:
+                tag = f"RESIZE{i}"
+                tables = []
+                for axis, key, (n_i, n_o) in (("ROWS", "RowIndices", (g["InputHeight"], g["OutputHeight"])),
+                                              ("COLUMNS", "ColumnIndices", (g["InputWidth"], g["OutputWidth"]))):
+                    idx = list(g[key]) if key in g else _codegen().nearest_indices(
+                        n_i, n_o, g["AlignCorners"], g["HalfPixelCenters"])
+                    tables.append(f"static {tag}_{axis}: [u16; {n_o}] = "
+                                  f"[{', '.join(str(int(v)) for v in idx)}];")
+                decls.append(f"/// {what}: nearest-neighbour resize, {g['InputHeight']} x {g['InputWidth']} -> "
+                             f"{g['OutputHeight']} x {g['OutputWidth']}, by "
+                             + ("the model's own index tables." if "RowIndices" in g
+                                else "TFLite's indices (computed in float32, as TFLite does)."))
+                decls.append("\n".join(tables))
+                decls.append(f"static {tag}: QResizeNearest2D<'static, {g['OutputHeight']}, {g['OutputWidth']}> = "
+                             f"QResizeNearest2D {{ rows: &{tag}_ROWS, columns: &{tag}_COLUMNS }};\n")
+            shapes[i] = out_shape
+            steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
             continue
         elif layer.op_type in ("LSTMSequence", "SVDF", "Slice", "ReduceMax", "ArgMax"):
             # TFLite's sequence layers and slices (tinymind (C++) v24.0): each

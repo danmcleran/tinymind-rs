@@ -590,6 +590,94 @@ class Graph:
                  {"begin_mask": begin_mask, "end_mask": end_mask, "shrink_axis_mask": shrink_axis_mask})
         return y
 
+    def resize(self, x: int, height: int, width: int, bilinear: bool = False, align_corners: bool = False,
+               half_pixel_centers: bool = False) -> int:
+        """RESIZE_BILINEAR or RESIZE_NEAREST_NEIGHBOR to height x width; the
+        output keeps the input's quantization. The float values (for the
+        layers after) follow TFLite's coordinate rules in float64."""
+        _, H, W, C = self.tensors[x].shape
+        xr = self._real(x)
+
+        def coords(n_in, n_out):
+            if align_corners and n_out > 1:
+                scale = (n_in - 1) / (n_out - 1)
+            else:
+                scale = n_in / n_out
+            off = 0.5 if half_pixel_centers else 0.0
+            return [(o + off) * scale - (off if bilinear else 0.0) for o in range(n_out)]
+
+        if bilinear:
+            def taps(n_in, n_out):
+                out = []
+                for v in coords(n_in, n_out):
+                    lo = max(int(np.floor(v)), 0)
+                    out.append((min(lo, n_in - 1), min(lo + 1, n_in - 1), v - np.floor(v) if v >= 0 else 0.0))
+                return out
+            y = np.zeros((xr.shape[0], height, width, C))
+            for r, (r0, r1, fr) in enumerate(taps(H, height)):
+                for c, (c0, c1, fc) in enumerate(taps(W, width)):
+                    y[:, r, c] = ((1 - fr) * ((1 - fc) * xr[:, r0, c0] + fc * xr[:, r0, c1])
+                                  + fr * ((1 - fc) * xr[:, r1, c0] + fc * xr[:, r1, c1]))
+        else:
+            def idx(n_in, n_out):
+                f = np.floor if not align_corners else (lambda v: np.floor(v + 0.5))
+                return [min(max(int(f(v)), 0), n_in - 1) for v in coords(n_in, n_out)]
+            y = xr[:, idx(H, height)][:, :, idx(W, width)]
+        st = self._add(_Tensor((2,), _INT32, data=np.array([height, width], np.int32), name="size"))
+        out = self._copy(x, y, "resize")
+        code = tflite.BuiltinOperator.RESIZE_BILINEAR if bilinear else tflite.BuiltinOperator.RESIZE_NEAREST_NEIGHBOR
+        otype = (tflite.BuiltinOptions.ResizeBilinearOptions if bilinear
+                 else tflite.BuiltinOptions.ResizeNearestNeighborOptions)
+        self._op(code, [x, st], [out], otype, {"align_corners": align_corners,
+                                               "half_pixel_centers": half_pixel_centers})
+        return out
+
+    def transpose(self, x: int, perm) -> int:
+        """TRANSPOSE by `perm` (of the batched shape, perm[0] = 0)."""
+        assert perm[0] == 0
+        y = np.transpose(self.values[x], perm)
+        pt = self._add(_Tensor((len(perm),), _INT32, data=np.asarray(perm, np.int32), name="perm"))
+        out = self._copy(x, y, "transpose")
+        self._op(tflite.BuiltinOperator.TRANSPOSE, [x, pt], [out], tflite.BuiltinOptions.TransposeOptions, {})
+        return out
+
+    def split(self, x: int, axis: int, sizes) -> list:
+        """SPLIT into equal pieces (sizes an int: their count) or SPLIT_V
+        (sizes a list) along `axis` of the batched shape; each output keeps
+        the input's quantization."""
+        n = self.tensors[x].shape[axis]
+        lengths = [n // sizes] * sizes if isinstance(sizes, int) else list(sizes)
+        assert sum(lengths) == n
+        outs, at = [], 0
+        for k, length in enumerate(lengths):
+            sl = [slice(None)] * len(self.tensors[x].shape)
+            sl[axis] = slice(at, at + length)
+            outs.append(self._copy(x, self.values[x][tuple(sl)], f"split_{k}"))
+            at += length
+        at_t = self._add(_Tensor((), _INT32, data=np.array(axis, np.int32), name="split_axis"))
+        if isinstance(sizes, int):
+            self._op(tflite.BuiltinOperator.SPLIT, [at_t, x], outs, tflite.BuiltinOptions.SplitOptions,
+                     {"num_splits": sizes})
+        else:
+            st = self._add(_Tensor((len(lengths),), _INT32, data=np.array(lengths, np.int32), name="size_splits"))
+            self._op(tflite.BuiltinOperator.SPLIT_V, [x, st, at_t], outs, tflite.BuiltinOptions.SplitVOptions,
+                     {"num_splits": len(lengths)})
+        return outs
+
+    def batch_matmul(self, a: int, b: int, adj_x: bool = False, adj_y: bool = False) -> int:
+        """BATCH_MATMUL of two activations, or of an activation by a constant
+        (`b` from `constant`, its batch dimensions without the leading 1)."""
+        av, bv = self._real(a), self._real(b)
+        if adj_x:
+            av = np.swapaxes(av, -1, -2)
+        if adj_y:
+            bv = np.swapaxes(bv, -1, -2)
+        y = np.matmul(av, bv)
+        out = self._activation(y, "batch_matmul")
+        self._op(tflite.BuiltinOperator.BATCH_MATMUL, [a, b], [out], tflite.BuiltinOptions.BatchMatMulOptions,
+                 {"adj_x": adj_x, "adj_y": adj_y})
+        return out
+
     def share(self, *ts: int):
         """Give activations `ts` one quantization covering them all (as a
         converter does before concatenating them, or for MAXIMUM)."""
@@ -765,6 +853,32 @@ class Graph:
                 tflite.SVDFOptionsAddRank(b, o["rank"])
                 tflite.SVDFOptionsAddFusedActivationFunction(b, tflite.ActivationFunctionType.NONE)
                 opt = tflite.SVDFOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.ResizeBilinearOptions:
+                tflite.ResizeBilinearOptionsStart(b)
+                tflite.ResizeBilinearOptionsAddAlignCorners(b, o["align_corners"])
+                tflite.ResizeBilinearOptionsAddHalfPixelCenters(b, o["half_pixel_centers"])
+                opt = tflite.ResizeBilinearOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.ResizeNearestNeighborOptions:
+                tflite.ResizeNearestNeighborOptionsStart(b)
+                tflite.ResizeNearestNeighborOptionsAddAlignCorners(b, o["align_corners"])
+                tflite.ResizeNearestNeighborOptionsAddHalfPixelCenters(b, o["half_pixel_centers"])
+                opt = tflite.ResizeNearestNeighborOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.TransposeOptions:
+                tflite.TransposeOptionsStart(b)
+                opt = tflite.TransposeOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.SplitOptions:
+                tflite.SplitOptionsStart(b)
+                tflite.SplitOptionsAddNumSplits(b, o["num_splits"])
+                opt = tflite.SplitOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.SplitVOptions:
+                tflite.SplitVOptionsStart(b)
+                tflite.SplitVOptionsAddNumSplits(b, o["num_splits"])
+                opt = tflite.SplitVOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.BatchMatMulOptions:
+                tflite.BatchMatMulOptionsStart(b)
+                tflite.BatchMatMulOptionsAddAdjX(b, o["adj_x"])
+                tflite.BatchMatMulOptionsAddAdjY(b, o["adj_y"])
+                opt = tflite.BatchMatMulOptionsEnd(b)
             elif otype == tflite.BuiltinOptions.SliceOptions:
                 tflite.SliceOptionsStart(b)
                 opt = tflite.SliceOptionsEnd(b)

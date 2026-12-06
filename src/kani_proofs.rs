@@ -615,6 +615,64 @@ mod int8 {
         assert!(lo[j] <= a[j] && lo[j] <= b[0] && (lo[j] == a[j] || lo[j] == b[0]));
     }
 
+    /// TRANSPOSE moves every element to its permuted place, for every input
+    /// (2 x 3 x 1 x 2 by permutation 3, 0, 2, 1: output (i0, i1, i2, i3) is
+    /// input (i1, i3, i2, i0)).
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn transpose_moves_each_element() {
+        let x: [i8; 12] = kani::any();
+        let mut y = [0i8; 12];
+        crate::int8::QTranspose::<2, 3, 1, 2, 3, 0, 2, 1>.forward(&x, &mut y);
+        let (i0, i1, i3): (usize, usize, usize) = (kani::any(), kani::any(), kani::any());
+        kani::assume(i0 < 2 && i1 < 2 && i3 < 3);
+        assert_eq!(y[(i0 * 2 + i1) * 3 + i3], x[(i1 * 3 + i3) * 2 + i0]);
+    }
+
+    /// Bilinear resizing keeps a constant map constant under every option,
+    /// upsampling and downsampling: the four Q10 x Q10 weights always sum to
+    /// 2^20, even where half-pixel centres extrapolate.
+    #[kani::proof]
+    #[kani::unwind(7)]
+    fn bilinear_keeps_a_constant_map() {
+        let v: i8 = kani::any();
+        let x = [[[v]; 2]; 3];
+        let mut up = [[[0i8; 1]; 3]; 2];
+        crate::int8::QResizeBilinear2D::<false, false>.forward(&x, &mut up);
+        let mut aligned = up;
+        crate::int8::QResizeBilinear2D::<true, false>.forward(&x, &mut aligned);
+        let mut half = up;
+        crate::int8::QResizeBilinear2D::<false, true>.forward(&x, &mut half);
+        for out in [up, aligned, half] {
+            assert!(out.as_flattened().iter().all(|p| p[0] == v));
+        }
+    }
+
+    /// Nearest-neighbour resizing with any index tables (out of range
+    /// included) and batched products with any parameters, both operands
+    /// transposed and the left one broadcast, never panic.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn resize_and_matmul_never_panic() {
+        let x: [[[i8; 1]; 2]; 2] = kani::any();
+        let (rows, columns): ([u16; 3], [u16; 2]) = (kani::any(), kani::any());
+        let mut y = [[[0i8; 1]; 2]; 3];
+        crate::int8::QResizeNearest2D {
+            rows: &rows,
+            columns: &columns,
+        }
+        .forward(&x, &mut y);
+        let mm = crate::int8::QBatchMatMul::<true, true> {
+            lhs_zero_point: kani::any(),
+            rhs_zero_point: kani::any(),
+            output_requantizer: any_requantizer(),
+        };
+        let lhs: [[[i8; 2]; 3]; 1] = kani::any();
+        let rhs: [[[i8; 3]; 1]; 2] = kani::any();
+        let mut p = [[[0i8; 1]; 2]; 2];
+        mm.forward(&lhs, &rhs, &mut p);
+    }
+
     /// The elementwise addition never panics, for any parameters and inputs,
     /// shifts far outside the documented range included.
     #[kani::proof]

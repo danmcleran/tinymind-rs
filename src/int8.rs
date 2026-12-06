@@ -6,7 +6,8 @@
 //! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
 //! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
 //! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`,
-//! `cpp/qlayout.hpp`, `cpp/qminmax.hpp` and `cpp/qprelu.hpp`.
+//! `cpp/qlayout.hpp`, `cpp/qminmax.hpp`, `cpp/qprelu.hpp`, `cpp/qresize.hpp`
+//! and `cpp/qbatchmatmul.hpp`.
 //!
 //! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
 //! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
@@ -201,6 +202,17 @@
 //! [`QPRelu`] PRELU with an int8 slope tensor. [`QPad2D::forward_channels`]
 //! pads along the channels too (PAD, PADV2).
 //!
+//! # Layout operators of TensorFlow Lite
+//!
+//! [`QTranspose`] permutes the dimensions of a 4-D tensor (TRANSPOSE).
+//! [`QResizeNearest2D`] resizes a map by two index tables (the importers
+//! write TFLite's own, computed in `f32` as TFLite computes them) and
+//! [`QResizeBilinear2D`] by TFLite's integer bilinear kernel, with
+//! `align_corners` or `half_pixel_centers` (RESIZE_NEAREST_NEIGHBOR,
+//! RESIZE_BILINEAR). [`QBatchMatMul`] multiplies batches of int8 matrices,
+//! either operand transposed or shared by every batch (BATCH_MATMUL, the
+//! `Q K^T` and `weights V` products of an attention layer).
+//!
 //! # FFT
 //!
 //! [`QFft1D`] is a radix-2 FFT for vibration, audio or IMU front ends: 16-bit
@@ -247,12 +259,14 @@ pub mod detection;
 pub(crate) mod fft;
 pub(crate) mod int4;
 pub(crate) mod layout;
+pub(crate) mod matmul;
 pub(crate) mod mel;
 pub(crate) mod minmax;
 pub(crate) mod palette;
 pub(crate) mod pool;
 pub(crate) mod prelu;
 pub(crate) mod recurrent;
+pub(crate) mod resize;
 pub(crate) mod sequence;
 pub mod train;
 pub mod weight_blob;
@@ -269,7 +283,8 @@ pub use int4::{
     INT4_UNPACK_MAX_WEIGHTS, QConv2DInt4, QDenseInt4, QDepthwiseConv2DInt4, int4_packed_bytes,
     pack_int4, unpack_int4,
 };
-pub use layout::QSlice;
+pub use layout::{QSlice, QTranspose};
+pub use matmul::QBatchMatMul;
 pub use mel::{QLogMelSpectrogram, QMelWorkspace, QMfcc};
 pub use minmax::{QArgMax, QMinMaxBroadcast, QReduceMax};
 pub use palette::{
@@ -279,6 +294,7 @@ pub use palette::{
 pub use pool::{QAvgPool2D, QGlobalAvgPool2D, QMaxPool2D};
 pub use prelu::QPRelu;
 pub use recurrent::{CellStorage, QGruCell, QLstmCell};
+pub use resize::{QResizeBilinear2D, QResizeNearest2D};
 pub use sequence::{QLstmSequence, QSvdf, SvdfState};
 
 /// Saturating rounding doubling high multiply: `(a * b + 2^30) >> 31`, the
