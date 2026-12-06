@@ -958,6 +958,26 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test layout_sweep >/dev/null 
   && same "layout Rust vs tests/golden/layout" \
   || { echo "DIFFERENT  layout Rust vs tests/golden/layout"; status=1; }
 
+echo "== tta"
+# tinymind's integer test-time adaptation, QTTACalibrator and QTTAAdapter
+# (cpp/qtta.hpp, v24.0); tests/tta_sweep.rs checks the Rust ones against the
+# committed golden.
+mkdir -p "$TMP/tta"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/tta/tta_sweep" \
+  "$ROOT/scripts/cpp/tta_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/tta/tta_sweep" > "$TMP/tta/stdout.txt"
+if cmp -s "$TMP/tta/stdout.txt" "$ROOT/tests/golden/tta/stdout.txt"; then
+  same "tta stdout.txt (C++ vs tests/golden/tta)"
+else
+  echo "DIFFERENT  tta stdout.txt (C++ vs tests/golden/tta)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test tta_sweep >/dev/null 2>&1 \
+  && same "tta Rust vs tests/golden/tta" \
+  || { echo "DIFFERENT  tta Rust vs tests/golden/tta"; status=1; }
+
 echo "== kws_int8"
 # tinymind's examples/kws_cortex_m_int8, compiled unchanged inside
 # scripts/cpp/kws_int8_dump.cpp, which prints every tensor (its own stdout
