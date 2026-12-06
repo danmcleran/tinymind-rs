@@ -73,6 +73,7 @@ cargo run --release --features std --example imported_cnn    # convolutional mod
 cargo run --release --features std --example imported_lstm   # int8 LSTM sequence models written by the PyTorch importer
 cargo run --release --example imported_onnx                  # int8 models quantized by ONNX Runtime, and int4/16x8 variants, via the ONNX importer
 cargo run --release --example onnx_digits_int8 -- output     # a residual digit classifier from tinymind (C++)'s ONNX models, int8/int4/palettized/16x8, in planned arenas
+cargo run --release --example onnx_digits_int8 -- --drift output  # the same int8 model under sensor drift, with and without test-time adaptation
 cargo run --release --example tflite_digits_int8 -- output   # a Keras digit classifier from tinymind (C++)'s .tflite file: TFLite Micro's outputs, bit for bit
 cargo run --release --example tflite_mobilenet_v3_int8 -- output # a 30-layer MobileNetV3 (hard-swish, squeeze-excite) from a .tflite file: TFLite Micro's outputs
 cargo run --release --example tflite_streaming_int8 -- output # a fault detector run one 20 ms frame per step(), and over whole windows: TFLite Micro's outputs

@@ -18,6 +18,8 @@ mod model;
 mod model16;
 #[path = "onnx_digits_int4_model.rs"]
 mod model4;
+#[path = "onnx_digits_adapt_model.rs"]
+mod model_adapt;
 #[path = "onnx_digits_blob_model.rs"]
 mod model_blob;
 #[path = "onnx_digits_palette_model.rs"]
@@ -31,6 +33,8 @@ const SUMMARY_CSV: &str = "onnx_digits_int8_summary.csv";
 const LOGITS_CSV: &str = "onnx_digits_int8_logits.csv";
 const INT8_BLOB: &str = "digits_int8.bin";
 const QAT_BLOB: &str = "digits_qat_int8.bin";
+const DRIFT_CSV: &str = "onnx_digits_int8_drift.csv";
+const DRIFT_STREAM_CSV: &str = "onnx_digits_int8_drift_stream.csv";
 
 const PIXELS: usize = 64;
 const CLASSES: usize = 10;
@@ -43,6 +47,11 @@ struct Digit {
 
 /// `optdigits.tes`: 64 pixel values and the label per line.
 fn load(path: &Path) -> io::Result<Vec<Digit>> {
+    load_rows(path, reference::TEST_COUNT)
+}
+
+/// The first `count` digits of an optdigits file.
+fn load_rows(path: &Path, count: usize) -> io::Result<Vec<Digit>> {
     let bad = |what: String| io::Error::new(io::ErrorKind::InvalidData, what);
     let text = fs::read_to_string(path)
         .map_err(|e| io::Error::new(e.kind(), format!("cannot open {}", path.display())))?;
@@ -71,15 +80,14 @@ fn load(path: &Path) -> io::Result<Vec<Digit>> {
             label: usize::from(*label),
         });
     }
-    if digits.len() < reference::TEST_COUNT {
+    if digits.len() < count {
         return Err(bad(format!(
-            "{}: {} rows, expected {}",
+            "{}: {} rows, expected {count}",
             path.display(),
-            digits.len(),
-            reference::TEST_COUNT
+            digits.len()
         )));
     }
-    digits.truncate(reference::TEST_COUNT);
+    digits.truncate(count);
     Ok(digits)
 }
 
@@ -203,6 +211,24 @@ pub fn run(
     results.flush()?;
     logits_csv.flush()?;
     let reference_count = (reference::REFERENCE_LOGIT_COUNT * CLASSES) as f64;
+
+    // The test-time adaptive model, calibrated on the first 64 digits. Until
+    // it observes a frame it runs on the shipped parameters, so its logits
+    // are forward()'s.
+    let mut calibration = model_adapt::Calibration::new();
+    for image in images.iter().take(64) {
+        model_adapt::calibrate(&mut calibration, image, &mut arena);
+    }
+    let targets = model_adapt::calibration_targets(&calibration);
+    let mut adaptation = model_adapt::init_adaptation(&targets, 3);
+    for (n, image) in images.iter().enumerate() {
+        let logits = model::forward(image, &mut arena);
+        if model_adapt::forward_adapted(&mut adaptation, image, &mut arena, false) != logits {
+            return Err(bad(format!(
+                "onnx_digits_adapt_model.rs: digit {n} differs from forward() before any frame is observed"
+            )));
+        }
+    }
 
     // The weight-blob model: bind the int8 model's blob, then take an update
     // to the QAT model's weights. A corrupted update is refused and the bound
@@ -384,5 +410,223 @@ pub fn run(
         stdout,
         "wrote {RESULTS_CSV}, {PLAN_CSV}, {SUMMARY_CSV} and {LOGITS_CSV}"
     )?;
+    Ok(())
+}
+
+/// The drift study (`--drift`). A sensor whose gain and offset have drifted
+/// reads a pixel intensity x in [0, 1] as gain * x + offset, clipped to
+/// [0, 1]; on the model's input grid (scale 1/255, zero point -128) that is
+/// q' = clamp(round(gain * (q + 128)) + offset * 255) - 128. The gain is in
+/// thousandths and the offset in input steps (1/255).
+const CALIBRATION_DIGITS: usize = 256; // the first training digits
+const DRIFT_MOMENTUM_SHIFT: u32 = 5; // EMA momentum 2^-5
+const DRIFT_ORDERS: usize = 10; // stream orders per drift
+const QUARTER: usize = 4; // observe one frame in four
+const DRIFT_GAINS: [i32; 4] = [1000, 800, 600, 400];
+const DRIFT_OFFSETS: [i32; 5] = [-26, 0, 26, 51, 77];
+
+fn drift_image(image: &model::Input, gain_milli: i32, offset: i32) -> model::Input {
+    image.map(|row| {
+        row.map(|[q]| {
+            let x = i32::from(q) + 128;
+            let y = ((x * gain_milli + 500) / 1000 + offset).clamp(0, 255);
+            [(y - 128) as i8]
+        })
+    })
+}
+
+/// A shuffle of the test digits (Fisher-Yates over a 32-bit LCG).
+fn shuffle_stream(order: &mut [usize], seed: u32) {
+    for (n, o) in order.iter_mut().enumerate() {
+        *o = n;
+    }
+    let mut state = seed;
+    for n in (1..order.len()).rev() {
+        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        let k = (state >> 8) as usize % (n + 1);
+        order.swap(n, k);
+    }
+}
+
+/// Accuracy of `forward_adapted` over the test digits in `order`, all
+/// drifted alike, observing every frame (`every` 1) or one in `every`.
+#[allow(clippy::too_many_arguments)]
+fn adapted_accuracy(
+    targets: &model_adapt::AdaptationTargets,
+    images: &[model::Input],
+    labels: &[usize],
+    order: &[usize],
+    gain_milli: i32,
+    offset: i32,
+    every: usize,
+    arena: &mut model_adapt::Arena,
+) -> f64 {
+    let mut adaptation = model_adapt::init_adaptation(targets, DRIFT_MOMENTUM_SHIFT);
+    let mut correct = 0usize;
+    for (i, &n) in order.iter().enumerate() {
+        let drifted = drift_image(&images[n], gain_milli, offset);
+        let logits = model_adapt::forward_adapted(&mut adaptation, &drifted, arena, i % every == 0);
+        correct += usize::from(argmax(&logits) == labels[n]);
+    }
+    correct as f64 / images.len() as f64
+}
+
+/// Mean and sample standard deviation, as the C++ `meanAndDeviation`.
+fn mean_and_deviation(v: &[f64]) -> (f64, f64) {
+    let mut mean = 0.0;
+    for x in v {
+        mean += x;
+    }
+    mean /= v.len() as f64;
+    let mut squares = 0.0;
+    for x in v {
+        squares += (x - mean) * (x - mean);
+    }
+    (mean, (squares / (v.len() - 1) as f64).sqrt())
+}
+
+/// The drift study: accuracy of the shipped and the adaptive model on the test
+/// digits read through 20 drifted sensors and through one whose drift grows
+/// over the stream; writes the two drift CSV files into `out_dir` and the
+/// table to `stdout`. The clean targets come from the first 256 digits of
+/// `train_set`.
+pub fn drift(
+    out_dir: &Path,
+    train_set: &Path,
+    test_set: &Path,
+    stdout: &mut dyn Write,
+) -> io::Result<()> {
+    let digits = load(test_set)?;
+    let to_input = |digit: &Digit| -> model::Input {
+        core::array::from_fn(|r| {
+            core::array::from_fn(|c| {
+                [reference::PIXEL_TO_INPUT[usize::from(digit.pixels[r * 8 + c])]]
+            })
+        })
+    };
+    let images: Vec<model::Input> = digits.iter().map(to_input).collect();
+    let labels: Vec<usize> = digits.iter().map(|d| d.label).collect();
+    let train: Vec<model::Input> = load_rows(train_set, CALIBRATION_DIGITS)?
+        .iter()
+        .map(to_input)
+        .collect();
+    let mut arena: model_adapt::Arena = [0; model_adapt::ARENA_BYTES];
+    let count = images.len() as f64;
+
+    // The clean targets, from training digits the test stream never sees.
+    let mut calibration = model_adapt::Calibration::new();
+    for image in &train {
+        model_adapt::calibrate(&mut calibration, image, &mut arena);
+    }
+    let targets = model_adapt::calibration_targets(&calibration);
+
+    let mut grid = BufWriter::new(File::create(out_dir.join(DRIFT_CSV))?);
+    writeln!(
+        grid,
+        "gain,offset,shipped,adapted_mean,adapted_std,adapted_min,quarter_mean,quarter_std"
+    )?;
+    writeln!(
+        stdout,
+        "drift (gain, offset)   shipped   adapted (10 orders)   observing 1 in 4"
+    )?;
+    let mut order = vec![0usize; images.len()];
+    for gain in DRIFT_GAINS {
+        for offset in DRIFT_OFFSETS {
+            let mut shipped_correct = 0usize;
+            for (image, &label) in images.iter().zip(&labels) {
+                let logits = model_adapt::forward(&drift_image(image, gain, offset), &mut arena);
+                shipped_correct += usize::from(argmax(&logits) == label);
+            }
+            let shipped = shipped_correct as f64 / count;
+            let mut every = [0.0f64; DRIFT_ORDERS];
+            let mut quarter = [0.0f64; DRIFT_ORDERS];
+            let mut worst = 1.0f64;
+            for k in 0..DRIFT_ORDERS {
+                shuffle_stream(&mut order, (k + 1) as u32);
+                every[k] = adapted_accuracy(
+                    &targets, &images, &labels, &order, gain, offset, 1, &mut arena,
+                );
+                quarter[k] = adapted_accuracy(
+                    &targets, &images, &labels, &order, gain, offset, QUARTER, &mut arena,
+                );
+                worst = if every[k] < worst { every[k] } else { worst };
+            }
+            let (every_mean, every_deviation) = mean_and_deviation(&every);
+            let (quarter_mean, quarter_deviation) = mean_and_deviation(&quarter);
+            let g = f64::from(gain) / 1000.0;
+            let o = f64::from(offset) / 255.0;
+            writeln!(
+                grid,
+                "{},{},{},{},{},{},{},{}",
+                fmt_fixed(g, 3),
+                fmt_fixed(o, 4),
+                fmt_fixed(shipped, 4),
+                fmt_fixed(every_mean, 4),
+                fmt_fixed(every_deviation, 4),
+                fmt_fixed(worst, 4),
+                fmt_fixed(quarter_mean, 4),
+                fmt_fixed(quarter_deviation, 4)
+            )?;
+            writeln!(
+                stdout,
+                "({}, {o:+.2})           {}    {} +- {}       {} +- {}",
+                fmt_fixed(g, 1),
+                fmt_fixed(shipped, 4),
+                fmt_fixed(every_mean, 4),
+                fmt_fixed(every_deviation, 4),
+                fmt_fixed(quarter_mean, 4),
+                fmt_fixed(quarter_deviation, 4)
+            )?;
+        }
+    }
+    grid.flush()?;
+
+    // A drift that grows over the stream: the gain falls from 1 to 0.4 and the
+    // offset from 0 to -26/255 across the test digits, in file order.
+    let mut stream = BufWriter::new(File::create(out_dir.join(DRIFT_STREAM_CSV))?);
+    writeln!(stream, "index,gain,offset,shipped,adapted,quarter")?;
+    let mut adaptation = model_adapt::init_adaptation(&targets, DRIFT_MOMENTUM_SHIFT);
+    let mut quarter_adaptation = model_adapt::init_adaptation(&targets, DRIFT_MOMENTUM_SHIFT);
+    let last = images.len() as i32 - 1;
+    let (mut shipped_correct, mut adapted_correct) = (0usize, 0usize);
+    for (n, (image, &label)) in images.iter().zip(&labels).enumerate() {
+        let i = n as i32;
+        let gain = 1000 - (600 * i + last / 2) / last;
+        let offset = -((26 * i + last / 2) / last);
+        let drifted = drift_image(image, gain, offset);
+        let shipped = usize::from(argmax(&model_adapt::forward(&drifted, &mut arena)) == label);
+        let adapted = usize::from(
+            argmax(&model_adapt::forward_adapted(
+                &mut adaptation,
+                &drifted,
+                &mut arena,
+                true,
+            )) == label,
+        );
+        let quarter = usize::from(
+            argmax(&model_adapt::forward_adapted(
+                &mut quarter_adaptation,
+                &drifted,
+                &mut arena,
+                n % QUARTER == 0,
+            )) == label,
+        );
+        shipped_correct += shipped;
+        adapted_correct += adapted;
+        writeln!(
+            stream,
+            "{n},{},{},{shipped},{adapted},{quarter}",
+            fmt_fixed(f64::from(gain) / 1000.0, 3),
+            fmt_fixed(f64::from(offset) / 255.0, 4)
+        )?;
+    }
+    stream.flush()?;
+    writeln!(
+        stdout,
+        "growing drift (gain 1 -> 0.4, offset 0 -> -0.10): shipped {}, adapted {}",
+        fmt_fixed(shipped_correct as f64 / count, 4),
+        fmt_fixed(adapted_correct as f64 / count, 4)
+    )?;
+    writeln!(stdout, "wrote {DRIFT_CSV} and {DRIFT_STREAM_CSV}")?;
     Ok(())
 }

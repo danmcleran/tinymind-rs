@@ -18,6 +18,9 @@ writes, into OUT_DIR (default examples/common):
   onnx_digits_blob_model.rs  models/digits_int8.onnx with weights_blob (as
                              model_blob.hpp): every trained value bound at run
                              time from a weight blob
+  onnx_digits_adapt_model.rs models/digits_int8.onnx with its convolutions
+                             and depthwise layer adapted at test time, pixel
+                             step 4 (as model_adapt.hpp)
   onnx_digits_reference.rs   reference.hpp's tables: the input grids, the
                              float model's and ONNX Runtime's predictions and
                              the float-activation reference logits
@@ -27,12 +30,12 @@ tinymind (C++)'s train.py writes them: digits_int8.bin (digits_int8.onnx,
 model version 1) and digits_qat_int8.bin (digits_qat_int8.onnx, model version
 2, written for the int8 model's layout hash: the same architecture).
 
-All five models use the importer's arena option, so they run in the arena
+All six models use the importer's arena option, so they run in the arena
 tinymind (C++)'s generator plans for them (and need Rust 1.88). The models
 and reference.hpp come from the tinymind (C++) checkout at $TINYMIND_DIR
 (default ../tinymind); reference.hpp is train.py's output (PyTorch and ONNX
 Runtime runs), so it is read, not recomputed. scripts/compare-with-cpp.sh
-regenerates all six and the blobs and checks the committed files are current,
+regenerates all seven and the blobs and checks the committed files are current,
 and that the blobs are byte for byte the ones tinymind (C++)'s example
 commits. Needs numpy and onnx.
 """
@@ -67,6 +70,9 @@ MODELS = {
                                      "output channel and stored as 3-bit indices into per-channel tables"),
     "onnx_digits_blob_model.rs": ("digits_int8.onnx", dict(weights_blob=True), "onnx_digits_blob",
                                   ",\nevery trained value bound at run time from a weight blob"),
+    # adapt=None: every Conv and DepthwiseConv layer, as train.py.
+    "onnx_digits_adapt_model.rs": ("digits_int8.onnx", dict(adapt=None, adapt_pixel_step=4), "onnx_digits_adapt",
+                                   ",\nits convolutions and depthwise layer adapted at test time"),
 }
 
 
@@ -143,6 +149,9 @@ def main():
     example = os.path.join(tinymind, EXAMPLE)
     for file, (model, opts, name, what) in MODELS.items():
         path = os.path.join(out_dir, file)
+        if "adapt" in opts:
+            parsed = ti.parse_onnx_model(os.path.join(example, "models", model))
+            opts = dict(opts, adapt=[l.name for l in parsed if l.op_type in ("Conv", "DepthwiseConv")])
         layers = ti.import_onnx_model(os.path.join(example, "models", model), path, name,
                                       NOTE.format(example=EXAMPLE, model=model, what=what),
                                       arena=True, **opts)
