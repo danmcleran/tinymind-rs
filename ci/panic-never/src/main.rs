@@ -13,14 +13,15 @@ use tinymind::head::{
     SquaredErrorLoss,
 };
 use tinymind::int8::{
-    self, Palette, QAdd, QAddBroadcast, QAvgPool2D, QConcat, QConcatSlice, QConcatSliceRequantized,
-    QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized, QConv2DPerChannel, QConvTranspose2D,
-    QDense, QDenseInt4, QDensePalettized, QDensePerChannel, QDepthwiseConv2D, QDepthwiseConv2DInt4,
-    QDepthwiseConv2DPalettized, QDiagGaussianAnomaly, QFft1D, QGlobalAvgPool2D, QGruCell,
-    QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QLstmCell, QLstmSequence,
-    QMaxPool2D, QMelWorkspace, QMfcc, QMul, QMulBroadcast, QPad2D, QPointwiseConv2D,
-    QPointwiseConv2DPerChannel, QRFft1D, QSlice, QSoftmax, QSvdf, Requantizer,
-    pack_palette_indices, palette_index,
+    self, Palette, QAdd, QAddBroadcast, QArgMax, QAvgPool2D, QConcat, QConcatSlice,
+    QConcatSliceRequantized, QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized,
+    QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4, QDensePalettized, QDensePerChannel,
+    QDepthwiseConv2D, QDepthwiseConv2DInt4, QDepthwiseConv2DPalettized, QDiagGaussianAnomaly,
+    QFft1D, QGlobalAvgPool2D, QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram,
+    QLstmCell, QLstmSequence, QMaxPool2D, QMelWorkspace, QMfcc, QMinMaxBroadcast, QMul,
+    QMulBroadcast, QPRelu, QPad2D, QPointwiseConv2D, QPointwiseConv2DPerChannel, QRFft1D,
+    QReduceMax, QSlice, QSoftmax, QSub, QSubBroadcast, QSvdf, Requantizer, pack_palette_indices,
+    palette_index,
 };
 use tinymind::int16x8;
 use tinymind::qlearn;
@@ -1108,6 +1109,71 @@ fn int8_conv() {
     let mut in_a = black_box(input);
     add_b.forward_in_place(&mut in_a, &black_box([9i8]));
     black_box(&in_a);
+    // tinymind (C++) v24.0's elementwise layers: subtraction (element by
+    // element and tabulated, in place, broadcast both ways), min/max,
+    // PReLU, the reductions and channel padding.
+    let sub = QSub {
+        input_a_zero_point: black_box(-3),
+        input_b_zero_point: black_box(7),
+        left_shift: black_box(20),
+        input_a_multiplier: black_box(1 << 30),
+        input_a_shift: black_box(1),
+        input_b_multiplier: black_box(1 << 30),
+        input_b_shift: black_box(0),
+        output_requantizer: rq,
+    };
+    sub.forward(&input, &black_box(input), &mut sum);
+    sub.forward(&big, &black_box(big), &mut big_sum);
+    let mut in_a = black_box(input);
+    sub.forward_in_place(&mut in_a, &black_box(input));
+    let mut in_b = black_box(big);
+    sub.forward_in_place_b(&black_box(big), &mut in_b);
+    black_box((&sum, &big_sum, &in_a, &in_b));
+    let sub_b = QSubBroadcast::<true> {
+        input_a_zero_point: black_box(-3),
+        input_b_zero_point: black_box(7),
+        left_shift: black_box(20),
+        input_a_multiplier: black_box(1 << 30),
+        input_a_shift: black_box(1),
+        input_b_multiplier: black_box(1 << 30),
+        input_b_shift: black_box(0),
+        output_requantizer: rq,
+    };
+    sub_b.forward(&input, &channel, &mut sum);
+    sub_b.forward(&big, &channel8, &mut big_sum);
+    let mut in_a = black_box(input);
+    sub_b.forward_in_place(&mut in_a, &black_box([9i8]));
+    black_box((&sum, &big_sum, &in_a));
+    QMinMaxBroadcast::<true>.forward(&input, &channel, &mut sum);
+    let mut in_a = black_box(input);
+    QMinMaxBroadcast::<false>.forward_in_place(&mut in_a, &black_box([9i8]));
+    let mut in_b = black_box(input);
+    QMinMaxBroadcast::<true>.forward_in_place_b(&black_box(input), &mut in_b);
+    black_box((&sum, &in_a, &in_b));
+    let prelu = QPRelu {
+        input_zero_point: black_box(-3),
+        alpha_zero_point: black_box(7),
+        positive: rq,
+        negative: black_box(rq),
+    };
+    prelu.forward(&input, &channel, &mut sum);
+    let mut in_a = black_box(input);
+    prelu.forward_in_place(&mut in_a, &black_box([9i8]));
+    black_box((&sum, &in_a));
+    let mut maxima = [[0i8; 2]; 1];
+    let mut classes = [[0i8; 1]; 42];
+    let pixels: [[[i8; 2]; 42]; 1] = black_box([[[1, 2]; 42]]);
+    QReduceMax.forward(&pixels, &mut maxima);
+    let logits: [[[i8; 1]; 2]; 42] = black_box([[[1], [2]]; 42]);
+    QArgMax.forward(&logits, &mut classes);
+    black_box((&maxima, &classes));
+    let mut widened = [[[0i8; 5]; 10]; 8];
+    QPad2D::<1, 1, 2, 1, 1, 2> {
+        pad_value: black_box(-5),
+    }
+    .forward_channels(&input, &mut widened);
+    black_box(&widened);
+
     let mul_b = QMulBroadcast {
         input_a_zero_point: black_box(-3),
         input_b_zero_point: black_box(7),

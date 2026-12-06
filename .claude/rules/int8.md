@@ -7,6 +7,8 @@ paths:
   - "scripts/cpp/int16x8_sweep.cpp"
   - "src/int8/**"
   - "tests/weight_blob_sweep.rs"
+  - "tests/elementwise_sweep.rs"
+  - "scripts/cpp/elementwise_sweep.cpp"
   - "tests/qtrain_sweep.rs"
   - "scripts/cpp/qtrain_sweep.cpp"
   - "scripts/cpp/weight_blob_sweep.cpp"
@@ -918,4 +920,40 @@ states, three slices), 3/s/z both cores. `weight_blob::read_i16s` /
 `i16_array` (C++ `readInt16s`, #349, for SVDF int16 time weights): 40 `i16s`
 rows appended to the weight_blob sweep (first 540 lines unchanged, 580),
 plus a past-the-end unit check; in Kani `decoders_never_panic` and
-panic-never.
+panic-never. Plant `(u as u16).swap_bytes()` (big-endian) fails both the
+unit check and, with that check off, the golden at line 541.
+
+## `src/int8/minmax.rs`, `src/int8/prelu.rs`, `QSub[Broadcast]`, channel `QPad2D` (TFLite elementwise ops)
+
+C++ source: `cpp/qminmax.hpp`, `cpp/qprelu.hpp`, `QSub`/`QSubBroadcast` in
+`cpp/qadd.hpp`, channel padding in `cpp/qpad.hpp` (tinymind #346, v24.0)
+
+2026-12-05 at `ac3e306`, step 2 of the v24.0 plan. `QSub` (QAdd's fields;
+`forward`, `forward_in_place`, `forward_in_place_b`) and
+`QSubBroadcast<REVERSED = false>` (b cycled; `REVERSED` computes b - a, as
+the importer swaps a broadcast first operand; in place over a only):
+`QAdd::add_elements` became `combine_elements(.., combine)`
+(`#[inline(always)]`, element and 256-table paths) with `wrapping_add` /
+`wrapping_sub`. `QMinMaxBroadcast<MAXIMUM>` (unit struct; stored values
+compared, so one grid; `forward_in_place`, and `forward_in_place_b` for
+equal sizes), `QReduceMax` (starts at i8::MIN) and `QArgMax` (i8 index,
+first maximum, AXIS <= 128) over `[OUTER][AXIS][INNER]`. `QPRelu`
+(two requantizers, `x * (alpha - zp)` wrapping; alpha cycled).
+`QPad2D<PT, PB, PL, PR, PCF = 0, PCB = 0>`: semver forced the shape:
+`forward` keeps its signature and const-asserts PCF == PCB == 0;
+`forward_channels` pads the channels (output pixel filled with the pad
+value, input copied at PCF). Checked by `tests/elementwise_sweep.rs`
+(feature std; golden `scripts/cpp/elementwise_sweep.cpp`, seed
+0x5EED0025, 143 lines, ASan+UBSan clean, -O1 = -O3): 24 calibrated SUB
+(buildQAddParams, all 65,536 pairs), 16 direct SUB at N 256 (table path) and
+37, 4 SUB broadcast shapes (both orders), 5 min/max, 5 reduction shapes
+(ties drawn from -2..2), 4 PReLU (per channel, element, scalar), 3 channel
+pads; in-place forms asserted equal to `forward` (minmax `_b` at 16x16).
+Matched on the first run. Plants that fail: SUB operands swapped, REVERSED
+ignored, ArgMax ties last, ReduceMax from 0, PReLU alpha zp dropped, pad
+channels from the back, minmax b not cycling, minmax `_b` as pick(x, x).
+Kani: `sub_and_prelu_never_panic` (unwind 5, 146 s),
+`reductions_find_the_maximum` (functional, 12 s; ArgMax `>=` fails it),
+`compose_never_panics` gained `forward_channels` (23 s). panic-never: every
+new form, 3/s/z both cores (planted reachable `alpha.as_flat()[k % 2]`
+fails the M0+ link at s).

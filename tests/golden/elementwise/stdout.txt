@@ -1,0 +1,143 @@
+sub_calibrated 0 zp=79,-28 ls=20 a=1073741824,0 b=1150278235,1 rq=1577433139,17,-6,-6,127 hash=0xA49168E5
+sub_calibrated 1 zp=-73,-91 ls=20 a=1073741824,0 b=1152455336,2 rq=1436615477,17,23,-128,127 hash=0xBBA18EB3
+sub_calibrated 2 zp=95,-124 ls=20 a=1073741824,0 b=2120847748,4 rq=1270328122,15,19,-128,127 hash=0xDF5E0BF5
+sub_calibrated 3 zp=-15,41 ls=20 a=1100632904,3 b=1073741824,0 rq=1100039246,16,127,-128,127 hash=0x51493364
+sub_calibrated 4 zp=-53,96 ls=20 a=1073741824,0 b=1378986538,1 rq=1404919664,17,-68,-128,127 hash=0x9F758BA4
+sub_calibrated 5 zp=-95,59 ls=20 a=1073741824,0 b=1934856799,3 rq=1283825115,13,-96,-128,127 hash=0x92BC6943
+sub_calibrated 6 zp=25,45 ls=20 a=1950966401,4 b=1073741824,0 rq=2101257999,24,23,-128,127 hash=0xF2CD3DAA
+sub_calibrated 7 zp=109,47 ls=20 a=1117774933,1 b=1073741824,0 rq=1380131124,18,-65,16,-83 hash=0x16B19DC5
+sub_calibrated 8 zp=-118,-53 ls=20 a=1238036899,2 b=1073741824,0 rq=1774191075,18,-78,-78,127 hash=0xB45FDE5B
+sub_calibrated 9 zp=95,118 ls=20 a=1332288307,5 b=1073741824,0 rq=2114184953,18,-114,-128,127 hash=0xFEDFA93C
+sub_calibrated 10 zp=-72,-71 ls=20 a=1528664090,1 b=1073741824,0 rq=1954300437,13,-125,-75,-54 hash=0x2DC6BD22
+sub_calibrated 11 zp=-61,107 ls=20 a=1073741824,0 b=1958995111,2 rq=1694430319,18,-108,-108,127 hash=0xEDBDF49D
+sub_calibrated 12 zp=116,79 ls=20 a=1821084925,4 b=1073741824,0 rq=1311136680,16,84,-128,127 hash=0xA650A413
+sub_calibrated 13 zp=83,83 ls=20 a=1316371092,3 b=1073741824,0 rq=1139870823,20,22,22,127 hash=0x2C721771
+sub_calibrated 14 zp=76,-108 ls=20 a=1954199007,1 b=1073741824,0 rq=1848166010,22,75,75,127 hash=0x0F368770
+sub_calibrated 15 zp=34,-14 ls=20 a=1397845175,1 b=1073741824,0 rq=1592177425,13,90,90,127 hash=0x6BE9BAB9
+sub_calibrated 16 zp=12,49 ls=20 a=2131187503,3 b=1073741824,0 rq=1401747276,17,61,61,127 hash=0x800AA0D6
+sub_calibrated 17 zp=84,26 ls=20 a=1073741824,0 b=1498797672,1 rq=1276315114,15,35,-128,127 hash=0x742089C8
+sub_calibrated 18 zp=-6,-102 ls=20 a=1143875406,1 b=1073741824,0 rq=1349865967,17,15,16,-79 hash=0x1DA19DC5
+sub_calibrated 19 zp=118,78 ls=20 a=1073741824,0 b=1463879075,3 rq=2049950359,18,120,120,127 hash=0x6577EAFB
+sub_calibrated 20 zp=-29,25 ls=20 a=1073741824,0 b=1996679464,3 rq=1690480675,17,-53,-53,127 hash=0x215A05E5
+sub_calibrated 21 zp=-107,66 ls=20 a=1564095894,1 b=1073741824,0 rq=1302675850,18,75,-107,59 hash=0xAA3E5D36
+sub_calibrated 22 zp=-81,-5 ls=20 a=2062482313,1 b=1073741824,0 rq=1476288570,20,2,-79,-117 hash=0x89B99DC5
+sub_calibrated 23 zp=66,93 ls=20 a=1073741824,0 b=1669129321,1 rq=1453232138,13,-59,-128,127 hash=0x55A157C0
+n=256 sub_direct 0 zp=58,-24 ls=12 a=1203534656,0 b=1980481088,-1 rq=1824324480,15,84,116,-116 hash=0xD82F8DC5
+n=37 sub_direct 0 zp=47,-55 ls=12 a=1920668864,1 b=1962795456,9 rq=1982148544,10,102,-98,72 hash=0xF1DBE485
+n=256 sub_direct 1 zp=94,112 ls=20 a=1711419136,5 b=1114776640,4 rq=2105499136,16,-32,-128,127 hash=0x02BCF058
+n=37 sub_direct 1 zp=62,-22 ls=18 a=1445955648,5 b=1778332928,3 rq=1805601664,15,-111,-111,127 hash=0xFF0BF6B0
+n=256 sub_direct 2 zp=11,119 ls=2 a=1865041600,4 b=1201952640,10 rq=1498866496,-2,-44,102,55 hash=0x79DE2AC5
+n=37 sub_direct 2 zp=109,11 ls=15 a=1453362688,2 b=1785942400,4 rq=1839600896,11,-42,54,-7 hash=0x62665230
+n=256 sub_direct 3 zp=12,-68 ls=9 a=1868794944,10 b=1302697408,6 rq=1249355840,1,-91,-128,127 hash=0x500130A1
+n=37 sub_direct 3 zp=95,109 ls=18 a=1778109312,6 b=1624488320,7 rq=1211364096,10,-121,-121,127 hash=0x9A5FF1CC
+n=256 sub_direct 4 zp=-74,-87 ls=6 a=1268472128,3 b=1097898624,6 rq=1752922816,3,62,-128,127 hash=0xEA61A658
+n=37 sub_direct 4 zp=31,114 ls=2 a=1915140480,9 b=1223684672,9 rq=1467450496,-3,40,-121,39 hash=0x758ADA5A
+n=256 sub_direct 5 zp=4,-86 ls=17 a=1863082880,2 b=1472246144,2 rq=2088098240,14,78,-128,127 hash=0xCCF64192
+n=37 sub_direct 5 zp=-87,-19 ls=20 a=1998110464,6 b=1245235712,8 rq=2061805056,14,11,112,-90 hash=0xA3FE2949
+n=256 sub_direct 6 zp=18,65 ls=1 a=1520258048,5 b=1625720896,-1 rq=1299016576,0,-42,-128,127 hash=0x8BD38333
+n=37 sub_direct 6 zp=94,-1 ls=18 a=1246086016,4 b=1197241920,2 rq=1621391296,17,79,-128,127 hash=0x33A0E8DA
+n=256 sub_direct 7 zp=-22,-123 ls=21 a=1416055424,8 b=2013149824,5 rq=2070529920,14,-122,-122,127 hash=0x1BE4410E
+n=37 sub_direct 7 zp=-91,-46 ls=12 a=1449947328,4 b=1836849792,5 rq=1590427840,8,126,-128,127 hash=0x133E53BD
+n=256 sub_direct 8 zp=19,-40 ls=12 a=1232383296,-1 b=1182986432,-1 rq=1305331648,15,69,57,-101 hash=0xEBFD7AC5
+n=37 sub_direct 8 zp=-77,-55 ls=10 a=1212256960,0 b=1453096384,8 rq=1130962752,8,97,-128,127 hash=0x3F457FCF
+n=256 sub_direct 9 zp=-86,79 ls=3 a=1513794368,1 b=1146055616,0 rq=1738843456,5,-96,-96,127 hash=0x9970CEFE
+n=37 sub_direct 9 zp=-55,31 ls=4 a=1336598272,4 b=1187245760,2 rq=2018235136,1,115,-128,127 hash=0xDA7BEF47
+n=256 sub_direct 10 zp=-58,-7 ls=18 a=1240164736,-1 b=1336194048,8 rq=1981406464,20,-106,-128,127 hash=0x75A99569
+n=37 sub_direct 10 zp=-18,69 ls=19 a=1488322368,-1 b=1391481728,0 rq=1411619456,20,85,-128,127 hash=0xB88F9808
+n=256 sub_direct 11 zp=-78,52 ls=20 a=1968909312,9 b=1367580672,5 rq=1549555904,17,28,-111,-47 hash=0x3BF3A2C5
+n=37 sub_direct 11 zp=-49,78 ls=12 a=1137683584,3 b=1506702912,5 rq=1077764544,11,116,-19,2 hash=0x1E681C45
+n=256 sub_direct 12 zp=-76,64 ls=5 a=1553078464,10 b=1289104576,9 rq=1579341248,-3,-71,-71,127 hash=0xBD3E4FA1
+n=37 sub_direct 12 zp=91,102 ls=20 a=2032821760,7 b=1985266240,0 rq=1451822144,20,-99,-99,127 hash=0xF64F69D3
+n=256 sub_direct 13 zp=13,17 ls=4 a=1373707392,5 b=1654740544,0 rq=1165224704,2,-106,-106,127 hash=0xCA066C6B
+n=37 sub_direct 13 zp=86,106 ls=1 a=1326803392,8 b=2081445568,5 rq=1257844608,-3,29,-128,127 hash=0x36154F3F
+n=256 sub_direct 14 zp=55,113 ls=21 a=1886348352,9 b=1335911360,3 rq=1140229184,16,2,2,127 hash=0xC4D73F37
+n=37 sub_direct 14 zp=98,62 ls=5 a=1701675392,9 b=1560158016,9 rq=1581098688,-3,109,-77,-70 hash=0x0B10E0CD
+n=256 sub_direct 15 zp=-114,65 ls=14 a=1776899456,10 b=1446027712,-1 rq=1488314240,15,-53,-1,-101 hash=0xEBFD7AC5
+n=37 sub_direct 15 zp=36,-17 ls=6 a=1981051392,3 b=2087846720,3 rq=1749233536,2,48,48,127 hash=0xFC09A3A4
+n=12 nb=1 reversed=0 sub_broadcast 0 zp=24,-10 ls=20 a=1073741824,0 b=1211257877,4 rq=1416747252,17,76,-102,-125 hash=0x9D136441
+n=12 nb=1 reversed=1 sub_broadcast 0 zp=-113,31 ls=20 a=1073741824,0 b=1357651678,7 rq=1517689841,15,-88,-3,77 hash=0x4B6AAB69
+n=24 nb=4 reversed=0 sub_broadcast 0 zp=-81,-56 ls=20 a=1073741824,0 b=2027964206,8 rq=1321424960,18,42,-96,-58 hash=0xCABAC425
+n=24 nb=4 reversed=1 sub_broadcast 0 zp=24,-47 ls=20 a=1775416367,3 b=1073741824,0 rq=1087844829,15,-117,58,69 hash=0xEC9DF3AD
+n=300 nb=3 reversed=1 sub_broadcast 0 zp=-114,-126 ls=20 a=1651923203,2 b=1073741824,0 rq=1565171308,16,-128,-128,127 hash=0xA458F7C1
+n=30 nb=30 reversed=0 sub_broadcast 0 zp=-90,-95 ls=20 a=1134675421,2 b=1073741824,0 rq=1109221711,14,-20,-128,127 hash=0x4E24E82F
+n=12 nb=1 reversed=0 sub_broadcast 1 zp=-88,86 ls=20 a=1202599688,4 b=1073741824,0 rq=1362069179,13,-92,-92,127 hash=0x41657AC9
+n=12 nb=1 reversed=1 sub_broadcast 1 zp=-80,1 ls=20 a=1073741824,0 b=1612491791,1 rq=1221749272,15,-23,-23,127 hash=0xD5C85001
+n=24 nb=4 reversed=0 sub_broadcast 1 zp=120,68 ls=20 a=1129819023,1 b=1073741824,0 rq=1554072168,21,-53,-54,68 hash=0x9B563929
+n=24 nb=4 reversed=1 sub_broadcast 1 zp=-14,104 ls=20 a=1073741824,0 b=1805380664,2 rq=1245093066,18,-48,-128,127 hash=0x02F73279
+n=300 nb=3 reversed=1 sub_broadcast 1 zp=67,19 ls=20 a=1073741824,0 b=1270821197,4 rq=1864486835,20,5,-43,-104 hash=0xC88698B5
+n=30 nb=30 reversed=0 sub_broadcast 1 zp=-17,-10 ls=20 a=1658685523,6 b=1073741824,0 rq=1566550328,18,21,-5,126 hash=0x45EA033D
+n=12 nb=1 reversed=0 sub_broadcast 2 zp=12,90 ls=20 a=1963794771,1 b=1073741824,0 rq=1077599013,13,96,96,127 hash=0xD1462D7C
+n=12 nb=1 reversed=1 sub_broadcast 2 zp=16,106 ls=20 a=1594985856,3 b=1073741824,0 rq=2118370191,17,115,-128,127 hash=0x36250AB5
+n=24 nb=4 reversed=0 sub_broadcast 2 zp=-66,90 ls=20 a=1073741824,0 b=1905289811,3 rq=1101019290,19,-66,-66,127 hash=0xD22DB6B5
+n=24 nb=4 reversed=1 sub_broadcast 2 zp=-40,10 ls=20 a=1073741824,0 b=1805799753,3 rq=2055550051,19,-65,34,66 hash=0xBD41D2C5
+n=300 nb=3 reversed=1 sub_broadcast 2 zp=-68,-43 ls=20 a=1958532460,2 b=1073741824,0 rq=1139857757,18,125,125,127 hash=0xC005B002
+n=30 nb=30 reversed=0 sub_broadcast 2 zp=90,20 ls=20 a=2096270091,3 b=1073741824,0 rq=1285152547,18,-92,-128,127 hash=0x0BA0B62F
+n=12 nb=1 reversed=0 sub_broadcast 3 zp=-14,0 ls=20 a=1073741824,0 b=1541811959,1 rq=1333309794,20,66,-79,6 hash=0x7B762D75
+n=12 nb=1 reversed=1 sub_broadcast 3 zp=-50,18 ls=20 a=1073741824,0 b=1130167129,1 rq=1284678464,18,-92,-92,127 hash=0x394D529A
+n=24 nb=4 reversed=0 sub_broadcast 3 zp=18,-62 ls=20 a=2094104623,4 b=1073741824,0 rq=1665036490,18,-62,60,56 hash=0x15197C25
+n=24 nb=4 reversed=1 sub_broadcast 3 zp=102,-14 ls=20 a=1073741824,0 b=1717769841,1 rq=1795997212,20,92,54,-36 hash=0xF217EAC5
+n=300 nb=3 reversed=1 sub_broadcast 3 zp=67,22 ls=20 a=1073741824,0 b=1127390534,5 rq=2071146223,17,103,103,127 hash=0x87107CDC
+n=30 nb=30 reversed=0 sub_broadcast 3 zp=-52,-84 ls=20 a=1421963532,2 b=1073741824,0 rq=1935113250,17,62,62,127 hash=0xE4956326
+minmax 0 n=16 nb=16 max=1 hash=0x5A80B356
+minmax 0 n=16 nb=1 max=0 hash=0xF1FE2A2C
+minmax 0 n=30 nb=5 max=1 hash=0x95B9B9FF
+minmax 0 n=30 nb=5 max=0 hash=0x5B34624E
+minmax 0 n=300 nb=3 max=1 hash=0xB408E2D9
+minmax 1 n=16 nb=16 max=1 hash=0x4671C682
+minmax 1 n=16 nb=1 max=0 hash=0x00D79204
+minmax 1 n=30 nb=5 max=1 hash=0x086877A2
+minmax 1 n=30 nb=5 max=0 hash=0x8AD74A78
+minmax 1 n=300 nb=3 max=1 hash=0x0A9FCE5E
+minmax 2 n=16 nb=16 max=1 hash=0x80CB0F25
+minmax 2 n=16 nb=1 max=0 hash=0xD5C820B9
+minmax 2 n=30 nb=5 max=1 hash=0x5D682503
+minmax 2 n=30 nb=5 max=0 hash=0x2B523795
+minmax 2 n=300 nb=3 max=1 hash=0xC4324B0E
+reduce 0 shape=1x9x4 narrow=0 max=0xBCEA9467 argmax=0x6D1BABB7
+reduce 0 shape=6x5x1 narrow=0 max=0x67CCB91C argmax=0x64A22CDE
+reduce 0 shape=2x3x7 narrow=0 max=0x2B967BB2 argmax=0xB52C720C
+reduce 0 shape=1x1x3 narrow=0 max=0xB43B67A1 argmax=0x4AB0F7B7
+reduce 0 shape=3x40x2 narrow=0 max=0x9D1520DE argmax=0x6901000B
+reduce 1 shape=1x9x4 narrow=1 max=0x2F322AEE argmax=0x4C1D9E5F
+reduce 1 shape=6x5x1 narrow=1 max=0x86A079D9 argmax=0x852D3F35
+reduce 1 shape=2x3x7 narrow=1 max=0x7EEB7793 argmax=0xC063700F
+reduce 1 shape=1x1x3 narrow=1 max=0x558C502B argmax=0x4AB0F7B7
+reduce 1 shape=3x40x2 narrow=1 max=0x719CE3C5 argmax=0x152D58A3
+reduce 2 shape=1x9x4 narrow=0 max=0xB4C31608 argmax=0x5364FD07
+reduce 2 shape=6x5x1 narrow=0 max=0xCD57AA72 argmax=0x19BF3C70
+reduce 2 shape=2x3x7 narrow=0 max=0xDCCC80BC argmax=0x3CAEA0B2
+reduce 2 shape=1x1x3 narrow=0 max=0x82319725 argmax=0x4AB0F7B7
+reduce 2 shape=3x40x2 narrow=0 max=0x3B6D79C3 argmax=0x652D1201
+reduce 3 shape=1x9x4 narrow=1 max=0xB7C0D1C5 argmax=0x56E9EDA3
+reduce 3 shape=6x5x1 narrow=1 max=0xDCA7AA40 argmax=0xBA9831A8
+reduce 3 shape=2x3x7 narrow=1 max=0x3649E5E7 argmax=0xF3176092
+reduce 3 shape=1x1x3 narrow=1 max=0xB2607D56 argmax=0x4AB0F7B7
+reduce 3 shape=3x40x2 narrow=1 max=0x719CE3C5 argmax=0x90292C89
+prelu 0 n=24 nb=4 zp=-32,-28 pos=1752013312,0 neg=1975593408,7 out=-71,-71,127 hash=0x6668FA7F
+prelu 0 n=24 nb=1 zp=43,47 pos=1141209024,-1 neg=1338099648,7 out=-93,-93,127 hash=0xD6B7ACD5
+prelu 0 n=24 nb=24 zp=97,-17 pos=1867330496,0 neg=1138674816,9 out=11,11,127 hash=0xBE8EAE1B
+prelu 0 n=300 nb=3 zp=-112,-105 pos=1557225792,0 neg=1652838976,9 out=-82,-82,127 hash=0x326F36E4
+prelu 1 n=24 nb=4 zp=-54,32 pos=1230586048,1 neg=1526021184,7 out=58,3,60 hash=0x733B9AB2
+prelu 1 n=24 nb=1 zp=97,-78 pos=1854707392,0 neg=1729621056,8 out=64,-128,127 hash=0x3B24885C
+prelu 1 n=24 nb=24 zp=68,94 pos=1535425792,0 neg=1681865088,9 out=25,25,127 hash=0xB2DC0A0A
+prelu 1 n=300 nb=3 zp=36,-108 pos=1386846208,-1 neg=1138168640,8 out=104,104,127 hash=0x75D9DA87
+prelu 2 n=24 nb=4 zp=33,87 pos=1757257280,0 neg=1450701504,8 out=-12,-128,127 hash=0x96986319
+prelu 2 n=24 nb=1 zp=-40,-39 pos=1904120128,0 neg=1258885696,6 out=107,-128,127 hash=0xF3F6276D
+prelu 2 n=24 nb=24 zp=-124,-36 pos=1307363456,1 neg=1507979392,6 out=86,86,127 hash=0x96C207DB
+prelu 2 n=300 nb=3 zp=-38,10 pos=1506928320,1 neg=1637663872,9 out=54,-128,127 hash=0xC0FCFBA6
+prelu 3 n=24 nb=4 zp=-110,34 pos=2067733184,0 neg=1358238976,6 out=-127,-128,127 hash=0x105CA885
+prelu 3 n=24 nb=1 zp=109,-4 pos=1123950592,0 neg=1295900992,6 out=-25,-25,127 hash=0x144D8ACB
+prelu 3 n=24 nb=24 zp=-31,73 pos=1673708544,-1 neg=1759371776,9 out=57,-128,127 hash=0x6EE49C7B
+prelu 3 n=300 nb=3 zp=100,-58 pos=1667724160,-1 neg=1598959232,8 out=35,35,127 hash=0xF10CC354
+pad 0 in=2x3x4 pads=0,0,0,0,2,3 value=-17 hash=0xAD6FCCAB
+pad 0 in=3x2x2 pads=1,0,0,2,1,0 value=-74 hash=0x2DEF3F31
+pad 0 in=1x1x3 pads=0,1,1,0,0,4 value=-11 hash=0xEA5D4B95
+pad 0 in=2x2x1 pads=1,1,1,1,0,0 value=103 hash=0x98A1035B
+pad 1 in=2x3x4 pads=0,0,0,0,2,3 value=-85 hash=0x2501A826
+pad 1 in=3x2x2 pads=1,0,0,2,1,0 value=109 hash=0x00F1742F
+pad 1 in=1x1x3 pads=0,1,1,0,0,4 value=-61 hash=0xEF058AE4
+pad 1 in=2x2x1 pads=1,1,1,1,0,0 value=-8 hash=0xC93F2D9A
+pad 2 in=2x3x4 pads=0,0,0,0,2,3 value=14 hash=0xF88A1F2A
+pad 2 in=3x2x2 pads=1,0,0,2,1,0 value=-10 hash=0xD77FC62F
+pad 2 in=1x1x3 pads=0,1,1,0,0,4 value=-19 hash=0xAA27E531
+pad 2 in=2x2x1 pads=1,1,1,1,0,0 value=-39 hash=0xCC1B62D2

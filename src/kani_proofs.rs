@@ -373,6 +373,11 @@ mod int8 {
         let xb: [[[i8; 2]; 1]; 1] = kani::any();
         let mut joined = [[[0i8; 3]; 1]; 1];
         concat.forward(&x, &xb, &mut joined);
+        let mut widened = [[[0i8; 4]; 2]; 2];
+        crate::int8::QPad2D::<1, 0, 0, 1, 2, 1> {
+            pad_value: kani::any(),
+        }
+        .forward_channels(&x, &mut widened);
     }
 
     /// The broadcasting layers, their in-place forms, `QMul`'s in-place forms
@@ -531,6 +536,83 @@ mod int8 {
                     .all(|v| cell.output_qmin <= *v && *v <= cell.output_qmax)
             );
         }
+    }
+
+    /// The subtractions (plain, in place, broadcast both ways) and PReLU never
+    /// panic, for any parameters and inputs.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn sub_and_prelu_never_panic() {
+        let sub = crate::int8::QSub {
+            input_a_zero_point: kani::any(),
+            input_b_zero_point: kani::any(),
+            left_shift: kani::any(),
+            input_a_multiplier: kani::any(),
+            input_a_shift: kani::any(),
+            input_b_multiplier: kani::any(),
+            input_b_shift: kani::any(),
+            output_requantizer: any_requantizer(),
+        };
+        let mut a: [i8; 2] = kani::any();
+        let mut b: [i8; 2] = kani::any();
+        let mut y = [0i8; 2];
+        sub.forward(&a, &b, &mut y);
+        sub.forward_in_place(&mut a, &b);
+        sub.forward_in_place_b(&a, &mut b);
+        let reversed = crate::int8::QSubBroadcast::<true> {
+            input_a_zero_point: kani::any(),
+            input_b_zero_point: kani::any(),
+            left_shift: kani::any(),
+            input_a_multiplier: kani::any(),
+            input_a_shift: kani::any(),
+            input_b_multiplier: kani::any(),
+            input_b_shift: kani::any(),
+            output_requantizer: any_requantizer(),
+        };
+        let scalar: [i8; 1] = kani::any();
+        reversed.forward(&a, &scalar, &mut y);
+        reversed.forward_in_place(&mut a, &scalar);
+        let prelu = crate::int8::QPRelu {
+            input_zero_point: kani::any(),
+            alpha_zero_point: kani::any(),
+            positive: any_requantizer(),
+            negative: any_requantizer(),
+        };
+        let x: [[i8; 2]; 2] = kani::any();
+        let alpha: [i8; 2] = kani::any();
+        let mut z = [[0i8; 2]; 2];
+        prelu.forward(&x, &alpha, &mut z);
+        let mut w = x;
+        prelu.forward_in_place(&mut w, &alpha);
+    }
+
+    /// REDUCE_MAX gives each column's maximum, ARG_MAX the first row holding
+    /// it, and MAXIMUM / MINIMUM the larger / smaller operand, for every
+    /// input (a 3 x 2 reduction, a broadcast pair).
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn reductions_find_the_maximum() {
+        let x: [[[i8; 2]; 3]; 1] = kani::any();
+        let mut m = [[0i8; 2]; 1];
+        let mut idx = [[0i8; 2]; 1];
+        crate::int8::QReduceMax.forward(&x, &mut m);
+        crate::int8::QArgMax.forward(&x, &mut idx);
+        let i: usize = kani::any();
+        kani::assume(i < 2);
+        let col = [x[0][0][i], x[0][1][i], x[0][2][i]];
+        let r = idx[0][i] as usize;
+        assert!(r < 3);
+        assert!(col.iter().all(|&v| v <= m[0][i]));
+        assert_eq!(col[r], m[0][i]);
+        assert!(col[..r].iter().all(|&v| v < m[0][i]));
+        let (a, b): ([i8; 2], [i8; 1]) = (kani::any(), kani::any());
+        let (mut hi, mut lo) = ([0i8; 2], [0i8; 2]);
+        crate::int8::QMinMaxBroadcast::<true>.forward(&a, &b, &mut hi);
+        crate::int8::QMinMaxBroadcast::<false>.forward(&a, &b, &mut lo);
+        let j: usize = kani::any();
+        kani::assume(j < 2);
+        assert!(hi[j] >= a[j] && hi[j] >= b[0] && (hi[j] == a[j] || hi[j] == b[0]));
+        assert!(lo[j] <= a[j] && lo[j] <= b[0] && (lo[j] == a[j] || lo[j] == b[0]));
     }
 
     /// The elementwise addition never panics, for any parameters and inputs,

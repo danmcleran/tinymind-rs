@@ -306,14 +306,98 @@ class Graph:
         self._op(tflite.BuiltinOperator.MUL, [a, b], [out], tflite.BuiltinOptions.MulOptions, {"act": _ACT[act]})
         return out
 
-    def pad(self, x: int, top: int, bottom: int, left: int, right: int) -> int:
-        p = np.array([[0, 0], [top, bottom], [left, right], [0, 0]], np.int32)
+    def pad(self, x: int, top: int, bottom: int, left: int, right: int, front: int = 0, back: int = 0,
+            value: int = None) -> int:
+        """PAD over H, W and (front/back) the channels with the zero point;
+        value: PADV2 with that stored int8 value instead."""
+        p = np.array([[0, 0], [top, bottom], [left, right], [front, back]], np.int32)
         pt = self._add(_Tensor(p.shape, _INT32, None, None, p, name="paddings"))
         s, z = self._q(x)
-        y = np.pad(self._real(x), ((0, 0), (top, bottom), (left, right), (0, 0)))
+        fill = 0.0 if value is None else (value - z) * float(s)
+        y = np.pad(self._real(x), ((0, 0), (top, bottom), (left, right), (front, back)), constant_values=fill)
         out = self._add(_Tensor((1,) + y.shape[1:], _INT8, [float(s)], [z], name="pad"))
         self.values[out] = y
-        self._op(tflite.BuiltinOperator.PAD, [x, pt], [out], tflite.BuiltinOptions.PadOptions, {})
+        if value is None:
+            self._op(tflite.BuiltinOperator.PAD, [x, pt], [out], tflite.BuiltinOptions.PadOptions, {})
+        else:
+            v = self._add(_Tensor((), _INT8, [float(s)], [z], np.array(value, np.int8), name="pad_value"))
+            self._op(tflite.BuiltinOperator.PADV2, [x, pt, v], [out], tflite.BuiltinOptions.PadV2Options, {})
+        return out
+
+    def constant(self, value, like: int = None, name: str = "constant") -> int:
+        """An int8 constant operand holding `value` (float, any shape): on
+        `like`'s grid when given, else on its own (range including 0)."""
+        value = np.asarray(value, np.float64)
+        if like is not None:
+            s, z = self._q(like)
+            s = float(s)
+        else:
+            lo, hi = min(float(value.min()), 0.0), max(float(value.max()), 0.0)
+            s = float(np.float32(max(hi - lo, 1e-6) / 255.0))
+            z = int(np.clip(round(-128 - lo / s), -128, 127))
+        q = np.clip(np.round(value / s) + z, -128, 127).astype(np.int8)
+        t = self._add(_Tensor(value.shape, _INT8, [s], [z], q, name=name))
+        self.values[t] = (q.astype(np.float64) - z) * s
+        return t
+
+    def sub(self, a: int, b: int, act: str = "none") -> int:
+        """SUB, either operand broadcast (a scalar or a channel vector)."""
+        y = self._real(a) - self._real(b)
+        out = self._activation(_apply_act(y, act), "sub", cover=y)
+        self._op(tflite.BuiltinOperator.SUB, [a, b], [out], tflite.BuiltinOptions.SubOptions, {"act": _ACT[act]})
+        return out
+
+    def _minmax(self, code: int, a: int, b: int, pick, name: str) -> int:
+        # TFLite compares the stored values: every operand on one grid.
+        s, z = self._q(a)
+        assert self._q(b) == (s, z), f"{name} operands must share their quantization"
+        y = pick(self._real(a), self._real(b))
+        out = self._add(_Tensor((1,) + y.shape[1:], _INT8, [float(s)], [z], name=name))
+        self.values[out] = y
+        self._op(code, [a, b], [out], tflite.BuiltinOptions.MaximumMinimumOptions, {})
+        return out
+
+    def maximum(self, a: int, b: int) -> int:
+        return self._minmax(tflite.BuiltinOperator.MAXIMUM, a, b, np.maximum, "maximum")
+
+    def minimum(self, a: int, b: int) -> int:
+        return self._minmax(tflite.BuiltinOperator.MINIMUM, a, b, np.minimum, "minimum")
+
+    def leaky_relu(self, x: int, alpha: float) -> int:
+        xr = self._real(x)
+        out = self._activation(np.where(xr >= 0, xr, alpha * xr), "leaky_relu")
+        self._op(tflite.BuiltinOperator.LEAKY_RELU, [x], [out], tflite.BuiltinOptions.LeakyReluOptions,
+                 {"alpha": alpha})
+        return out
+
+    def prelu(self, x: int, alpha_shape, lo: float = -0.5, hi: float = 0.8) -> int:
+        """PRELU with random slopes in [lo, hi] of shape alpha_shape (Keras:
+        (1, 1, C) with shared_axes=[1, 2], or the whole (H, W, C))."""
+        alpha = self.constant(self.rng.uniform(lo, hi, tuple(alpha_shape)), name="alpha")
+        xr = self._real(x)
+        out = self._activation(np.where(xr >= 0, xr, self.values[alpha] * xr), "prelu")
+        self._op(tflite.BuiltinOperator.PRELU, [x, alpha], [out], 0, {})
+        return out
+
+    def reduce_max(self, x: int, axes, keep_dims: bool = False) -> int:
+        """REDUCE_MAX over `axes` (of the batched shape); the output keeps
+        the input's quantization."""
+        at = self._add(_Tensor((len(axes),), _INT32, None, None, np.array(axes, np.int32), name="axes"))
+        y = self._real(x).max(axis=tuple(axes), keepdims=keep_dims)
+        s, z = self._q(x)
+        out = self._add(_Tensor((1,) + y.shape[1:], _INT8, [float(s)], [z], name="reduce_max"))
+        self.values[out] = y
+        self._op(tflite.BuiltinOperator.REDUCE_MAX, [x, at], [out], tflite.BuiltinOptions.ReducerOptions,
+                 {"keep_dims": keep_dims})
+        return out
+
+    def arg_max(self, x: int, axis: int) -> int:
+        """ARG_MAX over `axis`, int32 indices (the model's output)."""
+        at = self._add(_Tensor((1,), _INT32, None, None, np.array([axis], np.int32), name="axis"))
+        y = self._real(x).argmax(axis=axis)
+        out = self._add(_Tensor((1,) + y.shape[1:], _INT32, name="arg_max"))
+        self.values[out] = y
+        self._op(tflite.BuiltinOperator.ARG_MAX, [x, at], [out], tflite.BuiltinOptions.ArgMaxOptions, {})
         return out
 
     def concat(self, a: int, b: int) -> int:
@@ -506,14 +590,14 @@ class Graph:
                  {"begin_mask": begin_mask, "end_mask": end_mask, "shrink_axis_mask": shrink_axis_mask})
         return y
 
-    def share(self, a: int, b: int):
-        """Give activations `a` and `b` one quantization covering both (as a
-        converter does before concatenating them)."""
-        lo = min(float(self.values[a].min()), float(self.values[b].min()), 0.0)
-        hi = max(float(self.values[a].max()), float(self.values[b].max()), 0.0)
+    def share(self, *ts: int):
+        """Give activations `ts` one quantization covering them all (as a
+        converter does before concatenating them, or for MAXIMUM)."""
+        lo = min(min(float(self.values[t].min()) for t in ts), 0.0)
+        hi = max(max(float(self.values[t].max()) for t in ts), 0.0)
         scale = float(np.float32(max(hi - lo, 1e-6) / 255.0))
         zp = int(np.clip(round(-128 - lo / scale), -128, 127))
-        for t in (a, b):
+        for t in ts:
             self.tensors[t].scales, self.tensors[t].zps = [scale], [zp]
 
     def build(self, output, float_input: bool = False, float_output: bool = False) -> bytes:
@@ -603,6 +687,24 @@ class Graph:
             elif otype == tflite.BuiltinOptions.PadOptions:
                 tflite.PadOptionsStart(b)
                 opt = tflite.PadOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.PadV2Options:
+                tflite.PadV2OptionsStart(b)
+                opt = tflite.PadV2OptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.SubOptions:
+                tflite.SubOptionsStart(b)
+                tflite.SubOptionsAddFusedActivationFunction(b, o["act"])
+                opt = tflite.SubOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.MaximumMinimumOptions:
+                tflite.MaximumMinimumOptionsStart(b)
+                opt = tflite.MaximumMinimumOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.LeakyReluOptions:
+                tflite.LeakyReluOptionsStart(b)
+                tflite.LeakyReluOptionsAddAlpha(b, o["alpha"])
+                opt = tflite.LeakyReluOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.ArgMaxOptions:
+                tflite.ArgMaxOptionsStart(b)
+                tflite.ArgMaxOptionsAddOutputType(b, _INT32)
+                opt = tflite.ArgMaxOptionsEnd(b)
             elif otype == tflite.BuiltinOptions.DepthwiseConv2DOptions:
                 tflite.DepthwiseConv2DOptionsStart(b)
                 tflite.DepthwiseConv2DOptionsAddPadding(b, o["padding"])

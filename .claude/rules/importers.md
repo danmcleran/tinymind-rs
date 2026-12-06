@@ -579,3 +579,28 @@ Plants that fail it: LSTM clip ignored, hidden zp = input zp, no reset
 int8 state saturating instead of wrapping (passed until the builder's
 state scale made the clamp and wrap reachable: 1/2 of the feature max
 never clamped).
+
+## TFLite elementwise import (step 2 of the v24.0 plan, 2026-12-05, `ac3e306`, tinymind #346)
+
+Back end for the Sub, Maximum, Minimum, PRelu (in the Add/Mul branch:
+same broadcast and constant handling, step kind "add"), LeakyRelu and
+Lookup (the record's `lut`, `apply_lut`), Pad (`forward_channels` when a
+channel pad is present) and ReduceMax / ArgMax (the Slice branch: views
+`(Outer, Axis, Inner)` -> `("map", 1, Outer, Inner)`, arena only) records.
+Sub: `QSub` for equal sizes, else `QSubBroadcast<Reversed>`;
+buildQAddParams (left shift 20) and the record's act range. PRelu: rqs
+from `multipliers[0..2]`, full range (as the C++ `_rq`); alpha static
+`PRELU{i}_ALPHA`. 16-bit refuses all of them (as the C++). Blob:
+`_BLOB_LAYER_TYPES` + QSub, QSubBroadcast, QPRelu, QPad2D (pad value);
+`_ALPHA` suffix. `tflite_build.py` gained `constant` (own grid or another
+tensor's), `sub`, `maximum`/`minimum` (assert one grid), `leaky_relu`,
+`prelu`, `reduce_max`, `arg_max` (int32 output), `pad` front/back/value
+(PADV2), `share(*ts)`. Test models `elementwise` and `constants` (the C++
+test's elementwise_ops and constant_operands without Keras), in MODELS, so
+blob and palette forms too; `out_map` also for a ReduceMax/ArgMax output.
+Identical to the C++ importer and TFLM on the first run, blobs too. The
+planner wrote every op over a (no `forward_in_place_b` reached). Plants
+that fail: Reversed ignored, PReLU rqs swapped, pad channel front/back
+swapped, Maximum as Minimum, reduce Outer/Inner swapped, blob alpha zp from
+input zp, Sub b zp = a zp. The non-arena (local) form of these ops is not
+exercised (no ONNX fixture yet; ReduceMax/ArgMax refuse it).

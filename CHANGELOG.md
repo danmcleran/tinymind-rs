@@ -32,6 +32,21 @@ break the API).
   state. Weight blobs cover both layers. `test_import_tflite.py` checks two
   LSTM and five SVDF models, and their blob forms, against tinymind (C++)'s
   importer and TensorFlow Lite Micro.
+- TensorFlow Lite's elementwise operators, from tinymind (C++) v24.0:
+  `int8::QSub` and `int8::QSubBroadcast` (SUB, with `QAdd`'s fields and
+  parameters; the broadcast operand on either side), `int8::QMinMaxBroadcast`
+  (MAXIMUM, MINIMUM), `int8::QReduceMax` and `int8::QArgMax` (REDUCE_MAX,
+  ARG_MAX along an axis, the first maximum winning a tie) and `int8::QPRelu`
+  (PRELU, one slope per channel, per element or for the whole tensor), each
+  in place too. `QPad2D` gained two defaulted parameters, the channels to
+  pad at the front and back, and `forward_channels` (PAD and PADV2 along the
+  channels); `forward` is unchanged. `tests/elementwise_sweep.rs` checks them
+  against the C++.
+- The TensorFlow Lite importer takes SUB, MAXIMUM, MINIMUM, LEAKY_RELU,
+  PRELU, PAD and PADV2 along the channels, REDUCE_MAX and ARG_MAX, as
+  tinymind (C++) v24.0's does; `test_import_tflite.py` checks two models of
+  them, and their blob and palettized forms, against tinymind (C++)'s
+  importer and TensorFlow Lite Micro.
 
 ## [0.3.13] - 2026-12-03
 

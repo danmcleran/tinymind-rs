@@ -138,8 +138,45 @@ def onechan():
     return g, g.dense(x, 5, gain=0.1), {}
 
 
+def elementwise():
+    """tinymind (C++)'s elementwise_ops test model, built without Keras: SUB
+    of two maps and of a map from its own pooled [1, 1, 1, C] mean (the
+    broadcast operand first, so the importer swaps the operands), MAXIMUM and
+    MINIMUM of maps on one grid, LEAKY_RELU, PRELU with one slope per
+    channel, PAD over H and W, PADV2 along the channels, and REDUCE_MAX over
+    H and W."""
+    g = tb.Graph(27, (1, 8, 7, 4), 0.03, 6)
+    y = g.conv(g.input, 6, 3)
+    d = g.sub(y, g.conv(g.input, 6, 1))
+    d = g.sub(g.mean(d, keep_dims=True), d)
+    c2, c3 = g.conv(g.input, 6, 1), g.conv(g.input, 6, 1)
+    g.share(d, c2, c3)
+    m = g.minimum(g.maximum(d, c2), c3)
+    m = g.leaky_relu(m, 0.1)
+    m = g.prelu(m, (1, 1, 6))
+    m = g.pad(m, 1, 0, 2, 1)
+    m = g.pad(m, 0, 0, 0, 0, front=1, back=2, value=-100)
+    m = g.conv(m, 5, 3, padding="valid")
+    return g, g.dense(g.reduce_max(m, [1, 2]), 5), {}
+
+
+def constants():
+    """tinymind (C++)'s constant_operands test model: SUB of a constant
+    channel vector, MAXIMUM with a constant scalar, a negative LEAKY_RELU
+    slope, PRELU with a slope per element, REDUCE_MAX over the channels and
+    ARG_MAX writing the model's output."""
+    g = tb.Graph(28, (1, 6, 5, 3), 0.03, -4)
+    y = g.max_pool(g.conv(g.input, 4, 3), 2)
+    y = g.sub(y, g.constant([0.1, -0.2, 0.3, 0.05]))
+    y = g.maximum(y, g.constant(0.25, like=y))
+    y = g.leaky_relu(y, -0.3)
+    y = g.prelu(y, (3, 2, 4))
+    y = g.reduce_max(y, [3])
+    return g, g.arg_max(g.dense(y, 9), 1), {}
+
+
 MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu),
-          ("onechan", onechan)]
+          ("onechan", onechan), ("elementwise", elementwise), ("constants", constants)]
 
 # TFLite Micro has no kernel for these models' operators (it refuses GELU at
 # allocation).
@@ -791,7 +828,7 @@ def main():
             int_in = (layers[0].input_scale, layers[0].input_zp)
             int_out = (layers[-1].output_scale, layers[-1].output_zp)
             # A sequence's [1, T, n] is a map (1, T, n) in the Rust module.
-            out_map = len(g.tensors[out].shape) >= 3
+            out_map = len(g.tensors[out].shape) >= 3 or layers[-1].op_type in ("ReduceMax", "ArgMax")
             info[name] = [l.op_type for l in layers]
             xs = g.samples
             if streaming:

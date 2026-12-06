@@ -223,15 +223,46 @@ const fn sums_to(a: usize, b: usize, c: usize, d: usize) -> bool {
 /// let mut padded = [[[0i8; 2]; 4]; 2]; // 4 columns: 2 + 1 + 0 is 3
 /// QPad2D::<0, 1, 1, 0> { pad_value: -7 }.forward(&input, &mut padded);
 /// ```
+///
+/// `PCF` and `PCB` (default 0) put `pad_value` channels before and after each
+/// pixel's channels, TFLite's PAD along the last axis (a ResNet shortcut that
+/// widens a map with zero channels); [`forward_channels`](Self::forward_channels)
+/// runs those.
+///
+/// ```
+/// use tinymind::int8::QPad2D;
+///
+/// let input = [[[1i8, 2]; 1]; 1];
+/// let mut padded = [[[0i8; 5]; 1]; 1]; // one channel before, two after
+/// QPad2D::<0, 0, 0, 0, 1, 2> { pad_value: 0 }.forward_channels(&input, &mut padded);
+/// assert_eq!(padded, [[[0, 1, 2, 0, 0]]]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QPad2D<const PT: usize, const PB: usize, const PL: usize, const PR: usize> {
+pub struct QPad2D<
+    const PT: usize,
+    const PB: usize,
+    const PL: usize,
+    const PR: usize,
+    const PCF: usize = 0,
+    const PCB: usize = 0,
+> {
     /// The value every padded element holds: the tensor's zero point for a
     /// real 0.0, as TFLite pads.
     pub pad_value: i8,
 }
 
-impl<const PT: usize, const PB: usize, const PL: usize, const PR: usize> QPad2D<PT, PB, PL, PR> {
-    /// Pad an `H` x `W` x `C` input into an `OH` x `OW` x `C` output.
+impl<
+    const PT: usize,
+    const PB: usize,
+    const PL: usize,
+    const PR: usize,
+    const PCF: usize,
+    const PCB: usize,
+> QPad2D<PT, PB, PL, PR, PCF, PCB>
+{
+    /// Pad an `H` x `W` x `C` input into an `OH` x `OW` x `C` output. With
+    /// channel padding (`PCF` or `PCB` above 0) the output has more channels:
+    /// use [`forward_channels`](Self::forward_channels).
     pub fn forward<
         const H: usize,
         const W: usize,
@@ -249,11 +280,51 @@ impl<const PT: usize, const PB: usize, const PL: usize, const PR: usize> QPad2D<
                 "QPad2D: the output size is not the input size plus the padding"
             )
         };
+        const {
+            assert!(
+                PCF == 0 && PCB == 0,
+                "QPad2D: channel padding needs forward_channels"
+            )
+        };
         for (oh, out_row) in output.iter_mut().enumerate() {
             let row = oh.checked_sub(PT).and_then(|r| input.get(r));
             for (ow, pixel) in out_row.iter_mut().enumerate() {
                 let x = row.and_then(|r| ow.checked_sub(PL).and_then(|c| r.get(c)));
                 *pixel = x.copied().unwrap_or([self.pad_value; C]);
+            }
+        }
+    }
+
+    /// Pad an `H` x `W` x `C` input into an `OH` x `OW` x `OC` output, the
+    /// channels too: `OC` must be `PCF + C + PCB` (and `OH`, `OW` as in
+    /// [`forward`](Self::forward)), or the call does not compile.
+    pub fn forward_channels<
+        const H: usize,
+        const W: usize,
+        const C: usize,
+        const OH: usize,
+        const OW: usize,
+        const OC: usize,
+    >(
+        &self,
+        input: &[[[i8; C]; W]; H],
+        output: &mut [[[i8; OC]; OW]; OH],
+    ) {
+        const {
+            assert!(
+                sums_to(H, PT, PB, OH) && sums_to(W, PL, PR, OW) && sums_to(C, PCF, PCB, OC),
+                "QPad2D: the output size is not the input size plus the padding"
+            )
+        };
+        for (oh, out_row) in output.iter_mut().enumerate() {
+            let row = oh.checked_sub(PT).and_then(|r| input.get(r));
+            for (ow, pixel) in out_row.iter_mut().enumerate() {
+                *pixel = [self.pad_value; OC];
+                if let Some(x) = row.and_then(|r| ow.checked_sub(PL).and_then(|c| r.get(c))) {
+                    for (o, &v) in pixel.iter_mut().skip(PCF).zip(x) {
+                        *o = v;
+                    }
+                }
             }
         }
     }
