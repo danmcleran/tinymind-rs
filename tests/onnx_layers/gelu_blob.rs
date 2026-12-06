@@ -29,14 +29,14 @@ pub type Input = [[[i8; 2]; 8]; 8];
 pub type Output = [i8; 5];
 /// Bytes of activation memory `forward` uses: tinymind (C++)'s arena plan for
 /// this model (3 buffers; 624 bytes if every output had its own,
-/// 280 live during the busiest layer, so no plan needs fewer).
-pub const ARENA_BYTES: usize = 280;
+/// 232 live during the busiest layer, so no plan needs fewer).
+pub const ARENA_BYTES: usize = 232;
 /// The plan's offset alignment, in bytes (tinymind (C++)'s `kModelArenaAlignment`).
 pub const ARENA_ALIGNMENT: usize = 4;
 /// Bytes if every layer's output had its own buffer.
 pub const UNSHARED_BYTES: usize = 624;
 /// Bytes live during the busiest layer: no plan needs fewer.
-pub const PEAK_LIVE_BYTES: usize = 280;
+pub const PEAK_LIVE_BYTES: usize = 232;
 /// The activation arena `forward` takes.
 pub type Arena = [i8; ARENA_BYTES];
 /// The model's layers, in the order `forward` runs them.
@@ -65,24 +65,24 @@ pub struct ArenaBuffer {
 pub const BUFFERS: [ArenaBuffer; 3] = [
     ArenaBuffer {
         offset: 0,
+        size: 64,
+        first_layer: 2,
+        last_layer: 4,
+        outputs: "b_Conv + Gelu_1",
+    },
+    ArenaBuffer {
+        offset: 16,
         size: 216,
         first_layer: 0,
         last_layer: 2,
         outputs: "a_Conv + Gelu",
     },
     ArenaBuffer {
-        offset: 0,
+        offset: 64,
         size: 64,
         first_layer: 4,
         last_layer: 5,
         outputs: "c_Conv",
-    },
-    ArenaBuffer {
-        offset: 216,
-        size: 64,
-        first_layer: 2,
-        last_layer: 4,
-        outputs: "b_Conv + Gelu_1",
     },
 ];
 
@@ -305,6 +305,24 @@ fn view1_mut<T, const N: usize>(s: &mut [T]) -> &mut [T; N] {
         .expect("the arena plan gives every vector its size")
 }
 
+/// [`view`], or `None` if `s` is too short.
+fn try_view<T, const H: usize, const W: usize, const C: usize>(
+    s: &[T],
+) -> Option<&[[[T; C]; W]; H]> {
+    s.as_chunks::<C>().0.as_chunks::<W>().0.first_chunk::<H>()
+}
+
+/// [`view_mut`] of `s`, or `None` if there is no `s` or it is too short.
+fn try_view_mut<T, const H: usize, const W: usize, const C: usize>(
+    s: Option<&mut [T]>,
+) -> Option<&mut [[[T; C]; W]; H]> {
+    s?.as_chunks_mut::<C>()
+        .0
+        .as_chunks_mut::<W>()
+        .0
+        .first_chunk_mut::<H>()
+}
+
 /// Called around every layer of `forward_with_hook`: `before(layer)` before layer
 /// `layer` (an index into `LAYER_NAMES`), `after(layer, output)` after it, with its
 /// output (`LAYER_OUTPUT_SIZES[layer]` values on that layer's grid, which the bound
@@ -337,49 +355,62 @@ pub fn forward_with_hook<H: Hook>(
     let output = &mut out;
     hook.before(0);
     {
-        let (_, rest) = arena.split_at_mut(0);
+        let (_, rest) = arena.split_at_mut(16);
         let (y, _) = rest.split_at_mut(216);
         params.conv0().forward(input, view_mut::<_, 6, 6, 6>(y));
     }
-    hook.after(0, &arena[0..216]);
+    hook.after(0, &arena[16..232]);
     hook.before(1);
     {
-        let (_, rest) = arena.split_at_mut(0);
+        let (_, rest) = arena.split_at_mut(16);
         let (y, _) = rest.split_at_mut(216);
         for x in y.iter_mut() {
             *x = apply_lut(*x, params.gelu_lut);
         }
     }
-    hook.after(1, &arena[0..216]);
+    hook.after(1, &arena[16..232]);
     hook.before(2);
     {
-        let (lo, rest) = arena.split_at_mut(216);
-        let (y, _) = rest.split_at_mut(64);
-        params
-            .conv2()
-            .forward(view::<_, 6, 6, 6>(&lo[0..216]), view_mut::<_, 4, 4, 4>(y));
+        let layer = params.conv2();
+        // `b_Conv` writes its output 16 values below its input, over it, 1 row at a time.
+        let band0: QConv2DPerChannel<'_, 6, 3, 3, 4, 1, 1, 0, 0, 0, 0> = QConv2DPerChannel {
+            weights: layer.weights,
+            biases: layer.biases,
+            input_zero_point: layer.input_zero_point,
+            requantizers: layer.requantizers,
+        };
+        for k in 0..4 {
+            if let Some((lo, hi)) = arena.split_at_mut_checked(16 + k * 36) {
+                if let (Some(x), Some(y)) = (
+                    try_view::<_, 3, 6, 6>(hi),
+                    try_view_mut::<_, 1, 4, 4>(lo.get_mut(k * 16..)),
+                ) {
+                    band0.forward(x, y);
+                }
+            }
+        }
     }
-    hook.after(2, &arena[216..280]);
+    hook.after(2, &arena[0..64]);
     hook.before(3);
     {
-        let (_, rest) = arena.split_at_mut(216);
+        let (_, rest) = arena.split_at_mut(0);
         let (y, _) = rest.split_at_mut(64);
         for x in y.iter_mut() {
             *x = apply_lut(*x, params.gelu_1_lut);
         }
     }
-    hook.after(3, &arena[216..280]);
+    hook.after(3, &arena[0..64]);
     hook.before(4);
     {
-        let (_, rest) = arena.split_at_mut(0);
-        let (y, hi) = rest.split_at_mut(64);
+        let (lo, rest) = arena.split_at_mut(64);
+        let (y, _) = rest.split_at_mut(64);
         params
             .pw4()
-            .forward(view::<_, 4, 4, 4>(&hi[152..216]), view_mut::<_, 4, 4, 4>(y));
+            .forward(view::<_, 4, 4, 4>(&lo[0..64]), view_mut::<_, 4, 4, 4>(y));
     }
-    hook.after(4, &arena[0..64]);
+    hook.after(4, &arena[64..128]);
     hook.before(5);
-    *output = params.fc5().forward(view1::<_, 64>(&arena[0..64]));
+    *output = params.fc5().forward(view1::<_, 64>(&arena[64..128]));
     hook.after(5, &output[..]);
     out
 }
@@ -398,40 +429,56 @@ pub fn forward_layer(
 ) {
     match layer {
         0 => {
-            let (_, rest) = arena.split_at_mut(0);
+            let (_, rest) = arena.split_at_mut(16);
             let (y, _) = rest.split_at_mut(216);
             params.conv0().forward(input, view_mut::<_, 6, 6, 6>(y));
         }
         1 => {
-            let (_, rest) = arena.split_at_mut(0);
+            let (_, rest) = arena.split_at_mut(16);
             let (y, _) = rest.split_at_mut(216);
             for x in y.iter_mut() {
                 *x = apply_lut(*x, params.gelu_lut);
             }
         }
         2 => {
-            let (lo, rest) = arena.split_at_mut(216);
-            let (y, _) = rest.split_at_mut(64);
-            params
-                .conv2()
-                .forward(view::<_, 6, 6, 6>(&lo[0..216]), view_mut::<_, 4, 4, 4>(y));
+            {
+                let layer = params.conv2();
+                // `b_Conv` writes its output 16 values below its input, over it, 1 row at a time.
+                let band0: QConv2DPerChannel<'_, 6, 3, 3, 4, 1, 1, 0, 0, 0, 0> =
+                    QConv2DPerChannel {
+                        weights: layer.weights,
+                        biases: layer.biases,
+                        input_zero_point: layer.input_zero_point,
+                        requantizers: layer.requantizers,
+                    };
+                for k in 0..4 {
+                    if let Some((lo, hi)) = arena.split_at_mut_checked(16 + k * 36) {
+                        if let (Some(x), Some(y)) = (
+                            try_view::<_, 3, 6, 6>(hi),
+                            try_view_mut::<_, 1, 4, 4>(lo.get_mut(k * 16..)),
+                        ) {
+                            band0.forward(x, y);
+                        }
+                    }
+                }
+            }
         }
         3 => {
-            let (_, rest) = arena.split_at_mut(216);
+            let (_, rest) = arena.split_at_mut(0);
             let (y, _) = rest.split_at_mut(64);
             for x in y.iter_mut() {
                 *x = apply_lut(*x, params.gelu_1_lut);
             }
         }
         4 => {
-            let (_, rest) = arena.split_at_mut(0);
-            let (y, hi) = rest.split_at_mut(64);
+            let (lo, rest) = arena.split_at_mut(64);
+            let (y, _) = rest.split_at_mut(64);
             params
                 .pw4()
-                .forward(view::<_, 4, 4, 4>(&hi[152..216]), view_mut::<_, 4, 4, 4>(y));
+                .forward(view::<_, 4, 4, 4>(&lo[0..64]), view_mut::<_, 4, 4, 4>(y));
         }
         5 => {
-            *output = params.fc5().forward(view1::<_, 64>(&arena[0..64]));
+            *output = params.fc5().forward(view1::<_, 64>(&arena[64..128]));
         }
         _ => {}
     }

@@ -2,9 +2,10 @@
 // adapt= option: test-time adaptation through `tinymind::int8::QTtaAdapter`).
 //
 // tests/onnx_adapt/ holds what tools/import_onnx/example_adapt.py writes for
-// four cases: tools/import_onnx/models/pools.onnx (a 3x3 and a pointwise
+// five cases: tools/import_onnx/models/pools.onnx (a 3x3 and a pointwise
 // convolution adapted, every second output pixel sampled), its gelu_qop.onnx
-// (per-tensor convolutions, adapted with a requantizer per channel), and
+// (per-tensor convolutions, adapted with a requantizer per channel; and its
+// middle convolution, which the arena plan overlaps with its input), and
 // tinymind (C++)'s onnx_digits_int8 and tflite_digits_int8 models (a 3x3, a
 // depthwise and a pointwise or 3x3 convolution adapted; the TFLite one through
 // tools/import_tflite). For each case the test runs four clean frames through
@@ -30,6 +31,8 @@ use tinymind::int8::Requantizer;
 mod digits;
 #[path = "onnx_adapt/gelu.rs"]
 mod gelu;
+#[path = "onnx_adapt/gelu_mid.rs"]
+mod gelu_mid;
 #[path = "onnx_adapt/pools.rs"]
 mod pools;
 #[path = "onnx_adapt/tflite_digits.rs"]
@@ -200,6 +203,7 @@ fn adaptive_modules_match_cpp() {
     let mut lcg = Lcg(1);
     run_case!(&mut out, &mut lcg, pools, [conv0, pw4]);
     run_case!(&mut out, &mut lcg, gelu, [conv0, pw4]);
+    run_case!(&mut out, &mut lcg, gelu_mid, [conv2]);
     run_case!(&mut out, &mut lcg, digits, [conv0, dw4, pw5]);
     run_case!(&mut out, &mut lcg, tflite_digits, [conv0, dw1, conv5]);
     let golden = include_str!("golden/onnx_adapt/stdout.txt");

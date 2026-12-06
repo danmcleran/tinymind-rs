@@ -406,7 +406,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   bound from their weight blobs, against `tests/golden/onnx_layers/`),
   `tests/onnx_train_golden.rs` for its trainable modules (six cases, four
   training steps each, against `tests/golden/onnx_train/`),
-  `tests/onnx_adapt_golden.rs` for its adaptive modules (four cases, clean
+  `tests/onnx_adapt_golden.rs` for its adaptive modules (five cases, clean
   and drifting frames, every adapter's state, against
   `tests/golden/onnx_adapt/`), and
   `tests/onnx_digits_golden.rs` for onnx_digits_int8 against
@@ -655,7 +655,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, int8_on_device_training, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (264 checks today, including
+  example does, runs both sides, and compares every output file (265 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

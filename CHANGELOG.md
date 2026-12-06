@@ -23,7 +23,7 @@ break the API).
   `calibrate` (a `forward` that measures the adapted layers on clean
   frames), `calibration_targets`, `init_adaptation`, `reset_adaptation` and
   `forward_adapted`, which observes the frame or not, so a device can
-  observe one frame in N. `tests/onnx_adapt_golden.rs` checks four such
+  observe one frame in N. `tests/onnx_adapt_golden.rs` checks five such
   modules against tinymind (C++)'s generated `forwardAdapted()`, every
   adapter's state after every frame.
 - The `onnx_digits_int8` example checks the int8 model with its
@@ -91,6 +91,22 @@ break the API).
   layer. An arena layer may now read a tensor of the same size but another
   shape (a channel slice read by a convolution or a concatenation), as the
   C++ does.
+- Both importers take tinymind (C++) v24.0's `overlap=` and
+  `overlap_band_rows=` (the TFLite importer's `--no-overlap`,
+  `--overlap-all` and `--overlap-band-rows N`): with `overlap="all"`
+  depthwise and pointwise layers may also write their output over an input
+  that dies with them, run in bands of that many output rows, for a smaller
+  arena at some cost in time.
+
+### Changed
+
+- The importers' arena modules now let a convolution or pool write its
+  output over an input that dies with it, as tinymind (C++) v24.0's
+  generator does by default, so `ARENA_BYTES` may shrink (never grow) and
+  equals the C++ model's `kModelArenaSize` again. Such a layer runs in bands
+  of output rows, each the layer's own kernel over two separate slices of
+  the arena, so the outputs are unchanged, bit for bit. `overlap=False`
+  (`--no-overlap`) keeps the previous plan.
 
 ## [0.3.13] - 2026-12-03
 

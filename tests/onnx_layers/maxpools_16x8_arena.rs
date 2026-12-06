@@ -34,14 +34,14 @@ pub const OUTPUT_ZERO_POINT: i16 = 0;
 
 /// Bytes of activation memory `forward` uses: tinymind (C++)'s arena plan for
 /// this model (5 buffers; 3652 bytes if every output had its own,
-/// 3024 live during the busiest layer, so no plan needs fewer).
-pub const ARENA_BYTES: usize = 3024;
+/// 1848 live during the busiest layer, so no plan needs fewer).
+pub const ARENA_BYTES: usize = 1848;
 /// The plan's offset alignment, in bytes (tinymind (C++)'s `kModelArenaAlignment`).
 pub const ARENA_ALIGNMENT: usize = 4;
 /// Bytes if every layer's output had its own buffer.
 pub const UNSHARED_BYTES: usize = 3652;
 /// Bytes live during the busiest layer: no plan needs fewer.
-pub const PEAK_LIVE_BYTES: usize = 3024;
+pub const PEAK_LIVE_BYTES: usize = 1848;
 /// The activation arena `forward` takes.
 pub type Arena = [i16; ARENA_BYTES / 2];
 /// The model's layers, in the order `forward` runs them.
@@ -89,23 +89,23 @@ pub const BUFFERS: [ArenaBuffer; 5] = [
     ArenaBuffer {
         offset: 0,
         size: 1512,
-        first_layer: 0,
-        last_layer: 1,
-        outputs: "c_Conv",
+        first_layer: 1,
+        last_layer: 2,
+        outputs: "MaxPool",
     },
     ArenaBuffer {
-        offset: 0,
-        size: 336,
-        first_layer: 2,
-        last_layer: 3,
-        outputs: "MaxPool_1",
-    },
-    ArenaBuffer {
-        offset: 0,
+        offset: 324,
         size: 12,
         first_layer: 4,
         last_layer: 5,
         outputs: "GlobalAveragePool",
+    },
+    ArenaBuffer {
+        offset: 336,
+        size: 1512,
+        first_layer: 0,
+        last_layer: 1,
+        outputs: "c_Conv",
     },
     ArenaBuffer {
         offset: 336,
@@ -116,10 +116,10 @@ pub const BUFFERS: [ArenaBuffer; 5] = [
     },
     ArenaBuffer {
         offset: 1512,
-        size: 1512,
-        first_layer: 1,
-        last_layer: 2,
-        outputs: "MaxPool",
+        size: 336,
+        first_layer: 2,
+        last_layer: 3,
+        outputs: "MaxPool_1",
     },
 ];
 
@@ -425,6 +425,24 @@ fn view1_mut<T, const N: usize>(s: &mut [T]) -> &mut [T; N] {
         .expect("the arena plan gives every vector its size")
 }
 
+/// [`view`], or `None` if `s` is too short.
+fn try_view<T, const H: usize, const W: usize, const C: usize>(
+    s: &[T],
+) -> Option<&[[[T; C]; W]; H]> {
+    s.as_chunks::<C>().0.as_chunks::<W>().0.first_chunk::<H>()
+}
+
+/// [`view_mut`] of `s`, or `None` if there is no `s` or it is too short.
+fn try_view_mut<T, const H: usize, const W: usize, const C: usize>(
+    s: Option<&mut [T]>,
+) -> Option<&mut [[[T; C]; W]; H]> {
+    s?.as_chunks_mut::<C>()
+        .0
+        .as_chunks_mut::<W>()
+        .0
+        .first_chunk_mut::<H>()
+}
+
 /// Called around every layer of `forward_with_hook`: `before(layer)` before layer
 /// `layer` (an index into `LAYER_NAMES`), `after(layer, output)` after it, with its
 /// output (`LAYER_OUTPUT_SIZES[layer]` values on the grid `LAYER_OUTPUT_SCALES[layer]`
@@ -452,44 +470,66 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     let output = &mut out;
     hook.before(0);
     {
-        let (_, rest) = arena.split_at_mut(0);
+        let (_, rest) = arena.split_at_mut(168);
         let (y, _) = rest.split_at_mut(756);
         CONV0.forward(input, view_mut::<_, 9, 14, 6>(y));
     }
-    hook.after(0, &arena[0..756]);
+    hook.after(0, &arena[168..924]);
     hook.before(1);
     {
-        let (lo, rest) = arena.split_at_mut(756);
-        let (y, _) = rest.split_at_mut(756);
-        MAXPOOL1.forward(view::<_, 9, 14, 6>(&lo[0..756]), view_mut::<_, 9, 14, 6>(y));
+        // `MaxPool` writes its output 168 values below its input, over it, 1 row at a time.
+        let band0: QMaxPool2D<3, 3, 1, 1, 1, 0, 1, 1> = QMaxPool2D;
+        {
+            let (lo, hi) = arena.split_at_mut(168);
+            band0.forward(
+                view::<_, 2, 14, 6>(hi),
+                view_mut::<_, 1, 14, 6>(&mut lo[0..]),
+            );
+        }
+        let band1: QMaxPool2D<3, 3, 1, 1, 0, 0, 1, 1> = QMaxPool2D;
+        for k in 0..7 {
+            if let Some((lo, hi)) = arena.split_at_mut_checked(168 + k * 84) {
+                if let (Some(x), Some(y)) = (
+                    try_view::<_, 3, 14, 6>(hi),
+                    try_view_mut::<_, 1, 14, 6>(lo.get_mut(84 + k * 84..)),
+                ) {
+                    band1.forward(x, y);
+                }
+            }
+        }
+        let band2: QMaxPool2D<3, 3, 1, 1, 0, 1, 1, 1> = QMaxPool2D;
+        {
+            let (lo, hi) = arena.split_at_mut(756);
+            band2.forward(
+                view::<_, 2, 14, 6>(hi),
+                view_mut::<_, 1, 14, 6>(&mut lo[672..]),
+            );
+        }
     }
-    hook.after(1, &arena[756..1512]);
+    hook.after(1, &arena[0..756]);
     hook.before(2);
     {
-        let (_, rest) = arena.split_at_mut(0);
-        let (y, hi) = rest.split_at_mut(168);
-        MAXPOOL2.forward(
-            view::<_, 9, 14, 6>(&hi[588..1344]),
-            view_mut::<_, 4, 7, 6>(y),
-        );
+        let (lo, rest) = arena.split_at_mut(756);
+        let (y, _) = rest.split_at_mut(168);
+        MAXPOOL2.forward(view::<_, 9, 14, 6>(&lo[0..756]), view_mut::<_, 4, 7, 6>(y));
     }
-    hook.after(2, &arena[0..168]);
+    hook.after(2, &arena[756..924]);
     hook.before(3);
     {
-        let (lo, rest) = arena.split_at_mut(168);
-        let (y, _) = rest.split_at_mut(140);
-        CONV3.forward(view::<_, 4, 7, 6>(&lo[0..168]), view_mut::<_, 4, 7, 5>(y));
+        let (_, rest) = arena.split_at_mut(168);
+        let (y, hi) = rest.split_at_mut(140);
+        CONV3.forward(view::<_, 4, 7, 6>(&hi[448..616]), view_mut::<_, 4, 7, 5>(y));
     }
     hook.after(3, &arena[168..308]);
     hook.before(4);
     {
-        let (_, rest) = arena.split_at_mut(0);
+        let (_, rest) = arena.split_at_mut(162);
         let (y, hi) = rest.split_at_mut(5);
-        AVGPOOL4.forward(view::<_, 4, 7, 5>(&hi[163..303]), view_mut::<_, 1, 1, 5>(y));
+        AVGPOOL4.forward(view::<_, 4, 7, 5>(&hi[1..141]), view_mut::<_, 1, 1, 5>(y));
     }
-    hook.after(4, &arena[0..5]);
+    hook.after(4, &arena[162..167]);
     hook.before(5);
-    *output = FC5.forward(view1::<_, 5>(&arena[0..5]));
+    *output = FC5.forward(view1::<_, 5>(&arena[162..167]));
     hook.after(5, &output[..]);
     out
 }
@@ -502,35 +542,59 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
 pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mut Output) {
     match layer {
         0 => {
-            let (_, rest) = arena.split_at_mut(0);
+            let (_, rest) = arena.split_at_mut(168);
             let (y, _) = rest.split_at_mut(756);
             CONV0.forward(input, view_mut::<_, 9, 14, 6>(y));
         }
         1 => {
-            let (lo, rest) = arena.split_at_mut(756);
-            let (y, _) = rest.split_at_mut(756);
-            MAXPOOL1.forward(view::<_, 9, 14, 6>(&lo[0..756]), view_mut::<_, 9, 14, 6>(y));
+            {
+                // `MaxPool` writes its output 168 values below its input, over it, 1 row at a time.
+                let band0: QMaxPool2D<3, 3, 1, 1, 1, 0, 1, 1> = QMaxPool2D;
+                {
+                    let (lo, hi) = arena.split_at_mut(168);
+                    band0.forward(
+                        view::<_, 2, 14, 6>(hi),
+                        view_mut::<_, 1, 14, 6>(&mut lo[0..]),
+                    );
+                }
+                let band1: QMaxPool2D<3, 3, 1, 1, 0, 0, 1, 1> = QMaxPool2D;
+                for k in 0..7 {
+                    if let Some((lo, hi)) = arena.split_at_mut_checked(168 + k * 84) {
+                        if let (Some(x), Some(y)) = (
+                            try_view::<_, 3, 14, 6>(hi),
+                            try_view_mut::<_, 1, 14, 6>(lo.get_mut(84 + k * 84..)),
+                        ) {
+                            band1.forward(x, y);
+                        }
+                    }
+                }
+                let band2: QMaxPool2D<3, 3, 1, 1, 0, 1, 1, 1> = QMaxPool2D;
+                {
+                    let (lo, hi) = arena.split_at_mut(756);
+                    band2.forward(
+                        view::<_, 2, 14, 6>(hi),
+                        view_mut::<_, 1, 14, 6>(&mut lo[672..]),
+                    );
+                }
+            }
         }
         2 => {
-            let (_, rest) = arena.split_at_mut(0);
-            let (y, hi) = rest.split_at_mut(168);
-            MAXPOOL2.forward(
-                view::<_, 9, 14, 6>(&hi[588..1344]),
-                view_mut::<_, 4, 7, 6>(y),
-            );
+            let (lo, rest) = arena.split_at_mut(756);
+            let (y, _) = rest.split_at_mut(168);
+            MAXPOOL2.forward(view::<_, 9, 14, 6>(&lo[0..756]), view_mut::<_, 4, 7, 6>(y));
         }
         3 => {
-            let (lo, rest) = arena.split_at_mut(168);
-            let (y, _) = rest.split_at_mut(140);
-            CONV3.forward(view::<_, 4, 7, 6>(&lo[0..168]), view_mut::<_, 4, 7, 5>(y));
+            let (_, rest) = arena.split_at_mut(168);
+            let (y, hi) = rest.split_at_mut(140);
+            CONV3.forward(view::<_, 4, 7, 6>(&hi[448..616]), view_mut::<_, 4, 7, 5>(y));
         }
         4 => {
-            let (_, rest) = arena.split_at_mut(0);
+            let (_, rest) = arena.split_at_mut(162);
             let (y, hi) = rest.split_at_mut(5);
-            AVGPOOL4.forward(view::<_, 4, 7, 5>(&hi[163..303]), view_mut::<_, 1, 1, 5>(y));
+            AVGPOOL4.forward(view::<_, 4, 7, 5>(&hi[1..141]), view_mut::<_, 1, 1, 5>(y));
         }
         5 => {
-            *output = FC5.forward(view1::<_, 5>(&arena[0..5]));
+            *output = FC5.forward(view1::<_, 5>(&arena[162..167]));
         }
         _ => {}
     }

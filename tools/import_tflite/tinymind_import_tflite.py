@@ -1771,7 +1771,8 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
                         palette_per_channel: bool = True, weights_blob: bool = False,
                         blob_path: Optional[str] = None, model_version: int = 0,
                         trainable: Optional[dict] = None, train_value_type: str = "float",
-                        adapt: Optional[list] = None, adapt_pixel_step: int = 1) -> list:
+                        adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
+                        overlap_band_rows: int = 1) -> list:
     """Parse a .tflite model and write its Rust module (options as
     tinymind_import_onnx.emit_rust_module; arena by default, as tinymind
     (C++)'s model.hpp). int4_dense / int4_conv requantize those layers'
@@ -1788,7 +1789,11 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     with a generated `backward` in train_value_type (see emit_rust_module), as
     tinymind (C++)'s importer's options of those names. adapt: convolution
     and depthwise layers to adapt at test time, with a generated `calibrate`
-    and `forward_adapted` (see emit_rust_module). Returns the records."""
+    and `forward_adapted` (see emit_rust_module). overlap: let convolutions
+    and pools write their output over an input that dies with them (see the
+    code generator's plan_memory); "all" also depthwise and pointwise layers,
+    run in bands of overlap_band_rows output rows, as tinymind (C++)'s
+    importer's options of those names. Returns the records."""
     layers = parse_tflite_model(model_path)
     # A 16x8 model's records carry their int16 grids; generate them as such
     # (as tinymind (C++)'s import_tflite_model does).
@@ -1797,7 +1802,8 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
                         arena=arena, source="tflite", streaming=streaming, palette_bits=palette_bits,
                         palette_per_channel=palette_per_channel, weights_blob=weights_blob,
                         activation_bits=bits, trainable=trainable, train_value_type=train_value_type,
-                        adapt=adapt, adapt_pixel_step=adapt_pixel_step)
+                        adapt=adapt, adapt_pixel_step=adapt_pixel_step, overlap=overlap,
+                        overlap_band_rows=overlap_band_rows)
     if weights_blob and blob_path is not None:
         ti.write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers
@@ -1841,6 +1847,14 @@ def main(argv=None) -> int:
                          "the module then has calibrate(), init_adaptation() and forward_adapted(). Repeatable")
     ap.add_argument("--adapt-pixel-step", type=int, default=1, metavar="N",
                     help="with --adapt, take the statistics from every N-th output pixel (default: 1)")
+    ap.add_argument("--no-overlap", action="store_true",
+                    help="keep every layer's output apart from its input in the arena (by default a convolution "
+                         "or pool whose input dies with it may write over that input)")
+    ap.add_argument("--overlap-all", action="store_true",
+                    help="also let depthwise and pointwise layers write over their dying input, running them in "
+                         "bands of rows (smaller arena, slower layers)")
+    ap.add_argument("--overlap-band-rows", type=int, default=1, metavar="N",
+                    help="with --overlap-all, output rows per band (default: 1)")
     args = ap.parse_args(argv)
     trainable = ti._codegen().parse_train_args(args.train) if args.train else None
     adapt = [n for item in args.adapt for n in item.split(",") if n] if args.adapt else None
@@ -1860,7 +1874,9 @@ def main(argv=None) -> int:
                                  blob_path=blob_path if args.weights_blob else None,
                                  model_version=args.model_version, trainable=trainable,
                                  train_value_type=args.train_value_type, adapt=adapt,
-                                 adapt_pixel_step=args.adapt_pixel_step)
+                                 adapt_pixel_step=args.adapt_pixel_step,
+                                 overlap=False if args.no_overlap else ("all" if args.overlap_all else True),
+                                 overlap_band_rows=args.overlap_band_rows)
     if args.weights_blob:
         print(f"wrote {blob_path}")
     io = model_io(args.model)

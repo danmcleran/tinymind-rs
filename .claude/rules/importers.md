@@ -1,5 +1,6 @@
 ---
 paths:
+  - "tests/onnx_adapt/gelu_mid.rs"
   - "tools/import_onnx/example_adapt.py"
   - "tests/onnx_adapt_golden.rs"
   - "tests/onnx_adapt/**"
@@ -541,17 +542,7 @@ TFLite front end incl. #361's depth-multiplier-over-one-channel as a plain
 conv, `tflite_flatbuffer.py`); our codegen file needed a trailing blank line
 for `stream_range` (C++ has `def emit_model_header` after it). Every
 existing golden and regenerated module unchanged except as below.
-**Overlap (TEMPORARY):** v24.0's C++ generator overlaps a layer's output
-with its input by default (#359/#360, qoverlap.hpp), which shrinks the
-arena the onnx_layers/onnx_train goldens record; `example_layers.py`,
-`example_onnx.py`, `example_train.py` call it with `overlap=False` and
-`test_import_tflite.py` passes `--no-overlap` (`CPP_NO_OVERLAP`) until the
-overlap port (step 6). With overlap on, the C++ also fails its own
-static_assert for a one-row output (TFLite `pools` avgpool2, `stream_w`):
-`overlap_displacement` (apps/import_onnx/tinymind_model_codegen.py:225)
-returns 0 when `band >= out_h` with `band_rows` None; written up for Dan
-with a tested one-line patch and the repro in
-`~/Documents/tinymind/tinymind-rs-findings-2026-12-05/`.
+**Overlap:** v24.0's C++ generator overlaps a layer's output with its input by default (#359/#360); ported in step 6 (section "Overlapped layers" below).
 
 Back end: LSTMSequence -> `QLstmSequence` (`("map", 1, T, IN)` ->
 `("map", 1, T, H)`; weights/recurrent `[[[i8; IN]; H]; 4]`, biases
@@ -722,3 +713,59 @@ CI runs it in release (`rust` job step). Plants that fail it: drift rounding
 the digits adapt model's calibrate, calibration_targets, init_adaptation,
 forward_adapted, reset_adaptation (planted assert in forward_adapted fails
 the link). Not done: #357's board timings (bench `tta` workload).
+
+## Overlapped layers (step 6 of the v24.0 plan, 2026-12-06, `ac3e306`, tinymind #359/#360)
+
+`overlap=True | False | "all"`, `overlap_band_rows=1` in `emit_rust_module`
+and both importers (TFLite CLI `--no-overlap`, `--overlap-all`,
+`--overlap-band-rows N`, the C++ help texts); checks at the top with the C++
+messages. The overlaps dict is computed as the C++ generator's
+(`overlap_displacement`, verbatim in our codegen range; banded only for int8,
+no int4/palette/train, not adapted; none when streaming) and passed to
+`plan_memory`/`check_plan`; `overlapped` (gap in bytes, 0 <= gap < output
+size) as the C++. **Rust shape (no library change):** a layer cannot hold a
+`&` input and a `&mut` output in one arena, and the library cannot make
+nested views from a flat slice on 1.85 (`as_chunks` is 1.88), so
+`_banded_layer` emits the layer as bands of output rows, each band the same
+kernel type over the input rows it reads (C++ QBanded's geometry: `start`,
+`rows`, per-band top/bottom padding), on `split_at_mut` at the band's first
+input row: the band's output lies below it (the gap >= the displacement for
+that band height), so the two slices are disjoint. Band height = the largest
+B < OH with `_overlap_rows` (C++ `overlapDisplacement`) <= gap; for the
+row-ordered layers B = 1 always fits. Consecutive bands of one shape run in a
+`for k` loop with **checked** forms (`split_at_mut_checked`, `try_view`,
+`try_view_mut`, `BAND_VIEWS`, emitted only when used): with `split_at_mut` +
+`view` + `lo[o + k*n..]` panic-never failed to link at opt z on both cores
+(an out-of-line `index_mut<RangeFrom>` and a `view` `expect`); constant-offset
+bands keep `view`. Band layers are `let bandN: Ty<'_, ..., PTb, PBb, ...> =
+Ty { field: layer.field, ... }` (no type-changing struct update on stable);
+`let layer = EXPR;` where the step call is `PREFIX EXPR.forward({x0}, {y})`
+(the adapted call is now `...; let layer = Ty { .., ..TAG }; layer.forward(..)`
+so it parses; calibrate/observe prefixes get the whole input view first). Blob
+rewrite now `\bTAG(?=[.;])`, trainable also `= TAG;`. Kernel copies: one per
+band shape (a padded 3x3 layer: 3). An avg pool's middle bands lose PL/PR
+only if those are 0, then take the unpadded path, whose clamp differs from
+the padded one only when qmin > qmax (never in an imported model).
+
+**C++ one-row bug (reported 2026-12-05, not fixed at ac3e306):** the C++
+planner overlaps a one-output-row layer at gap 0, and its model.hpp fails
+its own static_assert; ours raises ValueError ("... generate the model with
+overlap=False"). `test_import_tflite.py` runs `pools` and `stream_w`
+(OVERLAP_REFUSED) with overlap off on both sides and asserts ours refuses
+them with it on. When the fix lands, drop OVERLAP_REFUSED.
+
+Checks: onnx_layers goldens regenerated from the C++ (only `arena=` changed:
+pools 1512 -> 924, maxpools_16x8 3024 -> 1848, gelu_blob 280 -> 232, ...);
+onnx_adapt gains case `gelu_mid` (b_Conv_quant adapted and overlapped: the
+calibrate/adapt band path; 15 golden lines appended, ASan+UBSan clean, -O1 =
+-O3). `test_import_tflite.py`: every arena module's `ARENA_BYTES` ==
+`kModelArenaSize`; `overlap="all"` at band rows 1 and 2 for cnn, strided,
+onechan and the new `overlap` model (strided padded conv in three band shapes,
+max pool, pointwise in 1- and 2-row bands). Plants (each caught): band input
+split one row late (all three; a view panics), band height ignoring the gap
+(all three), loop input step without the stride (TFLite only: the committed
+modules band no strided loop), planner without overlaps (all three; in the
+TFLite test only the new arena check sees it: outputs stay identical).
+panic-never 3/s/z both cores (gelu_arena, maxpools_16x8_arena, pools_arena
+band). No board timings (overlapped conv layers repeat per-row set-up in
+`conv2d_gather`: about 1/OW of a row's work).

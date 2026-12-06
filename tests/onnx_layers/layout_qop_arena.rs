@@ -33,7 +33,7 @@ pub const OUTPUT_ZERO_POINT: i8 = -46;
 /// Bytes of activation memory `forward` uses: tinymind (C++)'s arena plan for
 /// this model (14 buffers; 6012 bytes if every output had its own,
 /// 1260 live during the busiest layer, so no plan needs fewer).
-pub const ARENA_BYTES: usize = 1476;
+pub const ARENA_BYTES: usize = 1404;
 /// The plan's offset alignment, in bytes (tinymind (C++)'s `kModelArenaAlignment`).
 pub const ARENA_ALIGNMENT: usize = 4;
 /// Bytes if every layer's output had its own buffer.
@@ -110,101 +110,101 @@ pub struct ArenaBuffer {
 pub const BUFFERS: [ArenaBuffer; 14] = [
     ArenaBuffer {
         offset: 0,
-        size: 336,
-        first_layer: 0,
-        last_layer: 1,
-        outputs: "a_Conv_quant",
+        size: 156,
+        first_layer: 6,
+        last_layer: 8,
+        outputs: "Split_quant_0",
     },
     ArenaBuffer {
-        offset: 0,
-        size: 720,
-        first_layer: 2,
-        last_layer: 3,
-        outputs: "Pad_1",
-    },
-    ArenaBuffer {
-        offset: 0,
-        size: 540,
-        first_layer: 4,
-        last_layer: 5,
-        outputs: "c_0_Conv_quant",
-    },
-    ArenaBuffer {
-        offset: 0,
-        size: 468,
-        first_layer: 8,
-        last_layer: 9,
-        outputs: "Concat_3_quant",
-    },
-    ArenaBuffer {
-        offset: 0,
-        size: 324,
-        first_layer: 10,
-        last_layer: 11,
-        outputs: "Slice_4",
-    },
-    ArenaBuffer {
-        offset: 0,
-        size: 324,
-        first_layer: 13,
-        last_layer: 14,
-        outputs: "c_2_Conv_quant",
-    },
-    ArenaBuffer {
-        offset: 324,
-        size: 324,
-        first_layer: 11,
-        last_layer: 13,
-        outputs: "Transpose_2 + Transpose_2_requantize",
-    },
-    ArenaBuffer {
-        offset: 324,
-        size: 168,
-        first_layer: 14,
-        last_layer: 15,
-        outputs: "c_3_Conv_quant",
-    },
-    ArenaBuffer {
-        offset: 468,
-        size: 468,
-        first_layer: 9,
-        last_layer: 10,
-        outputs: "c_1_Conv_quant",
-    },
-    ArenaBuffer {
-        offset: 540,
-        size: 468,
-        first_layer: 5,
-        last_layer: 7,
-        outputs: "Resize",
-    },
-    ArenaBuffer {
-        offset: 720,
+        offset: 84,
         size: 540,
         first_layer: 1,
         last_layer: 2,
         outputs: "Pad",
     },
     ArenaBuffer {
-        offset: 720,
+        offset: 84,
         size: 540,
         first_layer: 3,
         last_layer: 4,
         outputs: "Slice_2",
     },
     ArenaBuffer {
-        offset: 1008,
+        offset: 156,
+        size: 468,
+        first_layer: 5,
+        last_layer: 7,
+        outputs: "Resize",
+    },
+    ArenaBuffer {
+        offset: 156,
+        size: 468,
+        first_layer: 9,
+        last_layer: 10,
+        outputs: "c_1_Conv_quant",
+    },
+    ArenaBuffer {
+        offset: 300,
+        size: 324,
+        first_layer: 11,
+        last_layer: 13,
+        outputs: "Transpose_2 + Transpose_2_requantize",
+    },
+    ArenaBuffer {
+        offset: 580,
+        size: 168,
+        first_layer: 14,
+        last_layer: 15,
+        outputs: "c_3_Conv_quant",
+    },
+    ArenaBuffer {
+        offset: 624,
+        size: 336,
+        first_layer: 0,
+        last_layer: 1,
+        outputs: "a_Conv_quant",
+    },
+    ArenaBuffer {
+        offset: 624,
+        size: 720,
+        first_layer: 2,
+        last_layer: 3,
+        outputs: "Pad_1",
+    },
+    ArenaBuffer {
+        offset: 624,
+        size: 540,
+        first_layer: 4,
+        last_layer: 5,
+        outputs: "c_0_Conv_quant",
+    },
+    ArenaBuffer {
+        offset: 624,
+        size: 468,
+        first_layer: 8,
+        last_layer: 9,
+        outputs: "Concat_3_quant",
+    },
+    ArenaBuffer {
+        offset: 624,
+        size: 324,
+        first_layer: 10,
+        last_layer: 11,
+        outputs: "Slice_4",
+    },
+    ArenaBuffer {
+        offset: 624,
+        size: 324,
+        first_layer: 13,
+        last_layer: 14,
+        outputs: "c_2_Conv_quant",
+    },
+    ArenaBuffer {
+        offset: 1092,
         size: 312,
         first_layer: 7,
         last_layer: 8,
         outputs: "Split_quant_1",
-    },
-    ArenaBuffer {
-        offset: 1320,
-        size: 156,
-        first_layer: 6,
-        last_layer: 8,
-        outputs: "Split_quant_0",
     },
 ];
 
@@ -838,6 +838,24 @@ fn view1_mut<T, const N: usize>(s: &mut [T]) -> &mut [T; N] {
         .expect("the arena plan gives every vector its size")
 }
 
+/// [`view`], or `None` if `s` is too short.
+fn try_view<T, const H: usize, const W: usize, const C: usize>(
+    s: &[T],
+) -> Option<&[[[T; C]; W]; H]> {
+    s.as_chunks::<C>().0.as_chunks::<W>().0.first_chunk::<H>()
+}
+
+/// [`view_mut`] of `s`, or `None` if there is no `s` or it is too short.
+fn try_view_mut<T, const H: usize, const W: usize, const C: usize>(
+    s: Option<&mut [T]>,
+) -> Option<&mut [[[T; C]; W]; H]> {
+    s?.as_chunks_mut::<C>()
+        .0
+        .as_chunks_mut::<W>()
+        .0
+        .first_chunk_mut::<H>()
+}
+
 /// Called around every layer of `forward_with_hook`: `before(layer)` before layer
 /// `layer` (an index into `LAYER_NAMES`), `after(layer, output)` after it, with its
 /// output (`LAYER_OUTPUT_SIZES[layer]` values on the grid `LAYER_OUTPUT_SCALES[layer]`
@@ -865,132 +883,141 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     let output = &mut out;
     hook.before(0);
     {
-        let (_, rest) = arena.split_at_mut(0);
+        let (_, rest) = arena.split_at_mut(624);
         let (y, _) = rest.split_at_mut(336);
         CONV0.forward(input, view_mut::<_, 8, 7, 6>(y));
     }
-    hook.after(0, &arena[0..336]);
+    hook.after(0, &arena[624..960]);
     hook.before(1);
     {
-        let (lo, rest) = arena.split_at_mut(720);
-        let (y, _) = rest.split_at_mut(540);
-        PAD1.forward(view::<_, 8, 7, 6>(&lo[0..336]), view_mut::<_, 9, 10, 6>(y));
+        let (_, rest) = arena.split_at_mut(84);
+        let (y, hi) = rest.split_at_mut(540);
+        PAD1.forward(view::<_, 8, 7, 6>(&hi[0..336]), view_mut::<_, 9, 10, 6>(y));
     }
-    hook.after(1, &arena[720..1260]);
+    hook.after(1, &arena[84..624]);
     hook.before(2);
     {
-        let (_, rest) = arena.split_at_mut(0);
-        let (y, hi) = rest.split_at_mut(720);
-        PAD2.forward_channels(view::<_, 9, 10, 6>(&hi[0..540]), view_mut::<_, 9, 10, 8>(y));
+        let (lo, rest) = arena.split_at_mut(624);
+        let (y, _) = rest.split_at_mut(720);
+        PAD2.forward_channels(
+            view::<_, 9, 10, 6>(&lo[84..624]),
+            view_mut::<_, 9, 10, 8>(y),
+        );
     }
-    hook.after(2, &arena[0..720]);
+    hook.after(2, &arena[624..1344]);
     hook.before(3);
     {
-        let (lo, rest) = arena.split_at_mut(720);
-        let (y, _) = rest.split_at_mut(540);
-        SLICE3.forward(view::<_, 90, 8, 1>(&lo[0..720]), view_mut::<_, 90, 6, 1>(y));
+        let (_, rest) = arena.split_at_mut(84);
+        let (y, hi) = rest.split_at_mut(540);
+        SLICE3.forward(view::<_, 90, 8, 1>(&hi[0..720]), view_mut::<_, 90, 6, 1>(y));
     }
-    hook.after(3, &arena[720..1260]);
+    hook.after(3, &arena[84..624]);
     hook.before(4);
     {
-        let (_, rest) = arena.split_at_mut(0);
-        let (y, hi) = rest.split_at_mut(540);
+        let (lo, rest) = arena.split_at_mut(624);
+        let (y, _) = rest.split_at_mut(540);
         PW4.forward(
-            view::<_, 9, 10, 6>(&hi[180..720]),
+            view::<_, 9, 10, 6>(&lo[84..624]),
             view_mut::<_, 9, 10, 6>(y),
         );
     }
-    hook.after(4, &arena[0..540]);
+    hook.after(4, &arena[624..1164]);
     hook.before(5);
     {
-        let (lo, rest) = arena.split_at_mut(540);
-        let (y, _) = rest.split_at_mut(468);
-        RESIZE5.forward(view::<_, 9, 10, 6>(&lo[0..540]), view_mut::<_, 13, 6, 6>(y));
+        let (_, rest) = arena.split_at_mut(156);
+        let (y, hi) = rest.split_at_mut(468);
+        RESIZE5.forward(view::<_, 9, 10, 6>(&hi[0..540]), view_mut::<_, 13, 6, 6>(y));
     }
-    hook.after(5, &arena[540..1008]);
+    hook.after(5, &arena[156..624]);
     hook.before(6);
     {
-        let (lo, rest) = arena.split_at_mut(1320);
-        let (y, _) = rest.split_at_mut(156);
-        SLICE6.forward(
-            view::<_, 78, 6, 1>(&lo[540..1008]),
-            view_mut::<_, 78, 2, 1>(y),
-        );
+        let (_, rest) = arena.split_at_mut(0);
+        let (y, hi) = rest.split_at_mut(156);
+        SLICE6.forward(view::<_, 78, 6, 1>(&hi[0..468]), view_mut::<_, 78, 2, 1>(y));
     }
-    hook.after(6, &arena[1320..1476]);
+    hook.after(6, &arena[0..156]);
     hook.before(7);
     {
-        let (lo, rest) = arena.split_at_mut(1008);
+        let (lo, rest) = arena.split_at_mut(1092);
         let (y, _) = rest.split_at_mut(312);
         SLICE7.forward(
-            view::<_, 78, 6, 1>(&lo[540..1008]),
+            view::<_, 78, 6, 1>(&lo[156..624]),
             view_mut::<_, 78, 4, 1>(y),
         );
     }
-    hook.after(7, &arena[1008..1320]);
+    hook.after(7, &arena[1092..1404]);
     hook.before(8);
     {
-        let (_, rest) = arena.split_at_mut(0);
+        let (lo, rest) = arena.split_at_mut(624);
         let (y, hi) = rest.split_at_mut(468);
-        CONCAT8_0.forward(
-            view::<_, 1, 78, 4>(&hi[540..852]),
-            view_mut::<_, 1, 78, 6>(y),
-        );
-        CONCAT8_1.forward(
-            view::<_, 1, 78, 2>(&hi[852..1008]),
-            view_mut::<_, 1, 78, 6>(y),
-        );
+        CONCAT8_0.forward(view::<_, 1, 78, 4>(&hi[0..312]), view_mut::<_, 1, 78, 6>(y));
+        CONCAT8_1.forward(view::<_, 1, 78, 2>(&lo[0..156]), view_mut::<_, 1, 78, 6>(y));
     }
-    hook.after(8, &arena[0..468]);
+    hook.after(8, &arena[624..1092]);
     hook.before(9);
     {
-        let (lo, rest) = arena.split_at_mut(468);
-        let (y, _) = rest.split_at_mut(468);
-        PW9.forward(view::<_, 13, 6, 6>(&lo[0..468]), view_mut::<_, 13, 6, 6>(y));
+        let (_, rest) = arena.split_at_mut(156);
+        let (y, hi) = rest.split_at_mut(468);
+        PW9.forward(view::<_, 13, 6, 6>(&hi[0..468]), view_mut::<_, 13, 6, 6>(y));
     }
-    hook.after(9, &arena[468..936]);
+    hook.after(9, &arena[156..624]);
     hook.before(10);
     {
-        let (_, rest) = arena.split_at_mut(0);
-        let (y, hi) = rest.split_at_mut(324);
+        let (lo, rest) = arena.split_at_mut(624);
+        let (y, _) = rest.split_at_mut(324);
         SLICE10.forward(
-            view::<_, 1, 13, 36>(&hi[144..612]),
+            view::<_, 1, 13, 36>(&lo[156..624]),
             view_mut::<_, 1, 9, 36>(y),
         );
     }
-    hook.after(10, &arena[0..324]);
+    hook.after(10, &arena[624..948]);
     hook.before(11);
     {
-        let (lo, rest) = arena.split_at_mut(324);
-        let (y, _) = rest.split_at_mut(324);
-        TRANSPOSE11.forward(view1::<_, 324>(&lo[0..324]), view1_mut::<_, 324>(y));
+        let (_, rest) = arena.split_at_mut(300);
+        let (y, hi) = rest.split_at_mut(324);
+        TRANSPOSE11.forward(view1::<_, 324>(&hi[0..324]), view1_mut::<_, 324>(y));
     }
-    hook.after(11, &arena[324..648]);
+    hook.after(11, &arena[300..624]);
     hook.before(12);
     {
-        let (_, rest) = arena.split_at_mut(324);
+        let (_, rest) = arena.split_at_mut(300);
         let (y, _) = rest.split_at_mut(324);
         for x in y.iter_mut() {
             *x = apply_lut(*x, &LOOKUP12_LUT);
         }
     }
-    hook.after(12, &arena[324..648]);
+    hook.after(12, &arena[300..624]);
     hook.before(13);
     {
-        let (_, rest) = arena.split_at_mut(0);
-        let (y, hi) = rest.split_at_mut(324);
-        PW13.forward(view::<_, 6, 9, 6>(&hi[0..324]), view_mut::<_, 6, 9, 6>(y));
+        let (lo, rest) = arena.split_at_mut(624);
+        let (y, _) = rest.split_at_mut(324);
+        PW13.forward(view::<_, 6, 9, 6>(&lo[300..624]), view_mut::<_, 6, 9, 6>(y));
     }
-    hook.after(13, &arena[0..324]);
+    hook.after(13, &arena[624..948]);
     hook.before(14);
     {
-        let (lo, rest) = arena.split_at_mut(324);
-        let (y, _) = rest.split_at_mut(168);
-        CONV14.forward(view::<_, 6, 9, 6>(&lo[0..324]), view_mut::<_, 4, 7, 6>(y));
+        let layer = CONV14;
+        // `c_3_Conv_quant` writes its output 44 values below its input, over it, 1 row at a time.
+        let band0: QConv2DPerChannel<'_, 6, 3, 3, 6, 1, 1, 0, 0, 0, 0> = QConv2DPerChannel {
+            weights: layer.weights,
+            biases: layer.biases,
+            input_zero_point: layer.input_zero_point,
+            requantizers: layer.requantizers,
+        };
+        for k in 0..4 {
+            if let Some((lo, hi)) = arena.split_at_mut_checked(624 + k * 54) {
+                if let (Some(x), Some(y)) = (
+                    try_view::<_, 3, 9, 6>(hi),
+                    try_view_mut::<_, 1, 7, 6>(lo.get_mut(580 + k * 42..)),
+                ) {
+                    band0.forward(x, y);
+                }
+            }
+        }
     }
-    hook.after(14, &arena[324..492]);
+    hook.after(14, &arena[580..748]);
     hook.before(15);
-    *output = FC15.forward(view1::<_, 168>(&arena[324..492]));
+    *output = FC15.forward(view1::<_, 168>(&arena[580..748]));
     hook.after(15, &output[..]);
     out
 }
@@ -1003,103 +1030,115 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
 pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mut Output) {
     match layer {
         0 => {
-            let (_, rest) = arena.split_at_mut(0);
+            let (_, rest) = arena.split_at_mut(624);
             let (y, _) = rest.split_at_mut(336);
             CONV0.forward(input, view_mut::<_, 8, 7, 6>(y));
         }
         1 => {
-            let (lo, rest) = arena.split_at_mut(720);
-            let (y, _) = rest.split_at_mut(540);
-            PAD1.forward(view::<_, 8, 7, 6>(&lo[0..336]), view_mut::<_, 9, 10, 6>(y));
+            let (_, rest) = arena.split_at_mut(84);
+            let (y, hi) = rest.split_at_mut(540);
+            PAD1.forward(view::<_, 8, 7, 6>(&hi[0..336]), view_mut::<_, 9, 10, 6>(y));
         }
         2 => {
-            let (_, rest) = arena.split_at_mut(0);
-            let (y, hi) = rest.split_at_mut(720);
-            PAD2.forward_channels(view::<_, 9, 10, 6>(&hi[0..540]), view_mut::<_, 9, 10, 8>(y));
+            let (lo, rest) = arena.split_at_mut(624);
+            let (y, _) = rest.split_at_mut(720);
+            PAD2.forward_channels(
+                view::<_, 9, 10, 6>(&lo[84..624]),
+                view_mut::<_, 9, 10, 8>(y),
+            );
         }
         3 => {
-            let (lo, rest) = arena.split_at_mut(720);
-            let (y, _) = rest.split_at_mut(540);
-            SLICE3.forward(view::<_, 90, 8, 1>(&lo[0..720]), view_mut::<_, 90, 6, 1>(y));
+            let (_, rest) = arena.split_at_mut(84);
+            let (y, hi) = rest.split_at_mut(540);
+            SLICE3.forward(view::<_, 90, 8, 1>(&hi[0..720]), view_mut::<_, 90, 6, 1>(y));
         }
         4 => {
-            let (_, rest) = arena.split_at_mut(0);
-            let (y, hi) = rest.split_at_mut(540);
+            let (lo, rest) = arena.split_at_mut(624);
+            let (y, _) = rest.split_at_mut(540);
             PW4.forward(
-                view::<_, 9, 10, 6>(&hi[180..720]),
+                view::<_, 9, 10, 6>(&lo[84..624]),
                 view_mut::<_, 9, 10, 6>(y),
             );
         }
         5 => {
-            let (lo, rest) = arena.split_at_mut(540);
-            let (y, _) = rest.split_at_mut(468);
-            RESIZE5.forward(view::<_, 9, 10, 6>(&lo[0..540]), view_mut::<_, 13, 6, 6>(y));
+            let (_, rest) = arena.split_at_mut(156);
+            let (y, hi) = rest.split_at_mut(468);
+            RESIZE5.forward(view::<_, 9, 10, 6>(&hi[0..540]), view_mut::<_, 13, 6, 6>(y));
         }
         6 => {
-            let (lo, rest) = arena.split_at_mut(1320);
-            let (y, _) = rest.split_at_mut(156);
-            SLICE6.forward(
-                view::<_, 78, 6, 1>(&lo[540..1008]),
-                view_mut::<_, 78, 2, 1>(y),
-            );
+            let (_, rest) = arena.split_at_mut(0);
+            let (y, hi) = rest.split_at_mut(156);
+            SLICE6.forward(view::<_, 78, 6, 1>(&hi[0..468]), view_mut::<_, 78, 2, 1>(y));
         }
         7 => {
-            let (lo, rest) = arena.split_at_mut(1008);
+            let (lo, rest) = arena.split_at_mut(1092);
             let (y, _) = rest.split_at_mut(312);
             SLICE7.forward(
-                view::<_, 78, 6, 1>(&lo[540..1008]),
+                view::<_, 78, 6, 1>(&lo[156..624]),
                 view_mut::<_, 78, 4, 1>(y),
             );
         }
         8 => {
-            let (_, rest) = arena.split_at_mut(0);
+            let (lo, rest) = arena.split_at_mut(624);
             let (y, hi) = rest.split_at_mut(468);
-            CONCAT8_0.forward(
-                view::<_, 1, 78, 4>(&hi[540..852]),
-                view_mut::<_, 1, 78, 6>(y),
-            );
-            CONCAT8_1.forward(
-                view::<_, 1, 78, 2>(&hi[852..1008]),
-                view_mut::<_, 1, 78, 6>(y),
-            );
+            CONCAT8_0.forward(view::<_, 1, 78, 4>(&hi[0..312]), view_mut::<_, 1, 78, 6>(y));
+            CONCAT8_1.forward(view::<_, 1, 78, 2>(&lo[0..156]), view_mut::<_, 1, 78, 6>(y));
         }
         9 => {
-            let (lo, rest) = arena.split_at_mut(468);
-            let (y, _) = rest.split_at_mut(468);
-            PW9.forward(view::<_, 13, 6, 6>(&lo[0..468]), view_mut::<_, 13, 6, 6>(y));
+            let (_, rest) = arena.split_at_mut(156);
+            let (y, hi) = rest.split_at_mut(468);
+            PW9.forward(view::<_, 13, 6, 6>(&hi[0..468]), view_mut::<_, 13, 6, 6>(y));
         }
         10 => {
-            let (_, rest) = arena.split_at_mut(0);
-            let (y, hi) = rest.split_at_mut(324);
+            let (lo, rest) = arena.split_at_mut(624);
+            let (y, _) = rest.split_at_mut(324);
             SLICE10.forward(
-                view::<_, 1, 13, 36>(&hi[144..612]),
+                view::<_, 1, 13, 36>(&lo[156..624]),
                 view_mut::<_, 1, 9, 36>(y),
             );
         }
         11 => {
-            let (lo, rest) = arena.split_at_mut(324);
-            let (y, _) = rest.split_at_mut(324);
-            TRANSPOSE11.forward(view1::<_, 324>(&lo[0..324]), view1_mut::<_, 324>(y));
+            let (_, rest) = arena.split_at_mut(300);
+            let (y, hi) = rest.split_at_mut(324);
+            TRANSPOSE11.forward(view1::<_, 324>(&hi[0..324]), view1_mut::<_, 324>(y));
         }
         12 => {
-            let (_, rest) = arena.split_at_mut(324);
+            let (_, rest) = arena.split_at_mut(300);
             let (y, _) = rest.split_at_mut(324);
             for x in y.iter_mut() {
                 *x = apply_lut(*x, &LOOKUP12_LUT);
             }
         }
         13 => {
-            let (_, rest) = arena.split_at_mut(0);
-            let (y, hi) = rest.split_at_mut(324);
-            PW13.forward(view::<_, 6, 9, 6>(&hi[0..324]), view_mut::<_, 6, 9, 6>(y));
+            let (lo, rest) = arena.split_at_mut(624);
+            let (y, _) = rest.split_at_mut(324);
+            PW13.forward(view::<_, 6, 9, 6>(&lo[300..624]), view_mut::<_, 6, 9, 6>(y));
         }
         14 => {
-            let (lo, rest) = arena.split_at_mut(324);
-            let (y, _) = rest.split_at_mut(168);
-            CONV14.forward(view::<_, 6, 9, 6>(&lo[0..324]), view_mut::<_, 4, 7, 6>(y));
+            {
+                let layer = CONV14;
+                // `c_3_Conv_quant` writes its output 44 values below its input, over it, 1 row at a time.
+                let band0: QConv2DPerChannel<'_, 6, 3, 3, 6, 1, 1, 0, 0, 0, 0> =
+                    QConv2DPerChannel {
+                        weights: layer.weights,
+                        biases: layer.biases,
+                        input_zero_point: layer.input_zero_point,
+                        requantizers: layer.requantizers,
+                    };
+                for k in 0..4 {
+                    if let Some((lo, hi)) = arena.split_at_mut_checked(624 + k * 54) {
+                        if let (Some(x), Some(y)) = (
+                            try_view::<_, 3, 9, 6>(hi),
+                            try_view_mut::<_, 1, 7, 6>(lo.get_mut(580 + k * 42..)),
+                        ) {
+                            band0.forward(x, y);
+                        }
+                    }
+                }
+            }
         }
         15 => {
-            *output = FC15.forward(view1::<_, 168>(&arena[324..492]));
+            *output = FC15.forward(view1::<_, 168>(&arena[580..748]));
         }
         _ => {}
     }

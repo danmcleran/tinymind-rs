@@ -24,6 +24,7 @@
 #include "adapt_fields.hpp"
 #include "adapt_pools.hpp"
 #include "adapt_gelu.hpp"
+#include "adapt_gelu_mid.hpp"
 #include "adapt_digits.hpp"
 #include "adapt_tflite_digits.hpp"
 
@@ -149,6 +150,7 @@ int main()
 {
     RUN_CASE(pools)
     RUN_CASE(gelu)
+    RUN_CASE(gelu_mid)
     RUN_CASE(digits)
     RUN_CASE(tflite_digits)
     return 0;
