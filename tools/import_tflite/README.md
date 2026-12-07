@@ -10,8 +10,7 @@ Two tools that turn an int8 (or, the importer, a 16x8) TensorFlow Lite model int
   bit for bit. Use this one.
 - `tflite_translator.py`, the **TFLite translator**: a port of tinymind (C++)'s
   MLPerf benchmark translator. The board benchmark's MLPerf Tiny
-  keyword-spotting and ResNet-8 models come from it, and it also takes `PAD`,
-  which the importer does not.
+  keyword-spotting and ResNet-8 models come from it.
 
 ## The TFLite importer
 
@@ -105,10 +104,28 @@ of tinymind (C++)'s code generator.
 | `RESHAPE`, `SQUEEZE`, `EXPAND_DIMS` | nothing: the output is the input |
 | `QUANTIZE` / `DEQUANTIZE` at a float input / output | dropped (see above) |
 | `SHAPE` arithmetic feeding a `RESHAPE` (Keras' Flatten) | ignored |
+| `SUB` (same shapes, or a constant or broadcast operand on either side) | `QSub` / `QSubBroadcast` |
+| `MAXIMUM`, `MINIMUM` (same grid on both sides) | `QMinMaxBroadcast` |
+| `LEAKY_RELU` | a 256-entry table of TFLite Micro's results |
+| `PRELU` (one slope per channel, per element or for the whole tensor) | `QPRelu` |
+| `PAD`, `PADV2` (height, width and channels; PADV2's constant value) | `QPad2D` (`forward_channels` for a channel pad) |
+| `REDUCE_MAX`, `ARG_MAX` along one axis | `QReduceMax`, `QArgMax` (the model's output as int8 indices) |
+| `RESIZE_NEAREST_NEIGHBOR`, `RESIZE_BILINEAR` (every mode TFLite Micro runs) | `QResizeNearest2D`, `QResizeBilinear2D` |
+| `SPLIT`, `SPLIT_V`, `SLICE`, `STRIDED_SLICE` | one `QSlice` per output |
+| `TRANSPOSE` | `QTranspose` |
+| `BATCH_MATMUL` (of two activations, or by a constant) | `QBatchMatMul` |
+| `UNIDIRECTIONAL_SEQUENCE_LSTM` (a Keras LSTM) | `QLstmSequence` |
+| `SVDF` | `QSvdf`, its history in the module's `State` (below) |
 
 with the fused activations `NONE`, `RELU`, `RELU6` and `RELU_N1_TO_1`, which
 become the clamps of the layer's requantizers. Anything else is refused with
 an error naming the operator.
+
+A model with an `SVDF` layer is **stateful**: the module has a `State` that
+holds each SVDF's history between frames, which the caller owns and passes
+to `forward(&input, &mut state, &mut arena)` (and to `forward_with_hook` and
+`forward_layer`), and a `reset` that writes TFLite Micro's initial state.
+These layers run in the arena form only.
 
 A **16x8 model** (TFLite's
 `EXPERIMENTAL_TFLITE_BUILTINS_ACTIVATIONS_INT16_WEIGHTS_INT8`: int16
@@ -216,17 +233,30 @@ softmax covers more than one frame.
   against tinymind (C++)'s `step` and against `forward` over each window.
   Planted mistakes (a history slid one value short, the state reset to 0
   instead of the zero point, a hook given the previous layer's output,
-  `forward_layer` skipping a layer) each fail it. Each of the four
-  non-streaming models is also imported with 2-bit palettized weights (per
+  `forward_layer` skipping a layer) each fail it. Each of the eleven
+  non-streaming int8 models is also imported with 2-bit palettized weights (per
   tensor for the MLP) and compared, layer by layer, with tinymind (C++)'s
   importer given the same options; ignoring `--palette-per-tensor` fails it.
   Each is also imported with `--weights-blob` (the CNN palettized too): our
   blob must be the bytes tinymind (C++)'s importer writes, and the module
   bound from it must give every layer's output of tinymind (C++)'s blob
   model. A planted zero point in the blob form's MEAN or RELU fails it.
+- `test_import_tflite.py` also checks tinymind (C++) v24.0's operators
+  against tinymind (C++)'s importer and TFLite Micro: two LSTM models
+  (stacked Keras LSTMs with the slices around them; a clipped cell) and five
+  SVDF models (int8 and int16 state, ranks 1 to 3, a chain of two), run as
+  one stream from `reset`, plus `elementwise`, `constants`, `resizes` and
+  `layout` models and their blob and palettized forms. Every arena module's
+  `ARENA_BYTES` must equal tinymind (C++)'s `kModelArenaSize`, and four models
+  are also imported with `--overlap-all` at band heights 1 and 2. Planted
+  mistakes (the LSTM's cell clip ignored, no `reset`, an int8 SVDF state
+  saturating instead of wrapping, a PReLU's requantizers swapped, a pad's
+  front and back swapped, a resize's half-pixel flag dropped, an overlapped
+  band's input split one row late) each fail it.
 - The ONNX importer's `tests/onnx_layers_golden.rs` checks the back end's
-  records of tinymind (C++) v21.0 (general and transposed convolutions,
-  padded pools, broadcast operations, concatenation, hard-swish, GELU), which the
+  records of tinymind (C++) v21.0 to v24.0 (general and transposed
+  convolutions, padded pools, broadcast operations, concatenation,
+  hard-swish, GELU, and v24.0's elementwise and layout operators), which the
   TFLite front end shares.
 - `test_import_tflite.py` builds two SSD detectors with `tflite_build.py`
   (a one-map model with a background column and fast NMS, 288 anchors; a
