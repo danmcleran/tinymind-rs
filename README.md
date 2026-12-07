@@ -26,14 +26,16 @@ networks of the same depths that are just their weights, int8
 affine-quantized inference (the TFLite/CMSIS-NN model: requantizer, dense layer,
 2D convolution (standard, depthwise and pointwise; dilated, grouped or with a
 depth multiplier; transposed, for upsampling), pooling (also padded),
-elementwise addition (for residual connections) and multiplication, either
-with a broadcast scalar or per-channel operand, padding, concatenation of any
-number of inputs, quantized
+elementwise addition (for residual connections), subtraction, multiplication,
+maximum and minimum, either with a broadcast scalar or per-channel operand,
+PReLU, padding (along the channels too), concatenation of any
+number of inputs, the maximum and arg-max along an axis, quantized
 ReLU, activation tables, a softmax that is bit-exact with TFLite's, LSTM and
-GRU cells, int4 weights packed two per byte, palettized weights (1- to 7-bit
+GRU cells, TFLite's integer LSTM over a whole sequence and SVDF, slices,
+transposes, nearest and bilinear resizing, batched matrix products, int4 weights packed two per byte, palettized weights (1- to 7-bit
 indices into tables of int8 values, as TFLite Micro's LUT compression), weight
 blobs (a generated model's trained values bound at run time from one byte
-image, tinymind (C++)'s format), and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution and depthwise layers with `i64` or `i32` biases, max and average pooling, addition, activation tables, softmax, and TFLite Micro's int16 sigmoid, tanh and softmax), SSD detection post-processing (TFLite's, with TFLite Micro's results), on-device training of a frozen int8 network (backward passes, sparse SGD in `f32`, `f64` or fixed point), a fixed-point log-mel spectrogram and MFCC front end, int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and a diagonal Gaussian mixture), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
+image, tinymind (C++)'s format), and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution and depthwise layers with `i64` or `i32` biases, max and average pooling, addition, activation tables, softmax, and TFLite Micro's int16 sigmoid, tanh and softmax), SSD detection post-processing (TFLite's, with TFLite Micro's results), on-device training of a frozen int8 network (backward passes, sparse SGD in `f32`, `f64` or fixed point), test-time adaptation of int8 convolutions to a drifting input (integer only), a fixed-point log-mel spectrogram and MFCC front end, int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and a diagonal Gaussian mixture), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
 
 The library is `no_std` by default. The `std` feature adds host-side calibration
 helpers (`int8::calibration`, `int16x8::calibration`) that turn float scales into
@@ -361,8 +363,8 @@ set.
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
 | `tools/import_pytorch/` | `apps/import_pytorch/tinymind_import.py`: the PyTorch importer, emitting Rust |
-| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`, including the general, transposed and grouped convolutions, padded pools, broadcast and constant additions and multiplications, concatenations and hard-swish of tinymind (C++) v21.0, GELU of v22.0, and v24.0's `Sub`, `Max`, `Min`, `PRelu`, `LeakyRelu`, `Pad`, `Resize`, `Split`, `Slice`, `Transpose`, `MatMul` of two activations, `ReduceMax` and `ArgMax` (arena form); with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; with `weights_blob`, a module that binds its trained values at run time from a weight blob, and the blob (tinymind (C++)'s format, written by its code generator's writer, unchanged); with `trainable=`, a module that trains chosen layers on the device (`backward`, through `int8::train`, planned by its code generator's training planner, unchanged); with `adapt=`, a module that adapts chosen convolutions to a drifting input at test time (`calibrate`, `forward_adapted`, through `int8::QTtaAdapter`, checked by its code generator's `plan_adaptation`, unchanged); `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
-| `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 and 16x8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call, dilated, grouped, depth-multiplier and transposed convolutions, broadcast and constant additions and multiplications, concatenations, hard-swish and padded pools as tinymind (C++) v21.0's importer takes them, GELU (v22.0), and of v24.0 Keras LSTMs (UNIDIRECTIONAL_SEQUENCE_LSTM with its STRIDED_SLICE and SLICE ops), SVDF (a stateful module: `State`, `reset`), SUB, MAXIMUM, MINIMUM, LEAKY_RELU, PRELU, PAD and PADV2 along the channels, REDUCE_MAX, ARG_MAX, RESIZE_NEAREST_NEIGHBOR, RESIZE_BILINEAR, SPLIT, SPLIT_V, TRANSPOSE and BATCH_MATMUL, with `--palette-bits` palettized weights, with `--weights-blob` a module bound at run time from the weight blob it also writes, with `--train` a module that trains chosen layers on the device, and SSD detectors ending in TFLite's detection post-processing; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
+| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`, including the general, transposed and grouped convolutions, padded pools, broadcast and constant additions and multiplications, concatenations and hard-swish of tinymind (C++) v21.0, GELU of v22.0, and v24.0's `Sub`, `Max`, `Min`, `PRelu`, `LeakyRelu`, `Pad`, `Resize`, `Split`, `Slice`, `Transpose`, `MatMul` of two activations, `ReduceMax` and `ArgMax` (arena form); with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; with `weights_blob`, a module that binds its trained values at run time from a weight blob, and the blob (tinymind (C++)'s format, written by its code generator's writer, unchanged); with `trainable=`, a module that trains chosen layers on the device (`backward`, through `int8::train`, planned by its code generator's training planner, unchanged); with `adapt=`, a module that adapts chosen convolutions to a drifting input at test time (`calibrate`, `forward_adapted`, through `int8::QTtaAdapter`, checked by its code generator's `plan_adaptation`, unchanged); with `overlap=` (on by default) and `overlap_band_rows=`, an arena where a convolution or pool writes its output over an input that dies with it, run in bands of output rows (its code generator's `overlap_displacement`, unchanged); `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
+| `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py` and `tflite_flatbuffer.py`: the int8 and 16x8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call, dilated, grouped, depth-multiplier and transposed convolutions, broadcast and constant additions and multiplications, concatenations, hard-swish and padded pools as tinymind (C++) v21.0's importer takes them, GELU (v22.0), and of v24.0 Keras LSTMs (UNIDIRECTIONAL_SEQUENCE_LSTM with its STRIDED_SLICE and SLICE ops), SVDF (a stateful module: `State`, `reset`), SUB, MAXIMUM, MINIMUM, LEAKY_RELU, PRELU, PAD and PADV2 (height, width and channels), REDUCE_MAX, ARG_MAX, RESIZE_NEAREST_NEIGHBOR, RESIZE_BILINEAR, SPLIT, SPLIT_V, TRANSPOSE and BATCH_MATMUL, with `--palette-bits` palettized weights, with `--weights-blob` a module bound at run time from the weight blob it also writes, with `--train` a module that trains chosen layers on the device, with `--adapt` one that adapts chosen convolutions at test time, with `--no-overlap`, `--overlap-all` and `--overlap-band-rows` the arena's overlap options, and SSD detectors ending in TFLite's detection post-processing; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
 | `tools/import_trees/` | `apps/import_trees/tinymind_import_trees.py`: the scikit-learn / XGBoost / LightGBM tree importer (scikit-learn's `IsolationForest` as a path-length ensemble), emitting Rust |
 | `examples/imported_trees.rs` | two models written by that importer, checked against tinymind (C++)'s importer + C++ runtime |
 | `examples/imported_cnn.rs` | two convolutional models written by the PyTorch importer, checked against tinymind (C++)'s importer + C++ runtime |
@@ -631,15 +633,19 @@ the int8 quantization tiers, SIMD backends, and so on.
   models that use every operator and fused activation it takes (stride 2,
   SAME and VALID padding, per-channel and per-tensor weights, MEAN with and
   without kept dimensions, a softmax with beta 0.5, float inputs and outputs,
-  two models streaming over time, four 16x8 models, a GELU model, and two SSD
+  two models streaming over time, four 16x8 models, a GELU model, two SSD
   detectors ending in TFLite's detection post-processing, compared detection
-  for detection) and imports each with this importer and
+  for detection, and v24.0's operators: two Keras LSTM models, five SVDF
+  models run as one stream from `reset`, and elementwise, constant-operand,
+  resize, layout and overlap models) and imports each with this importer and
   with tinymind (C++)'s, whose `model.hpp` it builds; every output byte must
   be equal, every layer's output too (through the hooks), `forward_layer`
   must give `forward`'s output, `step` must give tinymind (C++)'s `step`
   outputs frame by frame and `forward`'s over each window, and, with the
   `tflite-micro` package installed (Python 3.12), the outputs must equal
-  TFLite Micro's. Planted defects (a clamp dropped from a per-channel
+  TFLite Micro's. Every arena module's `ARENA_BYTES` must equal
+  tinymind (C++)'s `kModelArenaSize`, and four models are also imported with
+  `--overlap-all` at band heights 1 and 2. Planted defects (a clamp dropped from a per-channel
   requantizer, an average pool or an addition, MEAN's zero point added, the
   softmax's beta ignored, a history slid one value short, the state reset to
   0, a hook given the wrong layer's output, `forward_layer` skipping a layer)
@@ -691,19 +697,26 @@ the int8 quantization tiers, SIMD backends, and so on.
   panic on any bytes, that its CRC-32 equals the bitwise one, that
   `QValueRoundUp`'s multiply rounds half up, `mul_int` wraps the exact product
   and a training step rounds the exact product of its raw words half away from
-  zero, and that the training passes of every int8 layer and pool never panic.
+  zero, that the training passes of every int8 layer and pool never panic,
+  that the sequence LSTM, the SVDF, subtraction, PReLU, resizing, batched
+  products and the test-time adapter never panic, that a slice copies its
+  window, a transpose moves every element to its place, the reductions and
+  MAXIMUM / MINIMUM pick the right values and bilinear resizing keeps a
+  constant map constant, and that the adapter's rounding shift is exact, its
+  scales stay in range and its requantizers are normalized.
 - `ci/panic-never` is a Cortex-M firmware image that calls every public function
   (the training passes of `int8::train` included) and every generated
   inference example model's `forward` (and the streaming model's
-  `reset` and `step`, the hooks and `forward_layer`, and a weight-blob module's `bind_weights`), and whose panic handler is an undefined symbol, so CI fails to link it if any
+  `reset` and `step`, the hooks and `forward_layer`, a weight-blob module's `bind_weights`, and an adaptive model's `calibrate` and `forward_adapted`), and whose panic handler is an undefined symbol, so CI fails to link it if any
   panic path survives optimisation (M0+ and M4F, three optimisation levels).
 - `scripts/qemu-bench.sh` runs the on-board checks in `bench/` under QEMU, on a
   Cortex-M4 and a Cortex-M0 (the boards' instruction sets), at three
   optimisation levels: every workload's output hash (the int8 MLP and CNNs,
   the MLPerf models, xor training, the anomaly demo, the FFT, the fine-tuning heads, the trees,
   the log-mel and anomaly-score features benchmark, the digits CNN from ONNX in int8, int4, palettized and 16x8, and bound from its weight blob,
-  the MobileNetV3 from TFLite, detection post-processing and the digits CNN's
-  on-device training in `f32` and Q12.20) must match, as
+  the MobileNetV3 from TFLite, detection post-processing, the digits CNN's
+  on-device training in `f32` and Q12.20 and its test-time adaptation, `tta`,
+  with `tta-small` on the Cortex-M0) must match, as
   on the boards. It also runs the convolution and pooling, LSTM, decision-tree
   and Q-learning sweeps on Cortex-M, along with the addition, composition,
   softmax, FFT, 16x8, int4, anomaly-score and log-mel sweeps, the general and

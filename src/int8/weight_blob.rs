@@ -9,8 +9,8 @@
 //! grids) from a `Params` struct, and a `bind_weights` that checks a blob
 //! with [`check_weight_blob`] and fills `Params` from it. The int8 arrays
 //! (weights, palette tables, activation tables) are borrowed from the blob in
-//! place, so they stay in flash; `i32` values, requantizers and palette
-//! indices are decoded into `Params` (RAM), field by field from little-endian
+//! place, so they stay in flash; `i32` and `i16` values, requantizers and
+//! palette indices are decoded into `Params` (RAM), field by field from little-endian
 //! bytes, so the blob needs no alignment.
 //!
 //! The format is tinymind (C++)'s, byte for byte, so a blob written by either
