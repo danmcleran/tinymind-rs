@@ -747,12 +747,19 @@ band shape (a padded 3x3 layer: 3). An avg pool's middle bands lose PL/PR
 only if those are 0, then take the unpadded path, whose clamp differs from
 the padded one only when qmin > qmax (never in an imported model).
 
-**C++ one-row bug (reported 2026-12-05, not fixed at ac3e306):** the C++
-planner overlaps a one-output-row layer at gap 0, and its model.hpp fails
-its own static_assert; ours raises ValueError ("... generate the model with
-overlap=False"). `test_import_tflite.py` runs `pools` and `stream_w`
-(OVERLAP_REFUSED) with overlap off on both sides and asserts ours refuses
-them with it on. When the fix lands, drop OVERLAP_REFUSED.
+**C++ one-row bug, fixed by tinymind #364 (`fea11b1`, ported 2026-12-06):**
+at ac3e306 the C++ planner overlapped a one-output-row layer at gap 0 and
+its model.hpp failed its own static_assert; ours raised ValueError ("...
+generate the model with overlap=False"), and `test_import_tflite.py` ran
+`pools` and `stream_w` (OVERLAP_REFUSED) with overlap off. #364 changes two
+lines of `overlap_displacement` (verbatim range re-applied): such a layer
+now needs a whole output row, which equals its output size, so it is not
+"overlapped" at all and takes the ordinary split path; no emitter change.
+OVERLAP_REFUSED and the refusal check are gone; both models run with
+overlap on on both sides (arena = kModelArenaSize). The ValueError stays
+for any other plan below the kernel's displacement. #364's resize-test
+change (23 x 17 half-pixel nearest) is what our `resizes` model already
+did (step 3 deviation, now none).
 
 Checks: onnx_layers goldens regenerated from the C++ (only `arena=` changed:
 pools 1512 -> 924, maxpools_16x8 3024 -> 1848, gelu_blob 280 -> 232, ...);
