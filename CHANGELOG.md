@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
 ### Added
 
 - Test-time adaptation of int8 convolutions, from tinymind (C++) v24.0
@@ -114,6 +116,9 @@ break the API).
   of output rows, each the layer's own kernel over two separate slices of
   the arena, so the outputs are unchanged, bit for bit. `overlap=False`
   (`--no-overlap`) keeps the previous plan.
+- `QPad2D`'s two new const parameters (above) have defaults, so existing
+  code compiles unchanged, but a new type parameter is not a pure addition
+  under semver, so this release is 0.4.0 rather than 0.3.14.
 
 ## [0.3.13] - 2026-12-03
 
@@ -1171,7 +1176,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.13...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.13...v0.4.0
 [0.3.13]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.10...v0.3.11
