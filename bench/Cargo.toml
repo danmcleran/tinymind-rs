@@ -73,6 +73,13 @@ digits-palette = []
 # is timed too.
 digits-blob = []
 mnv3 = []
+# tinymind (C++)'s tier1 test-time adaptation workload: the adaptive digits
+# model (examples/common/onnx_digits_adapt_model.rs) calibrated on the clean
+# test digits and adapted to drifted ones.
+tta = []
+# The L031's form (its 32 KB of flash, as the C++'s TTA_BOARD_SMALL):
+# forward_adapted alone, the targets from the host's calibration.
+tta-small = ["tta"]
 # tinymind (C++)'s tier1 detection workload: QDetectionPostProcess over a
 # 192-anchor detector, fast and regular NMS; detect-ssd adds SSD MobileNet
 # v1's 1,917 anchors x 90 classes (F411 only, as the C++).

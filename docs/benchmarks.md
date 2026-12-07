@@ -31,6 +31,7 @@ The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2
 | log-mel frame, MFCCs, k-means and Gaussian anomaly scores, k-means learning: hashes equal tinymind (C++)'s | match | match |
 | digits CNN generated from ONNX, int8, int4, palettized and 16x8, and int8 bound from its weight blob: hashes equal tinymind (C++)'s | match | match |
 | MobileNetV3 generated from TFLite: output hash equals TFLite Micro's | match | does not fit |
+| test-time adaptation of the digits CNN: targets calibrated on the board and adapted outputs equal tinymind (C++)'s | match | match (targets from the host) |
 | detection post-processing, 192 anchors, fast and regular NMS: hashes equal tinymind (C++)'s | match | match |
 | detection post-processing, SSD MobileNet v1 shape (1,917 anchors x 90 classes): hash equals tinymind (C++)'s | match | does not fit |
 | on-device training of the digits CNN, six methods with `f32` and Q12.20 deltas: the trained model's hashes equal tinymind (C++)'s | match | biases only (the others do not fit its RAM) |
@@ -184,6 +185,17 @@ The int8 model's code bound at run time from its weight blob in flash (tinymind 
 
 Bound from the blob the model takes 16% more cycles than its int8 module on the M4F and 8% more on the M0+ (the C++: 0.5% and 8%): its weights and requantizers are run-time data, which the compiler can no longer fold into the code. That also grows the code: the L031 image is 42.6 KB at `opt-level = 3`, more than its 32 KB, so it is built at 2 (28.5 KB), against tinymind (C++)'s `-O2` figures, and the int8 row beside it is built the same way.
 
+Test-time adaptation (`int8::QTtaAdapter`, the importers' `adapt=`): the int8 model with its four convolutions adapted to a drifting sensor, as tinymind (C++)'s on-board benchmark runs it. The F411 calibrates on 8 clean digits and gets the host's targets; both boards then adapt to a drifted copy of the digits and give tinymind (C++)'s outputs. The L031 holds `forward_adapted` alone, as the C++'s, and only at `opt-level = 2` (32,744 bytes), so it is compared with tinymind (C++)'s `-O2` figures. Measured 2026-12-06.
+
+| Median cycles | F411 Rust, opt 3 | F411 C++ `-O3` | L031 Rust, opt 2 | L031 C++ `-O2` |
+|---|---:|---:|---:|---:|
+| `forward` | **288,621** | 440,221 | | |
+| `calibrate`, a clean frame | **496,817** | 538,222 | | |
+| `forward_adapted`, observing the frame | **555,604** | 560,572 | 1,374,516 | **1,163,952** |
+| `forward_adapted`, not observing | **301,742** | 438,990 | 836,189 | **790,783** |
+
+The adapted parameters and statistics take 1,344 bytes, the targets 640, the calibration 672, as tinymind (C++)'s. Observing a frame (each adapted layer's statistics at every fourth output pixel, then new requantizers and biases) costs 254k cycles on the M4F against the C++'s 122k, so with every frame observed the two are level there; observe one frame in N to spread it. tinymind (C++)'s DSP build runs `forward_adapted` in 287,965 cycles observing and 164,494 not.
+
 The palettized model's weights take 1,678 bytes against 3,408 in int8. Each convolution decodes its weights onto the stack and runs the int8 kernel, and the dense layer decodes one row at a time; with weights that are run-time data rather than constants the compiler can fold in, the convolutions take a little longer than the int8 model's. The MobileNetV3 image is 94,628 bytes on the F411 (tinymind (C++)'s, 62,096), 21,738 of them weights; at more than 32 KB neither fits the L031.
 
 ## Detection post-processing and on-device training
@@ -200,6 +212,19 @@ tinymind (C++)'s on-board detection and training workloads, every hash matching 
 | training the biases: `backward` (f32 / Q12.20) | **54,626 / 40,040** | 69,851 / 53,526 | | |
 
 On the M4F, detection decodes each box in double arithmetic (the result must equal TensorFlow Lite Micro's), and the chip's FPU is single-precision, so each double operation is a library call. Rust's routines are generic Rust and take about twice the cycles of the hand-written assembly in the C++ toolchain's libgcc (1,000 multiply-adds: 320,796 against 164,040), which is the gap: linked with libgcc's routines instead (see [Settings for your own build](#settings-for-your-own-build)), the Rust takes 79,937, 84,923 and 3,817,734 cycles, 6% more, 4.4% fewer and 4.2% more than the C++. On the M0+, where every float operation is a library call on both sides, the Rust takes 4 to 6% more. The generated training `forward` takes 29% fewer cycles than the C++'s; `backward` takes from 9% more (head) to 22% fewer (biases) with `f32` deltas, and from 35% more (head) to 25% fewer (biases) with Q12.20 ones. On the L031 only the biases-only training fits the 8 KB of RAM (its Q12.20 `backward` takes 80,662 cycles, the C++'s 372,237); the other methods' generated code needs more stack than the C++'s. Every method and the per-image details: `bench/README.md`.
+
+## Overlapped layers
+
+The importers' arena plan lets a convolution or pool write its output over an input that dies with it (`overlap=True`, the default, as tinymind (C++) v24.0), run in bands of output rows. Measured on the F411 with importer modules of two MLPerf Tiny models (2026-12-06; every hash matched):
+
+| Model | Arena | Median cycles |
+|---|---:|---:|
+| ResNet-8, `overlap=False` | 49,152 B | **57,801,819** |
+| ResNet-8, default (10 layers in bands) | **33,792 B** | 60,022,390 |
+| streaming wake word `forward`, default (no layer overlaps) | 6,656 B | **3,551,210** |
+| same, `overlap="all"` (depthwise and pointwise layers in bands too) | **4,008 B** | 4,628,997 |
+
+ResNet-8 needs 24% less RAM in all (arena and stack) for 3.8% more cycles and 18 KB more code (a kernel copy per band shape). Banding depthwise and pointwise layers (`overlap="all"`, opt-in) cost the wake word model 30%: choose it when RAM, not time, is short.
 
 ## MLPerf Tiny streaming wake word
 

@@ -548,6 +548,10 @@ the int8 quantization tiers, SIMD backends, and so on.
   learned and calibrated as a device would, and every workload hash must equal
   those tinymind (C++)'s `gen_tables.cpp` writes; `bench/` runs the same
   workload on the boards.
+- `tests/tta_bench.rs` runs tinymind (C++)'s on-board test-time adaptation
+  benchmark on the host: calibrating the adaptive digits model on
+  `gen_tables.cpp`'s 8 test digits gives its targets, and adapting to a
+  drifted copy of them gives its output hash; `bench/` runs it on the boards.
 - `tests/head_sweep.rs` checks the fine-tuning heads against tinymind (C++)'s
   `DenseHead` and `PrototypeHead`: nine dense heads (Q16.16, Q8.8, `f64` and
   `f32`; both losses; logits far beyond the exp table; sums that wrap in Q8.8)

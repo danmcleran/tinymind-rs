@@ -137,6 +137,9 @@ fn features_tables() -> String {
         ("DIGIT_PIXELS", "kDigitPixels", "u8", 64),
         // The digits model's weight blob, which the digits-blob image binds.
         ("DIGITS_BLOB", "kDigitsBlob", "u8", 0),
+        // The adaptive digits model's clean-data targets (the C++ struct's
+        // int64 words), which the tta image's calibration must reproduce.
+        ("TTA_TARGETS", "kTtaTargets", "i64", 0),
         // The small detector (192 anchors, 4 input sets) and the tables every
         // detector shares.
         ("DET_SMALL_ANCHORS", "kDetSmallAnchors", "f32", 4),
@@ -152,7 +155,10 @@ fn features_tables() -> String {
         let v: Vec<String> = values(cpp)
             .into_iter()
             .map(|x| {
-                let x = x.trim_end_matches('f').to_string();
+                // `f` on a float, `LL` on an int64.
+                let x = x
+                    .trim_end_matches(if float { 'f' } else { 'L' })
+                    .to_string();
                 if float && !x.contains(['.', 'e', 'E']) {
                     x + ".0"
                 } else {
@@ -190,6 +196,7 @@ fn features_tables() -> String {
         "HASH_16X8",
         "HASH_PALETTE",
         "HASH_MNV3",
+        "HASH_TTA",
         "HASH_DET_FAST",
         "HASH_DET_REGULAR",
         "HASH_DET_SSD",

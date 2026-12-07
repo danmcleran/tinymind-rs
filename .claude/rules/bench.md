@@ -1,6 +1,8 @@
 ---
 paths:
   - "bench/**"
+  - "tests/tta_bench.rs"
+  - "tests/sweeps/tta_bench.rs"
 ---
 
 # On-board checks (`bench/`)
@@ -305,3 +307,37 @@ routines are soft-fp C (muldf3.o etc., need __clzsi2): L031 detect image
 overflowed flash by 1,144 B with them; not measured. Bench default stays
 Rust's routines (users get those); libgcc is a documented recipe and an
 extra column. Raw: session scratchpad `detfix/`, `detprof/`.
+
+2026-12-06, tier1 `tta` / `tta-small` (#357; v24.0 plan step 5's board
+timings). Helpers `tests/sweeps/tta_bench.rs` (driftInput8, calibrateDigits,
+hashDigitsAdapted, kTtaTargets word order = per layer mean_q16 then var_q8,
+`const fn targets_from_words`), host check `tests/tta_bench.rs` (targets ==
+kTtaTargets, hash == HASH_TTA 0x40B50EEA, first run; MSRV-skipped: arena
+views). Plants failing it: drift offset 25, momentum 2, observe on odd frames;
+drift rounding +1 for +2 is EQUIVALENT (every input's (x+128)*3 mod 4 is 0 or
+1). build.rs: TTA_TARGETS (i64, `LL` stripped), HASH_TTA. Arena and frames in
+`cortex_m::singleton!` statics, as the C++'s globals: on the stack the L031
+small image needed 9,080 B (QEMU m0; 5,528 + 1,548 static after). L031
+`tta-small` = forward_adapted only, targets a flash static (C++
+TTA_BOARD_SMALL); 32.6 KB at 3 (overflow 284 B), 32,744 B at 2 (fits with
+24 B to spare after sharing one `expect` message; never-inlining the input
+helpers made it worse): run.sh and CI build it at 2, beside the C++ O2 (no
+C++ L031 O3 raw). F411 opt 3 / C++ O3 / O3 SMLAD: forward 288,621 / 440,221
+/ 165,651; calibrate 496,817 / 538,222 / 266,603; adapted observing 555,604
+/ 560,572 / 287,965; not observing 301,742 / 438,990 / 164,494. L031 opt 2 /
+C++ O2: 1,374,516 / 1,163,952; 836,189 / 790,783. RAM structs = C++ (1,344,
+640, 672). Text F411 51,628 (C++ 50,324), L031 32,744 (29,396). Observing
+costs 2.1x (M4F) / 1.4x (M0+) the C++'s: not tuned (follow-up). With frames
+on the stack the F411 forward was 294,641 (statics moved it to 288,621).
+
+2026-12-06, overlapped layers (step 6), F411 only, not a standing
+workload: importer modules swapped into the mlperf-ic image (temporary
+harness: forward(x, arena) with a singleton arena) and mlperf-sww. ResNet-8
+importer overlap off 57,801,819 cycles, arena 49,152, RAM 49,156 static +
+8,804 stack, text 164,776; default (10 layers banded) 60,022,390 (+3.8%),
+33,792, 33,796 + 9,964, text 182,952 (+18 KB: a kernel copy per band
+shape). SWW forward default 3,551,210 (no overlap), `overlap="all"` 1-row
+4,628,997 (+30%, arena 4,008), 4-row 4,237,441 (4,992). Digits and
+MobileNetV3: no layer overlaps in any mode (arenas unchanged). DS-CNN
+importer: 16,000 -> 11,840 with "all" (not timed). Raw: session scratchpad
+`ovb/`.

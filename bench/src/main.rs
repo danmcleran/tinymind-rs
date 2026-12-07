@@ -46,6 +46,7 @@ mod kws;
     feature = "detect",
     feature = "train",
     feature = "train-q",
+    feature = "tta",
     digits
 )))]
 mod mlp;
@@ -59,6 +60,8 @@ mod sww;
 mod train;
 #[cfg(feature = "trees")]
 mod trees;
+#[cfg(feature = "tta")]
+mod tta;
 #[cfg(any(feature = "xor-q16", feature = "xor-q8"))]
 mod xor;
 
@@ -102,6 +105,7 @@ fn main() -> ! {
         feature = "detect",
         feature = "train",
         feature = "train-q",
+        feature = "tta",
         digits
     )))]
     mlp::run(&mut out);
@@ -111,6 +115,8 @@ fn main() -> ! {
     detect::run(&mut out);
     #[cfg(any(feature = "train", feature = "train-q"))]
     train::run(&mut out);
+    #[cfg(feature = "tta")]
+    tta::run(&mut out);
     #[cfg(feature = "kws")]
     kws::run(&mut out);
     #[cfg(any(feature = "mlperf-kws", feature = "mlperf-ic"))]

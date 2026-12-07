@@ -15,12 +15,15 @@ what to port next, and update it when a step is done.
   3. qresize, qlayout transpose/split, qbatchmatmul (#347, #348) (done, #170);
   4. ONNX importer ops (#352-#354) (done, #171);
   5. test-time adaptation (qtta.hpp, #355-#358): library (#172) and the
-     importers' `adapt=` + the digits `--drift` study (#174) done; left:
-     #357's board timings (bench `tta` workload);
+     importers' `adapt=` + the digits `--drift` study (#174) and #357's board
+     timings (bench `tta`, bench.md 2026-12-06) done. Follow-up: the
+     observing pass costs 2.1x (M4F) / 1.4x (M0+) the C++'s;
   6. in-place codegen (qoverlap.hpp, qbanded.hpp, #359/#360) (done: codegen
      only, overlapped layers as bands of rows; importers.md "Overlapped
      layers"). Left: drop OVERLAP_REFUSED in test_import_tflite.py when the
-     C++ one-row overlap fix lands; board timings of overlapped models.
+     C++ one-row overlap fix lands. Board timings done (bench.md
+     2026-12-06: ResNet-8 -24% RAM for +3.8% cycles; `overlap="all"` +30% on
+     the wake word model, not tuned).
   Skipped: #362 (RVV intrinsics).
 - **v23.0 plan (2026-12-02; tinymind v22.0 + v23.0 = `aeb687c`, #329-#340
   since 63aa6bb).** Dan: "import all relevant features for the next release",
