@@ -445,12 +445,20 @@ mod onnx_layers_tconv;
 #[path = "../../../tests/onnx_layers/tconv_arena.rs"]
 mod onnx_layers_tconv_arena;
 /// tinymind (C++)'s TFLite examples' models, from the TFLite importer: the
-/// digits CNN, the MobileNetV3, and the streaming fault detector
-/// whole-window and one frame per `step`.
+/// digits CNN, the MobileNetV3, the streaming fault detector
+/// whole-window and one frame per `step`, the FOMO digit detector with its
+/// decoder, and micro_speech's keyword model and audio front end (from the
+/// front end importer).
 #[path = "../../../examples/common/tflite_digits_model.rs"]
 mod tflite_digits;
+#[path = "../../../examples/common/tflite_fomo_digits_model.rs"]
+mod tflite_fomo;
 #[path = "../../../examples/common/tflite_mobilenet_v3_model.rs"]
 mod tflite_mnv3;
+#[path = "../../../examples/common/tflite_micro_speech_model.rs"]
+mod tflite_speech;
+#[path = "../../../examples/common/tflite_micro_speech_frontend.rs"]
+mod tflite_speech_frontend;
 #[path = "../../../examples/common/tflite_streaming_step_model.rs"]
 mod tflite_stream;
 #[path = "../../../examples/common/tflite_streaming_model.rs"]
@@ -2371,6 +2379,43 @@ pub extern "C" fn _start() -> ! {
         black_box(&mut state),
         black_box(&mut stream_arena),
         &mut tflite_stream::NoHook,
+    ));
+    let mut fomo_arena: tflite_fomo::Arena = [0; tflite_fomo::ARENA_BYTES];
+    let fomo_scores = tflite_fomo::forward(
+        &black_box(tflite_fomo::Input::default()),
+        black_box(&mut fomo_arena),
+    );
+    let fomo_decoder = tflite_fomo::FomoDecoder {
+        threshold: black_box(0),
+        min_cells: black_box(1),
+        connect_diagonals: black_box(false),
+    };
+    let mut fomo_workspace = tflite_fomo::FomoWorkspace::new();
+    let mut fomo_found = [tinymind::int8::QFomoDetection::default(); 10];
+    black_box(fomo_decoder.decode(
+        &black_box(fomo_scores),
+        &mut fomo_found,
+        &mut fomo_workspace,
+    ));
+    black_box(&fomo_found);
+    let mut speech_frontend =
+        tflite_speech_frontend::Frontend::new(&tflite_speech_frontend::CONFIG);
+    let mut speech_input = [[[0i8; 1]; tflite_speech_frontend::CHANNELS]; 49];
+    for row in &mut speech_input {
+        let mut features = [0i8; tflite_speech_frontend::CHANNELS];
+        black_box(speech_frontend.process(
+            &black_box([0i16; tflite_speech_frontend::WINDOW_SIZE]),
+            &mut features,
+        ));
+        for (cell, feature) in row.iter_mut().zip(features) {
+            cell[0] = feature;
+        }
+    }
+    speech_frontend.reset();
+    let mut speech_arena: tflite_speech::Arena = [0; tflite_speech::ARENA_BYTES];
+    black_box(tflite_speech::forward(
+        &black_box(speech_input),
+        black_box(&mut speech_arena),
     ));
     let f = black_box([0i16; imported_forest::NUM_FEATURES]);
     black_box((
