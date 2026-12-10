@@ -162,6 +162,13 @@ class OnnxQuantizedLayer:
                    record; multipliers / shifts then hold the source runtime's
                    own parameters (for Sigmoid / Tanh, TFLite Micro's input
                    multiplier and shift).
+    weight_lut_bits : Conv, DepthwiseConv and Dense: the index width (1 to 7)
+                   when the source stored the weights as a lookup table
+                   (TFLite Micro's DECODE LUT compression), else None. The
+                   code generator then emits palettized layers with that
+                   index width when the codes fit it losslessly.
+    weight_lut_per_channel : with weight_lut_bits, whether the source kept
+                   one value table per channel (True) or one for the tensor.
     """
 
     op_type: str
@@ -192,6 +199,8 @@ class OnnxQuantizedLayer:
     inputs: list = field(default_factory=list)   # Concat: (name, scale, zero point) per input
     activation_bits: int = 8
     time_weight: object = None   # SVDF only: the time weights [filters][memory], int8 or int16
+    weight_lut_bits: object = None   # Conv / DepthwiseConv / Dense: the source's LUT index width
+    weight_lut_per_channel: bool = True
 
 
 # The weight an average pool's depthwise record gives every tap. With weight
@@ -642,17 +651,37 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         layers.append(_finish_weight_layer(kind, label, x_q, x_scale, x_zp, y_name, y_scale, y_zp,
                                            weight, scales, bias, geometry))
 
-    def check_softmax_axis(node, x_name, label):
-        rank = len(shapes.get(x_name, []))
+    def softmax_geometry(node, x_name, label):
+        """The rows a Softmax runs over (and a 4-D map's grid): tinymind's softmax normalizes each
+        row of the last axis in its NHWC layout. A 4-D map's channel axis
+        (ONNX's axis 1) is that axis, one row per pixel; any other axis of a
+        4-D map is refused, as is a rank-3 tensor of more than one row."""
+        shape = shapes.get(x_name, [])
+        rank = len(shape)
         axis = attrs(node).get("axis", -1)
-        if rank and axis not in (-1, rank - 1):
+        if rank and axis < 0:
+            axis += rank
+        if rank == 4:
+            if axis != 1:
+                raise ValueError(f"{label}: Softmax over axis {axis} of a 4-D map is not supported; "
+                                 "only over its channels (axis 1)")
+            geometry = {"Rows": int(shape[0] * shape[2] * shape[3])}
+            if int(shape[0]) == 1:
+                geometry.update(Height=int(shape[2]), Width=int(shape[3]))
+            return geometry
+        if rank and axis != rank - 1:
             raise ValueError(f"{label}: Softmax over axis {axis} is not supported; only the last axis")
+        rows = int(np.prod(shape[:-1])) if rank else 1
+        if rank == 3 and rows != 1:
+            raise ValueError(f"{label}: Softmax over a rank-3 tensor of {rows} rows is not supported")
+        return {"Rows": rows}
 
     def parse_qdq_activation(node):
         label = node_label(node)
         x_q, x_scale, x_zp = dq_activation(node.input[0], label)
+        geometry = {}
         if node.op_type == "Softmax":
-            check_softmax_axis(node, x_q, label)
+            geometry = softmax_geometry(node, x_q, label)
         q_out = quantized_output(node.output[0], label)
         if q_out is None:
             raise ValueError(f"{label}: {node.op_type} output is not quantized by a single QuantizeLinear")
@@ -674,7 +703,7 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             lut = gelu_lut(x_scale, x_zp, y_scale, y_zp, approximate == "tanh")
         layers.append(OnnxQuantizedLayer(op_type=node.op_type, name=label, input_name=x_q,
                                          input_scale=x_scale, input_zp=x_zp, output_name=y_name,
-                                         output_scale=y_scale, output_zp=y_zp, lut=lut))
+                                         output_scale=y_scale, output_zp=y_zp, lut=lut, geometry=geometry))
 
     # ---------------------------------------------------------- QOperator
     def qop_activation_params(node, s_idx, z_idx, label):
@@ -980,13 +1009,13 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
 
     def parse_qop_softmax(node):
         label = node_label(node)  # (X, Xs, Xz, Ys, Yz)
-        check_softmax_axis(node, node.input[0], label)
+        geometry = softmax_geometry(node, node.input[0], label)
         xs, xz = qop_activation_params(node, 1, 2, label)
         ys, yz = qop_activation_params(node, 3, 4, label)
         same_shape(node.output[0], node.input[0])
         layers.append(OnnxQuantizedLayer(op_type="Softmax", name=label, input_name=node.input[0],
                                          input_scale=xs, input_zp=xz, output_name=node.output[0],
-                                         output_scale=ys, output_zp=yz))
+                                         output_scale=ys, output_zp=yz, geometry=geometry))
 
     # -------------------------------------- float ops between DQ and Q
     # ONNX Runtime leaves Sub, Max, Min and PRelu in float in both formats:
@@ -3484,7 +3513,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      palette_per_channel: bool = True, weights_blob: bool = False,
                      trainable: Optional[dict] = None, train_value_type: str = "float",
                      adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
-                     overlap_band_rows: int = 1) -> None:
+                     overlap_band_rows: int = 1, lut_palettes: bool = True) -> None:
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -3590,7 +3619,17 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     adapted layer recalibrated toward those targets, as tinymind (C++)'s
     generator writes calibrate(), initAdaptation() and forwardAdapted(). An
     adapted layer keeps one requantizer per channel. adapt_pixel_step: the
-    statistics read every adapt_pixel_step-th output pixel."""
+    statistics read every adapt_pixel_step-th output pixel.
+
+    lut_palettes: a record whose source stored its weights as a lookup
+    table (weight_lut_bits: a TFLite model compressed by TFLite Micro's
+    tool) runs over palettized weights at that index width when its codes
+    fit it, as tinymind (C++)'s layer_palettes picks them, so the module
+    keeps the source's compressed size; False stores the decoded int8
+    weights (a palettized convolution never overlaps its input in the
+    arena, so this can save arena). Without int8 activations and weights,
+    or with streaming, weights_blob, trainable or adapt, such records keep
+    plain int8 weights either way."""
     import numpy as np
 
     if source not in ("onnx", "tflite"):
@@ -3680,7 +3719,15 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     if any(l.op_type == "SVDF" for l in layers) and any(l.op_type == "DetectionPostProcess" for l in layers):
         raise ValueError("an SVDF keeps a state between calls; it takes int8 activations and excludes "
                          "activation_bits=16, streaming, trainable and detection")
-    cg = _codegen() if (wide or int4_dense or int4_conv or palette_bits is not None or weights_blob) else None
+    # The layers that run over palettized weights, as tinymind (C++)'s
+    # emit_model_header picks them (layer_palettes, verbatim): every weight
+    # layer with palette_bits, else those whose source stored their weights
+    # LUT-compressed (TFLite Micro's DECODE), at the source's index width.
+    palettes = _codegen().layer_palettes(
+        layers, palette_bits, palette_per_channel,
+        lut_ok=not (wide or int4_dense or int4_conv or streaming or weights_blob or trainable is not None
+                    or adapt is not None or not lut_palettes))
+    cg = _codegen() if (wide or int4_dense or int4_conv or palettes or weights_blob) else None
     act = "i16" if wide else "i8"
     if wide and not native:
         for layer in layers:
@@ -4430,9 +4477,10 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             # with the scratch passed apart instead of placed in the arena.
             if i != n - 1:
                 raise ValueError(f"{layer.name}: a detection post-processing step must be the model's last layer")
-            if wide or not arena or streaming or weights_blob or int4_dense or int4_conv or palette_bits is not None:
+            if wide or not arena or streaming or weights_blob or int4_dense or int4_conv or palettes:
                 raise ValueError("a detection post-processing step takes int8 heads in the arena form; it "
-                                 "excludes activation_bits=16, int4, palettes, streaming and weights_blob")
+                                 "excludes activation_bits=16, int4, palettes (LUT-compressed weights: "
+                                 "lut_palettes=False), streaming and weights_blob")
             cgd = _codegen()
             nb, ncb, nc = g["NumBoxes"], g["NumClassesWithBackground"], g["NumClasses"]
             mx, stride = g["MaxDetections"], g["BoxStride"]
@@ -4481,20 +4529,21 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         n_out = layer.weight.shape[0]
         int4_here = ((layer.op_type == "Dense" and int4_dense)
                      or (layer.op_type in ("Conv", "DepthwiseConv") and int4_conv))
-        palette_here = palette_bits is not None and layer.op_type in ("Dense", "Conv", "DepthwiseConv")
+        palette_here = i in palettes
         if not (int4_here or palette_here):
             weight_bytes += int(layer.weight.size)
         if palette_here:
             # As tinymind (C++)'s emit_model_header writes a palettized layer.
-            pal = cg.palettize_int8(layer.weight, palette_bits, palette_per_channel)
-            packed = cg.pack_palette_indices(pal.indices.reshape(-1).tolist(), palette_bits)
+            pal_bits, pal_per_channel = palettes[i]
+            pal = cg.palettize_int8(layer.weight, pal_bits, pal_per_channel)
+            packed = cg.pack_palette_indices(pal.indices.reshape(-1).tolist(), pal_bits)
             table_values = [v for t in pal.tables for v in t]
             weight_bytes += len(packed) + len(table_values)
             changed = int((pal.codes.astype("int64") != layer.weight.astype("int64")).sum())
             # The int8 weights the layer would have read go unused.
             decls = [d for d in decls if not d.startswith(f"static {tag}_WEIGHTS:")]
-            decls.append(f"/// {palette_bits}-bit palette, "
-                         f"{'one table per channel' if palette_per_channel else 'one table'} of {pal.stride}: "
+            decls.append(f"/// {pal_bits}-bit palette, "
+                         f"{'one table per channel' if pal_per_channel else 'one table'} of {pal.stride}: "
                          f"{len(packed)} index bytes + {len(table_values)} table bytes, against "
                          f"{layer.weight.size} as int8; {changed} of {layer.weight.size} codes moved.")
             decls.append(f"static {tag}_INDICES: [u8; {len(packed)}] = {_rust_nested(np.array(packed))};")
@@ -4510,20 +4559,20 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 entries = entries * n_out
             decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = [{', '.join(entries)}];")
             if layer.op_type == "Dense":
-                ty, dims = "QDensePalettized", f"{g['NumInputs']}, {g['NumOutputs']}, {palette_bits}, {len(packed)}"
+                ty, dims = "QDensePalettized", f"{g['NumInputs']}, {g['NumOutputs']}, {pal_bits}, {len(packed)}"
             elif layer.op_type == "Conv":
                 ty = "QConv2DPalettized"
                 dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {g['NumFilters']}, "
-                        f"{palette_bits}, {len(packed)}, {g['StrideH']}, {g['StrideW']}, "
+                        f"{pal_bits}, {len(packed)}, {g['StrideH']}, {g['StrideW']}, "
                         f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
             else:
                 ty = "QDepthwiseConv2DPalettized"
-                dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {palette_bits}, "
+                dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {pal_bits}, "
                         f"{len(packed)}, {g['StrideH']}, {g['StrideW']}, "
                         f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
             decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: Palette {{ "
                          f"indices: &{tag}_INDICES, values: &{tag}_VALUES, table_stride: {pal.stride}, "
-                         f"per_channel: {'true' if palette_per_channel else 'false'} }}, "
+                         f"per_channel: {'true' if pal_per_channel else 'false'} }}, "
                          f"biases: {biases}, input_zero_point: {layer.input_zp}, "
                          f"requantizers: &{tag}_REQUANTIZERS }};\n")
         elif int4_here:
@@ -4664,11 +4713,11 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         overlaps = {}
         if overlap and stream is None:
             for i, layer in enumerate(layers[:-1]):
-                if layer.op_type == "Conv" and (int4_conv or palette_bits is not None):
+                if layer.op_type == "Conv" and (int4_conv or i in palettes):
                     continue
                 d = _codegen().overlap_displacement(layer, 2 if wide else 1)
                 if d is None and overlap == "all" and not wide and not int4_conv \
-                        and palette_bits is None and train is None and i not in adapted:
+                        and i not in palettes and train is None and i not in adapted:
                     d = _codegen().overlap_displacement(layer, 1, overlap_band_rows)
                 if d is not None:
                     overlaps[i] = d

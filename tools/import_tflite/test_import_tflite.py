@@ -44,6 +44,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import tflite_build as tb  # noqa: E402
+import tflite_flatbuffer as fb  # noqa: E402
 import tinymind_import_tflite as tt  # noqa: E402
 
 try:
@@ -369,6 +370,155 @@ STATE_MODELS = [
                             ("svdf", dict(units=6, rank=2, memory=4, state_bits=8, state_zp=-50)),
                             ("fc", 3)])),
 ]
+
+
+# Models compressed by TFLite Micro's own tool (LUT method, TFLM_DECODE
+# operators; tinymind (C++) #366): the model, the index width, and whether
+# the int32 biases are compressed too. The weight layers run palettized at
+# that width, bit-exact with TFLite Micro on the compressed model; once more
+# with lut_palettes=False (plain int8 weights, "_decoded") and in weight-blob
+# form ("_blob", plain int8 too). Not cnn: tflite_build writes its per-tensor
+# depthwise weights with quantized_dimension 3, and TFLite Micro's DECODE
+# refuses a compressed tensor with one scale along that axis at allocation.
+LUT_MODELS = [("lut_overlap", overlap, 4, True), ("lut_strided", strided, 3, False), ("lut_mlp", mlp, 2, False),
+              ("lut_pools", pools, 3, True)]
+WEIGHT_OPS = ("CONV_2D", "DEPTHWISE_CONV_2D", "FULLY_CONNECTED")
+
+
+def lut_modules():
+    """TFLite Micro's compression tool (the tflite-micro package's modules)."""
+    import importlib
+    base = "tflite_micro.tensorflow.lite.micro."
+    return (importlib.import_module(base + "compression.compress"),
+            importlib.import_module(base + "compression.spec"),
+            importlib.import_module(base + "tools.model_editor"))
+
+
+def cluster_codes(a, k, axis):
+    """At most k distinct int8 codes per slice along axis (every code when
+    axis is None): each slice's codes snapped to k evenly spaced levels
+    between its extremes (as tinymind (C++)'s test does)."""
+    a = a.astype(np.int32)
+    moved = a.reshape(1, -1) if axis is None else np.moveaxis(a, axis, 0).reshape(a.shape[axis], -1)
+    out = np.empty_like(moved)
+    for r, row in enumerate(moved):
+        lo, hi = int(row.min()), int(row.max())
+        if len(np.unique(row)) <= k or hi == lo:
+            out[r] = row
+            continue
+        levels = np.round(np.linspace(lo, hi, k)).astype(np.int32)
+        out[r] = levels[np.abs(row[:, None] - levels[None, :]).argmin(axis=1)]
+    if axis is None:
+        return out.reshape(a.shape).astype(np.int8)
+    shape = (a.shape[axis],) + tuple(d for i, d in enumerate(a.shape) if i != axis)
+    return np.moveaxis(out.reshape(shape), 0, axis).astype(np.int8)
+
+
+def lut_compress(blob: bytes, bits: int, per_tensor: bool = False, last_axis: bool = False,
+                 biases: bool = False) -> tuple:
+    """Cluster every weight tensor's codes to at most 2^bits values per
+    table, then compress the model with TFLite Micro's tool (LUT method):
+    one table per channel along the weights' quantized dimension (one table
+    for a tensor with one scale), along the last axis with last_axis, or one
+    per tensor with per_tensor; with biases, the int32 biases too. Returns
+    the compressed flatbuffer and the bytes TFLM's compressed weight
+    tensors take (indices plus value tables)."""
+    compress, spec, me = lut_modules()
+    ops = fb.read_tflite(blob).operators
+    weights = sorted({op.inputs[1] for op in ops if op.op in WEIGHT_OPS})
+    bias_ts = sorted({op.inputs[2] for op in ops if op.op in WEIGHT_OPS and len(op.inputs) > 2
+                      and op.inputs[2] >= 0}) if biases else []
+    m = me.read(blob)
+    sg = m.subgraphs[0]
+    specs = []
+    for t in weights:
+        tensor = sg.tensors[t]
+        a = np.frombuffer(bytes(tensor.buffer.data), np.int8).reshape(tensor.shape)
+        scales = tensor.quantization.scales
+        one_scale = not isinstance(scales, list) or len(scales) == 1
+        axis = None if per_tensor or (one_scale and not last_axis) else (
+            a.ndim - 1 if last_axis else (tensor.quantization.axis or 0))
+        tensor.buffer.data = cluster_codes(a, 1 << bits, axis).tobytes()
+        mode = spec.PerTensor() if axis is None else spec.PerChannel(axis)
+        specs.append(spec.Tensor(0, t, [spec.LookUpTableCompression(bits, mode)]))
+    for t in bias_ts:
+        tensor = sg.tensors[t]
+        per_channel = isinstance(tensor.quantization.scales, list) and len(tensor.quantization.scales) > 1
+        n = 1 if per_channel else len(np.unique(np.frombuffer(bytes(tensor.buffer.data), np.int32)))
+        specs.append(spec.Tensor(0, t, [spec.LookUpTableCompression(
+            max(1, (n - 1).bit_length()), spec.PerChannel(0) if per_channel else spec.PerTensor())]))
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        compressed = bytes(compress.compress(bytes(m.build()), specs))
+    cm = fb.read_tflite(compressed)
+    lut_bytes = 0
+    for op in cm.operators:
+        if op.op == "CUSTOM:" + tt.TFLM_DECODE:
+            for k, out in enumerate(op.outputs):
+                if cm.tensors[out].type == fb.INT8:
+                    lut_bytes += cm.tensors[op.inputs[2 * k]].data.size
+                    lut_bytes += cm.tensors[op.inputs[2 * k + 1]].data.size - tt.DECODE_DCM_BYTES
+    return compressed, lut_bytes
+
+
+def lut_checks(tmp: str, modules: list, cpp_models: list, ref: dict, info: dict, weight_bytes: dict) -> int:
+    """Add the LUT_MODELS (and their decoded and blob forms) to the modules
+    and C++ models to run, and check what needs no run: the records' LUT
+    widths, and the layouts TFLite Micro's kernel would decode otherwise
+    than the tool encoded, which the importer refuses. Returns the
+    failures."""
+    bad = 0
+    for name, build, bits, biases in LUT_MODELS:
+        g, out, io = build()
+        blob, lut_bytes = lut_compress(g.build(out, **io), bits, biases=biases)
+        path = os.path.join(tmp, name + ".tflite")
+        with open(path, "wb") as f:
+            f.write(blob)
+        if "CUSTOM:" + tt.TFLM_DECODE not in [o.op for o in fb.read_tflite(blob).operators]:
+            print(f"{name}: the compressed model has no TFLM_DECODE operator")
+            bad += 1
+        layers = tt.parse_tflite_model(path)
+        weighted = [l for l in layers if l.op_type in ("Conv", "DepthwiseConv", "Dense")]
+        if not weighted or any(l.weight_lut_bits != bits for l in weighted):
+            print(f"{name}: weight layers' LUT widths {[l.weight_lut_bits for l in weighted]}, not {bits}")
+            bad += 1
+        xs = g.samples
+        out_map = len(g.tensors[out].shape) >= 3
+        if tflm_runtime is not None:
+            ref[name] = tflm(blob, xs, (layers[0].input_scale, layers[0].input_zp),
+                             (layers[-1].output_scale, layers[-1].output_zp),
+                             io.get("float_input", False), io.get("float_output", False))
+        weight_bytes[name] = lut_bytes
+        for key, opts, args in ((name, {}, []), (f"{name}_decoded", dict(lut_palettes=False), ["--decode-luts"]),
+                                (f"{name}_blob", dict(weights_blob=True), [])):
+            rs = os.path.join(tmp, f"{key}.rs")
+            bin_path = os.path.join(tmp, f"{key}.bin") if opts.get("weights_blob") else None
+            tt.import_tflite_model(path, rs, key, blob_path=bin_path, **opts)
+            modules.append(dict(name=key, path=rs, kind="blob" if bin_path else "forward", xs=xs,
+                                shape=xs.shape[1:], out_map=out_map, **({"blob": bin_path} if bin_path else {})))
+            info[key] = [l.op_type for l in layers]
+            cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False, args=args,
+                                   **({"blob": bin_path} if bin_path else {})))
+    # TFLite Micro's compressor also writes one table for a tensor with a
+    # scale per channel, or tables along the last axis of a CONV_2D's
+    # weights; its kernel follows the quantization scales instead, so TFLM
+    # runs other weights than were encoded. The importer refuses both.
+    g, out, io = cnn()
+    for kwargs, pattern in (({"per_tensor": True}, "compressed with one table, but TFLite Micro's kernel "
+                             "decodes it with a table per slice of axis 0"),
+                            ({"last_axis": True}, "compressed with a table per slice of axis 3, but TFLite "
+                             "Micro's kernel decodes it with a table per slice of axis 0")):
+        blob, _ = lut_compress(g.build(out, **io), 3, **kwargs)
+        try:
+            tt.parse_tflite_model(blob)
+            print(f"lut {kwargs}: NOT refused")
+            bad += 1
+        except ValueError as e:
+            ok = pattern in str(e)
+            bad += not ok
+            print(f"lut {kwargs}: refused{'' if ok else ' with an unexpected message'} ({e})")
+    return bad
 
 
 def tflm(model: bytes, xs: np.ndarray, int_in: tuple, int_out: tuple, float_in: bool, float_out: bool,
@@ -969,6 +1119,11 @@ def main():
                 info[key] = info[name]
                 cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False,
                                        args=["--palette-bits", "2"] + ([] if per_channel else ["--palette-per-tensor"])))
+        lut_bytes = {}
+        if tflm_runtime is not None:
+            bad += lut_checks(tmp, modules, cpp_models, ref, info, lut_bytes)
+        else:
+            print("LUT-compressed models: tflite-micro not installed, not checked")
         got = run_rust(modules, tmp)
         cpp = run_cpp(cpp_models, tmp)
         bad += detection_checks(tmp)
@@ -1006,7 +1161,7 @@ def main():
                       "tinymind (C++)'s importer's blob")
         for m in modules:
             key = m["name"]
-            name = (key.removesuffix("_local").removesuffix("_step").removesuffix("_blob")
+            name = (key.removesuffix("_local").removesuffix("_step").removesuffix("_blob").removesuffix("_decoded")
                     .removesuffix("_palette").removesuffix("_overlap_all1").removesuffix("_overlap_all2"))
             ops = info[key]
             cpp_key = key if m["kind"] != "local" else name
@@ -1025,6 +1180,15 @@ def main():
                 ok = ok and same
                 notes.append(f"arena {ours.group(1) if ours else '?'} bytes"
                              + ("" if same else f", DIFFERENT from tinymind (C++)'s {theirs and theirs.group(1)}"))
+            if key in lut_bytes:
+                # Palettized at the tool's width, the weights take exactly
+                # the bytes of TFLite Micro's compressed tensors.
+                ours = re.search(r"pub const WEIGHT_BYTES: usize = (\d+);", open(m["path"]).read())
+                same = bool(ours) and int(ours.group(1)) == lut_bytes[key]
+                ok = ok and same
+                notes.append(f"weights {ours.group(1) if ours else '?'} bytes, "
+                             f"{'the same as' if same else 'DIFFERENT from'} TFLite Micro's compressed "
+                             f"{lut_bytes[key]}")
             if m["kind"] == "step":
                 # From the window's last frame on, each streamed output is the
                 # whole-window model's for the window ending at that frame.

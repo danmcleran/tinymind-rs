@@ -7,6 +7,20 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- The TensorFlow Lite importer reads models compressed by TFLite Micro's
+  compression tool (LUT method, `TFLM_DECODE` operators), as tinymind (C++)
+  v25.0's does: every compressed constant is decoded on the host, as TFLite
+  Micro decodes it, and a convolution, depthwise or dense layer whose
+  weights were compressed runs palettized at the tool's index width, so its
+  weights take the bytes of TFLite Micro's compressed tensors and its outputs
+  are TFLite Micro's on the compressed model. `--decode-luts`
+  (`lut_palettes=False`) stores the decoded int8 weights instead (more flash,
+  but those convolutions may then overlap their input in the arena).
+  `test_import_tflite.py` checks four compressed models against
+  tinymind (C++)'s importer and TensorFlow Lite Micro.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added
