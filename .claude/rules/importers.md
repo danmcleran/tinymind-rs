@@ -28,6 +28,12 @@ paths:
   - "examples/common/tflite_fomo_digits_*.rs"
   - "tests/tflite_fomo_digits_golden.rs"
   - "tools/import_tflite/example_fomo.py"
+  - "examples/tflite_micro_speech_int8.rs"
+  - "examples/common/tflite_micro_speech_*.rs"
+  - "tests/tflite_micro_speech_golden.rs"
+  - "tools/import_tflite/example_micro_speech.py"
+  - "tools/import_tflite/tinymind_import_frontend.py"
+  - "tools/import_tflite/test_import_frontend.py"
   - "tests/onnx_layers/fomo*.rs"
   - "tests/onnx_layers_golden.rs"
   - "tests/onnx_layers/**"
@@ -867,3 +873,42 @@ the C++ plot.py (`tflite_fomo` in plot-examples.py); site page
 `docs/tflite-fomo-digits.md` (nav 18; later pages shifted). MSRV job skips
 the example and its golden (arena, 1.88).
 
+
+## Audio front end importer and the micro_speech example (step B of the v25.0 plan, 2026-12-10, `8b13400`, tinymind #370/#371)
+
+`tools/import_tflite/tinymind_import_frontend.py`: the C++ file from `from
+__future__` to before `def _array(` verbatim (compare-with-cpp cmps it
+against ours up to the `# The Rust back end` line), then the Rust back end
+(`_rust_array`, `_rust_pairs`, `emit_frontend_module(spec, source)`,
+`write_frontend_module` (rustfmt), `main`: `model output [--source-name]`).
+Emits WINDOW_SIZE, FFT_LENGTH, CHANNELS, INT8_OUTPUT, `Frontend =
+QMicroFrontend<'static, ...>`, the tables and `CONFIG`. Check
+`test_import_frontend.py` (tinymind's model builders and C++ driver copied
+unchanged; schema from ai_edge_litert, fallback tflite_micro; TFLM
+optional, Python 3.12 only): micro_speech_like, fft256 (radix-2 tail, int16
+output, clamping), fft64 / fft1024 (random gain tables, windows > 1.0),
+zeroed_bins, and micro_speech's own preprocessor on its four recordings;
+Rust module (one cargo project, CARGO_TARGET_DIR target/frontend-import-test)
+vs the C++ importer's frontend.hpp + driver (g++ -O2 -Werror) vs TFLM over a
+stream with resets; the three refusals; twiddles vs the calibration builder.
+All identical first run. Plants that fail: emitted smoothing from the
+alternate, output low + 1, clamping dropped, super twiddles from the
+twiddles, auto scale -32768 saturating, reset doing nothing.
+
+Example `tflite_micro_speech_int8`: `example_micro_speech.py` writes
+`tflite_micro_speech_frontend.rs` (our frontend importer),
+`tflite_micro_speech_model.rs` (TFLite importer; arena 4,004 = model.hpp)
+and the reference (recording names, FNV-1a feature hashes, scores, 101
+stream windows). `data/{yes,no,silence,noise}_1000ms.wav` = tinymind's
+testdata (TFLM's, Apache-2.0: NOTICE, data/README.md,
+data/LICENSE-APACHE-2.0; excluded from the crate; compare-with-cpp cmps
+them; `*.wav binary` in .gitattributes). Driver: `read_wav` walks RIFF chunks
+as the C++, 49 frames / stride 320, the stream 249 frames, hop 2; stdout
+`%7.3f` via `fmt_fixed`. All four outputs byte-identical first run. Golden:
+stdout, golden.txt, stream CSV committed; features CSV pinned (34,297 B, 197
+lines, FNV 0xf7dafa0132de97d0). Plants that fail: end seconds from `end`,
+no reset per recording, probability +127; argmax ties to the last and the
+RIFF odd-size padding dropped are equivalent on this data. The C++
+`--bench` is not ported. Plot = the C++ plot.py (`tflite_micro_speech` in
+plot-examples.py); site page `docs/tflite-micro-speech.md` (nav 19; later
+pages shifted). MSRV job skips the example and its golden.

@@ -1,0 +1,6 @@
+recording  silence unknown    yes     no   result   matches TFLM
+yes         0.000   0.000   0.996   0.000   yes      yes
+no          0.000   0.055   0.000   0.945   no       yes
+silence     0.336   0.234   0.234   0.195   silence  yes
+noise       0.969   0.012   0.008   0.012   silence  yes
+stream: 249 frames, 101 windows scored, every score matches TFLM

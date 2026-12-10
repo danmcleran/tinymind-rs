@@ -15,7 +15,7 @@ categories = ["embedded", "no-std", "no-std::no-alloc", "science", "algorithms"]
 # Not part of the published crate: agent guidance, CI and its link check, the
 # on-board benchmark, the docs site, and maintainer scripts (they need a tinymind checkout). Tests and
 # their goldens stay, so `cargo test` works from the published source.
-exclude = [".claude/", "CLAUDE.md", "data/optdigits.tra", "data/optdigits.tes", "data/digits_int8.bin", "data/digits_qat_int8.bin", "ci/", "bench/", ".github/", "docs/", "scripts/", "tools/", ".gitignore", ".gitattributes"]
+exclude = [".claude/", "CLAUDE.md", "data/optdigits.tra", "data/optdigits.tes", "data/digits_int8.bin", "data/digits_qat_int8.bin", "data/*.wav", "data/LICENSE-APACHE-2.0", "ci/", "bench/", ".github/", "docs/", "scripts/", "tools/", ".gitignore", ".gitattributes"]
 
 [dependencies]
 # Optional: tanh and exp for floating-point networks without std (feature `libm`).
@@ -37,6 +37,10 @@ all-features = true
 # The int8 example and its golden test calibrate from float scales.
 [[example]]
 name = "int8_xor"
+required-features = ["std"]
+
+[[test]]
+name = "microfrontend_sweep"
 required-features = ["std"]
 
 [[test]]

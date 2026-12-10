@@ -49,6 +49,7 @@ TFLITE_DIGITS = os.path.join(ROOT, "target", "release", "examples", "tflite_digi
 TFLITE_STREAMING = os.path.join(ROOT, "target", "release", "examples", "tflite_streaming_int8")
 TFLITE_MNV3 = os.path.join(ROOT, "target", "release", "examples", "tflite_mobilenet_v3_int8")
 TFLITE_FOMO = os.path.join(ROOT, "target", "release", "examples", "tflite_fomo_digits_int8")
+TFLITE_MICRO_SPEECH = os.path.join(ROOT, "target", "release", "examples", "tflite_micro_speech_int8")
 ON_DEVICE_TRAINING = os.path.join(ROOT, "target", "release", "examples", "int8_on_device_training")
 MNV3_GATE_TITLES = ["block 1 gate (after the 3x3 / 2 depthwise, 16 channels)",
                     "block 3 gate (after the 5x5 depthwise, 72 channels)"]
@@ -1199,10 +1200,60 @@ def tflite_fomo(out_dir, png, shown=12, side=32):
     tp.finish(fig, png, show=False)
 
 
+def tflite_micro_speech(out_dir, png):
+    """The figure tinymind's examples/tflite_micro_speech_int8/plot.py draws:
+    the front end's int8 features for TFLite Micro's four recordings, and the
+    keyword model's scores along a five-second stream of all four."""
+    recordings = ("yes", "no", "silence", "noise")
+    classes = ("silence", "unknown", "yes", "no")
+    segments = ("silence", "yes", "noise", "no", "silence")
+    with open(os.path.join(out_dir, "tflite_micro_speech_int8_features.csv"), newline="") as f:
+        rows = list(csv.DictReader(f))
+    with open(os.path.join(out_dir, "tflite_micro_speech_int8_stream.csv"), newline="") as f:
+        stream = list(csv.DictReader(f))
+
+    tp.apply_style()
+    fig = tp.plt.figure(figsize=(14, 8.2))
+    grid = fig.add_gridspec(2, 5, height_ratios=[1, 1.15], width_ratios=[1, 1, 1, 1, 0.05])
+    fig.suptitle("micro_speech with tinymind-rs: TFLite Micro's front end and keyword model, every value bit-exact",
+                 fontsize=14, fontweight="bold")
+
+    for k, name in enumerate(recordings):
+        ax = fig.add_subplot(grid[0, k])
+        mat = [[int(r["f%d" % c]) for r in rows if r["recording"] == name] for c in range(40)]
+        im = ax.imshow(mat, origin="lower", aspect="auto", cmap="magma", vmin=-128, vmax=127)
+        ax.set_title('"%s" (1 s, 49 frames)' % name, fontsize=11)
+        ax.set_xlabel("frame (20 ms)")
+        if k == 0:
+            ax.set_ylabel("mel channel")
+        ax.grid(False)
+    fig.colorbar(im, cax=fig.add_subplot(grid[0, 4]), label="int8 feature")
+
+    ax = fig.add_subplot(grid[1, :4])
+    t = [float(r["end_s"]) for r in stream]
+    for k, seg in enumerate(segments):
+        ax.axvspan(k, k + 1, color=tp.GRID, alpha=0.35 if k % 2 == 0 else 0.15, linewidth=0)
+        ax.text(k + 0.5, 1.02, seg, ha="center", va="bottom", fontsize=10, color=tp.MUTED,
+                transform=ax.get_xaxis_transform())
+    for c, name in enumerate(classes):
+        ax.plot(t, [int(r[name]) / 256.0 for r in stream], label=name, color=tp.PALETTE[c])
+    ax.set_xlim(0, 5)
+    ax.set_ylim(-0.02, 1.02)
+    ax.set_xlabel("time at the end of the scored second (s)")
+    ax.set_ylabel("score (softmax)")
+    ax.set_title("one front end over a 5 s stream, the model on the last second every 40 ms (%d windows)"
+                 % len(stream), fontsize=10, color=tp.MUTED, pad=22)
+    ax.legend(loc="center left", bbox_to_anchor=(1.005, 0.5))
+
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    tp.finish(fig, png, show=False)
+
+
 def main():
     if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
                                            LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
-                                           TFLITE_MNV3, TFLITE_STREAMING, TFLITE_FOMO, ON_DEVICE_TRAINING)):
+                                           TFLITE_MNV3, TFLITE_STREAMING, TFLITE_FOMO, TFLITE_MICRO_SPEECH,
+                                           ON_DEVICE_TRAINING)):
         sys.exit("build first: cargo build --release --examples --features std")
     os.makedirs(OUT, exist_ok=True)
     for fmt, label, slug in FORMATS:
@@ -1312,6 +1363,12 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "tflite_fomo_digits_int8.png")
         tflite_fomo(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([TFLITE_MICRO_SPEECH, tmp, os.path.join(ROOT, "data")],
+                       check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "tflite_micro_speech_int8.png")
+        tflite_micro_speech(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         # The whole experiment: about two minutes.

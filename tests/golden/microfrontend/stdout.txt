@@ -1,0 +1,224 @@
+window n=356 shift=3 hash=0x50D39E73 first=-9915
+window n=554 shift=3 hash=0x6242C921 first=32767
+window n=7 shift=15 hash=0x67454D99 first=847
+window n=137 shift=15 hash=0xB2C0AA85 first=3
+window n=52 shift=2 hash=0x9426C150 first=-32768
+window n=461 shift=8 hash=0x65F3B25B first=-107
+window n=193 shift=6 hash=0xC1460BC1 first=32767
+window n=65 shift=1 hash=0xF6098071 first=-32768
+autoscale case=0 n=4 shift=0 hash=0x9BE17165
+autoscale case=1 n=46 shift=14 hash=0xA2E2D1B5
+autoscale case=2 n=14 shift=14 hash=0x0931CA35
+autoscale case=3 n=15 shift=0 hash=0x716AA277
+autoscale case=4 n=38 shift=0 hash=0x4AE4AEB5
+autoscale case=5 n=6 shift=8 hash=0x77A5CCA0
+autoscale case=6 n=47 shift=0 hash=0xEE36D3EE
+autoscale case=7 n=21 shift=0 hash=0xAC73E06A
+autoscale case=8 n=62 shift=0 hash=0xAC01BD86
+autoscale case=9 n=47 shift=0 hash=0xCED40249
+autoscale case=10 n=20 shift=0 hash=0x88F69ECE
+autoscale case=11 n=14 shift=0 hash=0x8F63566F
+autoscale case=12 n=57 shift=0 hash=0xD5849CC4
+autoscale case=13 n=47 shift=0 hash=0xAB9366B6
+autoscale case=14 n=56 shift=0 hash=0x67B63A73
+autoscale case=15 n=11 shift=2 hash=0x01A318E6
+autoscale case=16 n=4 shift=2 hash=0xA3FED0C5
+autoscale case=17 n=31 shift=0 hash=0x94B34509
+autoscale case=18 n=60 shift=1 hash=0x10AFBAAE
+autoscale case=19 n=34 shift=0 hash=0x6ECD23AC
+autoscale case=20 n=22 shift=0 hash=0x26E3D620
+autoscale case=21 n=59 shift=0 hash=0xE773E99D
+autoscale case=22 n=26 shift=0 hash=0x226E1B53
+autoscale case=23 n=43 shift=0 hash=0xD01D5A8A
+fft n=4 twiddles=0x37B2D4AB
+fft n=4 trial=0 hash=0x436C43A5 dc=4096 nyquist=4096
+fft n=4 trial=1 hash=0x4DA786EC dc=32764 nyquist=0
+fft n=4 trial=2 hash=0x3B91CC71 dc=-32764 nyquist=0
+fft n=4 trial=3 hash=0xA7A8AD0C dc=0 nyquist=32764
+fft n=4 trial=4 hash=0x191FDB58 dc=2752 nyquist=3728
+fft n=4 trial=5 hash=0x04464CFF dc=-655 nyquist=-651
+fft n=4 trial=6 hash=0x8EEE3820 dc=1541 nyquist=1563
+fft n=4 trial=7 hash=0x411AF0E7 dc=4751 nyquist=8467
+fft n=4 trial=8 hash=0xCE1D7E2C dc=2339 nyquist=709
+fft n=4 trial=9 hash=0xC859761E dc=-2307 nyquist=-2207
+fft n=8 twiddles=0x90C91F6C
+fft n=8 trial=0 hash=0x2A90CEFD dc=2048 nyquist=2048
+fft n=8 trial=1 hash=0xC2D8E986 dc=32762 nyquist=0
+fft n=8 trial=2 hash=0xB1159433 dc=-32762 nyquist=0
+fft n=8 trial=3 hash=0xA932BF46 dc=0 nyquist=32762
+fft n=8 trial=4 hash=0xCE4BBDDB dc=2840 nyquist=-3484
+fft n=8 trial=5 hash=0xE8B1B41E dc=-3200 nyquist=-2154
+fft n=8 trial=6 hash=0xDB0B04AE dc=1376 nyquist=-1878
+fft n=8 trial=7 hash=0x74B3FE91 dc=85 nyquist=191
+fft n=8 trial=8 hash=0x88863E26 dc=-33 nyquist=-1759
+fft n=8 trial=9 hash=0x23696C4E dc=-149 nyquist=163
+fft n=16 twiddles=0x2A6017BC
+fft n=16 trial=0 hash=0x49447B69 dc=1024 nyquist=1024
+fft n=16 trial=1 hash=0xDA4B5706 dc=32762 nyquist=0
+fft n=16 trial=2 hash=0xF5DD86F3 dc=-32762 nyquist=0
+fft n=16 trial=3 hash=0x64501B86 dc=0 nyquist=32762
+fft n=16 trial=4 hash=0xA9445945 dc=-558 nyquist=350
+fft n=16 trial=5 hash=0x4EE15151 dc=-2180 nyquist=2314
+fft n=16 trial=6 hash=0x8F3FDD74 dc=-836 nyquist=-918
+fft n=16 trial=7 hash=0x8093493E dc=-464 nyquist=-418
+fft n=16 trial=8 hash=0x10DEE4CC dc=-1266 nyquist=544
+fft n=16 trial=9 hash=0xECE429DA dc=-502 nyquist=-446
+fft n=32 twiddles=0x3939B724
+fft n=32 trial=0 hash=0x4BD2907F dc=512 nyquist=512
+fft n=32 trial=1 hash=0x2CE6D0D2 dc=32758 nyquist=0
+fft n=32 trial=2 hash=0x19AA9D3F dc=-32758 nyquist=0
+fft n=32 trial=3 hash=0x1F8C4BD2 dc=0 nyquist=32758
+fft n=32 trial=4 hash=0xF887F43E dc=-1276 nyquist=-768
+fft n=32 trial=5 hash=0xCBF2F477 dc=-304 nyquist=-674
+fft n=32 trial=6 hash=0xEE644F8F dc=-451 nyquist=13
+fft n=32 trial=7 hash=0x499E11EF dc=336 nyquist=638
+fft n=32 trial=8 hash=0x45810C6C dc=-27 nyquist=-169
+fft n=32 trial=9 hash=0xA3F0E9A2 dc=-119 nyquist=-27
+fft n=64 twiddles=0x7402B640
+fft n=64 trial=0 hash=0xFF2660CA dc=256 nyquist=256
+fft n=64 trial=1 hash=0xC484F2D2 dc=32758 nyquist=0
+fft n=64 trial=2 hash=0x008D743F dc=-32758 nyquist=0
+fft n=64 trial=3 hash=0x7D42E8D2 dc=0 nyquist=32758
+fft n=64 trial=4 hash=0x2DEABBA5 dc=451 nyquist=839
+fft n=64 trial=5 hash=0x9842F4D5 dc=1311 nyquist=935
+fft n=64 trial=6 hash=0xBEC665CA dc=-535 nyquist=-1747
+fft n=64 trial=7 hash=0x7E7C2D11 dc=-17 nyquist=-175
+fft n=64 trial=8 hash=0x7A2BA932 dc=856 nyquist=-1552
+fft n=64 trial=9 hash=0x0582E3C6 dc=-1286 nyquist=-500
+fft n=128 twiddles=0xC293DDA0
+fft n=128 trial=0 hash=0xFADAE095 dc=128 nyquist=128
+fft n=128 trial=1 hash=0x46E5798E dc=32754 nyquist=0
+fft n=128 trial=2 hash=0x807795FB dc=-32754 nyquist=0
+fft n=128 trial=3 hash=0x2B48F58E dc=0 nyquist=32754
+fft n=128 trial=4 hash=0x071B4DB3 dc=724 nyquist=-470
+fft n=128 trial=5 hash=0x0BA20023 dc=-681 nyquist=169
+fft n=128 trial=6 hash=0xFF95D6C3 dc=-58 nyquist=-186
+fft n=128 trial=7 hash=0x5111BD1E dc=-331 nyquist=-811
+fft n=128 trial=8 hash=0x1BD1F008 dc=106 nyquist=632
+fft n=128 trial=9 hash=0xC65F690B dc=297 nyquist=-243
+fft n=256 twiddles=0x58AB1B04
+fft n=256 trial=0 hash=0x651B18D5 dc=64 nyquist=64
+fft n=256 trial=1 hash=0xBF06718E dc=32754 nyquist=0
+fft n=256 trial=2 hash=0x825961FB dc=-32754 nyquist=0
+fft n=256 trial=3 hash=0x673D698E dc=0 nyquist=32754
+fft n=256 trial=4 hash=0xA95435ED dc=-276 nyquist=512
+fft n=256 trial=5 hash=0xD35BB29E dc=-376 nyquist=228
+fft n=256 trial=6 hash=0xD5903F30 dc=-409 nyquist=181
+fft n=256 trial=7 hash=0xDEFB70F2 dc=-198 nyquist=-522
+fft n=256 trial=8 hash=0xDD54A0E6 dc=-92 nyquist=72
+fft n=256 trial=9 hash=0xD491C264 dc=-82 nyquist=-108
+fft n=512 twiddles=0xC60425F0
+fft n=512 trial=0 hash=0xE41FA735 dc=32 nyquist=32
+fft n=512 trial=1 hash=0xC558F45A dc=32750 nyquist=0
+fft n=512 trial=2 hash=0xE83DF9C7 dc=-32750 nyquist=0
+fft n=512 trial=3 hash=0xAD8C245A dc=0 nyquist=32750
+fft n=512 trial=4 hash=0xB852C5B5 dc=94 nyquist=-160
+fft n=512 trial=5 hash=0xAFE2E4E8 dc=11 nyquist=173
+fft n=512 trial=6 hash=0x51C26771 dc=252 nyquist=330
+fft n=512 trial=7 hash=0x18002C0B dc=-359 nyquist=215
+fft n=512 trial=8 hash=0x584B2EDF dc=-7 nyquist=5
+fft n=512 trial=9 hash=0x37B1DBE4 dc=-213 nyquist=-139
+fft n=1024 twiddles=0x04CC26A4
+fft n=1024 trial=0 hash=0x25F0A625 dc=16 nyquist=16
+fft n=1024 trial=1 hash=0x5397945A dc=32750 nyquist=0
+fft n=1024 trial=2 hash=0xA56FE9C7 dc=-32750 nyquist=0
+fft n=1024 trial=3 hash=0x8EFDF45A dc=0 nyquist=32750
+fft n=1024 trial=4 hash=0x079FE907 dc=-235 nyquist=-139
+fft n=1024 trial=5 hash=0x4C2E7866 dc=7 nyquist=29
+fft n=1024 trial=6 hash=0xBA25E366 dc=-155 nyquist=231
+fft n=1024 trial=7 hash=0x11091B6D dc=54 nyquist=366
+fft n=1024 trial=8 hash=0xC62DE33C dc=-22 nyquist=4
+fft n=1024 trial=9 hash=0x2DA46881 dc=2 nyquist=-52
+energy bins=7 range=3..5 hash=0x5B942302
+energy bins=237 range=119..184 hash=0x1C982D7C
+energy bins=83 range=4..57 hash=0x4960800A
+energy bins=42 range=32..41 hash=0x0984CA10
+energy bins=128 range=25..90 hash=0x78B84FE6
+energy bins=259 range=74..203 hash=0x518B9570
+energy bins=258 range=216..228 hash=0xE81D312F
+energy bins=268 range=144..226 hash=0x1B0965FF
+filterbank channels=23 bins=346 weights=292 hash=0x964422A5 first=176609055170400
+filterbank channels=8 bins=206 weights=75 hash=0xEA718945 first=18446656796202525101
+filterbank channels=38 bins=343 weights=463 hash=0xA6250E67 first=105586867570741
+filterbank channels=22 bins=84 weights=271 hash=0x04802036 first=18446596075661910265
+filterbank channels=39 bins=74 weights=357 hash=0x09E09690 first=103121342809624
+filterbank channels=15 bins=353 weights=197 hash=0xBF5FF771 first=18446466140091226784
+filterbank channels=47 bins=357 weights=398 hash=0xED3F6E39 first=25200432519230
+filterbank channels=24 bins=185 weights=300 hash=0x01A5654A first=385370609547950
+filterbank channels=32 bins=345 weights=336 hash=0xFF8E0AF2 first=106579769729088
+filterbank channels=9 bins=116 weights=89 hash=0x30AF23E1 first=100082185344202
+sqrt32 0 = 0
+sqrt32 1 = 1
+sqrt32 2 = 1
+sqrt32 3 = 2
+sqrt32 4 = 2
+sqrt32 5 = 2
+sqrt32 4294967295 = 65535
+sqrt32 4294836225 = 65535
+sqrt32 4294836224 = 65535
+sqrt32 4294901760 = 65535
+sqrt32 4294934528 = 65535
+sqrt32 2147483647 = 46341
+sqrt32 2147483648 = 46341
+sqrt32 1073741823 = 32768
+sqrt32 1073741824 = 32768
+sqrt32 values=32171 hash=0x4681F5FB
+sqrt64 0 = 0
+sqrt64 1 = 1
+sqrt64 4294967295 = 65535
+sqrt64 4294967296 = 65536
+sqrt64 4294967297 = 65536
+sqrt64 18446744073709551615 = 4294967295
+sqrt64 18446744065119617025 = 4294967295
+sqrt64 18446744065119617024 = 4294967295
+sqrt64 18446744069414584320 = 4294967295
+sqrt64 9223372036854775808 = 3037000500
+sqrt64 9223372036854775807 = 3037000500
+sqrt64 values=20011 hash=0xA2CE9E89
+subtraction channels=21 bits=4/14 clamping=0 hash=0x93069BD6 noise0=817363866
+subtraction channels=19 bits=8/14 clamping=1 hash=0x7E06309B noise0=0
+subtraction channels=24 bits=2/15 clamping=0 hash=0xEB15F5A2 noise0=698508258
+subtraction channels=29 bits=5/15 clamping=1 hash=0x049EBA38 noise0=0
+subtraction channels=39 bits=11/14 clamping=0 hash=0x8EAD174D noise0=34751161
+subtraction channels=10 bits=1/15 clamping=1 hash=0x6A9C0A76 noise0=0
+subtraction channels=34 bits=5/14 clamping=0 hash=0xA8EFF704 noise0=6908913
+subtraction channels=12 bits=3/14 clamping=1 hash=0xCCE843B9 noise0=0
+pcan table=0 gains=5191 snr_shift=11 hash=0xEE861521
+pcan table=1 gains=5191 snr_shift=1 hash=0x7AB84C23
+pcan table=2 gains=5191 snr_shift=8 hash=0x595A6E06
+pcan table=3 gains=5191 snr_shift=9 hash=0x455C8774
+pcan shrink hash=0x50B02AFB
+log scale=64 correction=2 hash=0xEFB21456 ln2=44
+log scale=1 correction=4 hash=0xA5FE70EB ln2=1
+log scale=74048740 correction=4 hash=0x3C6DECAE ln2=11882
+log scale=1 correction=3 hash=0x8616E69A ln2=1
+int8 mul=256 add=333 div=666 offset=-128 range=-128..127 hash=0x3FF376CE
+int8 mul=152 add=368 div=1240 offset=-110 range=-3..19 hash=0x520421B9
+int8 mul=-210 add=502 div=1578 offset=35 range=-4..50 hash=0x3B60FDB3
+int8 mul=-202 add=-374 div=667 offset=-1 range=-95..117 hash=0xAE493E5E
+int8 mul=-58 add=177 div=1891 offset=0 range=-34..69 hash=0x2E593DC7
+int8 mul=287 add=37 div=-833 offset=-58 range=-85..108 hash=0xFEDCD40A
+frontend 480/512/40 frame=9 hash=0x1A8C41CA
+frontend 480/512/40 frame=19 hash=0x913887F4
+frontend 480/512/40 frame=29 hash=0x093A1E90
+frontend 480/512/40 frame=39 hash=0x86195FDE
+frontend 480/512/40 frame=49 hash=0x236C0107
+frontend 480/512/40 frame=59 hash=0x07FFC0E0
+frontend 200/256/16 frame=9 hash=0x9BF10158
+frontend 200/256/16 frame=19 hash=0xA3EE4136
+frontend 200/256/16 frame=29 hash=0xE1BBF5CA
+frontend 200/256/16 frame=39 hash=0xBE5BB9C3
+frontend 200/256/16 frame=49 hash=0xEE10F88C
+frontend 200/256/16 frame=59 hash=0xAD3C23BB
+frontend 64/64/8 frame=9 hash=0x62E166C7
+frontend 64/64/8 frame=19 hash=0x7E54232D
+frontend 64/64/8 frame=29 hash=0xFCAAC05B
+frontend 64/64/8 frame=39 hash=0xC0EDA69C
+frontend 64/64/8 frame=49 hash=0x94A6BF40
+frontend 64/64/8 frame=59 hash=0x778722FA
+frontend 1000/1024/32 frame=9 hash=0xF9FE83BD
+frontend 1000/1024/32 frame=19 hash=0xBEAAC1BB
+frontend 1000/1024/32 frame=29 hash=0x14625414
+frontend 1000/1024/32 frame=39 hash=0xA46F4B45
+frontend 1000/1024/32 frame=49 hash=0xD62B5ED0
+frontend 1000/1024/32 frame=59 hash=0x48B1128A

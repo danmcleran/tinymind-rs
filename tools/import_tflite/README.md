@@ -12,6 +12,9 @@ Two tools that turn an int8 (or, the importer, a 16x8) TensorFlow Lite model int
   MLPerf benchmark translator. The board benchmark's MLPerf Tiny
   keyword-spotting and ResNet-8 models come from it.
 
+and, beside them, `tinymind_import_frontend.py`, the **audio front end
+importer** (see [The audio front end importer](#the-audio-front-end-importer)).
+
 ## The TFLite importer
 
 Needs Python 3.10+ and numpy; `tflite_flatbuffer.py` (tinymind (C++)'s,
@@ -331,11 +334,59 @@ softmax covers more than one frame.
   `forward` over 8 windows and `step` frame by frame, and both must give
   tinymind (C++)'s hash (`0x9D79D229`); the board benchmark's `mlperf-sww`
   workload times both.
-- `example_digits.py`, `example_mobilenet_v3.py` and `example_streaming.py`
-  write the three examples' modules and reference tables; the compare script regenerates them and
+- `example_digits.py`, `example_mobilenet_v3.py`, `example_streaming.py`,
+  `example_fomo.py` and `example_micro_speech.py` write the examples' modules
+  and reference tables; the compare script regenerates them and
   checks the committed ones are current.
 - `scripts/compare-with-cpp.sh` checks that `tflite_flatbuffer.py` and the
   importer's front end are tinymind (C++)'s, unchanged.
+
+## The audio front end importer
+
+`tinymind_import_frontend.py` is a port of tinymind (C++)'s audio front end
+importer. It reads a TensorFlow Lite Micro audio preprocessor model (the
+signal library's custom operators, `SignalWindow` through `SignalPCAN` and
+the log, as micro_speech's `audio_preprocessor_int8.tflite` holds them) and
+writes a Rust module with the front end's window, FFT twiddles, filter bank,
+noise reduction and PCAN parameters, its `QMicroFrontendConfig` (`CONFIG`)
+and a `Frontend` type (`tinymind::int8::microfrontend::QMicroFrontend` for
+the model's sizes):
+
+```bash
+python3 tools/import_tflite/tinymind_import_frontend.py audio_preprocessor_int8.tflite frontend.rs
+```
+
+```rust
+let mut fe = Frontend::new(&CONFIG);
+let mut features = [0i8; CHANNELS];
+fe.process(&frame, &mut features); // one window of WINDOW_SIZE samples
+```
+
+Its parser is tinymind (C++)'s, unchanged (the compare script checks it);
+the Rust back end replaces the C++ one.
+
+### How it is checked
+
+- `test_import_frontend.py` builds five audio preprocessor models with
+  tinymind (C++)'s test helpers (micro_speech's parameters; a 256-point FFT
+  with int16 output and the noise estimate clamped; 64- and 1024-point FFTs
+  with random gain tables and windows above 1.0; channels reading the zeroed
+  bins outside the energy range) and takes the micro_speech example's on its
+  four recordings. It imports each with this importer and with
+  tinymind (C++)'s, runs both front ends over the same stream of frames and resets,
+  and requires every feature to be equal and, with the `tflite-micro`
+  package installed (Python 3.12), equal to TFLite Micro's. It also checks
+  the refusals and the FFT tables against
+  `int8::calibration::build_signal_rfft_twiddles`. Planted mistakes in the
+  emitter (the alternate smoothing for the even one, the output's lower
+  bound off by one, clamping dropped, the wrong super-twiddles) and in the
+  library (the auto scale's -32768 saturating, `reset` doing nothing) each
+  fail it.
+- `examples/tflite_micro_speech_int8.rs` runs micro_speech, the front end
+  and the keyword model from tinymind (C++)'s two committed `.tflite` files,
+  on TFLite Micro's four recordings and a five-second stream: every feature
+  and score equals TFLite Micro's, and the output files are byte-identical
+  to the C++ example's (`tests/tflite_micro_speech_golden.rs`).
 
 ## The TFLite translator
 

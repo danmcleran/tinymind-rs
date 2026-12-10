@@ -87,3 +87,23 @@ Repository. https://doi.org/10.24432/C5PC7J
 It is licensed under the Creative Commons Attribution 4.0 International
 license (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/), not under
 this crate's MIT license.
+
+---
+
+data/yes_1000ms.wav, data/no_1000ms.wav, data/silence_1000ms.wav and
+data/noise_1000ms.wav are TensorFlow Lite for Microcontrollers' micro_speech
+test recordings (https://github.com/tensorflow/tflite-micro, commit
+18811372beeed5d8a05f9b356f079a369c099540, directory
+tensorflow/lite/micro/examples/micro_speech/testdata), byte-for-byte copies
+of tinymind's examples/tflite_micro_speech_int8/testdata, unmodified. The
+generated modules examples/common/tflite_micro_speech_frontend.rs and
+examples/common/tflite_micro_speech_model.rs carry the parameters of that
+example's two models (audio_preprocessor_int8.tflite and
+micro_speech_quantized.tflite, from the same directory), and
+examples/common/tflite_micro_speech_reference.rs TensorFlow Lite for
+Microcontrollers' outputs on them. They are Copyright The TensorFlow Authors
+and are distributed under the Apache License, Version 2.0 (its text:
+data/LICENSE-APACHE-2.0), not under this crate's MIT license. The keyword
+model was trained by the TensorFlow authors on the Speech Commands dataset
+(Pete Warden, Google), released under the Creative Commons Attribution 4.0
+license.
