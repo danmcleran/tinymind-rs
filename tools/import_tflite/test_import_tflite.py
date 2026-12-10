@@ -234,9 +234,25 @@ def overlap():
     return g, g.dense(x, 5), {}
 
 
+def fomo():
+    """FOMO's shape (the C++ test's fomo_net): two strided SAME convs down to
+    a 4 x 3 grid, a pointwise conv to four class scores per cell (class 0 the
+    background), a softmax over each cell's. 48 inputs, for the decoder
+    check."""
+    g = tb.Graph(41, (1, 16, 12, 1), 0.0003, 0, samples=48)
+    x = g.conv(g.input, 8, 3, act="relu", stride=2)
+    x = g.conv(x, 16, 3, act="relu", stride=2)
+    x = g.conv(x, 4, 1)
+    return g, g.softmax(x), {}
+
+
 MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu),
           ("onechan", onechan), ("elementwise", elementwise), ("constants", constants),
-          ("resizes", resizes), ("layout", layout), ("overlap", overlap)]
+          ("resizes", resizes), ("layout", layout), ("overlap", overlap), ("fomo", fomo)]
+
+# The decoder settings the FOMO check runs (threshold, minimum cells,
+# diagonals), the C++ test's.
+FOMO_SETTINGS = ((-128, 1, 0), (-90, 1, 0), (-90, 1, 1), (-40, 2, 1), (0, 1, 0))
 
 # TFLite Micro has no kernel for these models' operators (it refuses GELU at
 # allocation).
@@ -999,6 +1015,92 @@ def detection_checks(tmp: str) -> int:
     return bad
 
 
+def fomo_checks(tmp: str, outputs: list) -> int:
+    """The fomo model imported with fomo=3: its FomoDecoder type and the C++
+    importer's ModelFomoDecoder; the decoder on every output (the main check
+    requires those to equal TFLite Micro's) at FOMO_SETTINGS, against the
+    code generator's Python mirror of cpp/qfomo.hpp (fomo_decode, verbatim);
+    and the C++ generator's refusals."""
+    bad = 0
+    path = os.path.join(tmp, "fomo.tflite")
+    rs = os.path.join(tmp, "fomo_decode.rs")
+    layers = tt.import_tflite_model(path, rs, "fomo_decode", fomo=3)
+    text = open(rs).read()
+    hpp = open(os.path.join(tmp, "cpp", "fomo_model.hpp")).read()
+    checks = [("softmax record", layers[-1].geometry == {"Rows": 12, "Height": 4, "Width": 3}),
+              ("FomoDecoder", "pub type FomoDecoder = QFomoDecoder<4, 3, 4, 3>;" in text),
+              ("FomoWorkspace", "pub type FomoWorkspace = QFomoWorkspace<4, 3>;" in text),
+              ("C++ ModelFomoDecoder", "typedef tinymind::QFomoDecoder<4, 3, 4, 3> ModelFomoDecoder;" in hpp),
+              ("C++ per-cell softmax", "QSoftmaxFixedPoint1D<12, 4>" in hpp)]
+    for what, ok in checks:
+        bad += not ok
+        if not ok:
+            print(f"fomo: {what} MISSING")
+    flat = ", ".join(str(int(v)) for row in outputs for v in row)
+    main = [f"#[path = {_rust_str(rs)}]\nmod fomo_decode;",
+            "use tinymind::int8::QFomoDetection;",
+            "fn main() {",
+            f"    let outputs: [i8; {sum(len(r) for r in outputs)}] = [{flat}];",
+            "    let mut work = fomo_decode::FomoWorkspace::new();",
+            "    for (threshold, min_cells, diagonals) in ["
+            + ", ".join(f"({t}, {m}, {'true' if d else 'false'})" for t, m, d in FOMO_SETTINGS) + "] {",
+            "        let decoder = fomo_decode::FomoDecoder { threshold, min_cells, connect_diagonals: diagonals };",
+            "        for o in outputs.chunks_exact(size_of::<fomo_decode::Output>()) {",
+            "            let mut scores: fomo_decode::Output = Default::default();",
+            "            for (d, &v) in scores.as_flattened_mut().as_flattened_mut().iter_mut().zip(o) { *d = v; }",
+            "            let mut found = [QFomoDetection::default(); 3];",
+            "            let n = decoder.decode(&scores, &mut found, &mut work);",
+            "            for d in &found[..n] {",
+            "                print!(\"{} {} {} {} {} \", d.y, d.x, d.cells, d.class_index, d.score);",
+            "            }",
+            "            println!();",
+            "        }",
+            "    }",
+            "}"]
+    proj = os.path.join(tmp, "rust_fomo")
+    os.makedirs(os.path.join(proj, "src"))
+    with open(os.path.join(proj, "Cargo.toml"), "w") as fh:
+        fh.write('[package]\nname = "verify_fomo"\nversion = "0.0.0"\nedition = "2024"\n\n'
+                 f'[dependencies]\ntinymind = {{ path = {_rust_str(ROOT)} }}\n\n[workspace]\n')
+    with open(os.path.join(proj, "src", "main.rs"), "w") as fh:
+        fh.write("\n".join(main) + "\n")
+    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, "target", "tflite-import-test"))
+    run = subprocess.run(["cargo", "run", "--release", "--quiet", "--offline"], cwd=proj, env=env,
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.exit("cargo failed:\n" + run.stderr)
+    lines = run.stdout.split("\n")
+    rows = [list(r) for r in outputs]
+    groups = multi = differ = k = 0
+    for threshold, min_cells, diagonals in FOMO_SETTINGS:
+        for row in rows:
+            found = tt.ti._codegen().fomo_decode(np.array(row), 4, 3, 4, threshold, min_cells, bool(diagonals), 3)
+            want = [v for det in found for v in det]
+            differ += [int(v) for v in lines[k].split()] != want
+            groups += len(found)
+            multi += sum(1 for det in found if det[2] > 1)
+            k += 1
+    bad += differ > 0 or multi <= 20 or groups <= 200
+    print(f"fomo decoder: {len(rows)} outputs x {len(FOMO_SETTINGS)} settings, {groups} detections "
+          f"({multi} of several cells), {'IDENTICAL' if not differ else f'{differ} rows DIFFERENT'} to "
+          "tinymind (C++)'s Python mirror (fomo_decode)" + ("" if multi > 20 and groups > 200 else
+                                                             "; too few groups, the check proves little"))
+    # tinymind (C++)'s generator's refusals.
+    refusals = [(os.path.join(tmp, "mlp.tflite"), dict(fomo=3), "fomo= needs"),
+                (path, dict(streaming=True), "more than one row"),
+                (path, dict(adapt=[tt.parse_tflite_model(path)[0].name]), "more than one row")]
+    for model, opts, pattern in refusals:
+        try:
+            tt.import_tflite_model(model, os.path.join(tmp, "fomo_refused.rs"), "fomo_refused", **opts)
+            print(f"fomo {opts}: NOT refused")
+            bad += 1
+        except ValueError as e:
+            ok = pattern in str(e)
+            bad += not ok
+            print(f"fomo {opts}: refused{'' if ok else ' with an unexpected message'} ({e})")
+    return bad
+
+
 def _parse(text: str) -> dict:
     """Sections: a line with a name, then one line of integers per input."""
     out, name = {}, None
@@ -1063,7 +1165,7 @@ def main():
                 ref[name] = tflm(blob, xs, int_in, int_out, io.get("float_input", False),
                                  io.get("float_output", False), (-32768, 32767) if sixteen else (-128, 127),
                                  stateful=stateful)
-            for kind in ("forward", "local") if name == "cnn" else ("forward",):
+            for kind in ("forward", "local") if name in ("cnn", "fomo") else ("forward",):
                 key = name if kind == "forward" else f"{name}_local"
                 rs = os.path.join(tmp, f"{key}.rs")
                 tt.import_tflite_model(path, rs, key, arena=kind == "forward")
@@ -1071,7 +1173,8 @@ def main():
                                     shape=((1,) if len(xs.shape) == 3 else ()) + xs.shape[1:], out_map=out_map,
                                     dtype=dtype))
                 info[key] = info[name]
-            cpp_models.append(dict(name=name, path=path, xs=xs, streaming=False, dtype=dtype, stateful=stateful))
+            cpp_models.append(dict(name=name, path=path, xs=xs, streaming=False, dtype=dtype, stateful=stateful,
+                                   args=["--fomo", "3"] if name == "fomo" else []))
             if name in OVERLAP_ALL:
                 for rows in (1, 2):
                     key = f"{name}_overlap_all{rows}"
@@ -1127,6 +1230,7 @@ def main():
         got = run_rust(modules, tmp)
         cpp = run_cpp(cpp_models, tmp)
         bad += detection_checks(tmp)
+        bad += fomo_checks(tmp, got["fomo"])
         # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the
         # two tables differ in two reciprocal entries these models' rows do
         # not reach, so the outputs alone would not tell them apart.

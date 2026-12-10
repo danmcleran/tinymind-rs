@@ -48,6 +48,7 @@ ONNX_DIGITS = os.path.join(ROOT, "target", "release", "examples", "onnx_digits_i
 TFLITE_DIGITS = os.path.join(ROOT, "target", "release", "examples", "tflite_digits_int8")
 TFLITE_STREAMING = os.path.join(ROOT, "target", "release", "examples", "tflite_streaming_int8")
 TFLITE_MNV3 = os.path.join(ROOT, "target", "release", "examples", "tflite_mobilenet_v3_int8")
+TFLITE_FOMO = os.path.join(ROOT, "target", "release", "examples", "tflite_fomo_digits_int8")
 ON_DEVICE_TRAINING = os.path.join(ROOT, "target", "release", "examples", "int8_on_device_training")
 MNV3_GATE_TITLES = ["block 1 gate (after the 3x3 / 2 depthwise, 16 channels)",
                     "block 3 gate (after the 5x5 depthwise, 72 channels)"]
@@ -1147,10 +1148,61 @@ def tflite_streaming(out_dir, png):
     tp.finish(fig, png, show=False)
 
 
+def tflite_fomo(out_dir, png, shown=12, side=32):
+    """The figure tinymind's examples/tflite_fomo_digits_int8/plot.py draws:
+    twelve test scenes with each digit's box and the detected centroids, and
+    precision and recall over the score threshold."""
+    with open(os.path.join(out_dir, "tflite_fomo_digits_int8_scenes.csv"), newline="") as f:
+        pixels = {int(r["scene"]): [int(r["p%d" % p]) for p in range(side * side)] for r in csv.DictReader(f)}
+    with open(os.path.join(out_dir, "tflite_fomo_digits_int8.csv"), newline="") as f:
+        rows = list(csv.DictReader(f))
+    with open(os.path.join(out_dir, "tflite_fomo_digits_int8_thresholds.csv"), newline="") as f:
+        curve = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(f)]
+
+    tp.apply_style()
+    fig = tp.plt.figure(figsize=(14, 7.2))
+    grid = fig.add_gridspec(3, 6, width_ratios=[1, 1, 1, 1, 0.15, 2.4])
+    fig.suptitle("FOMO with tinymind-rs: digits found as centroids in 32 x 32 scenes, every output equal to TFLM's",
+                 fontsize=14, fontweight="bold")
+    for k in range(shown):
+        ax = fig.add_subplot(grid[k // 4, k % 4])
+        img = [pixels[k][r * side:(r + 1) * side] for r in range(side)]
+        ax.imshow(img, cmap="gray", vmin=0, vmax=16, extent=(0, side, side, 0))
+        for r in rows:
+            if int(r["scene"]) != k:
+                continue
+            y, x = float(r["y_px"]), float(r["x_px"])
+            if r["kind"] == "truth":
+                ax.add_patch(tp.plt.Rectangle((x - 4, y - 4), 8, 8, fill=False, edgecolor=tp.MUTED,
+                                              linewidth=1.0, linestyle="--"))
+            else:
+                good = r["matched"] == "1"
+                color = tp.PALETTE[2] if good else tp.PALETTE[3]
+                ax.plot(x, y, "o", color=color, markersize=6, markeredgecolor="white", markeredgewidth=0.8)
+                ax.text(x + 2.2, y - 2.2, r["class"], color=color, fontsize=9, fontweight="bold")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.grid(False)
+    ax = fig.add_subplot(grid[:, 5])
+    ax.plot([c["threshold"] for c in curve], [c["precision"] for c in curve], label="precision",
+            color=tp.PALETTE[0])
+    ax.plot([c["threshold"] for c in curve], [c["recall"] for c in curve], label="recall", color=tp.PALETTE[1])
+    ax.axvline(0.5, color=tp.MUTED, linewidth=1.0, linestyle="--")
+    ax.set_xlabel("score threshold (probability)")
+    ax.set_ylim(0.9, 1.0)
+    ax.set_xlim(0, 1)
+    ax.set_title("over all test scenes", fontsize=10, color=tp.MUTED)
+    ax.legend(loc="lower left")
+    fig.text(0.02, 0.02, "dashed box: a digit; dot: a detection's centroid and class "
+             "(green right, red wrong), threshold 0.5", fontsize=9, color=tp.MUTED)
+    fig.tight_layout(rect=(0, 0.04, 1, 0.94))
+    tp.finish(fig, png, show=False)
+
+
 def main():
     if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
                                            LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
-                                           TFLITE_MNV3, TFLITE_STREAMING, ON_DEVICE_TRAINING)):
+                                           TFLITE_MNV3, TFLITE_STREAMING, TFLITE_FOMO, ON_DEVICE_TRAINING)):
         sys.exit("build first: cargo build --release --examples --features std")
     os.makedirs(OUT, exist_ok=True)
     for fmt, label, slug in FORMATS:
@@ -1254,6 +1306,12 @@ def main():
         subprocess.run([TFLITE_STREAMING, tmp], check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "tflite_streaming_int8.png")
         tflite_streaming(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([TFLITE_FOMO, tmp, os.path.join(ROOT, "data", "optdigits.tes")],
+                       check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "tflite_fomo_digits_int8.png")
+        tflite_fomo(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         # The whole experiment: about two minutes.

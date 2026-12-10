@@ -20,6 +20,27 @@ break the API).
   but those convolutions may then overlap their input in the arena).
   `test_import_tflite.py` checks four compressed models against
   tinymind (C++)'s importer and TensorFlow Lite Micro.
+- FOMO centroid detection, from tinymind (C++) v25.0 (`int8::QFomoDecoder`,
+  `QFomoWorkspace`, `QFomoDetection`, `fomo_to_pixels`): turns a per-cell
+  class map into objects. Each cell takes its best foreground class when that
+  score reaches a threshold; cells of one class that touch (4- or
+  8-connected) form one object with its class, best score, cell count and
+  score-weighted centroid, the strongest kept first. Integer arithmetic,
+  a caller-owned work space, no recursion. `tests/fomo_sweep.rs` checks it
+  against tinymind (C++)'s, bit for bit.
+- Both importers take FOMO models, whose last softmax runs over each grid
+  cell's classes, and `fomo=N` (the TFLite importer's `--fomo N`) also writes
+  `FomoDecoder` and `FomoWorkspace` for the model's grid.
+  `test_import_tflite.py` checks a FOMO model against tinymind (C++)'s
+  importer, TensorFlow Lite Micro and tinymind (C++)'s Python mirror of the
+  decoder; `tests/onnx_layers_golden.rs` checks two ONNX ones against
+  tinymind (C++)'s code generator.
+- Example `tflite_fomo_digits_int8`, the port of tinymind (C++)'s: a FOMO
+  model from a `.tflite` file finds digits in 600 scenes of 32 x 32 pixels
+  as centroids, every output equal to TensorFlow Lite Micro's (precision
+  0.963, recall 0.955 at probability 1/2), byte for byte with the C++
+  example (`tests/tflite_fomo_digits_golden.rs`). Needs Rust 1.88, as the
+  other generated-model examples.
 
 ## [0.4.0] - 2026-12-06
 

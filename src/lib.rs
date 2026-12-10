@@ -32,7 +32,8 @@
 //! batched matrix products, int4 weights packed two per
 //! byte, palettized weights (TFLite Micro's LUT compression), weight blobs that
 //! bind a generated model's trained values at run time (tinymind (C++)'s
-//! format), SSD detection post-processing, on-device training of a frozen
+//! format), SSD detection post-processing, FOMO centroid detection,
+//! on-device training of a frozen
 //! int8 network (backward passes and sparse SGD updates of its int8 weights
 //! and biases), test-time adaptation of int8 convolutions to a drifting input
 //! (FORGE, integer only), radix-2 FFTs on 16-bit

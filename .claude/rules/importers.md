@@ -24,6 +24,11 @@ paths:
   - "examples/tflite_streaming_int8.rs"
   - "examples/common/tflite_streaming_*.rs"
   - "tests/tflite_streaming_golden.rs"
+  - "examples/tflite_fomo_digits_int8.rs"
+  - "examples/common/tflite_fomo_digits_*.rs"
+  - "tests/tflite_fomo_digits_golden.rs"
+  - "tools/import_tflite/example_fomo.py"
+  - "tests/onnx_layers/fomo*.rs"
   - "tests/onnx_layers_golden.rs"
   - "tests/onnx_layers/**"
   - "scripts/cpp/onnx_layers.cpp"
@@ -810,3 +815,55 @@ with quantized_dimension 3, and TFLM's DECODE fails Prepare on that
 ("unsupported quantization axis 3"). Plants that fail it: LUT layers left
 int8 (arena + WEIGHT_BYTES), `lut_palettes` ignored (decoded arena),
 always per-channel tables (WEIGHT_BYTES; mlp_palette output).
+
+## FOMO models and the FOMO digits example (step C of the v25.0 plan, 2026-12-10, `8b13400`, tinymind #372, #373)
+
+The front ends (verbatim since step A) give a Softmax record `geometry`
+{"Rows", "Height", "Width"}; `softmax_rows` and `fomo_decode` are in our
+codegen range. Back end (`emit_rust_module`): a Softmax whose input is a map
+with Rows == H * W runs once per cell: step `("into",
+"softmax_cells(&TAG, {x0}, {y})")` in the arena form, `softmax_cells(&TAG,
+ref, &mut bK)` in the stack form (`out = new_buffer(i, s)`), for int8 and
+16-bit; the helper fn is emitted after MEAN_FN as `softmax_cells_fn` (in the
+decls the blob transform choked on it: "cannot read the static"); the blob
+rewrite lookahead became `(?=[.;,])` (`SOFTMAX3,` in the helper call). The
+C++ rows check (softmax over more than one row excludes streaming,
+trainable, adapt, uncertainty) runs before the adapt checks, as in the C++.
+`fomo=N` (TFLite CLI `--fomo N`, C++ help text): the last layer must be a
+cell softmax and N >= 1 (C++ messages); after `Output` the module gets
+`pub type FomoDecoder = QFomoDecoder<GH, GW, C, N>` and `pub type
+FomoWorkspace = QFomoWorkspace<GH, GW>` (C++ `ModelFomoDecoder` typedef).
+Check: `test_import_tflite.py` model `fomo` (16x12x1 input scale 0.0003 so
+the softmax spreads: at the default scale 4 distinct outputs; conv 8 3x3/2
+relu, conv 16 3x3/2 relu, conv 4 1x1, softmax over 3x4 cells), its local,
+blob and palette forms, args `--fomo 3`, FOMO_SETTINGS (the C++ test's five
+decoder settings): a Rust program decodes the module's outputs and must give
+`fomo_decode`'s (the C++ Python mirror) detections: 654, 444 of several
+cells; identical to the C++ importer and TFLM (246 distinct values), blob
+bytes identical; refusals checked. Plants that fail: cells reversed,
+decoder dims swapped, rows check dropped, cells beta changed. ONNX:
+make_models.py `FomoNet` as `fomo` (QDQ, seed 21) and `fomo_qop`
+(QOperator, seed 22); old fixtures byte-identical; example_layers.py
+modules `fomo`, `fomo_arena`, `fomo_qop`, `fomo_qop_arena` run last in
+onnx_layers (`cell_models!`, `run_cells`), golden 4443 lines (first 4281
+unchanged), ASan+UBSan clean, -O1 = -O3. The C++ ONNX test's ORT closeness
+check is not ported (bit-exact with the C++ generator instead).
+
+Example `tflite_fomo_digits_int8`: `tools/import_tflite/example_fomo.py`
+writes the module (fomo=10, as train.py) and the reference (kPixelToInput,
+seed, threshold, per-scene output hashes and detection counts, TP/FP);
+arena 8,960 / weights 15,344 = model.hpp. The driver ports the scene
+generator (LCG `(s * 1664525 + 1013904223) >> 8 % n`, noise, up to 4 digits
+with 20 tries and the `> 8` both-axes overlap rule, max-combine), FNV-1a of
+each scene's outputs, the matching rule (class equal, centroid inside the
+box, each digit once, hypot error), the curve -120..=120 step 8, `--golden`.
+All five files byte-identical on the first run; 600 of 600 scenes equal
+TFLM; 1,453 TP / 56 FP. Golden: stdout, golden.txt, thresholds committed;
+the per-scene CSV (102,561 B, 3032 lines, FNV 0x66dbf839bfc259bb) and the
+scenes CSV (139,055 B, 65 lines, FNV 0xd90be3027a40df8b) pinned. Plants
+that fail the golden: overlap check `>=`, noise count 15, score rounding,
+curve start; box end inclusive is equivalent on this data. Plot =
+the C++ plot.py (`tflite_fomo` in plot-examples.py); site page
+`docs/tflite-fomo-digits.md` (nav 18; later pages shifted). MSRV job skips
+the example and its golden (arena, 1.88).
+

@@ -13,6 +13,9 @@ paths:
   - "src/int8/matmul.rs"
   - "tests/tta_sweep.rs"
   - "scripts/cpp/tta_sweep.cpp"
+  - "src/int8/fomo.rs"
+  - "tests/fomo_sweep.rs"
+  - "scripts/cpp/fomo_sweep.cpp"
   - "tests/layout_sweep.rs"
   - "scripts/cpp/layout_sweep.cpp"
   - "tests/qtrain_sweep.rs"
@@ -1047,3 +1050,41 @@ fails the M0+ link at s. Kani: see verification.md. Functional proofs of
 > 12 min) were dropped: unit test `sqrt_is_the_floor` (every value < 5000,
 edges, 200,000 random values over every bit width) and the sweep cover them.
 No board timings yet (#357's tier1 tta workload; 5b or later).
+
+## `src/int8/fomo.rs` (re-exported from `int8`): FOMO centroid detection
+
+C++ source: `cpp/qfomo.hpp` (`QFomoDecoder`, its `Workspace`,
+`QFomoDetection`, `qFomoToPixels`; tinymind #372, v25.0)
+
+2026-12-10 at `8b13400`, step C of the v25.0 plan. `QFomoDecoder<GH, GW, C,
+MAX> { threshold: i8, min_cells: u16, connect_diagonals: bool }` (C++ public
+fields; a struct literal, no constructor), `decode(&self, &[[[i8; C]; GW];
+GH], &mut [QFomoDetection; MAX], &mut QFomoWorkspace<GH, GW>) -> usize`.
+The C++ nested `Workspace` (`cellClass[Cells]`, `stack[Cells]`) is a
+separate `QFomoWorkspace<GH, GW>` with private `[[u8; GW]; GH]` /
+`[[u16; GW]; GH]` (no `GH * GW` const arithmetic), `const fn new`. Const
+`check()` = the C++ static_asserts (grid not empty, 2 <= C <= 255, MAX >= 1,
+each side <= 255 so a cell index fits u16 and a centroid u16). Algorithm as
+the C++: per cell the best class from 1 with strict `>` (ties to the lower
+class), kept when >= threshold; a stack flood fill per unvisited seed (4- or
+8-connected; visited cells set to 0); w = score + 128; sums u32 wrapping
+(`w * (2r + 1)` as the C++ unsigned), centroid `(sum * 128 + w / 2) / w` in
+u64 through `NonZeroU64` (all weights 0 -> the plain sums); groups below
+`min_cells` dropped; `insert` keeps the MAX strongest, later equal scores
+after earlier ones. All indexing through get/get_mut. `fomo_to_pixels` =
+`(c * p + 128) >> 8` wrapping u32 (C++ unsigned). Checked by
+`tests/fomo_sweep.rs` (golden from `scripts/cpp/fomo_sweep.cpp`, 117 lines,
+ASan+UBSan clean, -O1 = -O3): 9 grids 1x1x2 .. 64x48x2, 12 trials each,
+four score modes (uniform, blobs on background, few values so classes and
+groups tie, all -128 so w = 0), thresholds -128/-64/0/50/random, min_cells
+1-3, both connectivities, `fomo_to_pixels` incl. the wrap. The Rust test also
+asserts each path was reached (plain centroid, truncation at MAX, dropped
+groups, multi-cell groups, ties). Matched on the first run. Plants that
+fail: diagonals ignored, `>` threshold, centroid truncating, insert before
+equal scores, background counted as a class, class ties to the later,
+min_cells `<=`, weight without +128, pixels unrounded. Kani `fomo::fomo_decoder_never_panics`
+(2x2x3, MAX 2, every score and option symbolic, unwind 6; 269 s locally):
+count <= 2, classes 1..=2, cells 1..=4 and >= min_cells, y/x < 512, score >=
+threshold, strongest first; threshold dropped (cells always take their best
+class) fails it. panic-never: 1x1x2x1 and 12x16x4x5.
+

@@ -978,6 +978,25 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test tta_sweep >/dev/null 2>&
   && same "tta Rust vs tests/golden/tta" \
   || { echo "DIFFERENT  tta Rust vs tests/golden/tta"; status=1; }
 
+echo "== fomo"
+# tinymind's FOMO centroid decoder, QFomoDecoder (cpp/qfomo.hpp, v25.0);
+# tests/fomo_sweep.rs checks the Rust one against the committed golden.
+mkdir -p "$TMP/fomo"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/fomo/fomo_sweep" \
+  "$ROOT/scripts/cpp/fomo_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/fomo/fomo_sweep" > "$TMP/fomo/stdout.txt"
+if cmp -s "$TMP/fomo/stdout.txt" "$ROOT/tests/golden/fomo/stdout.txt"; then
+  same "fomo stdout.txt (C++ vs tests/golden/fomo)"
+else
+  echo "DIFFERENT  fomo stdout.txt (C++ vs tests/golden/fomo)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test fomo_sweep >/dev/null 2>&1 \
+  && same "fomo Rust vs tests/golden/fomo" \
+  || { echo "DIFFERENT  fomo Rust vs tests/golden/fomo"; status=1; }
+
 echo "== kws_int8"
 # tinymind's examples/kws_cortex_m_int8, compiled unchanged inside
 # scripts/cpp/kws_int8_dump.cpp, which prints every tensor (its own stdout
@@ -1186,7 +1205,8 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test onnx_layers_golden >/dev
 for f in se se_arena dilgroup dilgroup_arena tconv tconv_arena pools pools_arena bcadd bcadd_arena maxpools_16x8 maxpools_16x8_arena \
          se_blob dilgroup_blob tconv_blob pools_blob bcadd_blob pools_palette_blob \
          gelu gelu_arena gelu_qop gelu_qop_arena gelu_blob \
-         elt0_arena elt1_arena elt2_arena layout_arena layout_qop_arena attention_arena attention_qop_arena elt1_blob layout_blob attention_blob; do
+         elt0_arena elt1_arena elt2_arena layout_arena layout_qop_arena attention_arena attention_qop_arena elt1_blob layout_blob attention_blob \
+         fomo fomo_arena fomo_qop fomo_qop_arena; do
   if cmp -s "$TMP/onnx_layers/rs/$f.rs" "$ROOT/tests/onnx_layers/$f.rs"; then
     same "onnx_layers tests/onnx_layers/$f.rs (regenerated)"
   else
@@ -1488,6 +1508,52 @@ else
   echo "DIFFERENT  import_tflite parser vs tinymind's apps/import_tflite/tinymind_import_tflite.py"
   status=1
 fi
+
+echo "== tflite_fomo_digits_int8 (TFLite importer: per-cell softmax, FOMO decoder)"
+# tinymind's example runs the model.hpp its train.py generated (with fomo=10)
+# from the .tflite file it commits; ours runs the module
+# tools/import_tflite/example_fomo.py generates from the same file. Flags from
+# examples/tflite_fomo_digits_int8/Makefile's release target. The C++ reads
+# its test set from ../../optical_digits, relative to where it runs, and exits
+# with 1 if any output or detection count differs from TFLite Micro's.
+mkdir -p "$TMP/tflite_fomo/optical_digits" "$TMP/tflite_fomo/run/cpp" "$TMP/tflite_fomo/rust"
+cp "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" "$TMP/tflite_fomo/optical_digits/"
+g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/tflite_fomo/tflite_fomo_digits_int8" \
+  "$TINYMIND_DIR/examples/tflite_fomo_digits_int8/tflite_fomo_digits_int8.cpp" \
+  -I"$TINYMIND_DIR/examples/tflite_fomo_digits_int8" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=0 -DTINYMIND_ENABLE_STD=0
+if ! (cd "$TMP/tflite_fomo/run/cpp" && ../../tflite_fomo_digits_int8 > stdout.txt \
+      && ../../tflite_fomo_digits_int8 --golden > golden.txt); then
+  echo "DIFFERENT  tflite_fomo_digits_int8: the C++ example differs from TFLite Micro"
+  status=1
+fi
+if ! "$ROOT/target/release/examples/tflite_fomo_digits_int8" "$TMP/tflite_fomo/rust" \
+  "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" > "$TMP/tflite_fomo/rust/stdout.txt" \
+  || ! "$ROOT/target/release/examples/tflite_fomo_digits_int8" --golden "$TMP/tflite_fomo/rust" \
+  "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" > "$TMP/tflite_fomo/rust/golden.txt"; then
+  echo "DIFFERENT  tflite_fomo_digits_int8: the Rust example differs from TFLite Micro"
+  status=1
+fi
+for f in stdout.txt golden.txt tflite_fomo_digits_int8.csv tflite_fomo_digits_int8_thresholds.csv \
+         tflite_fomo_digits_int8_scenes.csv; do
+  if cmp -s "$TMP/tflite_fomo/run/cpp/$f" "$TMP/tflite_fomo/rust/$f"; then
+    same "tflite_fomo_digits_int8 $f"
+  else
+    echo "DIFFERENT  tflite_fomo_digits_int8 $f"
+    status=1
+  fi
+done
+mkdir -p "$TMP/tflite_fomo/gen"
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/example_fomo.py" "$TMP/tflite_fomo/gen" >/dev/null
+for f in tflite_fomo_digits_model.rs tflite_fomo_digits_reference.rs; do
+  if cmp -s "$TMP/tflite_fomo/gen/$f" "$ROOT/examples/common/$f"; then
+    same "tflite_fomo_digits_int8 examples/common/$f (regenerated)"
+  else
+    echo "DIFFERENT  tflite_fomo_digits_int8 examples/common/$f (regenerated)"
+    status=1
+  fi
+done
 
 echo "== tflite_mobilenet_v3_int8 (TFLite importer: hard-swish, squeeze-excite, broadcast multiply)"
 # tinymind's example runs the model.hpp its train.py generated from the

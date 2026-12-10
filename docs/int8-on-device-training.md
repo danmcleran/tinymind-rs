@@ -1,7 +1,7 @@
 ---
 title: Training int8 on the device
 layout: default
-nav_order: 18
+nav_order: 19
 ---
 
 # Training the int8 digits model on the device

@@ -1,0 +1,6 @@
+test scenes:                 600 (1522 digits)
+outputs equal to TFLM's:     600 of 600 scenes
+threshold 0.5:               1453 digits found, 56 false detections
+precision / recall / F1:     0.963 / 0.955 / 0.959
+mean centroid error:         1.66 pixels
+arena / weights:             8960 / 15344 bytes

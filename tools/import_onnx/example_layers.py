@@ -90,6 +90,11 @@ MODELS = {
                  "(tools/import_onnx/models/attention.onnx: QDQ format, per-channel weights).",
     "attention_qop": "The attention model in QOperator form\n"
                      "(tools/import_onnx/models/attention_qop.onnx: per-channel weights).",
+    "fomo": "tinymind (C++) v25.0's FOMO shape: strided convolutions down to a 4 x 3 grid of four\n"
+            "class scores per cell and a softmax over each cell's\n"
+            "(tools/import_onnx/models/fomo.onnx: QDQ format, per-tensor weights).",
+    "fomo_qop": "The FOMO model in QOperator form\n"
+                "(tools/import_onnx/models/fomo_qop.onnx: per-tensor weights).",
 }
 
 # Models whose records only the arena form takes (tinymind (C++) v24.0's
