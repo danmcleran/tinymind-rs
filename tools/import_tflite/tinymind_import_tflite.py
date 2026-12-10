@@ -1880,7 +1880,7 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
                         trainable: Optional[dict] = None, train_value_type: str = "float",
                         adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
                         overlap_band_rows: int = 1, lut_palettes: bool = True,
-                        fomo: Optional[int] = None) -> list:
+                        fomo: Optional[int] = None, uncertainty: bool = False) -> list:
     """Parse a .tflite model and write its Rust module (options as
     tinymind_import_onnx.emit_rust_module; arena by default, as tinymind
     (C++)'s model.hpp). int4_dense / int4_conv requantize those layers'
@@ -1909,7 +1909,10 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     tinymind (C++)'s importer's --decode-luts. fomo: the output is a per-cell
     class map (FOMO); also write `FomoDecoder` (`tinymind::int8::QFomoDecoder`
     for that grid) keeping at most fomo detections, as tinymind (C++)'s
-    importer's option of that name. Returns the records."""
+    importer's option of that name. uncertainty: also write
+    `model_uncertainty`, the output's uncertainty score
+    (`tinymind::int8::uncertainty`), as tinymind (C++)'s importer's option of
+    that name. Returns the records."""
     layers = parse_tflite_model(model_path)
     # A 16x8 model's records carry their int16 grids; generate them as such
     # (as tinymind (C++)'s import_tflite_model does).
@@ -1919,7 +1922,8 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
                         palette_per_channel=palette_per_channel, weights_blob=weights_blob,
                         activation_bits=bits, trainable=trainable, train_value_type=train_value_type,
                         adapt=adapt, adapt_pixel_step=adapt_pixel_step, overlap=overlap,
-                        overlap_band_rows=overlap_band_rows, lut_palettes=lut_palettes, fomo=fomo)
+                        overlap_band_rows=overlap_band_rows, lut_palettes=lut_palettes, fomo=fomo,
+                        uncertainty=uncertainty)
     if weights_blob and blob_path is not None:
         ti.write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers
@@ -1975,6 +1979,10 @@ def main(argv=None) -> int:
                     help="store weights the model keeps LUT-compressed (TFLite Micro's DECODE) as plain int8 "
                          "instead of palettized: more flash, but those convolutions may then overlap their "
                          "input in the arena")
+    ap.add_argument("--uncertainty", action="store_true",
+                    help="also write model_uncertainty(output), the output's uncertainty score "
+                         "(tinymind::int8::uncertainty): the largest probability turned around after a softmax, "
+                         "the gap between the two largest outputs turned around otherwise")
     ap.add_argument("--fomo", type=int, default=None, metavar="N",
                     help="the output is a per-cell softmax over classes (FOMO; class 0 background): also write "
                          "FomoDecoder (tinymind::int8::QFomoDecoder), which turns it into at most N centroid "
@@ -2001,7 +2009,7 @@ def main(argv=None) -> int:
                                  adapt_pixel_step=args.adapt_pixel_step,
                                  overlap=False if args.no_overlap else ("all" if args.overlap_all else True),
                                  overlap_band_rows=args.overlap_band_rows, lut_palettes=not args.decode_luts,
-                                 fomo=args.fomo)
+                                 fomo=args.fomo, uncertainty=args.uncertainty)
     if args.weights_blob:
         print(f"wrote {blob_path}")
     io = model_io(args.model)

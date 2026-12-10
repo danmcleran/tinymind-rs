@@ -12,6 +12,8 @@ use std::path::Path;
 mod cppfmt;
 use cppfmt::fmt_fixed;
 
+#[path = "onnx_digits_uncertainty_combiner.rs"]
+mod combiner;
 #[path = "onnx_digits_model.rs"]
 mod model;
 #[path = "onnx_digits_16x8_model.rs"]
@@ -27,6 +29,10 @@ mod model_palette;
 #[path = "onnx_digits_reference.rs"]
 mod reference;
 
+use tinymind::int8::uncertainty::{
+    QScoreHistogram, QTemporalUncertainty, margin_uncertainty, max_prob_uncertainty,
+};
+
 const RESULTS_CSV: &str = "onnx_digits_int8.csv";
 const PLAN_CSV: &str = "onnx_digits_int8_plan.csv";
 const SUMMARY_CSV: &str = "onnx_digits_int8_summary.csv";
@@ -35,6 +41,9 @@ const INT8_BLOB: &str = "digits_int8.bin";
 const QAT_BLOB: &str = "digits_qat_int8.bin";
 const DRIFT_CSV: &str = "onnx_digits_int8_drift.csv";
 const DRIFT_STREAM_CSV: &str = "onnx_digits_int8_drift_stream.csv";
+const UNCERTAINTY_TRAIN_CSV: &str = "onnx_digits_int8_uncertainty_train.csv";
+const UNCERTAINTY_CSV: &str = "onnx_digits_int8_uncertainty.csv";
+const UNCERTAINTY_CURVE_CSV: &str = "onnx_digits_int8_uncertainty_curve.csv";
 
 const PIXELS: usize = 64;
 const CLASSES: usize = 10;
@@ -629,4 +638,409 @@ pub fn drift(
     )?;
     writeln!(stdout, "wrote {DRIFT_CSV} and {DRIFT_STREAM_CSV}")?;
     Ok(())
+}
+
+/// The uncertainty study (`--uncertainty-train`, `--uncertainty`). A camera
+/// watches each digit for `FRAMES_PER_DIGIT` frames; every frame adds its own
+/// pixel noise (each 0-16 count moves by up to `NOISE`, clipped), and in a
+/// drift episode the sensor's gain and offset have drifted as in the drift
+/// study. The model's logits go through an integer softmax and, with the 256
+/// values of the layer before the classifier, into `QTemporalUncertainty`;
+/// its confidence input is the logit margin. A frame is labelled 1 when its
+/// prediction is wrong.
+const TRAINING_COUNT: usize = 3823; // optdigits.tra
+const FRAMES_PER_DIGIT: usize = 6;
+const NOISE: i32 = 3;
+const EPISODE_DIGITS: usize = 50; // digits per drift episode
+const NOISE_SEEDS: usize = 5;
+const ABSTAIN_ALPHA_Q16: u32 = 6554; // 0.1
+const FEATURES: usize = 256; // the layer before the classifier
+const FEATURE_LAYER: usize = 5;
+
+type Tracker = QTemporalUncertainty<CLASSES, FEATURES>;
+
+/// The layer before the classifier's output, kept by the hook.
+struct PenultimateHook {
+    features: [i8; FEATURES],
+}
+
+impl model::Hook for PenultimateHook {
+    fn after(&mut self, layer: usize, output: &[i8]) {
+        if let (FEATURE_LAYER, Ok(v)) = (layer, <&[i8; FEATURES]>::try_from(output)) {
+            self.features = *v;
+        }
+    }
+}
+
+/// tinymind (C++)'s `QSoftmax1D<int8_t, int8_t, 1, 10>`, the softmax the
+/// study runs: a 256-entry exp table (2^30 scale) indexed by the distance
+/// below the row's maximum, an int64 divide, output zero point -128.
+struct ExpSoftmax {
+    lut: [i32; 256],
+}
+
+impl ExpSoftmax {
+    /// The table as the C++ `initSoftmax` builds it for the logits' scale.
+    fn new() -> Self {
+        let scale = f64::from(model::OUTPUT_SCALE);
+        ExpSoftmax {
+            lut: core::array::from_fn(|i| {
+                let e = ((i as f64 - 255.0) * scale).exp();
+                (e * 1_073_741_824.0).round() as i32
+            }),
+        }
+    }
+
+    /// C++ `qSoftmaxLUTIndex`: the distance below the maximum, clamped.
+    fn exp(&self, q: i8, max: i32) -> i64 {
+        i64::from(self.lut[((i32::from(q) - max).clamp(-255, 0) + 255) as usize])
+    }
+
+    fn forward(&self, input: &[i8; CLASSES]) -> [i8; CLASSES] {
+        let max = input.iter().map(|&v| i32::from(v)).max().unwrap_or(0);
+        let sum: i64 = input.iter().map(|&q| self.exp(q, max)).sum();
+        if sum <= 0 {
+            return [-128; CLASSES];
+        }
+        let half = sum >> 1;
+        input.map(|q| {
+            let scaled = (((self.exp(q, max) << 8) + half) / sum) as i32;
+            (scaled - 128).clamp(-128, 127) as i8
+        })
+    }
+}
+
+/// The C++ `nextRandom`: a 32-bit LCG, the top 24 bits.
+fn next_random(state: &mut u32) -> u32 {
+    *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    *state >> 8
+}
+
+/// One camera frame of a digit: noise on the 0-16 counts, then the drift.
+fn camera_frame(
+    pixels: &[u8; PIXELS],
+    gain_milli: i32,
+    offset: i32,
+    state: &mut u32,
+) -> model::Input {
+    let mut clean: model::Input = [[[0; 1]; 8]; 8];
+    for (p, &pixel) in pixels.iter().enumerate() {
+        let noise = (next_random(state) % (2 * NOISE as u32 + 1)) as i32 - NOISE;
+        let v = (i32::from(pixel) + noise).clamp(0, 16);
+        clean[p / 8][p % 8] = [reference::PIXEL_TO_INPUT[v as usize]];
+    }
+    drift_image(&clean, gain_milli, offset)
+}
+
+/// The three scores and whether the prediction was wrong, for one frame.
+#[derive(Clone, Copy, Default)]
+struct FrameRecord {
+    max_prob: u8,
+    margin: u8,
+    temporal: u8,
+    wrong: bool,
+}
+
+impl FrameRecord {
+    /// Score 0 (max-softmax), 1 (margin) or 2 (temporal).
+    fn score(&self, s: usize) -> u8 {
+        match s {
+            0 => self.max_prob,
+            1 => self.margin,
+            _ => self.temporal,
+        }
+    }
+}
+
+/// A stream of digits (a fixed shuffle), `FRAMES_PER_DIGIT` frames each.
+/// drift 0: none; 1: one fixed drift (gain 0.6, offset +0.10); 2: drift
+/// episodes of `EPISODE_DIGITS` digits, alternately none and one drawn from
+/// the drift study's grid. Returns one record per frame; with `csv`, also
+/// writes each frame's softmax, features, margin and the tracker's
+/// features, for the host fitter.
+#[allow(clippy::too_many_arguments)]
+fn run_stream(
+    digits: &[Digit],
+    drift: u32,
+    seed: u32,
+    tracker: &mut Tracker,
+    softmax: &ExpSoftmax,
+    arena: &mut model::Arena,
+    mut csv: Option<&mut dyn Write>,
+) -> io::Result<Vec<FrameRecord>> {
+    let count = digits.len();
+    let mut state = seed;
+    let mut episode_state = seed ^ 0x9E37_79B9;
+    let (mut gain, mut offset) = (1000, 0);
+    tracker.reset();
+    let mut records = Vec::with_capacity(count * FRAMES_PER_DIGIT);
+    for i in 0..count {
+        let digit = &digits[(i * 7919) % count]; // 7919 is prime: a fixed shuffle
+        if drift == 1 {
+            gain = 600;
+            offset = 26;
+        } else if drift == 2 && i % EPISODE_DIGITS == 0 {
+            let drifted = (i / EPISODE_DIGITS) % 2 == 1;
+            gain = if drifted {
+                DRIFT_GAINS[1 + (next_random(&mut episode_state) % 3) as usize]
+            } else {
+                1000
+            };
+            offset = if drifted {
+                DRIFT_OFFSETS[(next_random(&mut episode_state) % 5) as usize]
+            } else {
+                0
+            };
+        }
+        for k in 0..FRAMES_PER_DIGIT {
+            let input = camera_frame(&digit.pixels, gain, offset, &mut state);
+            let mut hook = PenultimateHook {
+                features: [0; FEATURES],
+            };
+            let logits = model::forward_with_hook(&input, arena, &mut hook);
+            let probabilities = softmax.forward(&logits);
+            let margin = u32::from(margin_uncertainty(&logits).0);
+            let (s, predicted) =
+                tracker.observe(&probabilities, Some(&hook.features), Some(margin * 257));
+            let record = FrameRecord {
+                max_prob: max_prob_uncertainty(&probabilities).0,
+                margin: margin as u8,
+                temporal: tracker.score(&s),
+                wrong: predicted != digit.label,
+            };
+            records.push(record);
+            if let Some(csv) = csv.as_mut() {
+                write!(
+                    csv,
+                    "{},{},{}",
+                    u8::from(i == 0 && k == 0),
+                    u8::from(record.wrong),
+                    margin * 257
+                )?;
+                for p in probabilities {
+                    write!(csv, ",{p}")?;
+                }
+                for f in hook.features {
+                    write!(csv, ",{f}")?;
+                }
+                writeln!(
+                    csv,
+                    ",{},{},{},{}",
+                    s.disagreement, s.drift, s.flips, s.confidence
+                )?;
+            }
+        }
+    }
+    Ok(records)
+}
+
+/// Area under the ROC curve of a score for the wrong frames, ties half.
+fn auroc(records: &[FrameRecord], score: usize) -> f64 {
+    let mut wrong = [0.0f64; 256];
+    let mut right = [0.0f64; 256];
+    let (mut wrong_total, mut right_total) = (0.0, 0.0);
+    for r in records {
+        let v = usize::from(r.score(score));
+        if r.wrong {
+            wrong[v] += 1.0;
+            wrong_total += 1.0;
+        } else {
+            right[v] += 1.0;
+            right_total += 1.0;
+        }
+    }
+    let mut area = 0.0;
+    let mut right_below = 0.0;
+    for v in 0..256 {
+        area += wrong[v] * (right_below + 0.5 * right[v]);
+        right_below += right[v];
+    }
+    area / (wrong_total * right_total)
+}
+
+/// Accuracy on the frames kept when the gate abstains on the least certain
+/// fraction `abstain` of them (ties broken by frame order).
+fn selective_accuracy(records: &[FrameRecord], score: usize, abstain: f64) -> f64 {
+    let n = records.len();
+    let keep = n - (abstain * n as f64 + 0.5) as usize;
+    let (mut kept, mut correct) = (0usize, 0usize);
+    'values: for v in 0..256 {
+        for r in records {
+            if kept >= keep {
+                break 'values;
+            }
+            if usize::from(r.score(score)) == v {
+                kept += 1;
+                correct += usize::from(!r.wrong);
+            }
+        }
+    }
+    correct as f64 / kept as f64
+}
+
+fn new_tracker() -> Tracker {
+    QTemporalUncertainty::new(-128, model::LAYER_OUTPUT_ZERO_POINTS[FEATURE_LAYER])
+}
+
+/// `--uncertainty-train`: the training digits' frames (drift episodes,
+/// seed 1), for the host fitter, into `onnx_digits_int8_uncertainty_train.csv`.
+pub fn uncertainty_train(
+    out_dir: &Path,
+    train_set: &Path,
+    stdout: &mut dyn Write,
+) -> io::Result<()> {
+    let train = load_rows(train_set, TRAINING_COUNT)?;
+    let softmax = ExpSoftmax::new();
+    let mut arena: model::Arena = [0; model::ARENA_BYTES];
+    let mut csv = BufWriter::new(File::create(out_dir.join(UNCERTAINTY_TRAIN_CSV))?);
+    let mut tracker = new_tracker();
+    let records = run_stream(
+        &train,
+        2,
+        1,
+        &mut tracker,
+        &softmax,
+        &mut arena,
+        Some(&mut csv),
+    )?;
+    csv.flush()?;
+    let wrong = records.iter().filter(|r| r.wrong).count();
+    writeln!(
+        stdout,
+        "wrote {UNCERTAINTY_TRAIN_CSV}: {} frames, {wrong} wrong",
+        records.len()
+    )
+}
+
+/// `--uncertainty`: the test digits, scored with the fitted combiner, with
+/// no drift, a fixed drift and drift episodes over five noise seeds: per
+/// score the AUROC for wrong frames, the accuracy kept when abstaining on
+/// the least certain 10% and 20%, and how often a threshold set on clean
+/// training frames (alpha 0.1) abstains. Writes the summary and the
+/// abstention curve (drift episodes, first seed) into `out_dir`.
+pub fn uncertainty(
+    out_dir: &Path,
+    train_set: &Path,
+    test_set: &Path,
+    stdout: &mut dyn Write,
+) -> io::Result<()> {
+    let test = load(test_set)?;
+    let train = load_rows(train_set, TRAINING_COUNT)?;
+    let softmax = ExpSoftmax::new();
+    let mut arena: model::Arena = [0; model::ARENA_BYTES];
+    let mut tracker = new_tracker();
+    tracker.set_combiner(combiner::UNCERTAINTY_WEIGHTS, combiner::UNCERTAINTY_BIAS);
+
+    // Thresholds for abstaining on at most a tenth of clean frames, from the
+    // training digits without drift.
+    let train_records = run_stream(&train, 0, 1, &mut tracker, &softmax, &mut arena, None)?;
+    let mut histograms: [QScoreHistogram; 3] = [QScoreHistogram::new(); 3];
+    for r in &train_records {
+        for (s, h) in histograms.iter_mut().enumerate() {
+            h.add(u32::from(r.score(s)));
+        }
+    }
+
+    let score_names = ["max_softmax", "margin", "temporal"];
+    let drift_names = ["none", "fixed", "episodes"];
+    let mut summary = BufWriter::new(File::create(out_dir.join(UNCERTAINTY_CSV))?);
+    let mut curve = BufWriter::new(File::create(out_dir.join(UNCERTAINTY_CURVE_CSV))?);
+    writeln!(
+        summary,
+        "drift,score,accuracy,auroc_mean,auroc_std,selective_10_mean,selective_20_mean,\
+         gate_abstain_mean,gate_accepted_accuracy_mean"
+    )?;
+    writeln!(curve, "abstain,max_softmax,margin,temporal")?;
+    writeln!(
+        stdout,
+        "drift      score         accuracy  AUROC (5 seeds)    acc @10% abstain  @20%   gate abstains  accepted acc"
+    )?;
+    let seeds = NOISE_SEEDS as f64;
+    for drift in 0..3 {
+        let mut area = [[0.0f64; 3]; NOISE_SEEDS]; // per seed, per score
+        let mut sel10 = [0.0f64; 3];
+        let mut sel20 = [0.0f64; 3];
+        let mut gate_rate = [0.0f64; 3];
+        let mut gate_accuracy = [0.0f64; 3];
+        let mut accuracy = 0.0;
+        for (seed, seed_area) in area.iter_mut().enumerate() {
+            let records = run_stream(
+                &test,
+                drift,
+                101 + seed as u32,
+                &mut tracker,
+                &softmax,
+                &mut arena,
+                None,
+            )?;
+            let frames = records.len() as f64;
+            let right = records.iter().filter(|r| !r.wrong).count();
+            accuracy += right as f64 / frames / seeds;
+            for s in 0..3 {
+                seed_area[s] = auroc(&records, s);
+                sel10[s] += selective_accuracy(&records, s, 0.1) / seeds;
+                sel20[s] += selective_accuracy(&records, s, 0.2) / seeds;
+                let threshold = histograms[s].conformal_threshold(ABSTAIN_ALPHA_Q16);
+                let (mut abstained, mut accepted_right) = (0usize, 0usize);
+                for r in &records {
+                    if u32::from(r.score(s)) > threshold {
+                        abstained += 1;
+                    } else {
+                        accepted_right += usize::from(!r.wrong);
+                    }
+                }
+                gate_rate[s] += abstained as f64 / frames / seeds;
+                gate_accuracy[s] +=
+                    accepted_right as f64 / (records.len() - abstained) as f64 / seeds;
+            }
+            if drift == 2 && seed == 0 {
+                for a in 0..=50 {
+                    let fraction = f64::from(a) / 100.0;
+                    writeln!(
+                        curve,
+                        "{},{},{},{}",
+                        fmt_fixed(fraction, 2),
+                        fmt_fixed(selective_accuracy(&records, 0, fraction), 4),
+                        fmt_fixed(selective_accuracy(&records, 1, fraction), 4),
+                        fmt_fixed(selective_accuracy(&records, 2, fraction), 4)
+                    )?;
+                }
+            }
+        }
+        for s in 0..3 {
+            let column: [f64; NOISE_SEEDS] = core::array::from_fn(|k| area[k][s]);
+            let (mean, deviation) = mean_and_deviation(&column);
+            let drift_name = drift_names[drift as usize];
+            writeln!(
+                summary,
+                "{drift_name},{},{},{},{},{},{},{},{}",
+                score_names[s],
+                fmt_fixed(accuracy, 4),
+                fmt_fixed(mean, 4),
+                fmt_fixed(deviation, 4),
+                fmt_fixed(sel10[s], 4),
+                fmt_fixed(sel20[s], 4),
+                fmt_fixed(gate_rate[s], 4),
+                fmt_fixed(gate_accuracy[s], 4)
+            )?;
+            writeln!(
+                stdout,
+                "{drift_name:<10} {:<12}  {}    {} +- {}    {}           {}  {}         {}",
+                score_names[s],
+                fmt_fixed(accuracy, 4),
+                fmt_fixed(mean, 4),
+                fmt_fixed(deviation, 4),
+                fmt_fixed(sel10[s], 4),
+                fmt_fixed(sel20[s], 4),
+                fmt_fixed(gate_rate[s], 4),
+                fmt_fixed(gate_accuracy[s], 4)
+            )?;
+        }
+    }
+    summary.flush()?;
+    curve.flush()?;
+    writeln!(
+        stdout,
+        "wrote {UNCERTAINTY_CSV} and {UNCERTAINTY_CURVE_CSV}"
+    )
 }

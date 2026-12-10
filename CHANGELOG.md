@@ -70,6 +70,35 @@ break the API).
   (`tests/tflite_micro_speech_golden.rs`). The recordings are in `data/`
   (Apache-2.0, see `NOTICE`), left out of the published crate. Needs Rust
   1.88, as the other generated-model examples.
+- Uncertainty gating for int8 and int16 classifiers, from tinymind (C++)
+  v25.0 (`int8::uncertainty`): decide from a model's own output whether to
+  act on a prediction or to abstain. Single-frame scores
+  (`margin_uncertainty`, `max_prob_uncertainty`, for any
+  `UncertaintyValue`), a score histogram with its split-conformal threshold
+  (`QScoreHistogram`, counts of any `ScoreCount`), a streaming quantile
+  (`QStreamingQuantile`), an abstention gate (`QAbstentionGate`), the
+  integer helpers `log2_q16`, `entropy_q16`, `jensen_shannon_q16`,
+  `cosine_drift_q16` and `sigmoid_q16`, and `QTemporalUncertainty`, which
+  scores each frame of a stream from four features (`QTemporalScores`:
+  divergence and feature drift against the frames 1, 2 and 4 back, class
+  flips, confidence) through a logistic combiner with Q12 weights.
+  `tests/uncertainty_sweep.rs` checks them against tinymind (C++)'s, bit
+  for bit.
+- `uncertainty=` in both importers (`--uncertainty` for the TFLite
+  importer's command line): the module also gets `model_uncertainty`, the
+  output's score (the largest probability after a softmax, the logit margin
+  otherwise), as tinymind (C++)'s importers write `modelUncertainty`.
+- `tools/uncertainty`, the port of tinymind (C++)'s combiner fitter (its
+  integer mirror of the tracker and its fit unchanged), writing the weights
+  as a Rust module; `test_uncertainty.py` checks the mirror against the Rust
+  tracker.
+- `onnx_digits_int8 --uncertainty-train` and `--uncertainty`, the C++
+  example's uncertainty study: three scores flagging the int8 model's wrong
+  predictions on a simulated camera stream of the test digits, with and
+  without drift, byte for byte with the C++ example; the temporal score's
+  combiner (`examples/common/onnx_digits_uncertainty_combiner.rs`) refitted
+  by `tools/uncertainty/example_digits.py` from this port's frames to
+  tinymind (C++)'s weights.
 
 ## [0.4.0] - 2026-12-06
 

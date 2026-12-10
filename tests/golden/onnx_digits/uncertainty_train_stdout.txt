@@ -1,0 +1,1 @@
+wrote onnx_digits_int8_uncertainty_train.csv: 22938 frames, 1603 wrong

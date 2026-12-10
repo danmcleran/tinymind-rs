@@ -912,3 +912,48 @@ RIFF odd-size padding dropped are equivalent on this data. The C++
 `--bench` is not ported. Plot = the C++ plot.py (`tflite_micro_speech` in
 plot-examples.py); site page `docs/tflite-micro-speech.md` (nav 19; later
 pages shifted). MSRV job skips the example and its golden.
+
+
+## Uncertainty: `uncertainty=`, `tools/uncertainty`, the digits study
+
+C++ source: `uncertainty` in `apps/import_onnx/tinymind_model_codegen.py`
+and `apps/import_tflite/tinymind_import_tflite.py` (`--uncertainty`),
+`apps/uncertainty/`, `examples/onnx_digits_int8` (`--uncertainty-train`,
+`--uncertainty`, `fit_uncertainty.py`, `uncertainty_combiner.hpp`)
+(tinymind #367-#369, v25.0)
+
+2026-12-10 at `8b13400`, step D. `uncertainty=` in `emit_rust_module`
+(`_uncertainty_lines`): the C++ refusals (detection, ArgMax, fewer than 2
+outputs; a per-cell softmax hits the rows check, which now includes
+uncertainty), then `pub fn model_uncertainty(output: &Output) -> (u8|u16,
+usize)` through `max_prob_uncertainty` when the last record is a Softmax,
+else `margin_uncertainty` (C++ `modelUncertainty(output, predicted)`). ONNX
+has no CLI flag (the C++ ONNX importer neither); TFLite `--uncertainty`.
+`test_import_tflite.py` `uncertainty_checks`: cnn, mlp, s16_cnn, s16_mlp
+imported with it; the function name must match the C++ importer's
+model.hpp (run with `--uncertainty`) and the softmax-ness of the model;
+model_uncertainty on every output the main check compares must equal the
+scores' definitions (64 outputs, >= 20 distinct scores); refusals for fomo
+and det_fast. Plant "always margin" fails it (32 differ).
+`tools/uncertainty/tinymind_uncertainty.py`: the C++ file from `import
+argparse` to before `def emit_cpp(` verbatim (compare-with-cpp awk check),
+then `emit_rust` + `main` writing Rust. `test_uncertainty.py`: the C++ test
+with a cargo driver (one binary, four instantiations selected by argv;
+`build_driver` caches per combiner text) instead of g++; a planted lag
+weight in the library fails all four mirror tests. `example_digits.py` =
+the C++ `fit_uncertainty.py`, CSV path argument, writes
+`examples/common/onnx_digits_uncertainty_combiner.rs`; compare-with-cpp
+runs it on the Rust frames and requires the module unchanged and its
+constants equal to the C++ header's. The study (`onnx_digits_driver.rs`
+`uncertainty_train` / `uncertainty`): `ExpSoftmax` is the C++
+`QSoftmax1D<int8_t, int8_t, 1, 10>` with `initSoftmax`'s table (not a
+library type: the crate does not port QSoftmax1D), `PenultimateHook` keeps
+layer 5 (pw_Conv, 256 values, zp -128). All five outputs byte-identical on
+the first run (~3 s release). Golden test
+`onnx_digits_uncertainty_matches_cpp_golden` (ignored; CI's release
+`--ignored` step runs it): stdouts and the two small CSVs committed, the
+28.7 MB train CSV pinned by length, lines and FNV. 7 plants fail it
+(confidence x256, softmax without half, feature zp 0, AUROC ties whole,
+noise 2N, episode gain index, gate >=). Plot `onnx_digits_uncertainty` in
+plot-examples.py (the C++ plot.py's); section on docs/onnx-digits.md.
+

@@ -62,6 +62,32 @@ With `--drift` it measures that model on the test digits read through a simulate
 
 Over the 20 drifts the shipped model averages 92.0% (worst 69.6%, at gain 0.4 and offset -0.10) and the adapted one 96.6% (worst 94.9%; the standard deviation over the orders is at most 0.25 points). On undrifted digits adapting costs nothing (97.0% shipped, 97.2% adapted), and observing one frame in four averages 96.5%. On the growing drift, the last 300 digits score 74.7% shipped and 95.7% adapted.
 
+## Flagging wrong predictions on a camera stream
+
+`--uncertainty` asks how well three uncertainty scores from `tinymind::int8::uncertainty` flag the frames the int8 model gets wrong. A simulated camera watches each test digit for six frames, each with its own pixel noise (every 0-16 count moves by up to 3); the stream has no drift, a fixed drift (gain 0.6, offset +0.10) or drift episodes of 50 digits, alternately clean and drawn from the drift grid above, over five noise seeds. The scores:
+
+- **max-softmax**: the largest probability of an integer softmax over the logits, turned around (`max_prob_uncertainty`);
+- **logit margin**: the gap between the two largest logits, turned around (`margin_uncertainty`);
+- **temporal**: `QTemporalUncertainty`, which compares each frame with the frames 1, 2 and 4 back (how much the probabilities disagree, how far the 256 values of the layer before the classifier have drifted, how often the class flipped), adds the logit margin, and maps the four through a logistic combiner with Q12 integer weights.
+
+The combiner's weights come from the training digits: `--uncertainty-train` writes every frame of a drift-episode stream of them, and `tools/uncertainty/example_digits.py` recomputes each frame's four features with the fitter's integer mirror (equal to the tracker's on all 22,938 frames), fits the logistic map and writes `onnx_digits_uncertainty_combiner.rs`: the same weights tinymind (C++)'s fitter writes for its example. A threshold set on clean training frames (a score histogram's conformal threshold for alpha 0.1) then decides when to abstain.
+
+```bash
+cargo run --release --example onnx_digits_int8 -- --uncertainty output
+```
+
+It writes the same files the C++ example writes, byte for byte:
+
+| File | Contents |
+|---|---|
+| `onnx_digits_int8_uncertainty.csv` | Per drift and score: the accuracy, the AUROC for a wrong frame (mean and deviation over the seeds), the accuracy kept when abstaining on the least certain 10% and 20%, and how often the threshold abstains, with the accuracy of what it accepts |
+| `onnx_digits_int8_uncertainty_curve.csv` | Under drift episodes, one seed: accuracy on the frames kept against the fraction abstained on |
+| `onnx_digits_int8_uncertainty_train.csv` | (`--uncertainty-train`) Per training frame: whether it was wrong, the margin, the softmax, the features and the tracker's four scores |
+
+![AUROC of the three scores under three drift conditions, and accuracy against the fraction of frames abstained on]({{ site.baseurl }}/assets/plots/onnx_digits_int8_uncertainty.png)
+
+The temporal score separates wrong frames best in every condition: AUROC 0.950 without drift (logit margin 0.939, max-softmax 0.891), 0.929 under the fixed drift and 0.924 under drift episodes. The int8 softmax saturates near a probability of 1, which is why the max-softmax score trails the margin. Abstaining on the least certain 10% of frames under drift episodes raises the accuracy from 92.0% to 96.4% with the temporal score (95.9% with either single-frame score).
+
 The figures are drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 
 [Source on GitHub](https://github.com/danmcleran/tinymind-rs/blob/master/examples/onnx_digits_int8.rs)

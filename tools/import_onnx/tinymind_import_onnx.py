@@ -3521,6 +3521,28 @@ def _adaptation_lines(layers, adapted, adapt_info, shapes, step: int, out_zeros:
     return lines
 
 
+def _uncertainty_lines(last, shape, wide: bool) -> list:
+    """`model_uncertainty`, as tinymind (C++)'s generator writes
+    modelUncertainty, after the checks its emit_model_header makes."""
+    import numpy as np
+    size = int(np.prod(shape[1:]))
+    if last.op_type == "ArgMax" or size < 2:
+        raise ValueError(f"{last.name}: uncertainty= needs an output of at least two class scores, "
+                         f"not a {last.op_type} with {size} value(s)")
+    softmax_out = last.op_type == "Softmax"
+    score_t, score_max = ("u16", 65535) if wide else ("u8", 255)
+    what = ("the largest probability turned around (`max_prob_uncertainty`)" if softmax_out else
+            "the gap between the two largest outputs turned around (`margin_uncertainty`)")
+    flat = "output" + ".as_flattened()" * (len(shape) - 2)
+    fn = "max_prob_uncertainty" if softmax_out else "margin_uncertainty"
+    return ["/// Uncertainty of an output (`tinymind::int8::uncertainty`), larger is less",
+            f"/// certain, in [0, {score_max}]: {what}; and the index of",
+            "/// the largest output.",
+            f"pub fn model_uncertainty(output: &Output) -> ({score_t}, usize) {{",
+            f"    tinymind::int8::uncertainty::{fn}({flat})",
+            "}"]
+
+
 def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
                      activation_bits: int = 8, arena: bool = False, source: str = "onnx",
@@ -3529,7 +3551,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      trainable: Optional[dict] = None, train_value_type: str = "float",
                      adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
                      overlap_band_rows: int = 1, lut_palettes: bool = True,
-                     fomo: Optional[int] = None) -> None:
+                     fomo: Optional[int] = None, uncertainty: bool = False) -> None:
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -3653,7 +3675,15 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     and adapt. fomo (int8 activations; the last layer such a softmax over a
     [1, H, W, C] map): also write `FomoDecoder`, `QFomoDecoder<H, W, C,
     fomo>`, and its `FomoWorkspace`, as tinymind (C++)'s generator writes
-    ModelFomoDecoder."""
+    ModelFomoDecoder.
+
+    uncertainty: also write `model_uncertainty(&Output) -> (score, class)`,
+    the output's uncertainty score from `tinymind::int8::uncertainty`
+    (larger is less certain), as tinymind (C++)'s generator writes
+    modelUncertainty: the largest probability turned around when the model
+    ends in a softmax, the gap between the two largest outputs turned
+    around otherwise. A model whose output is not at least two class scores
+    (detection post-processing, an argmax) is refused."""
     import numpy as np
 
     if source not in ("onnx", "tflite"):
@@ -3709,7 +3739,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     # tinymind (C++)'s emit_model_header's check on a softmax over a map
     # (FOMO's per-cell class scores), before its adapt checks.
     if any(l.op_type == "Softmax" and _codegen().softmax_rows(l) > 1 for l in layers) and (
-            streaming or trainable is not None or adapt is not None):
+            streaming or trainable is not None or adapt is not None or uncertainty):
         raise ValueError("a softmax over more than one row (per-pixel class scores, as FOMO's) excludes "
                          "streaming, trainable, adapt and uncertainty, which read one vector of class scores")
     if adapt is not None:
@@ -4906,6 +4936,10 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         lines.append("/// The input vector.")
     if stream is None:
         lines.append(f"pub type Input = {_rust_type(in_shape[1:], act)};")
+    if uncertainty and detection is not None:
+        # tinymind (C++)'s emit_model_header's check.
+        raise ValueError(f"{layers[-1].name}: uncertainty= needs an output of at least two class scores, "
+                         f"not a {layers[-1].op_type}")
     if detection is not None:
         nb, mx, _, _ = detection
         lines += [f"/// The output: at most {mx} detections (boxes in the anchors' normalized",
@@ -4931,6 +4965,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                       f"pub type FomoDecoder = QFomoDecoder<{gh}, {gw}, {shape[3]}, {fomo}>;",
                       "/// The work space `FomoDecoder::decode` takes.",
                       f"pub type FomoWorkspace = QFomoWorkspace<{gh}, {gw}>;"]
+        if uncertainty:
+            lines += _uncertainty_lines(layers[-1], shape, wide)
     softmax_note = (" The last layer is a softmax: its output is on TFLite's\n/// probability grid, "
                     "1/256, not on the 1/255 grid ONNX Runtime gives it."
                     if layers[-1].op_type == "Softmax" and source == "onnx" else "")
@@ -5198,7 +5234,8 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
                       blob_path: Optional[str] = None, model_version: int = 0,
                       trainable: Optional[dict] = None, train_value_type: str = "float",
                       adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
-                      overlap_band_rows: int = 1, fomo: Optional[int] = None) -> list[OnnxQuantizedLayer]:
+                      overlap_band_rows: int = 1, fomo: Optional[int] = None,
+                      uncertainty: bool = False) -> list[OnnxQuantizedLayer]:
     """Top level: parse the quantized ONNX model, check its graph, and write
     the Rust module (options as emit_rust_module). With weights_blob and a
     blob_path, also write the model's weight blob there (write_weights_blob).
@@ -5210,7 +5247,7 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
                      palette_per_channel=palette_per_channel, weights_blob=weights_blob,
                      trainable=trainable, train_value_type=train_value_type, adapt=adapt,
                      adapt_pixel_step=adapt_pixel_step, overlap=overlap, overlap_band_rows=overlap_band_rows,
-                     fomo=fomo)
+                     fomo=fomo, uncertainty=uncertainty)
     if weights_blob and blob_path is not None:
         write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers

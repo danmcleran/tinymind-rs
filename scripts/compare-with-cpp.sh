@@ -1018,6 +1018,48 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test microfron
   && same "microfrontend Rust vs tests/golden/microfrontend" \
   || { echo "DIFFERENT  microfrontend Rust vs tests/golden/microfrontend"; status=1; }
 
+echo "== uncertainty"
+# tinymind's uncertainty scores, gates, divergences and temporal tracker
+# (cpp/quncertainty.hpp, v25.0); tests/uncertainty_sweep.rs checks the Rust
+# ones against the committed golden.
+mkdir -p "$TMP/uncertainty"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/uncertainty/uncertainty_sweep" \
+  "$ROOT/scripts/cpp/uncertainty_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/uncertainty/uncertainty_sweep" > "$TMP/uncertainty/stdout.txt"
+if cmp -s "$TMP/uncertainty/stdout.txt" "$ROOT/tests/golden/uncertainty/stdout.txt"; then
+  same "uncertainty stdout.txt (C++ vs tests/golden/uncertainty)"
+else
+  echo "DIFFERENT  uncertainty stdout.txt (C++ vs tests/golden/uncertainty)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test uncertainty_sweep >/dev/null 2>&1 \
+  && same "uncertainty Rust vs tests/golden/uncertainty" \
+  || { echo "DIFFERENT  uncertainty Rust vs tests/golden/uncertainty"; status=1; }
+# The combiner fitter's mirror and fit are tinymind's, unchanged: from its
+# `import argparse` line to the C++ back end (`def emit_cpp(`), in ours to
+# the Rust back end.
+uncertainty_cpp() { awk '/^import argparse/{p=1} /^def emit_cpp\(/{exit} p' "$1"; }
+uncertainty_rust() { awk '/^import argparse/{p=1} /^# The Rust back end/{exit} p' "$1"; }
+if [ -n "$(uncertainty_cpp "$TINYMIND_DIR/apps/uncertainty/tinymind_uncertainty.py")" ] && \
+   cmp -s <(uncertainty_cpp "$TINYMIND_DIR/apps/uncertainty/tinymind_uncertainty.py") \
+          <(uncertainty_rust "$ROOT/tools/uncertainty/tinymind_uncertainty.py"); then
+  same "uncertainty combiner fitter (tinymind's tinymind_uncertainty.py, verbatim)"
+else
+  echo "DIFFERENT  uncertainty combiner fitter vs tinymind's apps/uncertainty/tinymind_uncertainty.py"
+  status=1
+fi
+# Its tests, with the Rust tracker in place of the C++ header: the mirror
+# against QTemporalUncertainty on random streams, the emitted module, the fit.
+if (cd "$ROOT/tools/uncertainty" && "$PYTHON" -I -B test_uncertainty.py) > "$TMP/uncertainty/tool.txt" 2>&1; then
+  same "uncertainty combiner fitter tests (mirror vs the Rust tracker, emitted module, fit)"
+else
+  echo "DIFFERENT  uncertainty combiner fitter tests (see below)"
+  cat "$TMP/uncertainty/tool.txt"
+  status=1
+fi
+
 echo "== kws_int8"
 # tinymind's examples/kws_cortex_m_int8, compiled unchanged inside
 # scripts/cpp/kws_int8_dump.cpp, which prints every tensor (its own stdout
@@ -1397,6 +1439,43 @@ for f in stdout.txt onnx_digits_int8_drift.csv onnx_digits_int8_drift_stream.csv
     status=1
   fi
 done
+# The uncertainty study: the training frames for the combiner's fitter
+# (--uncertainty-train) and the three scores on a simulated camera stream
+# (--uncertainty), with the combiner tinymind (C++) commits.
+mkdir -p "$TMP/onnx_digits/run/uncertainty" "$TMP/onnx_digits/rust_uncertainty"
+(cd "$TMP/onnx_digits/run/uncertainty" && ../../onnx_digits_int8 --uncertainty-train > stdout_train.txt \
+  && ../../onnx_digits_int8 --uncertainty > stdout.txt)
+"$ROOT/target/release/examples/onnx_digits_int8" --uncertainty-train "$TMP/onnx_digits/rust_uncertainty" \
+  "$TINYMIND_DIR/examples/optical_digits/optdigits.tra" > "$TMP/onnx_digits/rust_uncertainty/stdout_train.txt"
+"$ROOT/target/release/examples/onnx_digits_int8" --uncertainty "$TMP/onnx_digits/rust_uncertainty" \
+  "$TINYMIND_DIR/examples/optical_digits/optdigits.tra" "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" \
+  > "$TMP/onnx_digits/rust_uncertainty/stdout.txt"
+for f in stdout_train.txt onnx_digits_int8_uncertainty_train.csv stdout.txt onnx_digits_int8_uncertainty.csv \
+         onnx_digits_int8_uncertainty_curve.csv; do
+  if cmp -s "$TMP/onnx_digits/run/uncertainty/$f" "$TMP/onnx_digits/rust_uncertainty/$f"; then
+    same "onnx_digits_int8 --uncertainty $f"
+  else
+    echo "DIFFERENT  onnx_digits_int8 --uncertainty $f"
+    status=1
+  fi
+done
+# The combiner, fitted again by our fitter from the Rust frames: the mirror
+# must give the tracker's features on every frame, and the fit the module
+# we commit, whose constants must be the ones tinymind (C++) commits.
+if "$PYTHON" -I -B "$ROOT/tools/uncertainty/example_digits.py" \
+     "$TMP/onnx_digits/rust_uncertainty/onnx_digits_int8_uncertainty_train.csv" \
+     "$TMP/onnx_digits/rust_uncertainty/combiner.rs" > "$TMP/onnx_digits/rust_uncertainty/fit.txt" \
+   && cmp -s "$TMP/onnx_digits/rust_uncertainty/combiner.rs" "$ROOT/examples/common/onnx_digits_uncertainty_combiner.rs" \
+   && [ "$(sed -n 's/.*Weights\[4\] = {\(.*\)};/\1/p; s/.*Bias = \(.*\);/\1/p' \
+           "$TINYMIND_DIR/examples/onnx_digits_int8/uncertainty_combiner.hpp")" \
+        = "$(sed -n 's/.*_WEIGHTS: \[i32; 4\] = \[\(.*\)\];/\1/p; s/.*_BIAS: i32 = \(.*\);/\1/p' \
+           "$ROOT/examples/common/onnx_digits_uncertainty_combiner.rs")" ]; then
+  same "onnx_digits_int8 uncertainty combiner (mirror = Rust tracker on every frame, refit = tinymind's)"
+else
+  echo "DIFFERENT  onnx_digits_int8 uncertainty combiner"
+  cat "$TMP/onnx_digits/rust_uncertainty/fit.txt"
+  status=1
+fi
 mkdir -p "$TMP/onnx_digits/gen" "$TMP/onnx_digits/blobs"
 TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_digits.py" "$TMP/onnx_digits/gen" \
   "$TMP/onnx_digits/blobs" >/dev/null

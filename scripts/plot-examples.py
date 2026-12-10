@@ -847,6 +847,52 @@ def onnx_digits_drift(out_dir, png, rolling_window=150):
     tp.finish(fig, png, show=False)
 
 
+def onnx_digits_uncertainty(out_dir, png):
+    """The figure tinymind's examples/onnx_digits_int8/plot.py draws from the
+    --uncertainty CSVs: AUROC of each score for wrong predictions under three
+    drift conditions, and accuracy against the fraction of frames abstained
+    on."""
+    with open(os.path.join(out_dir, "onnx_digits_int8_uncertainty.csv"), newline="") as f:
+        rows = list(csv.DictReader(f))
+    with open(os.path.join(out_dir, "onnx_digits_int8_uncertainty_curve.csv"), newline="") as f:
+        curve = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(f)]
+    scores = (("max_softmax", "max-softmax"), ("margin", "logit margin"), ("temporal", "temporal (TCUQ-style)"))
+    drifts = (("none", "no drift"), ("fixed", "fixed drift\n(gain 0.6, offset +0.10)"), ("episodes", "drift episodes"))
+    cell = {(r["drift"], r["score"]): r for r in rows}
+
+    tp.apply_style()
+    fig, (ax1, ax2) = tp.plt.subplots(1, 2, figsize=(13, 5.4))
+    fig.suptitle("flagging wrong predictions on a simulated camera stream of the optical test digits",
+                 fontsize=13, fontweight="bold")
+    width = 0.26
+    for k, (key, label) in enumerate(scores):
+        xs = [i + (k - 1) * width for i in range(len(drifts))]
+        ys = [float(cell[(d, key)]["auroc_mean"]) for d, _ in drifts]
+        es = [float(cell[(d, key)]["auroc_std"]) for d, _ in drifts]
+        ax1.bar(xs, ys, width, yerr=es, label=label, color=tp.PALETTE[k], capsize=3, ecolor=tp.FG)
+        for x, y in zip(xs, ys):
+            ax1.text(x, y + 0.004, "%.3f" % y, ha="center", va="bottom", fontsize=8)
+    ax1.set_xticks(range(len(drifts)))
+    ax1.set_xticklabels([name for _, name in drifts])
+    lo = min(float(r["auroc_mean"]) for r in rows)
+    ax1.set_ylim(lo - 0.05, 1.0)
+    ax1.set_ylabel("AUROC for a wrong prediction (mean of 5 noise seeds)")
+    ax1.set_title("each digit seen for 6 frames with pixel noise; combiner fitted on training digits",
+                  fontsize=10, color=tp.MUTED)
+    ax1.legend(loc="lower right")
+
+    for k, (key, label) in enumerate(scores):
+        ax2.plot([100.0 * r["abstain"] for r in curve], [100.0 * r[key] for r in curve], label=label,
+                 color=tp.PALETTE[k], linewidth=1.6)
+    ax2.set_xlabel("frames abstained on, least certain first (%)")
+    ax2.set_ylabel("accuracy on the frames kept (%)")
+    ax2.set_title("drift episodes, one noise seed", fontsize=10, color=tp.MUTED)
+    ax2.legend(loc="lower right")
+
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    tp.finish(fig, png, show=False)
+
+
 def onnx_digits(out_dir, png):
     """The figure tinymind's examples/onnx_digits_int8/plot.py draws: the arena
     plan, the int8 model's confusion matrix and the logit error of the int8
@@ -1340,6 +1386,11 @@ def main():
         subprocess.run([ONNX_DIGITS, "--drift", tmp], check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "onnx_digits_int8_drift.png")
         onnx_digits_drift(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([ONNX_DIGITS, "--uncertainty", tmp], check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "onnx_digits_int8_uncertainty.png")
+        onnx_digits_uncertainty(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([TFLITE_DIGITS, tmp, os.path.join(ROOT, "data", "optdigits.tes")],

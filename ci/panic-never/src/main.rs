@@ -1567,6 +1567,75 @@ fn int8_fomo<const GH: usize, const GW: usize, const C: usize, const MAX: usize>
     ));
 }
 
+/// The uncertainty scores, gates and the temporal tracker, every input,
+/// argument and zero point opaque (a slice of opaque length for the
+/// single-frame scores and the entropy).
+fn int8_uncertainty<
+    const C: usize,
+    const F: usize,
+    T: tinymind::int8::uncertainty::UncertaintyValue,
+>(
+    value: T,
+) {
+    use tinymind::int8::uncertainty::{
+        QAbstentionGate, QScoreHistogram, QStreamingQuantile, QTemporalUncertainty,
+        cosine_drift_q16, entropy_q16, jensen_shannon_q16, log2_q16, margin_uncertainty,
+        max_prob_uncertainty, sigmoid_q16,
+    };
+    let values = black_box([value; C]);
+    let n = black_box(C);
+    let short = values.get(..n).unwrap_or(&[]);
+    let (m, pm) = margin_uncertainty(short);
+    let (p, pp) = max_prob_uncertainty(short);
+    let mut hist: QScoreHistogram<256, u16> = QScoreHistogram::new();
+    hist.add(black_box(300));
+    let mut small: QScoreHistogram<2, u8> = QScoreHistogram::new();
+    small.add(black_box(1));
+    let mut q = QStreamingQuantile::new();
+    let ok = q.init(
+        black_box(10),
+        black_box(6554),
+        black_box(256),
+        black_box(255),
+    );
+    q.update(black_box(u32::MAX));
+    let mut gate = QAbstentionGate::new();
+    let gate_ok = gate.init(black_box(5), black_box(16), black_box(65536));
+    let abstained = gate.abstain(black_box(7));
+    let masses = black_box([1u32; C]);
+    let mut scratch = [[0u32; C]; 3];
+    let zp = black_box(-128);
+    let js = jensen_shannon_q16(&values, &black_box([value; C]), zp, &mut scratch);
+    let features = black_box([value; F]);
+    let drift = cosine_drift_q16(&features, &black_box([value; F]), black_box(3));
+    let mut tracker: QTemporalUncertainty<C, F, T> = QTemporalUncertainty::new(zp, black_box(0));
+    tracker.set_combiner(black_box([1, -2, 3, i32::MIN]), black_box(i32::MAX));
+    let (score, predicted) = tracker.update(&values, Some(&features), None);
+    let (scores, _) = tracker.observe(&values, black_box(None), black_box(Some(70000)));
+    tracker.reset();
+    black_box((
+        m.into(),
+        pm,
+        p.into(),
+        pp,
+        hist.conformal_threshold(black_box(6554)),
+        small.conformal_threshold(black_box(1)),
+        ok,
+        q.threshold(),
+        gate_ok,
+        abstained,
+        gate.rate_q16(),
+        entropy_q16(masses.get(..n).unwrap_or(&[]), black_box(C as u32)),
+        js,
+        drift,
+        log2_q16(black_box(12345)),
+        sigmoid_q16(black_box(-5)),
+        score,
+        predicted,
+        tracker.logit_q12(&scores),
+    ));
+}
+
 /// The micro_speech front end and each of its steps, every table, parameter
 /// and sample opaque; the tables slices of opaque length, so a short one
 /// takes the read-past-the-end paths.
@@ -2096,6 +2165,9 @@ pub extern "C" fn _start() -> ! {
     int8_fomo::<12, 16, 4, 5>();
     int8_microfrontend::<4, 4, 2, 3, 1>();
     int8_microfrontend::<480, 512, 256, 257, 40>();
+    int8_uncertainty::<2, 0, i8>(black_box(0));
+    int8_uncertainty::<10, 256, i8>(black_box(0));
+    int8_uncertainty::<3, 4, i16>(black_box(0));
     trees::<i8>(black_box(1), black_box(2));
     trees::<u8>(black_box(1), black_box(2));
     trees::<i16>(black_box(1), black_box(2));

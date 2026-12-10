@@ -113,3 +113,65 @@ fn onnx_digits_drift_matches_cpp_golden() {
     assert_eq!(fnv1a(&data), 0x28e4_6afa_13bf_722e, "{f} FNV-1a");
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The uncertainty study (`--uncertainty-train`, `--uncertainty`, tinymind
+/// (C++) #369): the training frames for the combiner's fitter (pinned by
+/// length, lines and hash: 28 MB) and the three scores on a simulated camera
+/// stream of the test digits. About 3 s in release, so ignored by default
+/// with the drift study; CI runs both.
+#[test]
+#[ignore = "slow in debug; run with --release -- --ignored"]
+fn onnx_digits_uncertainty_matches_cpp_golden() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let data = std::path::Path::new(root).join("data");
+    let (train_set, test_set) = (data.join("optdigits.tra"), data.join("optdigits.tes"));
+    if !test_set.exists() || !train_set.exists() {
+        assert!(
+            !std::path::Path::new(root).join(".git").exists(),
+            "data/optdigits.tra or .tes is missing from the checkout"
+        );
+        eprintln!("skipping: the optical digits are not in this copy of the crate");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!(
+        "tinymind-onnx-digits-uncertainty-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let golden = |f: &str| fs::read(format!("{root}/tests/golden/onnx_digits/{f}")).unwrap();
+
+    let mut stdout = Vec::new();
+    onnx_digits_driver::uncertainty_train(&dir, &train_set, &mut stdout)
+        .expect("onnx_digits_int8 --uncertainty-train failed");
+    assert_same(
+        "uncertainty-train stdout",
+        &stdout,
+        &golden("uncertainty_train_stdout.txt"),
+    );
+    let f = "onnx_digits_int8_uncertainty_train.csv";
+    let data = fs::read(dir.join(f)).unwrap();
+    let newlines = data.iter().filter(|&&b| b == b'\n').count();
+    assert_eq!(
+        (data.len(), newlines),
+        (28_709_798, 22_938),
+        "{f} length, lines"
+    );
+    assert_eq!(fnv1a(&data), 0xc509_8e70_fd02_0185, "{f} FNV-1a");
+
+    let mut stdout = Vec::new();
+    onnx_digits_driver::uncertainty(&dir, &train_set, &test_set, &mut stdout)
+        .expect("onnx_digits_int8 --uncertainty failed");
+    assert_same(
+        "uncertainty stdout",
+        &stdout,
+        &golden("uncertainty_stdout.txt"),
+    );
+    for f in [
+        "onnx_digits_int8_uncertainty.csv",
+        "onnx_digits_int8_uncertainty_curve.csv",
+    ] {
+        assert_same(f, &fs::read(dir.join(f)).unwrap(), &golden(f));
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
