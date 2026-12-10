@@ -1879,7 +1879,8 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
                         blob_path: Optional[str] = None, model_version: int = 0,
                         trainable: Optional[dict] = None, train_value_type: str = "float",
                         adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
-                        overlap_band_rows: int = 1, lut_palettes: bool = True) -> list:
+                        overlap_band_rows: int = 1, lut_palettes: bool = True,
+                        fomo: Optional[int] = None) -> list:
     """Parse a .tflite model and write its Rust module (options as
     tinymind_import_onnx.emit_rust_module; arena by default, as tinymind
     (C++)'s model.hpp). int4_dense / int4_conv requantize those layers'
@@ -1905,7 +1906,10 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     TFLM_DECODE operator) runs palettized with the same index width, so the
     module keeps the compressed size; False stores the decoded int8 weights
     (more flash, but such a convolution may then overlap its input), as
-    tinymind (C++)'s importer's --decode-luts. Returns the records."""
+    tinymind (C++)'s importer's --decode-luts. fomo: the output is a per-cell
+    class map (FOMO); also write `FomoDecoder` (`tinymind::int8::QFomoDecoder`
+    for that grid) keeping at most fomo detections, as tinymind (C++)'s
+    importer's option of that name. Returns the records."""
     layers = parse_tflite_model(model_path)
     # A 16x8 model's records carry their int16 grids; generate them as such
     # (as tinymind (C++)'s import_tflite_model does).
@@ -1915,7 +1919,7 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
                         palette_per_channel=palette_per_channel, weights_blob=weights_blob,
                         activation_bits=bits, trainable=trainable, train_value_type=train_value_type,
                         adapt=adapt, adapt_pixel_step=adapt_pixel_step, overlap=overlap,
-                        overlap_band_rows=overlap_band_rows, lut_palettes=lut_palettes)
+                        overlap_band_rows=overlap_band_rows, lut_palettes=lut_palettes, fomo=fomo)
     if weights_blob and blob_path is not None:
         ti.write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers
@@ -1971,6 +1975,10 @@ def main(argv=None) -> int:
                     help="store weights the model keeps LUT-compressed (TFLite Micro's DECODE) as plain int8 "
                          "instead of palettized: more flash, but those convolutions may then overlap their "
                          "input in the arena")
+    ap.add_argument("--fomo", type=int, default=None, metavar="N",
+                    help="the output is a per-cell softmax over classes (FOMO; class 0 background): also write "
+                         "FomoDecoder (tinymind::int8::QFomoDecoder), which turns it into at most N centroid "
+                         "detections")
     args = ap.parse_args(argv)
     trainable = ti._codegen().parse_train_args(args.train) if args.train else None
     adapt = [n for item in args.adapt for n in item.split(",") if n] if args.adapt else None
@@ -1992,7 +2000,8 @@ def main(argv=None) -> int:
                                  train_value_type=args.train_value_type, adapt=adapt,
                                  adapt_pixel_step=args.adapt_pixel_step,
                                  overlap=False if args.no_overlap else ("all" if args.overlap_all else True),
-                                 overlap_band_rows=args.overlap_band_rows, lut_palettes=not args.decode_luts)
+                                 overlap_band_rows=args.overlap_band_rows, lut_palettes=not args.decode_luts,
+                                 fomo=args.fomo)
     if args.weights_blob:
         print(f"wrote {blob_path}")
     io = model_io(args.model)

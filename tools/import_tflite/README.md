@@ -183,6 +183,16 @@ does, a model with more than one class per detection in the fast form, or an
 anchor that some int8 box encoding would decode to an empty box (which TFLite
 Micro rejects); detection needs the arena form and int8 activations.
 
+A **FOMO model** (tinymind (C++) v25.0), whose last layer is a softmax over
+the classes of each cell of a feature map (background first), is imported
+with that softmax run cell by cell. `--fomo N` (`fomo=N`) also writes
+`FomoDecoder`, a `tinymind::int8::QFomoDecoder` for the model's grid and
+classes keeping the `N` strongest objects, and `FomoWorkspace`, the work
+space it needs: `FomoDecoder { threshold, min_cells, connect_diagonals
+}.decode(&output, &mut detections, &mut workspace)` gives each object's class,
+score, cell count and centroid. A softmax over more than one row excludes
+streaming, training, adaptation and 16-bit activations, as in tinymind (C++).
+
 Every arena module also has a `Hook` trait, called by `forward_with_hook`
 before and after every layer with the layer's output (its grid in
 `LAYER_OUTPUT_SIZES`, `LAYER_OUTPUT_SCALES`, `LAYER_OUTPUT_ZERO_POINTS`), to
@@ -247,6 +257,11 @@ softmax covers more than one frame.
   committed `.tflite` file: all 17,970 outputs equal TFLite Micro's, and its
   output files, the gates its hook records among them, are byte-identical to
   the C++ example's (`tests/tflite_mobilenet_v3_golden.rs`).
+- `examples/tflite_fomo_digits_int8.rs` runs tinymind (C++)'s FOMO digit
+  detector from its committed `.tflite` file (imported with `fomo=10`) on 600
+  scenes: every scene's outputs equal TFLite Micro's, the decoder's detections
+  count as on TFLite Micro's outputs, and the output files are byte-identical
+  to the C++ example's (`tests/tflite_fomo_digits_golden.rs`).
 - `examples/tflite_streaming_int8.rs` runs tinymind (C++)'s streaming fault
   detector both ways from its committed `.tflite` file: all 1,536 outputs of
   `step` and of `forward` equal TFLite Micro's, and the output files are

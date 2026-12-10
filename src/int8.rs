@@ -7,7 +7,7 @@
 //! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
 //! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`,
 //! `cpp/qlayout.hpp`, `cpp/qminmax.hpp`, `cpp/qprelu.hpp`, `cpp/qresize.hpp`,
-//! `cpp/qbatchmatmul.hpp` and `cpp/qtta.hpp`.
+//! `cpp/qbatchmatmul.hpp`, `cpp/qtta.hpp` and `cpp/qfomo.hpp`.
 //!
 //! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
 //! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
@@ -135,6 +135,15 @@
 //! Micro, bit for bit, from the int8 heads; its tables are built on the host
 //! (`calibration::build_detection_center_table` and
 //! `build_detection_half_size_table`).
+//!
+//! # FOMO centroid detection
+//!
+//! [`QFomoDecoder`] is tinymind (C++)'s decoder for a FOMO-style detector:
+//! from a per-cell class map (a softmax over each cell's classes, background
+//! first), it groups the cells whose best foreground score reaches a
+//! threshold into objects of one class (4- or 8-connected) and reports each
+//! one's class, best score, size and score-weighted centroid, strongest
+//! first, in integer arithmetic with a caller-owned [`QFomoWorkspace`].
 //!
 //! # On-device training
 //!
@@ -266,6 +275,7 @@ pub(crate) mod conv;
 pub(crate) mod conv_general;
 pub mod detection;
 pub(crate) mod fft;
+pub(crate) mod fomo;
 pub(crate) mod int4;
 pub(crate) mod layout;
 pub(crate) mod matmul;
@@ -289,6 +299,7 @@ pub use conv::{
 };
 pub use conv_general::{QConv2DGeneral, QConvTranspose2D};
 pub use fft::{QFft1D, QRFft1D};
+pub use fomo::{QFomoDecoder, QFomoDetection, QFomoWorkspace, fomo_to_pixels};
 pub use int4::{
     INT4_UNPACK_MAX_WEIGHTS, QConv2DInt4, QDenseInt4, QDepthwiseConv2DInt4, int4_packed_bytes,
     pack_int4, unpack_int4,

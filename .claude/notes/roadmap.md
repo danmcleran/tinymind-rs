@@ -5,6 +5,18 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **v25.0 plan (2026-12-10; tinymind v25.0 = `8b13400`, #366-#373).** Dan
+  approved the order A -> C -> B -> D, one PR each without per-step asks
+  (release needs his go-ahead):
+  A. LUT-compressed TFLite models (#366) (done, #181; verbatim ranges
+     re-spliced, TINYMIND_REF 8b13400);
+  C. FOMO (#372 `qfomo.hpp`, the importers' per-cell softmax and `fomo=`,
+     #373 tflite_fomo_digits_int8) (done: int8.md and importers.md "FOMO");
+  B. micro_speech front end and example (#370/#371);
+  D. uncertainty (#367-#369).
+  The tinymind checkout was seen on a feature branch (f97667b, full-covariance
+  anomaly, 2026-12-10): unreleased C++ work, not ported; compare runs used
+  an export of 8b13400.
 - **v24.0 plan (2026-12-05; tinymind v24.0 = `ac3e306`, #346-#362 since
   f581b97).** Dan approved steps 1-6 without per-step asks (releases still
   need his go-ahead). One PR each, additive:

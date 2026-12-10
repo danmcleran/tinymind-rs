@@ -9,7 +9,9 @@
 // tinymind (C++) v22.0, two with GELU (gelu, gelu_qop: exact and tanh forms),
 // and since v24.0 seven of its element-wise, layout, MatMul and ReduceMax
 // records (elt0-2, layout, layout_qop, attention, attention_qop; arena form
-// only, which those records need, three in blob form too): each in the
+// only, which those records need, three in blob form too), and since v25.0
+// two ending in a softmax over each cell's classes (fomo, fomo_qop: FOMO's
+// per-cell class map): each in the
 // importer's default form (`<model>.rs`, a buffer per shape on
 // the stack) and its arena form (`<model>_arena.rs`). For 16 inputs per model
 // the test runs both, requires the same output, and prints the output and,
@@ -92,6 +94,14 @@ mod elt1_arena;
 mod elt1_blob;
 #[path = "onnx_layers/elt2_arena.rs"]
 mod elt2_arena;
+#[path = "onnx_layers/fomo.rs"]
+mod fomo;
+#[path = "onnx_layers/fomo_arena.rs"]
+mod fomo_arena;
+#[path = "onnx_layers/fomo_qop.rs"]
+mod fomo_qop;
+#[path = "onnx_layers/fomo_qop_arena.rs"]
+mod fomo_qop_arena;
 #[path = "onnx_layers/layout_arena.rs"]
 mod layout_arena;
 #[path = "onnx_layers/layout_blob.rs"]
@@ -232,6 +242,7 @@ macro_rules! models {
             run_after(&mut rng, &mut out);
             run_arena_only(&mut rng, &mut out);
             run_blobs_v24(&mut rng, &mut out);
+            run_cells(&mut rng, &mut out);
             out
         }
 
@@ -391,6 +402,51 @@ models! {
     ;
     gelu, gelu_arena;
     gelu_qop, gelu_qop_arena;
+}
+
+/// Models whose output is a map (tinymind (C++) v25.0's per-cell softmax,
+/// FOMO's), in both forms, after the others: as `run_model!`, the output
+/// printed flat (NHWC).
+macro_rules! cell_models {
+    ($($m:ident, $arena:ident;)*) => {
+        $(impl $arena::Hook for Trace {
+            fn after(&mut self, layer: usize, output: &[i8]) {
+                self.layer(layer, output, 1);
+            }
+        })*
+
+        fn run_cells(rng: &mut Lcg, out: &mut String) {
+            $({
+                let name = concat!("onnx_", stringify!($m));
+                writeln!(
+                    out,
+                    "{name} input zero_point={} scale=0x{:08x} arena={} weights={}",
+                    $m::INPUT_ZERO_POINT,
+                    $m::INPUT_SCALE.to_bits(),
+                    $arena::ARENA_BYTES,
+                    $arena::WEIGHT_BYTES
+                )
+                .unwrap();
+                assert_eq!($m::INPUT_ZERO_POINT, $arena::INPUT_ZERO_POINT);
+                let mut arena = [0i8; $arena::ARENA_BYTES];
+                for s in 0..16 {
+                    let mut x = $m::Input::default();
+                    fill(rng, s, $m::INPUT_ZERO_POINT, x.as_flattened_mut().as_flattened_mut());
+                    let mut trace = Trace(String::new());
+                    let y = $arena::forward_with_hook(&x, &mut arena, &mut trace);
+                    assert_eq!($m::forward(&x), y, "{name} {s}: the stack and arena forms differ");
+                    let v: Vec<String> = y.as_flattened().as_flattened().iter().map(i8::to_string).collect();
+                    writeln!(out, "{name} {s}: {}", v.join(" ")).unwrap();
+                    out.push_str(&trace.0);
+                }
+            })*
+        }
+    };
+}
+
+cell_models! {
+    fomo, fomo_arena;
+    fomo_qop, fomo_qop_arena;
 }
 
 #[test]

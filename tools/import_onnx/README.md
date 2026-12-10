@@ -277,6 +277,7 @@ connection too):
 | `MatMul` / `QLinearMatMul` of two activations (either broadcast over the batches) | `QBatchMatMul` |
 | `ReduceMax`, `ArgMax` | `QReduceMax`, `QArgMax` |
 | `Softmax` / `QLinearSoftmax` over a vector, as the last layer | `QSoftmax` (TFLite Micro's int8 softmax) |
+| `Softmax` / `QLinearSoftmax` over the classes of each cell of a feature map, as the last layer (a FOMO model; tinymind (C++) v25.0) | `QSoftmax` once per cell; with `fomo=N`, also `FomoDecoder` (`QFomoDecoder` for the model's grid, keeping `N` objects) and `FomoWorkspace` |
 | `Flatten`, `Reshape` to 2D, `Identity` | no layer: a dense layer reads the feature map in place |
 
 Vectors are values on the stack. Feature maps live in buffers declared at the

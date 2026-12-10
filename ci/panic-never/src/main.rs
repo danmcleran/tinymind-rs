@@ -17,12 +17,12 @@ use tinymind::int8::{
     QConcatSliceRequantized, QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized,
     QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4, QDensePalettized, QDensePerChannel,
     QDepthwiseConv2D, QDepthwiseConv2DInt4, QDepthwiseConv2DPalettized, QDiagGaussianAnomaly,
-    QFft1D, QGlobalAvgPool2D, QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram,
-    QLstmCell, QLstmSequence, QMaxPool2D, QMelWorkspace, QMfcc, QMinMaxBroadcast, QMul,
-    QMulBroadcast, QPRelu, QPad2D, QPointwiseConv2D, QPointwiseConv2DPerChannel, QRFft1D,
-    QReduceMax, QResizeBilinear2D, QResizeNearest2D, QSlice, QSoftmax, QSub, QSubBroadcast, QSvdf,
-    QTranspose, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer, pack_palette_indices,
-    palette_index,
+    QFft1D, QFomoDecoder, QFomoDetection, QFomoWorkspace, QGlobalAvgPool2D, QGruCell,
+    QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QLstmCell, QLstmSequence,
+    QMaxPool2D, QMelWorkspace, QMfcc, QMinMaxBroadcast, QMul, QMulBroadcast, QPRelu, QPad2D,
+    QPointwiseConv2D, QPointwiseConv2DPerChannel, QRFft1D, QReduceMax, QResizeBilinear2D,
+    QResizeNearest2D, QSlice, QSoftmax, QSub, QSubBroadcast, QSvdf, QTranspose, QTtaAdapter,
+    QTtaCalibrator, QTtaTargets, Requantizer, fomo_to_pixels, pack_palette_indices, palette_index,
 };
 use tinymind::int16x8;
 use tinymind::qlearn;
@@ -418,6 +418,10 @@ mod onnx_layers_bcadd_arena;
 mod onnx_layers_dilgroup;
 #[path = "../../../tests/onnx_layers/dilgroup_arena.rs"]
 mod onnx_layers_dilgroup_arena;
+#[path = "../../../tests/onnx_layers/fomo.rs"]
+mod onnx_layers_fomo;
+#[path = "../../../tests/onnx_layers/fomo_arena.rs"]
+mod onnx_layers_fomo_arena;
 #[path = "../../../tests/onnx_layers/gelu.rs"]
 mod onnx_layers_gelu;
 #[path = "../../../tests/onnx_layers/gelu_arena.rs"]
@@ -1544,6 +1548,25 @@ fn int8_layout() {
     black_box((&t, &near, &up, &aligned, &half, &p, &q));
 }
 
+/// The FOMO decoder: every score, the threshold, the minimum group size and
+/// the connectivity opaque, on a one-cell grid and a larger one.
+fn int8_fomo<const GH: usize, const GW: usize, const C: usize, const MAX: usize>() {
+    let decoder = QFomoDecoder::<GH, GW, C, MAX> {
+        threshold: black_box(0),
+        min_cells: black_box(1),
+        connect_diagonals: black_box(true),
+    };
+    let scores = black_box([[[0i8; C]; GW]; GH]);
+    let mut found = [QFomoDetection::default(); MAX];
+    let mut work = QFomoWorkspace::<GH, GW>::new();
+    let n = decoder.decode(&scores, &mut found, &mut work);
+    black_box((
+        n,
+        &found,
+        fomo_to_pixels(black_box(found[0].x), black_box(8)),
+    ));
+}
+
 /// Test-time adaptation on the three layers it takes, every parameter,
 /// statistic and input opaque.
 fn int8_tta() {
@@ -1958,6 +1981,8 @@ pub extern "C" fn _start() -> ! {
     int8_sequence::<1, 1, 1>();
     int8_layout();
     int8_tta();
+    int8_fomo::<1, 1, 2, 1>();
+    int8_fomo::<12, 16, 4, 5>();
     trees::<i8>(black_box(1), black_box(2));
     trees::<u8>(black_box(1), black_box(2));
     trees::<i16>(black_box(1), black_box(2));
@@ -2092,6 +2117,14 @@ pub extern "C" fn _start() -> ! {
     black_box(onnx_layers_gelu_arena::forward(
         &black_box(onnx_layers_gelu_arena::Input::default()),
         black_box(&mut arena_gelu),
+    ));
+    black_box(onnx_layers_fomo::forward(&black_box(
+        onnx_layers_fomo::Input::default(),
+    )));
+    let mut arena_fomo: onnx_layers_fomo_arena::Arena = [0; onnx_layers_fomo_arena::ARENA_BYTES];
+    black_box(onnx_layers_fomo_arena::forward(
+        &black_box(onnx_layers_fomo_arena::Input::default()),
+        black_box(&mut arena_fomo),
     ));
     black_box(onnx_layers_maxpools_16x8::forward(&black_box(
         onnx_layers_maxpools_16x8::Input::default(),

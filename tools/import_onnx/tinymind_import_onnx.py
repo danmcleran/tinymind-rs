@@ -2231,6 +2231,21 @@ def _rust_nested(a) -> str:
     return "[" + ", ".join(_rust_nested(sub) for sub in a) + "]"
 
 
+def _softmax_cells(act: str, statement: str) -> str:
+    """The module function that runs a softmax over each pixel's channels of
+    a map, as tinymind (C++)'s QSoftmaxFixedPoint1D<Rows, C> runs its rows."""
+    return ("/// The softmax over each cell's classes: one row per pixel.\n"
+            "fn softmax_cells<const H: usize, const W: usize, const C: usize>(\n"
+            "    softmax: &QSoftmax,\n"
+            f"    input: &[[[{act}; C]; W]; H],\n"
+            f"    output: &mut [[[{act}; C]; W]; H],\n"
+            ") {\n"
+            "    for (row, out) in input.as_flattened().iter().zip(output.as_flattened_mut()) {\n"
+            f"        {statement}\n"
+            "    }\n"
+            "}\n")
+
+
 def _rust_type(shape, elem: str = "i8") -> str:
     t = elem
     for d in reversed(shape):
@@ -2943,7 +2958,7 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
             methods += (docs if k == 0 else []) + ["#[inline]",
                                                     f"fn {method}(&self) -> {ty.replace(chr(39) + 'static', chr(39) + '_')} {{",
                                                     f"    {init}", "}"]
-            code = [re.sub(rf"\b{name}(?=[.;])", f"params.{method}()", c) for c in code]
+            code = [re.sub(rf"\b{name}(?=[.;,])", f"params.{method}()", c) for c in code]
         dropped = [name for name, ty, init in statics if init != ty.split("<")[0]
                    and ty.split("<")[0] not in _BLOB_KEPT_TYPES and not ty.startswith("[u16")]
         for c in code:
@@ -3513,7 +3528,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      palette_per_channel: bool = True, weights_blob: bool = False,
                      trainable: Optional[dict] = None, train_value_type: str = "float",
                      adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
-                     overlap_band_rows: int = 1, lut_palettes: bool = True) -> None:
+                     overlap_band_rows: int = 1, lut_palettes: bool = True,
+                     fomo: Optional[int] = None) -> None:
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -3629,7 +3645,15 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     weights (a palettized convolution never overlaps its input in the
     arena, so this can save arena). Without int8 activations and weights,
     or with streaming, weights_blob, trainable or adapt, such records keep
-    plain int8 weights either way."""
+    plain int8 weights either way.
+
+    A softmax over a map (a FOMO model's per-cell class scores; the record's
+    Rows is the pixel count) normalizes each pixel's channels, as tinymind
+    (C++)'s QSoftmaxFixedPoint1D<Rows, C>; it excludes streaming, trainable
+    and adapt. fomo (int8 activations; the last layer such a softmax over a
+    [1, H, W, C] map): also write `FomoDecoder`, `QFomoDecoder<H, W, C,
+    fomo>`, and its `FomoWorkspace`, as tinymind (C++)'s generator writes
+    ModelFomoDecoder."""
     import numpy as np
 
     if source not in ("onnx", "tflite"):
@@ -3682,6 +3706,12 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         _codegen().train_format(train_value_type)
         train = _codegen().plan_training(layers, trainable)
     adapted: list = []
+    # tinymind (C++)'s emit_model_header's check on a softmax over a map
+    # (FOMO's per-cell class scores), before its adapt checks.
+    if any(l.op_type == "Softmax" and _codegen().softmax_rows(l) > 1 for l in layers) and (
+            streaming or trainable is not None or adapt is not None):
+        raise ValueError("a softmax over more than one row (per-pixel class scores, as FOMO's) excludes "
+                         "streaming, trainable, adapt and uncertainty, which read one vector of class scores")
     if adapt is not None:
         # tinymind (C++)'s emit_model_header's checks, and the arena
         # forward_adapted runs in.
@@ -3719,6 +3749,19 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     if any(l.op_type == "SVDF" for l in layers) and any(l.op_type == "DetectionPostProcess" for l in layers):
         raise ValueError("an SVDF keeps a state between calls; it takes int8 activations and excludes "
                          "activation_bits=16, streaming, trainable and detection")
+    # tinymind (C++)'s emit_model_header's check on its fomo option.
+    fomo_grid = None
+    if fomo is not None:
+        out = layers[-1]
+        g = out.geometry or {}
+        if out.op_type != "Softmax" or "Height" not in g or wide:
+            raise ValueError(f"{out.name}: fomo= needs an int8 model whose output is a softmax over the classes "
+                             f"of every cell of a [1, H, W, C] map, not a {out.op_type}")
+        # The class count comes with the softmax's input shape (below, with
+        # the C++'s message).
+        fomo_grid = (int(g["Height"]), int(g["Width"]))
+        if fomo < 1:
+            raise ValueError(f"{out.name}: fomo= needs at least two classes (background first) and fomo >= 1")
     # The layers that run over palettized weights, as tinymind (C++)'s
     # emit_model_header picks them (layer_palettes, verbatim): every weight
     # layer with palette_bits, else those whose source stored their weights
@@ -3737,6 +3780,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                                  "(a TFLite pool, mean, fixed-point activation table, softmax beta or "
                                  "fused-activation clamp)")
     uses_mean = False
+    softmax_cells_fn = None  # the per-cell softmax helper, when a softmax runs over a map
     stateful: list = []  # (State field, layer static, Rust type, zeros) per SVDF
     detection = None  # (anchors, max detections, box stride, class columns) of a final detection step
     flat_reads: dict = {}  # (reader, tensor) -> the shape a whole-tensor Concat reads it as
@@ -4164,39 +4208,62 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             continue
         elif layer.op_type == "Softmax":
             s = shapes.get(x)
-            if s is None or s[0] != "vec":
-                raise ValueError(f"{layer.name}: only a softmax over a vector is supported")
-            if s[1] >= 512:
+            rows = _codegen().softmax_rows(layer)
+            # A softmax over a map normalizes each pixel's channels (FOMO's
+            # per-cell class scores): tinymind (C++)'s
+            # QSoftmaxFixedPoint1D<Rows, C>, one row per pixel.
+            cells = s is not None and s[0] == "map" and rows == s[1] * s[2]
+            if s is None or not (cells or (s[0] == "vec" and rows == 1)):
+                raise ValueError(f"{layer.name}: only a softmax over a vector or over the channels of every pixel "
+                                 "of a map is supported")
+            if s[-1] >= 512:
                 raise ValueError(f"{layer.name}: QSoftmax takes at most 511 logits")
             if i != n - 1:
                 raise ValueError(f"{layer.name}: a softmax is supported only as the last layer")
+            if fomo is not None and s[-1] < 2:
+                raise ValueError(f"{layer.name}: fomo= needs at least two classes (background first) and "
+                                 "fomo >= 1")
             tag = f"SOFTMAX{i}"
             shapes[i] = s
+            over = f"the {s[3]} classes of each of the {s[1]}x{s[2]} cells" if cells else f"{s[1]} logits"
             if wide:
                 if native:
                     # TFLite Micro's int16 softmax: its float-built tables.
                     mult, shift = cg.softmax16_params(layer.input_scale, layer.beta)
                     fwd = "forward_micro"
-                    decls.append(f"/// {what}: TFLite Micro's int16 softmax over {s[1]} logits, output on the "
+                    decls.append(f"/// {what}: TFLite Micro's int16 softmax over {over}, output on the "
                                  "2^-15 grid.")
                 else:
                     mult, shift = cg.softmax16_params(cg.int16_grid(layer.input_scale, layer.input_zp).scale)
                     fwd = "forward"
-                    decls.append(f"/// {what}: TFLite's int16 softmax over {s[1]} logits, output on the 2^-15 grid.")
+                    decls.append(f"/// {what}: TFLite's int16 softmax over {over}, output on the 2^-15 grid.")
                 decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
                              f"input_shift: {shift} }};\n")
                 out_scale, out_zp = cg.SOFTMAX16_OUTPUT_SCALE, 0
-                body.append(f"    let mut v{i} = {_zeros(s[1:], act)};")
-                body.append(f"    {tag}.{fwd}({ref(x)}, &mut v{i});")
-                steps.append((i, "into", f"{tag}.{fwd}({{x0}}, {{y}})", None))
+                if cells:
+                    softmax_cells_fn = _softmax_cells(act, f"softmax.{fwd}(row, out);")
+                    call = f"softmax_cells(&{tag}, {{x0}}, {{y}})"
+                    out = new_buffer(i, s)
+                    body.append(f"    softmax_cells(&{tag}, {ref(x)}, &mut {out});")
+                else:
+                    call = f"{tag}.{fwd}({{x0}}, {{y}})"
+                    body.append(f"    let mut v{i} = {_zeros(s[1:], act)};")
+                    body.append(f"    {tag}.{fwd}({ref(x)}, &mut v{i});")
+                steps.append((i, "into", call, None))
                 continue
             mult, left, diff_min = build_softmax(layer.input_scale, layer.beta)
-            decls.append(f"/// {what}: softmax over {s[1]} logits, output on the 1/256 grid.")
+            decls.append(f"/// {what}: softmax over {over}, output on the 1/256 grid.")
             decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
                          f"input_left_shift: {left}, diff_min: {diff_min} }};\n")
             out_scale, out_zp = 1.0 / 256.0, -128
-            body.append(f"    let v{i} = {tag}.forward({ref(x)});")
-            steps.append((i, "value", f"{tag}.forward({{x0}})", None))
+            if cells:
+                softmax_cells_fn = _softmax_cells(act, "*out = softmax.forward(row);")
+                out = new_buffer(i, s)
+                body.append(f"    softmax_cells(&{tag}, {ref(x)}, &mut {out});")
+                steps.append((i, "into", f"softmax_cells(&{tag}, {{x0}}, {{y}})", None))
+            else:
+                body.append(f"    let v{i} = {tag}.forward({ref(x)});")
+                steps.append((i, "value", f"{tag}.forward({{x0}})", None))
             continue
         elif layer.op_type in ("Sigmoid", "Tanh", "Relu", "HardSwish", "HardSigmoid", "Gelu", "LeakyRelu",
                                "Lookup"):
@@ -4854,6 +4921,16 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         lines.append("/// The output vector." if shape[0] == "vec" else
                      f"/// The output: {_shape_text(shape)} (NHWC).")
         lines.append(f"pub type Output = {_rust_type(shape[1:], act)};")
+        if fomo is not None:
+            # tinymind (C++)'s ModelFomoDecoder, with the work space its
+            # decode takes.
+            gh, gw = fomo_grid
+            lines += [f"/// Centroid detection from the output (`QFomoDecoder`): a {gh} x {gw} grid of "
+                      f"{shape[3]} class scores",
+                      f"/// per cell, class 0 the background; at most {fomo} detections, strongest first.",
+                      f"pub type FomoDecoder = QFomoDecoder<{gh}, {gw}, {shape[3]}, {fomo}>;",
+                      "/// The work space `FomoDecoder::decode` takes.",
+                      f"pub type FomoWorkspace = QFomoWorkspace<{gh}, {gw}>;"]
     softmax_note = (" The last layer is a softmax: its output is on TFLite's\n/// probability grid, "
                     "1/256, not on the 1/255 grid ONNX Runtime gives it."
                     if layers[-1].op_type == "Softmax" and source == "onnx" else "")
@@ -4925,6 +5002,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         lines += trn["scales"] + trn["lines"]
     if uses_mean:
         lines += MEAN16_FN if native else MEAN_FN
+    if softmax_cells_fn is not None:
+        lines += softmax_cells_fn.split("\n")
     if arena:
         lines += ARENA_VIEWS
         if any("try_view" in c for chunk in chunks for c in chunk):
@@ -5119,7 +5198,7 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
                       blob_path: Optional[str] = None, model_version: int = 0,
                       trainable: Optional[dict] = None, train_value_type: str = "float",
                       adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
-                      overlap_band_rows: int = 1) -> list[OnnxQuantizedLayer]:
+                      overlap_band_rows: int = 1, fomo: Optional[int] = None) -> list[OnnxQuantizedLayer]:
     """Top level: parse the quantized ONNX model, check its graph, and write
     the Rust module (options as emit_rust_module). With weights_blob and a
     blob_path, also write the model's weight blob there (write_weights_blob).
@@ -5130,7 +5209,8 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
                      activation_bits=activation_bits, arena=arena, palette_bits=palette_bits,
                      palette_per_channel=palette_per_channel, weights_blob=weights_blob,
                      trainable=trainable, train_value_type=train_value_type, adapt=adapt,
-                     adapt_pixel_step=adapt_pixel_step, overlap=overlap, overlap_band_rows=overlap_band_rows)
+                     adapt_pixel_step=adapt_pixel_step, overlap=overlap, overlap_band_rows=overlap_band_rows,
+                     fomo=fomo)
     if weights_blob and blob_path is not None:
         write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers

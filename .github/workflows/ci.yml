@@ -116,13 +116,14 @@ jobs:
       - name: cargo test on MSRV (${{ steps.toolchain.outputs.msrv }})
         if: success() || failure()
         # Every target but the onnx_digits_int8, tflite_digits_int8,
-        # tflite_mobilenet_v3_int8 and tflite_streaming_int8 examples and
+        # tflite_mobilenet_v3_int8, tflite_streaming_int8 and
+        # tflite_fomo_digits_int8 examples and
         # golden tests, and the
         # onnx_layers, onnx_train and onnx_adapt golden tests: their generated models use the importers'
         # arena option, which needs Rust 1.88 (`as_chunks`). The library itself
         # builds on the MSRV.
         run: |
-          skip='^(onnx_digits_int8|onnx_digits_golden|tflite_digits_int8|tflite_digits_golden|tflite_mobilenet_v3_int8|tflite_mobilenet_v3_golden|tflite_streaming_int8|tflite_streaming_golden|onnx_layers_golden|onnx_train_golden|onnx_adapt_golden|tta_bench|int8_on_device_training|on_device_training_golden)$'
+          skip='^(onnx_digits_int8|onnx_digits_golden|tflite_digits_int8|tflite_digits_golden|tflite_mobilenet_v3_int8|tflite_mobilenet_v3_golden|tflite_streaming_int8|tflite_streaming_golden|tflite_fomo_digits_int8|tflite_fomo_digits_golden|onnx_layers_golden|onnx_train_golden|onnx_adapt_golden|tta_bench|int8_on_device_training|on_device_training_golden)$'
           targets=()
           for f in tests/*.rs; do
             t="$(basename "$f" .rs)"; [[ "$t" =~ $skip ]] || targets+=(--test "$t")

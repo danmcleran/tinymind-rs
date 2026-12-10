@@ -357,6 +357,21 @@ class AttentionReduce(nn.Module):
         return self.f(h.flatten(1))
 
 
+class FomoNet(nn.Module):
+    """tinymind (C++) v25.0's FOMO test model: two strided convolutions down
+    to a 4 x 3 grid, a pointwise one to four class scores per cell (class 0
+    the background) and a softmax over each cell's (dim 1, the channels)."""
+
+    def __init__(self):
+        super().__init__()
+        self.a = nn.Conv2d(1, 8, 3, stride=2, padding=1)
+        self.b = nn.Conv2d(8, 16, 3, stride=2, padding=1)
+        self.c = nn.Conv2d(16, 4, 1)
+
+    def forward(self, x):
+        return torch.softmax(self.c(torch.relu(self.b(torch.relu(self.a(x))))), dim=1)
+
+
 # name -> (module, input shape, ONNX Runtime format, per-channel weights,
 # gain, torch seed, opset). PyTorch's default initialization shrinks the
 # signal layer by layer, so the weights are scaled by the gain: otherwise the
@@ -385,6 +400,8 @@ MODELS = {
     "layout_qop": (lambda: LayoutOps(False), (1, 3, 8, 7), QuantFormat.QOperator, True, 1.0, 18, 13),
     "attention": (AttentionReduce, (1, 3, 6, 5), QuantFormat.QDQ, True, 1.0, 19, 13),
     "attention_qop": (AttentionReduce, (1, 3, 6, 5), QuantFormat.QOperator, True, 1.0, 20, 13),
+    "fomo": (FomoNet, (1, 1, 16, 12), QuantFormat.QDQ, False, 1.0, 21, 13),
+    "fomo_qop": (FomoNet, (1, 1, 16, 12), QuantFormat.QOperator, False, 1.0, 22, 13),
 }
 
 

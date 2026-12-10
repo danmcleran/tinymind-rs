@@ -10,7 +10,8 @@
 // (pools_palette_blob). Two more models (gelu, gelu_qop, and gelu_blob) run
 // v22.0's GELU tables, exact and tanh, last; after them, v24.0's element-wise,
 // layout, MatMul and ReduceMax records (elt0-2, layout, layout_qop, attention,
-// attention_qop), three of them in blob form too. It prints each model's input grid, arena and weight
+// attention_qop), three of them in blob form too, and v25.0's softmax over
+// each cell's classes (fomo, fomo_qop: FOMO's per-cell class map). It prints each model's input grid, arena and weight
 // bytes (kModelArenaSize, kModelWeightBytes; for a blob model also its layout
 // hash and payload size) and, for 16 inputs per model, the output and,
 // through the generated forward()'s hook, the size, number of distinct values
@@ -50,6 +51,8 @@
 #include "onnx_elt1_blob.hpp"
 #include "onnx_layout_blob.hpp"
 #include "onnx_attention_blob.hpp"
+#include "onnx_fomo.hpp"
+#include "onnx_fomo_qop.hpp"
 
 static const int kSamples = 16;
 
@@ -227,5 +230,8 @@ int main(int argc, char** argv)
     RUN_BLOB(elt1_blob);
     RUN_BLOB(layout_blob);
     RUN_BLOB(attention_blob);
+    // tinymind v25.0's per-cell softmax (FOMO), after the others.
+    RUN(fomo);
+    RUN(fomo_qop);
     return 0;
 }

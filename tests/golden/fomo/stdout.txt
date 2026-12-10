@@ -1,0 +1,117 @@
+fomo 1x1x2 max=1 trial=0 mode=1 threshold=0 min=2 diag=1 count=0
+fomo 1x1x2 max=1 trial=1 mode=2 threshold=50 min=1 diag=0 count=0
+fomo 1x1x2 max=1 trial=2 mode=2 threshold=-99 min=2 diag=1 count=0
+fomo 1x1x2 max=1 trial=3 mode=1 threshold=50 min=1 diag=1 count=0
+fomo 1x1x2 max=1 trial=4 mode=2 threshold=0 min=3 diag=1 count=0
+fomo 1x1x2 max=1 trial=5 mode=0 threshold=-64 min=2 diag=0 count=0
+fomo 1x1x2 max=1 trial=6 mode=0 threshold=120 min=2 diag=1 count=0
+fomo 1x1x2 max=1 trial=7 mode=3 threshold=50 min=3 diag=0 count=0
+fomo 1x1x2 max=1 trial=8 mode=2 threshold=50 min=1 diag=1 count=0
+fomo 1x1x2 max=1 trial=9 mode=0 threshold=0 min=3 diag=1 count=0
+fomo 1x1x2 max=1 trial=10 mode=2 threshold=-128 min=1 diag=0 count=1 (128,128,1,1,-128)
+fomo 1x1x2 max=1 trial=11 mode=2 threshold=50 min=2 diag=0 count=0
+fomo 3x4x3 max=4 trial=0 mode=0 threshold=-27 min=2 diag=0 count=1 (453,627,7,2,104)
+fomo 3x4x3 max=4 trial=1 mode=2 threshold=-128 min=1 diag=1 count=4 (383,525,9,1,127) (128,384,1,2,127) (640,384,1,2,127) (640,896,1,2,1)
+fomo 3x4x3 max=4 trial=2 mode=2 threshold=0 min=1 diag=1 count=2 (363,491,8,2,127) (554,639,3,1,1)
+fomo 3x4x3 max=4 trial=3 mode=2 threshold=0 min=2 diag=0 count=2 (576,320,3,1,127) (128,768,2,2,1)
+fomo 3x4x3 max=4 trial=4 mode=0 threshold=0 min=3 diag=0 count=0
+fomo 3x4x3 max=4 trial=5 mode=2 threshold=50 min=1 diag=1 count=1 (435,486,5,1,127)
+fomo 3x4x3 max=4 trial=6 mode=1 threshold=0 min=1 diag=1 count=2 (384,128,1,2,95) (451,666,3,1,69)
+fomo 3x4x3 max=4 trial=7 mode=2 threshold=127 min=3 diag=0 count=0
+fomo 3x4x3 max=4 trial=8 mode=3 threshold=50 min=3 diag=1 count=0
+fomo 3x4x3 max=4 trial=9 mode=3 threshold=-64 min=2 diag=1 count=0
+fomo 3x4x3 max=4 trial=10 mode=2 threshold=-64 min=2 diag=0 count=3 (257,213,4,1,127) (555,384,2,2,127) (576,768,3,1,127)
+fomo 3x4x3 max=4 trial=11 mode=0 threshold=-64 min=3 diag=0 count=2 (529,834,3,1,112) (471,481,3,2,103)
+fomo 1x30x2 max=6 trial=0 mode=3 threshold=-128 min=2 diag=0 count=1 (128,3840,30,1,-128)
+fomo 1x30x2 max=6 trial=1 mode=0 threshold=50 min=3 diag=0 count=0
+fomo 1x30x2 max=6 trial=2 mode=0 threshold=0 min=1 diag=1 count=6 (128,6826,7,1,112) (128,4350,2,1,105) (128,2688,1,1,97) (128,4992,1,1,91) (128,1509,6,1,75) (128,5504,1,1,61)
+fomo 1x30x2 max=6 trial=3 mode=3 threshold=42 min=2 diag=0 count=0
+fomo 1x30x2 max=6 trial=4 mode=0 threshold=-128 min=2 diag=0 count=1 (128,3868,30,1,126)
+fomo 1x30x2 max=6 trial=5 mode=0 threshold=0 min=1 diag=1 count=6 (128,1664,1,1,126) (128,3412,5,1,123) (128,128,1,1,117) (128,2432,1,1,101) (128,7296,1,1,88) (128,4480,1,1,82)
+fomo 1x30x2 max=6 trial=6 mode=1 threshold=-128 min=2 diag=1 count=1 (128,3703,30,1,117)
+fomo 1x30x2 max=6 trial=7 mode=1 threshold=0 min=1 diag=0 count=6 (128,5504,1,1,73) (128,6272,1,1,67) (128,1952,3,1,62) (128,384,1,1,59) (128,7296,1,1,27) (128,2688,1,1,26)
+fomo 1x30x2 max=6 trial=8 mode=3 threshold=0 min=2 diag=1 count=0
+fomo 1x30x2 max=6 trial=9 mode=1 threshold=-114 min=1 diag=0 count=3 (128,4026,9,1,107) (128,1633,9,1,97) (128,6410,9,1,92)
+fomo 1x30x2 max=6 trial=10 mode=0 threshold=-41 min=1 diag=0 count=6 (128,6521,5,1,116) (128,5365,2,1,112) (128,1130,3,1,100) (128,2665,5,1,100) (128,7552,1,1,93) (128,3876,2,1,87)
+fomo 1x30x2 max=6 trial=11 mode=1 threshold=-64 min=3 diag=1 count=1 (128,2986,3,1,127)
+fomo 30x1x3 max=6 trial=0 mode=2 threshold=-128 min=3 diag=1 count=5 (706,128,6,1,127) (3713,128,3,2,127) (4430,128,3,1,127) (5632,128,4,1,1) (6529,128,3,2,1)
+fomo 30x1x3 max=6 trial=1 mode=1 threshold=-128 min=3 diag=0 count=4 (6954,128,5,1,80) (781,128,3,1,76) (4716,128,4,1,25) (2521,128,3,1,17)
+fomo 30x1x3 max=6 trial=2 mode=0 threshold=0 min=1 diag=1 count=6 (7163,128,4,1,123) (6528,128,1,2,115) (4863,128,2,2,113) (5884,128,2,2,100) (3427,128,3,1,90) (4224,128,1,2,90)
+fomo 30x1x3 max=6 trial=3 mode=0 threshold=0 min=1 diag=1 count=6 (4860,128,4,2,126) (765,128,2,1,122) (6900,128,2,1,120) (7552,128,1,1,115) (4224,128,1,1,112) (268,128,2,2,111)
+fomo 30x1x3 max=6 trial=4 mode=0 threshold=-128 min=1 diag=1 count=6 (4622,128,2,1,124) (7011,128,6,1,124) (838,128,3,2,118) (5329,128,3,2,112) (204,128,2,1,98) (3712,128,1,2,84)
+fomo 30x1x3 max=6 trial=5 mode=1 threshold=0 min=3 diag=0 count=0
+fomo 30x1x3 max=6 trial=6 mode=3 threshold=-73 min=3 diag=1 count=0
+fomo 30x1x3 max=6 trial=7 mode=3 threshold=122 min=2 diag=0 count=0
+fomo 30x1x3 max=6 trial=8 mode=3 threshold=0 min=3 diag=1 count=0
+fomo 30x1x3 max=6 trial=9 mode=2 threshold=-64 min=2 diag=0 count=6 (641,128,5,1,127) (3114,128,2,1,127) (3584,128,2,2,127) (4941,128,4,1,127) (5888,128,2,1,127) (7382,128,2,2,127)
+fomo 30x1x3 max=6 trial=10 mode=0 threshold=-64 min=3 diag=0 count=5 (1118,128,3,1,110) (355,128,3,2,109) (6928,128,4,2,102) (5248,128,3,1,91) (2136,128,5,2,77)
+fomo 30x1x3 max=6 trial=11 mode=1 threshold=50 min=1 diag=1 count=5 (3456,128,1,2,123) (1408,128,1,1,112) (2176,128,1,1,109) (2944,128,1,2,103) (7040,128,1,2,57)
+fomo 5x7x6 max=3 trial=0 mode=2 threshold=113 min=2 diag=1 count=3 (512,128,2,1,127) (512,896,2,3,127) (640,1237,3,4,127)
+fomo 5x7x6 max=3 trial=1 mode=3 threshold=50 min=2 diag=1 count=0
+fomo 5x7x6 max=3 trial=2 mode=2 threshold=50 min=2 diag=1 count=3 (128,256,2,3,127) (768,256,2,2,127) (640,1536,2,4,127)
+fomo 5x7x6 max=3 trial=3 mode=2 threshold=50 min=2 diag=0 count=1 (256,1408,2,3,127)
+fomo 5x7x6 max=3 trial=4 mode=2 threshold=-128 min=3 diag=1 count=3 (347,493,5,2,127) (843,819,7,1,127) (321,1152,3,3,127)
+fomo 5x7x6 max=3 trial=5 mode=1 threshold=16 min=1 diag=0 count=3 (640,1664,1,3,125) (896,1152,1,3,123) (640,896,1,3,106)
+fomo 5x7x6 max=3 trial=6 mode=2 threshold=114 min=1 diag=0 count=3 (128,640,1,1,127) (128,1152,1,1,127) (128,1408,1,4,127)
+fomo 5x7x6 max=3 trial=7 mode=2 threshold=-128 min=1 diag=1 count=3 (434,332,3,2,127) (708,674,9,1,127) (298,896,2,3,127)
+fomo 5x7x6 max=3 trial=8 mode=3 threshold=-64 min=2 diag=1 count=0
+fomo 5x7x6 max=3 trial=9 mode=3 threshold=-128 min=3 diag=0 count=1 (640,896,35,1,-128)
+fomo 5x7x6 max=3 trial=10 mode=1 threshold=-128 min=3 diag=1 count=3 (865,601,11,2,102) (265,1408,3,5,88) (323,992,3,3,-63)
+fomo 5x7x6 max=3 trial=11 mode=3 threshold=-128 min=1 diag=0 count=1 (640,896,35,1,-128)
+fomo 8x8x2 max=10 trial=0 mode=3 threshold=0 min=3 diag=0 count=0
+fomo 8x8x2 max=10 trial=1 mode=0 threshold=-128 min=2 diag=0 count=1 (1050,1078,64,1,126)
+fomo 8x8x2 max=10 trial=2 mode=1 threshold=0 min=2 diag=0 count=2 (1235,1085,3,1,119) (205,1319,3,1,93)
+fomo 8x8x2 max=10 trial=3 mode=2 threshold=50 min=2 diag=1 count=1 (1459,614,10,1,127)
+fomo 8x8x2 max=10 trial=4 mode=1 threshold=13 min=3 diag=0 count=0
+fomo 8x8x2 max=10 trial=5 mode=2 threshold=-64 min=3 diag=1 count=1 (1048,1063,53,1,127)
+fomo 8x8x2 max=10 trial=6 mode=2 threshold=-68 min=3 diag=1 count=1 (962,1066,50,1,127)
+fomo 8x8x2 max=10 trial=7 mode=2 threshold=-64 min=2 diag=0 count=1 (1014,957,57,1,127)
+fomo 8x8x2 max=10 trial=8 mode=2 threshold=0 min=2 diag=1 count=1 (1020,952,44,1,127)
+fomo 8x8x2 max=10 trial=9 mode=0 threshold=-128 min=3 diag=0 count=1 (988,1038,64,1,125)
+fomo 8x8x2 max=10 trial=10 mode=3 threshold=8 min=3 diag=1 count=0
+fomo 8x8x2 max=10 trial=11 mode=1 threshold=-64 min=1 diag=0 count=10 (1152,718,2,1,125) (1152,1920,1,1,120) (640,128,1,1,112) (1152,128,1,1,104) (640,640,1,1,99) (1723,1765,3,1,67) (896,1152,1,1,37) (261,1236,3,1,36) (128,1664,1,1,35) (384,384,1,1,13)
+fomo 12x16x4 max=5 trial=0 mode=1 threshold=0 min=3 diag=0 count=2 (353,1355,6,2,110) (911,949,4,3,82)
+fomo 12x16x4 max=5 trial=1 mode=1 threshold=50 min=3 diag=0 count=0
+fomo 12x16x4 max=5 trial=2 mode=2 threshold=0 min=3 diag=1 count=5 (1111,936,13,1,127) (384,718,7,3,127) (1134,2528,36,1,127) (585,2963,10,2,127) (789,1451,7,2,127)
+fomo 12x16x4 max=5 trial=3 mode=1 threshold=-64 min=1 diag=0 count=5 (1753,3712,2,2,127) (640,823,3,3,126) (2176,384,1,2,115) (1920,3200,1,2,109) (1208,896,2,3,107)
+fomo 12x16x4 max=5 trial=4 mode=2 threshold=50 min=2 diag=0 count=5 (213,1237,3,2,127) (256,3200,2,1,127) (384,512,2,1,127) (896,256,2,1,127) (981,1067,3,3,127)
+fomo 12x16x4 max=5 trial=5 mode=0 threshold=-53 min=1 diag=0 count=5 (128,3558,2,2,127) (2211,1920,3,2,127) (1350,1521,5,3,126) (850,2275,4,1,125) (2944,1527,2,3,125)
+fomo 12x16x4 max=5 trial=6 mode=0 threshold=-64 min=2 diag=0 count=5 (449,3459,4,1,127) (438,227,3,2,126) (384,2816,2,3,125) (1799,1920,2,1,125) (1005,1598,13,2,124)
+fomo 12x16x4 max=5 trial=7 mode=1 threshold=-64 min=1 diag=1 count=5 (896,2176,1,3,127) (1278,3838,2,3,124) (532,336,4,1,121) (640,3200,1,1,119) (1920,1920,1,3,119)
+fomo 12x16x4 max=5 trial=8 mode=3 threshold=0 min=1 diag=1 count=0
+fomo 12x16x4 max=5 trial=9 mode=2 threshold=50 min=3 diag=0 count=5 (640,3200,3,1,127) (640,1280,4,2,127) (1344,3264,4,3,127) (1749,2347,3,2,127) (1971,3558,5,2,127)
+fomo 12x16x4 max=5 trial=10 mode=2 threshold=-128 min=2 diag=1 count=5 (746,534,10,3,127) (299,1195,4,2,127) (1314,2984,51,1,127) (726,2304,7,2,127) (1933,895,24,1,127)
+fomo 12x16x4 max=5 trial=11 mode=3 threshold=-128 min=2 diag=0 count=1 (1536,2048,192,1,-128)
+fomo 20x20x3 max=8 trial=0 mode=2 threshold=112 min=1 diag=1 count=8 (128,384,1,1,127) (192,1888,8,1,127) (230,3712,5,1,127) (256,3584,2,2,127) (128,4224,1,2,127) (128,4992,1,1,127) (640,128,1,2,127) (811,555,3,1,127)
+fomo 20x20x3 max=8 trial=1 mode=3 threshold=75 min=1 diag=1 count=0
+fomo 20x20x3 max=8 trial=2 mode=3 threshold=-64 min=1 diag=1 count=0
+fomo 20x20x3 max=8 trial=3 mode=2 threshold=50 min=3 diag=0 count=8 (640,1920,3,1,127) (1067,4338,9,1,127) (1824,3680,8,1,127) (2005,1067,3,1,127) (2240,576,4,2,127) (2802,2290,9,1,127) (3200,4736,3,1,127) (3797,3883,3,1,127)
+fomo 20x20x3 max=8 trial=4 mode=3 threshold=-124 min=1 diag=0 count=0
+fomo 20x20x3 max=8 trial=5 mode=0 threshold=-64 min=2 diag=1 count=8 (4306,3920,30,2,127) (2390,1757,140,2,126) (625,1280,11,1,125) (2701,3289,149,1,125) (458,4992,3,2,125) (382,235,6,1,122) (1616,437,8,1,122) (3480,315,8,1,121)
+fomo 20x20x3 max=8 trial=6 mode=1 threshold=0 min=3 diag=1 count=5 (1726,4450,6,2,124) (1131,2709,3,1,113) (1911,2888,5,1,113) (2887,667,9,1,110) (4175,811,3,2,110)
+fomo 20x20x3 max=8 trial=7 mode=1 threshold=-64 min=3 diag=1 count=8 (988,4755,7,1,122) (2104,3968,3,1,121) (2272,385,5,2,119) (3636,1858,4,1,119) (2103,1884,8,1,112) (4211,1815,3,2,107) (4617,4913,3,1,105) (1489,4345,3,2,104)
+fomo 20x20x3 max=8 trial=8 mode=0 threshold=50 min=1 diag=0 count=8 (3712,4868,2,2,127) (4396,211,3,1,127) (1152,896,1,1,126) (2149,422,8,1,126) (2432,4598,2,2,126) (3712,1798,2,2,126) (2531,1748,8,1,125) (3632,473,3,2,125)
+fomo 20x20x3 max=8 trial=9 mode=2 threshold=0 min=1 diag=1 count=8 (1790,3063,110,1,127) (341,1535,5,2,127) (128,2432,1,2,127) (2063,2616,100,2,127) (2048,384,2,1,127) (2048,1728,3,1,127) (3541,1036,28,1,127) (2944,4774,5,2,127)
+fomo 20x20x3 max=8 trial=10 mode=1 threshold=45 min=3 diag=0 count=3 (2253,228,3,1,120) (2511,4393,3,1,101) (3200,368,3,2,100)
+fomo 20x20x3 max=8 trial=11 mode=0 threshold=-128 min=3 diag=0 count=8 (1399,2771,88,1,127) (562,4708,14,1,127) (3173,3162,80,2,127) (3937,1077,23,1,127) (4558,4501,14,2,125) (721,842,27,2,124) (2843,679,21,2,124) (4645,2685,4,1,122)
+fomo 64x48x2 max=10 trial=0 mode=0 threshold=50 min=2 diag=0 count=10 (2176,512,2,1,127) (3509,3418,14,1,127) (3031,11048,3,1,127) (6320,962,4,1,127) (8064,1514,4,1,127) (9339,1881,6,1,127) (9508,3226,6,1,127) (9675,9790,7,1,127) (10624,7412,2,1,127) (11311,3556,3,1,127)
+fomo 64x48x2 max=10 trial=1 mode=3 threshold=50 min=1 diag=0 count=0
+fomo 64x48x2 max=10 trial=2 mode=1 threshold=0 min=1 diag=1 count=10 (3101,9659,9,1,127) (10761,3073,4,1,127) (12907,2152,12,1,127) (12893,3177,9,1,127) (3140,532,4,1,126) (4231,4397,3,1,126) (6967,1582,9,1,126) (10624,11270,2,1,126) (14778,978,13,1,126) (1491,10469,8,1,125)
+fomo 64x48x2 max=10 trial=3 mode=3 threshold=4 min=1 diag=0 count=0
+fomo 64x48x2 max=10 trial=4 mode=0 threshold=-128 min=3 diag=0 count=1 (8159,6102,3072,1,127)
+fomo 64x48x2 max=10 trial=5 mode=0 threshold=50 min=1 diag=0 count=10 (1239,8914,3,1,127) (2082,9530,3,1,127) (3195,3917,9,1,127) (4480,896,1,1,127) (6272,8692,2,1,127) (16000,9856,1,1,127) (128,3712,1,1,126) (4138,4016,6,1,126) (4428,7300,4,1,126) (6016,6016,1,1,126)
+fomo 64x48x2 max=10 trial=6 mode=1 threshold=0 min=2 diag=0 count=10 (1408,9508,2,1,127) (7379,559,4,1,127) (11590,11961,4,1,127) (284,6629,3,1,126) (2056,11648,2,1,126) (7188,8618,7,1,126) (8223,10624,2,1,126) (488,1935,8,1,125) (213,9772,3,1,125) (2125,10348,8,1,125)
+fomo 64x48x2 max=10 trial=7 mode=0 threshold=19 min=1 diag=1 count=10 (8080,5987,1149,1,127) (13292,12160,2,1,127) (16256,1920,1,1,127) (325,1214,4,1,125) (12928,1152,1,1,125) (345,189,3,1,123) (10030,9864,3,1,122) (11919,11297,28,1,122) (1152,9088,1,1,120) (2320,12053,10,1,120)
+fomo 64x48x2 max=10 trial=8 mode=0 threshold=0 min=1 diag=0 count=10 (2360,11768,24,1,127) (4374,2301,13,1,127) (5379,6410,27,1,127) (5178,11858,9,1,127) (7631,5324,48,1,127) (9836,4335,103,1,127) (12009,9026,14,1,127) (12648,1744,10,1,127) (13767,5844,60,1,127) (15693,2337,5,1,127)
+fomo 64x48x2 max=10 trial=9 mode=3 threshold=50 min=3 diag=0 count=0
+fomo 64x48x2 max=10 trial=10 mode=0 threshold=-128 min=3 diag=0 count=1 (8237,6087,3072,1,127)
+fomo 64x48x2 max=10 trial=11 mode=3 threshold=0 min=3 diag=0 count=0
+pixels 0 3 -> 0
+pixels 97 4 -> 2
+pixels 194 5 -> 4
+pixels 291 6 -> 7
+pixels 388 7 -> 11
+pixels 485 8 -> 15
+pixels 582 9 -> 20
+pixels 679 10 -> 27
+pixels 65535 70000 -> 1142511
