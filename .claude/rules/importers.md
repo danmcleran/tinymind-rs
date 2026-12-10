@@ -776,3 +776,37 @@ TFLite test only the new arena check sees it: outputs stay identical).
 panic-never 3/s/z both cores (gelu_arena, maxpools_16x8_arena, pools_arena
 band). No board timings (overlapped conv layers repeat per-row set-up in
 `conv2d_gather`: about 1/OW of a row's work).
+
+## v25.0 sync and LUT-compressed TFLite models (step A of the v25.0 plan, 2026-12-10, `8b13400`, tinymind #366)
+
+Verbatim ranges re-spliced from v25.0 (`scratchpad/tools/splice.py` pattern:
+replace each range the compare script checks with tinymind's at the ref).
+v25.0 also put in those ranges FOMO's pieces (`softmax_rows`, `fomo_decode`,
+Softmax `geometry` {"Rows", "Height", "Width"} in both front ends; step C)
+and #367's uncertainty hooks (step D). A softmax over a map (Rows > 1)
+reaches our back end as a "map" shape and is refused there ("only a softmax
+over a vector") until step C.
+
+LUT: the TFLite front end decodes TFLM_DECODE on the host and sets
+`weight_lut_bits` / `weight_lut_per_channel` on the weight layer's record.
+Back end: `emit_rust_module` computes `palettes = cg.layer_palettes(layers,
+palette_bits, palette_per_channel, lut_ok=...)` (C++'s, verbatim; lut_ok
+false for wide, int4, streaming, weights_blob, trainable, adapt or
+`lut_palettes=False`) and uses `i in palettes` / `palettes[i]` (bits,
+per_channel) wherever it used `palette_bits` per layer: the palettized
+emission, the overlap planning (a palettized conv never overlaps), the
+detection refusal (detection + palettes still refused here; C++ allows it).
+`import_tflite_model(lut_palettes=)`, CLI `--decode-luts` (C++ help text),
+and the C++'s "LUT-compressed weight layers: N, M of them run palettized"
+line.
+Check (`test_import_tflite.py`, needs tflite-micro): LUT_MODELS overlap 4
+bits + biases, strided 3, mlp 2 (per tensor), pools 3 + biases, compressed
+by TFLM's tool (`lut_compress`/`cluster_codes`, from the C++ test); each
+palettized, `_decoded` (`--decode-luts`) and `_blob`, against the C++
+importer and TFLM on the compressed model; palettized WEIGHT_BYTES ==
+TFLM's compressed index + table bytes; per-tensor / last-axis layouts must
+be refused. Not cnn: tflite_build writes its per-tensor depthwise weights
+with quantized_dimension 3, and TFLM's DECODE fails Prepare on that
+("unsupported quantization axis 3"). Plants that fail it: LUT layers left
+int8 (arena + WEIGHT_BYTES), `lut_palettes` ignored (decoded arena),
+always per-channel tables (WEIGHT_BYTES; mlp_palette output).

@@ -381,6 +381,68 @@ def qadd_params(a_scale: float, b_scale: float, out_scale: float, left_shift: in
                 input_b_multiplier=bm, input_b_shift=bsh, output_multiplier=om, output_shift=osh)
 
 
+def softmax_rows(layer) -> int:
+    """The rows a Softmax record normalizes one by one (1 for a vector of
+    class scores; H x W for a map's per-pixel scores, as FOMO's)."""
+    return int((layer.geometry or {}).get("Rows", 1))
+
+
+def fomo_decode(scores, grid_height: int, grid_width: int, classes: int, threshold: int,
+                min_cells: int = 1, connect_diagonals: bool = False, max_detections: int = 10) -> list:
+    """Mirror cpp/qfomo.hpp's QFomoDecoder::decode bit for bit: the int8
+    per-cell class scores (NHWC, class 0 the background) to a list of
+    (y, x, cells, class, score) detections, centroids in 1/256 cell,
+    strongest first."""
+    s = [int(v) for v in (scores.reshape(-1) if hasattr(scores, "reshape") else scores)]
+    cells = grid_height * grid_width
+    cls = []
+    for cell in range(cells):
+        row = s[cell * classes:(cell + 1) * classes]
+        best = 1
+        for c in range(2, classes):
+            if row[c] > row[best]:
+                best = c
+        cls.append(best if row[best] >= threshold else 0)
+    found = []
+    for seed in range(cells):
+        k = cls[seed]
+        if k == 0:
+            continue
+        stack, cls[seed] = [seed], 0
+        sum_w = sum_y = sum_x = plain_y = plain_x = n = 0
+        best = -128
+        while stack:
+            cell = stack.pop()
+            r, c = divmod(cell, grid_width)
+            score = s[cell * classes + k]
+            w = score + 128
+            sum_w += w
+            sum_y += w * (2 * r + 1)
+            sum_x += w * (2 * c + 1)
+            plain_y += 2 * r + 1
+            plain_x += 2 * c + 1
+            n += 1
+            best = max(best, score)
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    if (dr == 0 and dc == 0) or (not connect_diagonals and dr != 0 and dc != 0):
+                        continue
+                    nr, nc = r + dr, c + dc
+                    if 0 <= nr < grid_height and 0 <= nc < grid_width and cls[nr * grid_width + nc] == k:
+                        cls[nr * grid_width + nc] = 0
+                        stack.append(nr * grid_width + nc)
+        if n < min_cells:
+            continue
+        if sum_w == 0:
+            y, x = (plain_y * 128 + n // 2) // n, (plain_x * 128 + n // 2) // n
+        else:
+            y, x = (sum_y * 128 + sum_w // 2) // sum_w, (sum_x * 128 + sum_w // 2) // sum_w
+        found.append((y, x, n, k, best))
+    # Strongest first; equal scores keep the order the groups were found in.
+    found.sort(key=lambda d: -d[4])
+    return found[:max_detections]
+
+
 def softmax_params(input_scale: float, beta: float = 1.0) -> tuple[int, int, int]:
     """Mirror qcalibration.hpp::buildQSoftmaxFixedPointParams for a float
     input scale; returns (input_multiplier, input_left_shift, diff_min)."""
@@ -568,8 +630,9 @@ def float_reference(layers, x):
         elif op == "Tanh":
             y = np.tanh(src)
         elif op == "Softmax":
-            e = np.exp(src - src.max())
-            vals[i] = e / e.sum()
+            rows = src.reshape(softmax_rows(l), -1)
+            e = np.exp(rows - rows.max(axis=1, keepdims=True))
+            vals[i] = (e / e.sum(axis=1, keepdims=True)).reshape(-1)
             continue
         else:
             raise ValueError(op)
@@ -1076,6 +1139,38 @@ def palettize_int8(codes, bits: int, per_channel: bool = True) -> Palette:
                    indices=indices.reshape(w.shape), tables=tables, codes=out.reshape(w.shape))
 
 
+def layer_palettes(layers, palette_bits: Optional[int], palette_per_channel: bool, lut_ok: bool = True) -> dict:
+    """The layers to run over palettized weights: layer index -> (bits,
+    per_channel). palette_bits palettizes every Dense, Conv and
+    DepthwiseConv record. Without it, a record whose source stored its
+    weights as a lookup table (weight_lut_bits, TFLite Micro's DECODE LUT
+    compression) keeps that index width when lut_ok and its codes fit it
+    without loss: one table per output channel if every channel has at
+    most 2^bits distinct codes and the source kept per-channel tables, else
+    one table if the whole tensor does. A table along another axis than the
+    output channel (TFLite Micro allows the last one) is re-cut that way.
+    Anything else keeps plain int8 weights, so the result is always the
+    source's."""
+    import numpy as np
+    kinds = ("Dense", "Conv", "DepthwiseConv")
+    if palette_bits is not None:
+        return {i: (palette_bits, palette_per_channel) for i, l in enumerate(layers) if l.op_type in kinds}
+    out = {}
+    if not lut_ok:
+        return out
+    for i, layer in enumerate(layers):
+        bits = getattr(layer, "weight_lut_bits", None)
+        if bits is None or layer.op_type not in kinds or layer.weight is None or _is_general_conv(layer):
+            continue
+        k = 1 << int(bits)
+        w = np.asarray(layer.weight).reshape(np.asarray(layer.weight).shape[0], -1)
+        if layer.weight_lut_per_channel and all(len(np.unique(r)) <= k for r in w):
+            out[i] = (int(bits), True)
+        elif len(np.unique(w)) <= k:
+            out[i] = (int(bits), False)
+    return out
+
+
 def pack_palette_indices(indices, bits: int) -> list:
     """TFLite Micro's LUT index packing (as packPaletteIndices): one
     big-endian bit stream, element 0 in the most significant bits of byte 0,
@@ -1425,7 +1520,9 @@ def _emit_layer_16x8_native(p: list, body: list, layer, nm: str, k: str, src: st
         return 0
     if op == "Softmax":
         mult, shift = softmax16_params(layer.input_scale, layer.beta)
-        p.append(f"        typedef tinymind::QSoftmaxInt16<1, {n}, tinymind::QSoftmaxInt16MicroTables> {nm}_type;\n")
+        rows = softmax_rows(layer)
+        p.append(f"        typedef tinymind::QSoftmaxInt16<{rows}, {n // rows}, tinymind::QSoftmaxInt16MicroTables> "
+                 f"{nm}_type;\n")
         p.append(f"        constexpr {nm}_type {nm}_layer = {{{mult}, {shift}}};\n")
         body.append(f"        model_detail::{nm}_layer.forward({src}, {dst});\n")
         return 0
@@ -1524,7 +1621,8 @@ def _emit_layer_16x8(p: list, body: list, layer, nm: str, k: str, src: str, dst:
         return 0
     if op == "Softmax":
         mult, shift = softmax16_params(int16_grid(layer.input_scale, layer.input_zp).scale)
-        p.append(f"        typedef tinymind::QSoftmaxInt16<1, {n}> {nm}_type;\n")
+        rows = softmax_rows(layer)
+        p.append(f"        typedef tinymind::QSoftmaxInt16<{rows}, {n // rows}> {nm}_type;\n")
         p.append(f"        constexpr {nm}_type {nm}_layer = {{{mult}, {shift}}};\n")
         body.append(f"        model_detail::{nm}_layer.forward({src}, {dst});\n")
         return 0
@@ -1742,7 +1840,9 @@ def _blob_layers(layers, palette_bits: Optional[int] = None, palette_per_channel
             fields.append(BlobField(f"{nm}_multiplier", "i32", 1, int(mult), 0, INT32_MAX))
             fields.append(BlobField(f"{nm}_left_shift", "i32", 1, int(left), 0, 31))
             fields.append(BlobField(f"{nm}_diff_min", "i32", 1, int(diff), INT32_MIN, 0))
-            typedef = f"typedef tinymind::QSoftmaxFixedPoint1D<1, @SIZE@> {nm}_type;"
+            rows = softmax_rows(layer)
+            typedef = (f"typedef tinymind::QSoftmaxFixedPoint1D<1, @SIZE@> {nm}_type;" if rows == 1 else
+                       f"typedef tinymind::QSoftmaxFixedPoint1D<{rows}, @SIZE@ / {rows}u> {nm}_type;")
             code = (f"        {{\n            const model_detail::{nm}_type layer = {{{P}multiplier, "
                     f"{P}left_shift, {P}diff_min}};\n            layer.forward(@SRC@, @DST@);\n        }}\n")
         elif op == "Mul":

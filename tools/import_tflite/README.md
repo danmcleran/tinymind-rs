@@ -116,10 +116,34 @@ of tinymind (C++)'s code generator.
 | `BATCH_MATMUL` (of two activations, or by a constant) | `QBatchMatMul` |
 | `UNIDIRECTIONAL_SEQUENCE_LSTM` (a Keras LSTM) | `QLstmSequence` |
 | `SVDF` | `QSvdf`, its history in the module's `State` (below) |
+| `TFLM_DECODE` (TFLite Micro's compression tool, LUT method) | decoded on the host; compressed weights run palettized (below) |
 
 with the fused activations `NONE`, `RELU`, `RELU6` and `RELU_N1_TO_1`, which
 become the clamps of the layer's requantizers. Anything else is refused with
 an error naming the operator.
+
+A model **compressed by TFLite Micro's tool**
+(`tflite_micro.compression.compress`, LUT method) stores a constant as
+packed indices into value tables, with a `TFLM_DECODE` operator that rebuilds
+it in TFLite Micro's arena before the layer that reads it. The importer
+decodes every `TFLM_DECODE` output on the host, as TFLite Micro's
+`DecodeStateLut` does (1- to 7-bit indices, a table per channel or one per
+tensor, biases included), as tinymind (C++) v25.0's importer does. A
+`CONV_2D`, `DEPTHWISE_CONV_2D` or `FULLY_CONNECTED` whose weights were
+compressed runs palettized (`QConv2DPalettized`, `QDepthwiseConv2DPalettized`,
+`QDensePalettized`) at the tool's index width, one table per output channel
+or one per layer as the tool wrote them: the module's weights take the bytes
+of TFLite Micro's compressed tensors, and its outputs are TFLite Micro's on
+the compressed model. A palettized convolution reads its whole input once per
+filter, so it never writes over its input in the arena; `--decode-luts`
+(`lut_palettes=False`) stores the decoded int8 weights instead, more flash
+but a smaller arena. Weight blobs, streaming, int4, training and adaptation
+take the decoded weights too. Huffman and pruning compression are refused
+(the tool implements only the LUT method), and so is a tensor compressed
+along another axis than the one TFLite Micro's kernel decodes it along (one
+table for a tensor with a scale per channel, or tables along a
+convolution's last axis), since TFLite Micro then runs other weights than
+were encoded.
 
 A model with an `SVDF` layer is **stateful**: the module has a `State` that
 holds each SVDF's history between frames, which the caller owns and passes
@@ -253,6 +277,17 @@ softmax covers more than one frame.
   saturating instead of wrapping, a PReLU's requantizers swapped, a pad's
   front and back swapped, a resize's half-pixel flag dropped, an overlapped
   band's input split one row late) each fail it.
+- `test_import_tflite.py` also compresses four models with TFLite Micro's
+  tool (every weight tensor clustered to 2 to 4 bits, per channel or per
+  tensor, biases too in two of them) and checks each against
+  tinymind (C++)'s importer and TFLite Micro running the compressed model, palettized,
+  with `lut_palettes=False` and in weight-blob form: every output and every
+  layer's output identical, `ARENA_BYTES` equal to tinymind (C++)'s, and the
+  palettized module's `WEIGHT_BYTES` equal to the bytes of TFLite Micro's
+  compressed tensors. The two layouts TFLite Micro would decode otherwise
+  must be refused. Planted mistakes (the compressed layers left as int8, one
+  table per channel where the tool wrote one per tensor, `lut_palettes=False`
+  ignored) each fail it. This part needs tflite-micro.
 - The ONNX importer's `tests/onnx_layers_golden.rs` checks the back end's
   records of tinymind (C++) v21.0 to v24.0 (general and transposed
   convolutions, padded pools, broadcast operations, concatenation,
