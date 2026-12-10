@@ -1567,6 +1567,117 @@ fn int8_fomo<const GH: usize, const GW: usize, const C: usize, const MAX: usize>
     ));
 }
 
+/// The micro_speech front end and each of its steps, every table, parameter
+/// and sample opaque; the tables slices of opaque length, so a short one
+/// takes the read-past-the-end paths.
+fn int8_microfrontend<
+    const WINDOW: usize,
+    const FFT: usize,
+    const HALF: usize,
+    const BINS: usize,
+    const CHANNELS: usize,
+>() {
+    use tinymind::int8::microfrontend::{
+        QMicroFrontend, QMicroFrontendConfig, QSignalFilterBank, QSignalInt8Output,
+        QSignalNoiseReductionParams, QSignalRfft16, signal_energy, signal_fft_auto_scale,
+        signal_filter_bank_log, signal_log32, signal_pcan, signal_pcan_gain, signal_pcan_shrink,
+        signal_spectral_subtraction, signal_sqrt32, signal_sqrt64, signal_window,
+    };
+    let cut = |n: usize| black_box(n);
+    let window = black_box([1i16; WINDOW]);
+    let twiddles = black_box([[1i16; 2]; HALF]);
+    let super_twiddles = black_box([[1i16; 2]; HALF]);
+    let weights = black_box([1i16; 64]);
+    let starts = black_box([1i16; 64]);
+    let pcan = black_box([1i16; 125]);
+    let config = QMicroFrontendConfig {
+        window: &window[..cut(WINDOW).min(WINDOW)],
+        window_shift: black_box(12),
+        twiddles: &twiddles[..cut(HALF).min(HALF)],
+        super_twiddles: &super_twiddles[..cut(HALF / 2).min(HALF)],
+        energy_start: black_box(1),
+        energy_end: black_box(BINS),
+        filter_bank: QSignalFilterBank {
+            num_channels: black_box(CHANNELS),
+            weights: &weights[..cut(64).min(64)],
+            unweights: &weights[..cut(64).min(64)],
+            frequency_starts: &starts[..cut(64).min(64)],
+            weight_starts: &starts[..cut(64).min(64)],
+            widths: &starts[..cut(64).min(64)],
+        },
+        noise_reduction: QSignalNoiseReductionParams {
+            smoothing: black_box(409),
+            one_minus_smoothing: black_box(15975),
+            alternate_smoothing: black_box(983),
+            alternate_one_minus_smoothing: black_box(15401),
+            min_signal_remaining: black_box(819),
+            smoothing_bits: black_box(10),
+            spectral_subtraction_bits: black_box(14),
+            clamping: black_box(false),
+        },
+        pcan_gain_table: &pcan[..cut(125).min(125)],
+        pcan_snr_shift: black_box(6),
+        log_correction_bits: black_box(3),
+        log_output_scale: black_box(64),
+        output: QSignalInt8Output {
+            mul: black_box(256),
+            add: black_box(333),
+            div: black_box(666),
+            offset: black_box(-128),
+            low: black_box(-128),
+            high: black_box(127),
+        },
+    };
+    let mut frontend = QMicroFrontend::<WINDOW, FFT, HALF, BINS, CHANNELS>::new(&config);
+    let frame = black_box([3i16; WINDOW]);
+    let mut features = [0i8; CHANNELS];
+    let mut log_features = [0i16; CHANNELS];
+    frontend.process(&frame, &mut features);
+    frontend.process_log(&frame, &mut log_features);
+    frontend.reset();
+    black_box((&features, &log_features, frontend.noise()));
+
+    let fft = QSignalRfft16::<FFT, HALF> {
+        twiddles: config.twiddles,
+        super_twiddles: config.super_twiddles,
+    };
+    let mut samples = black_box([5i16; FFT]);
+    let mut spectrum = [[0i16; 2]; BINS];
+    let mut scratch = [[0i16; 2]; HALF];
+    let shift = signal_fft_auto_scale(&black_box([7i16; FFT]), &mut samples);
+    fft.apply(&samples, &mut spectrum, &mut scratch);
+    let mut energy = [0u32; BINS];
+    signal_energy(&spectrum, black_box(0), black_box(BINS + 3), &mut energy);
+    let mut windowed = [0i16; FFT];
+    signal_window(&samples, config.window, black_box(40), &mut windowed);
+    let mut accumulated = [0u64; CHANNELS];
+    config.filter_bank.apply(&energy, &mut accumulated);
+    let mut magnitude = [0u32; CHANNELS];
+    for (m, &a) in magnitude.iter_mut().zip(&accumulated) {
+        *m = signal_sqrt64(a) >> black_box(40u32).min(31);
+    }
+    let mut reduced = [0u32; CHANNELS];
+    let mut noise = [0u32; CHANNELS];
+    signal_spectral_subtraction(
+        &config.noise_reduction,
+        &magnitude,
+        &mut reduced,
+        &mut noise,
+    );
+    signal_pcan(config.pcan_gain_table, black_box(70), &noise, &mut reduced);
+    signal_filter_bank_log(&reduced, black_box(64), black_box(40), &mut log_features);
+    black_box((
+        shift,
+        &windowed,
+        &log_features,
+        signal_sqrt32(black_box(9)),
+        signal_pcan_gain(black_box(1 << 20), config.pcan_gain_table),
+        signal_pcan_shrink(black_box(1 << 20)),
+        signal_log32(black_box(0), black_box(64)),
+        config.output.apply(black_box(-5)),
+    ));
+}
+
 /// Test-time adaptation on the three layers it takes, every parameter,
 /// statistic and input opaque.
 fn int8_tta() {
@@ -1983,6 +2094,8 @@ pub extern "C" fn _start() -> ! {
     int8_tta();
     int8_fomo::<1, 1, 2, 1>();
     int8_fomo::<12, 16, 4, 5>();
+    int8_microfrontend::<4, 4, 2, 3, 1>();
+    int8_microfrontend::<480, 512, 256, 257, 40>();
     trees::<i8>(black_box(1), black_box(2));
     trees::<u8>(black_box(1), black_box(2));
     trees::<i16>(black_box(1), black_box(2));

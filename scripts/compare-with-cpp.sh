@@ -997,6 +997,27 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test fomo_sweep >/dev/null 2>
   && same "fomo Rust vs tests/golden/fomo" \
   || { echo "DIFFERENT  fomo Rust vs tests/golden/fomo"; status=1; }
 
+echo "== microfrontend"
+# tinymind's micro_speech audio front end, QMicroFrontend and its signal
+# steps (cpp/qmicrofrontend.hpp, v25.0; float and std for its host-side
+# twiddle builder); tests/microfrontend_sweep.rs checks the Rust one against
+# the committed golden.
+mkdir -p "$TMP/microfrontend"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/microfrontend/microfrontend_sweep" \
+  "$ROOT/scripts/cpp/microfrontend_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
+"$TMP/microfrontend/microfrontend_sweep" > "$TMP/microfrontend/stdout.txt"
+if cmp -s "$TMP/microfrontend/stdout.txt" "$ROOT/tests/golden/microfrontend/stdout.txt"; then
+  same "microfrontend stdout.txt (C++ vs tests/golden/microfrontend)"
+else
+  echo "DIFFERENT  microfrontend stdout.txt (C++ vs tests/golden/microfrontend)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test microfrontend_sweep >/dev/null 2>&1 \
+  && same "microfrontend Rust vs tests/golden/microfrontend" \
+  || { echo "DIFFERENT  microfrontend Rust vs tests/golden/microfrontend"; status=1; }
+
 echo "== kws_int8"
 # tinymind's examples/kws_cortex_m_int8, compiled unchanged inside
 # scripts/cpp/kws_int8_dump.cpp, which prints every tensor (its own stdout
@@ -1508,6 +1529,19 @@ else
   echo "DIFFERENT  import_tflite parser vs tinymind's apps/import_tflite/tinymind_import_tflite.py"
   status=1
 fi
+# The audio front end importer's parser is tinymind's, unchanged: from its
+# `from __future__` line to the C++ back end (`def _array(`), in ours to the
+# Rust back end.
+frontend_cpp() { awk '/^from __future__/{p=1} /^def _array\(/{exit} p' "$1"; }
+frontend_rust() { awk '/^from __future__/{p=1} /^# The Rust back end/{exit} p' "$1"; }
+if [ -n "$(frontend_cpp "$TINYMIND_DIR/apps/import_tflite/tinymind_import_frontend.py")" ] && \
+   cmp -s <(frontend_cpp "$TINYMIND_DIR/apps/import_tflite/tinymind_import_frontend.py") \
+          <(frontend_rust "$ROOT/tools/import_tflite/tinymind_import_frontend.py"); then
+  same "import_tflite audio front end parser (tinymind's tinymind_import_frontend.py, verbatim)"
+else
+  echo "DIFFERENT  import_tflite audio front end parser vs tinymind's apps/import_tflite/tinymind_import_frontend.py"
+  status=1
+fi
 
 echo "== tflite_fomo_digits_int8 (TFLite importer: per-cell softmax, FOMO decoder)"
 # tinymind's example runs the model.hpp its train.py generated (with fomo=10)
@@ -1551,6 +1585,58 @@ for f in tflite_fomo_digits_model.rs tflite_fomo_digits_reference.rs; do
     same "tflite_fomo_digits_int8 examples/common/$f (regenerated)"
   else
     echo "DIFFERENT  tflite_fomo_digits_int8 examples/common/$f (regenerated)"
+    status=1
+  fi
+done
+
+echo "== tflite_micro_speech_int8 (audio front end importer, TFLite importer)"
+# tinymind's example runs the frontend.hpp and model.hpp its regenerate.py
+# generated from the two .tflite files it commits; ours runs the modules
+# tools/import_tflite/example_micro_speech.py generates from the same files.
+# Flags from examples/tflite_micro_speech_int8/Makefile's release target. The
+# C++ reads the recordings from ../testdata, relative to where it runs, and
+# exits with 1 if any feature or score differs from TFLite Micro's. Our
+# data/*.wav must be tinymind's recordings byte for byte.
+mkdir -p "$TMP/micro_speech/run/cpp" "$TMP/micro_speech/rust" "$TMP/micro_speech/gen"
+cp -r "$TINYMIND_DIR/examples/tflite_micro_speech_int8/testdata" "$TMP/micro_speech/run/"
+for n in yes no silence noise; do
+  if cmp -s "$TINYMIND_DIR/examples/tflite_micro_speech_int8/testdata/${n}_1000ms.wav" "$ROOT/data/${n}_1000ms.wav"; then
+    same "tflite_micro_speech_int8 data/${n}_1000ms.wav (tinymind's recording)"
+  else
+    echo "DIFFERENT  tflite_micro_speech_int8 data/${n}_1000ms.wav vs tinymind's recording"
+    status=1
+  fi
+done
+g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/micro_speech/tflite_micro_speech_int8" \
+  "$TINYMIND_DIR/examples/tflite_micro_speech_int8/tflite_micro_speech_int8.cpp" \
+  -I"$TINYMIND_DIR/examples/tflite_micro_speech_int8" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=0 -DTINYMIND_ENABLE_STD=0
+if ! (cd "$TMP/micro_speech/run/cpp" && ../../tflite_micro_speech_int8 > stdout.txt \
+      && ../../tflite_micro_speech_int8 --golden > golden.txt); then
+  echo "DIFFERENT  tflite_micro_speech_int8: the C++ example differs from TFLite Micro"
+  status=1
+fi
+if ! "$ROOT/target/release/examples/tflite_micro_speech_int8" "$TMP/micro_speech/rust" \
+  > "$TMP/micro_speech/rust/stdout.txt" \
+  || ! "$ROOT/target/release/examples/tflite_micro_speech_int8" --golden > "$TMP/micro_speech/rust/golden.txt"; then
+  echo "DIFFERENT  tflite_micro_speech_int8: the Rust example differs from TFLite Micro"
+  status=1
+fi
+for f in stdout.txt golden.txt tflite_micro_speech_int8_features.csv tflite_micro_speech_int8_stream.csv; do
+  if cmp -s "$TMP/micro_speech/run/cpp/$f" "$TMP/micro_speech/rust/$f"; then
+    same "tflite_micro_speech_int8 $f"
+  else
+    echo "DIFFERENT  tflite_micro_speech_int8 $f"
+    status=1
+  fi
+done
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/example_micro_speech.py" "$TMP/micro_speech/gen" >/dev/null
+for f in tflite_micro_speech_frontend.rs tflite_micro_speech_model.rs tflite_micro_speech_reference.rs; do
+  if cmp -s "$TMP/micro_speech/gen/$f" "$ROOT/examples/common/$f"; then
+    same "tflite_micro_speech_int8 examples/common/$f (regenerated)"
+  else
+    echo "DIFFERENT  tflite_micro_speech_int8 examples/common/$f (regenerated)"
     status=1
   fi
 done
@@ -1726,6 +1812,19 @@ if "$PYTHON" -I -B "$ROOT/tools/import_tflite/mlperf.py" sww --target-dir "$TMP/
 else
   cat "$TMP/tflite_sww.txt"
   echo "DIFFERENT  MLPerf Tiny streaming wake word"
+  status=1
+fi
+
+# The audio front end importer: TFLite Micro audio preprocessor models (built
+# here, and the micro_speech example's) through ours and tinymind's importer,
+# every feature equal to tinymind's QMicroFrontend and, with tflite-micro in
+# PYTHON, to TFLite Micro's.
+if TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_import_frontend.py" \
+     > "$TMP/frontend_import.txt" 2>&1; then
+  same "audio front end importer: features = tinymind's importer and QMicroFrontend"
+else
+  cat "$TMP/frontend_import.txt"
+  echo "DIFFERENT  audio front end importer vs tinymind's"
   status=1
 fi
 

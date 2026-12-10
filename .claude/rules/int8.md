@@ -16,6 +16,9 @@ paths:
   - "src/int8/fomo.rs"
   - "tests/fomo_sweep.rs"
   - "scripts/cpp/fomo_sweep.cpp"
+  - "src/int8/microfrontend.rs"
+  - "tests/microfrontend_sweep.rs"
+  - "scripts/cpp/microfrontend_sweep.cpp"
   - "tests/layout_sweep.rs"
   - "scripts/cpp/layout_sweep.cpp"
   - "tests/qtrain_sweep.rs"
@@ -1088,3 +1091,45 @@ count <= 2, classes 1..=2, cells 1..=4 and >= min_cells, y/x < 512, score >=
 threshold, strongest first; threshold dropped (cells always take their best
 class) fails it. panic-never: 1x1x2x1 and 12x16x4x5.
 
+
+## `src/int8/microfrontend.rs` (`int8::microfrontend`, a public module): the micro_speech audio front end
+
+C++ source: `cpp/qmicrofrontend.hpp` (tinymind #370, v25.0)
+
+2026-12-10 at `8b13400`, step B of the v25.0 plan. Public steps with the
+C++ names in snake case (`signal_window`, `signal_fft_auto_scale`,
+`QSignalRfft16<'a, FFT, HALF>` with `apply::<BINS>`, `signal_energy`,
+`QSignalFilterBank<'a>` (slices; num_channels a field), `signal_sqrt32` /
+`signal_sqrt64`, `QSignalNoiseReductionParams` + `signal_spectral_subtraction`,
+`signal_pcan_gain` / `signal_pcan_shrink` / `signal_pcan`, `signal_log32`,
+`signal_filter_bank_log`, `QSignalInt8Output`), and `QMicroFrontend<'a,
+WINDOW, FFT, HALF, BINS, CHANNELS>` (`const fn new(&config)`, `reset`,
+`noise()`, `process_log`, `process`) borrowing a `QMicroFrontendConfig<'a>`
+(HALF and BINS are const params: `FFT / 2` and `FFT / 2 + 1` are not
+expressible). TFLM quirks mirrored: the auto scale's largest-magnitude
+search with `wrapping_neg` (-32768 stays negative, as TFLM), Sqrt32
+saturating at 0xFFFF (one short above 0xFFFF^2 + 0xFFFF), energy bins
+outside [start, end) left unwritten by the kernel and zeroed by the frame
+(`self.energy = [0; BINS]` each frame, as the C++). `build_signal_rfft_twiddles
+::<HALF, QUARTER>` (std) = kissfft's `floor(0.5 + 32767 cos/sin)` with the C++
+PI literal; doctest impulse -> flat 125. **panic-never** first failed all six
+links: the FFT's divisions by stage sizes and `chunks_exact_mut(p * m)`;
+rewritten with `trailing_zeros`, shifts, `checked_shr/shl` and
+`chunks_exact_mut(block.max(1))`; a planted `gain_table[x as usize]` fails the
+link. Sweep `scripts/cpp/microfrontend_sweep.cpp` / `tests/microfrontend_sweep.rs`
+(seed 0x5EED0029, 224 lines; the C++ needs FLOAT and STD for its twiddle
+builder; first draft had two LCG draws in one C++ expression, unspecified
+order: `wideShifted`/`wideShifted64` helpers, one draw per statement):
+every step on random input, the FFT at 4..1024 on built and random twiddles,
+QMicroFrontend 480/512/40, 200/256/16, 64/64/8 (wideBank: a filter bank over
+every bin, so unwritten energy bins count), 1000/1024/32 over streams with
+resets. Matched the C++ on the first run. 14 plants fail it; "energy not
+zeroed" passed until wideBank (equivalent without a bank reading outside
+the range), then an "energy range ignored" plant fails. Kani `mod
+microfrontend`: `square_roots_never_panic`, `signal_steps_never_panic`,
+`rfft16_never_panics` (FFT 8). A functional square-root spec (`r*r <= x + r`,
+and `x <= r*r + r` below saturation; its first form failed at r = 65535,
+the saturation) and `micro_frontend_never_panics` (`<4,4,2,3,2>`, unwind 33)
+ran past 11 minutes and were dropped for the unit test (edges of every
+root) and panic-never. panic-never:
+`<4,4,2,3,1>` and `<480,512,256,257,40>`, opaque tables, every step.

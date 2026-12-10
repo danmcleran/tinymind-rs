@@ -7,7 +7,8 @@
 //! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
 //! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`,
 //! `cpp/qlayout.hpp`, `cpp/qminmax.hpp`, `cpp/qprelu.hpp`, `cpp/qresize.hpp`,
-//! `cpp/qbatchmatmul.hpp`, `cpp/qtta.hpp` and `cpp/qfomo.hpp`.
+//! `cpp/qbatchmatmul.hpp`, `cpp/qtta.hpp`, `cpp/qfomo.hpp` and
+//! `cpp/qmicrofrontend.hpp`.
 //!
 //! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
 //! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
@@ -145,6 +146,17 @@
 //! one's class, best score, size and score-weighted centroid, strongest
 //! first, in integer arithmetic with a caller-owned [`QFomoWorkspace`].
 //!
+//! # The micro_speech audio front end
+//!
+//! [`microfrontend`] is tinymind (C++)'s port of TensorFlow Lite Micro's
+//! audio preprocessor (the micro_speech example's front end):
+//! [`microfrontend::QMicroFrontend`] turns each frame of 16-bit audio into
+//! int8 or int16 log filterbank features (window, auto-scaled int16 real FFT,
+//! energy, mel filterbank, square root, spectral-subtraction noise reduction,
+//! PCAN gain control, log scaling), bit for bit as TFLite Micro computes them.
+//! Its tables come from the preprocessor model, through
+//! `tools/import_tflite/tinymind_import_frontend.py`.
+//!
 //! # On-device training
 //!
 //! [`train`] is tinymind (C++)'s on-device training of a frozen int8
@@ -280,6 +292,7 @@ pub(crate) mod int4;
 pub(crate) mod layout;
 pub(crate) mod matmul;
 pub(crate) mod mel;
+pub mod microfrontend;
 pub(crate) mod minmax;
 pub(crate) mod palette;
 pub(crate) mod pool;

@@ -31,3 +31,13 @@
   byte for byte. Left out of the published crate, as the test set they are
   run on.
 
+- `yes_1000ms.wav`, `no_1000ms.wav`, `silence_1000ms.wav`, `noise_1000ms.wav`:
+  TensorFlow Lite for Microcontrollers' micro_speech test recordings (one
+  second of 16 kHz, 16-bit mono audio each; Copyright The TensorFlow Authors,
+  Apache License 2.0, whose text is `LICENSE-APACHE-2.0`; see `NOTICE`).
+  Byte-for-byte copies of tinymind (C++)'s
+  `examples/tflite_micro_speech_int8/testdata`, which the
+  `tflite_micro_speech_int8` example reads; `scripts/compare-with-cpp.sh`
+  checks that the copies still match. Left out of the published crate.
+- `LICENSE-APACHE-2.0`: the Apache License 2.0, under which the four
+  recordings above are distributed.

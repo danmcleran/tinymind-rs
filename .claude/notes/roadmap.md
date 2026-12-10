@@ -12,7 +12,8 @@ what to port next, and update it when a step is done.
      re-spliced, TINYMIND_REF 8b13400);
   C. FOMO (#372 `qfomo.hpp`, the importers' per-cell softmax and `fomo=`,
      #373 tflite_fomo_digits_int8) (done: int8.md and importers.md "FOMO");
-  B. micro_speech front end and example (#370/#371);
+  B. micro_speech front end and example (#370/#371) (done: int8.md
+     "microfrontend", importers.md "Audio front end importer");
   D. uncertainty (#367-#369).
   The tinymind checkout was seen on a feature branch (f97667b, full-covariance
   anomaly, 2026-12-10): unreleased C++ work, not ported; compare runs used

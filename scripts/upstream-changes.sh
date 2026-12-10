@@ -58,6 +58,7 @@ PORTED=(
   examples/tflite_mobilenet_v3_int8
   examples/tflite_streaming_int8
   examples/tflite_fomo_digits_int8
+  examples/tflite_micro_speech_int8
   benchmarks/tier1_onboard
   examples/pytorch_quant/xor
   apps/import_pytorch
@@ -92,6 +93,7 @@ PORTED=(
   cpp/qweightblob.hpp
   cpp/qdetection.hpp
   cpp/qfomo.hpp
+  cpp/qmicrofrontend.hpp
   cpp/qtrain.hpp
   benchmarks/framework_comparison_f411/gen/out/mlp_tinymind.hpp
   cpp/qactivations.hpp

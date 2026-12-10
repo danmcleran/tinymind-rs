@@ -5,3 +5,5 @@
 data/ENB2012_data.csv text eol=crlf
 # Weight blobs (data/, tests/onnx_layers/): bytes, never text.
 *.bin binary
+# Recordings (data/): bytes, never text.
+*.wav binary

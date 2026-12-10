@@ -692,6 +692,50 @@ pub fn build_fft_twiddles<const N: usize, const HALF: usize>() -> ([i16; HALF], 
     (cos, sin)
 }
 
+/// The two twiddle tables of
+/// [`microfrontend::QSignalRfft16`](super::microfrontend::QSignalRfft16)
+/// for an FFT of `2 * HALF` points (C++ `buildQSignalRfftTwiddles`,
+/// kissfft's `kf_cexp` with `FIXED_POINT=16`): `HALF` values
+/// `floor(0.5 + 32767 * cos / sin(-2 pi i / HALF))` for the complex FFT and
+/// `QUARTER = HALF / 2` values at phase `-pi ((i + 1) / HALF + 0.5)` for the
+/// real-split step, each a (real, imaginary) pair. `HALF` must be a power of
+/// two, at least 2; a wrong `QUARTER` is a compile error.
+///
+/// ```
+/// use tinymind::int8::calibration::build_signal_rfft_twiddles;
+/// use tinymind::int8::microfrontend::QSignalRfft16;
+///
+/// let (twiddles, super_twiddles) = build_signal_rfft_twiddles::<4, 2>();
+/// assert_eq!(twiddles, [[32767, 0], [0, -32767], [-32767, 0], [0, 32767]]);
+/// let fft: QSignalRfft16<'_, 8, 4> = QSignalRfft16 { twiddles: &twiddles, super_twiddles: &super_twiddles };
+/// let mut spectrum = [[0i16; 2]; 5];
+/// fft.apply(&[1000, 0, 0, 0, 0, 0, 0, 0], &mut spectrum, &mut [[0; 2]; 4]);
+/// // An impulse: a flat spectrum of 1000 / 8.
+/// assert!(spectrum.iter().all(|&[re, im]| re == 125 && im == 0));
+/// ```
+pub fn build_signal_rfft_twiddles<const HALF: usize, const QUARTER: usize>()
+-> ([[i16; 2]; HALF], [[i16; 2]; QUARTER]) {
+    const {
+        assert!(
+            HALF >= 2 && HALF.is_power_of_two(),
+            "HALF must be a power of two, at least 2"
+        );
+        assert!(QUARTER * 2 == HALF, "QUARTER must be HALF / 2");
+    }
+    // kissfft's pi, the same double as PI.
+    let pi = core::f64::consts::PI;
+    let cexp = |phase: f64| {
+        [
+            (0.5 + 32767.0 * phase.cos()).floor() as i16,
+            (0.5 + 32767.0 * phase.sin()).floor() as i16,
+        ]
+    };
+    let half = HALF as f64;
+    let twiddles = core::array::from_fn(|i| cexp(-2.0 * pi * i as f64 / half));
+    let super_twiddles = core::array::from_fn(|i| cexp(-pi * ((i + 1) as f64 / half + 0.5)));
+    (twiddles, super_twiddles)
+}
+
 /// Hann window of `N` values in Q1.15, 1.0 stored as 32767 (C++
 /// `buildQHannWindow`), for [`QLogMelSpectrogram`]. `periodic` (as
 /// `torch.hann_window`'s default) divides by `N`; symmetric by `N - 1`.

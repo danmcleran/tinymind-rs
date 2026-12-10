@@ -41,6 +41,35 @@ break the API).
   0.963, recall 0.955 at probability 1/2), byte for byte with the C++
   example (`tests/tflite_fomo_digits_golden.rs`). Needs Rust 1.88, as the
   other generated-model examples.
+- TensorFlow Lite Micro's micro_speech audio front end, from tinymind (C++)
+  v25.0 (`int8::microfrontend`): `QMicroFrontend` turns each frame of 16 kHz
+  audio into int8 (or int16) log filterbank features, bit for bit as TFLite
+  Micro's audio preprocessor, configured by a `QMicroFrontendConfig`:
+  window, auto-scaled int16 real FFT, energy, mel filterbank, square root,
+  spectral-subtraction noise reduction, PCAN gain control and log scaling,
+  each step also public on its own (`signal_window`,
+  `signal_fft_auto_scale`, `QSignalRfft16`, `signal_energy`,
+  `QSignalFilterBank`, `signal_sqrt32`, `signal_sqrt64`,
+  `signal_spectral_subtraction` with `QSignalNoiseReductionParams`,
+  `signal_pcan_gain`, `signal_pcan_shrink`, `signal_pcan`, `signal_log32`,
+  `signal_filter_bank_log`, and the int8 mapping `QSignalInt8Output`).
+  `int8::calibration::build_signal_rfft_twiddles` builds the FFT's
+  tables. `tests/microfrontend_sweep.rs` checks every step and the whole
+  front end against tinymind (C++)'s, bit for bit.
+- `tools/import_tflite/tinymind_import_frontend.py`, the port of
+  tinymind (C++)'s audio front end importer (its parser unchanged): reads a TFLite
+  Micro audio preprocessor model and writes a Rust module with the front
+  end's tables and configuration. `test_import_frontend.py` checks five
+  generated preprocessors and the micro_speech one against tinymind (C++)'s
+  importer and `QMicroFrontend` and TensorFlow Lite Micro.
+- Example `tflite_micro_speech_int8`, the port of tinymind (C++)'s: TFLite
+  Micro's micro_speech keyword spotter, the front end and the keyword model
+  imported from its two `.tflite` files, on TFLite Micro's four test
+  recordings and a five-second stream; every feature and score equal to
+  TensorFlow Lite Micro's, byte for byte with the C++ example
+  (`tests/tflite_micro_speech_golden.rs`). The recordings are in `data/`
+  (Apache-2.0, see `NOTICE`), left out of the published crate. Needs Rust
+  1.88, as the other generated-model examples.
 
 ## [0.4.0] - 2026-12-06
 
