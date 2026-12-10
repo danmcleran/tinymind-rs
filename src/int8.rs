@@ -7,8 +7,8 @@
 //! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
 //! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`,
 //! `cpp/qlayout.hpp`, `cpp/qminmax.hpp`, `cpp/qprelu.hpp`, `cpp/qresize.hpp`,
-//! `cpp/qbatchmatmul.hpp`, `cpp/qtta.hpp`, `cpp/qfomo.hpp` and
-//! `cpp/qmicrofrontend.hpp`.
+//! `cpp/qbatchmatmul.hpp`, `cpp/qtta.hpp`, `cpp/qfomo.hpp`,
+//! `cpp/qmicrofrontend.hpp` and `cpp/quncertainty.hpp`.
 //!
 //! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
 //! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
@@ -157,6 +157,22 @@
 //! Its tables come from the preprocessor model, through
 //! `tools/import_tflite/tinymind_import_frontend.py`.
 //!
+//! # Uncertainty gating
+//!
+//! [`uncertainty`] is tinymind (C++)'s uncertainty gating for int8 and int16
+//! classifiers: decide from a model's own output whether to act on a
+//! prediction or to abstain. Single-frame scores
+//! ([`uncertainty::margin_uncertainty`],
+//! [`uncertainty::max_prob_uncertainty`]), thresholds from clean data
+//! ([`uncertainty::QScoreHistogram`]'s split-conformal threshold) or from
+//! the stream itself ([`uncertainty::QStreamingQuantile`],
+//! [`uncertainty::QAbstentionGate`]), and
+//! [`uncertainty::QTemporalUncertainty`], which scores each frame of a
+//! stream by how much it disagrees with the frames before it, through a
+//! logistic combiner with integer weights that `tools/uncertainty` fits.
+//! The importers' `uncertainty=` option writes a model's
+//! `model_uncertainty`.
+//!
 //! # On-device training
 //!
 //! [`train`] is tinymind (C++)'s on-device training of a frozen int8
@@ -302,6 +318,7 @@ pub(crate) mod resize;
 pub(crate) mod sequence;
 pub mod train;
 pub(crate) mod tta;
+pub mod uncertainty;
 pub mod weight_blob;
 
 pub use add::{QAdd, QAddBroadcast, QSub, QSubBroadcast, Tensor};

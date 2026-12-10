@@ -1,0 +1,609 @@
+i8 n=5 mode=0 in=921d3d994eeb4097 margin=202,3 maxprob=23,3
+i8 n=1 mode=1 in=ed202287f403d086 margin=0,0 maxprob=124,0
+i8 n=2 mode=2 in=1b6ba28043155f95 margin=255,0 maxprob=255,0
+i8 n=6 mode=0 in=1cfd29a28004c366 margin=205,1 maxprob=3,1
+i8 n=10 mode=1 in=94fdd116b9ee7f68 margin=253,9 maxprob=124,9
+i8 n=1 mode=2 in=6c0b143976ee1dfa margin=0,0 maxprob=0,0
+i8 n=9 mode=1 in=199e401179fd06ab margin=255,3 maxprob=124,3
+i8 n=3 mode=1 in=a822d599861a2092 margin=253,1 maxprob=124,1
+i8 n=5 mode=0 in=0c97095470a98c10 margin=226,2 maxprob=77,2
+i8 n=7 mode=0 in=e645d88698aa5f8a margin=246,0 maxprob=79,0
+i8 n=10 mode=0 in=a7b600825e9e75c3 margin=252,3 maxprob=5,3
+i8 n=1 mode=2 in=7af374abf5662956 margin=0,0 maxprob=255,0
+i8 n=8 mode=0 in=54752d4c079cca71 margin=228,2 maxprob=1,2
+i8 n=4 mode=2 in=b532718a2d005988 margin=1,3 maxprob=0,3
+i8 n=5 mode=1 in=7d84a104f78b295f margin=254,1 maxprob=124,1
+i8 n=11 mode=0 in=7859c7ad91808b91 margin=244,2 maxprob=44,2
+i8 n=7 mode=1 in=e1ca2aa7ee770f75 margin=253,5 maxprob=124,5
+i8 n=3 mode=1 in=9cec31a164b0bf4f margin=254,0 maxprob=127,0
+i8 n=11 mode=1 in=b1ecd601f2f6f856 margin=254,10 maxprob=124,10
+i8 n=11 mode=1 in=ef209bf0f3880223 margin=255,1 maxprob=124,1
+i8 n=3 mode=2 in=398bdbed2189e157 margin=255,1 maxprob=0,1
+i8 n=8 mode=2 in=9e0e1e68ec8593d0 margin=255,2 maxprob=0,2
+i8 n=11 mode=2 in=c92b2ef3efb39377 margin=254,5 maxprob=0,5
+i8 n=11 mode=2 in=8e7bdb8c4c8faa87 margin=255,6 maxprob=0,6
+i8 n=9 mode=0 in=b6e2183f137a7eb5 margin=254,1 maxprob=0,1
+i8 n=8 mode=1 in=a63733f6a74d9d55 margin=255,4 maxprob=124,4
+i8 n=5 mode=0 in=7c74b3bdeed79131 margin=239,3 maxprob=77,3
+i8 n=1 mode=1 in=4d25767f9dce13f5 margin=0,0 maxprob=127,0
+i8 n=1 mode=1 in=8d1ace904a398d17 margin=0,0 maxprob=125,0
+i8 n=9 mode=1 in=b60f9bea19da0546 margin=255,2 maxprob=126,2
+i8 n=11 mode=0 in=ff05c6cc5408f03f margin=249,7 maxprob=50,7
+i8 n=9 mode=2 in=13485decd355f012 margin=255,1 maxprob=0,1
+i8 n=11 mode=1 in=4146f7ffd366cb21 margin=254,4 maxprob=124,4
+i8 n=11 mode=0 in=7a98e03a6f3ebf43 margin=231,6 maxprob=6,6
+i8 n=7 mode=2 in=7ee1ec4d90241c76 margin=254,4 maxprob=0,4
+i8 n=11 mode=1 in=18cafc4d366346d5 margin=254,2 maxprob=124,2
+i8 n=9 mode=1 in=75cd349f7c502ef4 margin=255,0 maxprob=125,0
+i8 n=0 mode=0 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i8 n=8 mode=1 in=c6ac5e51b21b69b8 margin=255,4 maxprob=125,4
+i8 n=11 mode=1 in=98c316d4b49698a2 margin=255,0 maxprob=124,0
+i8 n=6 mode=1 in=bcc1000a3cb58a7b margin=253,3 maxprob=125,3
+i8 n=9 mode=1 in=c057ced3e0469c3b margin=255,1 maxprob=124,1
+i8 n=0 mode=1 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i8 n=11 mode=0 in=a8a13774f52e6f33 margin=231,0 maxprob=11,0
+i8 n=1 mode=0 in=45af778461ebbb7e margin=0,0 maxprob=167,0
+i8 n=0 mode=2 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i8 n=1 mode=2 in=6c0b143976ee1dfa margin=0,0 maxprob=0,0
+i8 n=6 mode=0 in=33f3ed92f3486b64 margin=196,1 maxprob=5,1
+i8 n=7 mode=1 in=7e332bcc7a677761 margin=255,1 maxprob=125,1
+i8 n=10 mode=0 in=d52e4f39aa5f9d25 margin=238,2 maxprob=16,2
+i8 n=8 mode=1 in=740dbf7b20d37e44 margin=253,5 maxprob=124,5
+i8 n=7 mode=0 in=70bfb8fb33088781 margin=191,4 maxprob=62,4
+i8 n=0 mode=1 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i8 n=9 mode=0 in=ae3d28ce12ef605f margin=242,6 maxprob=15,6
+i8 n=2 mode=2 in=6d1c06e834f66fb1 margin=0,0 maxprob=0,0
+i8 n=5 mode=0 in=267c51bc1e14cb46 margin=225,0 maxprob=98,0
+i8 n=9 mode=2 in=f1f33575f194e7de margin=255,2 maxprob=0,2
+i8 n=4 mode=0 in=d731f97dfe06850a margin=251,1 maxprob=140,1
+i8 n=6 mode=1 in=c2d14086d1a54a34 margin=253,4 maxprob=125,4
+i8 n=9 mode=1 in=f26903686e5d34db margin=255,0 maxprob=125,0
+i8 n=4 mode=0 in=5ce331aa52e85ebc margin=148,2 maxprob=9,2
+i8 n=10 mode=2 in=805838cb60bb5e48 margin=255,0 maxprob=0,0
+i8 n=0 mode=1 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i8 n=10 mode=0 in=f1211931c4d69dba margin=246,9 maxprob=0,9
+i8 n=5 mode=0 in=55c0341cb5635493 margin=206,2 maxprob=21,2
+i8 n=11 mode=1 in=8b00fc3f03eb2945 margin=254,5 maxprob=124,5
+i8 n=5 mode=1 in=b6ce81552e399af0 margin=253,3 maxprob=124,3
+i8 n=2 mode=0 in=d1029911998c5fa9 margin=64,0 maxprob=12,0
+i8 n=5 mode=2 in=90b0e6e2fd5ecdc6 margin=255,1 maxprob=0,1
+i8 n=2 mode=1 in=17d1bb620be7ebe2 margin=251,1 maxprob=125,1
+i8 n=1 mode=0 in=09cd761d13a9506a margin=0,0 maxprob=139,0
+i8 n=4 mode=2 in=03dde86d78dd73f0 margin=2,0 maxprob=1,0
+i8 n=9 mode=0 in=e3720da9df2dbd40 margin=238,5 maxprob=47,5
+i8 n=5 mode=1 in=693febef96ff1840 margin=255,2 maxprob=124,2
+i8 n=6 mode=0 in=708beeffc4ee99b8 margin=251,1 maxprob=13,1
+i8 n=8 mode=2 in=aee06e1c51935b28 margin=255,0 maxprob=0,0
+i8 n=5 mode=1 in=9c632b582584fac4 margin=255,1 maxprob=124,1
+i8 n=1 mode=2 in=aabb74a0b07d0de7 margin=0,0 maxprob=254,0
+i8 n=1 mode=1 in=ed202287f403d086 margin=0,0 maxprob=124,0
+i8 n=7 mode=0 in=7197d2a7a9ed6223 margin=166,6 maxprob=13,6
+i8 n=1 mode=0 in=2c405be618d4c050 margin=0,0 maxprob=10,0
+i8 n=3 mode=1 in=344f888f0f666aa3 margin=252,1 maxprob=124,1
+i8 n=1 mode=1 in=3e39765878c1e873 margin=0,0 maxprob=130,0
+i8 n=0 mode=1 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i8 n=8 mode=0 in=0044a2c2ec0ca9e6 margin=189,7 maxprob=81,7
+i8 n=10 mode=2 in=3b2d313c18b6a808 margin=255,4 maxprob=0,4
+i8 n=4 mode=1 in=283822f08cfb3d2d margin=254,0 maxprob=124,0
+i8 n=8 mode=1 in=917c01cc68e221ee margin=255,2 maxprob=125,2
+i8 n=7 mode=2 in=923d63b733e0c552 margin=255,3 maxprob=0,3
+i8 n=10 mode=2 in=99844146d21b5661 margin=254,6 maxprob=0,6
+i8 n=10 mode=0 in=23f5c4e7a3c8ae99 margin=250,7 maxprob=30,7
+i8 n=1 mode=1 in=994f76653e2a3951 margin=0,0 maxprob=128,0
+i8 n=4 mode=2 in=467a09152414ed9d margin=255,0 maxprob=0,0
+i8 n=4 mode=0 in=56b1eb0627a1b33e margin=108,1 maxprob=4,1
+i8 n=3 mode=2 in=6694b811c0f6f726 margin=255,0 maxprob=0,0
+i8 n=10 mode=1 in=d074db52947b4ee0 margin=255,8 maxprob=124,8
+i8 n=11 mode=1 in=b28daa81e5ad3eb0 margin=255,4 maxprob=124,4
+i8 n=9 mode=2 in=f10d12a6a58ccca3 margin=255,3 maxprob=0,3
+i8 n=3 mode=2 in=297c8054c64cc90a margin=0,0 maxprob=0,0
+i8 n=1 mode=2 in=0c05c041cd23da8b margin=0,0 maxprob=1,0
+i8 n=10 mode=1 in=a6a14d8ff552258f margin=254,3 maxprob=124,3
+i8 n=4 mode=1 in=c91f497f3b890333 margin=255,0 maxprob=124,0
+i8 n=3 mode=0 in=1e8b48d7d6de9254 margin=194,0 maxprob=11,0
+i8 n=2 mode=2 in=f5228d4205156455 margin=255,0 maxprob=0,0
+i8 n=7 mode=2 in=4b433b724e49d2aa margin=254,2 maxprob=0,2
+i8 n=6 mode=1 in=21142792dca0d00e margin=255,0 maxprob=124,0
+i8 n=9 mode=1 in=99db379250d0c07e margin=254,8 maxprob=124,8
+i8 n=11 mode=0 in=2cedb4a70627c152 margin=251,8 maxprob=9,8
+i8 n=3 mode=0 in=347d8c7d12fd4d01 margin=231,1 maxprob=36,1
+i8 n=8 mode=1 in=d69fa4e617369ad5 margin=255,1 maxprob=124,1
+i8 n=4 mode=0 in=3659fbf402307109 margin=237,3 maxprob=100,3
+i8 n=7 mode=0 in=1c1eb78403dba121 margin=217,4 maxprob=5,4
+i8 n=0 mode=0 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i8 n=3 mode=0 in=344e60c73b2b44a4 margin=228,1 maxprob=94,1
+i8 n=6 mode=2 in=5a76c7317a614058 margin=255,0 maxprob=0,0
+i8 n=5 mode=2 in=85010da766f44833 margin=2,1 maxprob=1,1
+i8 n=5 mode=0 in=06d094fad9b62205 margin=163,2 maxprob=73,2
+i8 n=3 mode=0 in=6d28ed52945c0788 margin=232,0 maxprob=61,0
+i8 n=8 mode=2 in=73868f062422e374 margin=255,0 maxprob=0,0
+i8 n=0 mode=1 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i16 n=2 mode=2 in=fc306cb08f7aa360 margin=1,1 maxprob=0,1
+i16 n=10 mode=0 in=7e833cd12f831229 margin=64185,9 maxprob=3091,9
+i16 n=11 mode=0 in=43dda56153d23f21 margin=54281,10 maxprob=1772,10
+i16 n=6 mode=1 in=d2ced617435cc755 margin=65535,2 maxprob=32766,2
+i16 n=2 mode=0 in=5927730b4e57d1e6 margin=65048,1 maxprob=62901,1
+i16 n=6 mode=1 in=60fc5c954a2fe3b1 margin=65535,0 maxprob=32764,0
+i16 n=11 mode=0 in=a5847f927b7357e5 margin=62579,6 maxprob=3818,6
+i16 n=11 mode=1 in=406c875d11d71fdc margin=65535,4 maxprob=32764,4
+i16 n=6 mode=2 in=b24bc2904f248509 margin=65535,0 maxprob=1,0
+i16 n=8 mode=2 in=08a4f62c375b25e4 margin=1,4 maxprob=0,4
+i16 n=2 mode=1 in=06cd822b3b579854 margin=65534,1 maxprob=32764,1
+i16 n=10 mode=2 in=be0b456a068a7441 margin=65535,2 maxprob=1,2
+i16 n=10 mode=1 in=85a166926dfa518b margin=65534,8 maxprob=32765,8
+i16 n=1 mode=0 in=75a536385a5e6b3c margin=0,0 maxprob=9600,0
+i16 n=5 mode=1 in=f7712f5c6f935ad9 margin=65534,2 maxprob=32765,2
+i16 n=7 mode=0 in=45d63779b8dcdbff margin=57119,5 maxprob=475,5
+i16 n=1 mode=0 in=e5dec4e29df8b3f5 margin=0,0 maxprob=14024,0
+i16 n=4 mode=1 in=5ae88b61003e3fff margin=65532,2 maxprob=32764,2
+i16 n=4 mode=1 in=648a5d43467fc9f9 margin=65531,3 maxprob=32764,3
+i16 n=6 mode=2 in=a6e7876fbe880659 margin=65535,2 maxprob=0,2
+i16 n=2 mode=0 in=5c19981f65cb9c6b margin=24667,0 maxprob=19101,0
+i16 n=0 mode=2 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i16 n=2 mode=0 in=a5077c8949525d77 margin=39441,0 maxprob=9775,0
+i16 n=3 mode=2 in=2a302a7baf378cc6 margin=65534,2 maxprob=0,2
+i16 n=1 mode=2 in=f8e6877d2a3af9eb margin=0,0 maxprob=65535,0
+i16 n=8 mode=2 in=8d83c6b883be17e5 margin=65535,3 maxprob=0,3
+i16 n=0 mode=1 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i16 n=0 mode=0 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i16 n=9 mode=2 in=881fbda36063bc1b margin=65535,1 maxprob=0,1
+i16 n=10 mode=1 in=4857f160cb454bb2 margin=65534,0 maxprob=32764,0
+i16 n=7 mode=1 in=bc494ff52dc945f0 margin=65533,6 maxprob=32764,6
+i16 n=1 mode=0 in=db0a92cf6d6ed888 margin=0,0 maxprob=52285,0
+i16 n=9 mode=0 in=77f30b1a011db8ca margin=60966,7 maxprob=8715,7
+i16 n=3 mode=0 in=576c693f8e59be16 margin=42156,2 maxprob=19387,2
+i16 n=0 mode=1 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i16 n=10 mode=0 in=123cd765483da266 margin=59938,9 maxprob=3239,9
+i16 n=3 mode=0 in=116ea28479cd8fb7 margin=60883,0 maxprob=18932,0
+i16 n=5 mode=1 in=bdecf6c090069000 margin=65535,0 maxprob=32767,0
+i16 n=0 mode=0 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i16 n=4 mode=0 in=48a789ee109dc6e4 margin=56580,1 maxprob=12139,1
+i16 n=4 mode=2 in=2bc39eea39debe8c margin=65535,1 maxprob=0,1
+i16 n=6 mode=2 in=38a61c2ddf6ffa09 margin=65535,1 maxprob=0,1
+i16 n=0 mode=1 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i16 n=11 mode=2 in=fb0279f452842467 margin=65535,3 maxprob=0,3
+i16 n=1 mode=2 in=037c3179bcee665a margin=0,0 maxprob=65534,0
+i16 n=7 mode=1 in=3a3ae7820151d4b8 margin=65533,1 maxprob=32764,1
+i16 n=5 mode=1 in=eef7e8d9ebb3006b margin=65533,2 maxprob=32764,2
+i16 n=6 mode=1 in=d632724faae2809a margin=65534,1 maxprob=32764,1
+i16 n=9 mode=1 in=1e3b649de74bb10a margin=65535,1 maxprob=32764,1
+i16 n=1 mode=0 in=45d594d75220c34f margin=0,0 maxprob=6292,0
+i16 n=10 mode=0 in=4884d92ccfa4c23a margin=59929,3 maxprob=1238,3
+i16 n=5 mode=0 in=8c1389a61c695085 margin=56673,4 maxprob=20755,4
+i16 n=4 mode=2 in=661b0c73d84b5fac margin=65534,1 maxprob=0,1
+i16 n=11 mode=2 in=b03c67f082b4fa17 margin=65535,4 maxprob=0,4
+i16 n=6 mode=2 in=808c648c89e49d99 margin=1,2 maxprob=0,2
+i16 n=2 mode=0 in=26cadad445c46d9b margin=25226,1 maxprob=22822,1
+i16 n=7 mode=0 in=638eb568815e5a66 margin=58620,1 maxprob=9351,1
+i16 n=4 mode=2 in=d23dc8e34a094f3c margin=65535,0 maxprob=0,0
+i16 n=8 mode=2 in=601b4cbd785ba334 margin=65535,0 maxprob=0,0
+i16 n=11 mode=0 in=5eb02ecf0785fbb0 margin=64836,7 maxprob=5689,7
+i16 n=6 mode=2 in=2d4a94d3047eb778 margin=65534,4 maxprob=0,4
+i16 n=6 mode=0 in=8c17afa90fe3d9f6 margin=57982,0 maxprob=6265,0
+i16 n=4 mode=0 in=f7bfd8f2384a6e41 margin=61548,2 maxprob=43687,2
+i16 n=8 mode=2 in=6433a3ed536ecae4 margin=65534,0 maxprob=0,0
+i16 n=11 mode=0 in=19fcc67544d345bc margin=64042,4 maxprob=971,4
+i16 n=2 mode=2 in=fde045bedfc6df60 margin=65534,0 maxprob=0,0
+i16 n=3 mode=0 in=025ba426040ba644 margin=58634,1 maxprob=20035,1
+i16 n=0 mode=1 in=cbf29ce484222325 margin=0,0 maxprob=0,0
+i16 n=9 mode=2 in=c92541fd7f41dcab margin=65534,8 maxprob=0,8
+i16 n=6 mode=1 in=86c5ad1b414e263d margin=65534,0 maxprob=32764,0
+i16 n=6 mode=2 in=357501fb07754b79 margin=65534,2 maxprob=0,2
+i16 n=2 mode=0 in=efb3edb25a15d999 margin=45536,1 maxprob=490,1
+i16 n=8 mode=2 in=370dd03797631655 margin=65534,2 maxprob=0,2
+i16 n=1 mode=1 in=4d25767f9dce13f5 margin=0,0 maxprob=32767,0
+i16 n=11 mode=0 in=00369d6d9d518bdb margin=65018,4 maxprob=1861,4
+i16 n=1 mode=2 in=f8e6877d2a3af9eb margin=0,0 maxprob=65535,0
+i16 n=7 mode=0 in=2583f837eef84ec6 margin=51503,1 maxprob=1979,1
+i16 n=3 mode=1 in=2d3c18c9c4549820 margin=65532,0 maxprob=32764,0
+i16 n=8 mode=2 in=514354957577c8c4 margin=65535,0 maxprob=0,0
+i16 n=2 mode=2 in=e7e38e3e0c6d18f0 margin=65534,0 maxprob=65534,0
+hist 2/u8 trial=0 adds=915 total=510 counts=6fdc15f29798bd55 thresholds 2 2 1 1 1 0 0 0 0
+hist 2/u8 trial=1 adds=1758 total=510 counts=6fdc15f29798bd55 thresholds 2 2 1 1 1 0 0 0 0
+hist 2/u8 trial=2 adds=2450 total=510 counts=6fdc15f29798bd55 thresholds 2 2 1 1 1 0 0 0 1
+hist 2/u8 trial=3 adds=1284 total=510 counts=6fdc15f29798bd55 thresholds 2 2 1 1 1 0 0 0 1
+hist 16/u8 trial=0 adds=2888 total=2268 counts=d2114ac521be8419 thresholds 16 16 15 8 4 0 0 0 1
+hist 16/u8 trial=1 adds=2706 total=2277 counts=48cb7c3ddf19365c thresholds 16 16 15 9 4 0 0 0 5
+hist 16/u8 trial=2 adds=2428 total=2254 counts=16f76de55033ebd3 thresholds 16 16 15 7 4 0 0 0 15
+hist 16/u8 trial=3 adds=704 total=704 counts=50caf9c2b89ef22f thresholds 16 16 15 7 4 0 0 0 7
+hist 16/u16 trial=0 adds=342 total=342 counts=1bd6f9b51d90dae3 thresholds 16 16 15 7 4 0 0 0 3
+hist 16/u16 trial=1 adds=1530 total=1530 counts=3343b6f2ef6f0709 thresholds 16 16 15 7 4 0 0 0 6
+hist 16/u16 trial=2 adds=2976 total=2976 counts=119ebf423a41af99 thresholds 16 16 15 7 4 0 0 0 1
+hist 16/u16 trial=3 adds=2387 total=2387 counts=987044f8ace627f6 thresholds 16 16 15 7 4 0 0 0 3
+hist 256/u16 trial=0 adds=2226 total=2226 counts=b456e4e4e9b6aff3 thresholds 256 256 245 59 4 0 0 0 1
+hist 256/u16 trial=1 adds=2283 total=2283 counts=ef9c2819231e4e42 thresholds 256 256 249 52 4 0 0 0 5
+hist 256/u16 trial=2 adds=2376 total=2376 counts=674f989a2197f84a thresholds 256 256 237 57 4 0 0 0 1
+hist 256/u16 trial=3 adds=1774 total=1774 counts=2df399077bd9a7fd thresholds 256 256 243 37 4 0 0 0 6
+hist 256/u32 trial=0 adds=51 total=51 counts=a08aeb6a0c0ca352 thresholds 256 256 256 127 5 0 0 0 256
+hist 256/u32 trial=1 adds=790 total=790 counts=c1ed95c31cef9ab7 thresholds 256 256 252 45 4 0 0 0 4
+hist 256/u32 trial=2 adds=707 total=707 counts=12ed2f14a290a798 thresholds 256 256 242 64 4 0 0 0 2
+hist 256/u32 trial=3 adds=1215 total=1215 counts=22729b829e38592c thresholds 256 256 248 51 4 0 0 0 3
+quantile trial=0 init(31526,65541,39114,65535)=0 estimate=0 0 0 0 0 0 estimates=79b4da79586cdf65
+quantile trial=1 init(6208,36134,31694,24967)=1 estimate=1589248 8048 9145 9995 10473 11447 estimates=6fe9a8a97f26dfa0
+quantile trial=2 init(2,52602,50279,255)=1 estimate=512 77 193 116 116 155 estimates=a3ee7308f6b1db97
+quantile trial=3 init(53469,10409,40976,65535)=1 estimate=13688064 55408 56867 57366 57865 58364 estimates=dc17a71ebd80528d
+quantile trial=4 init(17592,30960,55643,56613)=1 estimate=4503552 21234 26399 28302 29554 29285 estimates=6d7de6f1e3e3c816
+quantile trial=5 init(25394,16635,53868,65535)=1 estimate=6500864 31836 36385 41355 45483 48348 estimates=807f0c5a244288ae
+quantile trial=6 init(123,65543,1465,255)=0 estimate=0 0 0 0 0 0 estimates=79b4da79586cdf65
+quantile trial=7 init(4720,62883,44574,22357)=1 estimate=1208320 2987 1950 1436 1444 1278 estimates=69c53c51b060c31b
+quantile trial=8 init(28796,56148,34921,65535)=1 estimate=7371776 25975 23427 21562 18469 16467 estimates=eb44ad18d9121005
+quantile trial=9 init(270,23857,2600,65535)=1 estimate=69120 916 1562 2208 2854 3429 estimates=6208833a0600bb8a
+quantile trial=10 init(51628,21629,33452,65535)=1 estimate=13216768 49928 49536 49928 49535 48359 estimates=7780ba8cca1c506f
+quantile trial=11 init(1482,8028,54374,65535)=1 estimate=379392 17571 30474 40403 47359 52191 estimates=912282fc9d1170f7
+quantile trial=12 init(21059,35981,7990,65535)=1 estimate=5391104 21561 22063 22534 22880 23289 estimates=174f0c3a486e30bd
+quantile trial=13 init(27523,9128,29972,34587)=1 estimate=7045888 29287 29529 30474 32239 32832 estimates=229ed64a1a45a8bd
+quantile trial=14 init(1,44147,9278,255)=1 estimate=256 205 47 42 102 197 estimates=a370242de988141c
+quantile trial=15 init(55230,65542,65537,65535)=0 estimate=0 0 0 0 0 0 estimates=79b4da79586cdf65
+quantile trial=16 init(233,45406,59745,255)=1 estimate=59648 93 128 53 71 143 estimates=88c80e1baf804d09
+quantile trial=17 init(54066,65538,19162,65535)=0 estimate=0 0 0 0 0 0 estimates=79b4da79586cdf65
+quantile trial=18 init(37723,65544,45504,65535)=0 estimate=0 0 0 0 0 0 estimates=79b4da79586cdf65
+quantile trial=19 init(65,49515,65537,255)=0 estimate=0 0 0 0 0 0 estimates=79b4da79586cdf65
+quantile trial=20 init(60154,53366,41341,65535)=1 estimate=15399424 50072 41928 36368 33392 28962 estimates=08ec994b2b74cd96
+quantile trial=21 init(46205,65538,14236,51851)=0 estimate=0 0 0 0 0 0 estimates=79b4da79586cdf65
+quantile trial=22 init(13829,64885,65537,24451)=0 estimate=0 0 0 0 0 0 estimates=79b4da79586cdf65
+quantile trial=23 init(212,55644,63100,255)=1 estimate=54272 0 237 111 186 0 estimates=0bb64f155c290f83
+gate trial=0 init(217,2,65538)=0 run=1 abstained=300 rate=64986 rates=a6e7236125c6bb58
+gate trial=1 init(183,0,45453)=1 run=0 abstained=114 rate=65536 rates=f7a0fa060bf4d055
+gate trial=2 init(34,1,61047)=1 run=1 abstained=300 rate=65536 rates=8c3f912cbb4c8cfc
+gate trial=3 init(209,1,49738)=1 run=2 abstained=0 rate=0 rates=051ddf9f7ca61cec
+gate trial=4 init(193,1,43139)=1 run=2 abstained=0 rate=0 rates=94108795c3a9ee29
+gate trial=5 init(233,17,65536)=0 run=0 abstained=299 rate=64933 rates=d1fca3bf88e89023
+gate trial=6 init(84,3,65540)=0 run=0 abstained=300 rate=64986 rates=a6e7236125c6bb58
+gate trial=7 init(51,14,50279)=1 run=2 abstained=0 rate=49097 rates=a8485cc90cf2644d
+gate trial=8 init(217,13,55236)=1 run=0 abstained=75 rate=53811 rates=59518ff931170305
+gate trial=9 init(102,4,65538)=0 run=0 abstained=300 rate=64986 rates=a6e7236125c6bb58
+gate trial=10 init(34,13,21783)=1 run=2 abstained=0 rate=20883 rates=d807656b540ce3ba
+gate trial=11 init(283,14,65540)=0 run=0 abstained=300 rate=64986 rates=a6e7236125c6bb58
+gate trial=12 init(79,9,22514)=1 run=0 abstained=220 rate=33893 rates=d41b09dc997dab08
+gate trial=13 init(100,10,16214)=1 run=0 abstained=187 rate=22449 rates=40e628cbf17003d8
+gate trial=14 init(254,3,21018)=1 run=0 abstained=51 rate=1706 rates=7bf1742337fa2344
+gate trial=15 init(232,12,29765)=1 run=2 abstained=0 rate=27528 rates=79e5c3770c580bdb
+gate trial=16 init(70,16,15060)=1 run=0 abstained=225 rate=15210 rates=0944b154c2126856
+gate trial=17 init(83,8,53778)=1 run=1 abstained=300 rate=61990 rates=319706e11fc97eeb
+gate trial=18 init(187,9,65540)=0 run=1 abstained=300 rate=64986 rates=a6e7236125c6bb58
+gate trial=19 init(144,15,28964)=1 run=1 abstained=300 rate=29564 rates=4847890a39bd629f
+gate trial=20 init(137,16,6546)=1 run=0 abstained=161 rate=6568 rates=0656e65f22ef1757
+gate trial=21 init(5,9,65536)=1 run=1 abstained=300 rate=65536 rates=f6701e157e5b1785
+gate trial=22 init(221,3,63671)=1 run=0 abstained=86 rate=11052 rates=4bbe6a8edcd41f2b
+gate trial=23 init(97,4,54094)=1 run=2 abstained=0 rate=0 rates=6d05667512179e05
+log2 0=0 1=0 2=65536 3=103872 max=4194304
+log2 2^16-1=1048575 2^16=1048576 2^16+1=1048577
+log2 2^32-1=2097152 2^32=2097152 2^32+1=2097152
+log2 2^48-1=3145728 2^48=3145728 2^48+1=3145728
+log2 edges=5f1885c833b00c5e
+log2 472=582133
+log2 6525935983676663364=4096057
+log2 57290=1035862
+log2 444913036780419113=3842133
+log2 random=0f55401f02655485
+sigmoid sweep=52edd62d280fc01c
+sigmoid -2147483648=22 -2147483647=22 -32769=22 -32768=22 -1=32764 0=32768 1=32772 32767=65514 32768=65514 2147483647=65514
+sigmoid random=6f0f58efb990dec2
+entropy n=16 mode=1 total=1589 entropy=246225
+entropy n=1 mode=2 total=289812 entropy=0
+entropy n=14 mode=2 total=2295324573 entropy=121413
+entropy n=4 mode=0 total=101999 entropy=128423
+entropy n=3 mode=0 total=124148 entropy=102799
+entropy n=4 mode=0 total=171408 entropy=118156
+entropy n=10 mode=0 total=283033 entropy=185635
+entropy n=9 mode=0 total=287925 entropy=197215
+entropy n=10 mode=2 total=1079632035 entropy=0
+entropy n=17 mode=1 total=1542 entropy=249074
+entropy n=13 mode=0 total=388135 entropy=219745
+entropy n=3 mode=0 total=138417 entropy=99990
+entropy n=8 mode=1 total=635 entropy=175898
+entropy n=5 mode=0 total=139828 entropy=137736
+entropy n=19 mode=0 total=681765 entropy=260556
+entropy n=16 mode=1 total=1940 entropy=249330
+entropy n=11 mode=0 total=337538 entropy=217333
+entropy n=7 mode=1 total=731 entropy=163807
+entropy n=12 mode=1 total=49914 entropy=1008527
+entropy n=18 mode=0 total=6278 entropy=0
+entropy n=11 mode=1 total=12916 entropy=856549
+entropy n=6 mode=0 total=222809 entropy=145080
+entropy n=11 mode=0 total=31002 entropy=0
+entropy n=10 mode=2 total=33561 entropy=0
+entropy n=12 mode=2 total=93173 entropy=0
+entropy n=10 mode=0 total=362685 entropy=206065
+entropy n=14 mode=2 total=1696273017 entropy=148449
+entropy n=3 mode=2 total=37108672 entropy=38223
+entropy n=14 mode=2 total=1110065866 entropy=126322
+entropy n=10 mode=2 total=2658346164 entropy=78760
+div i8 N=2 mode=1 zp=0 in=1bbb7e26592dd2cd js=0,0 cosine=0
+div i8 N=2 mode=0 zp=-34551 in=1aa0b13bb7ecad04 js=0,0 cosine=0
+div i8 N=2 mode=0 zp=-128 in=e295e27a87917d2a js=3978,3978 cosine=3863
+div i8 N=2 mode=4 zp=-128 in=c537fbe495e02b86 js=2,2 cosine=1
+div i8 N=2 mode=2 zp=0 in=2355a60210ae0b59 js=0,0 cosine=65530
+div i8 N=2 mode=0 zp=-15453 in=2586b1d62285f3eb js=0,0 cosine=1
+div i8 N=2 mode=2 zp=86 in=25e084ba72b0b11d js=65536,65536 cosine=45090
+div i8 N=2 mode=0 zp=-128 in=d8ce3474e8aaac23 js=1327,1327 cosine=1779
+div i8 N=2 mode=2 zp=-128 in=b0108e5de7fee14d js=0,0 cosine=32768
+div i8 N=2 mode=6 zp=116 in=164690de9dfe7d0d js=0,0 cosine=49
+div i8 N=2 mode=1 zp=0 in=de85ea624073047d js=0,0 cosine=0
+div i8 N=2 mode=0 zp=50662 in=2a3b50502ffabe13 js=0,0 cosine=0
+div i8 N=10 mode=5 zp=0 in=8a1f40c2ad6196b7 js=0,0 cosine=32768
+div i8 N=10 mode=5 zp=0 in=b6e63d1f908261c8 js=0,0 cosine=32768
+div i8 N=10 mode=5 zp=0 in=3306e0ca5c8cf0b0 js=0,0 cosine=32768
+div i8 N=10 mode=4 zp=107 in=2c7dafcee88c7e18 js=0,0 cosine=0
+div i8 N=10 mode=2 zp=0 in=4acbaaec8fc76083 js=65536,65536 cosine=60375
+div i8 N=10 mode=6 zp=13 in=15f1127be1b74bba js=0,0 cosine=40188
+div i8 N=10 mode=1 zp=-128 in=f747250c6eb03f1d js=0,0 cosine=0
+div i8 N=10 mode=0 zp=-128 in=0e28b5e5a60c2003 js=7742,7742 cosine=7674
+div i8 N=10 mode=6 zp=0 in=fa916763f8fd9ae3 js=56911,56911 cosine=35298
+div i8 N=10 mode=6 zp=96 in=7d23cac0a72324ae js=0,0 cosine=6740
+div i8 N=10 mode=0 zp=-46 in=733e708d62cc897b js=12068,12068 cosine=9884
+div i8 N=10 mode=3 zp=0 in=975543023d2541c5 js=65536,65536 cosine=65536
+div i8 N=10 mode=5 zp=-59356 in=953dc999beb3eab0 js=0,0 cosine=0
+div i8 N=10 mode=3 zp=0 in=0741f912c8e5ed0f js=65535,65535 cosine=65536
+div i8 N=10 mode=5 zp=-128 in=f3bf0e1ce4662411 js=0,0 cosine=32768
+div i8 N=10 mode=6 zp=-128 in=f6b6e7027aa2fcbd js=9600,9600 cosine=6309
+div i8 N=10 mode=2 zp=-107 in=da1b162041725d5e js=65536,65536 cosine=39672
+div i8 N=10 mode=1 zp=-26 in=e80d8d7974d660e5 js=0,0 cosine=0
+div i8 N=10 mode=3 zp=-128 in=2d05a46ffcd68bb0 js=0,0 cosine=32768
+div i8 N=10 mode=4 zp=-128 in=19737f06c70c647d js=0,0 cosine=0
+div i8 N=10 mode=0 zp=61101 in=cd053ce6fd2a9e8f js=0,0 cosine=0
+div i8 N=10 mode=6 zp=108 in=3671192f15031ea8 js=0,0 cosine=4739
+div i8 N=10 mode=3 zp=-128 in=8875a8f5850ce3ca js=0,0 cosine=32768
+div i8 N=10 mode=5 zp=-128 in=ede3a4c463a3b252 js=0,0 cosine=32768
+div i8 N=37 mode=2 zp=-64 in=0c7700ddae8f3954 js=65536,65536 cosine=49381
+div i8 N=37 mode=1 zp=-23 in=b9348b98ddb861ad js=0,0 cosine=0
+div i8 N=37 mode=4 zp=126 in=a9e4b7893433edc3 js=0,0 cosine=0
+div i8 N=37 mode=3 zp=-128 in=b82735d9aa535fb2 js=0,0 cosine=32768
+div i8 N=37 mode=4 zp=39 in=7a4405ab6e98fb2d js=0,0 cosine=0
+div i8 N=37 mode=2 zp=42 in=a80ce86294066b4d js=65532,65532 cosine=55439
+div i8 N=37 mode=2 zp=-113 in=3093738b67d2a9b8 js=65534,65534 cosine=42961
+div i8 N=37 mode=5 zp=-128 in=d529665feced4ca4 js=0,0 cosine=32768
+div i8 N=37 mode=6 zp=-128 in=247f1559351440c9 js=3952,3952 cosine=3951
+div i8 N=37 mode=3 zp=-13409 in=142b929f47f2f84f js=0,0 cosine=1
+div i8 N=37 mode=0 zp=-22875 in=0db60b0de0c5d346 js=0,0 cosine=0
+div i8 N=37 mode=3 zp=85 in=7d94b09a0be623b2 js=65536,65536 cosine=62642
+div i16 N=2 mode=4 zp=32287 in=26950fe9952a2d97 js=0,0 cosine=0
+div i16 N=2 mode=2 zp=-65351 in=4132145219201c27 js=60,60 cosine=82
+div i16 N=2 mode=6 zp=11571 in=fe10b1afc62e86ca js=0,0 cosine=9
+div i16 N=2 mode=2 zp=-32768 in=665f0d530691f406 js=0,0 cosine=32768
+div i16 N=2 mode=3 zp=-378 in=cdf68da44a549ad1 js=65536,65536 cosine=65536
+div i16 N=2 mode=3 zp=-32768 in=26786550b08d26df js=0,0 cosine=32768
+div i16 N=2 mode=1 zp=11817 in=9535995cfad629b9 js=0,0 cosine=0
+div i16 N=2 mode=5 zp=-25575 in=baf8eb437a780c7d js=0,0 cosine=32768
+div i16 N=2 mode=5 zp=16613 in=4fd19770b1a395a8 js=0,0 cosine=32768
+div i16 N=2 mode=2 zp=0 in=fe8cdceb647ea603 js=0,0 cosine=62166
+div i16 N=2 mode=4 zp=-32207 in=b144967f3da82dab js=0,0 cosine=0
+div i16 N=2 mode=1 zp=-32768 in=34d0c95b1cffb371 js=0,0 cosine=0
+div i16 N=3 mode=5 zp=-32768 in=2952f9b7982d2e3d js=0,0 cosine=32768
+div i16 N=3 mode=4 zp=29386 in=c2522522aad6cc47 js=0,0 cosine=0
+div i16 N=3 mode=3 zp=-32768 in=79bd9030c3658571 js=0,0 cosine=32768
+div i16 N=3 mode=6 zp=-32768 in=3ddfdfb3176d4462 js=1116,1116 cosine=1354
+div i16 N=3 mode=0 zp=33961 in=f8aeb6ddef5450e9 js=0,0 cosine=3426
+div i16 N=3 mode=3 zp=312 in=d4dd542a013a73b9 js=0,0 cosine=65536
+div i16 N=3 mode=0 zp=15763 in=4a363701a9545e83 js=0,0 cosine=9047
+div i16 N=3 mode=4 zp=0 in=4899e5d4bf7447b1 js=0,0 cosine=0
+div i16 N=3 mode=1 zp=-35089 in=65f53fd59078bb7d js=0,0 cosine=0
+div i16 N=3 mode=2 zp=-62758 in=03b21891d257dcf3 js=1339,1339 cosine=1822
+div i16 N=3 mode=1 zp=-24610 in=e5d9c2d795aea7d9 js=0,0 cosine=0
+div i16 N=3 mode=3 zp=0 in=9a76d328e6a4def0 js=65536,65536 cosine=65536
+div i16 N=3 mode=4 zp=0 in=e9fed987b37c1f8e js=0,0 cosine=0
+div i16 N=3 mode=0 zp=-26018 in=13a733d53b47329b js=11431,11431 cosine=12888
+div i16 N=3 mode=4 zp=-16385 in=52378aa327175830 js=0,0 cosine=0
+div i16 N=3 mode=1 zp=-57004 in=3faa7451e6b236b1 js=0,0 cosine=0
+div i16 N=3 mode=2 zp=0 in=db49b7be626f965f js=65536,65536 cosine=64530
+div i16 N=3 mode=5 zp=-32768 in=225727876196bb77 js=0,0 cosine=32768
+div i16 N=3 mode=0 zp=-32078 in=b07c076b05afc84a js=15453,15453 cosine=12257
+div i16 N=3 mode=3 zp=0 in=efcf8dce6205bce4 js=0,0 cosine=65536
+div i16 N=3 mode=4 zp=0 in=58650f93975ce601 js=0,0 cosine=0
+div i16 N=3 mode=1 zp=-32768 in=712064a7788f9a9d js=0,0 cosine=0
+div i16 N=3 mode=5 zp=-30131 in=6650cff16b0ea7d0 js=0,0 cosine=32768
+div i16 N=3 mode=0 zp=0 in=e7332a25d2196d7a js=24419,24419 cosine=27090
+div i16 N=10 mode=0 zp=-21033 in=f72104e9d5b3455e js=26302,26302 cosine=21020
+div i16 N=10 mode=5 zp=0 in=8f1302197060eef1 js=0,0 cosine=32768
+div i16 N=10 mode=6 zp=0 in=5beefed385807304 js=22582,22582 cosine=18367
+div i16 N=10 mode=3 zp=22296 in=bebf9a425ecf3c4f js=65533,65533 cosine=62166
+div i16 N=10 mode=5 zp=29786 in=33c3cf494e7696ec js=0,0 cosine=32768
+div i16 N=10 mode=3 zp=240 in=283285fc5c91895d js=65536,65536 cosine=65536
+div i16 N=10 mode=0 zp=0 in=39003be312cbe581 js=23887,23887 cosine=32547
+div i16 N=10 mode=6 zp=-32768 in=65fa76d93463b1ba js=4296,4296 cosine=4376
+div i16 N=10 mode=2 zp=0 in=39db1ae993124af1 js=65535,65535 cosine=61848
+div i16 N=10 mode=3 zp=-23460 in=2c595bd92f2b99d6 js=65536,65536 cosine=61502
+div i16 N=10 mode=5 zp=15986 in=6a8bb24e53e37d57 js=0,0 cosine=32768
+div i16 N=10 mode=6 zp=-51497 in=af0a0a1664a37b4d js=1665,1665 cosine=2239
+t10x0 pz=-23 fz=11 combiner 83146543 11796 2451 -12747 -8947
+t10x0 frame=0 held=1 f=0 c=4294967292 scores 0 0 0 65536 predicted=8 logit=-21694 score=1
+t10x0 frame=1 held=2 f=0 c=4294967293 scores 10374 0 65536 65536 predicted=5 logit=13142412 score=255
+t10x0 frame=2 held=3 f=0 c=36160 scores 3630 0 21845 36160 predicted=5 logit=4590274 score=255
+t10x0 frame=3 held=4 f=0 c=43382 scores 4016 0 0 43382 predicted=5 logit=5077777 score=255
+t10x0 frame=4 held=4 f=0 c=4294967295 scores 11236 0 9362 48555 predicted=5 logit=14237247 score=255
+t10x0 frame=5 held=4 f=0 c=4294967294 scores 7467 0 0 65536 predicted=5 logit=9451805 score=255
+t10x0 frame=6 held=4 f=0 c=4294967292 scores 2474 0 0 65536 predicted=5 logit=3117108 score=255
+t10x0 frame=7 held=4 f=0 c=56557 scores 7034 0 65536 56557 predicted=1 logit=8906649 score=255
+t10x0 frame=8 held=4 f=0 c=4294967293 scores 10206 0 28087 65536 predicted=1 logit=12927867 score=255
+t10x0 frame=9 held=4 f=0 c=4294967295 scores 22411 0 9362 12518 predicted=1 logit=28422153 score=255
+t10x0 frame=10 held=4 f=0 c=4294967295 scores 10503 0 9362 12518 predicted=1 logit=13314288 score=255
+t10x0 frame=11 held=4 f=0 c=4294967295 scores 3256 0 0 12518 predicted=1 logit=4119556 score=255
+t10x0 frame=12 held=4 f=0 c=18401 scores 2698 0 0 18401 predicted=1 logit=3410469 score=255
+t10x0 frame=13 held=4 f=0 c=4294967295 scores 40746 0 65536 23130 predicted=3 logit=51684089 score=255
+t10x0 frame=14 held=4 f=0 c=4294967295 scores 39050 0 65536 20825 predicted=6 logit=49532796 score=255
+t10x0 frame=15 held=4 f=0 c=4294967292 scores 34853 0 28087 65536 predicted=6 logit=44197900 score=255
+t10x0 frame=16 held=4 f=0 c=30189 scores 28821 0 65536 30189 predicted=3 logit=36553283 score=255
+t10x0 frame=17 held=4 f=0 c=4294967295 scores 22746 0 18725 50686 predicted=3 logit=28840099 score=255
+t10x0 frame=18 held=4 f=0 c=4294967295 scores 6701 0 9362 50686 predicted=3 logit=8483207 score=255
+t10x0 frame=19 held=4 f=0 c=4294967293 scores 20384 0 9362 65536 predicted=3 logit=25840154 score=255
+t10x0 frame=20 held=4 f=0 c=4294967295 scores 8860 0 0 42989 predicted=3 logit=11223511 score=255
+t10x0 frame=21 held=4 f=0 c=4294967295 scores 5327 0 0 46185 predicted=3 logit=6740518 score=255
+t10x0 frame=22 held=4 f=0 c=4294967295 scores 13957 0 65536 43935 predicted=9 logit=17692422 score=255
+t10x0 frame=23 held=4 f=0 c=4294967292 scores 13811 0 28087 65536 predicted=9 logit=17501587 score=255
+t10x0 frame=24 held=4 f=0 c=8975 scores 6264 0 9362 8975 predicted=9 logit=7936892 score=255
+t10x0 frame=25 held=4 f=0 c=4294967295 scores 26536 0 65536 32768 predicted=1 logit=33653767 score=255
+t10x0 frame=26 held=4 f=0 c=4294967292 scores 14426 0 28087 65536 predicted=1 logit=18281847 score=255
+t10x0 frame=27 held=4 f=0 c=4294967295 scores 4941 0 9362 32193 predicted=1 logit=6253865 score=255
+t10x0 frame=28 held=4 f=0 c=4294967295 scores 7180 0 9362 29677 predicted=1 logit=9095009 score=255
+t10x0 frame=29 held=4 f=0 c=33607 scores 24705 0 65536 33607 predicted=5 logit=31330585 score=255
+t10x0 frame=30 held=4 f=0 c=4294967294 scores 14013 0 28087 65536 predicted=5 logit=17757868 score=255
+t10x0 frame=31 held=4 f=0 c=29584 scores 21020 0 65536 29584 predicted=7 logit=26656151 score=255
+t10x0 frame=32 held=4 f=0 c=4294967295 scores 6876 0 28087 32768 predicted=7 logit=8709418 score=255
+t10x0 frame=33 held=4 f=0 c=63405 scores 21722 0 65536 63405 predicted=1 logit=27540211 score=255
+t10x0 frame=34 held=4 f=0 c=4294967295 scores 11727 0 28087 20739 predicted=1 logit=14866297 score=255
+t10x0 frame=35 held=4 f=0 c=4294967294 scores 2914 0 9362 65536 predicted=1 logit=3675693 score=255
+t10x0 frame=36 held=4 f=0 c=4294967295 scores 11644 0 65536 37594 predicted=2 logit=14759116 score=255
+t10x0 frame=37 held=4 f=0 c=4294967294 scores 22557 0 65536 65536 predicted=6 logit=28599174 score=255
+t10x0 frame=38 held=4 f=0 c=4294967293 scores 7885 0 46811 65536 predicted=2 logit=9983879 score=255
+t10x0 frame=39 held=4 f=0 c=4294967295 scores 4915 0 56174 35874 predicted=1 logit=6221913 score=255
+t10x8 pz=-128 fz=66 default combiner
+t10x8 frame=0 held=1 f=1 c=4294967295 scores 0 0 0 53474 predicted=2 logit=-9700 score=22
+t10x8 frame=1 held=2 f=1 c=4294967295 scores 3603 15968 0 54023 predicted=2 logit=-7185 score=38
+t10x8 frame=2 held=3 f=1 c=62719 scores 3043 11797 65536 62719 predicted=9 logit=1503 score=151
+t10x8 frame=3 held=4 f=1 c=4294967293 scores 614 34666 65536 65536 predicted=5 logit=4410 score=190
+t10x8 frame=4 held=4 f=1 c=61095 scores 833 14540 46811 61095 predicted=9 logit=-974 score=112
+t10x8 frame=5 held=4 f=1 c=4294967295 scores 1646 6897 28087 53598 predicted=9 logit=-5105 score=57
+t10x8 frame=6 held=4 f=0 c=4294967294 scores 1766 0 0 65536 predicted=9 logit=-7971 score=32
+t10x8 frame=7 held=4 f=1 c=66947 scores 741 21429 9362 65536 predicted=9 logit=-4250 score=67
+t10x8 reset
+t10x8 frame=8 held=1 f=1 c=4294967295 scores 0 0 0 54079 predicted=9 logit=-9624 score=22
+t10x8 frame=9 held=2 f=1 c=4294967295 scores 574 11203 0 55161 predicted=9 logit=-8017 score=32
+t10x8 frame=10 held=3 f=1 c=4294967295 scores 191 9142 0 55161 predicted=9 logit=-8322 score=30
+t10x8 frame=11 held=4 f=1 c=4294967295 scores 5071 19319 65536 54090 predicted=0 logit=1618 score=152
+t10x8 reset
+t10x8 frame=12 held=1 f=1 c=4294967295 scores 0 0 0 54090 predicted=0 logit=-9623 score=22
+t10x8 frame=13 held=2 f=0 c=4294967295 scores 0 0 0 54090 predicted=0 logit=-9623 score=22
+t10x8 frame=14 held=3 f=1 c=28628 scores 99 21920 0 28628 predicted=0 logit=-10053 score=20
+t10x8 frame=15 held=4 f=0 c=4294967295 scores 3532 0 65536 55002 predicted=6 logit=-875 score=114
+t10x8 frame=16 held=4 f=1 c=4294967295 scores 1687 14031 28087 54656 predicted=6 logit=-4076 score=69
+t10x8 frame=17 held=4 f=1 c=4294967295 scores 1952 9286 9362 53208 predicted=6 logit=-7158 score=38
+t10x8 frame=18 held=4 f=0 c=4294967295 scores 1401 0 56174 52104 predicted=0 logit=-2674 score=87
+t10x8 frame=19 held=4 f=1 c=4294967295 scores 529 16563 28087 52104 predicted=0 logit=-4224 score=67
+t10x8 frame=20 held=4 f=1 c=15415 scores 3824 13884 9362 15415 predicted=0 logit=-11073 score=16
+t10x8 frame=21 held=4 f=1 c=4294967295 scores 1761 16263 9362 55710 predicted=0 logit=-5997 score=48
+t10x8 frame=22 held=4 f=1 c=38179 scores 532 23558 0 38179 predicted=0 logit=-8600 score=28
+t10x8 frame=23 held=4 f=0 c=4294967292 scores 940 0 0 65536 predicted=0 logit=-8074 score=31
+t10x8 frame=24 held=4 f=1 c=4294967295 scores 251 13160 0 56168 predicted=0 logit=-7687 score=34
+t10x8 frame=25 held=4 f=1 c=4294967295 scores 1055 13900 0 55301 predicted=0 logit=-7602 score=35
+t10x8 frame=26 held=4 f=1 c=4294967295 scores 499 25423 0 55275 predicted=0 logit=-6234 score=46
+t10x8 frame=27 held=4 f=1 c=24388 scores 5643 15355 65536 24388 predicted=8 logit=-2519 score=90
+t10x8 frame=28 held=4 f=1 c=4294967293 scores 2419 12595 28087 65536 predicted=8 logit=-2804 score=86
+t10x8 frame=29 held=4 f=1 c=4294967295 scores 783 9495 9362 52408 predicted=8 logit=-7378 score=36
+t10x8 frame=30 held=4 f=1 c=4294967295 scores 1095 13287 9362 53603 predicted=8 logit=-6716 score=42
+t10x8 frame=31 held=4 f=1 c=60195 scores 201 5057 0 60195 predicted=8 logit=-8202 score=30
+t10x8 frame=32 held=4 f=1 c=20286 scores 67 12563 0 20286 predicted=8 logit=-12269 score=12
+t10x8 frame=33 held=4 f=1 c=4294967293 scores 160 12488 65536 65536 predicted=3 logit=1581 score=152
+t10x8 frame=34 held=4 f=1 c=4294967293 scores 34 4052 28087 65536 predicted=3 logit=-4170 score=68
+t10x8 frame=35 held=4 f=1 c=15677 scores 102 2791 9362 15677 predicted=3 logit=-12892 score=11
+t10x8 reset
+t10x8 frame=36 held=1 f=1 c=4294967293 scores 0 0 0 65536 predicted=5 logit=-8192 score=30
+t10x8 frame=37 held=2 f=0 c=4294967295 scores 279 0 0 54010 predicted=5 logit=-9598 score=22
+t10x8 frame=38 held=3 f=1 c=4294967292 scores 5923 7721 0 65536 predicted=5 logit=-6486 score=44
+t10x8 frame=39 held=4 f=1 c=20260 scores 2055 4863 0 20260 predicted=5 logit=-12987 score=10
+t3x256 pz=-128 fz=42 combiner 12438 -18417 12874 94621931 11173
+t3x256 frame=0 held=1 f=1 c=4294967295 scores 0 0 0 38479 predicted=0 logit=55567772 score=255
+t3x256 frame=1 held=2 f=1 c=4294967295 scores 275 10815 65536 41818 predicted=2 logit=60398561 score=255
+t3x256 frame=2 held=3 f=0 c=4294967295 scores 77 0 21845 42042 predicted=2 logit=60716395 score=255
+t3x256 frame=3 held=4 f=0 c=4294967294 scores 18 0 65536 65536 predicted=0 logit=94645981 score=255
+t3x256 frame=4 held=4 f=1 c=4294967295 scores 5991 15051 18725 33554 predicted=0 logit=48457564 score=255
+t3x256 frame=5 held=4 f=1 c=6262 scores 6093 7854 65536 6262 predicted=1 logit=9064173 score=255
+t3x256 frame=6 held=4 f=1 c=4294967295 scores 2089 7730 46811 42066 predicted=0 logit=60754160 score=255
+t3x256 frame=7 held=4 f=1 c=4294967294 scores 1341 7130 18725 65536 predicted=0 logit=94635033 score=255
+t3x256 reset
+t3x256 frame=8 held=1 f=1 c=15212 scores 0 0 0 15212 predicted=1 logit=21974503 score=255
+t3x256 frame=9 held=2 f=1 c=4294967295 scores 59 12038 0 40838 predicted=1 logit=58970363 score=255
+t3x256 frame=10 held=3 f=1 c=4294967295 scores 20 9296 0 40838 predicted=1 logit=58971126 score=255
+t3x256 frame=11 held=4 f=1 c=4294967295 scores 7510 10186 0 29660 predicted=1 logit=42833321 score=255
+t3x256 frame=12 held=4 f=0 c=4294967295 scores 2306 0 65536 38369 predicted=2 logit=55422264 score=255
+t3x256 frame=13 held=4 f=0 c=4294967295 scores 1690 0 28087 40710 predicted=2 logit=58794764 score=255
+t3x256 frame=14 held=4 f=1 c=4294967295 scores 1865 23956 9362 32768 predicted=2 logit=47317599 score=255
+t3x256 frame=15 held=4 f=1 c=4294967294 scores 6631 11085 65536 65536 predicted=0 logit=94644121 score=255
+t3x256 reset
+t3x256 frame=16 held=1 f=0 c=4294967295 scores 0 0 0 30497 predicted=1 logit=44043232 score=255
+t3x256 frame=17 held=2 f=1 c=4294967295 scores 1846 18116 0 38383 predicted=1 logit=55424425 score=255
+t3x256 frame=18 held=3 f=1 c=4294967295 scores 1120 15751 0 37643 predicted=1 logit=54356528 score=255
+t3x256 frame=19 held=4 f=1 c=4294967295 scores 2151 14059 65536 34571 predicted=2 logit=49934670 score=255
+t3x256 frame=20 held=4 f=1 c=4294967295 scores 671 11303 28087 34571 predicted=2 logit=49927807 score=255
+t3x256 frame=21 held=4 f=1 c=4294967294 scores 938 7675 9362 65536 predicted=2 logit=94632964 score=255
+t3x256 frame=22 held=4 f=1 c=3761 scores 268 10713 9362 3761 predicted=2 logit=5440245 score=255
+t3x256 frame=23 held=4 f=1 c=4294967293 scores 22 14084 0 65536 predicted=2 logit=94629150 score=255
+t3x256 frame=24 held=4 f=1 c=15558 scores 4368 9194 65536 15558 predicted=1 logit=22485183 score=255
+t3x256 frame=25 held=4 f=1 c=4294967295 scores 2452 5180 37449 32480 predicted=2 logit=46912686 score=255
+t3x256 frame=26 held=4 f=1 c=4294967295 scores 12326 3527 65536 32071 predicted=0 logit=46330021 score=255
+t3x256 frame=27 held=4 f=0 c=4294967295 scores 15182 0 37449 33386 predicted=2 logit=48224655 score=255
+t3x256 frame=28 held=4 f=1 c=4294967295 scores 8248 11711 28087 33386 predicted=2 logit=48218209 score=255
+t3x256 frame=29 held=4 f=1 c=4294967295 scores 6810 10460 0 43262 predicted=2 logit=62471897 score=255
+t2x4i16 pz=0 fz=12943 combiner -13808 -8174 -4399 -17023 -13906
+t2x4i16 frame=0 held=1 f=1 c=12829 scores 0 0 0 12829 predicted=0 logit=-17238 score=4
+t2x4i16 frame=1 held=2 f=0 c=4294967295 scores 29143 0 65536 0 predicted=1 logit=-24445 score=1
+t2x4i16 frame=2 held=3 f=1 c=4294967295 scores 9714 33848 21845 0 predicted=1 logit=-21641 score=1
+t2x4i16 frame=3 held=4 f=1 c=4294967293 scores 0 8560 0 65536 predicted=1 logit=-31997 score=0
+t2x4i16 frame=4 held=4 f=0 c=11283 scores 13269 0 9362 11283 predicted=1 logit=-20261 score=2
+t2x4i16 frame=5 held=4 f=1 c=4294967295 scores 8526 27332 0 0 predicted=1 logit=-19111 score=2
+t2x4i16 frame=6 held=4 f=1 c=4294967295 scores 54436 21858 65536 0 predicted=0 logit=-32501 score=0
+t2x4i16 frame=7 held=4 f=0 c=4294967295 scores 28087 0 28087 0 predicted=0 logit=-21709 score=1
+t2x4i16 frame=8 held=4 f=1 c=4294967293 scores 3812 17691 9362 65536 predicted=0 logit=-34567 score=0
+t2x4i16 frame=9 held=4 f=1 c=4294967293 scores 0 5083 56174 65536 predicted=1 logit=-35334 score=0
+t2x4i16 frame=10 held=4 f=0 c=4294967295 scores 0 0 37449 65536 predicted=0 logit=-33443 score=0
+t2x4i16 frame=11 held=4 f=0 c=4294967295 scores 9362 0 46811 0 predicted=1 logit=-19021 score=2
+t2x4i16 frame=12 held=4 f=0 c=43417 scores 9362 0 28087 43417 predicted=1 logit=-29041 score=0
+t2x4i16 frame=13 held=4 f=1 c=4294967295 scores 0 35882 0 0 predicted=1 logit=-18381 score=3
+t2x4i16 frame=14 held=4 f=1 c=4294967295 scores 0 16348 9362 0 predicted=1 logit=-16573 score=4
+t2x4i16 frame=15 held=4 f=0 c=4294967295 scores 0 0 0 0 predicted=1 logit=-13906 score=8
+t2x4i16 frame=16 held=4 f=1 c=4294967295 scores 0 18847 0 0 predicted=1 logit=-16257 score=5
+t2x4i16 frame=17 held=4 f=1 c=4294967295 scores 0 7382 0 0 predicted=1 logit=-14827 score=7
+t2x4i16 frame=18 held=4 f=1 c=4294967295 scores 0 22157 0 0 predicted=1 logit=-16670 score=4
+t2x4i16 frame=19 held=4 f=0 c=4294967295 scores 0 0 0 0 predicted=1 logit=-13906 score=8
+t2x4i16 frame=20 held=4 f=1 c=4294967295 scores 0 17790 65536 65536 predicted=0 logit=-37547 score=0
+t2x4i16 frame=21 held=4 f=1 c=4294967293 scores 0 22338 28087 65536 predicted=0 logit=-35600 score=0
+t2x4i16 frame=22 held=4 f=1 c=4294967295 scores 9362 3489 9362 0 predicted=0 logit=-16942 score=4
+t2x4i16 frame=23 held=4 f=1 c=4294967295 scores 9362 20843 9362 0 predicted=0 logit=-19107 score=2
+t2x4i16 reset
+t2x4i16 frame=24 held=1 f=1 c=4294967293 scores 0 0 0 65536 predicted=0 logit=-30929 score=0
+t2x4i16 frame=25 held=2 f=1 c=4294967293 scores 65536 261 65536 65536 predicted=1 logit=-49169 score=0
+t2x4i16 frame=26 held=3 f=1 c=4294967295 scores 21845 3093 21845 0 predicted=1 logit=-20361 score=2
+t2x4i16 frame=27 held=4 f=1 c=4294967295 scores 0 804 0 0 predicted=1 logit=-14006 score=8
+t2x4i16 frame=28 held=4 f=1 c=4294967295 scores 35333 294 56174 13053 predicted=0 logit=-28548 score=0
+t2x4i16 frame=29 held=4 f=1 c=4294967293 scores 0 712 37449 65536 predicted=1 logit=-33532 score=0
+t2x4i16 frame=30 held=4 f=1 c=4294967295 scores 4941 362 18725 21717 predicted=1 logit=-21890 score=1
+t2x4i16 reset
+t2x4i16 frame=31 held=1 f=1 c=4294967294 scores 0 0 0 65536 predicted=0 logit=-30929 score=0
+t2x4i16 frame=32 held=2 f=1 c=35792 scores 0 0 0 35792 predicted=0 logit=-23203 score=1
+t2x4i16 frame=33 held=3 f=0 c=21508 scores 0 0 0 21508 predicted=0 logit=-19493 score=2
+t2x4i16 frame=34 held=4 f=0 c=4294967295 scores 27848 0 65536 24151 predicted=1 logit=-30446 score=0
+t2x4i16 frame=35 held=4 f=0 c=4294967295 scores 36121 0 28087 0 predicted=1 logit=-23402 score=1
+t2x4i16 frame=36 held=4 f=1 c=36154 scores 13379 14257 9362 36154 predicted=1 logit=-28522 score=0
+t2x4i16 frame=37 held=4 f=1 c=4294967295 scores 9362 18871 9362 0 predicted=1 logit=-18861 score=3
+t2x4i16 frame=38 held=4 f=0 c=4294967295 scores 0 0 0 65536 predicted=1 logit=-30929 score=0
+t2x4i16 frame=39 held=4 f=1 c=4294967294 scores 0 25031 0 65536 predicted=1 logit=-34051 score=0
+t5x0i16 pz=0 fz=11303 combiner 10359 -11576 -4837 11609 -2566
+t5x0i16 frame=0 held=1 f=0 c=4294967295 scores 0 0 0 24116 predicted=0 logit=1706 score=154
+t5x0i16 frame=1 held=2 f=0 c=4294967292 scores 0 0 0 65536 predicted=0 logit=9043 score=230
+t5x0i16 frame=2 held=3 f=0 c=4294967295 scores 14036 0 0 0 predicted=0 logit=-347 score=122
+t5x0i16 frame=3 held=4 f=0 c=47994 scores 23207 0 65536 47994 predicted=4 logit=4767 score=194
+t5x0i16 frame=4 held=4 f=0 c=4294967295 scores 9946 0 28087 32762 predicted=4 logit=2737 score=168
+t5x0i16 reset
+t5x0i16 frame=5 held=1 f=0 c=4294967295 scores 0 0 0 27409 predicted=4 logit=2289 score=162
+t5x0i16 frame=6 held=2 f=0 c=42390 scores 16349 0 0 42390 predicted=4 logit=7527 score=220
+t5x0i16 frame=7 held=3 f=0 c=54994 scores 24262 0 65536 54994 predicted=3 logit=6174 score=209
+t5x0i16 frame=8 held=4 f=0 c=4294967295 scores 42877 0 21845 31130 predicted=3 logit=8113 score=224
+t5x0i16 reset
+t5x0i16 frame=9 held=1 f=0 c=4294967295 scores 0 0 0 29202 predicted=1 logit=2607 score=167
+t5x0i16 frame=10 held=2 f=0 c=4294967294 scores 106 0 0 65536 predicted=1 logit=9060 score=230
+t5x0i16 reset
+t5x0i16 frame=11 held=1 f=0 c=4294967295 scores 0 0 0 32270 predicted=1 logit=3150 score=174
+t5x0i16 frame=12 held=2 f=0 c=4294967294 scores 0 0 0 65536 predicted=1 logit=9043 score=230
+t5x0i16 reset
+t5x0i16 frame=13 held=1 f=0 c=31685 scores 0 0 0 31685 predicted=1 logit=3047 score=173
+t5x0i16 frame=14 held=2 f=0 c=12172 scores 0 0 0 12172 predicted=1 logit=-410 score=121
+t5x0i16 frame=15 held=3 f=0 c=4294967293 scores 0 0 0 65536 predicted=1 logit=9043 score=230
+t5x0i16 frame=16 held=4 f=0 c=9634 scores 0 0 0 9634 predicted=1 logit=-859 score=114
+t5x0i16 frame=17 held=4 f=0 c=4294967295 scores 0 0 0 65536 predicted=1 logit=9043 score=230
+t5x0i16 frame=18 held=4 f=0 c=4294967293 scores 0 0 0 65536 predicted=1 logit=9043 score=230
+t5x0i16 frame=19 held=4 f=0 c=4294967295 scores 0 0 65536 65536 predicted=4 logit=4206 score=188
+t5x0i16 frame=20 held=4 f=0 c=51329 scores 0 0 65536 51329 predicted=0 logit=1689 score=153
+t5x0i16 frame=21 held=4 f=0 c=36964 scores 1518 0 28087 36964 predicted=0 logit=2149 score=160
+t5x0i16 frame=22 held=4 f=0 c=1405 scores 49436 0 65536 1405 predicted=3 logit=660 score=138
+t5x0i16 frame=23 held=4 f=0 c=4294967292 scores 17433 0 28087 65536 predicted=3 logit=9726 score=233
+t5x0i16 frame=24 held=4 f=0 c=4294967295 scores 30354 0 65536 34345 predicted=2 logit=3479 score=178
+t5x0i16 reset
+t5x0i16 frame=25 held=1 f=0 c=4294967295 scores 0 0 0 34345 predicted=2 logit=3518 score=179
+t5x0i16 frame=26 held=2 f=0 c=4294967295 scores 0 0 0 34345 predicted=2 logit=3518 score=179
+t5x0i16 frame=27 held=3 f=0 c=22289 scores 0 0 0 22289 predicted=2 logit=1382 score=149
+t5x0i16 reset
+t5x0i16 frame=28 held=1 f=0 c=4294967295 scores 0 0 0 33018 predicted=2 logit=3283 score=176
+t5x0i16 frame=29 held=2 f=0 c=4294967295 scores 0 0 0 33018 predicted=2 logit=3283 score=176
+logit w=0 2147483647,255 2147483647,255 2147483647,255 2147483647,255
+logit w=1 -2147483647,0 -2147483647,0 -2147483647,0 -2147483647,0
+logit w=2 -32769,0 -1073709055,0 -1073741825,0 2147483647,255
+logit w=3 -1,127 -1,127 -1,127 -1,127

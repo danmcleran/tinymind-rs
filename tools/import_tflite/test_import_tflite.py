@@ -1101,6 +1101,101 @@ def fomo_checks(tmp: str, outputs: list) -> int:
     return bad
 
 
+# Models the uncertainty check imports with uncertainty=True: int8 and
+# 16x8, ending in a softmax (the probability score) or not (the logit gap).
+UNCERTAINTY_MODELS = ("cnn", "mlp", "s16_cnn", "s16_mlp")
+
+
+def uncertainty_checks(tmp: str, got: dict) -> int:
+    """UNCERTAINTY_MODELS imported with uncertainty=True: model_uncertainty
+    on every output the main check compares (equal to the C++ importer's
+    and TFLite Micro's), against the scores' definitions (the C++ test's
+    check on TFLite Micro's outputs); the function tinymind (C++)'s importer
+    writes into its model.hpp given --uncertainty; and its refusals."""
+    bad = 0
+    main = []
+    expected = []
+    for name in UNCERTAINTY_MODELS:
+        path = os.path.join(tmp, f"{name}.tflite")
+        key = f"{name}_uncertainty"
+        rs = os.path.join(tmp, f"{key}.rs")
+        layers = tt.import_tflite_model(path, rs, key, uncertainty=True)
+        softmax = layers[-1].op_type == "Softmax"
+        text = open(rs).read()
+        gen = os.path.join(tmp, "cpp_uncertainty")
+        subprocess.run([sys.executable, "-I", "-B", os.path.join(TINYMIND, "apps", "import_tflite",
+                                                                  "tinymind_import_tflite.py"),
+                        path, "--namespace", f"m_{key}", "--out-dir", gen, "--weights", f"{key}_weights.hpp",
+                        "--model-header", f"{key}_model.hpp", "--uncertainty"], check=True, capture_output=True)
+        hpp = open(os.path.join(gen, f"{key}_model.hpp")).read()
+        cpp_fn = "qMaxProbUncertainty" if "qMaxProbUncertainty(output" in hpp else (
+            "qMarginUncertainty" if "qMarginUncertainty(output" in hpp else None)
+        rust_fn = ("qMaxProbUncertainty" if "max_prob_uncertainty(output" in text else
+                   "qMarginUncertainty" if "margin_uncertainty(output" in text else None)
+        same = cpp_fn is not None and cpp_fn == rust_fn and (cpp_fn == "qMaxProbUncertainty") == softmax
+        bad += not same
+        if not same:
+            print(f"{name}: uncertainty function {rust_fn} here, {cpp_fn} in the C++ module")
+        rows = [list(r) for r in got[name]]
+        wide = name.startswith("s16")
+        storage_max, score_max = (32767, 65535) if wide else (127, 255)
+        for row in rows:
+            best = max(row)
+            k = row.index(best)
+            if softmax:
+                expected.append((storage_max - best, k))
+            else:
+                second = max(v for i, v in enumerate(row) if i != k)
+                expected.append((score_max - (best - second), k))
+        et = "i16" if wide else "i8"
+        flat = ", ".join(str(int(v)) for row in rows for v in row)
+        main += [f"#[path = {_rust_str(rs)}]\nmod {key};",
+                 f"fn run_{key}() {{",
+                 f"    let outputs: [{et}; {sum(len(r) for r in rows)}] = [{flat}];",
+                 f"    for o in outputs.chunks_exact(size_of::<{key}::Output>() / size_of::<{et}>()) {{",
+                 f"        let mut out: {key}::Output = Default::default();",
+                 "        for (d, &v) in out.iter_mut().zip(o) { *d = v; }",
+                 f"        let (score, class) = {key}::model_uncertainty(&out);",
+                 "        println!(\"{score} {class}\");",
+                 "    }",
+                 "}"]
+    main += ["fn main() {"] + [f"    run_{n}_uncertainty();" for n in UNCERTAINTY_MODELS] + ["}"]
+    proj = os.path.join(tmp, "rust_uncertainty")
+    os.makedirs(os.path.join(proj, "src"))
+    with open(os.path.join(proj, "Cargo.toml"), "w") as fh:
+        fh.write('[package]\nname = "verify_uncertainty"\nversion = "0.0.0"\nedition = "2024"\n\n'
+                 f'[dependencies]\ntinymind = {{ path = {_rust_str(ROOT)} }}\n\n[workspace]\n')
+    with open(os.path.join(proj, "src", "main.rs"), "w") as fh:
+        fh.write("\n".join(main) + "\n")
+    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, "target", "tflite-import-test"))
+    run = subprocess.run(["cargo", "run", "--release", "--quiet", "--offline"], cwd=proj, env=env,
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.exit("cargo failed:\n" + run.stderr)
+    got_scores = [tuple(int(v) for v in line.split()) for line in run.stdout.split("\n") if line]
+    differ = sum(a != b for a, b in zip(got_scores, expected)) + abs(len(got_scores) - len(expected))
+    distinct = len(set(s for s, _ in got_scores))
+    bad += differ > 0 or distinct < 20
+    print(f"uncertainty: {len(expected)} outputs of {', '.join(UNCERTAINTY_MODELS)}, {distinct} distinct scores, "
+          f"{'IDENTICAL' if not differ else f'{differ} DIFFERENT'} to the scores' definitions; the C++ module "
+          "writes the same score function" + ("" if distinct >= 20 else "; too few distinct scores"))
+    # tinymind (C++)'s generator's refusals.
+    refusals = [(os.path.join(tmp, "fomo.tflite"), "more than one row"),
+                (os.path.join(tmp, "det_fast.tflite"), "uncertainty= needs")]
+    for model, pattern in refusals:
+        try:
+            tt.import_tflite_model(model, os.path.join(tmp, "uncertainty_refused.rs"), "uncertainty_refused",
+                                   uncertainty=True)
+            print(f"uncertainty {os.path.basename(model)}: NOT refused")
+            bad += 1
+        except ValueError as e:
+            ok = pattern in str(e)
+            bad += not ok
+            print(f"uncertainty {os.path.basename(model)}: refused{'' if ok else ' with an unexpected message'} "
+                  f"({e})")
+    return bad
+
+
 def _parse(text: str) -> dict:
     """Sections: a line with a name, then one line of integers per input."""
     out, name = {}, None
@@ -1231,6 +1326,7 @@ def main():
         cpp = run_cpp(cpp_models, tmp)
         bad += detection_checks(tmp)
         bad += fomo_checks(tmp, got["fomo"])
+        bad += uncertainty_checks(tmp, got)
         # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the
         # two tables differ in two reciprocal entries these models' rows do
         # not reach, so the outputs alone would not tell them apart.

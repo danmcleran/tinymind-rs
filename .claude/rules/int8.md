@@ -16,6 +16,8 @@ paths:
   - "src/int8/fomo.rs"
   - "tests/fomo_sweep.rs"
   - "scripts/cpp/fomo_sweep.cpp"
+  - "tests/uncertainty_sweep.rs"
+  - "scripts/cpp/uncertainty_sweep.cpp"
   - "src/int8/microfrontend.rs"
   - "tests/microfrontend_sweep.rs"
   - "scripts/cpp/microfrontend_sweep.cpp"
@@ -1133,3 +1135,50 @@ the saturation) and `micro_frontend_never_panics` (`<4,4,2,3,2>`, unwind 33)
 ran past 11 minutes and were dropped for the unit test (edges of every
 root) and panic-never. panic-never:
 `<4,4,2,3,1>` and `<480,512,256,257,40>`, opaque tables, every step.
+
+
+## `src/int8/uncertainty.rs` (`int8::uncertainty`, a public module): uncertainty gating
+
+C++ source: `cpp/quncertainty.hpp` (tinymind #367, #368; v25.0)
+
+2026-12-10 at `8b13400`, step D of the v25.0 plan. Sealed
+`UncertaintyValue` (i8 -> u8 scores, i16 -> u16) and `ScoreCount` (u8, u16,
+u32). `margin_uncertainty` / `max_prob_uncertainty` take slices and return
+`(score, class)` (C++ out-parameter; empty or one-element input gives (0,
+0), as the C++ for n < 2 margin). `QScoreHistogram<BINS = 256, C = u16>`
+(const assert 2..=65536 bins; counts saturate; `conformal_threshold(alpha)`
+= k-th smallest with k = ceil((n + 1)(1 - alpha))), `QStreamingQuantile`
+and `QAbstentionGate` (`init` -> bool as the C++; fields private, getters).
+`QTemporalUncertainty<C, F = 0, T = i8>`: `const fn new(pz, fz)` (and
+`init`), `observe(&[T; C], Option<&[T; F]>, Option<u32>)` (Option for the
+C++ 0xFFFFFFFF sentinel; `F == 0` ignores features), history of 4 frames
+in fixed arrays, `QTemporalScores` with pub fields. Helpers `log2_q16`,
+`entropy_q16`, `jensen_shannon_q16`, `cosine_drift_q16`, `sigmoid_q16`.
+**C++ bug (written up for Dan, `~/Documents/tinymind/tinymind-rs-findings-2026-12-10/`):
+`qCosineDriftQ16` hangs** when one norm is >= 2^31 and the other < 4^k: the
+joint `>>= 2` empties the small norm, product = 0 and `while (product <
+2^60) product <<= 2` never ends (int16 a = {32767 x3}, b = {1, 0, 0}, zp 0;
+`timeout 5` exit 124; the Python mirror in apps/uncertainty hangs the same
+way). Rust returns 32768 there (the zero-norm answer); the sweep skips
+those cases (`cosineHangs` in the C++). Also the qLog2Q16 comment says
+error < 3 LSB; measured max 3.09 (our doc says < 4). When the fix lands,
+regenerate the golden. Checked by `tests/uncertainty_sweep.rs` (golden from
+`scripts/cpp/uncertainty_sweep.cpp`, seed 0x5EED002A, 609 lines,
+ASan+UBSan clean, -O1 = -O3): scores i8 x120 / i16 x80, histograms
+<2,u8> <16,u8> <16,u16> <256,u16> <256,u32>, quantile x24, gate x24,
+log2/sigmoid edges, entropy x30, divergences i8 N 2/10/37 and i16 N 2/3/10,
+trackers <10,0,i8> <10,8,i8> <3,256,i8> <2,4,i16> <5,0,i16> (int16 features
+within 20000 of zp; combiner weights mostly within +-20000 so scores do
+not all saturate), a `logitEdges` block for the logit clamp. Matched on the
+first run. 17 plants fail it (margin second not updated, maxprob last max,
+histogram no saturation, conformal k floor, quantile no ceiling, gate no
+round-up, log2 last hi, sigmoid truncating, entropy truncating, jsd own
+floor, masses truncating, lag weights reversed, slot off by one, confidence
+truncating, logit floor, score truncating, features not stored); cosine
+`dot >>= 2` (arithmetic shift for the C++ truncating `/ 4`) is equivalent
+on the data. Kani `mod uncertainty` (3; see verification.md; margin's second
+not updated fails `scores_follow_their_definitions`). panic-never
+`int8_uncertainty::<C, F, T>` at `<2,0,i8>`, `<10,256,i8>`, `<3,4,i16>`, 3/s/z
+both cores; a planted indexed `self.counts[bin]` in `QScoreHistogram::add`
+fails the M0+ link at s. No board timings.
+

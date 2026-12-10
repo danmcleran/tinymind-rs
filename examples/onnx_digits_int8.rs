@@ -37,8 +37,29 @@
 //! - `onnx_digits_int8_drift_stream.csv`: per digit of the growing-drift
 //!   stream, the drift and whether each model classified it correctly
 //!
+//! With `--uncertainty` it measures how well three uncertainty scores
+//! (`tinymind::int8::uncertainty`: the largest softmax probability, the
+//! logit margin, and `QTemporalUncertainty` over a stream with the layer
+//! before the classifier as features) flag wrong predictions on a simulated
+//! camera watching each test digit for six noisy frames, without drift,
+//! with a fixed drift and with drift episodes, over five noise seeds; the
+//! temporal score's combiner was fitted by `tools/uncertainty` on the
+//! frames `--uncertainty-train` writes from the training digits:
+//!
+//! - stdout and `onnx_digits_int8_uncertainty.csv`: per drift and score, the
+//!   accuracy, the AUROC for wrong frames (mean and deviation), the accuracy
+//!   kept when abstaining on the least certain 10% and 20%, and how often a
+//!   threshold set on clean training frames (alpha 0.1) abstains, with the
+//!   accuracy of what it accepts
+//! - `onnx_digits_int8_uncertainty_curve.csv`: accuracy against the fraction
+//!   abstained, under drift episodes
+//! - `onnx_digits_int8_uncertainty_train.csv` (`--uncertainty-train`): per
+//!   training frame, whether it was wrong, the margin, the softmax, the
+//!   features and the tracker's four scores
+//!
 //! Run: `cargo run --release --example onnx_digits_int8 --
-//! [output_dir] [test_set] [blob_dir]`, or `-- --drift [output_dir]
+//! [output_dir] [test_set] [blob_dir]`, `-- --drift [output_dir]
+//! [train_set] [test_set]`, or `-- --uncertainty[-train] [output_dir]
 //! [train_set] [test_set]`. The default output dir is `output`; the default
 //! test set is this repository's `data/optdigits.tes`, the training set
 //! `data/optdigits.tra`, and the blobs `data/digits_int8.bin` and
@@ -75,6 +96,38 @@ fn main() -> io::Result<()> {
         let stdout = io::stdout();
         let mut stdout = BufWriter::new(stdout.lock());
         if let Err(e) = onnx_digits_driver::drift(&out_dir, &train_set, &test_set, &mut stdout) {
+            eprintln!("onnx_digits_int8: {e}");
+            std::process::exit(1);
+        }
+        return stdout.flush();
+    }
+    let study = args.peek().map(String::as_str);
+    if study == Some("--uncertainty-train") || study == Some("--uncertainty") {
+        let train_only = study == Some("--uncertainty-train");
+        args.next();
+        let out_dir = PathBuf::from(args.next().unwrap_or_else(|| "output".into()));
+        let data = |name: &str| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("data")
+                .join(name)
+        };
+        let train_set = args
+            .next()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| data("optdigits.tra"));
+        let test_set = args
+            .next()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| data("optdigits.tes"));
+        fs::create_dir_all(&out_dir)?;
+        let stdout = io::stdout();
+        let mut stdout = BufWriter::new(stdout.lock());
+        let result = if train_only {
+            onnx_digits_driver::uncertainty_train(&out_dir, &train_set, &mut stdout)
+        } else {
+            onnx_digits_driver::uncertainty(&out_dir, &train_set, &test_set, &mut stdout)
+        };
+        if let Err(e) = result {
             eprintln!("onnx_digits_int8: {e}");
             std::process::exit(1);
         }
