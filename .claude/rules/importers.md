@@ -901,8 +901,9 @@ Example `tflite_micro_speech_int8`: `example_micro_speech.py` writes
 and the reference (recording names, FNV-1a feature hashes, scores, 101
 stream windows). `data/{yes,no,silence,noise}_1000ms.wav` = tinymind's
 testdata (TFLM's, Apache-2.0: NOTICE, data/README.md,
-data/LICENSE-APACHE-2.0; excluded from the crate; compare-with-cpp cmps
-them; `*.wav binary` in .gitattributes). Driver: `read_wav` walks RIFF chunks
+data/LICENSE-APACHE-2.0; the wavs are excluded from the crate, the license
+text ships with it (0.4.1 audit: the generated modules are Apache-2.0 and
+ship, so their license must too); compare-with-cpp cmps them; `*.wav binary` in .gitattributes). Driver: `read_wav` walks RIFF chunks
 as the C++, 49 frames / stride 320, the stream 249 frames, hop 2; stdout
 `%7.3f` via `fmt_fixed`. All four outputs byte-identical first run. Golden:
 stdout, golden.txt, stream CSV committed; features CSV pinned (34,297 B, 197
@@ -912,6 +913,10 @@ RIFF odd-size padding dropped are equivalent on this data. The C++
 `--bench` is not ported. Plot = the C++ plot.py (`tflite_micro_speech` in
 plot-examples.py); site page `docs/tflite-micro-speech.md` (nav 19; later
 pages shifted). MSRV job skips the example and its golden.
+panic-never (added in the 0.4.1 audit, which found both examples' modules
+missing): the FOMO model's forward + its `FomoDecoder::decode`, the
+front end's `process`/`reset` feeding the keyword model's forward; a planted
+assert in either model's forward fails the M0+ link at s.
 
 
 ## Uncertainty: `uncertainty=`, `tools/uncertainty`, the digits study

@@ -110,11 +110,11 @@ the results page lists the settings to measure. Results and method:
 
 ```toml
 [dependencies]
-tinymind = "0.4.0"
+tinymind = "0.4.1"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.4.0", features = ["std"] }
+# tinymind = { version = "0.4.1", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.4.0", features = ["libm"] }
+# tinymind = { version = "0.4.1", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
@@ -131,6 +131,9 @@ file with numpy alone, derives every constant as TensorFlow Lite for
 Microcontrollers does, and writes a module in one planned activation arena
 that computes TFLite Micro's outputs bit for bit, or, for a model over a
 window of frames, a `step` function that takes one new frame per call.
+`tools/import_tflite/tinymind_import_frontend.py` turns a TensorFlow Lite
+Micro audio preprocessor model (micro_speech's) into a
+`tinymind::int8::microfrontend::QMicroFrontend` module.
 `tools/uncertainty` fits the integer combiner of the temporal uncertainty
 score (`tinymind::int8::uncertainty::QTemporalUncertainty`) on recorded
 frames and writes it as a Rust module.
@@ -470,7 +473,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   for int8_on_device_training against `tests/golden/on_device_training/`
   (its memory table, the shipped model and six adaptation runs; the whole
   experiment takes minutes, and `scripts/compare-with-cpp.sh` runs it)
-  (these eight tests' models need Rust 1.88; CI's MSRV job skips them). `TINYMIND_REF`
+  (these ten tests' models need Rust 1.88; CI's MSRV job skips them). `TINYMIND_REF`
   records the tinymind (C++) commit they were last verified against. The int8, GBDT and
   PyTorch-importer tests need the `std` feature: run `cargo test --all-features`.
 - `tests/deep_mlp.rs` checks networks with one, two and three hidden layers

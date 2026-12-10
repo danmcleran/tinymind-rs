@@ -75,6 +75,10 @@ arena (by default a convolution or pool whose input dies with it may write
 over it); `--overlap-all` also lets depthwise and pointwise layers do so, in
 bands of `--overlap-band-rows N` output rows (see the ONNX importer's README,
 "One planned arena").
+`--uncertainty` (`uncertainty=True`) also writes `model_uncertainty(&output)
+-> (score, class)`, the prediction's uncertainty score, as tinymind (C++)'s
+importer writes `modelUncertainty` (see the ONNX importer's README,
+"Uncertainty").
 
 Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
 code, unchanged: TFLite Micro's integer arithmetic (requantizer multipliers
