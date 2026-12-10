@@ -44,12 +44,16 @@ break the API).
 - TensorFlow Lite Micro's micro_speech audio front end, from tinymind (C++)
   v25.0 (`int8::microfrontend`): `QMicroFrontend` turns each frame of 16 kHz
   audio into int8 (or int16) log filterbank features, bit for bit as TFLite
-  Micro's audio preprocessor: window, auto-scaled int16 real FFT, energy,
-  mel filterbank, square root, spectral-subtraction noise reduction, PCAN
-  gain control and log scaling, each step also public on its own
-  (`signal_window`, `QSignalRfft16`, `signal_energy`, `QSignalFilterBank`,
-  `signal_spectral_subtraction`, `signal_pcan`, `signal_filter_bank_log`,
-  ...). `int8::calibration::build_signal_rfft_twiddles` builds the FFT's
+  Micro's audio preprocessor, configured by a `QMicroFrontendConfig`:
+  window, auto-scaled int16 real FFT, energy, mel filterbank, square root,
+  spectral-subtraction noise reduction, PCAN gain control and log scaling,
+  each step also public on its own (`signal_window`,
+  `signal_fft_auto_scale`, `QSignalRfft16`, `signal_energy`,
+  `QSignalFilterBank`, `signal_sqrt32`, `signal_sqrt64`,
+  `signal_spectral_subtraction` with `QSignalNoiseReductionParams`,
+  `signal_pcan_gain`, `signal_pcan_shrink`, `signal_pcan`, `signal_log32`,
+  `signal_filter_bank_log`, and the int8 mapping `QSignalInt8Output`).
+  `int8::calibration::build_signal_rfft_twiddles` builds the FFT's
   tables. `tests/microfrontend_sweep.rs` checks every step and the whole
   front end against tinymind (C++)'s, bit for bit.
 - `tools/import_tflite/tinymind_import_frontend.py`, the port of
