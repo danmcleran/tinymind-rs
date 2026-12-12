@@ -37,6 +37,11 @@ break the API).
   (the ONNX test models `pools` 924 to 672 bytes, `cnn` 400 to 124); the
   outputs are bit for bit the model's without a stage. No library type is
   added: the module runs each layer as single-row bands, as `overlap=` does.
+- In the repository: the board benchmark runs on a third board, the
+  NUCLEO-H753ZI (Cortex-M7 at 400 MHz, `bench/run.sh h753`), where every
+  workload's output hash matches; CI builds each of its images. Most
+  workloads take about half the F411's cycles, and fewer than
+  tinymind (C++)'s portable build on every inference model.
 - In the repository: `tools/import_tflite/mlperf.py person` and the board
   benchmark's `person`, `person-all` and `person-rows` workloads, TFLite
   Micro's person detection model through the TFLite importer under the
@@ -62,6 +67,7 @@ break the API).
   `f32` input. One sample of the example's 13 features takes 34% fewer
   cycles on a Cortex-M7 (716 to 472), 16% fewer on the Cortex-M4F and 17%
   fewer on the Cortex-M0+. Regenerate a module to take it.
+- Checked against tinymind (C++) v26.0 (`TINYMIND_REF` dddd061).
 
 ## [0.4.1] - 2026-12-10
 

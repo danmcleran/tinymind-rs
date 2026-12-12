@@ -7,10 +7,11 @@
 //! `buildQMulRequantizer`, `buildQLSTMParams`, `buildQGRUParams`,
 //! `quantizeQLSTMBiases`, `quantizeQGRUBiases`, `buildQFFTTwiddles`,
 //! `buildQHannWindow`, `buildQMelFilterbank`, `buildQDctMatrix`,
-//! `buildQDiagGaussianAnomaly`, `quantizeInt4PerChannel`).
+//! `buildQDiagGaussianAnomaly`, `buildQGaussianAnomaly`,
+//! `quantizeInt4PerChannel`).
 //!
-//! Needs the `std` feature, for `exp`, `tanh`, `cos`, `sin`, `log`, `log10` and
-//! `pow`; tinymind (C++) gates the
+//! Needs the `std` feature, for `exp`, `tanh`, `cos`, `sin`, `log`, `log10`,
+//! `pow` and `sqrt`; tinymind (C++) gates the
 //! same functions on `TINYMIND_ENABLE_FLOAT && TINYMIND_ENABLE_STD`. On a device,
 //! run these on the host and embed the results as constants. The float
 //! arithmetic follows the C++ step for step, so the tables and requantizers match

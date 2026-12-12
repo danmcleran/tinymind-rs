@@ -112,7 +112,7 @@ cargo run --release --example optical_digits   # args: [out_dir] [data dir, defa
 cargo run --release --example air_quality      # args: [out_dir] [epoch limit, default 15000; stops after 28] [learning rate]
 cargo run --release --features std --example int8_xor   # args: [out_dir]
 cargo run --release --features std --example logmel_vibration   # args: [out_dir]
-cargo run --release --features std --example vibration_anomaly  # args: [out_dir]
+cargo run --release --features std --example vibration_anomaly  # args: [out_dir] [machine seed, default 11]
 cargo run --release --example onnx_digits_int8   # args: [out_dir] [test set, default data/optdigits.tes]; needs Rust 1.88
 cargo run --release --example onnx_digits_int8 -- --drift  # args: [out_dir] [train set] [test set]; TTA under sensor drift (~15 s; 8 min in debug)
 cargo run --release --example tflite_digits_int8 # args as onnx_digits_int8; exits 1 if any output differs from TFLite Micro's

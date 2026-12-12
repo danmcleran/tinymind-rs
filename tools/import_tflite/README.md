@@ -303,8 +303,10 @@ softmax covers more than one frame.
   `constants`, `overlap`, `fomo`) is also imported with `--row-stream` at
   each stage length and at the planner's pick, and must give the outputs and
   arena of tinymind (C++)'s importer given the same option and the plain
-  model's outputs; ten bad `row_stream=` options must be refused with
-  tinymind (C++)'s message (tinymind (C++) v26.0). Planted
+  model's outputs; nine bad `row_stream=` options must be refused with
+  tinymind (C++)'s message, `row_stream=True` on a model with nothing to
+  stream must leave it without a stage on both sides, and the option without
+  the arena must be refused (tinymind (C++) v26.0). Planted
   mistakes (the LSTM's cell clip ignored, no `reset`, an int8 SVDF state
   saturating instead of wrapping, a PReLU's requantizers swapped, a pad's
   front and back swapped, a resize's half-pixel flag dropped, an overlapped
@@ -347,7 +349,11 @@ softmax covers more than one frame.
   `mlperf.py sww` imports the MLPerf Tiny streaming wake word model both ways,
   `forward` over 8 windows and `step` frame by frame, and both must give
   tinymind (C++)'s hash (`0x9D79D229`); the board benchmark's `mlperf-sww`
-  workload times both.
+  workload times both. `mlperf.py person` imports TFLite Micro's person
+  detection model under the default, `overlap="all"` and `row_stream=True`
+  arena plans (tinymind (C++) v26.0's person benchmark), and each must give
+  tinymind (C++)'s `TM_PERSON_HASH` (`0x9602DBF1`); the board benchmark's
+  `person`, `person-all` and `person-rows` workloads time them.
 - `example_digits.py`, `example_mobilenet_v3.py`, `example_streaming.py`,
   `example_fomo.py` and `example_micro_speech.py` write the examples' modules
   and reference tables; the compare script regenerates them and
