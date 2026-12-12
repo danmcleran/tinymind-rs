@@ -1006,6 +1006,20 @@ trees' input quantisation takes 716 cycles against 637. Neither has been
 investigated yet. Static RAM and stack are within a few hundred bytes of the
 F411's.
 
+Small Q8.8 networks gain less (xor 1.42). The M4 and M7 run the same 309
+instructions for xor's `feed_forward`, but they form one dependent chain
+(weighted sum, table lookup, a divide per neuron in the interpolation, the
+next layer), so the M7's dual issue has little to pair, and two of the
+chain's operations cost the M7 more cycles than the M4. Measured on both
+boards with 1,000-step dependent loops (2026-12-12): an instruction whose
+shifted register operand was produced by the previous one (`add.w r3, r3,
+r3, lsl #3` then `eor`) takes 3.10 cycles a step on the M7 and 2.09 on the
+M4, the same pair without the shift 2.09 on both, so the M7 needs a shifted
+operand a cycle early; and `sdiv` on the interpolation's operands
+takes about 8 cycles on the M7 and 7 on the M4. Repeating one input instead
+of cycling four saves both cores about the same (25 to 55 cycles), so
+branch prediction is not the difference.
+
 ### Reading these
 
 - Exactness holds on both cores: the integer arithmetic and every training step

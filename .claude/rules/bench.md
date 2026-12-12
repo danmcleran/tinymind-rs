@@ -372,5 +372,19 @@ RAM = the 128 KB DTCM (the F411's size), flash 2 MB.
   MLPerf, the whole `sweeps` image, 18 sweeps); most workloads ~2x fewer cycles
   than the F411 (MLP 7,837 vs 19,149). Not investigated: five of six `f32`-delta
   training backward passes take ~F411 cycles (0.85-1.09) while forwards are
-  1.9x faster; trees quantize 716 vs 637; xor Q8.8 1.42x only. The F411 rerun
+  1.9x faster; trees quantize 716 vs 637. The F411 rerun
   the same day reproduced bench/README.md's figures exactly. Raw: scratchpad only.
+  bench/results/f411-*.txt are stale (2026-11-10 and older, gitignored): never
+  compare against them; xor-q8 there is 190 cycles from between #266 and #267
+  (other trained weights), which first made the H753 look slower.
+- xor Q8.8 only 1.42x (Q16.16 1.79x), measured 2026-12-12 with temporary
+  loops in xor.rs (not kept): same 309-instruction `feed_forward` on both
+  cores (5 `sdiv`, one per neuron: `(x - x0) / (x1 - x0)` in
+  `activation::linear_interpolation`, divisor opaque to LLVM). 1,000-step
+  dependent chains: `add.w r,r,r,lsl #3; eor` M7 3,102 / M4 2,091; plain
+  `add; eor` 2,089 both (M7 shifted-operand +1 cycle when the shifted register
+  was just written); `add.w lsl #8; and; sdiv` M7 11,022 / M4 9,057 (shift in
+  place of sdiv 4,106 / 3,137: sdiv ~8 vs ~7 on these operands). Fixed input
+  vs cycling 4 inputs: both cores save 25-55 cycles (not a predictor issue).
+  Not tried: making the interpolation's divide a shift (delta_x is a power of
+  two; the C++ divides too, and the result must stay bit-exact).
