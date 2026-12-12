@@ -154,7 +154,12 @@ Cycle counts are the median of 33 warm runs.
 Every Rust figure in the tables was re-measured on both boards on 2026-11-14
 with Rust 1.100.0 (LLVM 23.1.5) and the build settings below (the real-input
 FFT rows on 2026-11-15, the log-mel and anomaly-score rows on 2026-11-25,
-the digits and MobileNetV3 rows on 2026-12-01, with the same compiler); a section that
+the digits and MobileNetV3 rows on 2026-12-01, with the same compiler). On
+2026-12-12 every default workload ran again on both boards, and the MLPerf
+models on the F411, with the same compiler: all but a few figures were
+unchanged to the cycle, and those few (the F411's features, blob-bound
+digits, MobileNetV3, training `forward` and MLP `fc2`; the FFT on both
+boards) moved by under 2% and carry that day's figure. A section that
 gives an earlier date is describing how a figure got there. C++ figures are tinymind (C++)'s own
 (`docs/benchmarks.md`, gcc 13.2.1 `-O3`), measured on these same boards.
 
@@ -279,7 +284,7 @@ here are recomputed from the `-O3` raw results.
 | TFLM int8 (CMSIS-NN) | 14,030 | 140 us | 40,624 B | 2,600 B |
 | TFLM int8 (reference) | 31,411 | 314 us | 29,552 B | 2,132 B |
 
-Per layer (profile image): fc0 14,240, fc1 3,389, fc2 1,344 cycles; tinymind (C++)
+Per layer (profile image): fc0 14,240, fc1 3,389, fc2 1,348 cycles; tinymind (C++)
 scalar `-O3`: 15,591, 4,169, 1,288.
 
 ### int8 MLP, NUCLEO-L031K6
@@ -358,10 +363,10 @@ kernels), every hash matching. Measured 2026-11-25 (rustc 1.100.0).
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
 |---|---:|---:|---:|---:|
-| Log-mel frame, 256 samples to 32 bands | **43,645** (436 us) | 46,878 | **156,410** (4.89 ms) | 185,172 |
-| 13 MFCCs from 32 bands | **2,450** | 4,112 | **34,650** | 33,567 |
-| k-means score, 32 features, 8 clusters | **3,699** | 3,569 | **24,678** | 23,571 |
-| Gaussian score, 32 features, 4 components | **1,788** | 1,967 | **12,167** | 12,436 |
+| Log-mel frame, 256 samples to 32 bands | **43,612** (436 us) | 46,878 | **156,410** (4.89 ms) | 185,172 |
+| 13 MFCCs from 32 bands | **2,447** | 4,112 | **34,650** | 33,567 |
+| k-means score, 32 features, 8 clusters | **3,625** | 3,569 | **24,678** | 23,571 |
+| Gaussian score, 32 features, 4 components | **1,780** | 1,967 | **12,167** | 12,436 |
 | k-means learning step | **2,728** | 5,461 | **30,244** | 30,700 |
 
 The log-mel frame takes 7% (M4F) and 16% (M0+) fewer cycles than the C++
@@ -391,7 +396,7 @@ C++'s text, static RAM and stack. Measured 2026-12-01 (rustc 1.100.0).
 | int4 weights | **304,366** | 454,288 | **742,524** | 778,803 |
 | palettized weights, 3-bit | **335,273** | 482,218 | **792,859** | 823,192 |
 | 16x8 (int16 activations) | **409,122** | 452,807 | **854,511** | 853,668 |
-| MobileNetV3, 30 layers | **1,275,193** (12.8 ms) | 1,415,032 | - | - |
+| MobileNetV3, 30 layers | **1,275,749** (12.8 ms) | 1,415,032 | - | - |
 
 | Memory (B) | F411 Rust text / stack | F411 C++ text / static / stack | L031 Rust text / stack | L031 C++ text / static / stack |
 |---|---|---|---|---|
@@ -432,11 +437,11 @@ B), beside tinymind (C++)'s `-O2` figures (`raw_blob_*_O2.txt`); the F411 at 3
 | Median cycles | F411 Rust 3 | F411 C++ -O3 | L031 Rust 2 | L031 C++ -O2 |
 |---|---:|---:|---:|---:|
 | bind (both CRCs, every field decoded and checked) | 78,732 | **72,502** | 123,884 | **118,001** |
-| model bound from the blob | **335,057** | 478,564 | 887,720 | **851,486** |
+| model bound from the blob | **337,138** | 478,564 | 887,720 | **851,486** |
 | int8 model, same opt-level | **287,801** | 476,031 | 823,478 | **788,671** |
 
 Stack: F411 6,904 B, L031 6,316 B (C++ 588 / 1,316 above its harness). Bound
-from the blob the model takes 16% (F411) and 8% (L031) more cycles than its
+from the blob the model takes 17% (F411) and 8% (L031) more cycles than its
 int8 module; the C++ 0.5% and 8%: with the weights in a `static` LLVM folds
 them, and the requantizer forms, into the code (see the run-time layer
 figures in `docs/int8.md`).
@@ -571,11 +576,11 @@ models, median cycles over 33 steps cycling through the 8 test digits
 
 | F411, opt 3 / `-O3` | Rust forward | C++ forward | Rust backward | C++ backward | Rust backward, Q12.20 | C++ backward, Q12.20 |
 |---|---:|---:|---:|---:|---:|---:|
-| head (dense weights and biases) | **310,822** | 436,604 | 136,700 | **125,708** | 134,283 | **99,135** |
-| bias (depthwise, pointwise, dense biases) | **313,842** | 440,548 | **54,626** | 69,851 | **40,040** | 53,526 |
-| bias_head | **310,737** | 437,359 | **191,480** | 194,452 | 171,859 | **163,581** |
-| sparse (4 of 16 pointwise channels) | **310,695** | 435,673 | **197,764** | 200,352 | 164,614 | **159,534** |
-| last_two | **310,780** | 435,776 | **190,583** | 192,889 | 167,818 | **145,939** |
+| head (dense weights and biases) | **312,489** | 436,604 | 136,700 | **125,708** | 134,283 | **99,135** |
+| bias (depthwise, pointwise, dense biases) | **315,510** | 440,548 | **54,626** | 69,851 | **40,040** | 53,526 |
+| bias_head | **312,402** | 437,359 | **191,480** | 194,452 | 171,859 | **163,581** |
+| sparse (4 of 16 pointwise channels) | **312,360** | 435,673 | **197,764** | 200,352 | 164,614 | **159,534** |
+| last_two | **312,447** | 435,776 | **190,583** | 192,889 | 167,818 | **145,939** |
 | all_bias_head (through the residual Add) | **286,987** | 436,728 | **278,735** | 304,138 | **235,632** | 245,418 |
 
 The Q12.20 forward is the same model and times within 60 cycles of the f32
@@ -645,7 +650,7 @@ and the same output hash in both languages (2026-11-12):
 
 | | F411 | L031 |
 |---|---:|---:|
-| **tinymind-rs**, `static` layer, `opt-level = 3` | **41,991** (420 us) | **91,430** (2.86 ms) |
+| **tinymind-rs**, `static` layer, `opt-level = 3` | **41,989** (420 us) | **91,426** (2.86 ms) |
 | **tinymind-rs**, `static` layer, `opt-level = "s"` | **44,255** | **96,784** |
 | tinymind-rs, layer built at run time (`fft-runtime`), `opt-level = 3` | 45,619 | 97,221 |
 | tinymind-rs, layer built at run time, `opt-level = "s"` | 43,864 | 98,387 |
@@ -664,7 +669,7 @@ to within 4 cycles; at `"s"` they are 44,241 and 95,758.
 
 On the L031 the Rust transform takes about 10% fewer cycles than the best
 gcc `-O3` build of tinymind (C++) and 32% fewer than its best `-Os` build;
-on the F411 about half the cycles of either. The squared magnitudes of the 256 bins take 2,731 and 4,895
+on the F411 about half the cycles of either. The squared magnitudes of the 256 bins take 2,701 and 4,895
 cycles. Code for the transform (L031): 2,056 B at `"s"` and 3,808 B at 3; the
 C++'s 392 B at `-Os` and 584 B at `-O3` plus its 1 KB bit-reversal table; both
 also read the 512 B of twiddle tables. The workload as a whole, both

@@ -73,7 +73,7 @@ Keeping that gate green changed the API in small ways:
 
 ## On real hardware
 
-The port runs on an STM32F411 (Cortex-M4F at 100 MHz) and an STM32L031 (Cortex-M0+ at 32 MHz, 32 KB of flash). On both, the Rust port of tinymind (C++)'s int8 digits classifier (64-32-16-10) produces the same output hash as the C++ build, and XOR trained on the board reproduces the desktop weight trajectory bit for bit, in both formats. An autoencoder trained on the board for anomaly detection (8-4-8, Q16.16) makes every decision bit for bit as on the desktop, even on the 32 KB L031 ([Anomaly detection]({{ site.baseurl }}/anomaly)). A 256-point 16-bit FFT gives tinymind (C++)'s spectrum hash in 41,991 cycles on the F411 and 91,430 on the L031: about half and 10% fewer than the best gcc `-O3` build of the C++. The real-input FFT of 256 real samples takes 23,083 and 55,823 cycles.
+The port runs on an STM32F411 (Cortex-M4F at 100 MHz) and an STM32L031 (Cortex-M0+ at 32 MHz, 32 KB of flash). On both, the Rust port of tinymind (C++)'s int8 digits classifier (64-32-16-10) produces the same output hash as the C++ build, and XOR trained on the board reproduces the desktop weight trajectory bit for bit, in both formats. An autoencoder trained on the board for anomaly detection (8-4-8, Q16.16) makes every decision bit for bit as on the desktop, even on the 32 KB L031 ([Anomaly detection]({{ site.baseurl }}/anomaly)). A 256-point 16-bit FFT gives tinymind (C++)'s spectrum hash in 41,989 cycles on the F411 and 91,426 on the L031: about half and 10% fewer than the best gcc `-O3` build of the C++. The real-input FFT of 256 real samples takes 23,083 and 55,823 cycles.
 
 int8 MLP, one inference:
 

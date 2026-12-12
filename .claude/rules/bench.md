@@ -372,8 +372,7 @@ RAM = the 128 KB DTCM (the F411's size), flash 2 MB.
   MLPerf, the whole `sweeps` image, 18 sweeps); most workloads ~2x fewer cycles
   than the F411 (MLP 7,837 vs 19,149). Not investigated: five of six `f32`-delta
   training backward passes take ~F411 cycles (0.85-1.09) while forwards are
-  1.9x faster; trees quantize 716 vs 637. The F411 rerun
-  the same day reproduced bench/README.md's figures exactly. Raw: scratchpad only.
+  1.9x faster; trees quantize 716 vs 637. Raw: scratchpad only.
   bench/results/f411-*.txt are stale (2026-11-10 and older, gitignored): never
   compare against them; xor-q8 there is 190 cycles from between #266 and #267
   (other trained weights), which first made the H753 look slower.
@@ -388,3 +387,19 @@ RAM = the 128 KB DTCM (the F411's size), flash 2 MB.
   vs cycling 4 inputs: both cores save 25-55 cycles (not a predictor issue).
   Not tried: making the interpolation's divide a shift (delta_x is a power of
   two; the C++ divides too, and the result must stay bit-exact).
+
+2026-12-12, re-measure of every default workload on all three boards (F411
+also MLPerf), rustc 1.100.0 as before, all hashes match. Against the docs
+(checked figure by figure, not by spot checks: an earlier "reproduced
+exactly" from spot checks was wrong): unchanged to the cycle except F411
+features logmel 43,645 -> 43,612, mfcc 2,450 -> 2,447, kmeans 3,699 -> 3,625,
+gaussian 1,788 -> 1,780 (learn 2,728 same); digits-blob forward 335,057 ->
+337,138 (bind same; 17% over int8, was 16%); mnv3 1,275,193 -> 1,275,749;
+train forward head 310,822 -> 312,489, bias 313,842 -> 315,510, bias_head
+310,737 -> 312,402, sparse 310,695 -> 312,360, last_two 310,780 -> 312,447
+(all_bias_head and every backward same); MLP profile fc2 1,344 -> 1,348; FFT
+forward 41,991 -> 41,989, magnitudes 2,731 -> 2,701; L031 FFT forward 91,430
+-> 91,426. Not re-run: the F411 `detect` image (detect-ssd runs by default),
+FFT at opt s and fft-runtime, the L031 opt-s variants. Library code changed
+between their dates and now (0.4.0/0.4.1), not the compiler. Raw: session
+scratchpad `f411/`, `f411b/`, `l031/`, `h753/`.

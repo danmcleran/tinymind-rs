@@ -61,8 +61,8 @@ built for the same boards with the same models, inputs and compiler settings:
 - On the F411, the MLPerf Tiny keyword-spotting and image-classification
   (ResNet-8) models, translated from TFLite: the C++'s output hashes, in 108 ms
   and 588 ms, 31% fewer cycles than the C++'s portable build for each.
-- A 256-point 16-bit FFT (`int8::QFft1D`) gives tinymind (C++)'s spectrum hash, in 41,991 cycles
-  on the M4F and 91,430 on the M0+: about half and 10% fewer than the best
+- A 256-point 16-bit FFT (`int8::QFft1D`) gives tinymind (C++)'s spectrum hash, in 41,989 cycles
+  on the M4F and 91,426 on the M0+: about half and 10% fewer than the best
   gcc `-O3` build of the C++. The real-input FFT of 256 real samples takes
   23,083 and 55,823.
 - XOR trained on the board reproduces the desktop weight trajectory bit for bit.
@@ -77,9 +77,9 @@ built for the same boards with the same models, inputs and compiler settings:
   build; palettized, 30% and 4% fewer; in 16x8, 10% fewer on the M4F and the
   same on the M0+.
 - On the F411, tinymind (C++)'s 30-layer MobileNetV3 generated from TFLite
-  (`tflite_mobilenet_v3_int8`): TFLite Micro's output hash, in 1,275,193
+  (`tflite_mobilenet_v3_int8`): TFLite Micro's output hash, in 1,275,749
   cycles (12.8 ms), 10% fewer than the C++'s portable build.
-- A 256-sample log-mel frame with 32 bands: 43,645 cycles on the M4F and
+- A 256-sample log-mel frame with 32 bands: 43,612 cycles on the M4F and
   156,410 on the M0+, 7% and 16% fewer than the C++.
 - On the F411, the MLPerf Tiny streaming wake word model imported from
   TFLite: the C++'s output hash both ways, 3,551,210 cycles over a whole
@@ -91,7 +91,7 @@ built for the same boards with the same models, inputs and compiler settings:
   about half as fast as the C++ toolchain's; linked with the toolchain's
   (libgcc's) instead, the Rust takes 79,937 cycles, 6% more.
 - On-device training of the digits CNN (`int8_on_device_training`'s
-  models): the C++'s hashes, `forward` in 310,822 cycles on the M4F (29%
+  models): the C++'s hashes, `forward` in 312,489 cycles on the M4F (28%
   fewer than the C++'s) and `backward` in 40,040 (biases, Q12.20) to 278,735;
   on the M0+ only the biases-only method fits the 8 KB of RAM.
 
