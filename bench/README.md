@@ -3,15 +3,20 @@
 Functionality and performance of the `tinymind` crate on two boards, mirroring
 tinymind (C++)'s [framework comparison](https://github.com/danmcleran/tinymind/tree/master/benchmarks/framework_comparison_f411):
 same boards, clocks, flash wait states, timing method, model weights and test
-samples, so the numbers sit next to the tinymind (C++) ones.
+samples, so the numbers sit next to the tinymind (C++) ones. A third board, a
+NUCLEO-H753ZI (Cortex-M7), runs the same images and checks; tinymind (C++) is
+not measured on it, so its figures stand beside the F411's only
+([below](#nucleo-h753zi-cortex-m7)).
 
 | Board | Core | Clock | Timing |
 |---|---|---|---|
 | NUCLEO-F411RE | Cortex-M4F | 100 MHz, 3 wait states, ART on | DWT cycle counter |
 | NUCLEO-L031K6 | Cortex-M0+ (no DSP, no hardware divide) | 32 MHz, 1 wait state, prefetch on | SysTick with wrap interrupt (no DWT on M0+) |
+| NUCLEO-H753ZI | Cortex-M7 (double-precision FPU), L1 caches on | 400 MHz (VOS1, LDO), AXI 200 MHz, 2 wait states; data and stack in the 128 KB DTCM | DWT cycle counter |
 
 `src/board.rs` is a register-level port of tinymind (C++)'s `board/board.cpp` and
-`board/board_l031k6.cpp`. Cycle counts are the median of 33 warm runs.
+`board/board_l031k6.cpp`; the H753's setup is this crate's own (RM0433).
+Cycle counts are the median of 33 warm runs.
 
 ## Workloads
 
@@ -163,12 +168,12 @@ when the C++ build changes a setting, change it here and re-run both boards.
 | | tinymind (C++), gcc | tinymind-rs, rustc | Where |
 |---|---|---|---|
 | Optimisation | `-O3` | `opt-level = 3` | `Cargo.toml` |
-| Core | `-mcpu=cortex-m4` / `-mcpu=cortex-m0plus` | `-C target-cpu=cortex-m4` / `cortex-m0plus` | `.cargo/config.toml` |
+| Core | `-mcpu=cortex-m4` / `-mcpu=cortex-m0plus` | `-C target-cpu=cortex-m4` / `cortex-m0plus` (H753: `cortex-m7`) | `.cargo/config.toml` (H753: `run.sh`) |
 | Floating point | `-mfloat-abi=hard -mfpu=fpv4-sp-d16` / soft | the target triple | `run.sh` |
 | Whole program | header-only templates: the model is one translation unit | `lto = true`, `codegen-units = 1` | `Cargo.toml` |
 | Unused code | `-ffunction-sections -fdata-sections -Wl,--gc-sections` | the linker's default | |
 | Exceptions / panics | `-fno-exceptions -fno-rtti` | `panic = "abort"` | `Cargo.toml` |
-| Loop alignment (F411) | none | `-C llvm-args=-align-loops=16` | `.cargo/config.toml` |
+| Loop alignment (F411, H753) | none | `-C llvm-args=-align-loops=16` | `.cargo/config.toml` (H753: `run.sh`) |
 
 Two exceptions. Loop alignment is Rust only, for stable timings (next
 paragraph). The SMLAD rows add a setting on each side: tinymind (C++)'s +SMLAD
@@ -232,27 +237,27 @@ sensitive to placement (see below).
 
 ### Exactness
 
-| Check | F411 | L031 |
-|---|---|---|
-| int8 MLP output hash = tinymind (C++)'s (`0x85BDD037` / `0x06CE0530`) | match | match |
-| xor Q16.16 training trajectory (20,000 steps) = golden | match | match |
-| xor Q8.8 training trajectory (20,000 steps) = golden | match | match |
-| anomaly demo: report and hash = host run (`0x7C074DAD`) | match | match |
-| KWS CNN output hash = tinymind (C++)'s (`0x6B1854D3`) | match | match |
-| 256-point FFT, forward: spectrum hash = tinymind (C++)'s (`0xEFABBA1C`) | match | match |
-| 256-point real-input FFT: spectrum hash = tinymind (C++)'s (`0x316EE142`) | match | match |
-| Fine-tuning heads: dense step, prediction, prototype update and prediction, whole adaptation: hashes = tinymind (C++)'s | match | match |
-| Log-mel frame, MFCCs, k-means and Gaussian scores, k-means learning: hashes = tinymind (C++)'s (`0x8658E8AF`, `0x793B419E`, `0x39A381B6`, `0x45F5EBB5`, `0x10A2C62E`) | match | match |
-| Digits CNN from ONNX, int8 / int4 / palettized / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x7779D53D`, `0x4C676A3B`) | match | match |
-| Digits CNN bound from its weight blob: hash = the int8 model's (`0xE7304483`), the bind succeeds | match | match |
-| MobileNetV3 from TFLite: hash = TFLite Micro's outputs' (`0xBAA285DC`) | match | - |
-| Detection post-processing, 192 anchors, fast / regular NMS: hashes = tinymind (C++)'s (`0xCA63CE97`, `0xE1B27CA4`) | match | match |
-| Detection post-processing, SSD MobileNet v1 shape: hash = tinymind (C++)'s (`0xB7A832B9`) | match | - |
-| On-device training of the digits CNN, six methods, `f32` and Q12.20: hashes of the trained logits = tinymind (C++)'s (`HASH_TRAIN_*`) | match | biases only (the other methods do not fit its RAM) |
-| MLPerf Tiny DS-CNN (translated from TFLite) output hash = tinymind (C++)'s (`0xF623A166`) | match | - |
-| MLPerf Tiny ResNet-8 (translated from TFLite) output hash = tinymind (C++)'s (`0x8897F6ED`) | match | - |
-| MLPerf Tiny streaming wake word (imported from TFLite), `forward` and `step`: output hash = tinymind (C++)'s (`0x9D79D229`) | match | - |
-| MLP accuracy | 346/360 (96.11%) | 31/32 (96.88%) |
+| Check | F411 | L031 | H753 |
+|---|---|---|---|
+| int8 MLP output hash = tinymind (C++)'s (`0x85BDD037` / `0x06CE0530`) | match | match | match |
+| xor Q16.16 training trajectory (20,000 steps) = golden | match | match | match |
+| xor Q8.8 training trajectory (20,000 steps) = golden | match | match | match |
+| anomaly demo: report and hash = host run (`0x7C074DAD`) | match | match | match |
+| KWS CNN output hash = tinymind (C++)'s (`0x6B1854D3`) | match | match | match |
+| 256-point FFT, forward: spectrum hash = tinymind (C++)'s (`0xEFABBA1C`) | match | match | match |
+| 256-point real-input FFT: spectrum hash = tinymind (C++)'s (`0x316EE142`) | match | match | match |
+| Fine-tuning heads: dense step, prediction, prototype update and prediction, whole adaptation: hashes = tinymind (C++)'s | match | match | match |
+| Log-mel frame, MFCCs, k-means and Gaussian scores, k-means learning: hashes = tinymind (C++)'s (`0x8658E8AF`, `0x793B419E`, `0x39A381B6`, `0x45F5EBB5`, `0x10A2C62E`) | match | match | match |
+| Digits CNN from ONNX, int8 / int4 / palettized / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x7779D53D`, `0x4C676A3B`) | match | match | match |
+| Digits CNN bound from its weight blob: hash = the int8 model's (`0xE7304483`), the bind succeeds | match | match | match |
+| MobileNetV3 from TFLite: hash = TFLite Micro's outputs' (`0xBAA285DC`) | match | - | match |
+| Detection post-processing, 192 anchors, fast / regular NMS: hashes = tinymind (C++)'s (`0xCA63CE97`, `0xE1B27CA4`) | match | match | match |
+| Detection post-processing, SSD MobileNet v1 shape: hash = tinymind (C++)'s (`0xB7A832B9`) | match | - | match |
+| On-device training of the digits CNN, six methods, `f32` and Q12.20: hashes of the trained logits = tinymind (C++)'s (`HASH_TRAIN_*`) | match | biases only (the other methods do not fit its RAM) | match |
+| MLPerf Tiny DS-CNN (translated from TFLite) output hash = tinymind (C++)'s (`0xF623A166`) | match | - | match |
+| MLPerf Tiny ResNet-8 (translated from TFLite) output hash = tinymind (C++)'s (`0x8897F6ED`) | match | - | match |
+| MLPerf Tiny streaming wake word (imported from TFLite), `forward` and `step`: output hash = tinymind (C++)'s (`0x9D79D229`) | match | - | match |
+| MLP accuracy | 346/360 (96.11%) | 31/32 (96.88%) | 346/360 (96.11%) |
 
 Every tinymind (C++) and TFLM figure below is from tinymind (C++)'s `-O3` builds
 (`benchmarks/framework_comparison_f411`, its `results/raw_*_O3.txt`), as
@@ -961,6 +966,46 @@ Cycles for one prediction (median of 33), first held-out sample.
   L031 in an image that differed only in an extra test; as with the int8 MLP,
   the M0+ with one wait state is sensitive to code placement.
 
+### NUCLEO-H753ZI (Cortex-M7)
+
+Every image above also runs on a NUCLEO-H753ZI, built for the Cortex-M7
+(`-C target-cpu=cortex-m7`, which also gives `f64` its hardware FPU) at
+`opt-level = 3`: every hash matches, as on the F411 (the MLPerf models
+included), and so does the whole sweep image, which needs both of the
+H753's 1 MB flash banks (1,755,988 B; it overflows the F411's 512 KB, which
+runs it in two halves). tinymind (C++) has no H753 build, so there is no C++
+column: the F411 figures beside them are this crate's, from the same tree
+and compiler the same day (2026-12-12, rustc 1.100.0), and equal to the
+tables above.
+
+| Median cycles | H753 | F411 | F411 / H753 |
+|---|---:|---:|---:|
+| int8 MLP | **7,837** (19.6 us) | 19,149 | 2.44 |
+| KWS-shaped CNN | **92,690** | 189,015 | 2.04 |
+| Digits CNN, int8 | **142,739** (357 us) | 287,801 | 2.02 |
+| Digits CNN, int4 / palettized / 16x8 | **161,514** / **183,818** / **188,965** | 304,366 / 335,273 / 408,880 | 1.88 / 1.82 / 2.16 |
+| MobileNetV3 | **661,779** (1.65 ms) | 1,275,749 | 1.93 |
+| Test-time adaptation: forward / adapting while observing | **146,505** / **310,490** | 288,621 / 555,604 | 1.97 / 1.79 |
+| MLPerf DS-CNN | **5,190,669** (13.0 ms) | 10,806,923 | 2.08 |
+| MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 58,755,508 | 2.24 |
+| MLPerf streaming wake word: `forward` / `step` | **1,566,288** / **143,914** | 3,551,210 / 274,092 | 2.27 / 1.90 |
+| Detection, SSD shape (1,917 anchors) | **2,392,415** | 4,873,167 | 2.04 |
+| Log-mel frame | **21,343** | 43,612 | 2.04 |
+| 256-point FFT / real FFT | **25,318** / **12,465** | 41,989 / 23,083 | 1.66 / 1.85 |
+| Gradient-boosting trees, inline / pool from flash | **812** / **5,520** | 1,680 / 8,828 | 2.07 / 1.60 |
+| Anomaly demo training step | **3,583** | 8,489 | 2.37 |
+| Digits training, Q12.20 deltas: last layer's backward | **85,571** | 134,283 | 1.57 |
+| Digits training, `f32` deltas: last layer's backward | **160,695** | 136,700 | 0.85 |
+| xor Q8.8, one training step | **260** | 368 | 1.42 |
+
+The M7 dual-issues, so most workloads take about half the F411's cycles, at
+four times the clock. Two kinds do not. Five of the six `f32`-delta training
+backward passes take about as many cycles as on the F411 (F411 / H753 from
+0.85 to 1.09; the biases-only one 1.70, and every forward pass 1.9), and the
+trees' input quantisation takes 716 cycles against 637. Neither has been
+investigated yet. Static RAM and stack are within a few hundred bytes of the
+F411's.
+
 ### Reading these
 
 - Exactness holds on both cores: the integer arithmetic and every training step
@@ -977,12 +1022,14 @@ Cycles for one prediction (median of 33), first held-out sample.
 
 ```bash
 python3 -I bench/gen.py 360     # or 32 for the L031; run.sh does this
-bench/run.sh                    # both boards; or: bench/run.sh f411
+bench/run.sh                    # the F411 and the L031; or: bench/run.sh f411
+bench/run.sh h753               # the H753 (not in the default set)
 WORKLOADS="kws kws-profile" bench/run.sh f411 l031   # only some workloads
 ```
 
 `run.sh` builds each image, records its size, flashes it with OpenOCD (ST-LINK
-picked by serial number; override with `F411_STLINK` / `L031_STLINK`) and reads
+picked by serial number; override with `F411_STLINK` / `L031_STLINK` /
+`H753_STLINK`) and reads
 the report from the ST-LINK's virtual COM port. Raw reports and images land in
 `bench/results/` (not committed). CI builds every image, and runs them under
 QEMU (below), not on the boards.
