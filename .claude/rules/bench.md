@@ -403,3 +403,23 @@ forward 41,991 -> 41,989, magnitudes 2,731 -> 2,701; L031 FFT forward 91,430
 FFT at opt s and fft-runtime, the L031 opt-s variants. Library code changed
 between their dates and now (0.4.0/0.4.1), not the compiler. Raw: session
 scratchpad `f411/`, `f411b/`, `l031/`, `h753/`.
+
+2026-12-12, tinymind (C++) H753 figures (its #381, cc9ed68): every C++
+figure in the H753 tables is from its `raw_*_h753_O3*.txt` (digits models
+from the `_layers` images, as for the F411: int8 244,187 / SMLAD 101,201;
+the non-layers image says 242,472). Its float backward is ~F411 cycles too
+(head 125,708 F411 / 144,163 H753), so not port-specific. Rust slower than
+C++ scalar on the M7: TTA observing +5%, head backward f32 +12%, Q12.20 +13%;
+SSD detection level (f64 in hardware on both). The same pass found the C++
+FFT figures stale: "best measured" F411 ~82,900 / L031 ~101,600 was
+pre-#284 code (#284, 2026-11-15, SSAT + out-of-line stages). Now quoted:
+fft_onboard raw_{f411,l031,h753}_O3 N=256, QFFT1D 50,165 / 124,247 /
+27,117, QRFFT1D 24,103 / 60,255 / 12,969 (its own full-scale random input,
+imaginary zero; not our samples). And the 2026-12-12 re-measure check had
+missed F411 16x8 409,122 -> 408,880 and image sizes (it compared cycles
+only): F411 16x8 25,880 -> 25,872, blob 40,564 -> 40,004, mnv3 94,628 ->
+94,632, train 84,980 / 80,132 -> 84,388 / 79,540, features 33,628 ->
+33,416; L031 palette 30,480 -> 30,484, blob 29,168 -> 29,164, tta 32,744
+-> 32,736, features 24,488 / 23,028 -> 24,548 / 23,024. Compare sizes too
+(scratchpad `*/sizes.txt` against the docs), and check each cell, not
+mere presence of the number anywhere.

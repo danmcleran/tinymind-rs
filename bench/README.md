@@ -1,11 +1,11 @@
 # On-board checks
 
-Functionality and performance of the `tinymind` crate on two boards, mirroring
+Functionality and performance of the `tinymind` crate on three boards, mirroring
 tinymind (C++)'s [framework comparison](https://github.com/danmcleran/tinymind/tree/master/benchmarks/framework_comparison_f411):
 same boards, clocks, flash wait states, timing method, model weights and test
-samples, so the numbers sit next to the tinymind (C++) ones. A third board, a
-NUCLEO-H753ZI (Cortex-M7), runs the same images and checks; tinymind (C++) is
-not measured on it, so its figures stand beside the F411's only
+samples, so the numbers sit next to the tinymind (C++) ones. The third, a
+NUCLEO-H753ZI (Cortex-M7), runs the same images and checks; its figures, with
+tinymind (C++)'s for the same board, have their own section
 ([below](#nucleo-h753zi-cortex-m7)).
 
 | Board | Core | Clock | Timing |
@@ -377,8 +377,8 @@ Its real FFT is this crate's (`QRFft1D`, 23,083 / 55,823 cycles alone), the
 rest is the window, block scaling, filters and log. At opt-level 3 LLVM
 unrolls the MFCCs' 13 x 32 sum and the learning step's loops completely,
 which halves the learning step and takes 40% off the MFCCs on the M4F, for
-flash: the F411 image is 33,628 B (20,312 B over the baseline), the L031's
-two images 24,488 B and 23,028 B (12,052 B and 10,592 B over it). Raw
+flash: the F411 image is 33,416 B (20,100 B over the baseline), the L031's
+two images 24,548 B and 23,024 B (12,112 B and 10,588 B over it). Raw
 reports: session scratchpad `bench-features/`.
 
 ### Digits model from ONNX: int8, int4, palettized, 16x8; MobileNetV3 from TFLite
@@ -395,19 +395,20 @@ C++'s text, static RAM and stack. Measured 2026-12-01 (rustc 1.100.0).
 | int8 | **287,801** (2.88 ms) | 477,010 | **719,369** (22.5 ms) | 755,739 |
 | int4 weights | **304,366** | 454,288 | **742,524** | 778,803 |
 | palettized weights, 3-bit | **335,273** | 482,218 | **792,859** | 823,192 |
-| 16x8 (int16 activations) | **409,122** | 452,807 | **854,511** | 853,668 |
+| 16x8 (int16 activations) | **408,880** | 452,807 | **854,511** | 853,668 |
 | MobileNetV3, 30 layers | **1,275,749** (12.8 ms) | 1,415,032 | - | - |
 
 | Memory (B) | F411 Rust text / stack | F411 C++ text / static / stack | L031 Rust text / stack | L031 C++ text / static / stack |
 |---|---|---|---|---|
 | int8 | 26,824 / 4,592 | 25,096 / 3,128 / 828 | 25,020 / 5,072 | 22,016 / 1,684 / 1,620 |
 | int4 | 28,936 / 5,768 | 22,612 / 3,128 / 1,552 | 27,228 / 6,176 | 22,656 / 1,684 / 2,292 |
-| palettized | 32,600 / 5,992 | 29,420 / 3,128 / 1,472 | 30,480 / 6,412 | 24,752 / 1,684 / 2,164 |
-| 16x8 | 25,880 / 4,000 | 35,384 / 5,192 / 1,232 | 28,612 / 4,600 | 24,632 / 3,228 / 1,732 |
-| MobileNetV3 | 94,628 / 6,160 | 62,096 / 3,348 / 612 | - | - |
+| palettized | 32,600 / 5,992 | 29,420 / 3,128 / 1,472 | 30,484 / 6,412 | 24,752 / 1,684 / 2,164 |
+| 16x8 | 25,872 / 4,000 | 35,384 / 5,192 / 1,232 | 28,612 / 4,600 | 24,632 / 3,228 / 1,732 |
+| MobileNetV3 | 94,632 / 6,160 | 62,096 / 3,348 / 612 | - | - |
 
 The figures of 2026-11-25 for int8, int4 and 16x8 differed by at most 242
-cycles (16x8 on the F411, 408,880); the images are 3.3 to 4.0 KB smaller
+cycles (16x8 on the F411: 408,880, then 409,122 on 2026-12-01, and 408,880
+again on 2026-12-12); the images are 3.3 to 4.0 KB smaller
 since the model workloads take their median by insertion sort instead of
 `sort_unstable`, which put 4 KB of code on the M0+: without it the
 palettized image fits the L031 at opt-level 3 (at `"s"` it took 1,214,209
@@ -430,9 +431,9 @@ The int8 model bound at run time from its weight blob (`digits-blob`;
 tinymind (C++)'s blob from `gen_tables.cpp`, 4,316 bytes in flash; `Params`
 892 bytes of RAM on both cores, as the C++'s `ModelParams`). The L031 image
 is 42.6 KB at opt-level 3 (with the weights and requantizers run-time data,
-every layer keeps both requantizer paths), so `run.sh` builds it at 2 (29,168
+every layer keeps both requantizer paths), so `run.sh` builds it at 2 (29,164
 B), beside tinymind (C++)'s `-O2` figures (`raw_blob_*_O2.txt`); the F411 at 3
-(40,564 B).
+(40,004 B).
 
 | Median cycles | F411 Rust 3 | F411 C++ -O3 | L031 Rust 2 | L031 C++ -O2 |
 |---|---:|---:|---:|---:|
@@ -449,7 +450,7 @@ figures in `docs/int8.md`).
 Test-time adaptation (`tta`; tinymind (C++) #357). The F411 image calibrates
 on the board and reproduces the host's targets; the L031's (`tta-small`,
 `forward_adapted` alone, as the C++'s) overflows its flash at opt-level 3 and
-is 32,744 B at 2, so it runs at 2 beside tinymind (C++)'s `-O2` figures
+is 32,736 B at 2, so it runs at 2 beside tinymind (C++)'s `-O2` figures
 (`raw_tta_l031_O2.txt`; it has no `-O3` L031 run). Arena and frames are
 statics, as the C++'s: on the stack the L031 image needed 9,080 B.
 
@@ -463,7 +464,7 @@ statics, as the C++'s: on the stack the L031 image needed 9,080 B.
 RAM: `Adaptation` 1,344 B, targets 640 B, `Calibration` 672 B, each equal to
 the C++'s. F411 static 2,060 B, stack 6,824 B; L031 1,548 B and 5,672 B (C++
 4,848 / 616 and 4,180 / 1,444 above its harness). Text: F411 51,628 B (C++
-50,324), L031 32,744 B (29,396). Observing a frame costs 253,862 cycles on the
+50,324), L031 32,736 B (29,396). Observing a frame costs 253,862 cycles on the
 M4F and 538,327 on the M0+, against the C++'s 121,582 and 373,169: the
 forward is faster here, the observing pass (the four layers' accumulators
 recomputed at every fourth output pixel) is 2.1x and 1.4x the C++'s; not
@@ -584,8 +585,8 @@ models, median cycles over 33 steps cycling through the 8 test digits
 | all_bias_head (through the residual Add) | **286,987** | 436,728 | **278,735** | 304,138 | **235,632** | 245,418 |
 
 The Q12.20 forward is the same model and times within 60 cycles of the f32
-one (the C++'s: 437,618 to 450,757). Images: F411 84,980 B (f32) and
-80,132 B (Q12.20), C++ 132,340 and 129,800; static RAM 27,764 B (C++
+one (the C++'s: 437,618 to 450,757). Images: F411 84,388 B (f32) and
+79,540 B (Q12.20), C++ 132,340 and 129,800; static RAM 27,764 B (C++
 22,340), stack 9,816 B.
 
 On the L031 only the biases-only method fits its 8 KB of RAM: the others
@@ -645,8 +646,10 @@ includes the 4.6 KB of workload data and the report's formatting.
 
 ### Quantized FFT, 256 points
 
-Forward transform, median cycles, prefetch on, same signal and twiddle tables
-and the same output hash in both languages (2026-11-12):
+Forward transform, median cycles, prefetch on, tinymind (C++)'s twiddle
+tables, and the output hash tinymind (C++) computes for the same signal
+(Rust measured 2026-11-12 and re-run 2026-12-12; tinymind (C++)'s figures
+below):
 
 | | F411 | L031 |
 |---|---:|---:|
@@ -654,22 +657,22 @@ and the same output hash in both languages (2026-11-12):
 | **tinymind-rs**, `static` layer, `opt-level = "s"` | **44,255** | **96,784** |
 | tinymind-rs, layer built at run time (`fft-runtime`), `opt-level = 3` | 45,619 | 97,221 |
 | tinymind-rs, layer built at run time, `opt-level = "s"` | 43,864 | 98,387 |
-| tinymind (C++), gcc `-O3`, best measured | about 82,900 | about 101,600 |
-| tinymind (C++), gcc `-Os`, best measured | about 85,200 | 142,482 |
+| tinymind (C++) `QFFT1D`, gcc `-O3` | 50,165 | 124,247 |
 | **tinymind-rs** real-input FFT (`QRFft1D`, 256 real samples, 129 bins), `opt-level = 3` | **23,083** | **55,823** |
 | **tinymind-rs** real-input FFT, `opt-level = "s"` | **27,124** | **60,428** |
+| tinymind (C++) `QRFFT1D`, gcc `-O3` | 24,103 | 60,255 |
 
 The real-input rows (2026-11-15) are the same workload's second half: the
 real FFT of the signal's real part, whose hash must equal the one printed by
 tinymind (C++)'s `QRFFT1D` (`0x316EE142`). It takes 45% fewer cycles than the
 complex transform on the F411 and 39% fewer on the L031; its code on the L031
-is 2,208 B at `"s"` and 3,524 B at 3. It has not been timed against the C++ on
-the boards. In that image the complex transform's figures at 3 are unchanged
+is 2,208 B at `"s"` and 3,524 B at 3. In that image the complex transform's figures at 3 are unchanged
 to within 4 cycles; at `"s"` they are 44,241 and 95,758.
 
-On the L031 the Rust transform takes about 10% fewer cycles than the best
-gcc `-O3` build of tinymind (C++) and 32% fewer than its best `-Os` build;
-on the F411 about half the cycles of either. The squared magnitudes of the 256 bins take 2,701 and 4,895
+Against tinymind (C++)'s `-O3` builds the Rust complex transform takes 16%
+fewer cycles on the F411 and 26% fewer on the L031, the real-input one 4%
+and 7% fewer (on the H753, [below](#nucleo-h753zi-cortex-m7): 7% and 4%).
+The squared magnitudes of the 256 bins take 2,701 and 4,895
 cycles. Code for the transform (L031): 2,056 B at `"s"` and 3,808 B at 3; the
 C++'s 392 B at `-Os` and 584 B at `-O3` plus its 1 KB bit-reversal table; both
 also read the 512 B of twiddle tables. The workload as a whole, both
@@ -679,33 +682,17 @@ about 5 KB of stack for its own buffers (the input kept for 33 timed runs,
 the working buffers, 1 KB of magnitudes); the transforms themselves need
 none.
 
-The C++ figures come from tinymind (C++)'s benchmark harness (`fw/harness.cpp`,
-its board code and Makefile flags) with backends that run
-`QFFT1D<256>::forward` on the same signal and tables. **gcc's code for that
-loop depends on the function it is inlined into**, so the same source
-measured 101,600 to 193,277 cycles on the L031 at `-O3`:
-
-| Caller of `forward` (L031, gcc `-O3`) | Butterfly loop | Cycles |
-|---|---|---:|
-| the harness's timed function, on global arrays | 184 B; 10 stack loads, 3 stores, 2 literal-pool loads per butterfly | 158,603-166,833 |
-| a non-inlined function taking two `int16_t*` | | 193,277 |
-| a non-inlined function taking a struct of the two arrays by reference | 170 B; 13 stack loads, 6 stores, 2 literal loads | 158,224 |
-| a processing function that copies the input into such a struct, then calls `forward` | 138 B; 4 stack loads, no stores, no literal loads | 103,492 (1,861 of it the copy) |
-
-The best rows above are that last caller with the copy subtracted (F411:
-84,200 - 1,278; L031: 103,492 - 1,861), and at `-Os` on the L031 the
-harness's own function with the object built at run time (in the processing
-function: about 152,200). Loop alignment (`-falign-loops=8` or `16`) moved the
-C++ by 3%; the language standard (`-std=c++14 -ffreestanding` or
-`-std=c++17`), a `const` object against one built at run time, and the input
-(random, a two-tone signal, a low-amplitude one) did not explain the spread.
-First measured in the harness's own function, the C++ took 107,292 / 166,833
-cycles at `-O3` and 113,125 / 143,245 at `-Os` (F411 / L031), and the
-comparison here first said the Rust was 17-30% faster on the L031 at
-`opt-level = 3`; against the best C++ caller it was 16% slower before the
-saturation skip, and is now 10% faster. The rustc
-transform is a function of its own at `opt-level = 3`, so its code does not
-depend on the caller in the same way.
+The C++ figures are tinymind (C++)'s own, from its `fft_onboard` suite
+(`results/raw_{f411,l031}_O3.txt`, N = 256): each transform in a function of
+its own, timed alone on full-scale pseudo-random samples (the complex one with
+a zero imaginary part), with its own hash check. The samples are not ours, so
+the two sides do not run the same data; the C++ reports its timing
+independent of the input to within 0.05% on these boards, and the Rust's
+saturation skip (below) is data-dependent on the L031 only. Before
+tinymind (C++)'s current stage functions, gcc's code for its transform depended on the
+function it was inlined into: a harness written for this comparison measured
+that earlier code from 101,600 to 193,277 cycles on the L031 at `-O3`, so the
+L031 gap above is against one C++ caller, not the best one possible.
 
 Where the Rust cycles went (L031, `static` layer, `opt-level = 3`): 172,685 as
 first ported (group by group, as the C++); 153,698 running each stage twiddle
@@ -978,38 +965,56 @@ Every image above also runs on a NUCLEO-H753ZI, built for the Cortex-M7
 `opt-level = 3`: every hash matches, as on the F411 (the MLPerf models
 included), and so does the whole sweep image, which needs both of the
 H753's 1 MB flash banks (1,755,988 B; it overflows the F411's 512 KB, which
-runs it in two halves). tinymind (C++) has no H753 build, so there is no C++
-column: the F411 figures beside them are this crate's, from the same tree
-and compiler the same day (2026-12-12, rustc 1.100.0), and equal to the
-tables above.
+runs it in two halves). The Rust figures were measured 2026-12-12 (rustc
+1.100.0); the F411 column beside them is this crate's from the same tree and
+compiler the same day, equal to the tables above. tinymind (C++)'s figures
+are its own `-O3` builds for the same board (gcc 13.2.1, `-mcpu=cortex-m7
+-mfpu=fpv5-d16`, the same clock, caches and DTCM), its `raw_*_h753_O3*.txt`
+in `framework_comparison_f411`, `tier1_onboard` and `fft_onboard`; the
+digits models' from its per-layer images, as for the F411. Bold: the fewer
+cycles of the two portable builds, Rust and C++ scalar.
 
-| Median cycles | H753 | F411 | F411 / H753 |
-|---|---:|---:|---:|
-| int8 MLP | **7,837** (19.6 us) | 19,149 | 2.44 |
-| KWS-shaped CNN | **92,690** | 189,015 | 2.04 |
-| Digits CNN, int8 | **142,739** (357 us) | 287,801 | 2.02 |
-| Digits CNN, int4 / palettized / 16x8 | **161,514** / **183,818** / **188,965** | 304,366 / 335,273 / 408,880 | 1.88 / 1.82 / 2.16 |
-| MobileNetV3 | **661,779** (1.65 ms) | 1,275,749 | 1.93 |
-| Test-time adaptation: forward / adapting while observing | **146,505** / **310,490** | 288,621 / 555,604 | 1.97 / 1.79 |
-| MLPerf DS-CNN | **5,190,669** (13.0 ms) | 10,806,923 | 2.08 |
-| MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 58,755,508 | 2.24 |
-| MLPerf streaming wake word: `forward` / `step` | **1,566,288** / **143,914** | 3,551,210 / 274,092 | 2.27 / 1.90 |
-| Detection, SSD shape (1,917 anchors) | **2,392,415** | 4,873,167 | 2.04 |
-| Log-mel frame | **21,343** | 43,612 | 2.04 |
-| 256-point FFT / real FFT | **25,318** / **12,465** | 41,989 / 23,083 | 1.66 / 1.85 |
-| Gradient-boosting trees, inline / pool from flash | **812** / **5,520** | 1,680 / 8,828 | 2.07 / 1.60 |
-| Anomaly demo training step | **3,583** | 8,489 | 2.37 |
-| Digits training, Q12.20 deltas: last layer's backward | **85,571** | 134,283 | 1.57 |
-| Digits training, `f32` deltas: last layer's backward | **160,695** | 136,700 | 0.85 |
-| xor Q8.8, one training step | **260** | 368 | 1.42 |
+| Median cycles | H753 Rust | H753 C++ | H753 C++ +SMLAD | F411 Rust | F411 / H753, Rust |
+|---|---:|---:|---:|---:|---:|
+| int8 MLP | **7,837** (19.6 us) | 10,700 | 4,850 | 19,149 | 2.44 |
+| KWS-shaped CNN | **92,690** | 182,537 | 111,410 | 189,015 | 2.04 |
+| Digits CNN, int8 | **142,739** (357 us) | 244,187 | 101,201 | 287,801 | 2.02 |
+| Digits CNN, int4 / palettized / 16x8 | **161,514** / **183,818** / **188,965** | 216,030 / 237,409 / 216,105 | 105,748 / 116,480 / 108,384 | 304,366 / 335,273 / 408,880 | 1.88 / 1.82 / 2.16 |
+| MobileNetV3 | **661,779** (1.65 ms) | 899,490 | 586,351 | 1,275,749 | 1.93 |
+| Test-time adaptation: forward / adapting while observing | **146,505** / 310,490 | 243,029 / **294,985** | 99,512 / 171,661 | 288,621 / 555,604 | 1.97 / 1.79 |
+| MLPerf DS-CNN | **5,190,669** (13.0 ms) | 9,484,303 | 4,567,546 | 10,806,923 | 2.08 |
+| MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 42,876,930 | 17,140,261 | 58,755,508 | 2.24 |
+| MLPerf streaming wake word: `forward` / `step` | **1,566,288** / **143,914** | 2,861,075 / 186,258 | 1,276,402 / 105,810 | 3,551,210 / 274,092 | 2.27 / 1.90 |
+| Detection, SSD shape (1,917 anchors) | **2,392,415** | 2,399,863 | - | 4,873,167 | 2.04 |
+| Log-mel frame | **21,343** | 27,028 | - | 43,612 | 2.04 |
+| 256-point FFT / real FFT | **25,318** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 | 1.66 / 1.85 |
+| Gradient-boosting trees, inline / pool from flash | 812 / 5,520 | - | - | 1,680 / 8,828 | 2.07 / 1.60 |
+| Anomaly demo training step | 3,583 | - | - | 8,489 | 2.37 |
+| Digits training, Q12.20 deltas: last layer's backward | 85,571 | **75,688** | - | 134,283 | 1.57 |
+| Digits training, `f32` deltas: last layer's backward | 160,695 | **144,163** | - | 136,700 | 0.85 |
+| xor Q8.8, one training step | 260 | - | - | 368 | 1.42 |
 
 The M7 dual-issues, so most workloads take about half the F411's cycles, at
-four times the clock. Two kinds do not. Five of the six `f32`-delta training
-backward passes take about as many cycles as on the F411 (F411 / H753 from
-0.85 to 1.09; the biases-only one 1.70, and every forward pass 1.9), and the
-trees' input quantisation takes 716 cycles against 637. Neither has been
-investigated yet. Static RAM and stack are within a few hundred bytes of the
-F411's.
+four times the clock. Against tinymind (C++)'s portable build the Rust takes
+fewer cycles on every inference model, on most by more than on the F411: 27%
+on the MLP (9% on the F411), 49% on the KWS-shaped CNN (26%), 45% on the
+MLPerf DS-CNN (31%) and on the streaming wake word's window (34%), 39% on
+ResNet-8 (31%), 42% on the int8 digits CNN (40%), 13% on its 16x8 form (10%),
+26% on MobileNetV3 (10%), and 21% on the log-mel frame (7%). The int4 and
+palettized digits gain less: 25% and 23% fewer (33% and 30% on the F411). Detection is level (0.3% fewer): with `f64` in hardware on
+both sides, the software double routines that cost the Rust on the F411 are
+gone. The C++'s SMLAD build is faster on every model but the KWS-shaped
+CNN, which the Rust runs in 17% fewer cycles. The Rust takes more than the
+C++ in three places: adapting while observing (5%), and the dense head's
+training `backward` (12% with `f32` deltas, 13% with Q12.20).
+
+Two kinds of workload gain less than the rest. Five of the six `f32`-delta
+training backward passes take about as many cycles as on the F411 (F411 /
+H753 from 0.85 to 1.09; the biases-only one 1.70, and every forward pass
+1.9); tinymind (C++)'s do too (the dense head: 125,708 cycles on the F411,
+144,163 on the H753), so it is not this port's code. The trees' input
+quantisation takes 716 cycles against 637; not investigated yet. Static RAM
+and stack are within a few hundred bytes of the F411's.
 
 Small Q8.8 networks gain less (xor 1.42). The M4 and M7 run the same 309
 instructions for xor's `feed_forward`, but they form one dependent chain
@@ -1027,7 +1032,7 @@ branch prediction is not the difference.
 
 ### Reading these
 
-- Exactness holds on both cores: the integer arithmetic and every training step
+- Exactness holds on all three cores: the integer arithmetic and every training step
   match the C++ and the host bit for bit.
 - Against tinymind (C++)'s scalar C++ the Rust MLP takes 9% fewer cycles on
   the M4F and is 9-13% slower on the M0+ (the two figures are its two flash
