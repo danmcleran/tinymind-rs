@@ -7,6 +7,15 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- The tree importer's generated `quantize_features` makes no float
+  comparison: it takes the rounding's sign from the bits of the value and
+  clamps the truncated integer, with the same result as before for every
+  `f32` input. One sample of the example's 13 features takes 34% fewer
+  cycles on a Cortex-M7 (716 to 472), 16% fewer on the Cortex-M4F and 17%
+  fewer on the Cortex-M0+. Regenerate a module to take it.
+
 ## [0.4.1] - 2026-12-10
 
 ### Added

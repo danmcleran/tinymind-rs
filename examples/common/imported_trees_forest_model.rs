@@ -56,8 +56,13 @@ pub fn quantize_features(x: &[f32; NUM_FEATURES]) -> [InputType; NUM_FEATURES] {
     let grid = FEATURE_SCALE.iter().zip(&FEATURE_ZERO_POINT);
     for ((q, &x), (&scale, &zero_point)) in q.iter_mut().zip(x).zip(grid) {
         let v = x / scale;
-        let r = if v >= 0.0 { v + 0.5 } else { v - 0.5 };
-        let i = r.clamp(-1.0e9, 1.0e9) as i32 + zero_point;
+        // `v + 0.5` or `v - 0.5` by the sign of `v`, then the clamp to +-1e9
+        // done on the truncated integer (`as` saturates, NaN gives 0): the
+        // same result for every `v` as the float `if` and clamp, without a
+        // float compare (each costs a flags transfer, about 9 cycles on the
+        // Cortex-M7).
+        let half = f32::from_bits(0.5f32.to_bits() | (v.to_bits() & 0x8000_0000));
+        let i = ((v + half) as i32).clamp(-1_000_000_000, 1_000_000_000) + zero_point;
         *q = i.clamp(-32768, 32767) as InputType;
     }
     q

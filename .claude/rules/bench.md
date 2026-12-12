@@ -423,3 +423,23 @@ only): F411 16x8 25,880 -> 25,872, blob 40,564 -> 40,004, mnv3 94,628 ->
 -> 32,736, features 24,488 / 23,028 -> 24,548 / 23,024. Compare sizes too
 (scratchpad `*/sizes.txt` against the docs), and check each cell, not
 mere presence of the number anywhere.
+
+2026-12-12, trees quantize on the M7 (Dan asked). Cause: float compares.
+Temporary asm probes in trees.rs (not kept), 1,000-step dependent chains,
+cycles/step M4 / M7: `vcmp; vmrs APSR_nzcv; it; vmov` 4.3 / 9.0, with a
+dependent vadd 6.2 / 12.0, `vcmp; vmrs; vselgt` (M7) 10.0, vdiv.f32 15 /
+18 (two independent chains 28 / 33: not pipelined on either), vadd 2.2 /
+3.0, `vcvt; vmov r; vmov s; vcvt` 6.2 / 10. `quantize_features` had three
+compare rounds per feature in one dependent chain. Importer now emits
+`half = from_bits(0.5.to_bits() | sign(v))`, `((v + half) as i32).clamp(+-1e9)
++ zp`: equal to the old float if/clamp for all 2^32 f32 (host, 11 zp/range
+pairs incl. +-_ZP_LIMIT; `as` saturates, NaN -> 0 both ways); test_parity
+20/20 identical; a plant (sign bit dropped) fails it. Boards: quantize F411
+637 -> 535, L031 11,241 -> 9,304, H753 716 -> 472; text F411 56,388 ->
+56,084, L031 32,512 -> 32,384, H753 51,284 -> 50,964. `main` (whole
+workload inlined) got other register allocation, so other trees cells
+moved: F411 pool flash 8,828 -> 8,708, SRAM 7,751 -> 7,724, inline 1,680
+-> 1,679, forest pool 2,054 -> 2,050, subset flash 3,793 -> 3,955 (+4.3%,
+pool 16-aligned both times), SRAM 3,345 -> 3,363; H753 pool 5,520 -> 5,522,
+inline 812 -> 814, subset 2,323 / 2,324 -> 2,359 / 2,396, pool RAM 5,790
+-> 5,702; L031 unchanged but quantize. Raw: scratchpad `qprobe*/`, `qfinal/`.
