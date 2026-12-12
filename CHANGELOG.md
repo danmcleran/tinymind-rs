@@ -26,6 +26,18 @@ break the API).
   over 32 features takes 5,332 cycles on the Cortex-M4F (the C++ 5,683),
   12,039 on the Cortex-M0+ (12,153) and 2,501 on the Cortex-M7 (2,417).
 
+- Both importers take `row_stream=` (TFLite CLI `--row-stream [N]`),
+  tinymind (C++) v26.0's row-streamed stage: the model's first `N`
+  convolutions, depthwise and pointwise convolutions and pools (or, with
+  `True`, the stage length whose arena is smallest) run one output row at a
+  time, each of their outputs but the last kept only in a window of the rows
+  the next layer's next band reads, so those activations never exist in
+  full. The planner, window sizes and refusals are tinymind (C++)'s code
+  generator's, unchanged, and `ARENA_BYTES` equals its `kModelArenaSize`
+  (the ONNX test models `pools` 924 to 672 bytes, `cnn` 400 to 124); the
+  outputs are bit for bit the model's without a stage. No library type is
+  added: the module runs each layer as single-row bands, as `overlap=` does.
+
 ### Changed
 
 - The `vibration_anomaly` example adds the full-covariance Gaussian as a

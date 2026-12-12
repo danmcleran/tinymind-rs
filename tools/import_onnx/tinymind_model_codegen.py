@@ -219,9 +219,57 @@ def overlap_displacement(layer, elem: int, band_rows: Optional[int] = None) -> O
     return worst
 
 
+ROW_STREAM_OPS = ("Conv", "DepthwiseConv", "AveragePool", "MaxPool", "AvgPool2D")
+
+
+def row_stream_window_rows(layer) -> int:
+    """The most input rows one output row of a convolution or pool reads
+    (QRowBandRun<Layer, 1>::windowRows() in cpp/qrowband.hpp): the rows of
+    its input a row-streamed stage keeps."""
+    g = layer.geometry
+    h, kh, sh, pt = g["InputHeight"], g["KernelHeight"], g["StrideH"], g.get("PadTop", 0)
+    oh = (h + pt + g.get("PadBottom", 0) - kh) // sh + 1
+    return max(min(h, r * sh - pt + kh) - max(0, r * sh - pt) for r in range(oh))
+
+
+def row_stream_prefix(layers, excluded=frozenset()) -> int:
+    """How many leading layers may run as one row-streamed stage: a chain
+    from the model's input of convolutions, depthwise layers and pools, each
+    output read by the next layer only, ending before the last layer.
+    excluded: layers whose generated form QRowBandRun does not take (int4 or
+    palettized weights)."""
+    readers: dict = {}
+    for i, layer in enumerate(layers):
+        for j in layer.sources:
+            readers.setdefault(j, []).append(i)
+    n = 0
+    for i, layer in enumerate(layers[:-1]):
+        if layer.op_type not in ROW_STREAM_OPS or i in excluded or _is_general_conv(layer):
+            break
+        if list(layer.sources) != [i - 1] or (i > 0 and readers.get(i - 1) != [i]):
+            break
+        n = i + 1
+    return n
+
+
+def plan_row_stream(layers, sizes: dict, stage: int, elem: int = 1) -> tuple:
+    """The arena a row-streamed stage of the first `stage` layers needs:
+    (sizes, live_until) for plan_memory. Each output inside the stage lives
+    in a window of the rows its reader reads at once, for the whole stage
+    (the layers run interleaved, one row at a time); the stage's last output
+    exists in full."""
+    planned = dict(sizes)
+    live = {}
+    for j in range(stage - 1):
+        g = layers[j + 1].geometry
+        planned[j] = row_stream_window_rows(layers[j + 1]) * g["InputWidth"] * g["InputChannels"] * elem
+        live[j] = stage - 1
+    return planned, live
+
+
 def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
                 skip: frozenset = frozenset(), last_scratch: int = 0, keep: frozenset = frozenset(),
-                overlap: Optional[dict] = None) -> MemoryPlan:
+                overlap: Optional[dict] = None, live_until: Optional[dict] = None) -> MemoryPlan:
     """Give every intermediate output an offset into one arena.
 
     A layer's output is live from the layer that writes it to the last layer
@@ -234,7 +282,9 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
     of scratch for the last record, live during it only (a detection
     post-processing step's working memory, which may reuse dead activations).
     The outputs in keep stay live to the end of the model (a trainable
-    model's backward() reads them after forward() returns).
+    model's backward() reads them after forward() returns). live_until maps
+    an output to a layer it stays live to at least (the windows of a
+    row-streamed stage, live until the stage ends; see plan_row_stream).
 
     Placement is TFLite Micro's greedy-by-size: the largest buffer first,
     each at the lowest aligned offset that overlaps no buffer it is live
@@ -257,6 +307,9 @@ def plan_memory(layers, sizes: dict, alignment: int = 4, in_place: bool = True,
     for j in keep:
         if 0 <= j < n:
             last_use[j] = n - 1
+    for j, t in (live_until or {}).items():
+        if 0 <= j < n:
+            last_use[j] = max(last_use[j], t)
 
     owner: dict[int, PlannedBuffer] = {}
     buffers: list[PlannedBuffer] = []
@@ -1398,6 +1451,54 @@ def _is_pointwise(layer) -> bool:
     g = layer.geometry
     return (g["KernelHeight"] == 1 and g["KernelWidth"] == 1 and g["StrideH"] == 1 and g["StrideW"] == 1
             and (g["PadTop"], g["PadBottom"], g["PadLeft"], g["PadRight"]) == (0, 0, 0, 0))
+
+
+def _row_stage(layers, stage: int, chunks, ptr, windows: dict, act: str) -> str:
+    """forward()'s code for a row-streamed stage of the first `stage`
+    layers (see emit_model_header's row_stream): a loop that runs, each
+    turn, the last layer of the stage whose next output row's input rows
+    exist. A layer runs only when the next one needs its row, so a window of
+    the rows its reader reads at once never drops a row still to be read
+    (QRowWindow in cpp/qrowband.hpp)."""
+    names = [ti.sanitize(layers[i].name) for i in range(stage)]
+    for i, nm in enumerate(names):
+        call = chunks[i].strip()
+        if not re.fullmatch(r"model_detail::" + re.escape(nm) + r"_layer\.forward\([^;]*\);", call):
+            raise ValueError(f"{layers[i].name}: a row-streamed stage runs only a layer's forward(), "
+                             f"not {call!r}")
+    ind = "            "
+    out = [f"        // Layers 0 to {stage - 1}: one row-streamed stage. Each layer's output rows\n"
+           "        // are computed as the next layer needs them, into a window of the rows\n"
+           f"        // that layer reads at once; only {names[-1]}'s output exists in full.\n"
+           "        {\n"]
+    for i, nm in enumerate(names):
+        out.append(f"{ind}typedef tinymind::QRowBandRun<model_detail::{nm}_type, 1> rows{i};\n")
+    for j in range(stage - 1):
+        out.append(f"{ind}static_assert(rows{j + 1}::windowRows() == {windows[j]}, \"{names[j]}: window rows\");\n")
+        out.append(f"{ind}tinymind::QRowWindow<{act}, rows{j}::OutputRowSize, {windows[j]}> window{j} = "
+                   f"{{{ptr(j)}, 0, 0}};\n")
+    out.append(f"{ind}std::size_t done[{stage}] = {{{', '.join('0' for _ in range(stage))}}};\n")
+    last = stage - 1
+    out.append(f"{ind}while (done[{last}] < rows{last}::Bands::Count)\n{ind}{{\n")
+    ind2 = ind + "    "
+    for i in range(last, -1, -1):
+        if i == 0:
+            src = f"input + rows0::Bands::start(done[0]) * rows0::InputRowSize"
+        else:
+            src = f"window{i - 1}.row(rows{i}::Bands::start(done[{i}]))"
+        dst = (f"window{i}.push()" if i < last
+               else f"{ptr(last)} + done[{last}] * rows{last}::BandRows * rows{last}::OutputRowSize")
+        if i == last:
+            head = f"if (done[{i - 1}] >= rows{i}::inputEnd(done[{i}]))"
+        elif i > 0:
+            head = f"else if (done[{i - 1}] >= rows{i}::inputEnd(done[{i}]))"
+        else:
+            head = "else"
+        out.append(f"{ind2}{head}\n{ind2}{{\n"
+                   f"{ind2}    rows{i}::run(model_detail::{names[i]}_layer, done[{i}], {src}, {dst});\n"
+                   f"{ind2}    ++done[{i}];\n{ind2}}}\n")
+    out.append(f"{ind}}}\n        }}\n")
+    return "".join(out)
 
 
 def _slide(stream, j: int, name: str) -> str:

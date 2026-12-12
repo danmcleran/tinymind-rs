@@ -11,7 +11,10 @@
 // records (elt0-2, layout, layout_qop, attention, attention_qop; arena form
 // only, which those records need, three in blob form too), and since v25.0
 // two ending in a softmax over each cell's classes (fomo, fomo_qop: FOMO's
-// per-cell class map): each in the
+// per-cell class map), and since v26.0 four whose first layers run as one
+// row-streamed stage (pools_rows, pools_rows6, maxpools_rows5, cnn_rows;
+// arena form only, each required to give its plain model's outputs where
+// one is here, and forward_layer's): each in the
 // importer's default form (`<model>.rs`, a buffer per shape on
 // the stack) and its arena form (`<model>_arena.rs`). For 16 inputs per model
 // the test runs both, requires the same output, and prints the output and,
@@ -86,6 +89,10 @@ mod attention_arena;
 mod attention_blob;
 #[path = "onnx_layers/attention_qop_arena.rs"]
 mod attention_qop_arena;
+#[path = "../examples/common/imported_onnx_cnn_model.rs"]
+mod cnn;
+#[path = "onnx_layers/cnn_rows_arena.rs"]
+mod cnn_rows_arena;
 #[path = "onnx_layers/elt0_arena.rs"]
 mod elt0_arena;
 #[path = "onnx_layers/elt1_arena.rs"]
@@ -108,6 +115,12 @@ mod layout_arena;
 mod layout_blob;
 #[path = "onnx_layers/layout_qop_arena.rs"]
 mod layout_qop_arena;
+#[path = "onnx_layers/maxpools_rows5_arena.rs"]
+mod maxpools_rows5_arena;
+#[path = "onnx_layers/pools_rows6_arena.rs"]
+mod pools_rows6_arena;
+#[path = "onnx_layers/pools_rows_arena.rs"]
+mod pools_rows_arena;
 
 #[path = "onnx_layers/tconv_blob.rs"]
 mod tconv_blob;
@@ -243,6 +256,7 @@ macro_rules! models {
             run_arena_only(&mut rng, &mut out);
             run_blobs_v24(&mut rng, &mut out);
             run_cells(&mut rng, &mut out);
+            run_rows(&mut rng, &mut out);
             out
         }
 
@@ -447,6 +461,63 @@ macro_rules! cell_models {
 cell_models! {
     fomo, fomo_arena;
     fomo_qop, fomo_qop_arena;
+}
+
+/// Row-streamed models (tinymind (C++) v26.0's row_stream), after the
+/// others: the arena form only, each run also layer by layer through
+/// `forward_layer`, and against the plain model when there is one here (the
+/// stage changes where values live, not what they are).
+macro_rules! rows_models {
+    ($($arena:ident, $plain:expr;)*) => {
+        $(impl $arena::Hook for Trace {
+            fn after(&mut self, layer: usize, output: &[i8]) {
+                self.layer(layer, output, 1);
+            }
+        })*
+
+        fn run_rows(rng: &mut Lcg, out: &mut String) {
+            $({
+                let name = concat!("onnx_", stringify!($arena)).trim_end_matches("_arena");
+                let plain: Option<fn(&$arena::Input) -> $arena::Output> = $plain;
+                writeln!(
+                    out,
+                    "{name} input zero_point={} scale=0x{:08x} arena={} weights={}",
+                    $arena::INPUT_ZERO_POINT,
+                    $arena::INPUT_SCALE.to_bits(),
+                    $arena::ARENA_BYTES,
+                    $arena::WEIGHT_BYTES
+                )
+                .unwrap();
+                assert!($arena::ROW_STREAM_LAYERS >= 2);
+                let mut arena = [0i8; $arena::ARENA_BYTES];
+                for s in 0..16 {
+                    let mut x = $arena::Input::default();
+                    fill(rng, s, $arena::INPUT_ZERO_POINT, x.as_flattened_mut().as_flattened_mut());
+                    let mut trace = Trace(String::new());
+                    let y = $arena::forward_with_hook(&x, &mut arena, &mut trace);
+                    if let Some(plain) = plain {
+                        assert_eq!(plain(&x), y, "{name} {s}: the stage changes the output");
+                    }
+                    let mut layered = $arena::Output::default();
+                    let mut arena2 = [0x5Ai8; $arena::ARENA_BYTES];
+                    for layer in 0..$arena::LAYER_NAMES.len() {
+                        $arena::forward_layer(layer, &x, &mut arena2, &mut layered);
+                    }
+                    assert_eq!(layered, y, "{name} {s}: forward_layer");
+                    let v: Vec<String> = y.iter().map(i8::to_string).collect();
+                    writeln!(out, "{name} {s}: {}", v.join(" ")).unwrap();
+                    out.push_str(&trace.0);
+                }
+            })*
+        }
+    };
+}
+
+rows_models! {
+    pools_rows_arena, Some(pools::forward);
+    pools_rows6_arena, Some(pools::forward);
+    maxpools_rows5_arena, None;
+    cnn_rows_arena, Some(cnn::forward);
 }
 
 #[test]

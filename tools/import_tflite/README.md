@@ -74,7 +74,11 @@ adaptation"). `--no-overlap` keeps every layer's output apart from its input in 
 arena (by default a convolution or pool whose input dies with it may write
 over it); `--overlap-all` also lets depthwise and pointwise layers do so, in
 bands of `--overlap-band-rows N` output rows (see the ONNX importer's README,
-"One planned arena").
+"One planned arena"). `--row-stream [N]` (`row_stream=`) runs the first `N`
+layers, or with no `N` the stage length whose arena is smallest, as one
+row-streamed stage whose inner activations live only in windows of rows
+(tinymind (C++) v26.0; same README, same section); the importer prints the
+stage and its window sizes.
 `--uncertainty` (`uncertainty=True`) also writes `model_uncertainty(&output)
 -> (score, class)`, the prediction's uncertainty score, as tinymind (C++)'s
 importer writes `modelUncertainty` (see the ONNX importer's README,
@@ -294,7 +298,13 @@ softmax covers more than one frame.
   one stream from `reset`, plus `elementwise`, `constants`, `resizes` and
   `layout` models and their blob and palettized forms. Every arena module's
   `ARENA_BYTES` must equal tinymind (C++)'s `kModelArenaSize`, and four models
-  are also imported with `--overlap-all` at band heights 1 and 2. Planted
+  are also imported with `--overlap-all` at band heights 1 and 2. Every int8
+  model whose first layers can stream (`pools`, `strided`, `onechan`,
+  `constants`, `overlap`, `fomo`) is also imported with `--row-stream` at
+  each stage length and at the planner's pick, and must give the outputs and
+  arena of tinymind (C++)'s importer given the same option and the plain
+  model's outputs; ten bad `row_stream=` options must be refused with
+  tinymind (C++)'s message (tinymind (C++) v26.0). Planted
   mistakes (the LSTM's cell clip ignored, no `reset`, an int8 SVDF state
   saturating instead of wrapping, a PReLU's requantizers swapped, a pad's
   front and back swapped, a resize's half-pixel flag dropped, an overlapped

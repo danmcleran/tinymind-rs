@@ -132,6 +132,28 @@ output rows (tinymind (C++)'s `QBanded`): a smaller arena for more time,
 since every band repeats the layer's per-channel set-up. `overlap=False`
 keeps every output apart from its input.
 
+`row_stream=N` (tinymind (C++) v26.0) runs the first `N` layers as one
+row-streamed stage: each of those layers' outputs but the last lives only in
+a window of the rows its reader's next band needs (`QRowBandRun::windowRows()`
+in tinymind (C++)'s `cpp/qrowband.hpp`), so no activation before the stage's
+last ever exists in full. The stage pulls one output row at a time from its
+deepest layer that has the input rows for its next band, else from layer 0.
+`row_stream=True` picks the stage length, from 2 to the longest chain the
+model starts with, whose arena is smallest (none if no stage beats the plain
+plan). The stage takes convolutions, depthwise and pointwise convolutions and
+max and average pools (not int4, general, transposed or palettized ones), on
+int8 arena models without streaming, `weights_blob`, `trainable`, `adapt` or
+an SVDF; the planner, the window sizes and the refusals are tinymind (C++)'s
+code generator's (`row_stream_prefix`, `row_stream_window_rows`,
+`plan_row_stream`, unchanged), and `ARENA_BYTES` equals its
+`kModelArenaSize`. The module runs each layer of the stage as single-row
+bands of the layer's kernel (its padding per band, as `overlap=` does: stable
+Rust cannot compute the band types tinymind (C++)'s `QRowBandRun` builds) and
+keeps each window in the arena behind a small `RowWindow` helper the module
+defines. The hooks see the stage's inner layers with an empty output, and
+`forward_layer(0, ..)` runs the whole stage (`ROW_STREAM_LAYERS` gives its
+length). The outputs are `forward`'s without a stage, bit for bit.
+
 ### Weight blobs (`weights_blob=True`)
 
 ```python
@@ -368,8 +390,11 @@ Two results differ from ONNX Runtime's by design:
 - `example_layers.py`: writes `tests/onnx_layers/*.rs`, the five test
   models of v21.0's records, `maxpools` with int16 activations
   (`maxpools_16x8`) and v22.0's GELU models (`gelu`, QDQ, and `gelu_qop`,
-  QOperator), each in the default and the arena form, v24.0's seven in the
-  arena form only, and nine int8 models in
+  QOperator) and v25.0's FOMO models (`fomo`, `fomo_qop`), each in the
+  default and the arena form, v24.0's seven in the arena form only, four
+  arena modules whose first layers run as a row-streamed stage (v26.0's
+  `row_stream`: `pools_rows` and `cnn_rows` at the length the planner picks,
+  `pools_rows6` and `maxpools_rows5` at six and five layers), and nine int8 models in
   weight-blob form with their blobs (`<model>_blob.rs`, `.bin`;
   `pools_palette_blob` palettized too, `gelu_blob`, `elt1_blob`,
   `layout_blob`, `attention_blob`) (`--rust`), or tinymind (C++)'s code generator's

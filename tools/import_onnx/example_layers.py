@@ -12,7 +12,9 @@ forward_layer; needs Rust 1.88). One model runs with int16 activations
 (maxpools_16x8, activation_bits=16). The <model>_blob variants are the int8
 models with weights_blob (DIR/<model>_blob.rs, arena form only, and the blob
 it binds, DIR/<model>_blob.bin, which write_weights_blob writes);
-pools_palette_blob also has 3-bit palettized weights. tests/onnx_layers_golden.rs
+pools_palette_blob also has 3-bit palettized weights. The <model>_rows variants
+run their first layers as one row-streamed stage (row_stream; arena form
+only, DIR/<model>_rows*_arena.rs). tests/onnx_layers_golden.rs
 runs every form on 16 inputs per model, requires them to agree, and compares
 the arena form's per-layer output hashes (through its hook) and the outputs
 with tests/golden/onnx_layers/stdout.txt.
@@ -112,6 +114,24 @@ VARIANTS = {
     "gelu_blob": ("gelu", dict(weights_blob=True), "blob"),
     **{f"{m}_blob": (m, dict(weights_blob=True), "blob") for m in ("elt1", "layout", "attention")},
 }
+# tinymind (C++) v26.0's row-streamed stage (row_stream), arena form only.
+ROWS = {
+    "pools_rows": ("pools", True, "the stage the planner picks"),
+    "pools_rows6": ("pools", 6, "its first six layers"),
+    "maxpools_rows5": ("maxpools", 5, "its first five layers"),
+    "cnn_rows": ("cnn", True, "the stage the planner picks"),
+}
+MODELS["cnn"] = ("The importer's first example: Conv 3x2 (stride 1x2, padding 1x0) + ReLU, pointwise\n"
+                 "Conv + ReLU, Conv 3x3 (stride 2) + ReLU, Linear + Tanh, Linear + Sigmoid, Linear,\n"
+                 "Softmax, on a 2 x 8 x 10 input\n"
+                 "(tools/import_onnx/models/cnn.onnx: QDQ format, per-channel weights).")
+MODELS["maxpools"] = MODELS["maxpools_16x8"].replace(" with int16 activations (16x8)", "")
+for _rows, (_model, _stage, _what) in ROWS.items():
+    VARIANTS[_rows] = (_model, dict(row_stream=_stage), "rows")
+    MODELS[_rows] = (MODELS[_model].rstrip(".") + f";\n{_what} row-streamed: its outputs before the "
+                     "stage's last live in windows of rows.")
+del MODELS["cnn"], MODELS["maxpools"]
+ARENA_ONLY += tuple(ROWS)
 for _blob, (_model, _opts, _) in VARIANTS.items():
     if _opts.get("weights_blob"):
         MODELS[_blob] = (MODELS[_model].rstrip(".") + ";\n"

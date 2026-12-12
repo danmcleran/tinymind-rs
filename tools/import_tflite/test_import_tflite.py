@@ -1101,6 +1101,59 @@ def fomo_checks(tmp: str, outputs: list) -> int:
     return bad
 
 
+def row_stream_refusals(tmp: str) -> int:
+    """row_stream's refusals, each with the message tinymind (C++)'s
+    generator gives for the same options (run on the checkout's importer in
+    a fresh interpreter), and a model with no stage to stream, which
+    row_stream=True must leave without one on both sides."""
+    bad = 0
+    cnn = os.path.join(tmp, "cnn.tflite")
+    limit = tt.ti._codegen().row_stream_prefix(tt.parse_tflite_model(cnn))
+    cases = [(cnn, dict(row_stream=1)), (cnn, dict(row_stream="2")), (cnn, dict(row_stream=limit + 1)),
+             (cnn, dict(row_stream=2, weights_blob=True)), (cnn, dict(row_stream=2, int4_conv=True)),
+             (cnn, dict(row_stream=True, adapt=[tt.parse_tflite_model(cnn)[0].name])),
+             (os.path.join(tmp, "s16_cnn.tflite"), dict(row_stream=True)),
+             (os.path.join(tmp, "stream_h.tflite"), dict(row_stream=True, streaming=True)),
+             (os.path.join(tmp, "svdf8.tflite"), dict(row_stream=2)),
+             (os.path.join(tmp, "mlp.tflite"), dict(row_stream=True))]
+    script = os.path.join(TINYMIND, "apps", "import_tflite")
+    for model, opts in cases:
+        name = os.path.basename(model)[:-len(".tflite")]
+        try:
+            _, gen = tt.import_tflite_model(model, os.path.join(tmp, "rows_refused.rs"), "rows_refused",
+                                            return_generated=True, **opts)
+            ours = f"no stage ({gen.row_stream} layers)" if gen.row_stream == 0 else "NOT refused"
+        except ValueError as e:
+            ours = str(e)
+        cpp_code = (
+            "import sys\n"
+            f"sys.path.insert(0, {script!r})\n"
+            "import tinymind_import_tflite as t\n"
+            "try:\n"
+            f"    t.import_tflite_model_with_code({model!r}, {os.path.join(tmp, 'rows_w.hpp')!r}, "
+            f"{os.path.join(tmp, 'rows_m.hpp')!r}, 'rows', **{opts!r})\n"
+            "    print('no stage (0 layers)' if 'QRowBandRun' not in open("
+            f"{os.path.join(tmp, 'rows_m.hpp')!r}).read() else 'NOT refused')\n"
+            "except ValueError as e:\n"
+            "    print(e)\n")
+        cpp = subprocess.run([sys.executable, "-I", "-B", "-c", cpp_code], check=True, capture_output=True,
+                             text=True).stdout.strip()
+        same = ours == cpp and ours != "NOT refused"
+        bad += not same
+        print(f"row_stream {name} {opts}: {ours}" + ("" if same else f"; DIFFERENT, tinymind (C++): {cpp}"))
+    # Ours only: the stack form has no arena to stream through.
+    try:
+        tt.import_tflite_model(cnn, os.path.join(tmp, "rows_refused.rs"), "rows_refused", arena=False,
+                               row_stream=2)
+        print("row_stream without the arena: NOT refused")
+        bad += 1
+    except ValueError as e:
+        ok = "needs the arena option" in str(e)
+        bad += not ok
+        print(f"row_stream without the arena: refused{'' if ok else ' with an unexpected message'} ({e})")
+    return bad
+
+
 # Models the uncertainty check imports with uncertainty=True: int8 and
 # 16x8, ending in a softmax (the probability score) or not (the logit gap).
 UNCERTAINTY_MODELS = ("cnn", "mlp", "s16_cnn", "s16_mlp")
@@ -1213,6 +1266,7 @@ def main():
     clamped = []
     with tempfile.TemporaryDirectory() as tmp:
         modules, cpp_models, ref, info = [], [], {}, {}
+        row_streamed = {}  # row-streamed module -> its stage's length
         for name, build in MODELS + STREAM_MODELS + SIXTEEN_MODELS + SEQUENCE_MODELS + STATE_MODELS:
             streaming = (name, build) in STREAM_MODELS
             sixteen = (name, build) in SIXTEEN_MODELS
@@ -1280,6 +1334,23 @@ def main():
                     info[key] = info[name]
                     cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False, dtype=dtype,
                                            args=["--overlap-all", "--overlap-band-rows", str(rows)]))
+            limit = tt.ti._codegen().row_stream_prefix(layers)
+            if not (streaming or sixteen or sequence) and limit >= 2:
+                # Row-streamed stages (tinymind (C++) #378): every length the
+                # chain allows, and the one the planner picks.
+                for rows in ["auto"] + list(range(2, limit + 1)):
+                    key = f"{name}_rows{rows}"
+                    rs = os.path.join(tmp, f"{key}.rs")
+                    _, gen = tt.import_tflite_model(path, rs, key, row_stream=True if rows == "auto" else rows,
+                                                    return_generated=True)
+                    if rows != "auto":
+                        assert gen.row_stream == rows, (key, gen.row_stream)
+                    row_streamed[key] = gen.row_stream
+                    modules.append(dict(name=key, path=rs, kind="forward", xs=xs, shape=xs.shape[1:],
+                                        out_map=out_map, dtype=dtype))
+                    info[key] = info[name]
+                    cpp_models.append(dict(name=key, path=path, xs=xs, streaming=False, dtype=dtype,
+                                           args=["--row-stream"] + ([] if rows == "auto" else [str(rows)])))
             if sequence:
                 key = f"{name}_blob"
                 rs = os.path.join(tmp, f"{key}.rs")
@@ -1327,6 +1398,7 @@ def main():
         bad += detection_checks(tmp)
         bad += fomo_checks(tmp, got["fomo"])
         bad += uncertainty_checks(tmp, got)
+        bad += row_stream_refusals(tmp)
         # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the
         # two tables differ in two reciprocal entries these models' rows do
         # not reach, so the outputs alone would not tell them apart.
@@ -1363,6 +1435,7 @@ def main():
             key = m["name"]
             name = (key.removesuffix("_local").removesuffix("_step").removesuffix("_blob").removesuffix("_decoded")
                     .removesuffix("_palette").removesuffix("_overlap_all1").removesuffix("_overlap_all2"))
+            name = re.sub(r"_rows(auto|\d+)$", "", name)
             ops = info[key]
             cpp_key = key if m["kind"] != "local" else name
             ok = got[key] == cpp[cpp_key]
@@ -1389,6 +1462,13 @@ def main():
                 notes.append(f"weights {ours.group(1) if ours else '?'} bytes, "
                              f"{'the same as' if same else 'DIFFERENT from'} TFLite Micro's compressed "
                              f"{lut_bytes[key]}")
+            if key in row_streamed:
+                # A row-streamed stage changes where values live, not what
+                # they are.
+                same = got[key] == got[name]
+                ok = ok and same
+                notes.append(f"stage of {row_streamed[key]} layers, "
+                             f"{'IDENTICAL' if same else 'DIFFERENT'} to the model without one")
             if m["kind"] == "step":
                 # From the window's last frame on, each streamed output is the
                 # whole-window model's for the window ending at that frame.
