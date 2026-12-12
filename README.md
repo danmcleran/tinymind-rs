@@ -62,9 +62,9 @@ built for the same boards with the same models, inputs and compiler settings:
   (ResNet-8) models, translated from TFLite: the C++'s output hashes, in 108 ms
   and 588 ms, 31% fewer cycles than the C++'s portable build for each.
 - A 256-point 16-bit FFT (`int8::QFft1D`) gives tinymind (C++)'s spectrum hash, in 41,989 cycles
-  on the M4F and 91,426 on the M0+: about half and 10% fewer than the best
-  gcc `-O3` build of the C++. The real-input FFT of 256 real samples takes
-  23,083 and 55,823.
+  on the M4F and 91,426 on the M0+: 16% and 26% fewer than the C++'s
+  `-O3` build. The real-input FFT of 256 real samples takes 23,083 and
+  55,823, 4% and 7% fewer.
 - XOR trained on the board reproduces the desktop weight trajectory bit for bit.
 - Head-only fine-tuning: a `DenseHead` adapts to 30 labelled samples (30
   epochs) in 82 ms on the M4F and 1.41 s on the M0+, with tinymind (C++)'s
@@ -105,8 +105,10 @@ scheduler issue ([llvm/llvm-project#241851](https://github.com/llvm/llvm-project
 the results page lists the settings to measure. A third board, an STM32H753
 (Cortex-M7, 400 MHz), runs the same images built for the Cortex-M7 with every
 output hash matching, in about half the F411's cycles on most workloads
-(the int8 digits MLP 7,837, the MLPerf DS-CNN 5,190,669); tinymind (C++) is not
-measured on it. Results and method:
+(the int8 digits MLP 7,837, the MLPerf DS-CNN 5,190,669), and in fewer cycles
+than tinymind (C++)'s portable build on the same board for every inference
+model (DS-CNN 45% fewer); the C++ SMLAD build stays faster on all but the
+KWS-shaped network. Results and method:
 [On-board results](https://danmcleran.github.io/tinymind-rs/benchmarks) and
 `bench/`.
 

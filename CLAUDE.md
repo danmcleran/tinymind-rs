@@ -293,8 +293,8 @@ fixed the docs that produced them).
 
 `bench/` is a separate firmware crate (not published; CI only builds it) for Dan's
 NUCLEO-F411RE (Cortex-M4F) and NUCLEO-L031K6 (Cortex-M0+), both on USB, and a
-NUCLEO-H753ZI (Cortex-M7, added 2026-12-12; no C++ counterpart, so its figures
-stand beside the F411's only; `bench/run.sh h753`, not in the default set);
+NUCLEO-H753ZI (Cortex-M7, added 2026-12-12; tinymind's H753 figures since its
+#381; `bench/run.sh h753`, not in the default set);
 `bench/run.sh` builds, flashes and reads the results, which must hash-match
 tinymind's. Rerun it after changing arithmetic and update the tables in
 `bench/README.md`. Two things bite without touching `bench/`: the L031 anomaly
