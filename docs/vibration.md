@@ -16,26 +16,27 @@ The `vibration_anomaly` example is a port of tinymind (C++)'s [vibration anomaly
 - **Calibrate** (60 s): the trainer freezes the centroids and measures each cluster's radius.
 - **Threshold** (60 s): the largest score seen on normal running, times 1.25, becomes the alarm threshold.
 - **Test**: normal running, then three faults whose severity grows from nothing to full over 60 s each, with normal running between them: an outer-race bearing defect (impacts ringing a 900 Hz resonance), imbalance (the shaft-speed component grows to three times its normal size) and mechanical looseness (half-order and high-order harmonics).
-- For comparison, the same trainer with feature weighting off (a plain Euclidean distance) learns alongside, and an `int8::QDiagGaussianAnomaly` with one component is fitted on the host to the same learning frames (`calibration::build_diag_gaussian_anomaly`). All three are thresholded the same way. Every step up to the k-means score is integer arithmetic.
+- For comparison, the same trainer with feature weighting off (a plain Euclidean distance) learns alongside, and two Gaussians with one component each are fitted on the host to the same learning frames: an `int8::QDiagGaussianAnomaly` (`calibration::build_diag_gaussian_anomaly`) and an `int8::QGaussianAnomaly` with a full covariance matrix (`calibration::build_gaussian_anomaly`). The features sum to about zero, since the frame's mean band is subtracted, so the covariance is nearly singular; a regularization of 0.01 LSB² on every variance keeps it invertible. All four detectors are thresholded the same way, and every score is integer arithmetic.
 
 ## Run it
 
 ```bash
 cargo run --release --features std --example vibration_anomaly -- output
+cargo run --release --features std --example vibration_anomaly -- output 13   # another machine
 ```
 
-It writes the same files the C++ example writes, byte for byte, and the same report. One line of the report differs by design: the trainer takes 1,248 bytes of RAM here and 1,264 in the C++, where the field order needs more padding.
+The second argument is the machine's seed (default 11, as the C++ example's, which takes it as its only argument). For each seed it writes the same files the C++ example writes, byte for byte, and the same report. One line of the report differs by design: the trainer takes 1,248 bytes of RAM here and 1,264 in the C++, where the field order needs more padding.
 
 | File | Contents |
 |---|---|
-| `vibration_anomaly.csv` | Every test frame's three scores and thresholds |
+| `vibration_anomaly.csv` | Every test frame's four scores and thresholds |
 | `vibration_anomaly_summary.csv` | Per detector and condition: frames, AUC, alarm rate and the severity at the first sustained alarm |
 
 ## Output
 
 ![Anomaly score over threshold through the test run, alarm rates per fault, and the severity at the first sustained alarm]({{ site.baseurl }}/assets/plots/vibration_anomaly.png)
 
-Learned from 2,998 frames, the weighted k-means raises false alarms on 0.17% of 3,000 normal frames. It flags the bearing defect on 92.9% of its frames (AUC 0.985) and sustains an alarm from 8% severity, imbalance on 69.0% (AUC 0.943) from 36%, and looseness on 84.5% (AUC 0.961) from 16%. The Euclidean k-means never alarms on imbalance (AUC 0.761): that fault changes a few low-frequency bands, and an unweighted distance over 32 features loses the change among bands that vary a lot in normal running. With the weights, a band that is normally steady counts for more when it moves. The host-fitted Gaussian performs like the weighted k-means. The on-device state is the 1,248-byte trainer and the 1,028-byte log-mel workspace.
+Learned from 2,998 frames, the weighted k-means raises false alarms on 0.17% of 3,000 normal frames. It flags the bearing defect on 92.9% of its frames (AUC 0.985) and sustains an alarm from 8% severity, imbalance on 69.0% (AUC 0.943) from 36%, and looseness on 84.5% (AUC 0.961) from 16%. The Euclidean k-means never alarms on imbalance (AUC 0.761): that fault changes a few low-frequency bands, and an unweighted distance over 32 features loses the change among bands that vary a lot in normal running. With the weights, a band that is normally steady counts for more when it moves. The diagonal Gaussian performs like the weighted k-means. The full-covariance Gaussian sees what both miss in imbalance: the fault moves bands that normally move together apart from each other, so it keeps 83.9% of those frames in alarm (AUC 0.965) and alarms from 17% severity, at a small cost on looseness (80.3%, AUC 0.957, from 22%) and with 0.10% false alarms. The on-device state is the 1,248-byte trainer and the 1,028-byte log-mel workspace.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 

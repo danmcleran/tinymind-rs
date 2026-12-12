@@ -1,16 +1,21 @@
-// tinymind's QKMeansAnomaly, QKMeansAnomalyTrainer, QDiagGaussianAnomaly and
-// buildQDiagGaussianAnomaly (cpp/qanomaly.hpp) on random tables and sample
+// tinymind's QKMeansAnomaly, QKMeansAnomalyTrainer, QDiagGaussianAnomaly,
+// buildQDiagGaussianAnomaly, QGaussianAnomaly and buildQGaussianAnomaly
+// (cpp/qanomaly.hpp) on random tables and sample
 // streams: scores on direct random tables (weighted, unweighted, unused
 // clusters, distances past 2^32); the trainer's state and scores after
 // learning clustered streams with different step caps and with feature
 // weighting on and off, including the edge cases (calibrating before any
 // sample, fewer samples than clusters, learning after calibration); the
-// Gaussian score on random tables and on tables built from random float fits.
+// Gaussian scores on random tables and on tables built from random float fits
+// (the full-covariance one also with squared rows past its 2^54 cap, a shift
+// of 0, a saturating bias, offsets clamped to +-2^30 and a singular
+// covariance).
 // tests/golden/qanomaly/stdout.txt is this program's output, and
 // tests/qanomaly_sweep.rs computes the same in Rust.
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #define TINYMIND_ENABLE_FLOAT 1
 #define TINYMIND_ENABLE_STD 1
@@ -325,6 +330,153 @@ static void gaussians(const char* name)
     }
 }
 
+// The full-covariance Gaussian: trials 0-2 on random tables (shifts 0 to 63,
+// entries and offsets at their extremes so squared rows pass the 2^54 cap, a
+// bias that saturates), 3-5 built from random fits (3 a
+// usual fit, 4 means far off the grid so the offsets clamp, 5 a rank-one
+// covariance without regularization). The builder writes into temporaries,
+// so a refused build keeps the previous tables. Large shapes run trials 0-2
+// only (their fits would not fit a device's RAM in the shared Rust sweep).
+template<std::size_t F, std::size_t K, int Trials = 6>
+static void fullGaussians(const char* name)
+{
+    constexpr std::size_t W = tinymind::QGaussianAnomaly<F, K>::WhiteningSize;
+    static int16_t whitening[K][W];
+    int32_t offset[K][F];
+    uint8_t shift[K];
+    int32_t bias[K];
+    for (int trial = 0; trial < Trials; ++trial)
+    {
+        if (trial < 3)
+        {
+            for (std::size_t k = 0; k < K; ++k)
+            {
+                for (std::size_t e = 0; e < W; ++e)
+                {
+                    const uint32_t r = next();
+                    whitening[k][e] = (trial == 2) ? static_cast<int16_t>((r >> 31) ? -32767 : 32767)
+                                                   : static_cast<int16_t>(static_cast<int16_t>(r >> 16) / 16);
+                }
+                for (std::size_t f = 0; f < F; ++f)
+                {
+                    const uint32_t r = next();
+                    offset[k][f] = (trial == 2) ? ((r >> 31) ? -1073741824 : 1073741824)
+                                                : static_cast<int32_t>(r >> 12) - 524288;
+                }
+                const uint32_t r = next();
+                // Trial 0 within the builder's range (shifts 1 to 53), 1 any
+                // shift up to 63, 2 large shifts that bring capped rows back
+                // into range.
+                shift[k] = static_cast<uint8_t>((trial == 0) ? 20u + (r >> 27) : ((trial == 1) ? (r >> 26) : 33u + (r >> 27)));
+                bias[k] = (trial == 1) ? static_cast<int32_t>(nextU32()) : static_cast<int32_t>(next() >> 20) - 2048;
+            }
+            if (trial == 1)
+            {
+                shift[0] = 0;
+            }
+            if (trial == 2)
+            {
+                bias[0] = INT32_MAX;
+            }
+        }
+        else
+        {
+            static double fm[K][F];
+            static double fc[K][F][F];
+            static double a[F][F];
+            double fw[K];
+            const float scale = static_cast<float>(0.01 + nextUnit());
+            const int32_t zp = static_cast<int32_t>(next() >> 26) - 32;
+            double total = 0.0;
+            for (std::size_t k = 0; k < K; ++k)
+            {
+                for (std::size_t f = 0; f < F; ++f)
+                {
+                    fm[k][f] = (nextUnit() - 0.5) * ((trial == 4) ? 1e12 : 200.0) * scale;
+                }
+                // Sigma = A A^T / F plus a little on the diagonal, or (trial
+                // 5) v v^T with v the first column of A.
+                for (std::size_t i = 0; i < F; ++i)
+                {
+                    for (std::size_t j = 0; j < F; ++j)
+                    {
+                        a[i][j] = (nextUnit() - 0.5) * 20.0 * scale;
+                    }
+                }
+                for (std::size_t i = 0; i < F; ++i)
+                {
+                    for (std::size_t j = 0; j < F; ++j)
+                    {
+                        double v = 0.0;
+                        if (trial == 5)
+                        {
+                            v = a[i][0] * a[j][0];
+                        }
+                        else
+                        {
+                            for (std::size_t m = 0; m < F; ++m)
+                            {
+                                v += a[i][m] * a[j][m];
+                            }
+                            v /= static_cast<double>(F);
+                            if (i == j)
+                            {
+                                v += nextUnit() * scale * scale;
+                            }
+                        }
+                        fc[k][i][j] = v;
+                    }
+                }
+                fw[k] = 0.05 + nextUnit();
+                total += fw[k];
+            }
+            for (std::size_t k = 0; k < K; ++k)
+            {
+                fw[k] /= total;
+            }
+            const double reg = (trial == 5) ? 0.0 : 0.01;
+            static double workspace[F * (F + 1)];
+            static int16_t w2[K][W];
+            int32_t o2[K][F];
+            uint8_t s2[K];
+            int32_t b2[K];
+            if (tinymind::buildQGaussianAnomaly(K, F, &fm[0][0], &fc[0][0][0], fw, scale, zp, reg, workspace,
+                                                &w2[0][0], &o2[0][0], s2, b2))
+            {
+                std::memcpy(whitening, w2, sizeof(whitening));
+                std::memcpy(offset, o2, sizeof(offset));
+                std::memcpy(shift, s2, sizeof(shift));
+                std::memcpy(bias, b2, sizeof(bias));
+                std::printf("fullgaussian %s trial=%d built whitening=%08x offset=%08x shift=", name, trial,
+                            hashBytes(whitening, sizeof(whitening)), hashBytes(offset, sizeof(offset)));
+                for (std::size_t k = 0; k < K; ++k)
+                {
+                    std::printf("%s%u", (k == 0) ? "" : ",", static_cast<unsigned>(shift[k]));
+                }
+                std::printf(" bias=");
+                for (std::size_t k = 0; k < K; ++k)
+                {
+                    std::printf("%s%d", (k == 0) ? "" : ",", bias[k]);
+                }
+                std::printf("\n");
+            }
+            else
+            {
+                std::printf("fullgaussian %s trial=%d refused\n", name, trial);
+            }
+        }
+        const tinymind::QGaussianAnomaly<F, K> model = {&whitening[0][0], &offset[0][0], shift, bias};
+        std::printf("fullgaussian %s trial=%d scores=", name, trial);
+        for (int s = 0; s < 12; ++s)
+        {
+            int8_t x[F];
+            drawSample<F>(x, s);
+            std::printf("%s%d", (s == 0) ? "" : ",", model.score(x));
+        }
+        std::printf("\n");
+    }
+}
+
 int main()
 {
     directKMeans<1, 1>("1x1");
@@ -339,5 +491,11 @@ int main()
     gaussians<1, 1>("1x1");
     gaussians<4, 3>("4x3");
     gaussians<32, 2>("32x2");
+    fullGaussians<1, 1>("1x1");
+    fullGaussians<2, 1>("2x1");
+    fullGaussians<3, 2>("3x2");
+    fullGaussians<8, 3>("8x3");
+    fullGaussians<32, 1>("32x1");
+    fullGaussians<255, 1, 3>("255x1");
     return 0;
 }

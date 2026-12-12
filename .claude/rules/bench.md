@@ -443,3 +443,16 @@ moved: F411 pool flash 8,828 -> 8,708, SRAM 7,751 -> 7,724, inline 1,680
 pool 16-aligned both times), SRAM 3,345 -> 3,363; H753 pool 5,520 -> 5,522,
 inline 812 -> 814, subset 2,323 / 2,324 -> 2,359 / 2,396, pool RAM 5,790
 -> 5,702; L031 unchanged but quantize. Raw: scratchpad `qprobe*/`, `qfinal/`.
+
+2026-12-12, full-covariance Gaussian in the `features` workload (tinymind
+#375): `full_gaussian_score_32x1` (`QGaussianAnomaly<32, 1, 528>`, tables
+kFull* and HASH_FULL_GAUSSIAN 0xAF586801 from tables.h via build.rs; the
+host test builds the same tables from the 400 learning samples' population
+covariance, first run). All three boards, every hash: F411 5,332 (C++ -O3
+5,683), L031 12,039 (12,153), H753 2,501 (2,417); see int8.md for the
+two-row form. Same run, other features cells (layout moves): F411 logmel
+43,626, mfcc 2,448, kmeans 3,702, gaussian 1,782, learn 2,729; L031 kmeans
+24,672, gaussian 12,170, learn 30,241 (mel unchanged); H753 logmel 21,292,
+mfcc 995, kmeans 1,737, gaussian 792, learn 1,616. C++ F411/L031 figures
+refreshed to #375's raw files (moved by 1-16 cycles). Text F411 35,048,
+L031 24,548 / 25,112, H753 35,576. Raw: session scratchpad `feat/`.

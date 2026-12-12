@@ -1,7 +1,8 @@
 //! The features workload of tinymind (C++)'s `benchmarks/tier1_onboard`: a
 //! 256-sample log-mel frame (32 bands, pre-emphasis 0.97) and its 13 MFCCs,
-//! k-means (32 features, 8 clusters) and Gaussian (4 components) anomaly
-//! scores, and k-means learning steps, on `tests/sweeps/features_bench.rs`.
+//! k-means (32 features, 8 clusters), Gaussian (4 components) and
+//! full-covariance Gaussian (1 component) anomaly scores, and k-means
+//! learning steps, on `tests/sweeps/features_bench.rs`.
 //! The tables are tinymind (C++)'s (tests/golden/features/tables.h, which
 //! tests/features_bench.rs checks this crate's calibration reproduces), and
 //! each workload's hash over its inputs must equal the one gen_tables.cpp
@@ -54,6 +55,13 @@ static GAUSSIAN: Gaussian<'static> = Gaussian {
     precision: &GAUSS_PRECISION,
     bias: &GAUSS_BIAS,
 };
+#[cfg(feature = "features-anomaly")]
+static FULL_GAUSSIAN: FullGaussian<'static> = FullGaussian {
+    whitening: &FULL_WHITENING,
+    offset: &FULL_OFFSET,
+    shift: &FULL_SHIFT,
+    bias: &FULL_BIAS,
+};
 
 fn report(out: &mut Uart, name: &str, t: [u32; REPS], matched: bool) {
     let (min, med, max) = median(t);
@@ -102,7 +110,7 @@ fn run_mel_workloads(out: &mut Uart) {
 
 #[cfg(feature = "features-anomaly")]
 fn run_anomaly_workloads(out: &mut Uart) {
-    let h = hash_scores(&KMEANS, &GAUSSIAN);
+    let h = hash_scores(&KMEANS, &GAUSSIAN, &FULL_GAUSSIAN);
     let features: [[i8; FEATURES]; FRAMES] = core::array::from_fn(|s| make_features(s as u32 + 1));
     let mut t = [0u32; REPS];
     for (r, slot) in t.iter_mut().enumerate() {
@@ -120,6 +128,19 @@ fn run_anomaly_workloads(out: &mut Uart) {
         *slot = board::cycles().wrapping_sub(a);
     }
     report(out, "gaussian_score_32x4", t, h[1] == HASH_GAUSSIAN);
+
+    for (r, slot) in t.iter_mut().enumerate() {
+        let x = &features[r % FRAMES];
+        let a = board::cycles();
+        black_box(run_full_gaussian(black_box(&FULL_GAUSSIAN), x));
+        *slot = board::cycles().wrapping_sub(a);
+    }
+    report(
+        out,
+        "full_gaussian_score_32x1",
+        t,
+        h[2] == HASH_FULL_GAUSSIAN,
+    );
 
     // Learning: the clusters are seeded first, so every timed call is a full
     // update (nearest centroid, then a step towards the sample).

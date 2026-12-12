@@ -300,19 +300,25 @@ g++ -g -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/vibration
   "$TINYMIND_DIR/examples/vibration_anomaly/vibration_anomaly.cpp" \
   -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
   -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
-(cd "$TMP/vibration/cpp" && ../vibration_anomaly > stdout.txt)
-"$ROOT/target/release/examples/vibration_anomaly" "$TMP/vibration/rust" > "$TMP/vibration/rust/stdout.txt"
-for side in cpp rust; do
-  sed 's/k-means trainer [0-9]* bytes/k-means trainer N bytes/' "$TMP/vibration/$side/stdout.txt" \
-    > "$TMP/vibration/$side/stdout.masked.txt"
-done
-for f in stdout.masked.txt vibration_anomaly.csv vibration_anomaly_summary.csv; do
-  if cmp -s "$TMP/vibration/cpp/$f" "$TMP/vibration/rust/$f"; then
-    same "vibration_anomaly $f"
-  else
-    echo "DIFFERENT  vibration_anomaly $f"
-    status=1
-  fi
+# The default machine (seed 11) and another (13): the seed is an argument
+# of both programs (the C++ its only one, Rust's after the output directory).
+for seed in 11 13; do
+  mkdir -p "$TMP/vibration/cpp$seed" "$TMP/vibration/rust$seed"
+  (cd "$TMP/vibration/cpp$seed" && ../vibration_anomaly "$seed" > stdout.txt)
+  "$ROOT/target/release/examples/vibration_anomaly" "$TMP/vibration/rust$seed" "$seed" \
+    > "$TMP/vibration/rust$seed/stdout.txt"
+  for side in cpp rust; do
+    sed 's/k-means trainer [0-9]* bytes/k-means trainer N bytes/' "$TMP/vibration/$side$seed/stdout.txt" \
+      > "$TMP/vibration/$side$seed/stdout.masked.txt"
+  done
+  for f in stdout.masked.txt vibration_anomaly.csv vibration_anomaly_summary.csv; do
+    if cmp -s "$TMP/vibration/cpp$seed/$f" "$TMP/vibration/rust$seed/$f"; then
+      same "vibration_anomaly seed $seed $f"
+    else
+      echo "DIFFERENT  vibration_anomaly seed $seed $f"
+      status=1
+    fi
+  done
 done
 
 echo "== maze"

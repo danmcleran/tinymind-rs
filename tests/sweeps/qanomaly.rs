@@ -1,19 +1,41 @@
 // The anomaly-score sweep, shared by tests/qanomaly_sweep.rs (on the host,
 // against tinymind (C++)'s output, with
-// calibration::build_diag_gaussian_anomaly) and bench/src/sweeps.rs (on
-// Cortex-M, against the same golden; the built Gaussians are only hashed
-// there, so their trials run on the host only). no_std and allocation-free.
+// calibration::build_diag_gaussian_anomaly and build_gaussian_anomaly) and
+// bench/src/sweeps.rs (on Cortex-M, against the same golden; the built
+// Gaussians are only hashed there, so their trials run on the host only). no_std and allocation-free.
 // The C++ is scripts/cpp/anomaly_sweep.cpp.
 
 use core::fmt::Write;
 
-use tinymind::int8::{QDiagGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer};
+use tinymind::int8::{
+    QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer,
+};
 
 /// The means, precisions and biases of a built diagonal Gaussian.
 pub type Gaussian<const F: usize, const K: usize> = ([[i8; F]; K], [[u32; F]; K], [i32; K]);
 
+/// The whitening, offsets, shifts and biases of a built full-covariance
+/// Gaussian.
+pub type FullGaussian<const F: usize, const K: usize, const W: usize> =
+    ([[i16; W]; K], [[i32; F]; K], [u8; K], [i32; K]);
+
 /// What the sweep needs from `int8::calibration` (std only).
 pub trait Calibrate {
+    /// `build_gaussian_anomaly(...)`: `None` when it refuses, and on the
+    /// device, which skips the built trials' lines.
+    #[allow(clippy::too_many_arguments)]
+    fn full_gaussian<const F: usize, const K: usize, const W: usize>(
+        &mut self,
+        means: &[[f64; F]; K],
+        covariances: &[[[f64; F]; F]; K],
+        weights: &[f64; K],
+        scale: f32,
+        zero_point: i32,
+        regularization: f64,
+    ) -> Option<FullGaussian<F, K, W>>;
+    /// Whether `full_gaussian` builds (the host) or not (the device): the
+    /// sweep prints a built trial's table line only when it does.
+    fn builds(&self) -> bool;
     /// `build_diag_gaussian_anomaly(...)`; `None` skips the built trials.
     fn gaussian<const F: usize, const K: usize>(
         &mut self,
@@ -295,6 +317,135 @@ fn gaussians<const F: usize, const K: usize>(
     }
 }
 
+/// The full-covariance Gaussian, as scripts/cpp/anomaly_sweep.cpp's
+/// `fullGaussians`: trials 0-2 on random tables, 3-5 (`TRIALS` 6) built from
+/// random fits; a refused build keeps the previous tables.
+fn full_gaussians<const F: usize, const K: usize, const W: usize, const TRIALS: usize>(
+    out: &mut impl Write,
+    rng: &mut Rng,
+    cal: &mut impl Calibrate,
+    name: &str,
+) {
+    let mut whitening = [[0i16; W]; K];
+    let mut offset = [[0i32; F]; K];
+    let mut shift = [0u8; K];
+    let mut bias = [0i32; K];
+    for trial in 0..TRIALS {
+        if trial < 3 {
+            for k in 0..K {
+                for w in whitening[k].iter_mut() {
+                    let r = rng.next();
+                    *w = match trial {
+                        2 if r >> 31 != 0 => -32767,
+                        2 => 32767,
+                        _ => ((r >> 16) as u16 as i16) / 16,
+                    };
+                }
+                for o in offset[k].iter_mut() {
+                    let r = rng.next();
+                    *o = match trial {
+                        2 if r >> 31 != 0 => -1_073_741_824,
+                        2 => 1_073_741_824,
+                        _ => (r >> 12) as i32 - 524_288,
+                    };
+                }
+                let r = rng.next();
+                shift[k] = match trial {
+                    0 => 20 + (r >> 27),
+                    1 => r >> 26,
+                    _ => 33 + (r >> 27),
+                } as u8;
+                bias[k] = if trial == 1 {
+                    rng.u32() as i32
+                } else {
+                    (rng.next() >> 20) as i32 - 2048
+                };
+            }
+            if trial == 1 {
+                shift[0] = 0;
+            }
+            if trial == 2 {
+                bias[0] = i32::MAX;
+            }
+        } else {
+            let mut fm = [[0f64; F]; K];
+            let mut fc = [[[0f64; F]; F]; K];
+            let mut a = [[0f64; F]; F];
+            let mut fw = [0f64; K];
+            let scale = (0.01 + rng.unit()) as f32;
+            let s = f64::from(scale);
+            let zp = (rng.next() >> 26) as i32 - 32;
+            let mut total = 0.0;
+            for k in 0..K {
+                for m in fm[k].iter_mut() {
+                    *m = (rng.unit() - 0.5) * if trial == 4 { 1e12 } else { 200.0 } * s;
+                }
+                for row in a.iter_mut() {
+                    for v in row.iter_mut() {
+                        *v = (rng.unit() - 0.5) * 20.0 * s;
+                    }
+                }
+                for i in 0..F {
+                    for j in 0..F {
+                        let mut v = 0.0;
+                        if trial == 5 {
+                            v = a[i][0] * a[j][0];
+                        } else {
+                            for m in 0..F {
+                                v += a[i][m] * a[j][m];
+                            }
+                            v /= F as f64;
+                            if i == j {
+                                v += rng.unit() * s * s;
+                            }
+                        }
+                        fc[k][i][j] = v;
+                    }
+                }
+                fw[k] = 0.05 + rng.unit();
+                total += fw[k];
+            }
+            for w in fw.iter_mut() {
+                *w /= total;
+            }
+            let reg = if trial == 5 { 0.0 } else { 0.01 };
+            match cal.full_gaussian::<F, K, W>(&fm, &fc, &fw, scale, zp, reg) {
+                Some(built) => {
+                    (whitening, offset, shift, bias) = built;
+                    let w_bytes = whitening.iter().flatten().flat_map(|v| v.to_le_bytes());
+                    let o_bytes = offset.iter().flatten().flat_map(|v| v.to_le_bytes());
+                    writeln!(
+                        out,
+                        "fullgaussian {name} trial={trial} built whitening={:08x} offset={:08x} shift={} bias={}",
+                        hash_bytes(w_bytes, FNV),
+                        hash_bytes(o_bytes, FNV),
+                        join(shift),
+                        join(bias)
+                    )
+                    .unwrap();
+                }
+                None if cal.builds() => {
+                    writeln!(out, "fullgaussian {name} trial={trial} refused").unwrap();
+                }
+                None => {}
+            }
+        }
+        let model: QGaussianAnomaly<'_, F, K, W> = QGaussianAnomaly {
+            whitening: &whitening,
+            offset: &offset,
+            shift: &shift,
+            bias: &bias,
+        };
+        let scores: [i32; 12] = core::array::from_fn(|s| model.score(&sample::<F>(rng, s)));
+        writeln!(
+            out,
+            "fullgaussian {name} trial={trial} scores={}",
+            join(scores)
+        )
+        .unwrap();
+    }
+}
+
 /// The whole sweep, in the golden's order.
 pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
     let rng = &mut Rng(1);
@@ -310,4 +461,10 @@ pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
     gaussians::<1, 1>(out, rng, cal, "1x1");
     gaussians::<4, 3>(out, rng, cal, "4x3");
     gaussians::<32, 2>(out, rng, cal, "32x2");
+    full_gaussians::<1, 1, 1, 6>(out, rng, cal, "1x1");
+    full_gaussians::<2, 1, 3, 6>(out, rng, cal, "2x1");
+    full_gaussians::<3, 2, 6, 6>(out, rng, cal, "3x2");
+    full_gaussians::<8, 3, 36, 6>(out, rng, cal, "8x3");
+    full_gaussians::<32, 1, 528, 6>(out, rng, cal, "32x1");
+    full_gaussians::<255, 1, 32640, 3>(out, rng, cal, "255x1");
 }

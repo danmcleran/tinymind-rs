@@ -135,6 +135,10 @@ fn features_tables() -> String {
         ("GAUSS_MEANS", "kGaussMeans", "i8", 32),
         ("GAUSS_PRECISION", "kGaussPrecision", "u32", 32),
         ("GAUSS_BIAS", "kGaussBias", "i32", 0),
+        ("FULL_WHITENING", "kFullWhitening", "i16", 528),
+        ("FULL_OFFSET", "kFullOffset", "i32", 32),
+        ("FULL_SHIFT", "kFullShift", "u8", 0),
+        ("FULL_BIAS", "kFullBias", "i32", 0),
         // The digits workloads' 8 test digits (pixels 0..16).
         ("DIGIT_PIXELS", "kDigitPixels", "u8", 64),
         // The digits model's weight blob, which the digits-blob image binds.
@@ -192,6 +196,7 @@ fn features_tables() -> String {
         "HASH_MFCC",
         "HASH_KMEANS",
         "HASH_GAUSSIAN",
+        "HASH_FULL_GAUSSIAN",
         "HASH_LEARN",
         "HASH_INT8",
         "HASH_INT4",

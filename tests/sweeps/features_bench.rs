@@ -1,6 +1,7 @@
 // The features workload of tinymind (C++)'s benchmarks/tier1_onboard
 // (tier1_common.hpp): a 256-sample log-mel frame (32 bands) and its 13 MFCCs,
-// k-means and Gaussian anomaly scores over 32 features, and k-means learning
+// k-means and both Gaussian anomaly scores (diagonal and full covariance) over
+// 32 features, and k-means learning
 // steps, on the same synthetic inputs and with the same hashes. Shared by
 // tests/features_bench.rs (on the host, with tables this crate builds, against
 // the golden tables and hashes tinymind (C++)'s gen_tables.cpp writes) and
@@ -8,8 +9,8 @@
 // allocation-free.
 
 use tinymind::int8::{
-    QDiagGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QMelWorkspace,
-    QMfcc,
+    QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer,
+    QLogMelSpectrogram, QMelWorkspace, QMfcc,
 };
 
 /// Inputs per workload, cycled through the timed runs.
@@ -30,6 +31,9 @@ pub type Mfcc<'a> = QMfcc<'a, BANDS, COEFFS>;
 pub type KMeans<'a> = QKMeansAnomaly<'a, FEATURES, CLUSTERS>;
 pub type Trainer = QKMeansAnomalyTrainer<FEATURES, CLUSTERS>;
 pub type Gaussian<'a> = QDiagGaussianAnomaly<'a, FEATURES, COMPONENTS>;
+/// Entries in the full Gaussian's whitening triangle.
+pub const WHITENING: usize = FEATURES * (FEATURES + 1) / 2;
+pub type FullGaussian<'a> = QGaussianAnomaly<'a, FEATURES, 1, WHITENING>;
 pub type Workspace = QMelWorkspace<MEL_N, BINS>;
 
 fn lcg(state: &mut u32) -> u32 {
@@ -105,6 +109,11 @@ pub fn run_gaussian(g: &Gaussian<'_>, x: &[i8; FEATURES]) -> i32 {
 }
 
 #[inline(never)]
+pub fn run_full_gaussian(g: &FullGaussian<'_>, x: &[i8; FEATURES]) -> i32 {
+    g.score(x)
+}
+
+#[inline(never)]
 pub fn run_learn(trainer: &mut Trainer, x: &[i8; FEATURES]) {
     trainer.learn(x);
 }
@@ -131,15 +140,16 @@ pub fn hash_mel(
     h
 }
 
-/// The k-means and Gaussian hashes over the `FRAMES` inputs (the last two of
-/// C++ `hashFeatures`).
+/// The k-means, Gaussian and full-Gaussian hashes over the `FRAMES` inputs
+/// (the last three of C++ `hashFeatures`).
 #[inline(never)]
-pub fn hash_scores(km: &KMeans<'_>, gauss: &Gaussian<'_>) -> [u32; 2] {
-    let mut h = [FNV_OFFSET; 2];
+pub fn hash_scores(km: &KMeans<'_>, gauss: &Gaussian<'_>, full: &FullGaussian<'_>) -> [u32; 3] {
+    let mut h = [FNV_OFFSET; 3];
     for s in 0..FRAMES as u32 {
         let x = make_features(s + 1);
         h[0] = fnv(h[0], [run_kmeans(km, &x).to_le_bytes()]);
         h[1] = fnv(h[1], [run_gaussian(gauss, &x).to_le_bytes()]);
+        h[2] = fnv(h[2], [run_full_gaussian(full, &x).to_le_bytes()]);
     }
     h
 }

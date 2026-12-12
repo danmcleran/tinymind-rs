@@ -7,7 +7,33 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- `int8::QGaussianAnomaly`, tinymind (C++) v26.0's full-covariance Gaussian
+  anomaly score: the negative log-likelihood of an int8 feature vector under
+  its most likely component of a Gaussian mixture with full covariance
+  matrices, in Q8 nats, with integer arithmetic only. Each component stores
+  the lower triangle of its whitening matrix (the inverse Cholesky factor)
+  as int16 under one power-of-two scale, so the const parameter `W` is
+  `F * (F + 1) / 2`, and an int32 offset per row, which keeps the mean off
+  the int8 grid. Unlike `QDiagGaussianAnomaly` it sees a sample whose
+  features stay in range but no longer move together.
+  `int8::calibration::build_gaussian_anomaly` builds the tables from a float
+  fit (for example scikit-learn's `GaussianMixture` with
+  `covariance_type="full"`), with a regularization added to every variance;
+  it returns `None` for a covariance that is not positive definite. Checked
+  against tinymind (C++) on random and built tables; on the boards the score
+  over 32 features takes 5,332 cycles on the Cortex-M4F (the C++ 5,683),
+  12,039 on the Cortex-M0+ (12,153) and 2,501 on the Cortex-M7 (2,417).
+
 ### Changed
+
+- The `vibration_anomaly` example adds the full-covariance Gaussian as a
+  fourth detector (columns `fullcov_score` and `fullcov_threshold` in
+  `vibration_anomaly.csv`, rows `fullcov` in the summary) and takes the
+  machine's seed as an optional second argument, as tinymind (C++) v26.0's
+  example does. On the default machine it keeps 83.9% of the imbalance
+  fault's frames in alarm, against 69.1% for the diagonal Gaussian.
 
 - The tree importer's generated `quantize_features` makes no float
   comparison: it takes the rounding's sign from the bits of the value and

@@ -284,7 +284,9 @@
 //! [`QKMeansAnomalyTrainer`] learns the centroids, the feature weights and the
 //! radii on the device, one normal sample at a time, with no float and no
 //! buffered data. [`QDiagGaussianAnomaly`] scores the negative log-likelihood
-//! under a diagonal Gaussian mixture fitted on the host.
+//! under a diagonal Gaussian mixture fitted on the host, and
+//! [`QGaussianAnomaly`] under one with full covariance matrices, which also
+//! sees a sample that breaks the correlations between features.
 //!
 //! # Equivalence with tinymind (C++)
 //!
@@ -322,7 +324,7 @@ pub mod uncertainty;
 pub mod weight_blob;
 
 pub use add::{QAdd, QAddBroadcast, QSub, QSubBroadcast, Tensor};
-pub use anomaly::{QDiagGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer};
+pub use anomaly::{QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer};
 pub use compose::{QConcat, QConcatSlice, QConcatSliceRequantized, QMul, QMulBroadcast, QPad2D};
 pub use conv::{
     QConv2D, QConv2DPerChannel, QDepthwiseConv2D, QPointwiseConv2D, QPointwiseConv2DPerChannel,

@@ -11,3 +11,7 @@ gaussian,normal,3000,,0.0013,
 gaussian,bearing,1500,0.9844,0.9267,0.0820
 gaussian,imbalance,1500,0.9457,0.6913,0.3620
 gaussian,looseness,1500,0.9643,0.8553,0.1640
+fullcov,normal,3000,,0.0010,
+fullcov,bearing,1500,0.9842,0.9153,0.1007
+fullcov,imbalance,1500,0.9646,0.8393,0.1687
+fullcov,looseness,1500,0.9573,0.8033,0.2187

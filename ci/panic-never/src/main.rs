@@ -17,8 +17,8 @@ use tinymind::int8::{
     QConcatSliceRequantized, QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized,
     QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4, QDensePalettized, QDensePerChannel,
     QDepthwiseConv2D, QDepthwiseConv2DInt4, QDepthwiseConv2DPalettized, QDiagGaussianAnomaly,
-    QFft1D, QFomoDecoder, QFomoDetection, QFomoWorkspace, QGlobalAvgPool2D, QGruCell,
-    QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QLstmCell, QLstmSequence,
+    QFft1D, QFomoDecoder, QFomoDetection, QFomoWorkspace, QGaussianAnomaly, QGlobalAvgPool2D,
+    QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QLstmCell, QLstmSequence,
     QMaxPool2D, QMelWorkspace, QMfcc, QMinMaxBroadcast, QMul, QMulBroadcast, QPRelu, QPad2D,
     QPointwiseConv2D, QPointwiseConv2DPerChannel, QRFft1D, QReduceMax, QResizeBilinear2D,
     QResizeNearest2D, QSlice, QSoftmax, QSub, QSubBroadcast, QSvdf, QTranspose, QTtaAdapter,
@@ -620,6 +620,22 @@ fn int8_anomaly<const F: usize, const K: usize>() {
         bias: &bias,
     });
     black_box(gaussian.score(&x));
+}
+
+/// The full-covariance Gaussian score, with every table and sample opaque
+/// (any shift, so past 64 bits too).
+fn int8_full_gaussian<const F: usize, const K: usize, const W: usize>() {
+    let whitening = black_box([[black_box(-32767i16); W]; K]);
+    let offset = black_box([[black_box(i32::MIN); F]; K]);
+    let shift = black_box([black_box(200u8); K]);
+    let bias = black_box([black_box(i32::MAX); K]);
+    let model: QGaussianAnomaly<'_, F, K, W> = black_box(QGaussianAnomaly {
+        whitening: &whitening,
+        offset: &offset,
+        shift: &shift,
+        bias: &bias,
+    });
+    black_box(model.score(&black_box([black_box(-128i8); F])));
 }
 
 /// The packed int4 layers, on both sides of the unpack threshold, with every
@@ -2158,6 +2174,8 @@ pub extern "C" fn _start() -> ! {
     int8_mel::<256, 128, 129, 32>();
     int8_anomaly::<1, 1>();
     int8_anomaly::<32, 8>();
+    int8_full_gaussian::<1, 1, 1>();
+    int8_full_gaussian::<32, 2, 528>();
     int8_int4();
     int16x8_layers();
     // The int8 recurrent cells: both cell-state types, an odd shape and a

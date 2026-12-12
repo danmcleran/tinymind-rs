@@ -151,17 +151,18 @@ The [anomaly-detection example]({{ site.baseurl }}/anomaly) on the boards: an 8-
 
 ## Log-mel front end and anomaly scores
 
-tinymind (C++)'s on-board features benchmark: one 256-sample log-mel frame (32 bands) and its 13 MFCCs, k-means and Gaussian anomaly scores over 32 int8 features, and one step of the k-means trainer that learns on the device, on tinymind (C++)'s synthetic inputs and tables; every hash matches tinymind (C++)'s. tinymind (C++)'s figures come from its own benchmark (gcc `-O3`). Measured 2026-11-25 (Rust 1.100.0).
+tinymind (C++)'s on-board features benchmark: one 256-sample log-mel frame (32 bands) and its 13 MFCCs, k-means, Gaussian and full-covariance Gaussian anomaly scores over 32 int8 features, and one step of the k-means trainer that learns on the device, on tinymind (C++)'s synthetic inputs and tables; every hash matches tinymind (C++)'s. tinymind (C++)'s figures come from its own benchmark (gcc `-O3`). Measured 2026-12-12 (Rust 1.100.0).
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
 |---|---:|---:|---:|---:|
-| Log-mel frame, 256 samples to 32 bands | **43,612** (436 µs) | 46,878 | **156,410** (4.89 ms) | 185,172 |
-| 13 MFCCs from 32 bands | **2,447** | 4,112 | **34,650** | 33,567 |
-| k-means score, 32 features, 8 clusters | **3,625** | 3,569 | **24,678** | 23,571 |
-| Gaussian score, 32 features, 4 components | **1,780** | 1,967 | **12,167** | 12,436 |
-| k-means learning step | **2,728** | 5,461 | **30,244** | 30,700 |
+| Log-mel frame, 256 samples to 32 bands | **43,626** (436 µs) | 46,862 | **156,410** (4.89 ms) | 185,172 |
+| 13 MFCCs from 32 bands | **2,448** | 4,112 | **34,650** | 33,567 |
+| k-means score, 32 features, 8 clusters | **3,702** | 3,568 | **24,672** | 23,570 |
+| Gaussian score, 32 features, 4 components | **1,782** | 1,966 | **12,170** | 12,435 |
+| Full-covariance Gaussian score, 32 features, 1 component | **5,332** | 5,683 | **12,039** | 12,153 |
+| k-means learning step | **2,729** | 5,461 | **30,241** | 30,702 |
 
-A frame every 128 samples at 3.2 kHz leaves 40 ms: the front end takes about 0.5 ms of it on the M4F and 4.9 ms on the M0+, and scoring or learning a frame under 1 ms on either (0.95 ms for a learning step on the M0+). The log-mel frame takes 7% (M4F) and 16% (M0+) fewer cycles than the C++; the k-means score 4 to 5% more. The learning step takes half the cycles on the M4F and the MFCCs 40% fewer, where LLVM unrolls their loops completely, which costs flash: the whole workload adds 20 KB to the F411 image, and on the L031 it is run as two images of 12 KB and 11 KB over the baseline. The details are in [`bench/README.md`](https://github.com/danmcleran/tinymind-rs/tree/master/bench).
+A frame every 128 samples at 3.2 kHz leaves 40 ms: the front end takes about 0.5 ms of it on the M4F and 4.9 ms on the M0+, and scoring or learning a frame under 1 ms on either (0.95 ms for a learning step on the M0+). The log-mel frame takes 7% (M4F) and 16% (M0+) fewer cycles than the C++; the k-means score 4 to 5% more; the full-covariance Gaussian 6% (M4F) and 1% (M0+) fewer. The learning step takes half the cycles on the M4F and the MFCCs 40% fewer, where LLVM unrolls their loops completely, which costs flash: the whole workload adds 21 KB to the F411 image, and on the L031 it is run as two images of 12 KB and 13 KB over the baseline. The details are in [`bench/README.md`](https://github.com/danmcleran/tinymind-rs/tree/master/bench).
 
 ## Digits model from ONNX, MobileNetV3 from TFLite
 
@@ -340,7 +341,7 @@ The same images on a NUCLEO-H753ZI (Cortex-M7 with a double-precision FPU, 400 M
 | MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 42,876,930 | 17,140,261 | 58,755,508 |
 | MLPerf streaming wake word, one frame per `step` | **143,914** | 186,258 | 105,810 | 274,092 |
 | detection, SSD shape | **2,392,415** | 2,399,863 | - | 4,873,167 |
-| log-mel frame | **21,343** | 27,028 | - | 43,612 |
+| log-mel frame | **21,292** | 27,028 | - | 43,626 |
 | 256-point FFT / real-input FFT | **25,318** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 |
 
 Most workloads take about half the F411's cycles. Against tinymind (C++)'s portable build the Rust takes fewer cycles on every inference model, by more than on the F411 for most of them (the MLP 27% fewer, the KWS-shaped network 49%, the DS-CNN 45%, ResNet-8 39%), and detection is level: on this core both sides run `double` arithmetic in hardware. The C++'s SMLAD build is faster on every model but the KWS-shaped network. Two kinds of workload gain less from the M7, in both languages: most `f32`-delta training backward passes take about as many cycles as on the F411. For the dense head the Rust's backward takes 12% (`f32`) and 13% (Q12.20) more cycles than the C++'s. The full table is in `bench/README.md`.
