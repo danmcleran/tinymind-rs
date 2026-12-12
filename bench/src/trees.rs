@@ -182,7 +182,7 @@ subset_nodes={SUBSET}"
         }),
     );
 
-    #[cfg(feature = "f411")]
+    #[cfg(any(feature = "f411", feature = "h753"))]
     {
         // The same ensemble over a copy of its arrays on the stack, in SRAM.
         let nodes = black_box(*gbdt::MODEL.nodes);

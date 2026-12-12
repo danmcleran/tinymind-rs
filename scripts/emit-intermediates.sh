@@ -22,8 +22,10 @@
 #       workload, built exactly as bench/run.sh builds it (LTO, one codegen
 #       unit, the same flags), into target/intermediates/arm/<board>/. Each
 #       image is one crate after LTO, so its files hold the library code too.
-#       Boards: f411 (Cortex-M4F, thumbv7em-none-eabihf) and l031 (Cortex-M0+,
-#       thumbv6m-none-eabi).
+#       Boards: f411 (Cortex-M4F, thumbv7em-none-eabihf), l031 (Cortex-M0+,
+#       thumbv6m-none-eabi) and h753 (Cortex-M7, thumbv7em-none-eabihf with
+#       target-cpu=cortex-m7, as bench/run.sh builds it; not in the default
+#       set).
 #
 # Environment:
 #   EMIT=asm,llvm-ir,mir     which forms (also: llvm-bc, obj)
@@ -67,8 +69,11 @@ collect() { # collect <dir> <built file stem> <dest dir> <name>
   local ext src
   mkdir -p "$3"
   for ext in $(exts); do
-    # Newest match: an older build with other flags leaves files under another hash.
-    src="$(find "$1" -maxdepth 1 -name "$2-*.$ext" -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n 1 | cut -d' ' -f2-)"
+    # Newest match: an older build with other flags leaves files under another
+    # hash. Cargo's older layout puts them in <dir> as <stem>-<hash>.<ext>;
+    # its newer one (cargo 1.100 in a fresh target directory) in
+    # <dir>/build/<package>/<hash>/out/ as <stem>.<ext>.
+    src="$(find "$1" \( -name "$2-*.$ext" -o -name "$2.$ext" \) -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n 1 | cut -d' ' -f2-)"
     if [ -z "$src" ]; then
       echo "emit-intermediates: no .$ext for $4" >&2
       status=1
@@ -90,20 +95,24 @@ host() {
 }
 
 arm() {
-  local board target n workloads wl opt features deps
+  local board target n workloads wl opt features deps tdir
   for board in ${BOARDS:-f411 l031}; do
     case "$board" in
       f411) target=thumbv7em-none-eabihf n=360 workloads="mlp xor-q16 xor-q8 anomaly trees kws" ;;
       l031) target=thumbv6m-none-eabi n=32 workloads="mlp xor-q16 xor-q8 anomaly trees kws" ;;
+      h753) target=thumbv7em-none-eabihf n=360 workloads="mlp xor-q16 xor-q8 anomaly trees kws" ;;
       *) echo "emit-intermediates: unknown board '$board'" >&2; exit 2 ;;
     esac
-    if [ "$board" = f411 ]; then
+    if [ "$board" = f411 ] || [ "$board" = h753 ]; then
       for wl in mlperf-kws mlperf-ic; do
         [ -f "bench/src/gen/${wl//-/_}.rs" ] && workloads="$workloads $wl"
       done
     fi
     python3 -I bench/gen.py "$n" >/dev/null
-    deps="bench/target/emit/$target/release/deps"
+    # The H753 has its own target directory: its flags differ from the
+    # F411's on the same target triple.
+    tdir=target/emit; [ "$board" = h753 ] && tdir=target/emit-h753
+    deps="bench/$tdir/$target/release"
     for wl in ${WORKLOADS:-$workloads}; do
       opt="${OPT:-3}"
       [ -z "${OPT:-}" ] && [ "$board-$wl" = l031-trees ] && opt=s
@@ -111,12 +120,20 @@ arm() {
       echo "### $board $wl (opt-level $opt)"
       # Remove the last image's files: every image is the same crate, and a
       # build that fails must not leave the previous workload's files to copy.
-      rm -f "$deps"/tinymind_bench-*
-      (cd bench && CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo rustc -q --release \
-        --target "$target" --features "$features" --target-dir target/emit -- --emit="$emit")
+      find "$deps" \( -name 'tinymind_bench-*' -o -name 'tinymind_bench.*' \) -type f -delete 2>/dev/null || true
+      if [ "$board" = h753 ]; then
+        # As bench/run.sh: RUSTFLAGS replaces .cargo/config.toml's flags
+        # (the environment's per-target flags would be joined with them).
+        (cd bench && RUSTFLAGS="-C link-arg=-Tlink.x -C target-cpu=cortex-m7 -C llvm-args=-align-loops=16" \
+          CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo rustc -q --release \
+          --target "$target" --features "$features" --target-dir "$tdir" -- --emit="$emit")
+      else
+        (cd bench && CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo rustc -q --release \
+          --target "$target" --features "$features" --target-dir "$tdir" -- --emit="$emit")
+      fi
       collect "$deps" tinymind_bench "$out/arm/$board" "$wl"
       if command -v arm-none-eabi-objdump >/dev/null; then
-        arm-none-eabi-objdump -d -C "bench/target/emit/$target/release/tinymind-bench" \
+        arm-none-eabi-objdump -d -C "bench/$tdir/$target/release/tinymind-bench" \
           > "$out/arm/$board/$wl.lst"
       fi
     done

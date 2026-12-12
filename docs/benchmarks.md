@@ -13,31 +13,33 @@ The crate has been run on two microcontroller boards, with the same boards, cloc
 | NUCLEO-F411RE | Cortex-M4F | 100 MHz |
 | NUCLEO-L031K6 | Cortex-M0+ (no DSP extension, no hardware divide; 32 KB flash, 8 KB RAM) | 32 MHz |
 
+A third board, a NUCLEO-H753ZI (Cortex-M7), runs the same checks; tinymind (C++) is not measured on it, so its figures have [their own section](#cortex-m7-nucleo-h753zi), beside the F411's.
+
 The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2026-11-14, the real-input FFT's on 2026-11-15, the log-mel and anomaly-score figures on 2026-11-25, the streaming wake word figures on 2026-11-28, and the digits and MobileNetV3 figures on 2026-12-01, with the same compiler.
 
 ## Exactness
 
-| Check | F411 | L031 |
-|---|---|---|
-| int8 digits MLP: output hash over every test sample equals tinymind (C++)'s | match | match |
-| xor training, Q16.16: all 20,000 steps equal the golden trajectory | match | match |
-| xor training, Q8.8: all 20,000 steps equal the golden trajectory | match | match |
-| anomaly detection: training and every decision equal the host run | match | match |
-| imported decision trees: every score and class on the 54 Wine samples equals the host run | match | match |
-| int8 KWS-shaped CNN (convolutions): output hash equals tinymind (C++)'s | match | match |
-| 256-point FFT, forward transform: spectrum hash equals tinymind (C++)'s | match | match |
-| 256-point real-input FFT: spectrum hash equals tinymind (C++)'s | match | match |
-| fine-tuning heads: a dense training step and prediction, a prototype update and prediction, and a whole adaptation: hashes equal tinymind (C++)'s | match | match |
-| log-mel frame, MFCCs, k-means and Gaussian anomaly scores, k-means learning: hashes equal tinymind (C++)'s | match | match |
-| digits CNN generated from ONNX, int8, int4, palettized and 16x8, and int8 bound from its weight blob: hashes equal tinymind (C++)'s | match | match |
-| MobileNetV3 generated from TFLite: output hash equals TFLite Micro's | match | does not fit |
-| test-time adaptation of the digits CNN: targets calibrated on the board and adapted outputs equal tinymind (C++)'s | match | match (targets from the host) |
-| detection post-processing, 192 anchors, fast and regular NMS: hashes equal tinymind (C++)'s | match | match |
-| detection post-processing, SSD MobileNet v1 shape (1,917 anchors x 90 classes): hash equals tinymind (C++)'s | match | does not fit |
-| on-device training of the digits CNN, six methods with `f32` and Q12.20 deltas: the trained model's hashes equal tinymind (C++)'s | match | biases only (the others do not fit its RAM) |
-| MLPerf Tiny keyword spotting (DS-CNN), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit |
-| MLPerf Tiny image classification (ResNet-8), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit |
-| MLPerf Tiny streaming wake word, imported from TFLite, whole window and one frame per `step`: output hash equals tinymind (C++)'s | match | does not fit |
+| Check | F411 | L031 | H753 |
+|---|---|---|---|
+| int8 digits MLP: output hash over every test sample equals tinymind (C++)'s | match | match | match |
+| xor training, Q16.16: all 20,000 steps equal the golden trajectory | match | match | match |
+| xor training, Q8.8: all 20,000 steps equal the golden trajectory | match | match | match |
+| anomaly detection: training and every decision equal the host run | match | match | match |
+| imported decision trees: every score and class on the 54 Wine samples equals the host run | match | match | match |
+| int8 KWS-shaped CNN (convolutions): output hash equals tinymind (C++)'s | match | match | match |
+| 256-point FFT, forward transform: spectrum hash equals tinymind (C++)'s | match | match | match |
+| 256-point real-input FFT: spectrum hash equals tinymind (C++)'s | match | match | match |
+| fine-tuning heads: a dense training step and prediction, a prototype update and prediction, and a whole adaptation: hashes equal tinymind (C++)'s | match | match | match |
+| log-mel frame, MFCCs, k-means and Gaussian anomaly scores, k-means learning: hashes equal tinymind (C++)'s | match | match | match |
+| digits CNN generated from ONNX, int8, int4, palettized and 16x8, and int8 bound from its weight blob: hashes equal tinymind (C++)'s | match | match | match |
+| MobileNetV3 generated from TFLite: output hash equals TFLite Micro's | match | does not fit | match |
+| test-time adaptation of the digits CNN: targets calibrated on the board and adapted outputs equal tinymind (C++)'s | match | match (targets from the host) | match |
+| detection post-processing, 192 anchors, fast and regular NMS: hashes equal tinymind (C++)'s | match | match | match |
+| detection post-processing, SSD MobileNet v1 shape (1,917 anchors x 90 classes): hash equals tinymind (C++)'s | match | does not fit | match |
+| on-device training of the digits CNN, six methods with `f32` and Q12.20 deltas: the trained model's hashes equal tinymind (C++)'s | match | biases only (the others do not fit its RAM) | match |
+| MLPerf Tiny keyword spotting (DS-CNN), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit | match |
+| MLPerf Tiny image classification (ResNet-8), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit | match |
+| MLPerf Tiny streaming wake word, imported from TFLite, whole window and one frame per `step`: output hash equals tinymind (C++)'s | match | does not fit | match |
 
 The int8 MLP is tinymind (C++)'s 64-32-16-10 digits classifier with per-channel requantizers (`QDensePerChannel`). tinymind (C++) and TensorFlow Lite for Microcontrollers produce the same output hash on these boards, so the Rust port matches both. For training, the board hashes the exact bytes of the weight trajectory the xor example writes, every weight after every step.
 
@@ -326,12 +328,30 @@ The crate cannot choose compiler settings for you: `-C target-cpu` and `-C llvm-
 - On the Cortex-M0+ none of this applies: `cortex-m0plus` does not run that scheduler, and the L031 images were identical with and without the top-down option.
 - **Double arithmetic on a Cortex-M4F: consider libgcc's routines.** The M4F's FPU is single-precision, so every `f64` operation is a call into a software routine, and Rust's (from `compiler_builtins`, generic Rust) take about twice the cycles of GCC's (libgcc's, hand-written Thumb-2 assembly). Of this crate's code, only detection post-processing uses `f64` whatever types you choose; networks, optimizers and training deltas use it only if you pick `f64`. Your application can link libgcc's routines in place of Rust's by passing libgcc's object files to the linker, extracted with `arm-none-eabi-ar x` from the `libgcc.a` that `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -print-libgcc-file-name` names: `-C link-arg=<dir>/_arm_muldivdf3.o -C link-arg=<dir>/_arm_addsubdf3.o -C link-arg=<dir>/_arm_truncdfsf2.o`. Rust's routines are weak symbols, so libgcc's strong definitions take their place; passing `libgcc.a` itself changes nothing, because the linker searches an archive only for symbols still undefined. It works with LTO and needs no `unsafe`; on the F411 it takes detection from 107,082 to 79,937 cycles (fast form) and from 4,873,167 to 3,817,734 (SSD shape), with every output unchanged. libgcc is licensed under the GPL with the GCC Runtime Library Exception, the terms under which every GCC-built firmware links it. On the Cortex-M0+ libgcc's double routines are compiled C, not assembly, and larger: with them the L031 detection image no longer fits its 32 KB of flash.
 
+## Cortex-M7 (NUCLEO-H753ZI)
+
+The same images on a NUCLEO-H753ZI (Cortex-M7 with a double-precision FPU, 400 MHz, instruction and data caches on, data and stack in its 128 KB tightly coupled RAM), built for the Cortex-M7 (`-C target-cpu=cortex-m7`) at `opt-level = 3`. Every output hash in the [Exactness](#exactness) table matches there too, the MLPerf models included, and so does every test sweep in one image (1.76 MB of flash, more than the F411's 512 KB). tinymind (C++) has no build for this board, so the F411 figures beside it are this crate's, measured the same day (2026-12-12) with the same compiler.
+
+| Median cycles | H753 | F411 |
+|---|---:|---:|
+| int8 digits MLP | **7,837** (19.6 µs) | 19,149 |
+| int8 KWS-shaped CNN | **92,690** | 189,015 |
+| digits CNN from ONNX, int8 | **142,739** (357 µs) | 287,801 |
+| MobileNetV3 from TFLite | **661,779** (1.65 ms) | 1,275,749 |
+| MLPerf DS-CNN | **5,190,669** (13.0 ms) | 10,806,923 |
+| MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 58,755,508 |
+| MLPerf streaming wake word, one frame per `step` | **143,914** | 274,092 |
+| detection, SSD shape | **2,392,415** | 4,873,167 |
+| log-mel frame | **21,343** | 43,612 |
+
+Most workloads take about half the F411's cycles. The exceptions so far: most `f32`-delta training backward passes take about as many cycles as on the F411, and the trees' input quantisation a few more. The full table is in `bench/README.md`.
+
 ## What these show
 
 - Exactness holds on both cores: int8 inference and every training step match the C++ (and, for the anomaly demo, the host run) bit for bit on the chips themselves, not only on a desktop.
 - Against tinymind (C++)'s portable C++ the Rust MLP takes 9% fewer cycles on the Cortex-M4F and is 9–13% slower on the Cortex-M0+; the KWS-shaped network takes 12-26% fewer cycles, the MLPerf DS-CNN 31% and ResNet-8 31% fewer on the M4F, the streaming wake word 34% fewer over a window and 20% fewer per `step`; the digits CNN from ONNX 40% (M4F) and 5% (M0+) fewer in int8, 30% and 4% fewer palettized, and 10% fewer and the same in 16x8; the MobileNetV3 from TFLite 10% fewer on the M4F; the log-mel frame 7% and 16% fewer. It has no SMLAD backend of its own: the Arm DSP intrinsics are not available in stable Rust, and inline assembly would give up the crate's no-`unsafe` guarantee; only the 16-bit pairs of multi-channel convolutions reach `SMLAD`, through LLVM, with the opt-in option above.
 - Where the Rust is slower: detection post-processing takes 26 to 42% more cycles than the C++ on the M4F, because its double arithmetic runs in Rust's software routines, about half as fast as the C++ toolchain's (with libgcc's, from 4.4% fewer to 6% more), and 4 to 6% more on the M0+; the generated training `backward` takes up to 9% (`f32`) and 35% (Q12.20) more for the dense head; the 16x8 digits CNN is level on the M0+; and the generated models keep more on the stack than the C++'s, so only the biases-only training method fits the L031's 8 KB of RAM.
-- These are two boards, one model per task and one compiler version. Tuning for the core moves workloads both ways: on the F411, `target-cpu=cortex-m4` makes the int8 networks faster and the anomaly demo's training step 35% slower; see [Settings for your own build](#settings-for-your-own-build).
+- These are two boards compared with the C++ (and a third, the H753, measured alone), one model per task and one compiler version. Tuning for the core moves workloads both ways: on the F411, `target-cpu=cortex-m4` makes the int8 networks faster and the anomaly demo's training step 35% slower; see [Settings for your own build](#settings-for-your-own-build).
 - F411 timings are taken with every loop aligned to 16 bytes, so they do not move when unrelated code changes shift the hot loops in flash (without it, a 10-byte shift once made the MLPerf DS-CNN 11% slower). The alignment padding costs 0-2% on most workloads, up to 7.8% on the tree walks and 12% at `opt-level = "s"`. The L031 figures, without it, stay sensitive to placement.
 
 The harness, method and raw details are in [`bench/`](https://github.com/danmcleran/tinymind-rs/tree/master/bench) in the repository.

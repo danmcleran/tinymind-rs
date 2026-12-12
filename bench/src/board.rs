@@ -1,7 +1,9 @@
 //! Bare-metal board support, ported from tinymind's
 //! benchmarks/framework_comparison_f411/board/{board.cpp, board_l031k6.cpp} so
 //! the clocks, flash wait states and timing match its C++ measurements.
-//! Register addresses are from RM0383 (F411) and RM0377 (L031).
+//! Register addresses are from RM0383 (F411), RM0377 (L031) and RM0433
+//! (H753). tinymind (C++) has no H753 board support: that one is this
+//! crate's own.
 
 use core::fmt;
 use core::ptr::{read_volatile, write_volatile};
@@ -188,6 +190,104 @@ mod chip {
 
     pub fn flush() {
         while read(USART2_ISR) & (1 << 6) == 0 {}
+    }
+}
+
+#[cfg(feature = "h753")]
+mod chip {
+    use super::{modify, read, write};
+
+    pub const NAME: &str = "NUCLEO-H753ZI (Cortex-M7)";
+    pub const MHZ: u32 = 400;
+
+    const RCC_CR: u32 = 0x5802_4400;
+    const RCC_CFGR: u32 = 0x5802_4410;
+    const RCC_D1CFGR: u32 = 0x5802_4418;
+    const RCC_D2CFGR: u32 = 0x5802_441C;
+    const RCC_D3CFGR: u32 = 0x5802_4420;
+    const RCC_PLLCKSELR: u32 = 0x5802_4428;
+    const RCC_PLLCFGR: u32 = 0x5802_442C;
+    const RCC_PLL1DIVR: u32 = 0x5802_4430;
+    const RCC_AHB4ENR: u32 = 0x5802_44E0;
+    const RCC_APB1LENR: u32 = 0x5802_44E8;
+    const PWR_CSR1: u32 = 0x5802_4804;
+    const PWR_CR3: u32 = 0x5802_480C;
+    const PWR_D3CR: u32 = 0x5802_4818;
+    const FLASH_ACR: u32 = 0x5200_2000;
+    const GPIOD_MODER: u32 = 0x5802_0C00;
+    const GPIOD_AFRH: u32 = 0x5802_0C24;
+    const USART3_CR1: u32 = 0x4000_4800;
+    const USART3_BRR: u32 = 0x4000_480C;
+    const USART3_ISR: u32 = 0x4000_481C;
+    const USART3_TDR: u32 = 0x4000_4828;
+    const DEMCR: u32 = 0xE000_EDFC;
+    const DWT_CTRL: u32 = 0xE000_1000;
+    const DWT_CYCCNT: u32 = 0xE000_1004;
+    const DWT_LAR: u32 = 0xE000_1FB0;
+
+    /// LDO supply, voltage scale 1; HSI 64 MHz -> PLL1 (M=4, N=50, P=2) ->
+    /// 400 MHz core; AXI/AHB 200 MHz, every APB 100 MHz; two flash wait
+    /// states (RM0433's table for 200 MHz at VOS1); L1 instruction and data
+    /// caches on (weights read from flash go through the data cache).
+    pub fn init() {
+        // Supply: the LDO (the NUCLEO-H753ZI's), which locks the supply
+        // configuration until the next power-on; then voltage scale 1.
+        modify(PWR_CR3, |v| (v & !1) | (1 << 1));
+        while read(PWR_CSR1) & (1 << 13) == 0 {}
+        modify(PWR_D3CR, |v| v | (3 << 14));
+        while read(PWR_D3CR) & (1 << 13) == 0 {}
+        write(FLASH_ACR, 2 | (2 << 4));
+        while read(FLASH_ACR) & 0x3F != 0x22 {}
+
+        // PLL1 from HSI: 64 / 4 = 16 MHz input (range 8-16 MHz), VCO 800
+        // MHz (wide range), P output 400 MHz.
+        modify(RCC_PLLCKSELR, |v| (v & !(0x3F << 4 | 3)) | (4 << 4));
+        write(RCC_PLLCFGR, (3 << 2) | (1 << 16));
+        write(RCC_PLL1DIVR, 49 | (1 << 9) | (3 << 16) | (1 << 24));
+        modify(RCC_CR, |v| v | (1 << 24));
+        while read(RCC_CR) & (1 << 25) == 0 {}
+        // AXI/AHB = core / 2, every APB = AHB / 2.
+        write(RCC_D1CFGR, 0b1000 | (0b100 << 4));
+        write(RCC_D2CFGR, (0b100 << 4) | (0b100 << 8));
+        write(RCC_D3CFGR, 0b100 << 4);
+        modify(RCC_CFGR, |v| (v & !7) | 3);
+        while (read(RCC_CFGR) >> 3) & 7 != 3 {}
+
+        // USART3 TX on PD8 (AF7), the ST-LINK's VCP, 115200 baud from its
+        // default kernel clock PCLK1 = 100 MHz.
+        modify(RCC_AHB4ENR, |v| v | (1 << 3));
+        modify(RCC_APB1LENR, |v| v | (1 << 18));
+        let _ = read(RCC_APB1LENR);
+        modify(GPIOD_MODER, |v| (v & !(3 << 16)) | (2 << 16));
+        modify(GPIOD_AFRH, |v| (v & !0xF) | 7);
+        write(USART3_BRR, 868);
+        write(USART3_CR1, (1 << 3) | 1);
+
+        // DWT cycle counter; the Cortex-M7's DWT ignores writes until its
+        // lock access register is unlocked.
+        modify(DEMCR, |v| v | (1 << 24));
+        write(DWT_LAR, 0xC5AC_CE55);
+        write(DWT_CYCCNT, 0);
+        modify(DWT_CTRL, |v| v | 1);
+
+        // SAFETY: init runs once, before anything else uses the core
+        // peripherals.
+        let mut p = unsafe { cortex_m::Peripherals::steal() };
+        p.SCB.enable_icache();
+        p.SCB.enable_dcache(&mut p.CPUID);
+    }
+
+    pub fn cycles() -> u32 {
+        read(DWT_CYCCNT)
+    }
+
+    pub fn put_byte(b: u8) {
+        while read(USART3_ISR) & (1 << 7) == 0 {}
+        write(USART3_TDR, u32::from(b));
+    }
+
+    pub fn flush() {
+        while read(USART3_ISR) & (1 << 6) == 0 {}
     }
 }
 

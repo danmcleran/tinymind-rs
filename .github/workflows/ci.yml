@@ -223,7 +223,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -I -B ../tools/import_tflite/mlperf.py sww \
             --out src/gen/mlperf_sww.rs --out-stream src/gen/mlperf_sww_stream.rs \
             --data src/gen/mlperf_sww_data.rs --target-dir "$RUNNER_TEMP/tflite_target"
-          for spec in f411:thumbv7em-none-eabihf l031:thumbv6m-none-eabi; do
+          for spec in f411:thumbv7em-none-eabihf l031:thumbv6m-none-eabi h753:thumbv7em-none-eabihf; do
             for wl in "" ",mlp" ",profile" ",xor-q16" ",xor-q8" ",anomaly" ",fft" ",fft-runtime" ",features" ",features-mel" ",features-anomaly" ",trees" ",kws" ",kws-profile" ",digits-int8" ",digits-int4" ",digits-palette" ",digits-16x8" ",digits-blob" ",mnv3" ",tta" ",tta-small" ",detect" ",detect-ssd" ",train" ",train-q" ",train,train-only-bias" ",train-q,train-only-bias" ",mlperf-kws" ",mlperf-ic" ",mlperf-sww"; do
               # The MLPerf models, the MobileNetV3 and the SSD detector do not
               # fit the L031, nor the whole features workload at opt-level 3
@@ -239,6 +239,15 @@ jobs:
               [ "${spec%%:*}$wl" = "l031,tta-small" ] && opt=2
               [ "${spec%%:*}$wl" = "l031,train,train-only-bias" ] && opt=2
               # Not RUSTFLAGS="-D warnings": it would replace bench/.cargo's -Tlink.x.
+              # The H753 is built as run.sh builds it: for the Cortex-M7, in
+              # its own target directory, its flags set whole through
+              # RUSTFLAGS (cargo would join them with the config's).
+              if [ "${spec%%:*}" = h753 ]; then
+                export CARGO_TARGET_DIR=target/h753
+                export RUSTFLAGS="-C link-arg=-Tlink.x -C target-cpu=cortex-m7 -C llvm-args=-align-loops=16"
+              else
+                unset CARGO_TARGET_DIR RUSTFLAGS
+              fi
               CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build --release --target "${spec##*:}" --features "${spec%%:*}$wl" 2>&1 | tee build.log
               if grep -q '^warning' build.log; then exit 1; fi
             done
