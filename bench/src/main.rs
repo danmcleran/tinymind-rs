@@ -11,6 +11,8 @@
     all(feature = "mlperf-ic", feature = "mlperf-sww")
 ))]
 compile_error!("one MLPerf model per image: enable one of mlperf-kws, mlperf-ic, mlperf-sww");
+#[cfg(all(feature = "person-all", feature = "person-rows"))]
+compile_error!("one person arena plan per image: enable person, person-all or person-rows");
 
 #[cfg(feature = "anomaly")]
 mod anomaly;
@@ -41,6 +43,7 @@ mod kws;
     feature = "mlperf-kws",
     feature = "mlperf-ic",
     feature = "mlperf-sww",
+    feature = "person",
     feature = "sweeps-a",
     feature = "sweeps-b",
     feature = "detect",
@@ -52,6 +55,8 @@ mod kws;
 mod mlp;
 #[cfg(any(feature = "mlperf-kws", feature = "mlperf-ic"))]
 mod mlperf;
+#[cfg(feature = "person")]
+mod person;
 #[cfg(any(feature = "sweeps-a", feature = "sweeps-b"))]
 mod sweeps;
 #[cfg(feature = "mlperf-sww")]
@@ -100,6 +105,8 @@ fn main() -> ! {
         feature = "mlperf-kws",
         feature = "mlperf-ic",
         feature = "mlperf-sww",
+        feature = "person",
+        feature = "person",
         feature = "sweeps-a",
         feature = "sweeps-b",
         feature = "detect",
@@ -123,6 +130,8 @@ fn main() -> ! {
     mlperf::run(&mut out);
     #[cfg(feature = "mlperf-sww")]
     sww::run(&mut out);
+    #[cfg(feature = "person")]
+    person::run(&mut out);
     #[cfg(feature = "trees")]
     trees::run(&mut out);
     #[cfg(any(feature = "sweeps-a", feature = "sweeps-b"))]

@@ -37,6 +37,15 @@ break the API).
   (the ONNX test models `pools` 924 to 672 bytes, `cnn` 400 to 124); the
   outputs are bit for bit the model's without a stage. No library type is
   added: the module runs each layer as single-row bands, as `overlap=` does.
+- In the repository: `tools/import_tflite/mlperf.py person` and the board
+  benchmark's `person`, `person-all` and `person-rows` workloads, TFLite
+  Micro's person detection model through the TFLite importer under the
+  default, `overlap="all"` and row-streamed arena plans, as tinymind (C++)
+  v26.0's person benchmark: every plan gives tinymind (C++)'s output hash on
+  the host, the Cortex-M4F and the Cortex-M7. On the Cortex-M4F the default
+  plan takes 32,066,794 cycles, 33% fewer than tinymind (C++)'s portable
+  build, and the row-streamed one needs 21,776 bytes of RAM, a quarter of
+  TFLite Micro's, for 8.3% more cycles.
 
 ### Changed
 

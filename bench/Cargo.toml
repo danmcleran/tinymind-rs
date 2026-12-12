@@ -65,6 +65,13 @@ mlperf-ic = []
 # forward() over the window and step() over one frame (F411 only; generate
 # bench/src/gen/mlperf_sww*.rs with tools/import_tflite/mlperf.py sww first).
 mlperf-sww = []
+# TFLite Micro's person detection model through the TFLite importer, one
+# arena plan per image as tinymind (C++)'s SUITE=person: default, overlap="all"
+# (person-all), row_stream=True (person-rows) (F411 only; generate
+# bench/src/gen/person*.rs with tools/import_tflite/mlperf.py person first).
+person = []
+person-all = ["person"]
+person-rows = ["person"]
 # tinymind (C++)'s tier1 digits workloads: the generated onnx_digits_int8
 # model (examples/common/onnx_digits_*), one variant per image as the C++,
 # and its MobileNetV3 (examples/common/tflite_mobilenet_v3_model.rs; F411

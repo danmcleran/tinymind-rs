@@ -456,3 +456,29 @@ two-row form. Same run, other features cells (layout moves): F411 logmel
 mfcc 995, kmeans 1,737, gaussian 792, learn 1,616. C++ F411/L031 figures
 refreshed to #375's raw files (moved by 1-16 cycles). Text F411 35,048,
 L031 24,548 / 25,112, H753 35,576. Raw: session scratchpad `feat/`.
+
+2026-12-12, `person` / `person-all` / `person-rows` (tinymind #380, v26.0
+`SUITE=person`), F411 and H753 (C++ has both; L031 skipped, as the C++).
+`mlperf.py person`: TFLM's person_detect.tflite fetched from
+tensorflow/tflite-micro at TFLM_REV 18811372 (sha256 808cfdfc...; the file in
+tinymind's TFLM checkout has the same hash), three importer modules (default,
+overlap "all", row_stream True: stage of 12 layers, windows 3/1 rows),
+make_person.py's inputs (rng 1234 + len("person"), 4 x 9216), hash vs
+`TM_PERSON_HASH` 0x9602DBF1 from backend.hpp: all three IDENTICAL on the
+first run; arenas 55,296 / 46,080 / 17,664 = the C++ generator's. One image
+per plan (`person-all`/`person-rows` imply `person`; the three would need
+~1 MB of weights in one image), arena in a singleton static, X in flash
+(the C++ memcpys into a 9,216 B gIn). Every hash matches on both boards and
+QEMU m4 3/s/z (9 runs, 26 s for 6). F411 opt 3: 32,066,794 / 32,209,421 /
+34,742,936 (C++ O3 scalar 48,068,165 / 48,238,327 / 54,104,943; SMLAD
+22,725,002 / 22,588,093 / 25,873,814; TFLM CMSIS 29,257,710); H753
+15,788,154 / 15,875,625 / 17,841,606 (C++ 26,745,747 / 26,845,236 /
+29,285,568; SMLAD 14,318,208 / 14,006,499 / 15,215,845; TFLM CMSIS
+16,486,785: the Rust default 4% fewer). Text F411 377,168 / 377,332 /
+396,860 (baseline 13,316), H753 377,504 / 377,540 / 396,396 (13,408); stack
+3,964 / 3,964 / 4,620 (H753 4,628; baseline 512 / 564). Code+weights =
+text - baseline - 36,864 inputs: Rust 326,988 vs C++ 280,212 (weights
+207,968 both; rest 119 KB vs 72 KB, not investigated). Stage through the
+hook 17,717,795 vs its 12 layers' 15,031,431 in the default plan (+18%);
+C++ SMLAD 12,647,183 vs 11,329,898 (+12%). Raw: scratchpad `person/run`,
+`person/h753`.

@@ -40,6 +40,7 @@ The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2
 | MLPerf Tiny keyword spotting (DS-CNN), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit | match |
 | MLPerf Tiny image classification (ResNet-8), translated from TFLite: output hash equals tinymind (C++)'s and TFLite's | match | does not fit | match |
 | MLPerf Tiny streaming wake word, imported from TFLite, whole window and one frame per `step`: output hash equals tinymind (C++)'s | match | does not fit | match |
+| TFLite Micro person detection, imported from TFLite, default, `overlap="all"` and row-streamed arena plans: output hash equals tinymind (C++)'s | match | does not fit | match |
 
 The int8 MLP is tinymind (C++)'s 64-32-16-10 digits classifier with per-channel requantizers (`QDensePerChannel`). tinymind (C++) and TensorFlow Lite for Microcontrollers produce the same output hash on these boards, so the Rust port matches both. For training, the board hashes the exact bytes of the weight trajectory the xor example writes, every weight after every step.
 
@@ -229,6 +230,20 @@ The importers' arena plan lets a convolution or pool write its output over an in
 
 ResNet-8 needs 24% less RAM in all (arena and stack) for 3.8% more cycles and 18 KB more code (a kernel copy per band shape). Banding depthwise and pointwise layers (`overlap="all"`, opt-in) cost the wake word model 30%: choose it when RAM, not time, is short.
 
+## Person detection, three arena plans
+
+TFLite Micro's person detection model (MobileNet v1, 96x96x1 input, 2 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) under the three arena plans of tinymind (C++) v26.0's person benchmark, one image each: the default plan, `overlap="all"`, and `row_stream=True`, which runs the first 12 layers as one row-streamed stage whose inner activations only ever exist as windows of rows. Every plan gives tinymind (C++)'s output hash on 4 seeded random inputs, on the F411 and the H753. RAM is static plus stack over the baseline image's, as tinymind (C++) counts it. Measured 2026-12-12 (Rust 1.100.0); C++ and TFLM figures are tinymind (C++)'s v26.0 results.
+
+| F411, 100 MHz | Median cycles | RAM |
+|---|---:|---:|
+| **tinymind-rs**, default plan | **32,066,794** (321 ms) | 58,752 B |
+| **tinymind-rs**, row-streamed | 34,742,936 | **21,776 B** |
+| tinymind (C++), default plan, scalar / +SMLAD | 48,068,165 / 22,725,002 | 65,516 B |
+| tinymind (C++), row-streamed, scalar / +SMLAD | 54,104,943 / 25,873,814 | 28,028 B |
+| TFLM int8 (CMSIS-NN) | 29,257,710 | 83,908 B |
+
+The Rust takes a third fewer cycles than tinymind (C++)'s portable build; row-streamed, it needs a quarter of TFLM's RAM for 8.3% more cycles than its default plan (19.7 KB more code). On the H753 the default plan takes 15,788,154 cycles, 4% fewer than TFLM with CMSIS-NN (16,486,785), and the row-streamed one 17,841,606. `overlap="all"` (46,080-byte arena against 55,296) costs 0.4% on the F411. The full tables are in `bench/README.md`.
+
 ## MLPerf Tiny streaming wake word
 
 The MLPerf Tiny v1.3 streaming wake word reference model (a 1D DS-CNN over 30 frames of 40 log-mel values, 3 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) twice, as tinymind (C++)'s benchmark does: `forward` over the whole window, which the reference firmware reruns every 32 ms, and `step`, which takes one new frame per call and keeps the frames each layer still needs in its state. Timed as tinymind (C++)'s benchmark times it: `forward` on 8 windows of seeded quiet frames, `step` on each window's newest frame after an untimed replay of the frames before it. Both give tinymind (C++)'s output hash. Same caveats as above. Measured 2026-12-01 (Rust 1.100.0); C++ and TFLM figures are tinymind (C++)'s v21.0 results.
@@ -340,6 +355,7 @@ The same images on a NUCLEO-H753ZI (Cortex-M7 with a double-precision FPU, 400 M
 | MLPerf DS-CNN | **5,190,669** (13.0 ms) | 9,484,303 | 4,567,546 | 10,806,923 |
 | MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 42,876,930 | 17,140,261 | 58,755,508 |
 | MLPerf streaming wake word, one frame per `step` | **143,914** | 186,258 | 105,810 | 274,092 |
+| person detection from TFLite, default plan | **15,788,154** (39.5 ms) | 26,745,747 | 14,318,208 | 32,066,794 |
 | detection, SSD shape | **2,392,415** | 2,399,863 | - | 4,873,167 |
 | log-mel frame | **21,292** | 27,028 | - | 43,626 |
 | 256-point FFT / real-input FFT | **25,318** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 |
