@@ -35,7 +35,7 @@ GRU cells, TFLite's integer LSTM over a whole sequence and SVDF, slices,
 transposes, nearest and bilinear resizing, batched matrix products, int4 weights packed two per byte, palettized weights (1- to 7-bit
 indices into tables of int8 values, as TFLite Micro's LUT compression), weight
 blobs (a generated model's trained values bound at run time from one byte
-image, tinymind (C++)'s format), and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution and depthwise layers with `i64` or `i32` biases, max and average pooling, addition, activation tables, softmax, and TFLite Micro's int16 sigmoid, tanh and softmax), SSD detection post-processing (TFLite's, with TFLite Micro's results), FOMO centroid detection (a softmax over every grid cell's classes and an integer decoder that groups the cells into objects), on-device training of a frozen int8 network (backward passes, sparse SGD in `f32`, `f64` or fixed point), test-time adaptation of int8 convolutions to a drifting input (integer only), a fixed-point log-mel spectrogram and MFCC front end, TensorFlow Lite Micro's micro_speech audio front end (its features bit for bit), uncertainty gating for int8 and int16 classifiers (margin and probability scores, conformal and streaming thresholds, an abstention gate, and a temporal score over a stream that combines divergence, feature drift, class flips and confidence with fitted integer weights), int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and a diagonal Gaussian mixture), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
+image, tinymind (C++)'s format), and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution and depthwise layers with `i64` or `i32` biases, max and average pooling, addition, activation tables, softmax, and TFLite Micro's int16 sigmoid, tanh and softmax), SSD detection post-processing (TFLite's, with TFLite Micro's results), FOMO centroid detection (a softmax over every grid cell's classes and an integer decoder that groups the cells into objects), on-device training of a frozen int8 network (backward passes, sparse SGD in `f32`, `f64` or fixed point), test-time adaptation of int8 convolutions to a drifting input (integer only), a fixed-point log-mel spectrogram and MFCC front end, TensorFlow Lite Micro's micro_speech audio front end (its features bit for bit), uncertainty gating for int8 and int16 classifiers (margin and probability scores, conformal and streaming thresholds, an abstention gate, and a temporal score over a stream that combines divergence, feature drift, class flips and confidence with fitted integer weights), int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and Gaussian mixtures with diagonal or full covariance matrices), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
 
 The library is `no_std` by default. The `std` feature adds host-side calibration
 helpers (`int8::calibration`, `int16x8::calibration`) that turn float scales into
@@ -79,7 +79,7 @@ built for the same boards with the same models, inputs and compiler settings:
 - On the F411, tinymind (C++)'s 30-layer MobileNetV3 generated from TFLite
   (`tflite_mobilenet_v3_int8`): TFLite Micro's output hash, in 1,275,749
   cycles (12.8 ms), 10% fewer than the C++'s portable build.
-- A 256-sample log-mel frame with 32 bands: 43,612 cycles on the M4F and
+- A 256-sample log-mel frame with 32 bands: 43,626 cycles on the M4F and
   156,410 on the M0+, 7% and 16% fewer than the C++.
 - On the F411, the MLPerf Tiny streaming wake word model imported from
   TFLite: the C++'s output hash both ways, 3,551,210 cycles over a whole
@@ -235,8 +235,10 @@ and `QMfcc`, compares every frame with the float definition and writes
 turns a synthetic machine's stream into int8 log-mel features frame by frame,
 learns normal running on the device with a `QKMeansAnomalyTrainer`, sets an
 alarm threshold, and scores normal running and three growing faults beside a
-Euclidean k-means and a host-fitted Gaussian; it writes
-`vibration_anomaly.csv` and `vibration_anomaly_summary.csv`. The
+Euclidean k-means and two host-fitted Gaussians, one diagonal and one with a
+full covariance matrix; it writes `vibration_anomaly.csv` and
+`vibration_anomaly_summary.csv`, and takes the machine's seed as a second
+argument. The
 `onnx_digits_int8` example runs the residual int8 CNN that tinymind (C++)'s
 example of that name generates from ONNX Runtime models, on the 1,797 test
 digits of the UCI optical digits set, in four variants written by
@@ -399,7 +401,7 @@ set.
 | `src/int8/palette.rs` | `cpp/qpalette.hpp`: dense, convolution and depthwise layers over palettized weights (`QDensePalettized`, `QConv2DPalettized`, `QDepthwiseConv2DPalettized`: 1- to 7-bit indices packed big-endian into a bit stream, into one table of int8 values per output channel or one for the tensor, TFLite Micro's LUT compression), with the same results as the int8 layers on the decoded weights; packing and reading helpers |
 | `src/int8/int4.rs` | `cpp/qint4.hpp`: dense, convolution and depthwise layers over int4 weights packed two per byte (TFLite and ONNX nibble order), with the same results as the int8 layers on the same weights; packing helpers, and per-channel int4 quantization (feature `std`) |
 | `src/int8/mel.rs` | `cpp/qmel.hpp`: log-mel spectrogram of int16 frames (pre-emphasis, window, per-frame block scaling, the real FFT, mel filters, natural log) and MFCCs (`QLogMelSpectrogram`, `QMfcc`), with host-side builders for the Hann window, the mel filters and the DCT |
-| `src/int8/anomaly.rs` | `cpp/qanomaly.hpp`: anomaly scores for int8 feature vectors, k-means distance in units of each cluster's radius (`QKMeansAnomaly`), a trainer that learns the centroids, feature weights and radii on the device one sample at a time (`QKMeansAnomalyTrainer`), and a diagonal Gaussian mixture (`QDiagGaussianAnomaly`, built from a float fit on the host) |
+| `src/int8/anomaly.rs` | `cpp/qanomaly.hpp`: anomaly scores for int8 feature vectors, k-means distance in units of each cluster's radius (`QKMeansAnomaly`), a trainer that learns the centroids, feature weights and radii on the device one sample at a time (`QKMeansAnomalyTrainer`), a diagonal Gaussian mixture (`QDiagGaussianAnomaly`) and one with full covariance matrices (`QGaussianAnomaly`), both built from a float fit on the host |
 | `src/int8/compose.rs` | `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`: int8 elementwise multiplication (TFLite MUL; also in place, and with a broadcast scalar or per-channel operand, `QMulBroadcast`, for squeeze-and-excite gates), explicit padding (PAD and PADV2, along the channels too) and channel concatenation (CONCATENATION) of two inputs (`QConcat`) or of any number, one slice per input (`QConcatSlice`, `QConcatSliceRequantized`) |
 | `src/int8/recurrent.rs` | `cpp/qlstm.hpp`, `cpp/qgru.hpp`: int8 LSTM cell (int8 or int16 cell state) and GRU cell, one time step at a time |
 | `src/int8/sequence.rs` | `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`: TFLite's integer LSTM over a whole sequence (`QLstmSequence`, UNIDIRECTIONAL_SEQUENCE_LSTM as TFLite Micro computes it: Q3.12 gates, an int16 cell state, an optional cell clip) and SVDF (`QSvdf`, the keyword-spotting layer, with an int8 or int16 state the caller keeps between frames) |
@@ -450,7 +452,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   gas_sensor_drift (training, the drift curve and every adaptation method)
   against `tests/golden/gas/`, `tests/logmel_golden.rs` for logmel_vibration
   against `tests/golden/logmel/`, `tests/vibration_golden.rs` for
-  vibration_anomaly against `tests/golden/vibration/` (the trainer's size in
+  vibration_anomaly against `tests/golden/vibration/` (the C++ comparison
+  runs two machine seeds; the trainer's size in
   the last line of stdout is the one difference by design: 1,248 bytes here,
   1,264 in the C++, whose field order needs more padding), and
   `tests/int8_xor_golden.rs` for the int8 example against `tests/golden/int8_xor/`,
@@ -617,14 +620,16 @@ the int8 quantization tiers, SIMD backends, and so on.
   a sawtooth, a quiet square wave, DC, a pre-emphasis step) with pre-emphasis
   off and on, through the built tables and through random ones.
 - `tests/qanomaly_sweep.rs` checks the anomaly scores against tinymind (C++)'s
-  `QKMeansAnomaly`, `QKMeansAnomalyTrainer`, `QDiagGaussianAnomaly` and
-  `buildQDiagGaussianAnomaly`: scores on random tables, and the trainer's
+  `QKMeansAnomaly`, `QKMeansAnomalyTrainer`, `QDiagGaussianAnomaly`,
+  `QGaussianAnomaly`, `buildQDiagGaussianAnomaly` and `buildQGaussianAnomaly`:
+  scores on random tables (the full Gaussian's cap and saturation included),
+  the tables built from random fits (and the fits the builder refuses), and the trainer's
   centroids, counts, feature weights, radii and scores after clustered sample
   streams with different step caps, with feature weighting on and off, and in
   the edge cases (calibrating before learning, fewer samples than clusters, a
   stream where every distance ties, 600 features).
 - `tests/features_bench.rs` runs tinymind (C++)'s on-board features benchmark
-  (log-mel frame, MFCCs, k-means and Gaussian scores, k-means learning) on the
+  (log-mel frame, MFCCs, k-means and both Gaussian scores, k-means learning) on the
   host: every table this crate's calibration builds, including a k-means model
   learned and calibrated as a device would, and every workload hash must equal
   those tinymind (C++)'s `gen_tables.cpp` writes; `bench/` runs the same
@@ -771,7 +776,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, int8_on_device_training, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (303 checks today, including
+  example does, runs both sides, and compares every output file (306 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -799,7 +804,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   cores without a saturating instruction changes no output, and that the int4,
   palettized and 16x8 layers (the 16x8 requantizer's 32-bit form included), the in-place
   addition, the log-mel spectrogram, the anomaly scores and the k-means
-  trainer never panic, that the weight-blob checks and field decoders never
+  trainer never panic, that the full-covariance Gaussian score caps each
+  squared row and rounds as specified, that the weight-blob checks and field decoders never
   panic on any bytes, that its CRC-32 equals the bitwise one, that
   `QValueRoundUp`'s multiply rounds half up, `mul_int` wraps the exact product
   and a training step rounds the exact product of its raw words half away from

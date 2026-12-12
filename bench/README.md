@@ -49,7 +49,8 @@ Cycle counts are the median of 33 warm runs.
   (`benchmarks/tier1_onboard`), on `tests/sweeps/features_bench.rs`: one
   256-sample log-mel frame (32 bands, pre-emphasis 0.97) and its 13 MFCCs,
   a k-means anomaly score (32 features, 8 clusters), a diagonal Gaussian
-  score (4 components) and a k-means learning step, on tinymind (C++)'s
+  score (4 components), a full-covariance Gaussian score (1 component) and a
+  k-means learning step, on tinymind (C++)'s
   synthetic inputs and with its tables (`tests/golden/features/tables.h`,
   the unchanged output of its `gen_tables.cpp`, read by `build.rs`;
   `tests/features_bench.rs` checks that this crate's calibration builds the
@@ -153,7 +154,8 @@ Cycle counts are the median of 33 warm runs.
 
 Every Rust figure in the tables was re-measured on both boards on 2026-11-14
 with Rust 1.100.0 (LLVM 23.1.5) and the build settings below (the real-input
-FFT rows on 2026-11-15, the log-mel and anomaly-score rows on 2026-11-25,
+FFT rows on 2026-11-15, the log-mel and anomaly-score rows on 2026-11-25 and
+again on 2026-12-12 with the full-covariance Gaussian,
 the digits and MobileNetV3 rows on 2026-12-01, with the same compiler). On
 2026-12-12 every default workload ran again on both boards, and the MLPerf
 models on the F411, with the same compiler: all but a few figures were
@@ -252,7 +254,7 @@ sensitive to placement (see below).
 | 256-point FFT, forward: spectrum hash = tinymind (C++)'s (`0xEFABBA1C`) | match | match | match |
 | 256-point real-input FFT: spectrum hash = tinymind (C++)'s (`0x316EE142`) | match | match | match |
 | Fine-tuning heads: dense step, prediction, prototype update and prediction, whole adaptation: hashes = tinymind (C++)'s | match | match | match |
-| Log-mel frame, MFCCs, k-means and Gaussian scores, k-means learning: hashes = tinymind (C++)'s (`0x8658E8AF`, `0x793B419E`, `0x39A381B6`, `0x45F5EBB5`, `0x10A2C62E`) | match | match | match |
+| Log-mel frame, MFCCs, k-means, Gaussian and full-covariance Gaussian scores, k-means learning: hashes = tinymind (C++)'s (`0x8658E8AF`, `0x793B419E`, `0x39A381B6`, `0x45F5EBB5`, `0xAF586801`, `0x10A2C62E`) | match | match | match |
 | Digits CNN from ONNX, int8 / int4 / palettized / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x7779D53D`, `0x4C676A3B`) | match | match | match |
 | Digits CNN bound from its weight blob: hash = the int8 model's (`0xE7304483`), the bind succeeds | match | match | match |
 | MobileNetV3 from TFLite: hash = TFLite Micro's outputs' (`0xBAA285DC`) | match | - | match |
@@ -358,16 +360,25 @@ library's per-layer update loop (`optimizer::update_all`).
 
 tinymind (C++)'s tier1 features workload, median cycles over 33 calls
 cycling through 8 inputs; tinymind (C++)'s figures are its
-`benchmarks/tier1_onboard/results/raw_features_*_O3*.txt` (gcc `-O3`, scalar
-kernels), every hash matching. Measured 2026-11-25 (rustc 1.100.0).
+`benchmarks/tier1_onboard/results/raw_features_*_O3*.txt` at its #375
+(gcc `-O3`, scalar kernels), every hash matching. Measured 2026-12-12
+(rustc 1.100.0), when the full-covariance Gaussian was added.
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
 |---|---:|---:|---:|---:|
-| Log-mel frame, 256 samples to 32 bands | **43,612** (436 us) | 46,878 | **156,410** (4.89 ms) | 185,172 |
-| 13 MFCCs from 32 bands | **2,447** | 4,112 | **34,650** | 33,567 |
-| k-means score, 32 features, 8 clusters | **3,625** | 3,569 | **24,678** | 23,571 |
-| Gaussian score, 32 features, 4 components | **1,780** | 1,967 | **12,167** | 12,436 |
-| k-means learning step | **2,728** | 5,461 | **30,244** | 30,700 |
+| Log-mel frame, 256 samples to 32 bands | **43,626** (436 us) | 46,862 | **156,410** (4.89 ms) | 185,172 |
+| 13 MFCCs from 32 bands | **2,448** | 4,112 | **34,650** | 33,567 |
+| k-means score, 32 features, 8 clusters | **3,702** | 3,568 | **24,672** | 23,570 |
+| Gaussian score, 32 features, 4 components | **1,782** | 1,966 | **12,170** | 12,435 |
+| Full-covariance Gaussian score, 32 features, 1 component | **5,332** | 5,683 | **12,039** | 12,153 |
+| k-means learning step | **2,729** | 5,461 | **30,241** | 30,702 |
+
+The full-covariance score works through its 528-entry whitening triangle
+two rows at a time on Armv7-M, so each feature loaded serves two products:
+one row at a time it took 6,113 cycles on the F411 (8% more than the C++)
+and 2,801 on the H753 (16% more). On the M0+, with eight low registers, the
+pairs spill (12,678 cycles), so ARMv6-M keeps one row at a time; both forms
+give the same scores (a unit test runs both on the host).
 
 The log-mel frame takes 7% (M4F) and 16% (M0+) fewer cycles than the C++
 (2026-11-25; it was 5% and 7% more, at 49,183 and 197,936 cycles, until the
@@ -377,9 +388,9 @@ Its real FFT is this crate's (`QRFft1D`, 23,083 / 55,823 cycles alone), the
 rest is the window, block scaling, filters and log. At opt-level 3 LLVM
 unrolls the MFCCs' 13 x 32 sum and the learning step's loops completely,
 which halves the learning step and takes 40% off the MFCCs on the M4F, for
-flash: the F411 image is 33,416 B (20,100 B over the baseline), the L031's
-two images 24,548 B and 23,024 B (12,112 B and 10,588 B over it). Raw
-reports: session scratchpad `bench-features/`.
+flash: the F411 image is 35,048 B (21,732 B over the baseline), the L031's
+two images 24,548 B and 25,112 B (12,112 B and 12,676 B over it). Raw
+reports: session scratchpad `bench-features/`, `feat/`.
 
 ### Digits model from ONNX: int8, int4, palettized, 16x8; MobileNetV3 from TFLite
 
@@ -986,7 +997,8 @@ cycles of the two portable builds, Rust and C++ scalar.
 | MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 42,876,930 | 17,140,261 | 58,755,508 | 2.24 |
 | MLPerf streaming wake word: `forward` / `step` | **1,566,288** / **143,914** | 2,861,075 / 186,258 | 1,276,402 / 105,810 | 3,551,210 / 274,092 | 2.27 / 1.90 |
 | Detection, SSD shape (1,917 anchors) | **2,392,415** | 2,399,863 | - | 4,873,167 | 2.04 |
-| Log-mel frame | **21,343** | 27,028 | - | 43,612 | 2.04 |
+| Log-mel frame | **21,292** | 27,028 | - | 43,626 | 2.05 |
+| Full-covariance Gaussian score, 32 features | 2,501 | **2,417** | - | 5,332 | 2.13 |
 | 256-point FFT / real FFT | **25,318** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 | 1.66 / 1.85 |
 | Gradient-boosting trees, inline / pool from flash | 814 / 5,522 | - | - | 1,679 / 8,708 | 2.06 / 1.58 |
 | Anomaly demo training step | 3,583 | - | - | 8,489 | 2.37 |
@@ -1005,8 +1017,9 @@ palettized digits gain less: 25% and 23% fewer (33% and 30% on the F411). Detect
 both sides, the software double routines that cost the Rust on the F411 are
 gone. The C++'s SMLAD build is faster on every model but the KWS-shaped
 CNN, which the Rust runs in 17% fewer cycles. The Rust takes more than the
-C++ in three places: adapting while observing (5%), and the dense head's
-training `backward` (12% with `f32` deltas, 13% with Q12.20).
+C++ in four places: adapting while observing (5%), the full-covariance
+Gaussian score (3%), and the dense head's training `backward` (12% with
+`f32` deltas, 13% with Q12.20).
 
 One kind of workload gains less than the rest. Five of the six `f32`-delta
 training backward passes take about as many cycles as on the F411 (F411 /

@@ -21,8 +21,10 @@
 //!    bearing defect, imbalance and mechanical looseness
 //!
 //! For comparison, the same trainer with feature weighting off learns
-//! alongside, and a one-component [`QDiagGaussianAnomaly`] is fitted on the
-//! host to the same learning frames.
+//! alongside, and two Gaussians, one component each, are fitted on the host to
+//! the same learning frames: a diagonal one ([`QDiagGaussianAnomaly`]) and one
+//! with a full covariance matrix ([`QGaussianAnomaly`]). All are thresholded
+//! the same way, and every score uses integer arithmetic only.
 
 use std::f64::consts::PI;
 use std::fs::File;
@@ -30,10 +32,12 @@ use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
 use tinymind::int8::calibration::{
-    build_diag_gaussian_anomaly, build_fft_twiddles, build_hann_window, build_mel_filterbank,
+    build_diag_gaussian_anomaly, build_fft_twiddles, build_gaussian_anomaly, build_hann_window,
+    build_mel_filterbank,
 };
 use tinymind::int8::{
-    QDiagGaussianAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QMelWorkspace,
+    QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram,
+    QMelWorkspace,
 };
 
 #[allow(dead_code)]
@@ -48,6 +52,10 @@ const BINS: usize = N / 2 + 1;
 const HOP: usize = 128;
 const BANDS: usize = 32;
 const CLUSTERS: usize = 8;
+/// Entries in the full Gaussian's whitening triangle, `BANDS * (BANDS + 1) / 2`.
+const WHITENING: usize = BANDS * (BANDS + 1) / 2;
+/// The machine seed when none is given (the C++ default).
+pub const DEFAULT_SEED: u32 = 11;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Condition {
@@ -131,9 +139,9 @@ struct Machine {
 }
 
 impl Machine {
-    fn new() -> Self {
+    fn new(seed: u32) -> Self {
         Machine {
-            rng: Mt19937::new(11),
+            rng: Mt19937::new(seed),
             gauss: NormalF64::new(0.0, 1.0),
             phase: 0.0,
             speed: 30.0,
@@ -213,8 +221,8 @@ struct Frame {
     time: f64,
     condition: Condition,
     severity: f64,
-    /// Weighted k-means, Euclidean k-means, Gaussian.
-    score: [i32; 3],
+    /// Weighted k-means, Euclidean k-means, diagonal and full Gaussians.
+    score: [i32; 4],
 }
 
 /// The probability that an anomalous score beats a normal one (ties count
@@ -233,8 +241,8 @@ fn auc(normal: &[i32], anomalous: &[i32]) -> f64 {
 
 /// Runs the example: writes `vibration_anomaly.csv` and
 /// `vibration_anomaly_summary.csv` into `out_dir` and the C++ example's
-/// report to `stdout`.
-pub fn run(out_dir: &Path, stdout: &mut impl Write) -> io::Result<()> {
+/// report to `stdout`, for the machine with the given seed.
+pub fn run(out_dir: &Path, seed: u32, stdout: &mut impl Write) -> io::Result<()> {
     let window = build_hann_window::<N>(true);
     let (cos, sin) = build_fft_twiddles::<N, HALF>();
     let fb = build_mel_filterbank::<N, BANDS, { 2 * BINS }>(RATE, 5.0, 1600.0)
@@ -255,20 +263,27 @@ pub fn run(out_dir: &Path, stdout: &mut impl Write) -> io::Result<()> {
     let mut euclidean = QKMeansAnomalyTrainer::<BANDS, CLUSTERS>::new();
     euclidean.set_feature_weighting(false);
 
-    // Host-side statistics of the learning frames, for the Gaussian.
+    // Host-side statistics of the learning frames, for the Gaussians.
     let mut sum = [0f64; BANDS];
     let mut sum_squares = [0f64; BANDS];
+    let mut sum_products = [[0f64; BANDS]; BANDS];
     let mut learn_frames = 0usize;
     let mut gauss_means = [[0i8; BANDS]; 1];
     let mut gauss_precision = [[0u32; BANDS]; 1];
     let mut gauss_bias = [0i32; 1];
+    // The full-covariance Gaussian: the whitening matrix's lower triangle,
+    // one offset per feature, the shift and the bias.
+    let mut full_whitening = [[0i16; WHITENING]; 1];
+    let mut full_offset = [[0i32; BANDS]; 1];
+    let mut full_shift = [0u8; 1];
+    let mut full_bias = [0i32; 1];
     let mut gaussian_built = false;
     // Largest score in the threshold phase, and the threshold, per detector.
-    let mut max_score = [0i32, 0, i32::MIN];
-    let mut threshold = [0i32; 3];
+    let mut max_score = [0i32, 0, i32::MIN, i32::MIN];
+    let mut threshold = [0i32; 4];
     let mut test_frames: Vec<Frame> = Vec::new();
 
-    let mut machine = Machine::new();
+    let mut machine = Machine::new(seed);
     let mut ring_buffer = [0i16; N];
     let mut filled = 0usize;
     let mut since_frame = 0usize;
@@ -278,18 +293,34 @@ pub fn run(out_dir: &Path, stdout: &mut impl Write) -> io::Result<()> {
     for seg in &SEGMENTS {
         let phase = seg.phase;
         if phase == "threshold" && last_phase != "threshold" {
-            // Fit the Gaussian to the learning frames (float, on the host).
+            // Fit the Gaussians to the learning frames (float, on the host).
             let scale = 0.125;
             let lf = learn_frames as f64;
             let mut means = [[0f64; BANDS]; 1];
             let mut variances = [[0f64; BANDS]; 1];
+            let mut covariance = [[[0f64; BANDS]; BANDS]; 1];
             for m in 0..BANDS {
                 means[0][m] = scale * (sum[m] / lf);
                 variances[0][m] =
                     scale * scale * (sum_squares[m] / lf - (sum[m] / lf) * (sum[m] / lf));
+                for j in 0..BANDS {
+                    covariance[0][m][j] =
+                        scale * scale * (sum_products[m][j] / lf - (sum[m] / lf) * (sum[j] / lf));
+                }
             }
             (gauss_means, gauss_precision, gauss_bias) =
                 build_diag_gaussian_anomaly(&means, &variances, &[1.0], scale as f32, 0, 0.25);
+            // The features sum to about zero (the frame's mean band is
+            // subtracted), so the covariance is nearly singular: the
+            // regularization of 0.01 LSB^2 keeps that direction finite.
+            let Some(full) =
+                build_gaussian_anomaly(&means, &covariance, &[1.0], scale as f32, 0, 0.01)
+            else {
+                return Err(io::Error::other(
+                    "the full covariance is not positive definite",
+                ));
+            };
+            (full_whitening, full_offset, full_shift, full_bias) = full;
             gaussian_built = true;
         }
         if phase == "test" && last_phase != "test" {
@@ -299,6 +330,8 @@ pub fn run(out_dir: &Path, stdout: &mut impl Write) -> io::Result<()> {
             // margin on the part of the score above its minimum, the bias.
             threshold[2] = gauss_bias[0]
                 .wrapping_add((1.25 * f64::from(max_score[2].wrapping_sub(gauss_bias[0]))) as i32);
+            threshold[3] = full_bias[0]
+                .wrapping_add((1.25 * f64::from(max_score[3].wrapping_sub(full_bias[0]))) as i32);
         }
         last_phase = phase;
 
@@ -335,6 +368,9 @@ pub fn run(out_dir: &Path, stdout: &mut impl Write) -> io::Result<()> {
                 for (m, &f) in features.iter().enumerate() {
                     sum[m] += f64::from(f);
                     sum_squares[m] += f64::from(f) * f64::from(f);
+                    for (j, &g) in features.iter().enumerate() {
+                        sum_products[m][j] += f64::from(f) * f64::from(g);
+                    }
                 }
                 learn_frames += 1;
                 continue;
@@ -349,6 +385,12 @@ pub fn run(out_dir: &Path, stdout: &mut impl Write) -> io::Result<()> {
                 precision: &gauss_precision,
                 bias: &gauss_bias,
             };
+            let full = QGaussianAnomaly {
+                whitening: &full_whitening,
+                offset: &full_offset,
+                shift: &full_shift,
+                bias: &full_bias,
+            };
             let scores = [
                 trainer.model().score(&features),
                 euclidean.model().score(&features),
@@ -357,9 +399,14 @@ pub fn run(out_dir: &Path, stdout: &mut impl Write) -> io::Result<()> {
                 } else {
                     0
                 },
+                if gaussian_built {
+                    full.score(&features)
+                } else {
+                    0
+                },
             ];
             if phase == "threshold" {
-                for d in 0..3 {
+                for d in 0..4 {
                     max_score[d] = max_score[d].max(scores[d]);
                 }
                 continue;
@@ -381,12 +428,12 @@ pub fn run(out_dir: &Path, stdout: &mut impl Write) -> io::Result<()> {
     let mut summary = BufWriter::new(File::create(out_dir.join("vibration_anomaly_summary.csv"))?);
     writeln!(
         csv,
-        "time_s,condition,severity,kmeans_score,kmeans_threshold,euclidean_score,euclidean_threshold,gaussian_score,gaussian_threshold"
+        "time_s,condition,severity,kmeans_score,kmeans_threshold,euclidean_score,euclidean_threshold,gaussian_score,gaussian_threshold,fullcov_score,fullcov_threshold"
     )?;
     for f in &test_frames {
         writeln!(
             csv,
-            "{:.3},{},{:.4},{},{},{},{},{},{}",
+            "{:.3},{},{:.4},{},{},{},{},{},{},{},{}",
             f.time,
             CONDITION_NAME[f.condition as usize],
             f.severity,
@@ -395,25 +442,28 @@ pub fn run(out_dir: &Path, stdout: &mut impl Write) -> io::Result<()> {
             f.score[1],
             threshold[1],
             f.score[2],
-            threshold[2]
+            threshold[2],
+            f.score[3],
+            threshold[3]
         )?;
     }
     csv.flush()?;
 
     writeln!(
         stdout,
-        "learned {} clusters from {learn_frames} frames; thresholds: k-means {} and {} (Q8 radii^2), Gaussian {} (Q8 nats)",
+        "machine seed {seed}; learned {} clusters from {learn_frames} frames; thresholds: k-means {} and {} (Q8 radii^2), Gaussians {} and {} (Q8 nats)",
         trainer.seeded_clusters(),
         threshold[0],
         threshold[1],
-        threshold[2]
+        threshold[2],
+        threshold[3]
     )?;
     writeln!(
         summary,
         "detector,condition,frames,auc,alarm_rate,first_sustained_alarm_severity"
     )?;
-    let detector_name = ["kmeans", "euclidean", "gaussian"];
-    for d in 0..3 {
+    let detector_name = ["kmeans", "euclidean", "gaussian", "fullcov"];
+    for d in 0..4 {
         let mut normal_scores = Vec::new();
         let mut normal_alarms = 0usize;
         for f in test_frames

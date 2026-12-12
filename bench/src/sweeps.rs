@@ -376,13 +376,29 @@ impl fft::Twiddles for FftTwiddles {
     }
 }
 
-/// The anomaly sweep's built Gaussians (trials 3 to 5) are only hashed in the
-/// golden: they run on the host only.
+/// The anomaly sweep's built Gaussians, diagonal and full (trials 3 to 5), are
+/// only hashed in the golden: they run on the host only.
 #[cfg(feature = "sweeps-b")]
 struct NoGaussian;
 
 #[cfg(feature = "sweeps-b")]
 impl qanomaly::Calibrate for NoGaussian {
+    fn full_gaussian<const F: usize, const K: usize, const W: usize>(
+        &mut self,
+        _means: &[[f64; F]; K],
+        _covariances: &[[[f64; F]; F]; K],
+        _weights: &[f64; K],
+        _scale: f32,
+        _zero_point: i32,
+        _regularization: f64,
+    ) -> Option<qanomaly::FullGaussian<F, K, W>> {
+        None
+    }
+
+    fn builds(&self) -> bool {
+        false
+    }
+
     fn gaussian<const F: usize, const K: usize>(
         &mut self,
         _means: &[[f64; F]; K],
@@ -700,7 +716,7 @@ fn run_b(out: &mut Uart, laps: &mut Laps) {
     let mut e = Expect::keeping(
         include_str!("../../tests/golden/qanomaly/stdout.txt"),
         |l| {
-            !(l.starts_with("gaussian ")
+            !((l.starts_with("gaussian ") || l.starts_with("fullgaussian "))
                 && (l.contains(" trial=3 ") || l.contains(" trial=4 ") || l.contains(" trial=5 ")))
         },
     );

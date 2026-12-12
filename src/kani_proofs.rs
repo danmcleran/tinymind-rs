@@ -1546,7 +1546,9 @@ mod training {
 /// The anomaly scores and the k-means trainer (`int8::anomaly`).
 mod anomaly {
     use crate::int8::anomaly::{normalize_distance, rounded_divide};
-    use crate::int8::{QDiagGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer};
+    use crate::int8::{
+        QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer,
+    };
 
     /// The normalized distance never overflows: below 2^32 it is
     /// `(d2 * inv) >> 24`, above it `((d2 >> 16) * inv) >> 8`, both computed
@@ -1629,6 +1631,56 @@ mod anomaly {
         };
         let x: [i8; 2] = kani::any();
         model.score(&x);
+    }
+
+    /// The full-covariance score never panics, for any tables (shifts past
+    /// 64 bits included) and sample.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn full_gaussian_score_never_panics() {
+        let whitening: [[i16; 3]; 2] = kani::any();
+        let offset: [[i32; 2]; 2] = kani::any();
+        let shift: [u8; 2] = kani::any();
+        let bias: [i32; 2] = kani::any();
+        let model = QGaussianAnomaly {
+            whitening: &whitening,
+            offset: &offset,
+            shift: &shift,
+            bias: &bias,
+        };
+        let x: [i8; 2] = kani::any();
+        model.score(&x);
+    }
+
+    /// One feature, one component: the score is `min(z^2, 2^54)` rounded
+    /// half up by the shift (any shift below 64), plus the bias, saturated
+    /// (spec in i128).
+    #[kani::proof]
+    #[kani::unwind(2)]
+    fn full_gaussian_score_rounds_and_caps() {
+        let (w, o, s, b, x): (i16, i32, u8, i32, i8) = (
+            kani::any(),
+            kani::any(),
+            kani::any(),
+            kani::any(),
+            kani::any(),
+        );
+        kani::assume(s < 64);
+        let model = QGaussianAnomaly {
+            whitening: &[[w]],
+            offset: &[[o]],
+            shift: &[s],
+            bias: &[b],
+        };
+        let z = i128::from(w) * i128::from(x) - i128::from(o);
+        let capped = (z * z).min(1 << 54);
+        let quadratic = if s == 0 {
+            capped
+        } else {
+            (capped + (1 << (s - 1))) >> s
+        };
+        let spec = (quadratic + i128::from(b)).clamp(i128::from(i32::MIN), i128::from(i32::MAX));
+        assert!(i128::from(model.score(&[x])) == spec);
     }
 }
 

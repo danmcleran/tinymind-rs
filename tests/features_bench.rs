@@ -1,8 +1,9 @@
 // The features workload of tinymind (C++)'s on-board benchmark
-// (benchmarks/tier1_onboard: log-mel, MFCC, k-means and Gaussian scores,
+// (benchmarks/tier1_onboard: log-mel, MFCC, k-means and both Gaussian scores,
 // k-means learning) on the host: every table this crate's calibration builds
 // (the window, twiddles, mel filters, DCT, the k-means model a device would
-// learn and calibrate, the Gaussian mixture) must equal the one tinymind
+// learn and calibrate, the Gaussian mixture, the full-covariance Gaussian)
+// must equal the one tinymind
 // (C++)'s gen_tables.cpp wrote, and every workload hash must equal its hash.
 // tests/golden/features/tables.h is gen_tables.cpp's output, unchanged
 // (scripts/compare-with-cpp.sh rebuilds it and checks the golden is
@@ -14,8 +15,8 @@ mod features_bench;
 
 use features_bench::*;
 use tinymind::int8::calibration::{
-    build_dct_matrix, build_diag_gaussian_anomaly, build_fft_twiddles, build_hann_window,
-    build_mel_filterbank,
+    build_dct_matrix, build_diag_gaussian_anomaly, build_fft_twiddles, build_gaussian_anomaly,
+    build_hann_window, build_mel_filterbank,
 };
 
 /// The values of `static const <type> <name>[n] = {...};` in the golden.
@@ -121,14 +122,52 @@ fn features_tables_and_hashes_match_cpp() {
         bias: &g_bias,
     };
 
+    // A full-covariance Gaussian fitted to the trainer's learning samples
+    // (the population covariance, accumulated in gen_tables.cpp's order).
+    let n = 400u32;
+    let mut mean = [[0f64; FEATURES]; 1];
+    let mut cov = Box::new([[[0f64; FEATURES]; FEATURES]; 1]);
+    for s in 0..n {
+        let x = make_features(1000 + s);
+        for i in 0..FEATURES {
+            mean[0][i] += f64::from(x[i]) / f64::from(n);
+            for j in 0..FEATURES {
+                cov[0][i][j] += f64::from(x[i]) * f64::from(x[j]) / f64::from(n);
+            }
+        }
+    }
+    for i in 0..FEATURES {
+        for j in 0..FEATURES {
+            cov[0][i][j] -= mean[0][i] * mean[0][j];
+        }
+    }
+    let (f_whitening, f_offset, f_shift, f_bias) =
+        build_gaussian_anomaly::<FEATURES, 1, WHITENING>(&mean, &cov, &[1.0], 1.0, 0, 0.01)
+            .expect("the covariance is positive definite");
+    same(&header, "kFullWhitening", f_whitening.as_flattened());
+    same(&header, "kFullOffset", f_offset.as_flattened());
+    same(&header, "kFullShift", &f_shift);
+    same(&header, "kFullBias", &f_bias);
+    let full: FullGaussian<'_> = FullGaussian {
+        whitening: &f_whitening,
+        offset: &f_offset,
+        shift: &f_shift,
+        bias: &f_bias,
+    };
+
     let mut ws = Box::new(Workspace::new());
     let mut frame = [0i16; MEL_N];
     let [mel_hash, mfcc_hash] = hash_mel(&mel, &mfcc, &mut ws, &mut frame);
-    let [kmeans_hash, gaussian_hash] = hash_scores(&km, &gauss);
+    let [kmeans_hash, gaussian_hash, full_hash] = hash_scores(&km, &gauss, &full);
     assert_eq!(mel_hash, hash(&header, "HASH_MEL"), "mel");
     assert_eq!(mfcc_hash, hash(&header, "HASH_MFCC"), "mfcc");
     assert_eq!(kmeans_hash, hash(&header, "HASH_KMEANS"), "kmeans");
     assert_eq!(gaussian_hash, hash(&header, "HASH_GAUSSIAN"), "gaussian");
+    assert_eq!(
+        full_hash,
+        hash(&header, "HASH_FULL_GAUSSIAN"),
+        "full gaussian"
+    );
 
     // The board's learning sequence: warm up, then 33 learn() calls.
     trainer_warmup(&mut trainer);

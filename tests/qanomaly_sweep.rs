@@ -1,8 +1,9 @@
-// QKMeansAnomaly, QKMeansAnomalyTrainer, QDiagGaussianAnomaly and
-// calibration::build_diag_gaussian_anomaly against tinymind (C++)
+// QKMeansAnomaly, QKMeansAnomalyTrainer, QDiagGaussianAnomaly,
+// QGaussianAnomaly and calibration::build_diag_gaussian_anomaly /
+// build_gaussian_anomaly against tinymind (C++)
 // (cpp/qanomaly.hpp): scores on direct random tables, the trainer's state and
 // scores after clustered streams (step caps, weighting on and off, the edge
-// cases), and the Gaussian score on random and on built tables.
+// cases), and both Gaussian scores on random and on built tables.
 // tests/golden/qanomaly/stdout.txt is the output of
 // scripts/cpp/anomaly_sweep.cpp (scripts/compare-with-cpp.sh rebuilds it and
 // checks the golden is current); this file computes the same lines.
@@ -12,11 +13,34 @@
 #[path = "sweeps/qanomaly.rs"]
 mod qanomaly;
 
-use tinymind::int8::calibration::build_diag_gaussian_anomaly;
+use tinymind::int8::calibration::{build_diag_gaussian_anomaly, build_gaussian_anomaly};
 
 struct Host;
 
 impl qanomaly::Calibrate for Host {
+    fn full_gaussian<const F: usize, const K: usize, const W: usize>(
+        &mut self,
+        means: &[[f64; F]; K],
+        covariances: &[[[f64; F]; F]; K],
+        weights: &[f64; K],
+        scale: f32,
+        zero_point: i32,
+        regularization: f64,
+    ) -> Option<qanomaly::FullGaussian<F, K, W>> {
+        build_gaussian_anomaly(
+            means,
+            covariances,
+            weights,
+            scale,
+            zero_point,
+            regularization,
+        )
+    }
+
+    fn builds(&self) -> bool {
+        true
+    }
+
     fn gaussian<const F: usize, const K: usize>(
         &mut self,
         means: &[[f64; F]; K],

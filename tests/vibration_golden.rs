@@ -3,7 +3,7 @@
 // The goldens in tests/golden/vibration/ come from tinymind's C++
 // `examples/vibration_anomaly`, built with its Makefile's release flags plus
 // -ffp-contract=off (see `scripts/compare-with-cpp.sh`, which rebuilds it and
-// diffs every file). The per-frame CSV (390 KB) is pinned here by byte length,
+// diffs every file). The per-frame CSV (477 KB) is pinned here by byte length,
 // line count and 64-bit FNV-1a hash instead of being committed.
 //
 // One line differs from the C++ by design: the last line of stdout gives the
@@ -39,7 +39,8 @@ fn vibration_matches_cpp_golden() {
     let golden = |f: &str| fs::read(format!("{root}/tests/golden/vibration/{f}")).unwrap();
 
     let mut stdout = Vec::new();
-    vibration_driver::run(&dir, &mut stdout).expect("vibration example failed");
+    vibration_driver::run(&dir, vibration_driver::DEFAULT_SEED, &mut stdout)
+        .expect("vibration example failed");
     let expected = String::from_utf8(golden("stdout.txt"))
         .unwrap()
         .replace("k-means trainer 1264 bytes", "k-means trainer 1248 bytes");
@@ -50,12 +51,12 @@ fn vibration_matches_cpp_golden() {
     let newlines = data.iter().filter(|&&b| b == b'\n').count();
     assert_eq!(
         (data.len(), newlines),
-        (389_885, 7501),
+        (476_994, 7501),
         "vibration_anomaly.csv length, lines"
     );
     assert_eq!(
         fnv1a(&data),
-        0xc047_37b3_891d_94b5,
+        0xe308_50b9_82bc_dbc6,
         "vibration_anomaly.csv FNV-1a"
     );
     let _ = fs::remove_dir_all(&dir);

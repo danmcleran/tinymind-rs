@@ -19,7 +19,9 @@
 
 use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer};
 #[cfg(doc)]
-use super::{QDiagGaussianAnomaly, QFft1D, QGruCell, QLogMelSpectrogram, QLstmCell, QMfcc};
+use super::{
+    QDiagGaussianAnomaly, QFft1D, QGaussianAnomaly, QGruCell, QLogMelSpectrogram, QLstmCell, QMfcc,
+};
 
 /// C `frexp`: `x = mantissa * 2^exponent` with `|mantissa|` in `[0.5, 1)`.
 /// Zero, infinities and NaN come back unchanged with exponent 0.
@@ -949,6 +951,138 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
         bias_out[k] = (b * 256.0).round().clamp(-2_147_483_648.0, 2_147_483_647.0) as i32;
     }
     (means_out, precision_out, bias_out)
+}
+
+/// Build [`QGaussianAnomaly`] tables from a float fit (C++
+/// `buildQGaussianAnomaly`). Returns `(whitening, offset, shift, bias)`, or
+/// `None` if a regularized covariance is not positive definite or a
+/// whitening matrix needs a scale below 2^4 (a variance below about 2^-22
+/// LSB^2).
+///
+/// - `means`: per component and feature, in the features' real units
+///   (scikit-learn: `means_` with `covariance_type="full"`)
+/// - `covariances`: per component, the `F x F` covariance matrix in real
+///   units squared (`covariances_`)
+/// - `weights`: the mixture weights `pi_k` (`weights_`)
+/// - `input_scale`, `input_zero_point`: the features' int8 grid,
+///   `real = scale * (q - zero_point)`
+/// - `regularization_lsb2`: added to every variance, in LSB^2, before the
+///   factorization, so a direction the fit barely saw moving does not
+///   dominate the score (scikit-learn's `reg_covar`, in grid units).
+///   Features that sum to a constant leave the covariance singular and need
+///   it; 0.01 is a reasonable value for int8 features.
+///
+/// Each `W_k` is scaled by `2^s_k`, the largest power of two (up to 2^30)
+/// that keeps all of its entries in `i16`; a mean far off the grid has its
+/// offsets clamped to ±2^30. `W` is `F * (F + 1) / 2`.
+///
+/// ```
+/// use tinymind::int8::QGaussianAnomaly;
+/// use tinymind::int8::calibration::build_gaussian_anomaly;
+///
+/// // Two features that move together: x1 = x0 plus a little noise.
+/// let (whitening, offset, shift, bias) = build_gaussian_anomaly::<2, 1, 3>(
+///     &[[0.0, 0.0]],
+///     &[[[1.0, 0.99], [0.99, 1.0]]],
+///     &[1.0],
+///     0.1,
+///     0,
+///     0.01,
+/// )
+/// .unwrap();
+/// let model = QGaussianAnomaly { whitening: &whitening, offset: &offset, shift: &shift, bias: &bias };
+/// // Both features 10 LSB up is usual; one up and one down is not (about
+/// // 100 nats more: 10 sqrt(2) LSB across a direction with variance 1 LSB^2).
+/// let (usual, unusual) = (model.score(&[10, 10]), model.score(&[10, -10]));
+/// assert!(unusual - usual > 95 * 256);
+/// ```
+#[allow(clippy::type_complexity)]
+pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
+    means: &[[f64; F]; K],
+    covariances: &[[[f64; F]; F]; K],
+    weights: &[f64; K],
+    input_scale: f32,
+    input_zero_point: i32,
+    regularization_lsb2: f64,
+) -> Option<([[i16; W]; K], [[i32; F]; K], [u8; K], [i32; K])> {
+    const { assert!(W == F * (F + 1) / 2, "W must be F * (F + 1) / 2") };
+    let pi = core::f64::consts::PI;
+    let scale = f64::from(input_scale);
+    let at = |i: usize, j: usize| i * (i + 1) / 2 + j;
+    let pow2 = |s: i32| f64::from_bits(((1023 + s) as u64) << 52);
+    let mut whitening_out = [[0i16; W]; K];
+    let mut offset_out = [[0i32; F]; K];
+    let mut shift_out = [0u8; K];
+    let mut bias_out = [0i32; K];
+    // Packed lower triangles: L in LSB units, its inverse in 1/LSB.
+    let mut l = [0f64; W];
+    let mut inv = [0f64; W];
+    for k in 0..K {
+        let sigma = &covariances[k];
+        // Cholesky, Sigma / scale^2 + reg I = L L^T.
+        let mut log_determinant = 0.0; // of the covariance in real units
+        for i in 0..F {
+            for j in 0..=i {
+                let mut v = sigma[i][j] / (scale * scale);
+                if i == j {
+                    v += regularization_lsb2;
+                }
+                for m in 0..j {
+                    v -= l[at(i, m)] * l[at(j, m)];
+                }
+                if i == j {
+                    // Also refuses NaN.
+                    if v.partial_cmp(&0.0) != Some(core::cmp::Ordering::Greater) {
+                        return None;
+                    }
+                    l[at(i, i)] = v.sqrt();
+                    log_determinant += (v * scale * scale).ln();
+                } else {
+                    l[at(i, j)] = v / l[at(j, j)];
+                }
+            }
+        }
+        // W = L^-1, lower triangular, by forward substitution per column.
+        for j in 0..F {
+            inv[at(j, j)] = 1.0 / l[at(j, j)];
+            for i in j + 1..F {
+                let mut v = 0.0;
+                for m in j..i {
+                    v += l[at(i, m)] * inv[at(m, j)];
+                }
+                inv[at(i, j)] = -v / l[at(i, i)];
+            }
+        }
+        // One scale for the whole matrix: the largest power of two (up to
+        // 2^30) that keeps every entry in i16.
+        let mut largest = 0.0f64;
+        for &e in &inv {
+            if e.abs() > largest {
+                largest = e.abs();
+            }
+        }
+        let mut s = 30;
+        while s >= 4 && (largest * pow2(s)).round() > 32767.0 {
+            s -= 1;
+        }
+        if s < 4 {
+            return None;
+        }
+        for i in 0..F {
+            let mut o = 0.0;
+            for j in 0..=i {
+                let q = (inv[at(i, j)] * pow2(s)).round();
+                whitening_out[k][at(i, j)] = q as i16;
+                o += q * (means[k][j] / scale + f64::from(input_zero_point));
+            }
+            let limit = 1_073_741_824.0; // 2^30
+            offset_out[k][i] = o.round().clamp(-limit, limit) as i32;
+        }
+        shift_out[k] = (2 * s - 7) as u8;
+        let b = -weights[k].ln() + 0.5 * (F as f64 * (2.0 * pi).ln() + log_determinant);
+        bias_out[k] = (b * 256.0).round().clamp(-2_147_483_648.0, 2_147_483_647.0) as i32;
+    }
+    Some((whitening_out, offset_out, shift_out, bias_out))
 }
 
 /// Symmetric per-channel int4 quantization of a `[C][N]` float matrix (C++

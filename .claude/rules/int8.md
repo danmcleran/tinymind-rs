@@ -509,6 +509,45 @@ link). Kani `mod anomaly`: `normalize_distance_is_exact` (u128 spec, d2 <
 constructor with every field symbolic), `trainer_step_stays_between`. A
 functional `rounded_divide` proof was dropped (395 s even bounded).
 
+**Full-covariance Gaussian** (2026-12-12, tinymind #375 at `270fa67`,
+step P1 of the v26.0 plan). `QGaussianAnomaly<'a, F, K, W> { whitening:
+&[[i16; W]; K], offset: &[[i32; F]; K], shift: &[u8; K], bias: &[i32; K] }`:
+`W` is a const param (`F * (F + 1) / 2` is not expressible; const assert, as
+int4's PACKED); F <= 255 const-asserted (the C++ static_assert). Score as
+the C++: row sums in i32 wrapping, z = acc - o in i64, `(z * z).min(2^54)`,
+`(sum >> (s - 1)) + 1 >> 1` with `checked_shr` (a shift >= 65, outside the
+contract, gives 0; the C++ would be UB), best of quadratic + bias clamped to
+i32. **Two rows per pass** on Armv7-M (`TWO_ROWS = cfg!(target_has_atomic =
+"32")`, as fft/int16x8): rows i and i + 1 share each x load. Features bench
+F411 6,113 -> 5,332 (C++ 5,683), H753 2,801 -> 2,501 (C++ 2,417); on the
+L031 the pairs spill (12,678 vs one row 12,039; C++ 12,153), so ARMv6-M
+keeps one row. An index-range row (`get(start..=start + i)`) instead of
+`split_at_checked` was worse (6,316 / 2,977). `score_rows::<TWO>` is
+pub(crate); unit test `full_gaussian_row_forms_agree` (F 1, 2, 5, 32, 33,
+big tables that cap and saturate) fails on three plants (pair's last term
+dropped, a1 with row i's offset, one-row rows misaligned). Builder
+`calibration::build_gaussian_anomaly::<F, K, W>(means, covariances, weights,
+scale, zp, reg) -> Option<(whitening, offset, shift, bias)>` (Cholesky of
+Sigma/scale^2 + reg I, W = L^-1 by forward substitution, s from 30 down to 4
+while round(max |W| 2^s) > 32767; None on a non-positive pivot or s < 4;
+pow2 via `from_bits`). Sweep: `fullGaussians<F, K, Trials>` appended to
+`scripts/cpp/anomaly_sweep.cpp` (1x1, 2x1, 3x2, 8x3, 32x1 with 6 trials,
+255x1 with 3; trials 0-2 direct (shift 0, shifts past 32, rail tables, bias
+INT32_MAX), 3-5 built (huge means, a rank-1 unregularized covariance the
+builder refuses for F >= 2)); golden 138 -> 186 lines, ASan+UBSan clean,
+-O1 = -O3, first 138 unchanged; UBSan first flagged a shift of 76 in the
+C++ score (sweep shifts kept <= 64). Matched on the first run. Plants that
+fail it (8): no cap, truncating final shift, shift 0 halved, log-det
+without scale^2, offset without zp, shift 2s - 6, forward substitution from
+j + 1, offset clamp 2^31. Device (`sweeps-b`) skips the built trials'
+lines (`fullgaussian ` trials 3-5). Kani `full_gaussian_score_never_panics`
+(5 s), `full_gaussian_score_rounds_and_caps` (15 s; F = K = 1, i128 spec;
+the no-cap plant fails it). panic-never `int8_full_gaussian::<1,1,1>` and
+`<32,2,528>` with shift 200 (a planted index past the bias array fails the
+M0+ link at s). vibration_anomaly: fullcov detector (reg 0.01; the
+features sum to ~0) and the seed argument; compare-with-cpp runs seeds 11
+and 13 (byte-identical but the masked trainer line); CSV 477 KB now.
+
 ## `examples/logmel_vibration.rs`, `examples/vibration_anomaly.rs` (+ `examples/common/{logmel,vibration}_driver.rs`)
 
 C++ source: `examples/logmel_vibration`, `examples/vibration_anomaly` (tinymind #296, #297)
