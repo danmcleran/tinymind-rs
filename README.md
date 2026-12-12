@@ -102,7 +102,11 @@ on the M4F: tuning for the core (`-C target-cpu=cortex-m4`, set by your
 application) makes the int8 networks up to a third faster but small Q16.16
 networks such as the anomaly demo about a third slower, through an LLVM
 scheduler issue ([llvm/llvm-project#241851](https://github.com/llvm/llvm-project/issues/241851));
-the results page lists the settings to measure. Results and method:
+the results page lists the settings to measure. A third board, an STM32H753
+(Cortex-M7, 400 MHz), runs the same images built for the Cortex-M7 with every
+output hash matching, in about half the F411's cycles on most workloads
+(the int8 digits MLP 7,837, the MLPerf DS-CNN 5,190,669); tinymind (C++) is not
+measured on it. Results and method:
 [On-board results](https://danmcleran.github.io/tinymind-rs/benchmarks) and
 `bench/`.
 

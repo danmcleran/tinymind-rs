@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build, flash and run the on-board checks, and print each board's report.
 #
-#   bench/run.sh [board ...]       boards: f411 l031 (default: both)
+#   bench/run.sh [board ...]       boards: f411 l031 h753 (default: f411 l031,
+#                                  the two tinymind (C++) is measured on)
 #   WORKLOADS="anomaly" bench/run.sh f411    only some workloads
 #   OPT=s bench/run.sh                       every image at opt-level s
 #
@@ -10,7 +11,13 @@
 # MLP is generated from its benchmark) and the boards on ST-LINKs. The probes
 # are picked by serial number; the VCP port follows the serial, so replugging
 # (which renumbers /dev/ttyACM*) does not matter. Override with
-# F411_STLINK=<serial> / L031_STLINK=<serial>.
+# F411_STLINK=<serial> / L031_STLINK=<serial> / H753_STLINK=<serial>.
+#
+# The H753 shares the F411's target triple but is built for the Cortex-M7
+# (target-cpu=cortex-m7, which also gives it its double-precision FPU) in its
+# own target directory. Cargo joins rustflags from the environment with
+# .cargo/config.toml's instead of replacing them, so the H753's are set whole
+# through RUSTFLAGS, which replaces every configured flag.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,11 +26,13 @@ mkdir -p "$OUT"
 
 F411_STLINK="${F411_STLINK:-0667FF3833584B3043112826}"
 L031_STLINK="${L031_STLINK:-066DFF485652867187112939}"
+H753_STLINK="${H753_STLINK:-004300393335510135383531}"
 
 board_info() {
   case "$1" in
     f411) echo "thumbv7em-none-eabihf target/stm32f4x.cfg $F411_STLINK 360" ;;
     l031) echo "thumbv6m-none-eabi target/stm32l0.cfg $L031_STLINK 32" ;;
+    h753) echo "thumbv7em-none-eabihf target/stm32h7x_dual_bank.cfg $H753_STLINK 360" ;;
     *) echo "unknown board $1" >&2; exit 2 ;;
   esac
 }
@@ -31,7 +40,9 @@ board_info() {
 run_image() { # board target cfg serial features name
   local board=$1 target=$2 cfg=$3 serial=$4 features=$5 name=$6
   local port elf raw
-  port="$(ls /dev/serial/by-id/*STLink_"$serial"-if02 2>/dev/null | head -1)"
+  # ST-LINK/V2-1 ports are named *_STLink_<serial>-if02, STLINK-V3 ones
+  # *_STLINK-V3_<serial>-if02.
+  port="$(ls /dev/serial/by-id/*_"$serial"-if02 2>/dev/null | head -1)"
   [ -n "$port" ] || { echo "no VCP for ST-LINK $serial" >&2; exit 1; }
   # The trees image fits the L031's 32 KB only at opt-level s: at 3 the
   # nested-if form of the 90-tree model is expanded further. OPT=s (or z, 2)
@@ -50,13 +61,22 @@ run_image() { # board target cfg serial features name
   # The L031's float training images fit its flash at 2 only, as the C++'s
   # (its Makefile runs them at -O2); the q12.20 ones fit at 3.
   [ -z "${OPT:-}" ] && [ "$board" = l031 ] && [[ "$name" =~ ^train-(head|bias|bias-head|sparse|last-two)$ ]] && opt=2
-  (cd "$HERE" && CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build -q --release --target "$target" --features "$features")
-  elf="$HERE/target/$target/release/tinymind-bench"
+  local tdir="$HERE/target"
+  if [ "$board" = h753 ]; then
+    tdir="$HERE/target/h753"
+    (cd "$HERE" && CARGO_TARGET_DIR="$tdir" \
+      RUSTFLAGS="-C link-arg=-Tlink.x -C target-cpu=cortex-m7 -C llvm-args=-align-loops=16" \
+      CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build -q --release --target "$target" --features "$features")
+  else
+    (cd "$HERE" && CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build -q --release --target "$target" --features "$features")
+  fi
+  elf="$tdir/$target/release/tinymind-bench"
   cp "$elf" "$OUT/$board-$name.elf"
   arm-none-eabi-size "$elf" | tail -1 | awk -v n="$board-$name" '{print n": text="$1" data="$2" bss="$3}' >> "$OUT/sizes.txt"
   raw="$OUT/$board-$name.txt"
   openocd -f interface/stlink.cfg -c "adapter serial $serial" -f "$cfg" \
-    -c "program $elf verify exit" >/dev/null 2>&1
+    -c "program $elf verify exit" >/dev/null 2>&1 \
+    || { echo "flashing $board-$name failed (rerun the openocd line to see why)" >&2; exit 1; }
   stty -F "$port" 115200 raw -echo
   ( timeout 300 awk '{ sub(/\r$/, ""); print } /^# end bench/ { exit }' < "$port" > "$raw" ) &
   local reader=$!

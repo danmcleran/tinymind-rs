@@ -1,7 +1,7 @@
 # On-board functionality and performance checks for the tinymind crate on a
-# NUCLEO-F411RE (Cortex-M4F) and a NUCLEO-L031K6 (Cortex-M0+), mirroring
-# tinymind's benchmarks/framework_comparison_f411. Not part of the published
-# crate; see README.md and run.sh.
+# NUCLEO-F411RE (Cortex-M4F), a NUCLEO-L031K6 (Cortex-M0+) and a NUCLEO-H753ZI
+# (Cortex-M7), mirroring tinymind's benchmarks/framework_comparison_f411. Not
+# part of the published crate; see README.md and run.sh.
 [package]
 name = "tinymind-bench"
 version = "0.0.0"
@@ -21,6 +21,10 @@ cortex-m-semihosting = { version = "0.5", optional = true }
 # Board (exactly one).
 f411 = []
 l031 = []
+# NUCLEO-H753ZI (Cortex-M7, double-precision FPU): build with
+# target-cpu=cortex-m7, as bench/run.sh does (see "Build settings" in
+# README.md).
+h753 = []
 # QEMU instead of a board: correctness only, timings are meaningless. qemu-m4
 # is the mps2-an386 machine (Cortex-M4, for thumbv7em-none-eabihf), qemu-m0 the
 # microbit (Cortex-M0, the M0+'s instruction set, for thumbv6m-none-eabi). See

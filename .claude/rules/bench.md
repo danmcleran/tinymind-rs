@@ -13,7 +13,9 @@ hard-won detail here, and new files to `paths:`.
 
 `bench/` is a separate firmware crate (not published; CI only builds it) that runs
 on Dan's NUCLEO-F411RE (Cortex-M4F, ST-LINK serial `0667FF3833584B3043112826`) and
-NUCLEO-L031K6 (Cortex-M0+, `066DFF485652867187112939`), both on USB. `bench/run.sh`
+NUCLEO-L031K6 (Cortex-M0+, `066DFF485652867187112939`), both on USB, and since
+2026-12-12 a NUCLEO-H753ZI (Cortex-M7, STLINK-V3 `004300393335510135383531`;
+STM32H753 rev V, DBGMCU_IDCODE 0x20036450, 2 MB flash). `bench/run.sh`
 builds, flashes (OpenOCD, probe by serial) and reads the VCP. It mirrors tinymind's
 `benchmarks/framework_comparison_f411` (same clocks, timing, weights, samples):
 the int8 digits MLP must hash-match tinymind's expected hash, and xor training on
@@ -341,3 +343,34 @@ shape). SWW forward default 3,551,210 (no overlap), `overlap="all"` 1-row
 MobileNetV3: no layer overlaps in any mode (arenas unchanged). DS-CNN
 importer: 16,000 -> 11,840 with "all" (not timed). Raw: session scratchpad
 `ovb/`.
+
+## NUCLEO-H753ZI (2026-12-12)
+
+The third board. tinymind (C++) has no H7 board support, so `board.rs`'s
+`h753` module is this crate's own (RM0433): LDO supply (PWR_CR3 is
+write-once per power-on), VOS1, HSI 64 MHz -> PLL1 M=4 N=50 P=2 -> 400 MHz,
+AXI/AHB 200, every APB 100, FLASH_ACR 2 WS + WRHIGHFREQ 2; USART3 TX on PD8
+AF7 (the VCP; BRR 868 from PCLK1); DWT needs its LAR unlocked (0xC5ACCE55) on
+the M7 or CYCCNT stays 0; I- and D-cache on (cortex-m `SCB::enable_dcache`).
+RAM = the 128 KB DTCM (the F411's size), flash 2 MB.
+
+- Build: same triple as the F411, `target-cpu=cortex-m7` (FPv5-D16: f64 in
+  hardware), own target dir `target/h753`. Cargo 1.100 *joins*
+  `CARGO_TARGET_<TRIPLE>_RUSTFLAGS` with `.cargo/config.toml`'s (checked with
+  `cargo build -v`: both `target-cpu=cortex-m4` and `cortex-m7` on the rustc
+  line), so run.sh, CI and emit-intermediates.sh set the whole set through
+  `RUSTFLAGS` (which replaces every configured flag, `-Tlink.x` included).
+- OpenOCD: `target/stm32h7x_dual_bank.cfg`. The plain `stm32h7x.cfg` maps bank 1
+  only: the 1.76 MB sweeps image "programmed" with `no flash bank found for
+  address 0x08100000` and failed verify. run.sh now says when flashing fails.
+- STLINK-V3 VCP is `/dev/serial/by-id/*_STLINK-V3_<serial>-if02` (V2-1:
+  `*_STLink_<serial>-if02`); run.sh globs `*_<serial>-if02`.
+- Cargo 1.100's new build-dir layout (fresh target dirs) puts `--emit` output
+  in `<release>/build/<pkg>/<hash>/out/<stem>.<ext>`, not `deps/`;
+  emit-intermediates.sh's `collect` searches both.
+- First run 2026-12-12: every workload's hash matches (24 images, the three
+  MLPerf, the whole `sweeps` image, 18 sweeps); most workloads ~2x fewer cycles
+  than the F411 (MLP 7,837 vs 19,149). Not investigated: five of six `f32`-delta
+  training backward passes take ~F411 cycles (0.85-1.09) while forwards are
+  1.9x faster; trees quantize 716 vs 637; xor Q8.8 1.42x only. The F411 rerun
+  the same day reproduced bench/README.md's figures exactly. Raw: scratchpad only.
