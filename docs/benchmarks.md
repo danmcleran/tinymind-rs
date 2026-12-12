@@ -282,12 +282,12 @@ The [`imported_trees` example]({{ site.baseurl }}/trees) on the boards: a 90-tre
 
 | | F411 | L031 |
 |---|---:|---:|
-| Gradient boosting, walking the node pool | 8,828 (88 µs) | 17,780 (556 µs) |
-| Gradient boosting, nested `if`s | 1,680 (17 µs) | 2,627 (82 µs) |
-| Random forest, pool / nested `if`s | 2,054 / 461 | 3,936 / 820 |
-| 36 trees (3 KB of nodes) read from flash / from an SRAM copy | 3,793 / 3,345 | 6,586 / 6,170 |
+| Gradient boosting, walking the node pool | 8,708 (87 µs) | 17,780 (556 µs) |
+| Gradient boosting, nested `if`s | 1,679 (17 µs) | 2,627 (82 µs) |
+| Random forest, pool / nested `if`s | 2,050 / 461 | 3,936 / 820 |
+| 36 trees (3 KB of nodes) read from flash / from an SRAM copy | 3,955 / 3,363 | 6,586 / 6,170 |
 
-The model is read-only data, so the linker places it in flash, and the CPU reads it from there as it reads its instructions; nothing is copied to SRAM. Reading it from flash costs 13-14% on the F411 and 7% on the L031 compared with an SRAM copy, while the nested-`if` form is 4 to 7 times faster than the pool walk. The 7.5 KB gradient-boosting pool would not fit beside the stack in the L031's 8 KB of SRAM.
+The model is read-only data, so the linker places it in flash, and the CPU reads it from there as it reads its instructions; nothing is copied to SRAM. Reading it from flash costs 13-18% on the F411 and 7% on the L031 compared with an SRAM copy, while the nested-`if` form is 4 to 7 times faster than the pool walk. The 7.5 KB gradient-boosting pool would not fit beside the stack in the L031's 8 KB of SRAM.
 
 ## Build settings
 

@@ -934,24 +934,24 @@ Cycles for one prediction (median of 33), first held-out sample.
 | | F411 | L031 |
 |---|---:|---:|
 | Correct on 54 held-out samples (gbdt / forest), hash matches host | 53 / 53, yes | 53 / 53, yes |
-| Gradient boosting, pool walk (pool in flash) | 8,828 (88 µs) | 17,780 (556 µs) |
-| Gradient boosting, pool walk (pool copied to SRAM) | 7,751 | does not fit |
-| Gradient boosting, nested `if`s | 1,680 (17 µs) | 2,627 (82 µs) |
-| Random forest, pool walk / nested `if`s | 2,054 / 461 | 3,936 / 820 |
-| First 36 trees (256 nodes, 3 KB): flash / SRAM copy | 3,793 / 3,345 | 6,586 / 6,170 |
-| `quantize_features` (13 float divisions) | 637 | 11,241 |
-| Flash (text), whole image | 56,388 B | 32,512 B (opt-level s) |
+| Gradient boosting, pool walk (pool in flash) | 8,708 (87 µs) | 17,780 (556 µs) |
+| Gradient boosting, pool walk (pool copied to SRAM) | 7,724 | does not fit |
+| Gradient boosting, nested `if`s | 1,679 (17 µs) | 2,627 (82 µs) |
+| Random forest, pool walk / nested `if`s | 2,050 / 461 | 3,936 / 820 |
+| First 36 trees (256 nodes, 3 KB): flash / SRAM copy | 3,955 / 3,363 | 6,586 / 6,170 |
+| `quantize_features` (13 float divisions) | 535 | 9,304 |
+| Flash (text), whole image | 56,084 B | 32,384 B (opt-level s) |
 
 - **Where the model is.** The node pools are immutable `static`s, so
   cortex-m-rt's linker script puts them in `.rodata`, in flash (the
   image reports the pool's address, in the 0x0800_0000 flash range); `.data` is empty and
   nothing is copied to SRAM at start-up. The CPU reads the pool from flash, as
   it reads every instruction.
-- **Flash versus SRAM.** Reading the pool from flash costs 13-14% on the F411
+- **Flash versus SRAM.** Reading the pool from flash costs 13-18% on the F411
   (three wait states at 100 MHz, mostly hidden by the ART accelerator's prefetch
   and caches) and 7% on the L031 (one wait state at 32 MHz). The 7.5 KB pool
   would not fit beside the stack in the L031's 8 KB of SRAM anyway.
-- **The form matters far more.** The nested-`if` form is 4.5-6.8 times faster
+- **The form matters far more.** The nested-`if` form is 4.4-6.8 times faster
   than walking the pool: it compares against constants in the instruction
   stream and has no loop or index arithmetic. The pool is the smaller form.
 - **Placement.** The same gradient-boosting walk measured 14,044 cycles on the
@@ -988,7 +988,7 @@ cycles of the two portable builds, Rust and C++ scalar.
 | Detection, SSD shape (1,917 anchors) | **2,392,415** | 2,399,863 | - | 4,873,167 | 2.04 |
 | Log-mel frame | **21,343** | 27,028 | - | 43,612 | 2.04 |
 | 256-point FFT / real FFT | **25,318** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 | 1.66 / 1.85 |
-| Gradient-boosting trees, inline / pool from flash | 812 / 5,520 | - | - | 1,680 / 8,828 | 2.07 / 1.60 |
+| Gradient-boosting trees, inline / pool from flash | 814 / 5,522 | - | - | 1,679 / 8,708 | 2.06 / 1.58 |
 | Anomaly demo training step | 3,583 | - | - | 8,489 | 2.37 |
 | Digits training, Q12.20 deltas: last layer's backward | 85,571 | **75,688** | - | 134,283 | 1.57 |
 | Digits training, `f32` deltas: last layer's backward | 160,695 | **144,163** | - | 136,700 | 0.85 |
@@ -1008,13 +1008,23 @@ CNN, which the Rust runs in 17% fewer cycles. The Rust takes more than the
 C++ in three places: adapting while observing (5%), and the dense head's
 training `backward` (12% with `f32` deltas, 13% with Q12.20).
 
-Two kinds of workload gain less than the rest. Five of the six `f32`-delta
+One kind of workload gains less than the rest. Five of the six `f32`-delta
 training backward passes take about as many cycles as on the F411 (F411 /
 H753 from 0.85 to 1.09; the biases-only one 1.70, and every forward pass
 1.9); tinymind (C++)'s do too (the dense head: 125,708 cycles on the F411,
-144,163 on the H753), so it is not this port's code. The trees' input
-quantisation takes 716 cycles against 637; not investigated yet. Static RAM
-and stack are within a few hundred bytes of the F411's.
+144,163 on the H753), so it is not this port's code. Static RAM and stack
+are within a few hundred bytes of the F411's.
+
+The trees' input quantisation used to be another: 716 cycles on the H753
+against 637 on the F411. Each feature made three float comparisons (the sign
+for rounding, then the clamp to ±1e9), each a compare, a transfer of the
+FPU's flags and a move that waits on them: measured as 1,000-step dependent
+chains, that takes 9.0 cycles a step on the M7 and 4.3 on the M4 (a float
+divide 18 and 15, an add 3.0 and 2.2). The generated `quantize_features`
+now takes the rounding's sign from the bits of the value and clamps the
+truncated integer instead, with the same result for every `f32` input
+(checked on the host over all 2^32 of them), and no float comparison: 472
+cycles on the H753, 535 on the F411 and 9,304 on the L031 (was 11,241).
 
 Small Q8.8 networks gain less (xor 1.42). The M4 and M7 run the same 309
 instructions for xor's `feed_forward`, but they form one dependent chain
