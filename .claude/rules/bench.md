@@ -482,3 +482,31 @@ text - baseline - 36,864 inputs: Rust 326,988 vs C++ 280,212 (weights
 hook 17,717,795 vs its 12 layers' 15,031,431 in the default plan (+18%);
 C++ SMLAD 12,647,183 vs 11,329,898 (+12%). Raw: scratchpad `person/run`,
 `person/h753`.
+
+2026-12-13, every workload on the H753 again (Dan asked whether every
+benchmark and comparison had run on the M7; the docs had a 19-row summary).
+One run at opt 3 (30 images incl. detect, MLPerf, the three person plans),
+every hash matching. Moved against the 12-12 figures with the library
+unchanged (bench main.rs/person.rs and Cargo features changed): mnv3
+661,779 -> 658,104 (image +4 B), logmel 21,292 -> 21,346, mfcc 995 ->
+1,008, full-cov 2,501 -> 2,528, FFT 25,318 -> 25,301, person 15,788,154 ->
+15,788,218; repeated twice to the cycle. Code-offset sweep (memory-h753.x
+`_stext = ADDR(.vector_table) + SIZEOF(.vector_table) + N`, temporary):
+N = 4/8/12 moved mlp, kws, digits-int8, mnv3, mlperf-kws, features by
+<= 0.03% (align-loops absorbs it; `main` stays put for 4 and 8). Settings
+(temporary copy of run.sh with other RUSTFLAGS): no target-cpu / misched
+off / top-down vs cortex-m7: MLP +19.7/+31.4/+7.6%, KWS +16.8/+26.2/+3.1,
+DS-CNN +49.6/+8.9/+21.5, ResNet-8 +11.2/+3.5/+1.8, person +42.7/+16.4/+19.6,
+anomaly step +18.2/+19.7/+23.7, detect +13.6/+8.6/-2.9: no llvm#241851
+effect on the M7 (CortexM7Model). Generic build's ELF says VFPv4-D16.
+Parallel-DSP flag: ResNet-8 24,364,332 (-7.2%, F411 -34%), text -4,864;
+KWS, DS-CNN, person unchanged. opt s and z for all 30 images (table in
+bench/README.md). Rust slower than C++ scalar on the M7: blob bind +5%,
+TTA observing +5%, full-cov +5%, 6 of 12 training backward (f32 head
++11.5%, last_two +5.1%; Q head +13.1%, bias_head +5.3%, last_two +4.3%,
+sparse +0.1%). The 12-12 H753 table's "xor Q8.8, one training step 260"
+was the inference figure (step 307). Trees subset: flash 2,359 vs DTCM copy
+2,396 (D-cache). Not on the H753: C++ heads (the F411/L031 harness is gone),
+micro_speech (no Rust workload on any board; C++ tier1 `speech`). The H753
+STLINK-V3 dropped off USB once mid-run (topdown ResNet-8); after a replug
+everything reran clean. Raw: session scratchpad `m7full/`.

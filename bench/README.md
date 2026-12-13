@@ -172,7 +172,8 @@ the digits and MobileNetV3 rows on 2026-12-01, with the same compiler). On
 models on the F411, with the same compiler: all but a few figures were
 unchanged to the cycle, and those few (the F411's features, blob-bound
 digits, MobileNetV3, training `forward` and MLP `fc2`; the FFT on both
-boards) moved by under 2% and carry that day's figure. A section that
+boards) moved by under 2% and carry that day's figure. Every H753 figure was
+measured on 2026-12-13, in one run with the same compiler. A section that
 gives an earlier date is describing how a figure got there. C++ figures are tinymind (C++)'s own
 (`docs/benchmarks.md`, gcc 13.2.1 `-O3`), measured on these same boards.
 
@@ -635,14 +636,14 @@ come from its own benchmark harness and board code running `DenseHead` and
 `PrototypeHead` on the same data, gcc `-O3`; every one of its hashes equals
 the Rust one. Measured 2026-11-13.
 
-| | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
-|---|---:|---:|---:|---:|
-| `DenseHead` training step | **9,374** (94 us) | 7,391 | **51,222** (1.60 ms) | 52,223 |
-| the same, with the embedding's gradient | **12,520** | 9,190 | **67,464** | 68,591 |
-| `DenseHead` prediction | **2,866** | 2,247 | **15,580** | 15,864 |
-| `PrototypeHead` update | **501** | 3,894 | **7,760** | 20,074 |
-| `PrototypeHead` prediction | **3,245** | 2,281 | **15,693** | 16,063 |
-| Whole adaptation, 30 epochs x 30 samples | **8,173,070** (82 ms) | 6,453,948 | **45,171,603** (1.41 s) | 46,510,967 |
+| | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust |
+|---|---:|---:|---:|---:|---:|
+| `DenseHead` training step | **9,374** (94 us) | 7,391 | **51,222** (1.60 ms) | 52,223 | 4,462 (11 us) |
+| the same, with the embedding's gradient | **12,520** | 9,190 | **67,464** | 68,591 | 5,636 |
+| `DenseHead` prediction | **2,866** | 2,247 | **15,580** | 15,864 | 906 |
+| `PrototypeHead` update | **501** | 3,894 | **7,760** | 20,074 | 433 |
+| `PrototypeHead` prediction | **3,245** | 2,281 | **15,693** | 16,063 | 1,018 |
+| Whole adaptation, 30 epochs x 30 samples | **8,173,070** (82 ms) | 6,453,948 | **45,171,603** (1.41 s) | 46,510,967 | 3,842,932 (9.6 ms) |
 
 On the M0+ the Rust is level with the C++ or up to 3% ahead (a whole adaptation
 takes 3% fewer cycles), and the prototype update takes 61% fewer: it divides
@@ -984,9 +985,9 @@ the baseline, less the 36,864 B of test inputs (the weights alone are
 
 | H753, 400 MHz | Median cycles | RAM | Code + weights |
 |---|---:|---:|---:|
-| **tinymind-rs**, default plan | **15,788,154** (39.5 ms) | 58,700 B | 327,232 B |
-| **tinymind-rs**, `overlap="all"` | 15,875,625 | 49,484 B | 327,268 B |
-| **tinymind-rs**, row-streamed | 17,841,606 | **21,732 B** | 346,124 B |
+| **tinymind-rs**, default plan | **15,788,218** (39.5 ms) | 58,700 B | 327,232 B |
+| **tinymind-rs**, `overlap="all"` | 15,875,804 | 49,484 B | 327,268 B |
+| **tinymind-rs**, row-streamed | 17,841,085 | **21,732 B** | 346,124 B |
 | tinymind (C++), default plan, scalar / +SMLAD | 26,745,747 / 14,318,208 | 65,532 / 65,584 B | 280,608 / 293,816 B |
 | tinymind (C++), `overlap="all"`, scalar / +SMLAD | 26,845,236 / 14,006,499 | 56,324 / 56,368 B | 280,748 / 291,968 B |
 | tinymind (C++), row-streamed, scalar / +SMLAD | 29,285,568 / 15,215,845 | 28,032 / 27,988 B | 305,328 / 313,368 B |
@@ -1048,61 +1049,150 @@ Cycles for one prediction (median of 33), first held-out sample.
 
 Every image above also runs on a NUCLEO-H753ZI, built for the Cortex-M7
 (`-C target-cpu=cortex-m7`, which also gives `f64` its hardware FPU) at
-`opt-level = 3`: every hash matches, as on the F411 (the MLPerf models
-included), and so does the whole sweep image, which needs both of the
-H753's 1 MB flash banks (1,755,988 B; it overflows the F411's 512 KB, which
-runs it in two halves). The Rust figures were measured 2026-12-12 (rustc
-1.100.0); the F411 column beside them is this crate's from the same tree and
-compiler the same day, equal to the tables above. tinymind (C++)'s figures
-are its own `-O3` builds for the same board (gcc 13.2.1, `-mcpu=cortex-m7
--mfpu=fpv5-d16`, the same clock, caches and DTCM), its `raw_*_h753_O3*.txt`
-in `framework_comparison_f411`, `tier1_onboard` and `fft_onboard`; the
-digits models' from its per-layer images, as for the F411. Bold: the fewer
-cycles of the two portable builds, Rust and C++ scalar.
+`opt-level = 3` with every loop aligned to 16 bytes: every hash matches, as
+on the F411 (the MLPerf models and the three person plans included), and so
+does the whole sweep image, which needs both of the H753's 1 MB flash banks
+(1,755,988 B; it overflows the F411's 512 KB, which runs it in two halves).
+Every H753 figure below was measured 2026-12-13 in one run (rustc 1.100.0);
+the F411 column is this crate's, from the tables above. tinymind (C++)'s
+figures are its own `-O3` builds for the same board (gcc 13.2.1,
+`-mcpu=cortex-m7 -mfpu=fpv5-d16`, the same clock, caches and DTCM), its
+`raw_*_h753_O3*.txt` in `framework_comparison_f411`, `tier1_onboard` and
+`fft_onboard`; the digits models' from its per-layer images, as for the
+F411. tinymind (C++)'s benchmark has no fine-tuning heads, trees, anomaly
+demo or xor, so those rows have no C++ figure. Bold: the fewer cycles of the
+two portable builds, Rust and C++ scalar.
+
+The H753's timings do not depend on where the code lands in flash: with
+all of it moved by 4, 8 and 12 bytes (cortex-m-rt's `_stext`), the MLP, the
+KWS-shaped CNN, the int8 digits CNN, the MobileNetV3, the DS-CNN and the
+features workload changed by at most 0.03%. Builds of different code do
+move a little: between the 2026-12-12 and 2026-12-13 runs the MobileNetV3
+image grew by 4 bytes and took 0.6% fewer cycles, and the full-covariance
+Gaussian score 1.1% more, with the library unchanged.
 
 | Median cycles | H753 Rust | H753 C++ | H753 C++ +SMLAD | F411 Rust | F411 / H753, Rust |
 |---|---:|---:|---:|---:|---:|
-| int8 MLP | **7,837** (19.6 us) | 10,700 | 4,850 | 19,149 | 2.44 |
+| int8 MLP | **7,837** | 10,700 | 4,850 | 19,149 | 2.44 |
+| int8 MLP per layer: fc0 / fc1 / fc2 (profile image) | **5,951** / **1,369** / **581** | 8,072 / 2,405 / 896 | 3,547 / 1,277 / 632 | 14,240 / 3,389 / 1,348 | 2.39 / 2.48 / 2.32 |
 | KWS-shaped CNN | **92,690** | 182,537 | 111,410 | 189,015 | 2.04 |
-| Digits CNN, int8 | **142,739** (357 us) | 244,187 | 101,201 | 287,801 | 2.02 |
+| Digits CNN, int8 | **142,739** | 244,187 | 101,201 | 287,801 | 2.02 |
 | Digits CNN, int4 / palettized / 16x8 | **161,514** / **183,818** / **188,965** | 216,030 / 237,409 / 216,105 | 105,748 / 116,480 / 108,384 | 304,366 / 335,273 / 408,880 | 1.88 / 1.82 / 2.16 |
-| MobileNetV3 | **661,779** (1.65 ms) | 899,490 | 586,351 | 1,275,749 | 1.93 |
-| Test-time adaptation: forward / adapting while observing | **146,505** / 310,490 | 243,029 / **294,985** | 99,512 / 171,661 | 288,621 / 555,604 | 1.97 / 1.79 |
-| MLPerf DS-CNN | **5,190,669** (13.0 ms) | 9,484,303 | 4,567,546 | 10,806,923 | 2.08 |
-| MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 42,876,930 | 17,140,261 | 58,755,508 | 2.24 |
+| Digits CNN bound from its weight blob: bind / forward | 60,384 / **170,489** | **57,428** / 224,284 | 57,417 / 106,888 | 78,732 / 337,138 | 1.30 / 1.98 |
+| MobileNetV3 | **658,104** | 899,490 | 586,351 | 1,275,749 | 1.94 |
+| Test-time adaptation: forward / calibrate | **146,505** / **270,132** | 243,029 / 305,735 | 99,512 / 163,704 | 288,621 / 496,817 | 1.97 / 1.84 |
+| Test-time adaptation: adapting, observing / not observing | 310,490 / **152,831** | **294,985** / 223,924 | 171,661 / 101,223 | 555,604 / 301,742 | 1.79 / 1.97 |
+| MLPerf DS-CNN | **5,190,669** | 9,484,303 | 4,567,546 | 10,806,923 | 2.08 |
+| MLPerf ResNet-8 | **26,256,992** | 42,876,930 | 17,140,261 | 58,755,508 | 2.24 |
 | MLPerf streaming wake word: `forward` / `step` | **1,566,288** / **143,914** | 2,861,075 / 186,258 | 1,276,402 / 105,810 | 3,551,210 / 274,092 | 2.27 / 1.90 |
-| TFLite Micro person detection, default / row-streamed plan | **15,788,154** / **17,841,606** | 26,745,747 / 29,285,568 | 14,318,208 / 15,215,845 | 32,066,794 / 34,742,936 | 2.03 / 1.95 |
+| TFLite Micro person detection: default / `overlap="all"` / row-streamed | **15,788,218** / **15,875,804** / **17,841,085** | 26,745,747 / 26,845,236 / 29,285,568 | 14,318,208 / 14,006,499 / 15,215,845 | 32,066,794 / 32,209,421 / 34,742,936 | 2.03 / 2.03 / 1.95 |
+| Detection, 192 anchors: fast / regular NMS | **48,098** / **51,398** | 48,447 / 52,723 | - | 107,082 / 111,942 | 2.23 / 2.18 |
 | Detection, SSD shape (1,917 anchors) | **2,392,415** | 2,399,863 | - | 4,873,167 | 2.04 |
-| Log-mel frame | **21,292** | 27,028 | - | 43,626 | 2.05 |
-| Full-covariance Gaussian score, 32 features | 2,501 | **2,417** | - | 5,332 | 2.13 |
-| 256-point FFT / real FFT | **25,318** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 | 1.66 / 1.85 |
-| Gradient-boosting trees, inline / pool from flash | 814 / 5,522 | - | - | 1,679 / 8,708 | 2.06 / 1.58 |
-| Anomaly demo training step | 3,583 | - | - | 8,489 | 2.37 |
-| Digits training, Q12.20 deltas: last layer's backward | 85,571 | **75,688** | - | 134,283 | 1.57 |
-| Digits training, `f32` deltas: last layer's backward | 160,695 | **144,163** | - | 136,700 | 0.85 |
-| xor Q8.8, one training step | 260 | - | - | 368 | 1.42 |
+| Log-mel frame / 13 MFCCs | **21,346** / **1,008** | 27,028 / 1,854 | - | 43,626 / 2,448 | 2.04 / 2.43 |
+| k-means / Gaussian / full-covariance Gaussian score | **1,737** / **792** / 2,528 | 1,771 / 894 / **2,417** | - | 3,702 / 1,782 / 5,332 | 2.13 / 2.25 / 2.11 |
+| k-means learning step | **1,616** | 4,129 | - | 2,729 | 1.69 |
+| 256-point FFT / real FFT | **25,301** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 | 1.66 / 1.85 |
+| FFT squared magnitudes, 256 bins | 1,743 | - | - | 2,701 | 1.55 |
+| Fine-tuning: `DenseHead` step / with gradient / prediction | 4,462 / 5,636 / 906 | - | - | 9,374 / 12,520 / 2,866 | 2.10 / 2.22 / 3.16 |
+| Fine-tuning: `PrototypeHead` update / prediction | 433 / 1,018 | - | - | 501 / 3,245 | 1.16 / 3.19 |
+| Fine-tuning: whole adaptation, 900 steps | 3,842,932 | - | - | 8,173,070 | 2.13 |
+| Gradient-boosting trees: pool from flash / nested `if`s | 5,522 / 814 | - | - | 8,708 / 1,679 | 1.58 / 2.06 |
+| Random forest: pool / nested `if`s | 1,265 / 252 | - | - | 2,050 / 461 | 1.62 / 1.83 |
+| Trees: input quantisation | 472 | - | - | 535 | 1.13 |
+| Trees: 36-tree subset from flash / from an SRAM copy | 2,359 / 2,396 | - | - | 3,955 / 3,363 | 1.68 / 1.40 |
+| Anomaly demo: training step / detection | 3,583 / 736 | - | - | 8,489 / 1,611 | 2.37 / 2.19 |
+| xor Q16.16: training step / inference | 683 / 618 | - | - | 1,232 / 1,104 | 1.80 / 1.79 |
+| xor Q8.8: training step / inference | 307 / 260 | - | - | 478 / 368 | 1.56 / 1.42 |
+
+On-device training of the digits model, H753 (C++ `-O3` scalar in
+brackets; F411 Rust in the last column):
+
+| H753, opt 3 / `-O3` | Rust forward | Rust backward, `f32` | Rust backward, Q12.20 | F411 Rust backward, `f32` / Q12.20 |
+|---|---:|---:|---:|---:|
+| head | **163,303** (219,473) | 160,727 (**144,163**) | 85,571 (**75,688**) | 136,700 / 134,283 |
+| bias | **163,546** (219,551) | **32,200** (60,571) | **18,749** (30,604) | 54,626 / 40,040 |
+| bias_head | **163,356** (219,826) | **191,413** (204,415) | 107,692 (**102,230**) | 191,480 / 171,859 |
+| sparse | **163,945** (219,270) | **198,134** (210,660) | 105,164 (**105,046**) | 197,764 / 164,614 |
+| last_two | **163,446** (218,966) | 197,767 (**188,108**) | 103,981 (**99,737**) | 190,583 / 167,818 |
+| all_bias_head | **152,001** (229,598) | **256,547** (282,245) | **145,176** (149,654) | 278,735 / 235,632 |
 
 The M7 dual-issues, so most workloads take about half the F411's cycles, at
 four times the clock. Against tinymind (C++)'s portable build the Rust takes
 fewer cycles on every inference model, on most by more than on the F411: 27%
 on the MLP (9% on the F411), 49% on the KWS-shaped CNN (26%), 45% on the
 MLPerf DS-CNN (31%) and on the streaming wake word's window (34%), 39% on
-ResNet-8 (31%), 42% on the int8 digits CNN (40%), 13% on its 16x8 form (10%),
-26% on MobileNetV3 (10%), and 21% on the log-mel frame (7%). The int4 and
-palettized digits gain less: 25% and 23% fewer (33% and 30% on the F411). Detection is level (0.3% fewer): with `f64` in hardware on
-both sides, the software double routines that cost the Rust on the F411 are
-gone. The C++'s SMLAD build is faster on every model but the KWS-shaped
-CNN, which the Rust runs in 17% fewer cycles. The Rust takes more than the
-C++ in four places: adapting while observing (5%), the full-covariance
-Gaussian score (3%), and the dense head's training `backward` (12% with
-`f32` deltas, 13% with Q12.20).
+ResNet-8 (31%), 41% on person detection (33%), 42% on the int8 digits CNN
+(40%), 13% on its 16x8 form (10%), 27% on MobileNetV3 (10%), and 21% on the
+log-mel frame (7%). The int4 and palettized digits gain less: 25% and 23%
+fewer (33% and 30% on the F411). Detection is level (0.3% to 2.5% fewer):
+with `f64` in hardware on both sides, the software double routines that
+cost the Rust on the F411 are gone. The C++'s SMLAD build is faster on every
+model but the KWS-shaped CNN, which the Rust runs in 17% fewer cycles. The
+Rust takes more cycles than the C++ in these places: binding the weight blob
+(5%), adapting while observing (5%), the full-covariance Gaussian score (5%),
+and six of the twelve training `backward` passes (from 0.1% to 13% more; the
+dense head's the most, 11% with `f32` deltas and 13% with Q12.20).
 
 One kind of workload gains less than the rest. Five of the six `f32`-delta
 training backward passes take about as many cycles as on the F411 (F411 /
 H753 from 0.85 to 1.09; the biases-only one 1.70, and every forward pass
 1.9); tinymind (C++)'s do too (the dense head: 125,708 cycles on the F411,
 144,163 on the H753), so it is not this port's code. Static RAM and stack
-are within a few hundred bytes of the F411's.
+are within a few hundred bytes of the F411's. Reading the trees from flash
+is as fast as from the copy in the DTCM (2,359 against 2,396 cycles), where
+the F411 takes 18% more from flash: flash reads go through the M7's data cache.
+
+Build settings on the H753, each against `target-cpu=cortex-m7` (every hash
+matching):
+
+| | `target-cpu=cortex-m7` | no `target-cpu` | `cortex-m7`, scheduler off | `cortex-m7`, top-down scheduling |
+|---|---:|---:|---:|---:|
+| int8 MLP | 7,837 | +19.7% | +31.4% | +7.6% |
+| KWS-shaped CNN | 92,690 | +16.8% | +26.2% | +3.1% |
+| MLPerf DS-CNN | 5,190,669 | +49.6% | +8.9% | +21.5% |
+| MLPerf ResNet-8 | 26,256,992 | +11.2% | +3.5% | +1.8% |
+| person detection, default plan | 15,788,218 | +42.7% | +16.4% | +19.6% |
+| Anomaly demo: training step | 3,583 | +18.2% | +19.7% | +23.7% |
+| Anomaly demo: detection | 736 | +13.6% | +8.6% | -2.9% |
+
+Unlike the F411's, every alternative is slower on every workload but one
+(top-down scheduling takes 2.9% off the anomaly demo's detection): the
+Cortex-M7's scheduling model is not the Cortex-M4's (llvm/llvm-project#241851
+is the M4's), and the anomaly demo's training step is fastest with the
+scheduler on. `-C llvm-args=-arm-parallel-dsp-load-limit=512` takes ResNet-8
+to 24,364,332 cycles (7% fewer; 34% on the F411) in 4,864 B less code, 1.42
+times the C++'s SMLAD build, and leaves the KWS-shaped CNN, the DS-CNN and
+person detection within 0.01%.
+
+Optimization level on the H753 (median cycles / image over the baseline's,
+test data included; every hash matching at every level):
+
+| Workload | `opt-level = 3` | `"s"` | `"z"` |
+|---|---:|---:|---:|
+| int8 MLP | 7,837 / 29,588 B | 13,192 / 28,276 B | 47,555 / 27,928 B |
+| KWS-shaped CNN | 92,690 / 11,164 B | 311,376 / 7,588 B | 490,658 / 7,240 B |
+| digits CNN, int8 | 142,739 / 12,936 B | 270,765 / 7,136 B | 413,767 / 5,536 B |
+| MobileNetV3 | 658,104 / 82,216 B | 1,336,108 / 45,716 B | 3,124,424 / 46,152 B |
+| MLPerf DS-CNN | 5,190,669 / 51,244 B | 10,526,040 / 41,156 B | 16,030,787 / 41,128 B |
+| MLPerf ResNet-8 | 26,256,992 / 151,076 B | 41,235,292 / 118,780 B | 54,264,072 / 119,300 B |
+| streaming wake word, `step` | 143,914 / 150,228 B | 195,179 / 92,528 B | 384,181 / 132,656 B |
+| person detection, default plan | 15,788,218 / 364,096 B | 28,709,622 / 318,168 B | 55,743,922 / 314,548 B |
+| log-mel frame | 21,346 / 22,168 B | 24,958 / 10,888 B | 35,093 / 10,472 B |
+| 256-point FFT | 25,301 / 10,352 B | 25,729 / 4,604 B | 37,869 / 3,744 B |
+| detection, SSD shape | 2,392,415 / 415,308 B | 2,499,579 / 413,044 B | 3,357,692 / 410,820 B |
+| dense head training step | 4,462 / 18,556 B | 6,564 / 9,360 B | 6,804 / 8,792 B |
+| anomaly demo training step | 3,583 / 17,872 B | 5,371 / 6,528 B | 6,357 / 5,608 B |
+| gradient boosting, nested `if`s | 814 / 37,556 B | 801 / 25,096 B | 801 / 23,400 B |
+| xor Q16.16 training step | 683 / 18,176 B | 841 / 6,636 B | 1,018 / 5,840 B |
+
+At `"s"` code shrinks most where `opt-level = 3` unrolls loops (the log-mel
+front end, the FFT, the heads, the anomaly demo and xor: by half or more);
+where weights or test data fill the image (the MLP, person detection,
+detection) it changes little. Cycles grow 1.2 to 3.4 times (the KWS-shaped
+CNN the most), while the FFT, detection and the tree walk barely move. At
+`"z"` every workload but the tree walk is slower again than at `"s"`, for
+little or no less code: the MobileNetV3, ResNet-8 and streaming wake word
+images grow.
 
 The trees' input quantisation used to be another: 716 cycles on the H753
 against 637 on the F411. Each feature made three float comparisons (the sign
