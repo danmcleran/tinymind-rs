@@ -316,6 +316,20 @@ not ported (a policy parameter on `QValue` is an API change).
 
 ### Performance without `unsafe` (2026-11-11)
 
+**After tinymind (C++) v26.1 (2026-12-13):** its portable kernels took this
+crate's blocked shapes (#386), and the C++ scalar build now takes fewer
+cycles than the Rust on: the digits CNN on the F411 (int8 +15%, int4 +20%,
+palette +27%, 16x8 +26%) and the H753 (level to +13%), 16x8 on the L031
+(+27%: the C++ adds 16x8 products in i32 blocks of up to 256 before
+widening, even on Thumb-1), ResNet-8 on the F411 (+19%), the log-mel frame
+(+12% / +19%), the L031 real FFT (+14%), TTA observing (+50%) and the
+training forward (+23%). Per layer, F411 int8 digits: C++ stem 36,394,
+c2 157,948, dw 12,353, pw 15,757, fc 17,402 (its `raw_int8_f411_O3_layers`);
+the Rust's c2 was 200,293 (2026-12-01 profile), so the second convolution
+is the gap. Candidates, by expected gain: int8 c2 (8-channel 3x3, 72 taps);
+16x8 on ARMv6-M (i32 blocks); ResNet-8's 16- and 32-channel 3x3 convolutions
+(C++ conv1 9.12M vs 16.6M before #386). Full figures: bench.md 2026-12-13.
+
 Dan ruled out `unsafe` in any form, including an opt-in feature (see
 CLAUDE.md). The `asm!` SMLAD experiment (F411: MLP 15,419, KWS 176,194,
 DS-CNN 9.93M, ResNet-8 38.9M cycles) is therefore closed; Dan kept it for

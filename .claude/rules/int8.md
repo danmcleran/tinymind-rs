@@ -1262,7 +1262,7 @@ H753): blocks alone 347,377 / 169,483; + fast requantizer 321,109 /
 317,421 / 147,532 (+4.7 KB F411, +1.6 KB L031): cold kept; per-filter
 prepared `[Option<FastRequantizer>; F]` in conv2d (as the C++) changed
 nothing (315,560 / 155,658), dropped. Per layer F411 (profile build, cold):
-stem 52,809 (C++ perf branch 35,172), c2 177,987 (139,465), add 34,905
+stem 52,809 (C++ perf branch, merged as #386 in v26.1: 35,172), c2 177,987 (139,465), add 34,905
 (17,322, untouched), pw 24,734 (18,299), dw 7,245 (9,897), fc 14,640
 (23,616). Remaining gap: the 72-tap c2 loop does one load per MAC,
 reloads constants (movw/movt) and spills (147 stores in the function);

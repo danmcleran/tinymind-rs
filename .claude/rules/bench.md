@@ -533,3 +533,29 @@ bench/src/digits.rs (cycle stamps between layers, printed after the run),
 kept out of the tree; its patch was in the session scratchpad (`b16/`).
 The H753 is the board where inlining the 64-bit requantizer path helps
 (147,532 inlined vs 155,414 cold); F411 and image size favour cold.
+
+2026-12-13, C++ figures refreshed to tinymind (C++) v26.1 (`ee0b926`: #385
+FFT clamp skip on Thumb-1, #386 blocked portable kernels + 32-bit log-mel
+pre-emphasis, every board re-measured). No Rust figure moved (no board run:
+the library did not change). Every C++ cell in docs/benchmarks.md,
+bench/README.md, README.md, docs/bit-for-bit.md, docs/int8.md and
+docs/tflite-mobilenet-v3.md re-read from the v26.1 raw files (framework
+comparison: cycles from `raw_*_O3.txt`, flash from the `REPORT*.md` O3
+column, RAM recomputed as before; tier1: `med=`, text/static/`stack=` from
+the raw `size` line; old -> new map by diffing raw files, then each cell
+checked against the raw file itself, since the same old number can map to
+several new ones). Conclusions that flipped (Rust / C++ scalar, F411 unless
+said): digits int8 287,801 / 250,088 (+15%), int4 +20%, palette +27%, 16x8
++26% (L031 16x8 853,464 / 673,564: +27%; H753 int8 level, int4 +8%,
+palette +13%, 16x8 +5%), MobileNetV3 level (+0.1%), ResNet-8 58.76M /
+49.25M (+19%; H753 -3%), SWW forward +4%, log-mel +12% / L031 +19%, L031
+real FFT 55,823 / 48,943 (+14%), TTA observing +50% (H753 +46%), training
+forward +23% (H753 +15%), blob forward 337,138 / 266,052. Still ahead:
+MLP, KWS (20% / 10% / 35%), DS-CNN 7% (H753 20%), person 6% (H753 16%),
+SWW step 20%, L031 digits int8/int4/palette 4/5/3%. Pre-existing staleness
+found on the way: the F411 MLP +SMLAD row was v18.2's 10,227 cycles /
+5,896 B / 124 B; #317 (v20.0) made it 9,664 / 7,676 B / 180 B. C++ FFT
+code on the M0+ re-measured (arm-none-eabi-g++ 13.2.1, `run()` wrapper +
+`butterflyStage<true>` compiled alone): 416 B at -Os, 696 B at -O3, plus a
+256 B bit-reversal table (the old 392 / 584 B + "1 KB table" was pre-#284).
+Raw maps: session scratchpad `v261/`.
