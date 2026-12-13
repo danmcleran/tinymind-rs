@@ -1221,3 +1221,21 @@ not updated fails `scores_follow_their_definitions`). panic-never
 both cores; a planted indexed `self.counts[bin]` in `QScoreHistogram::add`
 fails the M0+ link at s. No board timings.
 
+
+**Learning-step squares** (2026-12-13, tinymind #383 at `73a8a75`, which
+made the C++ square in 32 bits: `int32_t d`, `int64_t(d) * d`, same
+results). `learn`'s distance term `x * 256 - c` (i8 x, i16 c: |d| <=
+65,535, so d^2 < 2^32) goes through `learn_square`: on Armv7-M
+`i64::from(d) * i64::from(d)` (smull/smlal), on ARMv6-M
+(`SQUARE_IN_32_BITS = cfg!(not(target_has_atomic = "32"))`) `|d|` squared
+in a u32 (one `muls`; the i64 product is `__aeabi_lmul`). Features
+learn: L031 30,241 -> 29,009 (32x32 form) -> 11,450 (u32 form; C++ #383
+25,550); F411 2,729 -> 2,509 (u32 form 2,774; C++ 2,930); H753 1,616 ->
+1,274 (u32 form 1,661; C++ 2,058). The old i64 `d` was already narrowed
+by LLVM on the M4 (2,729 vs the C++'s old 5,461). Unit test
+`learn_square_forms_agree` (every d in +-65,535; plant: low bit masked
+fails it); host runs the 32x32 form against the sweep golden, QEMU m0 the
+u32 form (`sweeps`, 3/s/z). MFCC two rows per pass (#383's other change)
+not ported: the Rust already beats the new C++ (LLVM unrolls the 13 x 32
+sum completely; F411 2,449 vs 2,742, H753 1,009 vs 1,187, L031 34,650 vs
+33,567, where the C++ keeps one row too).

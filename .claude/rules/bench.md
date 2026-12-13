@@ -510,3 +510,17 @@ was the inference figure (step 307). Trees subset: flash 2,359 vs DTCM copy
 micro_speech (no Rust workload on any board; C++ tier1 `speech`). The H753
 STLINK-V3 dropped off USB once mid-run (topdown ResNet-8); after a replug
 everything reran clean. Raw: session scratchpad `m7full/`.
+
+2026-12-13, `features` on all three boards after the learning-step squares
+(see int8.md), every hash matching; QEMU features + sweeps on m4/m0 at
+3/s/z all match. F411 logmel 43,635, mfcc 2,449, kmeans 3,718, gaussian
+1,786, full 5,334, learn 2,509; L031 156,410, 34,650, 24,672, 12,170,
+12,039, 11,450; H753 21,354, 1,009, 1,736, 783, 2,501, 1,274. Text F411
+34,344, L031 24,548 / 23,684, H753 34,664; stack 2,916 / 2,708 / 2,628 /
+2,916. C++ figures now tinymind #383's raw_features_*_O3*.txt (F411 46,947
+/ 2,742 / 3,577 / 1,964 / 5,686 / 2,930; L031 only learn moved, 25,550;
+H753 27,082 / 1,187 / 2,026 / 1,022 / 2,463 / 2,058: its H753 score rows
+rose with code placement only, per #383's message). Raw: session
+scratchpad `sync383/`. The compare script ran against a clone of tinymind
+at 73a8a75 in the scratchpad (`TINYMIND_DIR`), since ../tinymind's working
+tree was on another branch.
