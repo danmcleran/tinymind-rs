@@ -217,17 +217,17 @@ A frame every 128 samples at 3.2 kHz leaves 40 ms: the front end takes about 0.5
 
 ## Digits model from ONNX, MobileNetV3 from TFLite
 
-tinymind (C++)'s on-board model benchmark: the residual CNN of its ONNX digits example ([Digits from ONNX]({{ site.baseurl }}/onnx-digits)), in int8, with int4 weights, with 3-bit palettized weights and with int16 activations (16x8), and the 30-layer MobileNetV3 of its TFLite example ([MobileNetV3 from TensorFlow Lite]({{ site.baseurl }}/tflite-mobilenet-v3)), each running in the arena tinymind (C++)'s planner gives it, on 8 test digits; every hash matches tinymind (C++)'s (for the MobileNetV3, TFLite Micro's outputs). tinymind (C++)'s figures come from its own benchmark at v21.0 (gcc `-O3`, scalar kernels). Measured 2026-12-01 (Rust 1.100.0).
+tinymind (C++)'s on-board model benchmark: the residual CNN of its ONNX digits example ([Digits from ONNX]({{ site.baseurl }}/onnx-digits)), in int8, with int4 weights, with 3-bit palettized weights and with int16 activations (16x8), and the 30-layer MobileNetV3 of its TFLite example ([MobileNetV3 from TensorFlow Lite]({{ site.baseurl }}/tflite-mobilenet-v3)), each running in the arena tinymind (C++)'s planner gives it, on 8 test digits; every hash matches tinymind (C++)'s (for the MobileNetV3, TFLite Micro's outputs). tinymind (C++)'s figures come from its own benchmark at v21.0 (gcc `-O3`, scalar kernels). Measured 2026-12-01, the 16x8 model 2026-12-13 (Rust 1.100.0).
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust | H753 C++ |
 |---|---:|---:|---:|---:|---:|---:|
 | int8 | **287,801** (2.88 ms) | 477,010 | **719,369** (22.5 ms) | 755,739 | **142,739** (357 µs) | 244,187 |
 | int4 weights | **304,366** | 454,288 | **742,524** | 778,803 | **161,514** | 216,030 |
 | palettized weights, 3-bit | **335,273** | 482,218 | **792,859** | 823,192 | **183,818** | 237,409 |
-| 16x8 (int16 activations) | **408,880** | 452,807 | **854,511** | 853,668 | **188,965** | 216,105 |
+| 16x8 (int16 activations) | **309,392** | 452,807 | **853,464** | 853,668 | **155,414** | 216,105 |
 | MobileNetV3, 30 layers | **1,275,749** (12.8 ms) | 1,415,032 | does not fit | does not fit | **658,104** (1.65 ms) | 899,490 |
 
-The int8 model takes 40% fewer cycles than the C++ on the M4F and 5% fewer on the M0+, the int4 one 33% and 5% fewer, the palettized one 30% and 4% fewer, the 16x8 one 10% fewer on the M4F and the same on the M0+, where the 64-bit requantizer runs in 32-bit arithmetic; the MobileNetV3 takes 10% fewer on the M4F. On the M7 the Rust takes 42% fewer cycles than the C++ in int8, 25% fewer with int4 weights, 23% fewer palettized, 13% fewer in 16x8 and 27% fewer on the MobileNetV3. tinymind (C++)'s Arm DSP build (SMLAD intrinsics) runs int8 in 166,055 cycles, the palettized model in 183,503 and the MobileNetV3 in 910,571 on the M4F (101,201, 116,480 and 586,351 on the M7); this crate uses no `unsafe`, so no intrinsics.
+The int8 model takes 40% fewer cycles than the C++ on the M4F and 5% fewer on the M0+, the int4 one 33% and 5% fewer, the palettized one 30% and 4% fewer, the 16x8 one 32% fewer on the M4F and the same on the M0+, where the 64-bit requantizer runs in 32-bit arithmetic; the MobileNetV3 takes 10% fewer on the M4F. On the M7 the Rust takes 42% fewer cycles than the C++ in int8, 25% fewer with int4 weights, 23% fewer palettized, 28% fewer in 16x8 and 27% fewer on the MobileNetV3. tinymind (C++)'s Arm DSP build (SMLAD intrinsics) runs int8 in 166,055 cycles, the palettized model in 183,503 and the MobileNetV3 in 910,571 on the M4F (101,201, 116,480 and 586,351 on the M7); this crate uses no `unsafe`, so no intrinsics.
 
 The int8 model's code bound at run time from its weight blob in flash (tinymind (C++)'s blob, 4,316 bytes; `Params` takes 892 bytes of RAM, as tinymind (C++)'s `ModelParams`):
 

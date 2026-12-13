@@ -1239,3 +1239,42 @@ u32 form (`sweeps`, 3/s/z). MFCC two rows per pass (#383's other change)
 not ported: the Rust already beats the new C++ (LLVM unrolls the 13 x 32
 sum completely; F411 2,449 vs 2,742, H753 1,009 vs 1,187, L031 34,650 vs
 33,567, where the C++ keeps one row too).
+
+**16x8 blocks and fast requantizer** (2026-12-13; tinymind (C++)'s perf
+branch `perf/gcc-clang-gaps-2` had made its 16x8 digits model 246,343 cycles
+on the F411, from 452,807, with `ConvRows2x2` blocks taken from our int8
+kernels and `FastRequantizer64`). `conv2d`'s gathered path (window <= 255
+taps): with `BLOCKS_2X2` (`cfg!(target_has_atomic = "32")`), zp == 0 and F
+>= 2, output pixels in pairs (two windows gathered) and filters in pairs
+by index (`dot2x2_zp0`, four i32 sums), an odd last filter per pixel, an
+odd last pixel through the old loop. The filter pairs index with
+`get_mut(f0..f0 + 2)`: a zip of `chunks_exact` iterators kept a division
+by the chunk size at opt z on the M4F (panic-never link failure, found
+locally). `Requantizer::apply` for an i32 accumulator: ARMv6-M the split
+form as before, others `FastRequantizer` (multiplier >= 0, shift 1..=17: M
+= m16 << (17 - shift), nudge = zp << 32 | 2^31, high word, clamp16), else
+`apply_general` (`#[cold] #[inline(never)]`). Digits 16x8: F411 408,880 ->
+309,392, H753 188,965 -> 155,414, L031 854,511 -> 853,464; text F411 25,872
+-> 29,472, L031 28,612 -> 27,052; stack F411 4,000 -> 4,640 (second
+window), L031 4,600 -> 4,540. Steps on the boards (whole model, F411 /
+H753): blocks alone 347,377 / 169,483; + fast requantizer 321,109 /
+151,861 (profiling build); general path cold 310,655 / 155,486, inlined
+317,421 / 147,532 (+4.7 KB F411, +1.6 KB L031): cold kept; per-filter
+prepared `[Option<FastRequantizer>; F]` in conv2d (as the C++) changed
+nothing (315,560 / 155,658), dropped. Per layer F411 (profile build, cold):
+stem 52,809 (C++ perf branch 35,172), c2 177,987 (139,465), add 34,905
+(17,322, untouched), pw 24,734 (18,299), dw 7,245 (9,897), fc 14,640
+(23,616). Remaining gap: the 72-tap c2 loop does one load per MAC,
+reloads constants (movw/movt) and spills (147 stores in the function);
+the stem's 9-tap block unrolls into four separate dots; QAdd int16 2x.
+Unit test `wide_apply_equals_general` (shifts -2..=20, 40 multipliers incl.
+edges, zp/qmin/qmax edges, 300 accs; > 100,000 fast cases; plants: nudge
+2^31 - 1, shift range 1..=18 fail it). Kani `conv16_blocks_never_panic`
+(53 s); the equality proof timed out at 15 min (dropped, as the split
+form's). panic-never 3/s/z both cores; a planted index past the window in
+the pair loop fails the M4F link. QEMU digits-16x8 + sweeps all match. Unit test
+`conv_paths_equal_direct_sum`'s `<2, 3, 3>` case (zp 0, a filter pair plus
+an odd filter, a pixel pair plus a single pixel) fails on `a01` from x0
+and on the second pixel's filter outputs swapped.
+Profile hook: temporary `Prof` in bench/src/digits.rs (not committed; a
+git stash in the session).

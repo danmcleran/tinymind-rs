@@ -524,3 +524,12 @@ rose with code placement only, per #383's message). Raw: session
 scratchpad `sync383/`. The compare script ran against a clone of tinymind
 at 73a8a75 in the scratchpad (`TINYMIND_DIR`), since ../tinymind's working
 tree was on another branch.
+
+2026-12-13, `digits-16x8` on all three boards after the 16x8 2x2 blocks and
+fast requantizer (details and every intermediate figure in `int8.md`, "16x8
+blocks and fast requantizer"): F411 309,392, H753 155,414, L031 853,464, all
+hashes matching. Per-layer figures came from a temporary `Prof` hook in
+bench/src/digits.rs (cycle stamps between layers, printed after the run),
+kept out of the tree; its patch was in the session scratchpad (`b16/`).
+The H753 is the board where inlining the 64-bit requantizer path helps
+(147,532 inlined vs 155,414 cold); F411 and image size favour cold.
