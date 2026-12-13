@@ -142,21 +142,94 @@ impl Requantizer {
         Some((high + high_round + ((low + low_round) >> 16) as i32) >> (t - 16))
     }
 
+    /// [`apply`](Self::apply) for an accumulator in `i32` through
+    /// [`FastRequantizer`], or `None` where it has no such form.
+    #[inline]
+    pub(crate) fn apply_wide(&self, acc: i32) -> Option<i16> {
+        FastRequantizer::new(self).map(|q| q.apply(acc))
+    }
+
     /// Rescale `acc`, add the zero point and saturate to `[qmin, qmax]`.
     pub fn apply(&self, acc: i64) -> i16 {
-        // ARMv6-M (the only target without 32-bit atomics among Cortex-M)
-        // has no 32x32 -> 64 multiply: there an accumulator in i32 takes
-        // the 32-bit form, which gives the same value.
-        let scaled = match i32::try_from(acc) {
-            Ok(a) if SPLIT_MULTIPLY => self.scale_split(a),
-            _ => None,
-        };
-        let scaled = scaled.unwrap_or_else(|| self.scale(acc));
+        // An accumulator in i32 takes a 32-bit form, which gives the same
+        // value: on ARMv6-M (the only target without 32-bit atomics among
+        // Cortex-M), which has no 32x32 -> 64 multiply, the split form; on
+        // the others one 32x32 -> 64 multiply.
+        if let Ok(a) = i32::try_from(acc) {
+            if SPLIT_MULTIPLY {
+                if let Some(scaled) = self.scale_split(a) {
+                    return self.finish(scaled);
+                }
+            } else if let Some(y) = self.apply_wide(a) {
+                return y;
+            }
+        }
+        self.apply_general(acc)
+    }
+
+    /// [`apply`](Self::apply) through [`scale`](Self::scale) alone, the
+    /// reference the 32-bit forms are checked against. Out of line and cold:
+    /// a layer's accumulators nearly always take a 32-bit form, and inlined
+    /// after each of them this 64-bit path crowded the registers of the
+    /// kernels' output loops.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn apply_general(&self, acc: i64) -> i16 {
+        self.finish(self.scale(acc))
+    }
+
+    /// A scaled accumulator plus the zero point, saturated to `[qmin, qmax]`.
+    #[inline]
+    fn finish(&self, scaled: i32) -> i16 {
         // |zero_point|, |qmin| and |qmax| are below 2^16, so clamping to
         // +-2^30 first keeps the sum in i32 and changes no result.
         let rail = 1 << 30;
         let v = scaled.clamp(-rail, rail) + i32::from(self.zero_point);
         clamp16(v, self.qmin, self.qmax)
+    }
+}
+
+/// A [`Requantizer`] prepared for accumulators in `i32` (C++
+/// `FastRequantizer64::applyWide`): for a multiplier `>= 0` and a shift in
+/// `1..=17` (a total shift `t = 15 + shift` in `16..=32`). With `M = m16 *
+/// 2^(32 - t)` (below 2^31), the high word of `acc * M + 2^31` is
+/// `floor((acc * m16 + 2^(t-1)) / 2^t)`, below 2^30 in magnitude, so none of
+/// [`Requantizer::scale`]'s saturations applies; the zero point rides in the
+/// high word of the nudge. One 32x32 -> 64 multiply in place of the 64-bit
+/// rounding shift.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FastRequantizer {
+    multiplier: i32,
+    nudge: u64,
+    qmin: i16,
+    qmax: i16,
+}
+
+impl FastRequantizer {
+    /// The prepared form of `rq`, or `None` where it has none.
+    #[inline]
+    pub(crate) fn new(rq: &Requantizer) -> Option<Self> {
+        if rq.multiplier < 0 || !(1..=17).contains(&rq.shift) {
+            return None;
+        }
+        let m16 = if rq.multiplier < 0x7FFF_0000 {
+            (rq.multiplier >> 16) + i32::from(rq.multiplier & 0xFFFF >= 0x8000)
+        } else {
+            0x7FFF
+        };
+        Some(Self {
+            multiplier: m16 << (17 - rq.shift),
+            nudge: (u64::from(i32::from(rq.zero_point) as u32) << 32) | 0x8000_0000,
+            qmin: rq.qmin,
+            qmax: rq.qmax,
+        })
+    }
+
+    /// [`Requantizer::apply`] of `acc`.
+    #[inline]
+    pub(crate) fn apply(&self, acc: i32) -> i16 {
+        let v = ((i64::from(acc) * i64::from(self.multiplier)) as u64).wrapping_add(self.nudge);
+        clamp16((v >> 32) as u32 as i32, self.qmin, self.qmax)
     }
 }
 
@@ -235,6 +308,32 @@ fn dot32_zp0(x: &[i16], w: &[i8]) -> i32 {
         acc = acc.wrapping_add(i32::from(v) * i32::from(wi));
     }
     acc
+}
+
+/// Whether a gathered 16x8 convolution window (zero point 0) runs two output
+/// pixels and two filters per pass ([`dot2x2_zp0`]), so each tap and weight
+/// loaded serves two products. ARMv6-M keeps one pixel and one filter at a
+/// time; it is told apart by its lack of 32-bit atomic instructions, the
+/// closest sign stable Rust's `cfg` offers.
+const BLOCKS_2X2: bool = cfg!(target_has_atomic = "32");
+
+/// [`dot32_zp0`] for two windows and two filters at once: the four sums
+/// `x0 . w0`, `x1 . w0`, `x0 . w1`, `x1 . w1`, each over at most
+/// [`SUM32_TERMS`] terms.
+#[inline]
+fn dot2x2_zp0(x0: &[i16], x1: &[i16], w0: &[i8], w1: &[i8]) -> [i32; 4] {
+    x0.iter().zip(x1).zip(w0.iter().zip(w1)).fold(
+        [0i32; 4],
+        |[a00, a01, a10, a11], ((&x0, &x1), (&w0, &w1))| {
+            let (x0, x1, w0, w1) = (i32::from(x0), i32::from(x1), i32::from(w0), i32::from(w1));
+            [
+                a00.wrapping_add(x0 * w0),
+                a01.wrapping_add(x1 * w0),
+                a10.wrapping_add(x0 * w1),
+                a11.wrapping_add(x1 * w1),
+            ]
+        },
+    )
 }
 
 /// `sum_i (x[i] - zp) * w[i]` in `i64`, [`SUM32_TERMS`] products at a time
@@ -354,23 +453,77 @@ fn conv2d<
     if KH * KW * C <= SUM32_TERMS {
         let n = KH * KW * C;
         let mut window = [0i16; SUM32_TERMS];
-        for (oh, row) in output.iter_mut().enumerate() {
-            for (ow, pixel) in row.iter_mut().enumerate() {
-                let mut taps = window.chunks_exact_mut(C.max(1));
-                for kh in 0..KH {
-                    for kw in 0..KW {
-                        if let Some(slot) = taps.next() {
-                            match tap(input, oh * stride.0 + kh, ow * stride.1 + kw, pad.0, pad.1) {
-                                Some(x) => slot.copy_from_slice(x),
-                                None => slot.fill(zp as i16),
-                            }
+        let mut window1 = [0i16; SUM32_TERMS];
+        let gather = |window: &mut [i16; SUM32_TERMS], oh: usize, ow: usize| {
+            let mut taps = window.chunks_exact_mut(C.max(1));
+            for kh in 0..KH {
+                for kw in 0..KW {
+                    if let Some(slot) = taps.next() {
+                        match tap(input, oh * stride.0 + kh, ow * stride.1 + kw, pad.0, pad.1) {
+                            Some(x) => slot.copy_from_slice(x),
+                            None => slot.fill(zp as i16),
                         }
                     }
                 }
+            }
+        };
+        for (oh, row) in output.iter_mut().enumerate() {
+            // TFLite's int16 grids have zero point 0: two pixels and two
+            // filters at a time, so each tap and weight loaded serves two
+            // products (see BLOCKS_2X2).
+            let pairs = if BLOCKS_2X2 && zp == 0 && F >= 2 {
+                OW / 2
+            } else {
+                0
+            };
+            let (paired, single) = row.split_at_mut(2 * pairs);
+            for (p, pair) in paired.chunks_exact_mut(2).enumerate() {
+                let ow = 2 * p;
+                gather(&mut window, oh, ow);
+                gather(&mut window1, oh, ow + 1);
+                let x0 = window.get(..n).unwrap_or(&[]);
+                let x1 = window1.get(..n).unwrap_or(&[]);
+                let [pixel0, pixel1] = pair else { continue };
+                // Filter pairs by index: at opt-level z a zip of
+                // `chunks_exact` iterators kept a division by an opaque chunk
+                // size, a reachable panic.
+                for p in 0..F / 2 {
+                    let (f0, f1) = (2 * p, 2 * p + 1);
+                    let (Some(w0), Some(w1)) = (weights.get(f0), weights.get(f1)) else {
+                        continue;
+                    };
+                    let w0 = w0.as_flattened().as_flattened();
+                    let w1 = w1.as_flattened().as_flattened();
+                    let [a00, a01, a10, a11] = dot2x2_zp0(x0, x1, w0, w1);
+                    let (b0, b1) = (bias_of(biases, f0), bias_of(biases, f1));
+                    if let Some([y00, y01]) = pixel0.get_mut(f0..f0 + 2) {
+                        *y00 = requantize(f0, b0.wrapping_add(i64::from(a00)));
+                        *y01 = requantize(f1, b1.wrapping_add(i64::from(a10)));
+                    }
+                    if let Some([y10, y11]) = pixel1.get_mut(f0..f0 + 2) {
+                        *y10 = requantize(f0, b0.wrapping_add(i64::from(a01)));
+                        *y11 = requantize(f1, b1.wrapping_add(i64::from(a11)));
+                    }
+                }
+                // An odd last filter, one pixel at a time.
+                let f = F - 1;
+                if F % 2 == 1 {
+                    if let (Some(y0), Some(y1), Some(w)) =
+                        (pixel0.get_mut(f), pixel1.get_mut(f), weights.get(f))
+                    {
+                        let w = w.as_flattened().as_flattened();
+                        let b = bias_of(biases, f);
+                        *y0 = requantize(f, b.wrapping_add(i64::from(dot32_zp0(x0, w))));
+                        *y1 = requantize(f, b.wrapping_add(i64::from(dot32_zp0(x1, w))));
+                    }
+                }
+            }
+            for (i, pixel) in single.iter_mut().enumerate() {
+                let ow = 2 * pairs + i;
+                gather(&mut window, oh, ow);
                 let window = window.get(..n).unwrap_or(&[]);
                 for (f, (y, filter)) in pixel.iter_mut().zip(weights).enumerate() {
                     let w = filter.as_flattened().as_flattened();
-                    // TFLite's int16 grids have zero point 0: no subtraction.
                     let sum = if zp == 0 {
                         dot32_zp0(window, w)
                     } else {
@@ -1329,6 +1482,73 @@ mod tests {
             }
         }
         assert!(fast >= 30, "{fast} cases in the fast domain");
+    }
+
+    /// The prepared requantizer ([`FastRequantizer`]) equals the 64-bit form
+    /// wherever it applies: shifts around its range, multipliers, zero
+    /// points and bounds at the edges and random, accumulators at the edges
+    /// and random.
+    #[test]
+    fn wide_apply_equals_general() {
+        let mut state = 7u32;
+        let mut next = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state
+        };
+        let mut fast = 0u32;
+        for shift in -2..=20 {
+            for k in 0..40 {
+                let multiplier = match k {
+                    0 => 0,
+                    1 => 1,
+                    2 => 0x7FFF_7FFF,
+                    3 => 0x7FFF_0000,
+                    4 => i32::MAX,
+                    5 => 1 << 30,
+                    6 => -5,
+                    7 => 0x0000_8000,
+                    _ => (next() >> 1) as i32,
+                };
+                let zero_point = match k % 4 {
+                    0 => 0,
+                    1 => i16::MIN,
+                    2 => i16::MAX,
+                    _ => next() as i16,
+                };
+                let (qmin, qmax) = match k % 3 {
+                    0 => (i16::MIN, i16::MAX),
+                    1 => (-100, 3000),
+                    _ => (next() as i16, next() as i16),
+                };
+                let rq = Requantizer {
+                    multiplier,
+                    shift,
+                    zero_point,
+                    qmin,
+                    qmax,
+                };
+                for j in 0..300 {
+                    let acc = match j {
+                        0 => i32::MIN,
+                        1 => i32::MAX,
+                        2 => 0,
+                        3 => -1,
+                        4 => 0xFFFF,
+                        5 => -0x10000,
+                        _ => next() as i32 >> (next() % 32),
+                    };
+                    if let Some(y) = rq.apply_wide(acc) {
+                        assert_eq!(
+                            y,
+                            rq.apply_general(i64::from(acc)),
+                            "acc {acc} m {multiplier} shift {shift} zp {zero_point}"
+                        );
+                        fast += 1;
+                    }
+                }
+            }
+        }
+        assert!(fast > 100_000, "{fast}");
     }
 
     /// The 32-bit requantizer form equals the 64-bit one wherever it applies:

@@ -417,14 +417,15 @@ through 8 test digits, every hash matching; tinymind (C++)'s figures are its
 `benchmarks/tier1_onboard/results/raw_{int8,int4,palette,16x8,mnv3}_*_O3*.txt`
 at v21.0 (gcc `-O3`, scalar kernels; its Arm DSP build, SMLAD intrinsics, has
 no counterpart here). Image text and the stack the workload used, beside the
-C++'s text, static RAM and stack. Measured 2026-12-01 (rustc 1.100.0).
+C++'s text, static RAM and stack. Measured 2026-12-01, the 16x8 model
+2026-12-13 (rustc 1.100.0).
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
 |---|---:|---:|---:|---:|
 | int8 | **287,801** (2.88 ms) | 477,010 | **719,369** (22.5 ms) | 755,739 |
 | int4 weights | **304,366** | 454,288 | **742,524** | 778,803 |
 | palettized weights, 3-bit | **335,273** | 482,218 | **792,859** | 823,192 |
-| 16x8 (int16 activations) | **408,880** | 452,807 | **854,511** | 853,668 |
+| 16x8 (int16 activations) | **309,392** | 452,807 | **853,464** | 853,668 |
 | MobileNetV3, 30 layers | **1,275,749** (12.8 ms) | 1,415,032 | - | - |
 
 | Memory (B) | F411 Rust text / stack | F411 C++ text / static / stack | L031 Rust text / stack | L031 C++ text / static / stack |
@@ -432,7 +433,7 @@ C++'s text, static RAM and stack. Measured 2026-12-01 (rustc 1.100.0).
 | int8 | 26,824 / 4,592 | 25,096 / 3,128 / 828 | 25,020 / 5,072 | 22,016 / 1,684 / 1,620 |
 | int4 | 28,936 / 5,768 | 22,612 / 3,128 / 1,552 | 27,228 / 6,176 | 22,656 / 1,684 / 2,292 |
 | palettized | 32,600 / 5,992 | 29,420 / 3,128 / 1,472 | 30,484 / 6,412 | 24,752 / 1,684 / 2,164 |
-| 16x8 | 25,872 / 4,000 | 35,384 / 5,192 / 1,232 | 28,612 / 4,600 | 24,632 / 3,228 / 1,732 |
+| 16x8 | 29,472 / 4,640 | 35,384 / 5,192 / 1,232 | 27,052 / 4,540 | 24,632 / 3,228 / 1,732 |
 | MobileNetV3 | 94,632 / 6,160 | 62,096 / 3,348 / 612 | - | - |
 
 The figures of 2026-11-25 for int8, int4 and 16x8 differed by at most 242
@@ -519,7 +520,24 @@ on ARMv6-M only, the 64-bit requantizer in 32-bit arithmetic (its 16-bit
 multiplier splits the product into two 32-bit halves). On the M4F, per
 layer: stem convolution 112,077 -> 86,903 cycles, addition 80,034 ->
 34,912, depthwise 25,970 -> 6,221. The L031 16x8 image was then 32,648 B, 120 B
-under its 32 KB (28,612 B now). Raw reports: session scratchpad `bench-digits/`,
+under its 32 KB (27,052 B now).
+
+2026-12-13 the 16x8 model went from 408,880 to 309,392 cycles on the M4F
+and from 188,965 to 155,414 on the M7, with the same results. A gathered
+convolution window with zero point 0 runs two output pixels and two filters
+per pass on Armv7-M, so each tap and weight loaded serves two products (the
+shape tinymind (C++) took for its own 16x8 convolution from this crate's
+int8 kernels), and an accumulator that fits an `i32` is requantized with one
+32x32 -> 64 multiply (tinymind (C++)'s `FastRequantizer64::applyWide`), the
+64-bit path out of line. On the M4F, per layer (a profiling build):
+stem convolution 86,903 -> 52,809 cycles, the second convolution 223,954
+-> 177,987, pointwise 40,026 -> 24,734 (tinymind (C++)'s perf branch:
+35,172, 139,465 and 18,299; the addition, 34,905 against 17,322, is
+untouched). With the 64-bit
+path inlined, the M7 took 147,532 cycles and the M4F 317,421, for a 4.7 KB
+larger F411 image. ARMv6-M keeps one pixel and one filter at a time (its
+image is 1.6 KB smaller, the general requantizer being out of line).
+Raw reports: session scratchpad `b16/`. Raw reports: session scratchpad `bench-digits/`,
 `bench-16x8*/`.
 
 ### Detection post-processing
@@ -1082,7 +1100,7 @@ Gaussian score 1.1% more, with the library unchanged.
 | int8 MLP per layer: fc0 / fc1 / fc2 (profile image) | **5,951** / **1,369** / **581** | 8,072 / 2,405 / 896 | 3,547 / 1,277 / 632 | 14,240 / 3,389 / 1,348 | 2.39 / 2.48 / 2.32 |
 | KWS-shaped CNN | **92,690** | 182,537 | 111,410 | 189,015 | 2.04 |
 | Digits CNN, int8 | **142,739** | 244,187 | 101,201 | 287,801 | 2.02 |
-| Digits CNN, int4 / palettized / 16x8 | **161,514** / **183,818** / **188,965** | 216,030 / 237,409 / 216,105 | 105,748 / 116,480 / 108,384 | 304,366 / 335,273 / 408,880 | 1.88 / 1.82 / 2.16 |
+| Digits CNN, int4 / palettized / 16x8 | **161,514** / **183,818** / **155,414** | 216,030 / 237,409 / 216,105 | 105,748 / 116,480 / 108,384 | 304,366 / 335,273 / 309,392 | 1.88 / 1.82 / 1.99 |
 | Digits CNN bound from its weight blob: bind / forward | 60,384 / **170,489** | **57,428** / 224,284 | 57,417 / 106,888 | 78,732 / 337,138 | 1.30 / 1.98 |
 | MobileNetV3 | **658,104** | 899,490 | 586,351 | 1,275,749 | 1.94 |
 | Test-time adaptation: forward / calibrate | **146,505** / **270,132** | 243,029 / 305,735 | 99,512 / 163,704 | 288,621 / 496,817 | 1.97 / 1.84 |
@@ -1127,7 +1145,7 @@ fewer cycles on every inference model, on most by more than on the F411: 27%
 on the MLP (9% on the F411), 49% on the KWS-shaped CNN (26%), 45% on the
 MLPerf DS-CNN (31%) and on the streaming wake word's window (34%), 39% on
 ResNet-8 (31%), 41% on person detection (33%), 42% on the int8 digits CNN
-(40%), 13% on its 16x8 form (10%), 27% on MobileNetV3 (10%), and 21% on the
+(40%), 28% on its 16x8 form (32%), 27% on MobileNetV3 (10%), and 21% on the
 log-mel frame (7%). The int4 and palettized digits gain less: 25% and 23%
 fewer (33% and 30% on the F411). Detection is level (0.3% to 2.5% fewer):
 with `f64` in hardware on both sides, the software double routines that

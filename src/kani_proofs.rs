@@ -1923,6 +1923,25 @@ mod int16x8 {
         let _ = rq.scale_split(acc);
     }
 
+    /// The 2x2-blocked gathered convolution (two filters, two output
+    /// columns, zero point 0) never panics, an odd last filter included.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn conv16_blocks_never_panic() {
+        let weights: [[[[i8; 1]; 1]; 2]; 3] = kani::any();
+        let biases: [i64; 3] = kani::any();
+        let requantizers = [any_requantizer(), any_requantizer(), any_requantizer()];
+        let layer: QConv2DPerChannel<'_, 1, 2, 1, 3, 1, 1, 0, 0, 0, 0> = QConv2DPerChannel {
+            weights: &weights,
+            biases: if kani::any() { Some(&biases) } else { None },
+            input_zero_point: 0,
+            requantizers: &requantizers,
+        };
+        let input: [[[i16; 1]; 3]; 2] = kani::any();
+        let mut output = [[[0i16; 3]; 3]; 1];
+        layer.forward(&input, &mut output);
+    }
+
     /// The 64-bit requantizer never panics or overflows, for any fields and
     /// accumulator, and lands in `[qmin, qmax]` (in `qmax` when `qmin > qmax`).
     #[kani::proof]

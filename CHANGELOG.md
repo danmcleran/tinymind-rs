@@ -17,6 +17,16 @@ break the API).
   takes 11,450 cycles on the Cortex-M0+ (was 30,241; the C++ 25,550), 2,509
   on the Cortex-M4F (2,729; 2,930) and 1,274 on the Cortex-M7 (1,616;
   2,058).
+- The 16x8 convolutions (`int16x8::QConv2D`, `QConv2DPerChannel`) take
+  fewer cycles on Armv7-M, with the same results: a window of at most 255
+  taps with zero point 0 (TFLite's int16 grids) runs two output pixels and
+  two filters per pass, so each tap and weight loaded serves two products.
+  Every 16x8 requantizer (`int16x8::Requantizer::apply`) rescales an
+  accumulator that fits an `i32` with one 32x32 -> 64 multiply when its
+  shift is in 1..=17 (tinymind (C++)'s `FastRequantizer64`), the 64-bit
+  path kept out of line. On the boards the 16x8 digits model takes 309,392
+  cycles on the Cortex-M4F (was 408,880; tinymind (C++) 452,807) and 155,414
+  on the Cortex-M7 (188,965; 216,105); the Cortex-M0+ is unchanged (853,464).
 
 ## [0.4.2] - 2026-12-12
 
