@@ -7,6 +7,17 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- `int8::QKMeansAnomalyTrainer::learn` squares each distance term with
+  less work (same results): one 32x32 -> 64 multiply on Armv7-M, as
+  tinymind (C++) #383 now does, and on ARMv6-M, which has no such multiply,
+  one 32-bit multiply of the term's magnitude (at most 65,535, so the square
+  fits). On the boards a learning step over 32 features and 8 clusters
+  takes 11,450 cycles on the Cortex-M0+ (was 30,241; the C++ 25,550), 2,509
+  on the Cortex-M4F (2,729; 2,930) and 1,274 on the Cortex-M7 (1,616;
+  2,058).
+
 ## [0.4.2] - 2026-12-12
 
 ### Added

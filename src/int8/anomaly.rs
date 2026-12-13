@@ -59,6 +59,35 @@ fn weighted_squared_distance<const F: usize>(
     }
 }
 
+/// Whether [`QKMeansAnomalyTrainer::learn`] squares a distance term in 32
+/// bits. Both forms give the same results. A term is `x * 256 - c` with an
+/// int8 `x` and an i16 `c`, so `|d| <= 65,535` and `d * d < 2^32`. ARMv6-M
+/// has no 32x32 -> 64 multiply (a 64-bit product is a library call), so
+/// there the square of `|d|` in a `u32` takes the learning step from 29,009
+/// to 11,450 cycles on a Cortex-M0+; on Armv7-M the absolute value costs
+/// more than the `smlal` it replaces (Cortex-M4F 2,509 against 2,774,
+/// Cortex-M7 1,274 against 1,661). ARMv6-M is told apart as for
+/// [`TWO_ROWS`].
+const SQUARE_IN_32_BITS: bool = cfg!(not(target_has_atomic = "32"));
+
+/// The square of one learning-step distance term `d` (`|d| <= 65,535`).
+#[inline(always)]
+fn learn_square(d: i32) -> u64 {
+    learn_square_as::<SQUARE_IN_32_BITS>(d)
+}
+
+/// [`learn_square`] in either form, so the host tests can compare them.
+#[inline(always)]
+pub(crate) fn learn_square_as<const IN_32_BITS: bool>(d: i32) -> u64 {
+    if IN_32_BITS {
+        let m = d.unsigned_abs();
+        u64::from(m.wrapping_mul(m))
+    } else {
+        // One 32x32 -> 64 multiply (`smull`/`smlal`), as tinymind (C++) #383.
+        (i64::from(d) * i64::from(d)) as u64
+    }
+}
+
 /// `(d2 * inv) >> 24` without overflowing 64 bits: exact while `d2` fits 32
 /// bits, and to 16 bits of `d2` beyond that, where the score is huge.
 pub(crate) fn normalize_distance(d2: u64, inv: u32) -> u64 {
@@ -308,9 +337,7 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
         for (k, c) in self.centroid_q8.iter().enumerate() {
             let mut d2 = 0u64;
             for (&v, &cf) in x.iter().zip(c) {
-                // |d| <= 65,280.
-                let d = i64::from(v) * 256 - i64::from(cf);
-                d2 = d2.wrapping_add((d * d) as u64);
+                d2 = d2.wrapping_add(learn_square(i32::from(v) * 256 - i32::from(cf)));
             }
             if d2 < best {
                 best = d2;
@@ -660,6 +687,20 @@ impl<const F: usize, const K: usize, const W: usize> QGaussianAnomaly<'_, F, K, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn learn_square_forms_agree() {
+        // Every term the learning step can form: x * 256 - c for an int8 x
+        // and an i16 c.
+        for d in -65_535..=65_535 {
+            assert_eq!(
+                learn_square_as::<true>(d),
+                learn_square_as::<false>(d),
+                "d = {d}"
+            );
+        }
+        assert_eq!(learn_square_as::<true>(-65_535), 4_294_836_225);
+    }
 
     #[test]
     fn rounded_divide_ties_away_from_zero() {

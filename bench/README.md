@@ -373,18 +373,18 @@ library's per-layer update loop (`optimizer::update_all`).
 
 tinymind (C++)'s tier1 features workload, median cycles over 33 calls
 cycling through 8 inputs; tinymind (C++)'s figures are its
-`benchmarks/tier1_onboard/results/raw_features_*_O3*.txt` at its #375
-(gcc `-O3`, scalar kernels), every hash matching. Measured 2026-12-12
-(rustc 1.100.0), when the full-covariance Gaussian was added.
+`benchmarks/tier1_onboard/results/raw_features_*_O3*.txt` at its #383
+(gcc `-O3`, scalar kernels), every hash matching. Measured 2026-12-13
+(rustc 1.100.0), when the learning step's squares were narrowed.
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
 |---|---:|---:|---:|---:|
-| Log-mel frame, 256 samples to 32 bands | **43,626** (436 us) | 46,862 | **156,410** (4.89 ms) | 185,172 |
-| 13 MFCCs from 32 bands | **2,448** | 4,112 | **34,650** | 33,567 |
-| k-means score, 32 features, 8 clusters | **3,702** | 3,568 | **24,672** | 23,570 |
-| Gaussian score, 32 features, 4 components | **1,782** | 1,966 | **12,170** | 12,435 |
-| Full-covariance Gaussian score, 32 features, 1 component | **5,332** | 5,683 | **12,039** | 12,153 |
-| k-means learning step | **2,729** | 5,461 | **30,241** | 30,702 |
+| Log-mel frame, 256 samples to 32 bands | **43,635** (436 us) | 46,947 | **156,410** (4.89 ms) | 185,172 |
+| 13 MFCCs from 32 bands | **2,449** | 2,742 | **34,650** | 33,567 |
+| k-means score, 32 features, 8 clusters | **3,718** | 3,577 | **24,672** | 23,570 |
+| Gaussian score, 32 features, 4 components | **1,786** | 1,964 | **12,170** | 12,435 |
+| Full-covariance Gaussian score, 32 features, 1 component | **5,334** | 5,686 | **12,039** | 12,153 |
+| k-means learning step | **2,509** | 2,930 | **11,450** | 25,550 |
 
 The full-covariance score works through its 528-entry whitening triangle
 two rows at a time on Armv7-M, so each feature loaded serves two products:
@@ -399,11 +399,16 @@ pre-emphasized sample, which always fits an `i32`, was formed in 32 bits:
 windowing it is then one 32x32 -> 64 multiply instead of 64-bit products).
 Its real FFT is this crate's (`QRFft1D`, 23,083 / 55,823 cycles alone), the
 rest is the window, block scaling, filters and log. At opt-level 3 LLVM
-unrolls the MFCCs' 13 x 32 sum and the learning step's loops completely,
-which halves the learning step and takes 40% off the MFCCs on the M4F, for
-flash: the F411 image is 35,048 B (21,732 B over the baseline), the L031's
-two images 24,548 B and 25,112 B (12,112 B and 12,676 B over it). Raw
-reports: session scratchpad `bench-features/`, `feat/`.
+unrolls the MFCCs' 13 x 32 sum and the learning step's loops completely, for
+flash: the F411 image is 34,344 B (21,028 B over the baseline), the L031's
+two images 24,548 B and 23,684 B (12,112 B and 11,248 B over it). The
+learning step squares each distance term (`x * 256 - c`, at most 65,535 in
+magnitude) as one 32x32 -> 64 multiply on Armv7-M, and on ARMv6-M, which has
+no such multiply (a 64-bit product is a library call), as the square of its
+magnitude in a `u32`: 30,241 -> 11,450 cycles on the M0+. On the M4F and the
+M7 the `u32` form was slower (2,774 and 1,661 cycles, against 2,509 and
+1,274 for the 32x32 -> 64 multiply, and 2,729 and 1,616 before). Raw
+reports: session scratchpad `sync383/`.
 
 ### Digits model from ONNX: int8, int4, palettized, 16x8; MobileNetV3 from TFLite
 
@@ -1088,9 +1093,9 @@ Gaussian score 1.1% more, with the library unchanged.
 | TFLite Micro person detection: default / `overlap="all"` / row-streamed | **15,788,218** / **15,875,804** / **17,841,085** | 26,745,747 / 26,845,236 / 29,285,568 | 14,318,208 / 14,006,499 / 15,215,845 | 32,066,794 / 32,209,421 / 34,742,936 | 2.03 / 2.03 / 1.95 |
 | Detection, 192 anchors: fast / regular NMS | **48,098** / **51,398** | 48,447 / 52,723 | - | 107,082 / 111,942 | 2.23 / 2.18 |
 | Detection, SSD shape (1,917 anchors) | **2,392,415** | 2,399,863 | - | 4,873,167 | 2.04 |
-| Log-mel frame / 13 MFCCs | **21,346** / **1,008** | 27,028 / 1,854 | - | 43,626 / 2,448 | 2.04 / 2.43 |
-| k-means / Gaussian / full-covariance Gaussian score | **1,737** / **792** / 2,528 | 1,771 / 894 / **2,417** | - | 3,702 / 1,782 / 5,332 | 2.13 / 2.25 / 2.11 |
-| k-means learning step | **1,616** | 4,129 | - | 2,729 | 1.69 |
+| Log-mel frame / 13 MFCCs | **21,354** / **1,009** | 27,082 / 1,187 | - | 43,635 / 2,449 | 2.04 / 2.43 |
+| k-means / Gaussian / full-covariance Gaussian score | **1,736** / **783** / 2,501 | 2,026 / 1,022 / **2,463** | - | 3,718 / 1,786 / 5,334 | 2.14 / 2.28 / 2.13 |
+| k-means learning step | **1,274** | 2,058 | - | 2,509 | 1.97 |
 | 256-point FFT / real FFT | **25,301** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 | 1.66 / 1.85 |
 | FFT squared magnitudes, 256 bins | 1,743 | - | - | 2,701 | 1.55 |
 | Fine-tuning: `DenseHead` step / with gradient / prediction | 4,462 / 5,636 / 906 | - | - | 9,374 / 12,520 / 2,866 | 2.10 / 2.22 / 3.16 |
@@ -1129,7 +1134,7 @@ with `f64` in hardware on both sides, the software double routines that
 cost the Rust on the F411 are gone. The C++'s SMLAD build is faster on every
 model but the KWS-shaped CNN, which the Rust runs in 17% fewer cycles. The
 Rust takes more cycles than the C++ in these places: binding the weight blob
-(5%), adapting while observing (5%), the full-covariance Gaussian score (5%),
+(5%), adapting while observing (5%), the full-covariance Gaussian score (2%),
 and six of the twelve training `backward` passes (from 0.1% to 13% more; the
 dense head's the most, 11% with `f32` deltas and 13% with Q12.20).
 
