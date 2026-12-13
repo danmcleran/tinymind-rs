@@ -962,3 +962,47 @@ the first run (~3 s release). Golden test
 noise 2N, episode gain index, gate >=). Plot `onnx_digits_uncertainty` in
 plot-examples.py (the C++ plot.py's); section on docs/onnx-digits.md.
 
+
+## Row-streamed stage (v26.0, 2026-12-12, `58db2b9`, tinymind #376/#378)
+
+`row_stream=False | True | N` in `emit_rust_module` and both importers
+(TFLite CLI `--row-stream [N]`, C++ help text; main prints the stage and
+window rows). Verbatim (spliced from 58db2b9, in the codegen range):
+`ROW_STREAM_OPS`, `row_stream_window_rows`, `row_stream_prefix`,
+`plan_row_stream`, `plan_memory(live_until=)` and the C++ `_row_stage`
+emitter (dead here). Checks in the C++ order with its messages (value,
+exclusion: wide/int4_conv/blob/trainable/adapt/streaming/SVDF, "only the
+first L layers"); ours also "row_stream needs the arena option". True picks
+the smallest arena over lengths 2..limit (none if no stage beats the plain
+plan); overlaps are kept only for layers >= stage.
+
+**No library type** (why): C++ `QRowBandRun<Layer, 1>` builds its band
+types as `Band<Bands::rows(B), padTop(B), padBottom(B)>`: const params
+computed from the layer's, which needs generic_const_exprs. Same answer as
+the overlap port: the emitter writes per-band kernels (`_band_kernel`,
+shared with `_banded_layer`; band shapes grouped, `let band{i}_{k}: Ty =
+..`), and the window is a module-local `RowWindow<ROW, CAP, N>` (C++
+`QRowWindow`: push drops the oldest row when full, rows(r) = data from row
+r). `_row_stage` writes the stage as chunk 0 (chunks 1..stage empty): the
+arena split into windows and the last layer's output, then the C++ pull
+loop (`done[]`; deepest layer whose next band's input rows exist, else
+layer 0; band b reads rows max(0, b*SH-PT) .. min(b*SH+KH-PT, H)). Hooks see
+`&[]` for the inner layers (C++ nullptr/0); forward_layer(0) runs the stage;
+`ROW_STREAM_LAYERS`. RowWindow's shift was `copy_within(ROW.., 0)`: at opt z
+the out-of-line copy_within kept its range check and panic-never failed to
+link on both cores; now a `get`/`get_mut` loop (as the C++ loop).
+
+Checks: TFLite test imports every int8 non-stream model with
+row_stream_prefix >= 2 (pools, strided, onechan, constants, overlap, fomo)
+at every length and auto: outputs, every hook trace and ARENA_BYTES =
+C++ importer with the same option, outputs = plain model, = TFLM; 10
+refusals with the C++ message (run in a fresh interpreter) plus no-arena;
+identical on the first run. onnx_layers: `pools_rows` (auto: 3, 924 ->
+672), `pools_rows6` (736), `maxpools_rows5` (696), `cnn_rows` (auto: 3,
+400 -> 124), last in the golden (now 4975 lines; first 4443 unchanged);
+Rust also asserts = plain model's forward and the forward_layer loop.
+panic-never: pools_rows6 and cnn_rows (forward, forward_with_hook,
+forward_layer 0 / usize::MAX), 3/s/z both cores; a planted assert in
+push fails the link. Plants that fail the golden: window CAP - 1 (compile
+error), band start without PT, window dropping a row early, a band run one
+input row early; plan without live_until trips the emitter's own check.

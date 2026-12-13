@@ -85,6 +85,7 @@ PORTED=(
   cpp/qtta.hpp
   cpp/qoverlap.hpp
   cpp/qbanded.hpp
+  cpp/qrowband.hpp
   cpp/qprelu.hpp
   cpp/qconcat.hpp
   cpp/qconvgeneral.hpp

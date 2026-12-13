@@ -414,6 +414,8 @@ static DIGITS_BLOB: [i8; onnx_digits_blob::BLOB_SIZE] =
 mod onnx_layers_bcadd;
 #[path = "../../../tests/onnx_layers/bcadd_arena.rs"]
 mod onnx_layers_bcadd_arena;
+#[path = "../../../tests/onnx_layers/cnn_rows_arena.rs"]
+mod onnx_layers_cnn_rows_arena;
 #[path = "../../../tests/onnx_layers/dilgroup.rs"]
 mod onnx_layers_dilgroup;
 #[path = "../../../tests/onnx_layers/dilgroup_arena.rs"]
@@ -434,6 +436,8 @@ mod onnx_layers_maxpools_16x8_arena;
 mod onnx_layers_pools;
 #[path = "../../../tests/onnx_layers/pools_arena.rs"]
 mod onnx_layers_pools_arena;
+#[path = "../../../tests/onnx_layers/pools_rows6_arena.rs"]
+mod onnx_layers_pools_rows6_arena;
 /// The ONNX importer's models of tinymind (C++) v21.0's records
 /// (tests/onnx_layers): the default (stack) and arena forms.
 #[path = "../../../tests/onnx_layers/se.rs"]
@@ -2346,6 +2350,39 @@ pub extern "C" fn _start() -> ! {
         &black_box(onnx_layers_maxpools_16x8_arena::Input::default()),
         black_box(&mut arena_maxpools_16x8),
     ));
+    // Row-streamed stages (tinymind v26.0's row_stream): forward, and
+    // forward_layer at any layer index (the stage runs at index 0).
+    let mut arena_rows6: onnx_layers_pools_rows6_arena::Arena =
+        [0; onnx_layers_pools_rows6_arena::ARENA_BYTES];
+    let rows6_input = black_box(onnx_layers_pools_rows6_arena::Input::default());
+    black_box(onnx_layers_pools_rows6_arena::forward(
+        &rows6_input,
+        black_box(&mut arena_rows6),
+    ));
+    let mut rows6_out = onnx_layers_pools_rows6_arena::Output::default();
+    onnx_layers_pools_rows6_arena::forward_layer(
+        black_box(0),
+        &rows6_input,
+        black_box(&mut arena_rows6),
+        &mut rows6_out,
+    );
+    black_box(&rows6_out);
+    let mut arena_cnn_rows: onnx_layers_cnn_rows_arena::Arena =
+        [0; onnx_layers_cnn_rows_arena::ARENA_BYTES];
+    let cnn_rows_input = black_box(onnx_layers_cnn_rows_arena::Input::default());
+    black_box(onnx_layers_cnn_rows_arena::forward_with_hook(
+        &cnn_rows_input,
+        black_box(&mut arena_cnn_rows),
+        &mut onnx_layers_cnn_rows_arena::NoHook,
+    ));
+    let mut cnn_rows_out = onnx_layers_cnn_rows_arena::Output::default();
+    onnx_layers_cnn_rows_arena::forward_layer(
+        black_box(usize::MAX),
+        &cnn_rows_input,
+        black_box(&mut arena_cnn_rows),
+        &mut cnn_rows_out,
+    );
+    black_box(&cnn_rows_out);
     // The hooks, forward_layer (any layer index, valid or not) and step.
     let mut tf_arena: tflite_digits::Arena = [0; tflite_digits::ARENA_BYTES];
     let tf_input = black_box(tflite_digits::Input::default());

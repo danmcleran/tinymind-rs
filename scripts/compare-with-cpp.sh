@@ -1275,7 +1275,8 @@ for f in se se_arena dilgroup dilgroup_arena tconv tconv_arena pools pools_arena
          se_blob dilgroup_blob tconv_blob pools_blob bcadd_blob pools_palette_blob \
          gelu gelu_arena gelu_qop gelu_qop_arena gelu_blob \
          elt0_arena elt1_arena elt2_arena layout_arena layout_qop_arena attention_arena attention_qop_arena elt1_blob layout_blob attention_blob \
-         fomo fomo_arena fomo_qop fomo_qop_arena; do
+         fomo fomo_arena fomo_qop fomo_qop_arena \
+         pools_rows_arena pools_rows6_arena maxpools_rows5_arena cnn_rows_arena; do
   if cmp -s "$TMP/onnx_layers/rs/$f.rs" "$ROOT/tests/onnx_layers/$f.rs"; then
     same "onnx_layers tests/onnx_layers/$f.rs (regenerated)"
   else

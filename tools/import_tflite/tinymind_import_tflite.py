@@ -1880,7 +1880,8 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
                         trainable: Optional[dict] = None, train_value_type: str = "float",
                         adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
                         overlap_band_rows: int = 1, lut_palettes: bool = True,
-                        fomo: Optional[int] = None, uncertainty: bool = False) -> list:
+                        fomo: Optional[int] = None, uncertainty: bool = False, row_stream=False,
+                        return_generated: bool = False):
     """Parse a .tflite model and write its Rust module (options as
     tinymind_import_onnx.emit_rust_module; arena by default, as tinymind
     (C++)'s model.hpp). int4_dense / int4_conv requantize those layers'
@@ -1912,21 +1913,26 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     importer's option of that name. uncertainty: also write
     `model_uncertainty`, the output's uncertainty score
     (`tinymind::int8::uncertainty`), as tinymind (C++)'s importer's option of
-    that name. Returns the records."""
+    that name. row_stream: run the first layers as one row-streamed stage,
+    whose activations never exist in full (True picks the stage that gives
+    the smallest arena, an integer N streams the first N layers; see
+    emit_rust_module), as tinymind (C++)'s importer's option of that name.
+    Returns the records, or with return_generated (records, what
+    emit_rust_module returns: the arena plan and the stage)."""
     layers = parse_tflite_model(model_path)
     # A 16x8 model's records carry their int16 grids; generate them as such
     # (as tinymind (C++)'s import_tflite_model does).
     bits = 16 if layers[0].activation_bits == 16 else 8
-    ti.emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
+    generated = ti.emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
                         arena=arena, source="tflite", streaming=streaming, palette_bits=palette_bits,
                         palette_per_channel=palette_per_channel, weights_blob=weights_blob,
                         activation_bits=bits, trainable=trainable, train_value_type=train_value_type,
                         adapt=adapt, adapt_pixel_step=adapt_pixel_step, overlap=overlap,
                         overlap_band_rows=overlap_band_rows, lut_palettes=lut_palettes, fomo=fomo,
-                        uncertainty=uncertainty)
+                        uncertainty=uncertainty, row_stream=row_stream)
     if weights_blob and blob_path is not None:
         ti.write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
-    return layers
+    return (layers, generated) if return_generated else layers
 
 
 def main(argv=None) -> int:
@@ -1975,6 +1981,10 @@ def main(argv=None) -> int:
                          "bands of rows (smaller arena, slower layers)")
     ap.add_argument("--overlap-band-rows", type=int, default=1, metavar="N",
                     help="with --overlap-all, output rows per band (default: 1)")
+    ap.add_argument("--row-stream", nargs="?", const="auto", default=None, metavar="N",
+                    help="run the first layers as one row-streamed stage, whose activations live in windows "
+                         "of a few rows: smaller arena, slower layers. Without N, the stage that gives the "
+                         "smallest arena; with N, the first N layers")
     ap.add_argument("--decode-luts", action="store_true",
                     help="store weights the model keeps LUT-compressed (TFLite Micro's DECODE) as plain int8 "
                          "instead of palettized: more flash, but those convolutions may then overlap their "
@@ -1998,7 +2008,7 @@ def main(argv=None) -> int:
         print(f"wrote {blob_path}: {len(blob.data)} bytes for layout {blob.layout_hash:#010x}, "
               f"model version {blob.model_version}")
         return 0
-    layers = import_tflite_model(args.model, args.output, args.name, arena=not args.no_arena,
+    layers, gen = import_tflite_model(args.model, args.output, args.name, arena=not args.no_arena,
                                  int4_dense=args.int4_dense, int4_conv=args.int4_conv,
                                  streaming=args.streaming, palette_bits=args.palette_bits,
                                  palette_per_channel=not args.palette_per_tensor,
@@ -2009,7 +2019,10 @@ def main(argv=None) -> int:
                                  adapt_pixel_step=args.adapt_pixel_step,
                                  overlap=False if args.no_overlap else ("all" if args.overlap_all else True),
                                  overlap_band_rows=args.overlap_band_rows, lut_palettes=not args.decode_luts,
-                                 fomo=args.fomo, uncertainty=args.uncertainty)
+                                 fomo=args.fomo, uncertainty=args.uncertainty,
+                                 row_stream=(False if args.row_stream is None
+                                             else (True if args.row_stream == "auto" else int(args.row_stream))),
+                                 return_generated=True)
     if args.weights_blob:
         print(f"wrote {blob_path}")
     io = model_io(args.model)
@@ -2022,6 +2035,9 @@ def main(argv=None) -> int:
                       or adapt or args.decode_luts)
         palettized = ti._codegen().layer_palettes(layers, args.palette_bits, not args.palette_per_tensor, lut_ok)
         print(f"LUT-compressed weight layers: {luts}, {len(palettized)} of them run palettized")
+    if gen.row_stream:
+        print(f"row-streamed stage: layers 0 to {gen.row_stream - 1}, windows of "
+              f"{[gen.row_windows[j] for j in sorted(gen.row_windows)]} rows")
     return 0
 
 
