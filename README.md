@@ -122,11 +122,11 @@ KWS-shaped network. Results and method:
 
 ```toml
 [dependencies]
-tinymind = "0.4.1"
+tinymind = "0.4.2"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.4.1", features = ["std"] }
+# tinymind = { version = "0.4.2", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.4.1", features = ["libm"] }
+# tinymind = { version = "0.4.2", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
