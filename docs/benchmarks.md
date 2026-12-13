@@ -6,16 +6,17 @@ nav_order: 23
 
 # On-board results
 
-The crate has been run on three microcontroller boards (the Cortex-M7 one [below](#cortex-m7-nucleo-h753zi)), with the same boards, clocks, timing method, model weights and test samples as tinymind (C++)'s own [framework comparison](https://danmcleran.github.io/tinymind/benchmarks.html), and with compiler settings matched to its build (see [Build settings](#build-settings)), so the numbers sit next to the tinymind (C++) ones.
+The crate has been run on three microcontroller boards, with the same boards, clocks, timing method, model weights and test samples as tinymind (C++)'s own [framework comparison](https://danmcleran.github.io/tinymind/benchmarks.html), and with compiler settings matched to its build (see [Build settings](#build-settings)), so the numbers sit next to the tinymind (C++) ones.
 
 | Board | Core | Clock |
 |---|---|---|
 | NUCLEO-F411RE | Cortex-M4F | 100 MHz |
 | NUCLEO-L031K6 | Cortex-M0+ (no DSP extension, no hardware divide; 32 KB flash, 8 KB RAM) | 32 MHz |
+| NUCLEO-H753ZI | Cortex-M7 (double-precision FPU, caches on, data in 128 KB tightly coupled RAM) | 400 MHz |
 
-A third board, a NUCLEO-H753ZI (Cortex-M7), runs the same checks; its figures, beside tinymind (C++)'s on the same board, have [their own section](#cortex-m7-nucleo-h753zi).
+The per-workload sections below give the F411 and L031 figures; the H753's, beside tinymind (C++)'s on the same board, are in [Cortex-M7 (NUCLEO-H753ZI)](#cortex-m7-nucleo-h753zi), right after the exactness table.
 
-The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2026-11-14, the real-input FFT's on 2026-11-15, the log-mel and anomaly-score figures on 2026-11-25, the streaming wake word figures on 2026-11-28, and the digits and MobileNetV3 figures on 2026-12-01, with the same compiler. On 2026-12-12 every default workload ran again on both boards, and the MLPerf models on the F411, with the same compiler: all but a few figures were unchanged to the cycle, and those few (on the F411 the features, the blob-bound digits, the MobileNetV3 and the training `forward`; the FFT on both boards) moved by under 2% and carry that day's figure.
+The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2026-11-14, the real-input FFT's on 2026-11-15, the log-mel and anomaly-score figures on 2026-11-25, the streaming wake word figures on 2026-11-28, and the digits and MobileNetV3 figures on 2026-12-01, with the same compiler. On 2026-12-12 every default workload ran again on the F411 and the L031, and the MLPerf models on the F411, with the same compiler: all but a few figures were unchanged to the cycle, and those few (on the F411 the features, the blob-bound digits, the MobileNetV3 and the training `forward`; the FFT on both boards) moved by under 2% and carry that day's figure.
 
 ## Exactness
 
@@ -43,6 +44,26 @@ The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2
 | TFLite Micro person detection, imported from TFLite, default, `overlap="all"` and row-streamed arena plans: output hash equals tinymind (C++)'s | match | does not fit | match |
 
 The int8 MLP is tinymind (C++)'s 64-32-16-10 digits classifier with per-channel requantizers (`QDensePerChannel`). tinymind (C++) and TensorFlow Lite for Microcontrollers produce the same output hash on these boards, so the Rust port matches both. For training, the board hashes the exact bytes of the weight trajectory the xor example writes, every weight after every step.
+
+## Cortex-M7 (NUCLEO-H753ZI)
+
+The same images on a NUCLEO-H753ZI (Cortex-M7 with a double-precision FPU, 400 MHz, instruction and data caches on, data and stack in its 128 KB tightly coupled RAM), built for the Cortex-M7 (`-C target-cpu=cortex-m7`) at `opt-level = 3`. Every output hash in the [Exactness](#exactness) table matches there too, the MLPerf models included, and so does every test sweep in one image (1.76 MB of flash, more than the F411's 512 KB). tinymind (C++)'s figures are its own `-O3` builds for the same board (gcc 13.2.1 for the Cortex-M7 with its double-precision FPU, the same clock, caches and memory); the F411 column is this crate's, measured the same day as the H753's (2026-12-12) with the same compiler.
+
+| Median cycles | H753 | H753, tinymind (C++) | H753, tinymind (C++) +SMLAD | F411 |
+|---|---:|---:|---:|---:|
+| int8 digits MLP | **7,837** (19.6 µs) | 10,700 | 4,850 | 19,149 |
+| int8 KWS-shaped CNN | **92,690** | 182,537 | 111,410 | 189,015 |
+| digits CNN from ONNX, int8 | **142,739** (357 µs) | 244,187 | 101,201 | 287,801 |
+| MobileNetV3 from TFLite | **661,779** (1.65 ms) | 899,490 | 586,351 | 1,275,749 |
+| MLPerf DS-CNN | **5,190,669** (13.0 ms) | 9,484,303 | 4,567,546 | 10,806,923 |
+| MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 42,876,930 | 17,140,261 | 58,755,508 |
+| MLPerf streaming wake word, one frame per `step` | **143,914** | 186,258 | 105,810 | 274,092 |
+| person detection from TFLite, default plan | **15,788,154** (39.5 ms) | 26,745,747 | 14,318,208 | 32,066,794 |
+| detection, SSD shape | **2,392,415** | 2,399,863 | - | 4,873,167 |
+| log-mel frame | **21,292** | 27,028 | - | 43,626 |
+| 256-point FFT / real-input FFT | **25,318** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 |
+
+Most workloads take about half the F411's cycles. Against tinymind (C++)'s portable build the Rust takes fewer cycles on every inference model, by more than on the F411 for most of them (the MLP 27% fewer, the KWS-shaped network 49%, the DS-CNN 45%, ResNet-8 39%), and detection is level: on this core both sides run `double` arithmetic in hardware. The C++'s SMLAD build is faster on every model but the KWS-shaped network. One kind of workload gains less from the M7, in both languages: most `f32`-delta training backward passes take about as many cycles as on the F411. For the dense head the Rust's backward takes 12% (`f32`) and 13% (Q12.20) more cycles than the C++'s. The full table is in `bench/README.md`.
 
 ## int8 MLP
 
@@ -341,26 +362,6 @@ The crate cannot choose compiler settings for you: `-C target-cpu` and `-C llvm-
 - **`-C llvm-args` options are LLVM internals**, with no stability promise: the top-down option was named `-misched-topdown` in older LLVM versions, and rustc rejects an option its LLVM does not know, so a Rust update can break a build that uses one. Measure on your own model before relying on one, and recheck when you update Rust.
 - On the Cortex-M0+ none of this applies: `cortex-m0plus` does not run that scheduler, and the L031 images were identical with and without the top-down option.
 - **Double arithmetic on a Cortex-M4F: consider libgcc's routines.** The M4F's FPU is single-precision, so every `f64` operation is a call into a software routine, and Rust's (from `compiler_builtins`, generic Rust) take about twice the cycles of GCC's (libgcc's, hand-written Thumb-2 assembly). Of this crate's code, only detection post-processing uses `f64` whatever types you choose; networks, optimizers and training deltas use it only if you pick `f64`. Your application can link libgcc's routines in place of Rust's by passing libgcc's object files to the linker, extracted with `arm-none-eabi-ar x` from the `libgcc.a` that `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -print-libgcc-file-name` names: `-C link-arg=<dir>/_arm_muldivdf3.o -C link-arg=<dir>/_arm_addsubdf3.o -C link-arg=<dir>/_arm_truncdfsf2.o`. Rust's routines are weak symbols, so libgcc's strong definitions take their place; passing `libgcc.a` itself changes nothing, because the linker searches an archive only for symbols still undefined. It works with LTO and needs no `unsafe`; on the F411 it takes detection from 107,082 to 79,937 cycles (fast form) and from 4,873,167 to 3,817,734 (SSD shape), with every output unchanged. libgcc is licensed under the GPL with the GCC Runtime Library Exception, the terms under which every GCC-built firmware links it. On the Cortex-M0+ libgcc's double routines are compiled C, not assembly, and larger: with them the L031 detection image no longer fits its 32 KB of flash.
-
-## Cortex-M7 (NUCLEO-H753ZI)
-
-The same images on a NUCLEO-H753ZI (Cortex-M7 with a double-precision FPU, 400 MHz, instruction and data caches on, data and stack in its 128 KB tightly coupled RAM), built for the Cortex-M7 (`-C target-cpu=cortex-m7`) at `opt-level = 3`. Every output hash in the [Exactness](#exactness) table matches there too, the MLPerf models included, and so does every test sweep in one image (1.76 MB of flash, more than the F411's 512 KB). tinymind (C++)'s figures are its own `-O3` builds for the same board (gcc 13.2.1 for the Cortex-M7 with its double-precision FPU, the same clock, caches and memory); the F411 column is this crate's, measured the same day as the H753's (2026-12-12) with the same compiler.
-
-| Median cycles | H753 | H753, tinymind (C++) | H753, tinymind (C++) +SMLAD | F411 |
-|---|---:|---:|---:|---:|
-| int8 digits MLP | **7,837** (19.6 µs) | 10,700 | 4,850 | 19,149 |
-| int8 KWS-shaped CNN | **92,690** | 182,537 | 111,410 | 189,015 |
-| digits CNN from ONNX, int8 | **142,739** (357 µs) | 244,187 | 101,201 | 287,801 |
-| MobileNetV3 from TFLite | **661,779** (1.65 ms) | 899,490 | 586,351 | 1,275,749 |
-| MLPerf DS-CNN | **5,190,669** (13.0 ms) | 9,484,303 | 4,567,546 | 10,806,923 |
-| MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 42,876,930 | 17,140,261 | 58,755,508 |
-| MLPerf streaming wake word, one frame per `step` | **143,914** | 186,258 | 105,810 | 274,092 |
-| person detection from TFLite, default plan | **15,788,154** (39.5 ms) | 26,745,747 | 14,318,208 | 32,066,794 |
-| detection, SSD shape | **2,392,415** | 2,399,863 | - | 4,873,167 |
-| log-mel frame | **21,292** | 27,028 | - | 43,626 |
-| 256-point FFT / real-input FFT | **25,318** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 |
-
-Most workloads take about half the F411's cycles. Against tinymind (C++)'s portable build the Rust takes fewer cycles on every inference model, by more than on the F411 for most of them (the MLP 27% fewer, the KWS-shaped network 49%, the DS-CNN 45%, ResNet-8 39%), and detection is level: on this core both sides run `double` arithmetic in hardware. The C++'s SMLAD build is faster on every model but the KWS-shaped network. One kind of workload gains less from the M7, in both languages: most `f32`-delta training backward passes take about as many cycles as on the F411. For the dense head the Rust's backward takes 12% (`f32`) and 13% (Q12.20) more cycles than the C++'s. The full table is in `bench/README.md`.
 
 ## What these show
 
