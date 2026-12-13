@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-12
+
 ### Added
 
 - `int8::QGaussianAnomaly`, tinymind (C++) v26.0's full-covariance Gaussian
@@ -1339,7 +1341,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.13...v0.4.0
 [0.3.13]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.12...v0.3.13
