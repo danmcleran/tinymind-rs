@@ -48,7 +48,8 @@ The minimum supported Rust version is 1.85; the `onnx_digits_int8`,
 importers' activation arena). CI builds the library for Cortex-M4F
 (`thumbv7em-none-eabihf`) and Cortex-M0+ (`thumbv6m-none-eabi`).
 
-It has also run on two boards, an STM32F411 (Cortex-M4F, 100 MHz) and an
+It has also run on three boards, an STM32F411 (Cortex-M4F, 100 MHz), an
+STM32H753 (Cortex-M7, 400 MHz, figures in `bench/README.md`) and an
 STM32L031 (Cortex-M0+, 32 MHz, 32 KB flash, 8 KB RAM), next to tinymind (C++)
 built for the same boards with the same models, inputs and compiler settings:
 
@@ -94,6 +95,11 @@ built for the same boards with the same models, inputs and compiler settings:
   models): the C++'s hashes, `forward` in 312,489 cycles on the M4F (28%
   fewer than the C++'s) and `backward` in 40,040 (biases, Q12.20) to 278,735;
   on the M0+ only the biases-only method fits the 8 KB of RAM.
+- On the F411, TFLite Micro's person detection model imported from TFLite:
+  tinymind (C++)'s hash under all three of its arena plans, 32,066,794 cycles
+  (321 ms) with the default plan, 33% fewer than the C++'s portable build;
+  row-streamed, in 21,776 B of RAM, a quarter of TFLite Micro's, for 8.3%
+  more cycles.
 
 On the M4F, tinymind (C++)'s build with the Cortex-M4's DSP instructions (SMLAD)
 is faster than the Rust on every inference model measured (the digits CNN in int8:
@@ -736,7 +742,11 @@ the int8 quantization tiers, SIMD backends, and so on.
   `tflite-micro` package installed (Python 3.12), the outputs must equal
   TFLite Micro's. Every arena module's `ARENA_BYTES` must equal
   tinymind (C++)'s `kModelArenaSize`, and four models are also imported with
-  `--overlap-all` at band heights 1 and 2. Planted defects (a clamp dropped from a per-channel
+  `--overlap-all` at band heights 1 and 2. Six models whose first layers can
+  stream are imported with `--row-stream` at every stage length and at the
+  planner's pick, and must give tinymind (C++)'s outputs, hook traces and
+  arena with the same option; nine bad `row_stream=` options must be refused
+  with tinymind (C++)'s message. Planted defects (a clamp dropped from a per-channel
   requantizer, an average pool or an addition, MEAN's zero point added, the
   softmax's beta ignored, a history slid one value short, the state reset to
   0, a hook given the wrong layer's output, `forward_layer` skipping a layer)
@@ -744,7 +754,10 @@ the int8 quantization tiers, SIMD backends, and so on.
   through it against tinymind (C++)'s hashes; `mlperf.py sww` imports the
   MLPerf Tiny streaming wake word model both ways, `forward` over 8 windows and
   `step` frame by frame, and both must give tinymind (C++)'s hash
-  (`0x9D79D229`); and the script checks that the
+  (`0x9D79D229`); `mlperf.py person` imports TFLite Micro's person
+  detection model under the default, `overlap="all"` and row-streamed arena
+  plans, and each must give tinymind (C++)'s hash (`0x9602DBF1`); and the
+  script checks that the
   flatbuffer reader and the parser are tinymind (C++)'s, unchanged.
 - `tools/uncertainty/test_uncertainty.py` (run by
   `scripts/compare-with-cpp.sh`) is tinymind (C++)'s test of its combiner
@@ -777,7 +790,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, int8_on_device_training, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (310 checks today, including
+  example does, runs both sides, and compares every output file (311 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -827,7 +840,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   optimisation levels: every workload's output hash (the int8 MLP and CNNs,
   the MLPerf models, xor training, the anomaly demo, the FFT, the fine-tuning heads, the trees,
   the log-mel and anomaly-score features benchmark, the digits CNN from ONNX in int8, int4, palettized and 16x8, and bound from its weight blob,
-  the MobileNetV3 from TFLite, detection post-processing, the digits CNN's
+  the MobileNetV3 and person detection (three arena plans, Cortex-M4) from
+  TFLite, detection post-processing, the digits CNN's
   on-device training in `f32` and Q12.20 and its test-time adaptation, `tta`,
   with `tta-small` on the Cortex-M0) must match, as
   on the boards. It also runs the convolution and pooling, LSTM, decision-tree

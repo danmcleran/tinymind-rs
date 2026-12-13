@@ -1900,6 +1900,17 @@ else
   echo "DIFFERENT  MLPerf Tiny streaming wake word"
   status=1
 fi
+# TFLite Micro's person detection model, as tinymind's make_person.py imports
+# it: the default arena plan, overlap="all" and row_stream=True, each over 4
+# seeded inputs, must all give tinymind's TM_PERSON_HASH.
+if "$PYTHON" -I -B "$ROOT/tools/import_tflite/mlperf.py" person --target-dir "$TMP/tflite_target" \
+     > "$TMP/tflite_person.txt"; then
+  same "TFLite Micro person detection, three arena plans: output hash = tinymind's"
+else
+  cat "$TMP/tflite_person.txt"
+  echo "DIFFERENT  TFLite Micro person detection"
+  status=1
+fi
 
 # The audio front end importer: TFLite Micro audio preprocessor models (built
 # here, and the micro_speech example's) through ours and tinymind's importer,

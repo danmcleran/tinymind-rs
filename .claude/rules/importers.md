@@ -995,8 +995,9 @@ link on both cores; now a `get`/`get_mut` loop (as the C++ loop).
 Checks: TFLite test imports every int8 non-stream model with
 row_stream_prefix >= 2 (pools, strided, onechan, constants, overlap, fomo)
 at every length and auto: outputs, every hook trace and ARENA_BYTES =
-C++ importer with the same option, outputs = plain model, = TFLM; 10
-refusals with the C++ message (run in a fresh interpreter) plus no-arena;
+C++ importer with the same option, outputs = plain model, = TFLM; 9
+refusals with the C++ message (run in a fresh interpreter), mlp with
+True = no stage on both sides, plus no-arena (ours only);
 identical on the first run. onnx_layers: `pools_rows` (auto: 3, 924 ->
 672), `pools_rows6` (736), `maxpools_rows5` (696), `cnn_rows` (auto: 3,
 400 -> 124), last in the golden (now 4975 lines; first 4443 unchanged);

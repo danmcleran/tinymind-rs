@@ -38,6 +38,7 @@ for core in ${CORES:-m4 m0}; do
     for wl in mlperf-kws mlperf-ic mlperf-sww; do
       [ -f "src/gen/${wl//-/_}.rs" ] && default="$default $wl"
     done
+    [ -f src/gen/person.rs ] && default="$default person person-all person-rows"
   fi
   for wl in ${WORKLOADS:-$default}; do
     for opt in ${OPTS:-3 s z}; do

@@ -147,6 +147,17 @@ Cycle counts are the median of 33 warm runs.
   bench/src/gen/mlperf_sww_data.rs`, then `WORKLOADS="mlperf-sww" bench/run.sh
   f411`. It also prints each layer's cycles in one step, through the
   generated module's hook.
+- **`person`**, **`person-all`**, **`person-rows`** (F411 and H753): TFLite
+  Micro's person detection model (MobileNet v1, 96x96x1 input, 2 classes)
+  through the TFLite importer under the three arena plans of tinymind (C++)
+  v26.0's person benchmark, one per image: the default plan, `overlap="all"`
+  and `row_stream=True`. Generate them first with `python3 -I
+  tools/import_tflite/mlperf.py person --out bench/src/gen/person.rs --out-all
+  bench/src/gen/person_all.rs --out-rows bench/src/gen/person_rows.rs --data
+  bench/src/gen/person_data.rs` (the model is downloaded from TFLite Micro at
+  the commit tinymind (C++) pins, Apache-2.0, not committed), then
+  `WORKLOADS="person person-all person-rows" bench/run.sh f411`. Each prints
+  every layer's cycles through the generated module's hook.
 - **baseline** (no workload feature): the MLP harness with a do-nothing network,
   for size and stack deltas. **`profile`**: the MLP with per-layer timing.
 
@@ -264,6 +275,7 @@ sensitive to placement (see below).
 | MLPerf Tiny DS-CNN (translated from TFLite) output hash = tinymind (C++)'s (`0xF623A166`) | match | - | match |
 | MLPerf Tiny ResNet-8 (translated from TFLite) output hash = tinymind (C++)'s (`0x8897F6ED`) | match | - | match |
 | MLPerf Tiny streaming wake word (imported from TFLite), `forward` and `step`: output hash = tinymind (C++)'s (`0x9D79D229`) | match | - | match |
+| TFLite Micro person detection (imported from TFLite), default, `overlap="all"` and row-streamed plans: output hash = tinymind (C++)'s (`0x9602DBF1`) | match | - | match |
 | MLP accuracy | 346/360 (96.11%) | 31/32 (96.88%) | 346/360 (96.11%) |
 
 Every tinymind (C++) and TFLM figure below is from tinymind (C++)'s `-O3` builds
@@ -938,6 +950,69 @@ set-up and gives the pointwise kernel fewer pixels to pair. For comparison,
 the translator's ResNet-8 (the `mlperf-ic` row above) takes 58,755,508
 cycles with its maps on the stack.
 
+### TFLite Micro person detection, three arena plans
+
+TFLite Micro's person detection model (MobileNet v1: 14 depthwise and 14
+pointwise or standard convolutions, an average pool, a 1x1 convolution and a
+softmax; 96x96x1 input, 2 classes) through the TFLite importer, as
+tinymind (C++) v26.0's `SUITE=person` (`be_tinymind_person.cpp`): `forward` on
+make_person.py's 4 seeded random inputs (median of 33), the arena a static,
+one image per arena plan. Every plan's output hash equals `TM_PERSON_HASH`
+(0x9602DBF1), on the host and both boards; TFLite Micro gives it too on the
+F411 (TensorFlow Lite's Python interpreter refuses the model). The arenas are
+tinymind (C++)'s generator's: 55,296 B by default, 46,080 B with
+`overlap="all"` (depthwise and pointwise layers too, in one-row bands),
+17,664 B with `row_stream=True`, which runs the first 12 layers as one
+row-streamed stage and keeps their outputs as windows of rows. C++ and TFLM
+figures are tinymind (C++)'s (`raw_person_O3.txt`, `raw_h753_person_O3.txt`
+at v26.0, `-O3`). RAM = static + stack over the baseline image's, as
+tinymind (C++) counts it; the C++ image also holds a copy of the input
+(9,216 B) in RAM, the Rust reads it from flash. Code + weights = text over
+the baseline, less the 36,864 B of test inputs (the weights alone are
+207,968 B on both sides). Measured 2026-12-12 (rustc 1.100.0).
+
+| F411, 100 MHz | Median cycles | RAM | Code + weights |
+|---|---:|---:|---:|
+| **tinymind-rs**, default plan | **32,066,794** (321 ms) | 58,752 B | 326,988 B |
+| **tinymind-rs**, `overlap="all"` | 32,209,421 | 49,536 B | 327,152 B |
+| **tinymind-rs**, row-streamed | 34,742,936 | **21,776 B** | 346,680 B |
+| tinymind (C++), default plan, scalar / +SMLAD | 48,068,165 / 22,725,002 | 65,516 / 65,572 B | 280,212 / 291,100 B |
+| tinymind (C++), `overlap="all"`, scalar / +SMLAD | 48,238,327 / 22,588,093 | 56,300 / 56,332 B | 280,284 / 289,048 B |
+| tinymind (C++), row-streamed, scalar / +SMLAD | 54,104,943 / 25,873,814 | 28,028 / 27,984 B | 301,600 / 311,356 B |
+| TFLM int8 (CMSIS-NN) | 29,257,710 | 83,908 B | 381,416 B |
+| TFLM int8 (reference kernels) | 156,276,754 | 83,252 B | 343,264 B |
+
+| H753, 400 MHz | Median cycles | RAM | Code + weights |
+|---|---:|---:|---:|
+| **tinymind-rs**, default plan | **15,788,154** (39.5 ms) | 58,700 B | 327,232 B |
+| **tinymind-rs**, `overlap="all"` | 15,875,625 | 49,484 B | 327,268 B |
+| **tinymind-rs**, row-streamed | 17,841,606 | **21,732 B** | 346,124 B |
+| tinymind (C++), default plan, scalar / +SMLAD | 26,745,747 / 14,318,208 | 65,532 / 65,584 B | 280,608 / 293,816 B |
+| tinymind (C++), `overlap="all"`, scalar / +SMLAD | 26,845,236 / 14,006,499 | 56,324 / 56,368 B | 280,748 / 291,968 B |
+| tinymind (C++), row-streamed, scalar / +SMLAD | 29,285,568 / 15,215,845 | 28,032 / 27,988 B | 305,328 / 313,368 B |
+| TFLM int8 (CMSIS-NN) | 16,486,785 | 83,916 B | 376,604 B |
+
+- Against tinymind (C++)'s portable build the Rust takes 33% fewer cycles on
+  the F411 (36% row-streamed) and 41% fewer on the H753 (39%). The C++'s
+  SMLAD build takes 29% fewer than the Rust on the F411, 9% on the H753. On
+  the H753 the Rust's default plan takes 4% fewer cycles than TFLM with
+  CMSIS-NN.
+- The row-streamed model needs a quarter of TFLM's RAM and 37% of the
+  default plan's, for 8.3% more cycles on the F411 (the C++ 12.6% scalar,
+  13.9% with SMLAD) and 13.0% on the H753 (9.5%, 6.3%), and about 20 KB more
+  code (one copy of a layer's kernel per band shape, as with `overlap=`).
+  All of the extra cycles are in the stage: through the hook it takes
+  17,717,795 cycles on the F411 where its 12 layers take 15,031,431 in the
+  default plan (+18%); the layers after it take what they take there. The
+  stage's inner layers report 4 cycles each: they run inside layer 0's slot.
+- Without the 207,968 B of weights, the Rust image's code and other constants
+  (biases, requantizers) take 119 KB, the C++'s 72 KB (scalar). Not
+  investigated.
+- Per layer, default plan, F411 (cycles): dwconv0 651,800, dwconv1
+  1,467,324, conv2 1,900,550, conv6 2,614,143, conv10 2,227,260, conv14 to
+  conv22 2,039,991 to 2,039,997 each, conv26 2,369,222, avgpool27 9,231,
+  conv28 4,194, softmax30 557.
+
 ### Decision trees, imported from scikit-learn
 
 Cycles for one prediction (median of 33), first held-out sample.
@@ -996,6 +1071,7 @@ cycles of the two portable builds, Rust and C++ scalar.
 | MLPerf DS-CNN | **5,190,669** (13.0 ms) | 9,484,303 | 4,567,546 | 10,806,923 | 2.08 |
 | MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 42,876,930 | 17,140,261 | 58,755,508 | 2.24 |
 | MLPerf streaming wake word: `forward` / `step` | **1,566,288** / **143,914** | 2,861,075 / 186,258 | 1,276,402 / 105,810 | 3,551,210 / 274,092 | 2.27 / 1.90 |
+| TFLite Micro person detection, default / row-streamed plan | **15,788,154** / **17,841,606** | 26,745,747 / 29,285,568 | 14,318,208 / 15,215,845 | 32,066,794 / 34,742,936 | 2.03 / 1.95 |
 | Detection, SSD shape (1,917 anchors) | **2,392,415** | 2,399,863 | - | 4,873,167 | 2.04 |
 | Log-mel frame | **21,292** | 27,028 | - | 43,626 | 2.05 |
 | Full-covariance Gaussian score, 32 features | 2,501 | **2,417** | - | 5,332 | 2.13 |

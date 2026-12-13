@@ -13,8 +13,18 @@ of every output byte with tinymind (C++)'s expected hash (TM_MLPERF_*_HASH in
 fw/backend.hpp, from TINYMIND_DIR, default ../tinymind). tinymind (C++) and
 TFLite's reference kernels produce that hash, on the host and on the F411.
 
-The models are Apache-2.0 (MLCommons); neither they nor the modules generated
-from them are committed here. Downloads are cached in target/tflite-models.
+  python3 -I tools/import_tflite/mlperf.py person [--out person.rs] [--out-all person_all.rs]
+                                                  [--out-rows person_rows.rs] [--data person_data.rs]
+
+`person` is TFLite Micro's person detection model (not an MLPerf Tiny one;
+tinymind (C++) v26.0's person benchmark, gen/make_person.py), fetched from
+github.com/tensorflow/tflite-micro at the commit that benchmark pins, imported
+three times with the TFLite importer: the default arena plan, overlap="all"
+and row_stream=True. All three must give tinymind (C++)'s TM_PERSON_HASH.
+
+The models are Apache-2.0 (MLCommons; the person model the TensorFlow
+Authors); neither they nor the modules generated from them are committed here.
+Downloads are cached in target/tflite-models.
 """
 
 import argparse
@@ -46,6 +56,16 @@ MODELS = {
     "sww": ("benchmark/training/streaming_wakeword/trained_models/str_ww_ref_model.tflite",
             "3af8550895ba7d5c584277102b5075c52dcfa63ba9d2b2240f37c4e6abd5dd2b"),
 }
+# TFLite Micro's person detection model, at the TFLM commit tinymind (C++)'s
+# benchmark Makefile pins (TFLM_REV).
+TFLM_COMMIT = "18811372beeed5d8a05f9b356f079a369c099540"
+PERSON = ("tensorflow/lite/micro/models/person_detect.tflite",
+          "808cfdfc0cf3a6fa6f6fa26bfa379ea97c16d5db7334637766e39c3408502e9d")
+MODELS["person"] = PERSON
+PERSON_N_TEST = 4
+PERSON_NOTE = ("Derived from TFLite Micro's person detection model (github.com/tensorflow/tflite-micro,\n"
+               f"commit {TFLM_COMMIT}), Apache License 2.0, Copyright The TensorFlow Authors.\n"
+               "Not committed: regenerate with tools/import_tflite/mlperf.py person.")
 SWW_FRAMES, SWW_FRAME, SWW_OUT = 30, 40, 3
 N_TEST = 8
 NOTE = ("Derived from an MLPerf Tiny reference model (github.com/mlcommons/tiny,\n"
@@ -60,7 +80,9 @@ def fetch(name: str, local: str = None) -> str:
         os.makedirs(cache, exist_ok=True)
         local = os.path.join(cache, os.path.basename(path))
         if not os.path.exists(local):
-            url = f"https://raw.githubusercontent.com/mlcommons/tiny/{MLPERF_TINY_COMMIT}/{path}"
+            url = (f"https://raw.githubusercontent.com/tensorflow/tflite-micro/{TFLM_COMMIT}/{path}"
+                   if name == "person" else
+                   f"https://raw.githubusercontent.com/mlcommons/tiny/{MLPERF_TINY_COMMIT}/{path}")
             print("fetching", url)
             with urllib.request.urlopen(url, timeout=60) as r:
                 data = r.read()
@@ -73,10 +95,10 @@ def fetch(name: str, local: str = None) -> str:
     return local
 
 
-def test_inputs(name: str, n_in: int) -> np.ndarray:
-    """make_mlperf.py's seeded random int8 inputs."""
+def test_inputs(name: str, n_in: int, n_test: int = N_TEST) -> np.ndarray:
+    """make_mlperf.py's (and make_person.py's) seeded random int8 inputs."""
     rng = np.random.default_rng(1234 + len(name))
-    return rng.integers(-128, 128, (N_TEST, n_in), dtype=np.int64).astype(np.int8)
+    return rng.integers(-128, 128, (n_test, n_in), dtype=np.int64).astype(np.int8)
 
 
 def sww_frames() -> np.ndarray:
@@ -110,9 +132,10 @@ def run_stream(module: str, frames: np.ndarray, target_dir: str = None) -> bytes
 def expected_hash(name: str) -> int:
     tm = os.environ.get("TINYMIND_DIR", os.path.join(ROOT, "..", "tinymind"))
     backend = os.path.join(tm, "benchmarks", "framework_comparison_f411", "fw", "backend.hpp")
-    m = re.search(r"#define TM_MLPERF_%s_HASH (0x[0-9A-Fa-f]+)u" % name.upper(), open(backend).read())
+    macro = "TM_PERSON_HASH" if name == "person" else f"TM_MLPERF_{name.upper()}_HASH"
+    m = re.search(r"#define %s (0x[0-9A-Fa-f]+)u" % macro, open(backend).read())
     if not m:
-        sys.exit(f"TM_MLPERF_{name.upper()}_HASH not found in {backend}")
+        sys.exit(f"{macro} not found in {backend}")
     return int(m.group(1), 16)
 
 
@@ -177,10 +200,14 @@ def main():
                     help="generate the module with tinymind_import_tflite.py (the port of tinymind (C++)'s "
                          "importer, in its planned arena) instead of the translator")
     ap.add_argument("--out-stream", help="sww: where to write the streaming (step) module")
+    ap.add_argument("--out-all", help="person: where to write the overlap=\"all\" module")
+    ap.add_argument("--out-rows", help="person: where to write the row_stream=True module")
     args = ap.parse_args()
     model = fetch(args.name, args.model)
     if args.name == "sww":
         return streaming_wakeword(model, args)
+    if args.name == "person":
+        return person(model, args)
     with tempfile.TemporaryDirectory() as tmp:
         out = args.out or os.path.join(tmp, f"mlperf_{args.name}.rs")
         if args.importer:
@@ -240,6 +267,46 @@ def streaming_wakeword(model: str, args) -> None:
     print(f"mlperf sww (importer): {len(layers)} operators ({', '.join(sorted(set(l.op_type for l in layers)))}), "
           f"{N_TEST} windows, forward() hash 0x{got_whole:08X}, step() hash 0x{got_stream:08X}, "
           f"tinymind (C++) 0x{want:08X}: {'IDENTICAL' if ok else 'DIFFERENT'}")
+    sys.exit(0 if ok else 1)
+
+
+def person(model: str, args) -> None:
+    """TFLite Micro's person detection model through the TFLite importer under
+    the three arena plans tinymind (C++)'s gen/make_person.py writes (default,
+    overlap="all", row_stream=True): forward() on make_person.py's 4 seeded
+    random inputs; each hash (FNV-1a over every output byte) must equal
+    tinymind (C++)'s TM_PERSON_HASH. TensorFlow Lite's interpreter refuses
+    this model (per-channel depthwise scales on axis 3), so that hash comes
+    from tinymind (C++) on the host, and TFLite Micro reproduces it on the
+    F411."""
+    plans = (("default", args.out, {}), ("all", args.out_all, {"overlap": "all"}),
+             ("rows", args.out_rows, {"row_stream": True}))
+    got, arenas = {}, {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for plan, out, opts in plans:
+            out = out or os.path.join(tmp, f"person_{plan}.rs")
+            name = "person" if plan == "default" else f"person_{plan}"
+            layers, gen = ti.import_tflite_model(model, out, name, PERSON_NOTE, return_generated=True, **opts)
+            arenas[plan] = (gen.plan.arena_size, gen.row_stream)
+            shape = list(ti.fb.read_tflite(model).tensors[ti.fb.read_tflite(model).inputs[0]].shape)
+            xs = test_inputs("person", int(np.prod(shape[1:])), PERSON_N_TEST)
+            got[plan] = tt.fnv1a(run_module(out, xs, shape[1:], args.target_dir, output_map=True, arena=True))
+    want = expected_hash("person")
+    if args.data:
+        shape = [PERSON_N_TEST] + shape[1:]
+        with open(args.data, "w") as f:
+            f.write("// Generated by tools/import_tflite/mlperf.py person. Do not edit, do not commit.\n"
+                    "// Test inputs: make_person.py's seeded random int8 values, not camera images.\n"
+                    f"pub const N_TEST: usize = {PERSON_N_TEST};\n"
+                    f"pub static X: {tt._rust_type(shape)} = {tt._rust_nested(xs.reshape(shape))};\n"
+                    "/// tinymind (C++)'s expected output hash (TM_PERSON_HASH).\n"
+                    f"pub const EXPECT_HASH: u32 = 0x{want:08X};\n")
+    ok = all(h == want for h in got.values())
+    print(f"person (importer): {len(layers)} operators ({', '.join(sorted(set(l.op_type for l in layers)))}), "
+          f"{PERSON_N_TEST} inputs; " + "; ".join(
+              f"{plan} arena {arenas[plan][0]} B" + (f" (stage of {arenas[plan][1]} layers)" if arenas[plan][1] else "")
+              + f" hash 0x{got[plan]:08X}" for plan, _, _ in plans)
+          + f"; tinymind (C++) 0x{want:08X}: {'IDENTICAL' if ok else 'DIFFERENT'}")
     sys.exit(0 if ok else 1)
 
 
