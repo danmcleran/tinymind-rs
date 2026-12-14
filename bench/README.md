@@ -409,7 +409,8 @@ two images 24,548 B and 23,684 B (12,112 B and 11,248 B over it). The
 learning step squares each distance term (`x * 256 - c`, at most 65,535 in
 magnitude) as one 32x32 -> 64 multiply on Armv7-M, and on ARMv6-M, which has
 no such multiply (a 64-bit product is a library call), as the square of its
-magnitude in a `u32`: 30,241 -> 11,450 cycles on the M0+. On the M4F and the
+magnitude in a `u32`: 30,241 -> 11,450 cycles on the M0+ (the 32x32 -> 64
+form there: 29,009). On the M4F and the
 M7 the `u32` form was slower (2,774 and 1,661 cycles, against 2,509 and
 1,274 for the 32x32 -> 64 multiply, and 2,729 and 1,616 before). Raw
 reports: session scratchpad `sync383/`.
@@ -536,7 +537,7 @@ under its 32 KB (27,052 B now).
 2026-12-13 the 16x8 model went from 408,880 to 309,392 cycles on the M4F
 and from 188,965 to 155,414 on the M7, with the same results. A gathered
 convolution window with zero point 0 runs two output pixels and two filters
-per pass on Armv7-M, so each tap and weight loaded serves two products (the
+per pass on every target but ARMv6-M, so each tap and weight loaded serves two products (the
 shape tinymind (C++) took for its own 16x8 convolution from this crate's
 int8 kernels), and an accumulator that fits an `i32` is requantized with one
 32x32 -> 64 multiply (tinymind (C++)'s `FastRequantizer64::applyWide`), the
@@ -548,7 +549,7 @@ untouched). With the 64-bit
 path inlined, the M7 took 147,532 cycles and the M4F 317,421, for a 4.7 KB
 larger F411 image. ARMv6-M keeps one pixel and one filter at a time (its
 image is 1.6 KB smaller, the general requantizer being out of line).
-Raw reports: session scratchpad `b16/`. Raw reports: session scratchpad `bench-digits/`,
+Raw reports: session scratchpad `b16/` (2026-12-13), `bench-digits/`,
 `bench-16x8*/`.
 
 ### Detection post-processing

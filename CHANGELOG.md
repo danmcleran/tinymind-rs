@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-13
+
 ### Changed
 
 - `int8::QKMeansAnomalyTrainer::learn` squares each distance term with
@@ -18,16 +20,30 @@ break the API).
   on the Cortex-M4F (2,729; 2,930) and 1,274 on the Cortex-M7 (1,616;
   2,058).
 - The 16x8 convolutions (`int16x8::QConv2D`, `QConv2DPerChannel`) take
-  fewer cycles on Armv7-M, with the same results: a window of at most 255
-  taps with zero point 0 (TFLite's int16 grids) runs two output pixels and
-  two filters per pass, so each tap and weight loaded serves two products.
-  Every 16x8 requantizer (`int16x8::Requantizer::apply`) rescales an
-  accumulator that fits an `i32` with one 32x32 -> 64 multiply when its
-  shift is in 1..=17 (tinymind (C++)'s `FastRequantizer64`), the 64-bit
-  path kept out of line. On the boards the 16x8 digits model takes 309,392
+  fewer cycles on Armv7-M, with the same results: on every target but
+  ARMv6-M, a window of at most 255 taps with zero point 0 (TFLite's int16
+  grids) runs two output pixels and two filters per pass, so each tap and
+  weight loaded serves two products. Except on ARMv6-M, every 16x8
+  requantizer (`int16x8::Requantizer::apply`) rescales an accumulator that
+  fits an `i32`, when its multiplier is non-negative and its shift is in
+  1..=17, with one 32x32 -> 64 multiply whose high word, after a rounding
+  nudge that also carries the zero point, is the result: no 64-bit shift or
+  saturation (tinymind (C++)'s `FastRequantizer64`). The 64-bit path is
+  kept out of line. On the boards the 16x8 digits model takes 309,392
   cycles on the Cortex-M4F (was 408,880; tinymind (C++) v26.1: 246,343) and
   155,414 on the Cortex-M7 (was 188,965; C++: 147,345); the Cortex-M0+ is
   unchanged (853,464; C++: 673,564).
+- In the repository: the NUCLEO-H753ZI's (Cortex-M7) figures are in every
+  on-board workload section of `bench/README.md` and the site, from a full
+  re-run.
+- Checked against tinymind (C++) v26.1 (`TINYMIND_REF` ee0b926), whose
+  changes are speed only, in shapes this crate already uses. Every
+  tinymind (C++) figure in the README, the site and `bench/README.md` now
+  comes from v26.1's own results: its blocked portable kernels take fewer
+  cycles than this crate's on the Cortex-M4F for ResNet-8, the digits CNN
+  from ONNX and the streaming wake word's whole-window `forward`, are level
+  on the MobileNetV3, and on the Cortex-M7 are level with this crate's to
+  13% faster on the digits CNN.
 
 ## [0.4.2] - 2026-12-12
 
@@ -1363,7 +1379,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.3.13...v0.4.0
