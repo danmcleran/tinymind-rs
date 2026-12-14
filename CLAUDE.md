@@ -224,6 +224,7 @@ The third column is the notes file in `.claude/rules/`.
 | `examples/optical_digits.rs`, `examples/common/digits_driver.rs`, `data/optdigits.{tra,tes}` | `examples/optical_digits/optical_digits.cpp`, `optdigits.tra`, `optdigits.tes` | `core.md` |
 | `examples/common/cppfmt.rs` | (C++ iostreams) | `core.md` |
 | `tests/qformat_oracle.rs` | `unit_test/qformat_oracle/qformat_oracle_unit_test.cpp` | `core.md` |
+| `tests/fuzz_replay.rs`, `tests/golden/fuzz/` | `fuzz/fuzz_qfft1d.cpp`, `fuzz/fuzz_qlstm.cpp`, `fuzz/fuzz_qgru.cpp`, `fuzz/replay_main.cpp` and their corpora in `fuzz/corpus/` | `verification.md` |
 | `tests/glibc_rand.rs` | (glibc) | `core.md` |
 | `tests/xor_golden.rs`, `tests/iris_golden.rs`, `tests/golden/` |  | `core.md` |
 

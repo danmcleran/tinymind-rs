@@ -7,6 +7,15 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- In the repository: `tests/fuzz_replay.rs` replays tinymind (C++)'s
+  libFuzzer corpora for the FFTs, the int8 LSTM cell and the GRU cell (1,426
+  inputs) through the Rust layers. Each input must give the same digest of
+  every output as tinymind (C++)'s own harness, which `compare-with-cpp.sh`
+  replays at `TINYMIND_REF`; the inputs and the C++ digests are the goldens
+  in `tests/golden/fuzz/`. Every input matched on the first run.
+
 ## [0.4.3] - 2026-12-13
 
 ### Changed
