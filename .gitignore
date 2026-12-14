@@ -1,5 +1,6 @@
 /target
 /ci/panic-never/target
+/ci/fuzz-diff/target
 /bench/target
 /bench/src/gen
 /bench/results

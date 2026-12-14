@@ -15,6 +15,13 @@ break the API).
   every output as tinymind (C++)'s own harness, which `compare-with-cpp.sh`
   replays at `TINYMIND_REF`; the inputs and the C++ digests are the goldens
   in `tests/golden/fuzz/`. Every input matched on the first run.
+- In the repository: differential fuzzing against tinymind (C++).
+  `scripts/fuzz-diff.sh` links tinymind (C++)'s LSTM, GRU or FFT fuzz
+  harness and the Rust layers into one libFuzzer binary and fails on any
+  input where their outputs differ, the C++ trips a sanitizer or the Rust
+  panics. A nightly workflow runs the LSTM and GRU harnesses; it is not a
+  merge gate. Its crate, `ci/fuzz-diff`, needs `unsafe` for the FFI and is
+  not published; the library stays `#![forbid(unsafe_code)]`.
 
 ## [0.4.3] - 2026-12-13
 

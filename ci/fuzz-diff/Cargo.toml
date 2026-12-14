@@ -1,0 +1,30 @@
+# Differential fuzzing against tinymind (C++): the Rust half of a libFuzzer
+# binary whose C++ half is tinymind (C++)'s own fuzz harness. See
+# scripts/fuzz-diff.sh, which builds and runs it, and src/lib.rs.
+#
+# Not part of the published crate (Cargo.toml excludes ci/) and never
+# published itself. Its FFI entry points need `unsafe`, as the FFI in
+# tests/glibc_rand.rs does; the `tinymind` crate stays
+# `#![forbid(unsafe_code)]`.
+[package]
+name = "fuzz-diff"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[dependencies]
+# std: the calibration functions the harnesses call.
+tinymind = { path = "../..", features = ["std"] }
+
+# A panic or an arithmetic overflow anywhere in the library aborts, and
+# libFuzzer reports the input that caused it: a debug build of a user's
+# firmware would panic on the same input.
+[profile.release]
+panic = "abort"
+debug = true
+debug-assertions = true
+overflow-checks = true
