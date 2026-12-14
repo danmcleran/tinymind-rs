@@ -277,7 +277,8 @@ impl Requantizer32 {
     }
 }
 
-/// Whether [`Requantizer::apply`] takes the 32-bit form: on ARMv6-M (no
+/// Whether [`Requantizer::apply`] takes the split 32-bit form
+/// ([`Requantizer::scale_split`]) rather than [`FastRequantizer`]: on ARMv6-M (no
 /// 32x32 -> 64 multiply), told apart by its lack of 32-bit atomics, the one
 /// cfg that differs between thumbv6m and thumbv7em.
 const SPLIT_MULTIPLY: bool = cfg!(not(target_has_atomic = "32"));
