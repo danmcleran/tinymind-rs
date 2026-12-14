@@ -25,8 +25,9 @@ break the API).
   accumulator that fits an `i32` with one 32x32 -> 64 multiply when its
   shift is in 1..=17 (tinymind (C++)'s `FastRequantizer64`), the 64-bit
   path kept out of line. On the boards the 16x8 digits model takes 309,392
-  cycles on the Cortex-M4F (was 408,880; tinymind (C++) 452,807) and 155,414
-  on the Cortex-M7 (188,965; 216,105); the Cortex-M0+ is unchanged (853,464).
+  cycles on the Cortex-M4F (was 408,880; tinymind (C++) v26.1: 246,343) and
+  155,414 on the Cortex-M7 (was 188,965; C++: 147,345); the Cortex-M0+ is
+  unchanged (853,464; C++: 673,564).
 
 ## [0.4.2] - 2026-12-12
 
