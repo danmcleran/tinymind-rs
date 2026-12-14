@@ -128,14 +128,15 @@ CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true cargo test --release --test qformat_o
 scripts/upstream-changes.sh         # tinymind commits since TINYMIND_REF touching ported sources
 scripts/emit-intermediates.sh [host|arm|all]  # MIR, LLVM IR, asm (+ Arm .lst) into target/intermediates/
 scripts/qemu-bench.sh               # bench/ workloads + test sweeps under QEMU (Cortex-M4 + M0, opt 3/s/z): correctness only
+scripts/fuzz-diff.sh qlstm|qgru|qfft1d [seconds]  # differential libFuzzer against tinymind (C++)'s harness (needs clang); nightly in CI
 ```
 
 `cargo` comes from a user-level rustup install that `~/.profile`/`~/.bashrc` put on
 PATH. A shell older than that install lacks it; use `~/.cargo/bin/cargo` then rather
 than `source ~/.cargo/env && ...` (compound commands trip permission checks).
 
-Gate before committing: `cargo fmt --check` (also in `ci/panic-never`, a separate crate
-the root `cargo fmt` does not reach), `cargo clippy --all-targets --all-features -- -D warnings`,
+Gate before committing: `cargo fmt --check` (also in `ci/panic-never` and `ci/fuzz-diff`,
+separate crates the root `cargo fmt` does not reach), `cargo clippy --all-targets --all-features -- -D warnings`,
 `cargo test --all-features`, and `PYTHON=<python with numpy> scripts/compare-with-cpp.sh`
 (needs `g++`, `../tinymind`, and numpy plus scikit-learn, XGBoost and LightGBM).
 CI runs the same gates; run them locally first anyway.
@@ -224,7 +225,7 @@ The third column is the notes file in `.claude/rules/`.
 | `examples/optical_digits.rs`, `examples/common/digits_driver.rs`, `data/optdigits.{tra,tes}` | `examples/optical_digits/optical_digits.cpp`, `optdigits.tra`, `optdigits.tes` | `core.md` |
 | `examples/common/cppfmt.rs` | (C++ iostreams) | `core.md` |
 | `tests/qformat_oracle.rs` | `unit_test/qformat_oracle/qformat_oracle_unit_test.cpp` | `core.md` |
-| `tests/fuzz_replay.rs`, `tests/golden/fuzz/` | `fuzz/fuzz_qfft1d.cpp`, `fuzz/fuzz_qlstm.cpp`, `fuzz/fuzz_qgru.cpp`, `fuzz/replay_main.cpp` and their corpora in `fuzz/corpus/` | `verification.md` |
+| `tests/fuzz_replay.rs`, `tests/fuzz_harness/`, `tests/golden/fuzz/`, `ci/fuzz-diff/`, `scripts/fuzz-diff.sh`, `.github/workflows/fuzz-diff.yml` | `fuzz/fuzz_qfft1d.cpp`, `fuzz/fuzz_qlstm.cpp`, `fuzz/fuzz_qgru.cpp`, `fuzz/replay_main.cpp` and their corpora in `fuzz/corpus/` | `verification.md` |
 | `tests/glibc_rand.rs` | (glibc) | `core.md` |
 | `tests/xor_golden.rs`, `tests/iris_golden.rs`, `tests/golden/` |  | `core.md` |
 
@@ -237,7 +238,9 @@ no_std library. It is also `#![forbid(unsafe_code)]`, and
 SECURITY.md's scope depends on that: do not remove it. No `unsafe`, not even
 behind an opt-in feature (Dan, 2026-11-11: it would defeat the purpose of the
 crate). So no `asm!` and no Arm intrinsics (nightly's are `unsafe` too); speed
-comes from safe code shapes LLVM compiles well.
+comes from safe code shapes LLVM compiles well. Unpublished test tooling that
+calls C through FFI is the exception: `tests/glibc_rand.rs` and `ci/fuzz-diff`
+(Dan, 2026-12-14), never anything under `src/`.
 
 ## Equivalence rules (hard-won; read before changing arithmetic)
 

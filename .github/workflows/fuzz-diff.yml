@@ -1,0 +1,107 @@
+name: Differential fuzz
+
+# Differential libFuzzer run against tinymind (C++), NOT a required check:
+# scripts/fuzz-diff.sh builds one binary holding tinymind (C++)'s own fuzz
+# harness and the Rust decoders, and fails on any input where the two
+# digests differ, a sanitizer fires in the C++ or the Rust panics (overflow
+# checks are on). Fuzzing is random and time-boxed, so a new finding must
+# not turn an unrelated PR red: pull requests that touch the int8 layers or
+# the fuzzer get a one-minute smoke run, the schedule the real one.
+#
+# Triage a failure (the crash input is uploaded as an artifact):
+#   scripts/fuzz-diff.sh <harness> <crash file>
+# reproduces it and prints which check failed; see the script's header. A
+# confirmed Rust difference gets its fix plus the input as a regression test
+# in tests/fuzz_replay.rs, its digest taken from the C++ build.
+#
+# The working corpus accumulates across runs through actions/cache, as
+# tinymind (C++)'s nightly fuzz run does; deleting the cache is always safe,
+# it regrows from tinymind (C++)'s committed corpus.
+
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Seconds per harness"
+        default: "1800"
+  pull_request:
+    paths:
+      - "src/int8.rs"
+      - "src/int8/**"
+      - "tests/fuzz_harness/**"
+      - "ci/fuzz-diff/**"
+      - "scripts/fuzz-diff.sh"
+      - ".github/workflows/fuzz-diff.yml"
+      - "TINYMIND_REF"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: fuzz-diff ${{ matrix.harness }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        harness: [qlstm, qgru]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: tinymind-rs
+          persist-credentials: false
+      - name: Read TINYMIND_REF
+        id: ref
+        run: echo "sha=$(tr -d '[:space:]' < tinymind-rs/TINYMIND_REF)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: danmcleran/tinymind
+          ref: ${{ steps.ref.outputs.sha }}
+          path: tinymind
+          persist-credentials: false
+      - name: Install Clang
+        uses: ./tinymind-rs/.github/actions/apt-install
+        with:
+          packages: clang
+      - name: Install Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          clang++ --version
+      - name: Restore accumulated corpus
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tinymind-rs/target/fuzz-diff/${{ matrix.harness }}/corpus
+          key: fuzz-diff-corpus-${{ matrix.harness }}-${{ github.run_id }}
+          restore-keys: |
+            fuzz-diff-corpus-${{ matrix.harness }}-
+      - name: Fuzz ${{ matrix.harness }} against tinymind (C++)
+        working-directory: tinymind-rs
+        env:
+          TINYMIND_DIR: ${{ github.workspace }}/tinymind
+          FUZZ_CXX: clang++
+          SECONDS_PER_HARNESS: ${{ github.event_name == 'pull_request' && '60' || github.event.inputs.seconds || '1800' }}
+        run: scripts/fuzz-diff.sh "${{ matrix.harness }}" "$SECONDS_PER_HARNESS"
+      # A failing night must still save the grown corpus: the inputs that led
+      # to the failure are the most valuable ones.
+      - name: Save accumulated corpus
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tinymind-rs/target/fuzz-diff/${{ matrix.harness }}/corpus
+          key: fuzz-diff-corpus-${{ matrix.harness }}-${{ github.run_id }}
+      - name: Upload the failing input
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fuzz-diff-${{ matrix.harness }}
+          path: |
+            tinymind-rs/target/fuzz-diff/${{ matrix.harness }}/crash-*
+            tinymind-rs/target/fuzz-diff/${{ matrix.harness }}/timeout-*
+            tinymind-rs/target/fuzz-diff/${{ matrix.harness }}/oom-*
+            tinymind-rs/target/fuzz-diff/${{ matrix.harness }}/leak-*
+          if-no-files-found: ignore

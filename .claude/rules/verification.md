@@ -8,6 +8,8 @@ paths:
   - ".github/workflows/*.yml"
   - "scripts/check-counts.sh"
   - "tests/fuzz_replay.rs"
+  - "tests/fuzz_harness/**"
+  - "scripts/fuzz-diff.sh"
   - "tests/golden/fuzz/**"
 ---
 
@@ -51,8 +53,9 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   never triggered one.
 - **Sanitizers / Miri / MSan / TSan: not needed** while the library is
   `#![forbid(unsafe_code)]` and single-threaded; safe Rust cannot have the UB they
-  detect. `unsafe` is ruled out for good (Dan, 2026-11-11; CLAUDE.md), SIMD
-  intrinsics and `asm!` included.
+  detect. `unsafe` is ruled out for good in the library (Dan, 2026-11-11;
+  CLAUDE.md), SIMD intrinsics and `asm!` included; only unpublished FFI test
+  tooling has it (`tests/glibc_rand.rs`, `ci/fuzz-diff`).
 - **Kani proofs** (`src/kani_proofs.rs`, `cfg(kani)` only; CI job `kani`, 53 to
   77 minutes on CI over 12 successful runs on 2026-12-13 (the harnesses' own verification times sum to 74 minutes, so the run is nearly
   all proving; slowest in PR #197's run: `fomo_decoder_never_panics` 344 s,
@@ -191,9 +194,43 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   Not portable as is: requantize (also emits `Requantizer<int32_t,
   uint8_t>`, not ported), qsoftmax (`qsoftmax.hpp`'s `QSoftmax1D`, not
   ported); qlayernorm, qcfc, qmha, qattention_softmax are unported layers;
-  simd_avx2_diff is C++ only. Tier B (live differential libFuzzer, a
-  separate crate linking the C++ through FFI, which needs `unsafe` in that
-  crate) is not built and needs Dan's call on `unsafe`.
+  simd_avx2_diff is C++ only. The decoders live in `tests/fuzz_harness/`
+  (shared with the differential fuzzer below; `pub fn *_input`).
+- **Differential fuzzing** (2026-12-14, tier B; Dan approved `unsafe` in an
+  unpublished CI crate that day). `scripts/fuzz-diff.sh <harness> [s]`
+  builds one libFuzzer binary: `ci/fuzz-diff/diff_main.cpp` `#include`s
+  tinymind's `fuzz/fuzz_<harness>.cpp` unmodified with
+  `LLVMFuzzerTestOneInput` `#define`d to `tinymind_cpp_harness`, runs it
+  (resetting `tinymind_fuzz::digest()` first), then calls the Rust
+  `tinymind_rs_fuzz_<harness>` from `ci/fuzz-diff` (staticlib, `#[path]`s
+  `tests/fuzz_harness/mod.rs`, one `unsafe` `from_raw_parts`) and traps on a
+  digest mismatch. C++: clang++ `-fsanitize=fuzzer,address,undefined
+  -fno-sanitize-recover=all -O1`, as tinymind's nightly. Rust: release with
+  `overflow-checks`, `debug-assertions`, `panic = "abort"` (a panic shows as
+  libFuzzer's "deadly signal"), and cargo-fuzz's sancov flags, which are
+  stable rustc options (`-Cpasses=sancov-module` + `-Cllvm-args=
+  -sanitizer-coverage-*`): the clang runtime reads them, and the seed
+  corpus's coverage went from 712 edges (C++ only) to 1,198 (qlstm).
+  Seeds: a copy of tinymind's corpus (`target/fuzz-diff/<h>/seeds`, so
+  tinymind is never written); found inputs in `target/fuzz-diff/<h>/corpus`;
+  every mode passes `-artifact_prefix` (replay mode once dropped a crash
+  file in the repo root without it). Results: all seeds match (qlstm 488,
+  qgru 387, qfft1d 552 runs); 300 s each, clean: qlstm 6.68M execs, qgru
+  7.14M, ~22k exec/s, no new edges, no UBSan report, no panic. Plants that
+  the corpus replay (`tests/fuzz_replay.rs`) passes but the fuzzer found
+  from the seeds alone, both within ~1 s of fuzzing (15 s with the build):
+  GRU `r*h` saturated to -127 instead of -128 (qgru, ~2,600 execs); LSTM
+  tanh-of-cell index capped at 126 instead of 127 (qlstm, ~36k execs).
+  Each crash input reproduced with `fuzz-diff.sh <h> <file>` and passed once
+  the plant was removed. A planted `debug_assert!` in the GRU fails the
+  seed replay as a Rust panic. CI: `.github/workflows/fuzz-diff.yml`, not a
+  required check: nightly 1800 s per harness (qlstm, qgru matrix), 60 s on
+  PRs touching `src/int8*`, the fuzzer or `TINYMIND_REF`; corpus kept in
+  actions/cache like tinymind's; crash inputs uploaded. qfft1d is
+  supported by the script but not scheduled (regular code; its corpus
+  already gives 533 distinct digests). A confirmed difference becomes a
+  regression input: fix it, then add the input to the corpus replay with
+  its digest from the C++ build.
 - **Not done yet:** a coverage report. The sweeps on Cortex-M were first meant
   as the prerequisite for an opt-in `unsafe` DSP feature; Dan ruled `unsafe`
   out in any form (2026-11-11, CLAUDE.md), so they guard Arm code generation

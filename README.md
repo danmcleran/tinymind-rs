@@ -533,6 +533,16 @@ the int8 quantization tiers, SIMD backends, and so on.
   must give the same digest of every output as tinymind (C++)'s own harness,
   replayed by `compare-with-cpp.sh`; the goldens in `tests/golden/fuzz/` hold
   the inputs and the C++ digests.
+- `scripts/fuzz-diff.sh` goes past those corpora: it builds one libFuzzer
+  binary from tinymind (C++)'s LSTM, GRU or FFT harness and the same Rust
+  decoders, and fails on any generated input where the two digests differ,
+  the C++ trips AddressSanitizer or UndefinedBehaviorSanitizer, or the Rust
+  panics (overflow checks on). Coverage from both sides steers the search.
+  It found two planted defects within seconds that the corpus replay passes.
+  A scheduled job runs the LSTM and GRU for 30 minutes each nightly; it is
+  not a merge gate, since a random search must not block unrelated pull
+  requests. Its crate, `ci/fuzz-diff`, uses `unsafe` for the FFI only and is
+  never published.
 - `tests/int4_sweep.rs` checks the packed int4 layers against the
   `QDenseInt4`, `QConv2DInt4` and `QDepthwiseConv2DInt4` (dense layers
   with odd and even row lengths, convolutions on both sides of the unpack
@@ -867,7 +877,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   `cpp/lookupTables.cpp`; CI regenerates it and fails if the tables differ.
 - CI runs all of these on every pull request (the `cpp-equivalence` job checks out
   tinymind (C++) at `TINYMIND_REF` for the compare script and the table check), and
-  branch protection blocks merging unless they pass.
+  branch protection blocks merging unless they pass. The differential fuzzer is
+  the exception: it runs nightly, and on a pull request only for a minute when
+  the int8 layers or the fuzzer change, without blocking the merge.
 
 ## License
 

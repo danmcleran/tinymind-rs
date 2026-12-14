@@ -118,7 +118,7 @@ On a branch `release-X.Y.Z`:
   with everything the docs describe; `check-docs.sh` fails until they match)
 - CHANGELOG: move `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`,
   leave `[Unreleased]` empty, update the comparison links at the bottom
-- `cargo update -p tinymind` in `.`, `ci/panic-never` and `bench`
+- `cargo update -p tinymind` in `.`, `ci/panic-never`, `ci/fuzz-diff` and `bench`
 - `docs/bit-for-bit.md`: `As of X.Y.Z:` and its "What is in the crate" list
 - CLAUDE.md: add the version to the release list under "Publishing"
 
@@ -126,7 +126,7 @@ Then, all of which must pass:
 
 ```bash
 scripts/check-docs.sh --release X.Y.Z       # must print: check-docs: ok (release X.Y.Z)
-cargo fmt --check && (cd ci/panic-never && cargo fmt --check)
+cargo fmt --check && (cd ci/panic-never && cargo fmt --check) && (cd ci/fuzz-diff && cargo fmt --check)
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
 PYTHON=<venv python> scripts/compare-with-cpp.sh

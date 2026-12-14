@@ -28,7 +28,9 @@ Older releases are not patched.
 ## Scope
 
 The library contains no `unsafe` code (`#![forbid(unsafe_code)]` enforces this), so
-memory-safety defects should not be possible in it. In scope:
+memory-safety defects should not be possible in it. The repository's test tooling
+that calls C through FFI (`tests/glibc_rand.rs`, `ci/fuzz-diff`) does use `unsafe`;
+it is never published or linked into the crate. In scope:
 
 - a panic reachable through the public API, which would halt firmware built on the
   crate;

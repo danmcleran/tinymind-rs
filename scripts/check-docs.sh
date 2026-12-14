@@ -135,7 +135,7 @@ if [ -n "$release" ]; then
     || fail "CHANGELOG.md [Unreleased] link does not compare from v$release"
   grep -q "^\[$release\]: .*/compare/v.*\.\.\.v$release$" CHANGELOG.md \
     || fail "CHANGELOG.md has no [$release] comparison link"
-  for lock in Cargo.lock ci/panic-never/Cargo.lock bench/Cargo.lock; do
+  for lock in Cargo.lock ci/panic-never/Cargo.lock ci/fuzz-diff/Cargo.lock bench/Cargo.lock; do
     grep -A1 '^name = "tinymind"$' "$lock" | grep -q "^version = \"$release\"$" \
       || fail "$lock does not pin tinymind $release (cargo update -p tinymind there)"
   done
