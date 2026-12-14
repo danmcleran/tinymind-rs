@@ -7,6 +7,8 @@ paths:
   - "bench/src/sweeps.rs"
   - ".github/workflows/*.yml"
   - "scripts/check-counts.sh"
+  - "tests/fuzz_replay.rs"
+  - "tests/golden/fuzz/**"
 ---
 
 # Verification beyond the goldens
@@ -161,6 +163,37 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   136,165,700 cycles, 44,760 B stack; all match. Plants caught on QEMU:
   int4 `byte >> 3`, int16x8 add left shift + 1, anomaly negative rounding
   without b/2, mel offset -105.
+- **Fuzz corpus replay** (2026-12-14, tier A of the plan Dan approved that
+  day; tinymind at `ee0b926`). tinymind's `fuzz/` has 10 libFuzzer
+  harnesses with committed corpora; `fuzz/replay_main.cpp` replays one
+  without libFuzzer and prints per input the FNV-1a digest of every
+  `tinymind_fuzz::emit` (`fuzz_check.hpp`). Three harnesses emit only
+  ported outputs: qfft1d (552 inputs incl. the empty `.gitkeep`), qlstm
+  (488), qgru (386). `compare-with-cpp.sh` builds each harness + replay_main
+  with g++ -O3 `-ffp-contract=off` (no libFuzzer, no sanitizers), replays
+  the corpus from `fuzz/corpus/` (names `<harness>/<file>`) and writes
+  `digest name hex` lines (`-` for an empty input), which must equal
+  `tests/golden/fuzz/<harness>.txt` (124 KB of input bytes; 330 KB of
+  goldens); `tests/fuzz_replay.rs` (std) decodes each input as the harness
+  does up to its last emit (the permuted-replay and accuracy checks after
+  it read more bytes that never reach the digest) and folds the Rust
+  outputs into the same digest. 6 comparisons (311 -> 317). Matched the C++
+  on the first run, all 1,426 inputs. Distinct digests: 533 / 375 / 182;
+  the test asserts floors (inputs and distinct digests) so a truncated
+  golden fails. qlstm seeds the cell state with
+  `int32_t(br.u8()) << 8 | br.u8()`: operand order is unspecified in C++;
+  g++ 13, g++ 15.2 and tinymind's `make agree` (gcc and clang) all read the
+  high byte first, and a low-first decoder fails 71 inputs, so the golden
+  pins it. CI's g++ 15.2 (tinymind-ci image) gives the same digests with
+  and without FP contraction. Plants that fail it: FFT inverse without its
+  final negate (548 of 552), LSTM cell zp not added (100 of 488), LSTM
+  upper cell rail one low (60), GRU `1 - z` off by one (33 of 386).
+  Not portable as is: requantize (also emits `Requantizer<int32_t,
+  uint8_t>`, not ported), qsoftmax (`qsoftmax.hpp`'s `QSoftmax1D`, not
+  ported); qlayernorm, qcfc, qmha, qattention_softmax are unported layers;
+  simd_avx2_diff is C++ only. Tier B (live differential libFuzzer, a
+  separate crate linking the C++ through FFI, which needs `unsafe` in that
+  crate) is not built and needs Dan's call on `unsafe`.
 - **Not done yet:** a coverage report. The sweeps on Cortex-M were first meant
   as the prerequisite for an opt-in `unsafe` DSP feature; Dan ruled `unsafe`
   out in any form (2026-11-11, CLAUDE.md), so they guard Arm code generation

@@ -112,6 +112,14 @@ PORTED=(
   cpp/include/qcalibration.hpp
   cpp/include/simd/simd_dispatch.hpp
   unit_test/qformat_oracle
+  fuzz/fuzz_qfft1d.cpp
+  fuzz/fuzz_qlstm.cpp
+  fuzz/fuzz_qgru.cpp
+  fuzz/fuzz_check.hpp
+  fuzz/replay_main.cpp
+  fuzz/corpus/qfft1d
+  fuzz/corpus/qlstm
+  fuzz/corpus/qgru
 )
 
 if ! git -C "$TINYMIND_DIR" cat-file -e "$REF^{commit}" 2>/dev/null; then

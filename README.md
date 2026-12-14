@@ -527,6 +527,12 @@ the int8 quantization tiers, SIMD backends, and so on.
   the round trip and the bin magnitudes, and the real FFT of each signal's real
   part, on the built tables and on random ones. It also checks every bin of the
   real FFT against an exact DFT for lengths 4 to 256.
+- `tests/fuzz_replay.rs` replays tinymind (C++)'s libFuzzer corpora for the
+  FFTs, the int8 LSTM cell and the GRU cell (1,426 inputs that coverage-guided
+  fuzzing kept for reaching new code) through the Rust layers. Each input
+  must give the same digest of every output as tinymind (C++)'s own harness,
+  replayed by `compare-with-cpp.sh`; the goldens in `tests/golden/fuzz/` hold
+  the inputs and the C++ digests.
 - `tests/int4_sweep.rs` checks the packed int4 layers against the
   `QDenseInt4`, `QConv2DInt4` and `QDepthwiseConv2DInt4` (dense layers
   with odd and even row lengths, convolutions on both sides of the unpack
@@ -792,7 +798,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, int8_on_device_training, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (311 checks today, including
+  example does, runs both sides, and compares every output file (317 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
