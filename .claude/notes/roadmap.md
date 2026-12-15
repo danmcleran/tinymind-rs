@@ -355,6 +355,13 @@ pointwise (43,652 vs 35,710) and dense (1,601 vs 1,057), i.e. the
 llvm#241851 scheduler effect (top-down took KWS to 175,319) and the
 dense/single-pixel candidate above. Digits F411 now +23/+26/+35% (int8,
 int4, palette), H753 +9/+13/+25%. Full figures: bench.md 2026-12-15.
+Investigated the same day (Dan asked to close the F411 KWS gap) and left
+as is, Dan's call: the kernels alone are ahead (layer sum 177,752 vs the
+C++'s 179,412); the gap is whole-model codegen (the stem inlined into
+`infer` 105K vs 98K alone, scheduler spills) plus the harness zeroing and
+moving tensors (~3.7K). Every fix tried is a trade-off or worse; details
+and figures in bench.md ("2026-12-15, F411 KWS gap"). The fix that would
+help is upstream (llvm#241851).
 
 Dan ruled out `unsafe` in any form, including an opt-in feature (see
 CLAUDE.md). The `asm!` SMLAD experiment (F411: MLP 15,419, KWS 176,194,
