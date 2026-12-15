@@ -21,9 +21,8 @@ credits the reporter unless they prefer otherwise.
 
 ## Supported versions
 
-The crate has not been released yet; until it is, only `master` is supported.
-After the first release, security fixes go to `master` and the latest release.
-Older releases are not patched.
+`master` and the latest release on crates.io are supported: security fixes go to
+`master` and ship as a new release. Older releases are not patched.
 
 ## Scope
 
