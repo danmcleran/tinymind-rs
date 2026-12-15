@@ -620,3 +620,33 @@ Docs changed: docs/benchmarks.md, bench/README.md, README.md,
 docs/bit-for-bit.md, docs/int8.md, docs/tflite-mobilenet-v3.md, CHANGELOG
 [Unreleased] (the d5311e3 entry rewritten for v26.2), roadmap. Raw maps:
 session scratchpad `sync262/`.
+
+2026-12-15, F411 KWS gap (after the v26.2 sync made the C++ 178,691 against
+Rust 189,015; Dan asked to close it, then chose to leave it). Re-measured
+on master: 189,018. Per layer the Rust is ahead in sum (177,752 vs C++
+179,412: stem -10.9K, pool -0.7K; pointwise +7.9K, depthwise +1.4K, dense
++0.5K, GAP +0.3K). Cycle stamps inside the real `infer` (temporary
+AtomicU32 stamps, `black_box` on each tensor): zero c1 1,823, stem 105,179
+(98,407 alone), pool + zero p1 9,927, depthwise + zero + copy 23,543,
+pointwise 43,813, GAP + the 784 B copy 3,583, dense 1,675. So ~6.8K is the
+stem inlined into `infer` (scheduler spills; top-down recovers it, see
+above) and ~3.7K the harness's zeroing and scope copies (the C++ harness
+reuses two static buffers). The profile image, where every layer is out of
+line (two call sites each), runs `infer` in 181,926 (174,123 with both
+changes below): below the C++. Its stem has weights and requantizer
+multipliers folded to immediates and reads the input rows directly (no
+window copy): near the best shape for this layer. Tried (F411 unless said):
+(1) pointwise one pixel per pass for C <= 16 (the C++'s form;
+`pointwise_filter`): pointwise 43,650 -> 39,943, KWS 186,735; L031
+646,764 (pointwise 138,649 -> 136,739); **H753 92,690 -> 97,250**
+(pointwise 23,467 -> 26,124: the M7 prefers the pair). No cfg tells the
+M4 from the M7, so not adopted. The two-pixel form spills its 8 weights
+(~14 `ldr [sp]` per pair); one pixel still reloads them (8 per output).
+(2) Persistent tensors passed into `infer` (no zeroing, no copies):
+187,947 alone; with (1) 181,386 (superadditive: codegen context); costs
+~1.2 KB RAM unless one byte arena is viewed as typed tensors. (3) Weights
+packed as i16 pairs for `smlabb`/`smlabt` (behind `black_box`): LLVM
+unpacked them, pointwise 42,539. (4) `#[inline(never)]` on
+`conv2d_gather`: stem 144,848 (needs its constants folded). Patches:
+session scratchpad `kwsgap/`.
+
