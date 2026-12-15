@@ -2,8 +2,23 @@
 # Differential fuzzing against tinymind (C++).
 #
 #   scripts/fuzz-diff.sh <harness> [seconds]   fuzz for `seconds` (default 60)
-#   scripts/fuzz-diff.sh --replay <harness>    run the seed corpus only
+#   scripts/fuzz-diff.sh --replay <harness>    run the seeds and the grown
+#                                              corpus once, no fuzzing
 #   scripts/fuzz-diff.sh <harness> <file>...   rerun saved inputs (a crash)
+#
+# Environment:
+#   FUZZ_JOBS=n       fuzz in n processes (libFuzzer -fork; default: every
+#                     core). They share the corpus, so n cores find about n
+#                     times as much in the same time.
+#   FUZZ_ARCH=i686    build both halves for 32-bit x86 (needs the Rust
+#                     target i686-unknown-linux-gnu and 32-bit C and C++
+#                     libraries, Debian's g++-multilib). Firmware has a
+#                     32-bit usize and size_t; a 64-bit host can hide an
+#                     index or length computation that overflows only there.
+#   FUZZ_SHAPES=armv6m  build the Rust with --cfg tinymind_armv6m_paths:
+#                     the kernels take the code shapes they use on a
+#                     Cortex-M0+ (src/lib.rs), which an x86 host never would.
+#   FUZZ_CXX, TINYMIND_DIR, FUZZ_DIFF_DIR   see below.
 #
 # <harness> is qlstm, qgru or qfft1d. One libFuzzer binary holds tinymind
 # (C++)'s own fuzz harness (fuzz/fuzz_<harness>.cpp, unmodified) and the Rust
@@ -69,6 +84,39 @@ if [ "$HEAD" != "$REF" ]; then
   echo "note: fuzzing against tinymind ${HEAD:0:7}, not the pinned ${REF:0:7}"
 fi
 
+case "${FUZZ_ARCH:-}" in
+  "")
+    target=()
+    rustlib=release/libfuzz_diff.a
+    m32=()
+    suffix=""
+    ;;
+  i686)
+    target=(--target i686-unknown-linux-gnu)
+    rustlib=i686-unknown-linux-gnu/release/libfuzz_diff.a
+    m32=(-m32)
+    suffix="_i686"
+    ;;
+  *)
+    echo "FUZZ_ARCH must be empty or i686" >&2
+    exit 2
+    ;;
+esac
+case "${FUZZ_SHAPES:-}" in
+  "") shapes=() ;;
+  armv6m)
+    shapes=(--cfg tinymind_armv6m_paths)
+    suffix="${suffix}_armv6m"
+    ;;
+  *)
+    echo "FUZZ_SHAPES must be empty or armv6m" >&2
+    exit 2
+    ;;
+esac
+jobs="${FUZZ_JOBS:-$(nproc)}"
+
+# One corpus per harness, shared by both architectures: an input is bytes,
+# and the decoders read it the same way on both.
 work="$OUT/$harness"
 mkdir -p "$work/corpus" "$work/seeds"
 
@@ -80,18 +128,18 @@ RUSTFLAGS="-Cpasses=sancov-module \
 -Cllvm-args=-sanitizer-coverage-inline-8bit-counters \
 -Cllvm-args=-sanitizer-coverage-pc-table \
 -Cllvm-args=-sanitizer-coverage-trace-compares \
--Cforce-frame-pointers=yes" \
-  CARGO_TARGET_DIR="$OUT/cargo" \
-  cargo build --release --quiet --manifest-path "$ROOT/ci/fuzz-diff/Cargo.toml"
+-Cforce-frame-pointers=yes ${shapes[*]}" \
+  CARGO_TARGET_DIR="$OUT/cargo$suffix" \
+  cargo build --release --quiet "${target[@]}" --manifest-path "$ROOT/ci/fuzz-diff/Cargo.toml"
 
 # The C++ half, linked with the Rust static library.
-bin="$work/fuzz_diff_$harness"
-"$cxx" -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -O1 -g -std=c++17 \
+bin="$work/fuzz_diff_$harness$suffix"
+"$cxx" "${m32[@]}" -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -O1 -g -std=c++17 \
   -Wall -Wextra -Wpedantic \
   -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1 \
   "-DTINYMIND_HARNESS=\"fuzz_$harness.cpp\"" "-DTINYMIND_RS_DIGEST=tinymind_rs_fuzz_$harness" \
   -I"$TINYMIND_DIR/fuzz" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
-  -o "$bin" "$ROOT/ci/fuzz-diff/diff_main.cpp" "$OUT/cargo/release/libfuzz_diff.a" \
+  -o "$bin" "$ROOT/ci/fuzz-diff/diff_main.cpp" "$OUT/cargo$suffix/$rustlib" \
   -lpthread -ldl -lm
 
 # Every mode writes a failing input under $work, never to the current
@@ -105,7 +153,16 @@ fi
 cp -R "$TINYMIND_DIR/fuzz/corpus/$harness/." "$work/seeds/"
 
 if [ "$replay" = 1 ]; then
-  exec "$bin" -runs=0 -artifact_prefix="$work/" "$work/seeds"
+  echo "replaying $(find "$work/seeds" "$work/corpus" -type f | wc -l) inputs"
+  exec "$bin" -runs=0 -artifact_prefix="$work/" "$work/corpus" "$work/seeds"
 fi
-exec "$bin" -max_total_time="$seconds" -print_final_stats=1 -artifact_prefix="$work/" \
+# -fork runs the inputs in child processes that report back new coverage;
+# a crash in any of them stops the run with the crash file written, as in a
+# single process.
+fork=()
+if [ "$jobs" -gt 1 ]; then
+  fork=(-fork="$jobs")
+fi
+echo "fuzzing $harness for ${seconds} s in $jobs process(es)"
+exec "$bin" "${fork[@]}" -max_total_time="$seconds" -print_final_stats=1 -artifact_prefix="$work/" \
   "$work/corpus" "$work/seeds"

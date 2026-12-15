@@ -19,8 +19,11 @@ break the API).
   `scripts/fuzz-diff.sh` links tinymind (C++)'s LSTM, GRU or FFT fuzz
   harness and the Rust layers into one libFuzzer binary and fails on any
   input where their outputs differ, the C++ trips a sanitizer or the Rust
-  panics. A nightly workflow runs the LSTM and GRU harnesses; it is not a
-  merge gate. Its crate, `ci/fuzz-diff`, needs `unsafe` for the FFI and is
+  panics. A scheduled workflow runs all three harnesses, in one process per
+  runner core, for 30 minutes each night and three hours on Sundays, then
+  replays every input found through 32-bit builds of both sides (firmware
+  has a 32-bit `usize`), once with the code shapes a Cortex-M0+ takes; it is
+  not a merge gate. Its crate, `ci/fuzz-diff`, needs `unsafe` for the FFI and is
   not published; the library stays `#![forbid(unsafe_code)]`.
 
 ### Changed

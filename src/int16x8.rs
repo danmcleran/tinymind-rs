@@ -281,7 +281,9 @@ impl Requantizer32 {
 /// ([`Requantizer::scale_split`]) rather than [`FastRequantizer`]: on ARMv6-M (no
 /// 32x32 -> 64 multiply), told apart by its lack of 32-bit atomics, the one
 /// cfg that differs between thumbv6m and thumbv7em.
-const SPLIT_MULTIPLY: bool = cfg!(not(target_has_atomic = "32"));
+/// `--cfg tinymind_armv6m_paths` selects the ARMv6-M form on any target, so
+/// the differential fuzzer can check it on the host (see `lib.rs`).
+const SPLIT_MULTIPLY: bool = cfg!(any(not(target_has_atomic = "32"), tinymind_armv6m_paths));
 
 /// Products that sum exactly in an `i32`: an int16 value less an int16 zero
 /// point times an int8 weight is below 2^23 in magnitude (65,535 x 128), and
@@ -316,7 +318,9 @@ fn dot32_zp0(x: &[i16], w: &[i8]) -> i32 {
 /// loaded serves two products. ARMv6-M keeps one pixel and one filter at a
 /// time; it is told apart by its lack of 32-bit atomic instructions, the
 /// closest sign stable Rust's `cfg` offers.
-const BLOCKS_2X2: bool = cfg!(target_has_atomic = "32");
+/// `--cfg tinymind_armv6m_paths` selects the ARMv6-M form on any target, so
+/// the differential fuzzer can check it on the host (see `lib.rs`).
+const BLOCKS_2X2: bool = cfg!(all(target_has_atomic = "32", not(tinymind_armv6m_paths)));
 
 /// [`dot32_zp0`] for two windows and two filters at once: the four sums
 /// `x0 . w0`, `x1 . w0`, `x0 . w1`, `x1 . w1`, each over at most

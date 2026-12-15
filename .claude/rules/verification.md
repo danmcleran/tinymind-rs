@@ -224,13 +224,32 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   Each crash input reproduced with `fuzz-diff.sh <h> <file>` and passed once
   the plant was removed. A planted `debug_assert!` in the GRU fails the
   seed replay as a Rust panic. CI: `.github/workflows/fuzz-diff.yml`, not a
-  required check: nightly 1800 s per harness (qlstm, qgru matrix), 60 s on
-  PRs touching `src/int8*`, the fuzzer or `TINYMIND_REF`; corpus kept in
-  actions/cache like tinymind's; crash inputs uploaded. qfft1d is
-  supported by the script but not scheduled (regular code; its corpus
-  already gives 533 distinct digests). A confirmed difference becomes a
-  regression input: fix it, then add the input to the corpus replay with
-  its digest from the C++ build.
+  required check: 60 s on PRs touching `src/int8*`, the fuzzer or
+  `TINYMIND_REF`; corpus kept in actions/cache like tinymind's; crash
+  inputs uploaded. A confirmed difference becomes a regression input: fix
+  it, then add the input to the corpus replay with its digest from the C++
+  build.
+  **Throughput and 32-bit** (2026-12-15, Dan: "attack the firmware as much
+  as possible within a reasonable time"). `FUZZ_JOBS` (default `nproc`)
+  runs libFuzzer `-fork=N`: qlstm 4 processes 4.13M execs in 60 s here
+  (single process ~22k/s, so ~3.1x); the planted GRU `r*h` -127 was found
+  in 1 s in fork mode, exit 77, crash file written. Schedule: qlstm, qgru,
+  qfft1d every night, 1800 s Mon-Sat, 10800 s Sundays (`LONG_RUN_CRON`;
+  `github.event.schedule` picks the length). `--replay` now runs the
+  grown corpus too, and `FUZZ_ARCH=i686` builds both halves for 32-bit x86
+  (Rust target i686-unknown-linux-gnu, clang `-m32`; needs g++-multilib,
+  not installed on Dan's machine, so checked in CI only): CI replays the
+  whole corpus through it after fuzzing. Firmware's usize/size_t is 32-bit.
+  The library's only target cfg is `target_has_atomic = "32"`, picking
+  ARMv6-M code shapes (fft SKIP_SATURATION, int16x8 SPLIT_MULTIPLY and
+  BLOCKS_2X2, anomaly SQUARE_IN_32_BITS and TWO_ROWS) that an x86 host never
+  took: `--cfg tinymind_armv6m_paths` (check-cfg in Cargo.toml, comment in
+  lib.rs; a test switch, not a feature) selects them anywhere, and
+  `FUZZ_SHAPES=armv6m` builds with it (own cargo dir `cargo_armv6m`, so the
+  variants do not rebuild each other). CI replays the corpus twice on
+  i686: default shapes (M4/M7) and armv6m (M0+). Plant: `fits_i16` with
+  `>> 16` (M0+-only path) passes the default qfft1d seed replay and fails
+  the armv6m one (exit 77).
 - **Not done yet:** a coverage report. The sweeps on Cortex-M were first meant
   as the prerequisite for an opt-in `unsafe` DSP feature; Dan ruled `unsafe`
   out in any form (2026-11-11, CLAUDE.md), so they guard Arm code generation

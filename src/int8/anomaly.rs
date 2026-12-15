@@ -68,7 +68,9 @@ fn weighted_squared_distance<const F: usize>(
 /// more than the `smlal` it replaces (Cortex-M4F 2,509 against 2,774,
 /// Cortex-M7 1,274 against 1,661). ARMv6-M is told apart as for
 /// [`TWO_ROWS`].
-const SQUARE_IN_32_BITS: bool = cfg!(not(target_has_atomic = "32"));
+/// `--cfg tinymind_armv6m_paths` selects the ARMv6-M form on any target, so
+/// the differential fuzzer can check it on the host (see `lib.rs`).
+const SQUARE_IN_32_BITS: bool = cfg!(any(not(target_has_atomic = "32"), tinymind_armv6m_paths));
 
 /// The square of one learning-step distance term `d` (`|d| <= 65,535`).
 #[inline(always)]
@@ -558,7 +560,9 @@ impl<const F: usize, const K: usize> QDiagGaussianAnomaly<'_, F, K> {
 /// products; on a Cortex-M0+, with eight low registers, they cost (12,678
 /// against 12,039). ARMv6-M is told apart by its lack of 32-bit atomic
 /// instructions, the closest sign stable Rust's `cfg` offers.
-const TWO_ROWS: bool = cfg!(target_has_atomic = "32");
+/// `--cfg tinymind_armv6m_paths` selects the ARMv6-M form on any target, so
+/// the differential fuzzer can check it on the host (see `lib.rs`).
+const TWO_ROWS: bool = cfg!(all(target_has_atomic = "32", not(tinymind_armv6m_paths)));
 
 /// Mixture of `K` Gaussians with full covariance matrices over `F` int8
 /// features, scored by hard assignment like [`QDiagGaussianAnomaly`] (C++

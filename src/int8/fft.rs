@@ -21,7 +21,9 @@ pub(crate) fn saturate_i16(v: i32) -> i16 {
 /// (48,363 against 41,991), since `ssat` saturates in one instruction. Stable
 /// Rust names no instruction-set features in `cfg`, so this uses the closest
 /// available sign: ARMv6-M has no 32-bit atomic instructions, Armv7-M does.
-const SKIP_SATURATION: bool = cfg!(not(target_has_atomic = "32"));
+/// `--cfg tinymind_armv6m_paths` selects the ARMv6-M form on any target, so
+/// the differential fuzzer can check it on the host (see `lib.rs`).
+const SKIP_SATURATION: bool = cfg!(any(not(target_has_atomic = "32"), tinymind_armv6m_paths));
 
 /// True when `v` is in the `i16` range: `v >> 15` is -1 or 0 exactly then.
 /// A shift and a compare with small immediates, no 32-bit constants.

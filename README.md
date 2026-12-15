@@ -540,8 +540,12 @@ the int8 quantization tiers, SIMD backends, and so on.
   the C++ trips AddressSanitizer or UndefinedBehaviorSanitizer, or the Rust
   panics (overflow checks on). Coverage from both sides steers the search.
   It found two planted defects within seconds that the corpus replay passes.
-  A scheduled job runs the LSTM and GRU for 30 minutes each nightly; it is
-  not a merge gate, since a random search must not block unrelated pull
+  A scheduled job runs all three on every core of the runner for 30 minutes
+  each night (three hours on Sundays), then replays every input it has found
+  through 32-bit builds of both sides, since firmware has a 32-bit `usize`
+  and a length that overflows only there would pass on the 64-bit host; the
+  second replay also takes the code shapes a Cortex-M0+ runs. It is not a
+  merge gate, since a random search must not block unrelated pull
   requests. Its crate, `ci/fuzz-diff`, uses `unsafe` for the FFI only and is
   never published.
 - `tests/int4_sweep.rs` checks the packed int4 layers against the

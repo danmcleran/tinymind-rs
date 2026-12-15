@@ -133,4 +133,6 @@ required-features = ["std"]
 
 [lints.rust]
 # Kani proofs (src/kani_proofs.rs) are compiled only under cfg(kani).
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+# cfg(tinymind_armv6m_paths) makes the host take the ARMv6-M code shapes, for
+# the differential fuzzer (src/lib.rs).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(tinymind_armv6m_paths)"] }
