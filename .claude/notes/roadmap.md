@@ -330,6 +330,20 @@ is the gap. Candidates, by expected gain: int8 c2 (8-channel 3x3, 72 taps);
 16x8 on ARMv6-M (i32 blocks); ResNet-8's 16- and 32-channel 3x3 convolutions
 (C++ conv1 9.12M vs 16.6M before #386). Full figures: bench.md 2026-12-13.
 
+**After tinymind (C++) `d5311e3` (#388, 2026-12-14):** tuned on the H753
+against this crate. Its portable DotRows4 (dense and single-pixel pointwise,
+four weight rows per input read, from 16 inputs, not on Thumb-1) now beats
+the Rust MLP (F411 19,149 vs 13,464, +42%; H753 7,837 vs 7,483, +5%) and the
+SWW `step` (F411 274,092 vs 235,568, +16%); its strided depthwise and
+128+-channel pointwise kernels flipped person detection on the F411 (+3%)
+and the MobileNetV3 (+4%). New candidates, ahead of the list above: the
+dense/single-pixel kernel (the Rust's `pointwise_pixel` already runs four
+filters per pass from 32 channels, so compare the inner loops first; the
+MLP's 64- and 32-input layers are where it shows; C++ digits fc 17,402 ->
+12,287), then the person model's stride-2 depthwise layers (compare per
+layer first; the Rust reads in-bounds windows as slices, no ring). Full
+figures: bench.md 2026-12-14.
+
 Dan ruled out `unsafe` in any form, including an opt-in feature (see
 CLAUDE.md). The `asm!` SMLAD experiment (F411: MLP 15,419, KWS 176,194,
 DS-CNN 9.93M, ResNet-8 38.9M cycles) is therefore closed; Dan kept it for

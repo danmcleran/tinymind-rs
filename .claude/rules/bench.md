@@ -559,3 +559,32 @@ code on the M0+ re-measured (arm-none-eabi-g++ 13.2.1, `run()` wrapper +
 `butterflyStage<true>` compiled alone): 416 B at -Os, 696 B at -O3, plus a
 256 B bit-reversal table (the old 392 / 584 B + "1 KB table" was pre-#284).
 Raw maps: session scratchpad `v261/`.
+
+2026-12-14, C++ figures refreshed to tinymind (C++) `d5311e3` (#388, after
+v26.1: portable DotRows4 for int8 dense and single-pixel pointwise layers
+from 16 inputs, not Thumb-1; out-of-line 2x2 pointwise for >= 128 channels
+under GCC; zero point folded into the bias for pointwise <= 16 channels;
+strided padded depthwise reads windows directly instead of through a ring;
+every board re-measured; tuned on the H753 against this crate, per its
+message). No Rust figure moved (library unchanged, no board run). Same
+method as the v26.1 refresh (raw diff 1,763 values in 86 files, then each
+cell read from the raw file). Conclusions that flipped (Rust / C++ scalar):
+F411 MLP 19,149 / 13,464 (+42%, was -9%; C++ code 9,352 B, RAM 124 B), H753
+MLP 7,837 / 7,483 (+5%, was -27%); F411 person 32,066,794 / 31,048,123
+(+3%, was -6%; H753 -7%, was -16%); F411 SWW step 274,092 / 235,568 (+16%,
+was -20%; forward +9%, was +4%; H753 both -3%, were -17% / -23%);
+MobileNetV3 F411 1,275,749 / 1,229,680 (+4%, was level; H753 -18%); KWS
+flash F411 Rust 8,072 vs C++ 8,196 B (-1.5%, was +21%). Moved without
+flipping: KWS -19 / -9 / -33% (was -20 / -10 / -35%), digits F411 int8 +18%
+(243,584), palette +30%, H753 int8 +3% (was level), int4 +7%, palette +18%,
+L031 int8 -3%, ResNet-8 flash +15%, TTA observing +53% (H753 +47%), blob
+forward +30% (H753 +16%), training forward +14 to +27% (H753 +8 to +19%),
+head backward f32 +11%. Unchanged: DS-CNN cycles within 0.1%, ResNet-8
+within 0.1%, int4 F411/L031, 16x8, FFT, features, detection, TFLM, the
+SMLAD rows of the MLP, KWS, DS-CNN, ResNet-8, SWW, digits int8/palette and
+TTA (moved: person 22,484,824 / H753 13,869,474, MNV3 913,010 / 583,421,
+int4 H753 107,148).
+tier1 `speech` raw files moved too (H753 frame 83,894, model 692,445): no
+doc quotes them. Docs changed: docs/benchmarks.md, bench/README.md,
+README.md, docs/bit-for-bit.md, docs/int8.md, docs/tflite-mobilenet-v3.md,
+CHANGELOG [Unreleased]. Raw maps: session scratchpad `sync388/`.

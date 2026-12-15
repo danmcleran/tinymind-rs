@@ -79,10 +79,10 @@ int8 MLP, one inference:
 
 | Board | tinymind-rs | tinymind (C++), scalar | Code + weights (Rust) |
 |---|---|---|---|
-| STM32F411 | 19,149 cycles | 21,002 cycles | 6,236 B |
+| STM32F411 | 19,149 cycles | 13,464 cycles | 6,236 B |
 | STM32L031 | 35,711 cycles | 32,644 cycles | 5,948 B |
 
-TensorFlow Lite Micro does not fit in the L031's 32 KB at all. The method and the full tables are on [On-board results]({{ site.baseurl }}/benchmarks). On the F411, one Q16.16 XOR training step takes 1,232 cycles, about 12 microseconds. The C++ build is faster on the F411 when it uses the Cortex-M4's SMLAD instruction. Arm DSP intrinsics are not available in stable Rust, so the port has no SMLAD path of its own; only its multi-channel convolutions reach SMLAD, through LLVM, when built with an opt-in LLVM option. Some convolutional networks are faster than the C++'s portable build even without it: the KWS-shaped CNN by 10-20%, the MLPerf Tiny DS-CNN by 7%, and the MLPerf Tiny streaming wake word model, imported from TensorFlow Lite, by 20% per `step`; since tinymind (C++) v26.1's blocked portable kernels, the C++ is faster on the F411 on ResNet-8, the digits CNN from ONNX and the wake word's whole-window `forward`, and level on the MobileNetV3 (full tables on [On-board results]({{ site.baseurl }}/benchmarks)).
+TensorFlow Lite Micro does not fit in the L031's 32 KB at all. The method and the full tables are on [On-board results]({{ site.baseurl }}/benchmarks). On the F411, one Q16.16 XOR training step takes 1,232 cycles, about 12 microseconds. The C++ build is faster on the F411 when it uses the Cortex-M4's SMLAD instruction, and on the MLP without it too: since its dense layers read each input once for four weight rows (after v26.1), its portable build takes 30% fewer cycles than the Rust. Arm DSP intrinsics are not available in stable Rust, so the port has no SMLAD path of its own; only its multi-channel convolutions reach SMLAD, through LLVM, when built with an opt-in LLVM option. Some convolutional networks are faster than the C++'s portable build even without it: the KWS-shaped CNN by 9-19% and the MLPerf Tiny DS-CNN by 7%; since tinymind (C++) v26.1's blocked portable kernels and its faster dense and pointwise kernels after it, the C++ is faster on the F411 on ResNet-8, the digits CNN from ONNX, the MobileNetV3, person detection and the MLPerf Tiny streaming wake word model, imported from TensorFlow Lite (full tables on [On-board results]({{ site.baseurl }}/benchmarks)).
 
 ## Shipping a trained network
 
