@@ -51,32 +51,32 @@ The same images on a NUCLEO-H753ZI (Cortex-M7 with a double-precision FPU, 400 M
 
 | Median cycles | H753 | H753, tinymind (C++) | H753, tinymind (C++) +SMLAD | F411 |
 |---|---:|---:|---:|---:|
-| int8 digits MLP | **7,837** (19.6 µs) | 10,700 | 4,850 | 19,149 |
-| int8 KWS-shaped CNN | **92,690** | 142,359 | 111,410 | 189,015 |
-| digits CNN from ONNX, int8 | **142,739** (357 µs) | 141,918 | 101,201 | 287,801 |
-| MobileNetV3 from TFLite | **658,104** (1.65 ms) | 820,124 | 586,351 | 1,275,749 |
-| MLPerf DS-CNN | **5,190,669** (13.0 ms) | 6,468,050 | 4,567,546 | 10,806,923 |
-| MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 26,973,761 | 17,140,872 | 58,755,508 |
-| MLPerf streaming wake word, one frame per `step` | **143,914** | 186,258 | 105,810 | 274,092 |
-| person detection from TFLite, default plan | **15,788,218** (39.5 ms) | 18,770,127 | 14,343,310 | 32,066,794 |
+| int8 digits MLP | **7,837** (19.6 µs) | 7,483 | 4,850 | 19,149 |
+| int8 KWS-shaped CNN | **92,690** | 138,378 | 111,410 | 189,015 |
+| digits CNN from ONNX, int8 | **142,739** (357 µs) | 138,522 | 101,201 | 287,801 |
+| MobileNetV3 from TFLite | **658,104** (1.65 ms) | 803,732 | 583,421 | 1,275,749 |
+| MLPerf DS-CNN | **5,190,669** (13.0 ms) | 6,454,845 | 4,567,546 | 10,806,923 |
+| MLPerf ResNet-8 | **26,256,992** (65.6 ms) | 26,941,647 | 17,140,872 | 58,755,508 |
+| MLPerf streaming wake word, one frame per `step` | **143,914** | 147,976 | 105,810 | 274,092 |
+| person detection from TFLite, default plan | **15,788,218** (39.5 ms) | 16,895,560 | 13,869,474 | 32,066,794 |
 | detection, SSD shape | **2,392,415** | 2,399,863 | - | 4,873,167 |
 | log-mel frame | **21,354** | 22,968 | - | 43,635 |
 | 256-point FFT / real-input FFT | **25,301** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 |
 
-Most workloads take about half the F411's cycles. Against tinymind (C++)'s portable build the Rust takes fewer cycles on the MLP (27% fewer), the KWS-shaped network (35%), the DS-CNN (20%), ResNet-8 (3%), the MobileNetV3 (20%) and person detection (16%); on the digits CNN from ONNX the C++ takes as many or fewer (int8 level, the int4, palettized and 16x8 forms 5% to 12% fewer than the Rust), and detection is level: on this core both sides run `double` arithmetic in hardware. The C++'s SMLAD build is faster on every model but the KWS-shaped network. One kind of workload gains less from the M7, in both languages: most `f32`-delta training backward passes take about as many cycles as on the F411. For the dense head the Rust's backward takes 11% (`f32`) and 13% (Q12.20) more cycles than the C++'s. Each workload's H753 figures are in its section below, and every one, with the build settings compared, is in `bench/README.md`.
+Most workloads take about half the F411's cycles. Against tinymind (C++)'s portable build the Rust takes fewer cycles on the KWS-shaped network (33% fewer), the DS-CNN (20%), ResNet-8 (3%), the MobileNetV3 (18%), person detection (7%) and the streaming wake word's step (3%); the C++ takes 5% fewer on the MLP and fewer on the digits CNN from ONNX (3% fewer than the Rust in int8, 5% to 15% in the int4, 16x8 and palettized forms), and detection is level: on this core both sides run `double` arithmetic in hardware. The C++'s SMLAD build is faster on every model but the KWS-shaped network. One kind of workload gains less from the M7, in both languages: most `f32`-delta training backward passes take about as many cycles as on the F411. For the dense head the Rust's backward takes 11% (`f32`) and 13% (Q12.20) more cycles than the C++'s. Each workload's H753 figures are in its section below, and every one, with the build settings compared, is in `bench/README.md`.
 
 On this core `target-cpu=cortex-m7` beats every other setting measured, the scheduler included (see [Settings for your own build](#settings-for-your-own-build)), and `opt-level = "s"` costs from 2% (the FFT) to 3.4 times the cycles (the KWS-shaped CNN); the table for every workload at 3, `"s"` and `"z"` is in `bench/README.md`.
 
 ## int8 MLP
 
-Cycles are the median of 33 warm inferences; code + weights excludes the harness and the test data; RAM is static data plus peak stack above the harness's own. Every tinymind (C++) and TFLM figure on this page is from tinymind (C++)'s `-O3` builds, from its results at v26.1, which re-measured every board after its blocked portable kernels (the L031's `f32` training at `-O2`, as tinymind (C++) measures it); its summary reports list RAM as the larger of its `-O2` and `-O3` builds, so the RAM figures here are recomputed from the `-O3` raw results.
+Cycles are the median of 33 warm inferences; code + weights excludes the harness and the test data; RAM is static data plus peak stack above the harness's own. Every tinymind (C++) and TFLM figure on this page is from tinymind (C++)'s `-O3` builds, from its results at commit `d5311e3` (after v26.1: its #388 re-measured every board after faster portable dense, pointwise and strided depthwise kernels; the L031's `f32` training at `-O2`, as tinymind (C++) measures it); its summary reports list RAM as the larger of its `-O2` and `-O3` builds, so the RAM figures here are recomputed from the `-O3` raw results.
 
 **Cortex-M4F (F411, 360 test samples, 96.11% accuracy)**
 
 | | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
 | **tinymind-rs** | **19,149** | **191 µs** | **6,236 B** | **76 B** |
-| tinymind (C++), scalar | 21,002 | 210 µs | 5,848 B | 152 B |
+| tinymind (C++), scalar | 13,464 | 135 µs | 9,352 B | 124 B |
 | tinymind (C++), +SMLAD | 9,664 | 97 µs | 7,676 B | 180 B |
 | TFLM int8 (CMSIS-NN) | 14,030 | 140 µs | 40,624 B | 2,600 B |
 | TFLM int8 (reference kernels) | 31,411 | 314 µs | 29,552 B | 2,132 B |
@@ -95,7 +95,7 @@ Cycles are the median of 33 warm inferences; code + weights excludes the harness
 | | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
 | **tinymind-rs** | **7,837** | **19.6 µs** | **6,188 B** | **196 B** |
-| tinymind (C++), scalar | 10,700 | 26.8 µs | 5,888 B | 148 B |
+| tinymind (C++), scalar | 7,483 | 18.7 µs | 9,884 B | 124 B |
 | tinymind (C++), +SMLAD | 4,850 | 12.1 µs | 8,040 B | 176 B |
 | TFLM int8 (CMSIS-NN) | 7,677 | 19.2 µs | 38,196 B | 2,600 B |
 | TFLM int8 (reference kernels) | 16,114 | 40.3 µs | 27,092 B | 2,124 B |
@@ -109,25 +109,25 @@ tinymind (C++)'s keyword-spotting shaped benchmark network: a 20x20x1 input, a 3
 | | F411 (100 MHz) | L031 (32 MHz) | H753 (400 MHz) |
 |---|---:|---:|---:|
 | **tinymind-rs**, cycles | **189,015** (1.89 ms) | **649,090** (20.3 ms) | **92,690** (232 µs) |
-| tinymind (C++) scalar, `-O3` | 236,046 | 720,295 | 142,359 |
+| tinymind (C++) scalar, `-O3` | 232,250 | 711,057 | 138,378 |
 | tinymind (C++) +SMLAD, `-O3` | 181,853 | – (no SMLAD on the M0+) | 111,410 |
 | TFLM int8 (CMSIS-NN), `-O3` | 576,368 | does not fit in 32 KB | 363,757 |
 | **tinymind-rs**, code + weights / RAM | **8,072 B / 4,420 B** | **8,096 B / 4,592 B** | **7,964 B / 4,368 B** |
-| tinymind (C++) scalar `-O3`, flash / RAM | 6,680 B / 5,308 B | 8,248 B / 5,588 B | 6,792 B / 5,312 B |
+| tinymind (C++) scalar `-O3`, flash / RAM | 8,196 B / 5,300 B | 8,148 B / 5,588 B | 8,504 B / 5,312 B |
 | tinymind-rs at `opt-level = "s"`, cycles / code + weights | 537,193 / 4,372 B | 1,181,849 / 4,128 B | 311,376 / 4,388 B |
 
 Per layer (cycles, each layer timed separately; C++ scalar `-O3` in brackets):
 
 | Layer | F411 | L031 | H753 |
 |---|---:|---:|---:|
-| conv 3x3, 8 filters | 98,406 (151,112) | 400,956 (480,397) | 52,116 (102,565) |
-| max pool 2x2 | 9,446 (10,161) | 19,210 (24,921) | 5,740 (6,505) |
-| depthwise 3x3 | 22,061 (20,660) | 69,218 (72,544) | 10,290 (14,314) |
-| pointwise 8 -> 16 | 43,652 (41,825) | 138,649 (135,798) | 23,467 (29,043) |
-| global average pool | 2,583 (2,281) | 4,704 (5,756) | 1,018 (1,189) |
-| dense 16 -> 10 | 1,601 (1,289) | 3,347 (2,696) | 807 (864) |
+| conv 3x3, 8 filters | 98,406 (151,107) | 400,956 (480,397) | 52,116 (102,410) |
+| max pool 2x2 | 9,446 (10,157) | 19,210 (24,921) | 5,740 (6,518) |
+| depthwise 3x3 | 22,061 (20,666) | 69,218 (72,544) | 10,290 (14,294) |
+| pointwise 8 -> 16 | 43,652 (35,712) | 138,649 (127,511) | 23,467 (24,433) |
+| global average pool | 2,583 (2,282) | 4,704 (5,756) | 1,018 (1,187) |
+| dense 16 -> 10 | 1,601 (1,045) | 3,347 (2,696) | 807 (1,095) |
 
-The Rust port takes 20% fewer cycles than tinymind (C++)'s portable build on the M4F, 10% fewer on the M0+ and 35% fewer on the M7; it is 4% behind its SMLAD build on the M4F without SIMD, and 17% ahead of it on the M7, where every layer takes fewer cycles than the C++'s portable build (the stem convolution 49% fewer). It uses less RAM; its flash is 21% more than the C++'s at `-O3` on the M4F and 2% less on the M0+; at `opt-level = "s"` the network fits in 4.1-4.4 KB but runs 1.8-3.4x slower (3.4x on the M7). The stem convolution gathers each window once and runs its filters in pairs; pointwise runs filter by filter, two pixels at a time, and depthwise channel by channel, with the weights, folded bias and prepared requantizer held across the pixels.
+The Rust port takes 19% fewer cycles than tinymind (C++)'s portable build on the M4F, 9% fewer on the M0+ and 33% fewer on the M7; it is 4% behind its SMLAD build on the M4F without SIMD, and 17% ahead of it on the M7, where every layer takes fewer cycles than the C++'s portable build (the stem convolution 49% fewer). It uses less RAM and, since tinymind (C++)'s faster pointwise and dense kernels grew its code, less flash than the C++'s at `-O3`: 1.5% less on the M4F and 0.6% less on the M0+; at `opt-level = "s"` the network fits in 4.1-4.4 KB but runs 1.8-3.4x slower (3.4x on the M7). The stem convolution gathers each window once and runs its filters in pairs; pointwise runs filter by filter, two pixels at a time, and depthwise channel by channel, with the weights, folded bias and prepared requantizer held across the pixels.
 
 ## MLPerf Tiny keyword spotting (DS-CNN)
 
@@ -136,7 +136,7 @@ The MLPerf Tiny keyword-spotting reference model (49x10 MFCC input, a 10x4 convo
 | F411, 100 MHz | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
 | **tinymind-rs** | **10,806,923** | **108.1 ms** | **46,952 B** | **16,812 B** |
-| tinymind (C++), scalar | 11,651,632 | 116.5 ms | 53,116 B | 17,256 B |
+| tinymind (C++), scalar | 11,640,086 | 116.4 ms | 53,352 B | 17,256 B |
 | tinymind (C++), +SMLAD | 7,970,167 | 79.7 ms | 53,416 B | 17,268 B |
 | TFLM int8 (CMSIS-NN) | 9,583,099 | 95.8 ms | 148,864 B | 24,288 B |
 | TFLM int8 (reference kernels) | 67,484,238 | 674.8 ms | 101,944 B | 23,764 B |
@@ -144,7 +144,7 @@ The MLPerf Tiny keyword-spotting reference model (49x10 MFCC input, a 10x4 convo
 | H753, 400 MHz | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
 | **tinymind-rs** | **5,190,669** | **13.0 ms** | **47,324 B** | **16,768 B** |
-| tinymind (C++), scalar | 6,468,050 | 16.2 ms | 53,404 B | 17,252 B |
+| tinymind (C++), scalar | 6,454,845 | 16.1 ms | 53,748 B | 17,252 B |
 | tinymind (C++), +SMLAD | 4,567,546 | 11.4 ms | 54,356 B | 17,300 B |
 | TFLM int8 (CMSIS-NN) | 5,506,628 | 13.8 ms | 143,956 B | 24,280 B |
 | TFLM int8 (reference kernels) | 37,921,766 | 94.8 ms | 99,372 B | 23,748 B |
@@ -159,7 +159,7 @@ The MLPerf Tiny image-classification reference model (32x32x3 CIFAR-10 input, a 
 |---|---:|---:|---:|---:|
 | **tinymind-rs** | **58,755,508** | **587.6 ms** | **128,160 B** | **57,428 B** |
 | tinymind-rs, `-C llvm-args=-arm-parallel-dsp-load-limit=512` | 38,519,503 | 385.2 ms | 123,216 B | 57,428 B |
-| tinymind (C++), scalar | 49,245,997 | 492.5 ms | 110,444 B | 54,356 B |
+| tinymind (C++), scalar | 49,285,640 | 492.9 ms | 111,388 B | 54,356 B |
 | tinymind (C++), +SMLAD | 26,373,751 | 263.7 ms | 112,884 B | 54,440 B |
 | TFLM int8 (CMSIS-NN) | 37,372,049 | 373.7 ms | 191,212 B | 56,464 B |
 | TFLM int8 (reference kernels) | 191,555,451 | 1,915.6 ms | 155,412 B | 55,372 B |
@@ -168,12 +168,12 @@ The MLPerf Tiny image-classification reference model (32x32x3 CIFAR-10 input, a 
 |---|---:|---:|---:|---:|
 | **tinymind-rs** | **26,256,992** | **65.6 ms** | **126,500 B** | **57,376 B** |
 | tinymind-rs, `-C llvm-args=-arm-parallel-dsp-load-limit=512` | 24,364,332 | 60.9 ms | 121,636 B | 57,368 B |
-| tinymind (C++), scalar | 26,973,761 | 67.4 ms | 111,128 B | 54,376 B |
+| tinymind (C++), scalar | 26,941,647 | 67.4 ms | 112,052 B | 54,376 B |
 | tinymind (C++), +SMLAD | 17,140,872 | 42.9 ms | 117,160 B | 54,424 B |
 | TFLM int8 (CMSIS-NN) | 21,285,012 | 53.2 ms | 186,692 B | 56,456 B |
 | TFLM int8 (reference kernels) | 109,333,156 | 273.3 ms | 152,780 B | 55,380 B |
 
-The Rust model takes 19% more cycles than tinymind (C++)'s portable build on the M4F and 3% fewer on the M7, in 16% more flash and 6% more RAM on the M4F. Its convolutions over several input channels widen the input rows and each filter's weights to 16 bits and add products in pairs, and its residual additions look each input's rescaling up in a 256-entry table. The translator plans one byte arena for the feature maps, as tinymind (C++) does (49,152 B), and views it as typed tensors without `unsafe`.
+The Rust model takes 19% more cycles than tinymind (C++)'s portable build on the M4F and 3% fewer on the M7, in 15% more flash and 6% more RAM on the M4F. Its convolutions over several input channels widen the input rows and each filter's weights to 16 bits and add products in pairs, and its residual additions look each input's rescaling up in a 256-entry table. The translator plans one byte arena for the feature maps, as tinymind (C++) does (49,152 B), and views it as typed tensors without `unsafe`.
 
 On cores with the DSP extension (Cortex-M4, M7, M33), LLVM can turn those pairs of 16-bit products into `SMLAD`, the instruction behind tinymind (C++)'s +SMLAD build, from plain Rust: no intrinsics, no nightly, no `unsafe`. By default it gives up on long unrolled sums; building with `-C llvm-args=-arm-parallel-dsp-load-limit=512` (in `.cargo/config.toml`) lets it pair them, and the model then takes 38.5M cycles, 22% fewer than the portable C++ but still 1.46 times tinymind (C++)'s +SMLAD build, which also reads four int8 values per load. On the M7 the same option takes 7% off (24.4M cycles, 1.42 times the +SMLAD build's 17.1M). That option is an LLVM internal setting, not a stable Rust one, and only this model's convolutions use it so far: it leaves the KWS-shaped network, the DS-CNN and person detection unchanged on both cores.
 
@@ -217,25 +217,25 @@ A frame every 128 samples at 3.2 kHz leaves 40 ms: the front end takes about 0.5
 
 ## Digits model from ONNX, MobileNetV3 from TFLite
 
-tinymind (C++)'s on-board model benchmark: the residual CNN of its ONNX digits example ([Digits from ONNX]({{ site.baseurl }}/onnx-digits)), in int8, with int4 weights, with 3-bit palettized weights and with int16 activations (16x8), and the 30-layer MobileNetV3 of its TFLite example ([MobileNetV3 from TensorFlow Lite]({{ site.baseurl }}/tflite-mobilenet-v3)), each running in the arena tinymind (C++)'s planner gives it, on 8 test digits; every hash matches tinymind (C++)'s (for the MobileNetV3, TFLite Micro's outputs). tinymind (C++)'s figures come from its own benchmark at v26.1 (gcc `-O3`, scalar kernels). Measured 2026-12-01, the 16x8 model 2026-12-13 (Rust 1.100.0).
+tinymind (C++)'s on-board model benchmark: the residual CNN of its ONNX digits example ([Digits from ONNX]({{ site.baseurl }}/onnx-digits)), in int8, with int4 weights, with 3-bit palettized weights and with int16 activations (16x8), and the 30-layer MobileNetV3 of its TFLite example ([MobileNetV3 from TensorFlow Lite]({{ site.baseurl }}/tflite-mobilenet-v3)), each running in the arena tinymind (C++)'s planner gives it, on 8 test digits; every hash matches tinymind (C++)'s (for the MobileNetV3, TFLite Micro's outputs). tinymind (C++)'s figures come from its own benchmark at `d5311e3` (gcc `-O3`, scalar kernels). Measured 2026-12-01, the 16x8 model 2026-12-13 (Rust 1.100.0).
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust | H753 C++ |
 |---|---:|---:|---:|---:|---:|---:|
-| int8 | 287,801 (2.88 ms) | **250,088** | **719,369** (22.5 ms) | 752,065 | 142,739 (357 µs) | **141,918** |
-| int4 weights | 304,366 | **252,900** | **742,524** | 778,395 | 161,514 | **150,080** |
-| palettized weights, 3-bit | 335,273 | **264,404** | **792,859** | 820,553 | 183,818 | **162,055** |
+| int8 | 287,801 (2.88 ms) | **243,584** | **719,369** (22.5 ms) | 745,360 | 142,739 (357 µs) | **138,522** |
+| int4 weights | 304,366 | **252,900** | **742,524** | 778,395 | 161,514 | **151,365** |
+| palettized weights, 3-bit | 335,273 | **258,010** | **792,859** | 817,039 | 183,818 | **156,422** |
 | 16x8 (int16 activations) | 309,392 | **246,343** | 853,464 | **673,564** | 155,414 | **147,345** |
-| MobileNetV3, 30 layers | 1,275,749 (12.8 ms) | **1,273,872** | does not fit | does not fit | **658,104** (1.65 ms) | 820,124 |
+| MobileNetV3, 30 layers | 1,275,749 (12.8 ms) | **1,229,680** | does not fit | does not fit | **658,104** (1.65 ms) | 803,732 |
 
-Since v26.1 tinymind (C++)'s portable kernels run a convolution's output pixels and filters in two-by-two blocks, as the Rust does, and on the M4F they take fewer cycles than the Rust: the Rust takes 15% more in int8, 20% more with int4 weights, 27% more palettized and 26% more in 16x8, and the MobileNetV3 is level (0.1% more). On the M0+, where the C++ keeps one dot product per output, the Rust takes 4% fewer cycles in int8, 5% fewer with int4 weights and 3% fewer palettized; in 16x8 the C++ runs its convolutions in two-by-two blocks there too, where the Rust's ARMv6-M path takes one pixel and one filter at a time, and the Rust takes 27% more. On the M7 the int8 model is level (0.6% more), the int4, palettized and 16x8 ones take 8%, 13% and 5% more, and the MobileNetV3 20% fewer. tinymind (C++)'s Arm DSP build (SMLAD intrinsics) runs int8 in 166,055 cycles, the palettized model in 183,503 and the MobileNetV3 in 910,571 on the M4F (101,201, 116,480 and 586,351 on the M7); this crate uses no `unsafe`, so no intrinsics.
+Since v26.1 tinymind (C++)'s portable kernels run a convolution's output pixels and filters in two-by-two blocks, as the Rust does, and since its #388 its dense layers read each input once for four weight rows and its strided depthwise layers read their windows in place; on the M4F they take fewer cycles than the Rust: the Rust takes 18% more in int8, 20% more with int4 weights, 30% more palettized, 26% more in 16x8 and 4% more on the MobileNetV3. On the M0+, where the C++ keeps one dot product per output, the Rust takes 3% fewer cycles in int8, 5% fewer with int4 weights and 3% fewer palettized; in 16x8 the C++ runs its convolutions in two-by-two blocks there too, where the Rust's ARMv6-M path takes one pixel and one filter at a time, and the Rust takes 27% more. On the M7 the int8, int4, palettized and 16x8 models take 3%, 7%, 18% and 5% more, and the MobileNetV3 18% fewer. tinymind (C++)'s Arm DSP build (SMLAD intrinsics) runs int8 in 166,055 cycles, the palettized model in 183,503 and the MobileNetV3 in 913,010 on the M4F (101,201, 116,480 and 583,421 on the M7); this crate uses no `unsafe`, so no intrinsics.
 
 The int8 model's code bound at run time from its weight blob in flash (tinymind (C++)'s blob, 4,316 bytes; `Params` takes 892 bytes of RAM, as tinymind (C++)'s `ModelParams`):
 
 | Median cycles | F411 Rust, opt 3 | F411 C++ `-O3` | L031 Rust, opt 2 | L031 C++ `-O2` | H753 Rust, opt 3 | H753 C++ `-O3` |
 |---|---:|---:|---:|---:|---:|---:|
-| bind: both CRCs, every field decoded and checked | 78,732 | **72,506** | 123,884 | **118,001** | 60,384 | **57,430** |
-| the model bound from the blob | 337,138 | **266,052** | 887,720 | **845,578** | 170,489 | **151,701** |
-| int8 model, same build | 287,801 | **248,831** | 823,478 | **782,763** | **142,739** | 143,920 |
+| bind: both CRCs, every field decoded and checked | 78,732 | **72,506** | 123,884 | **118,001** | 60,384 | **57,428** |
+| the model bound from the blob | 337,138 | **258,922** | 887,720 | **846,601** | 170,489 | **146,429** |
+| int8 model, same build | 287,801 | **242,319** | 823,478 | **782,672** | 142,739 | **139,783** |
 
 Bound from the blob the model takes 17% more cycles than its int8 module on the M4F, 8% more on the M0+ and 19% more on the M7 (the C++: 7%, 8% and 5% more): its weights and requantizers are run-time data, which the compiler can no longer fold into the code. That also grows the code: the L031 image is 42.6 KB at `opt-level = 3`, more than its 32 KB, so it is built at 2 (28.5 KB), against tinymind (C++)'s `-O2` figures, and the int8 row beside it is built the same way.
 
@@ -243,14 +243,14 @@ Test-time adaptation (`int8::QTtaAdapter`, the importers' `adapt=`): the int8 mo
 
 | Median cycles | F411 Rust, opt 3 | F411 C++ `-O3` | L031 Rust, opt 2 | L031 C++ `-O2` | H753 Rust, opt 3 | H753 C++ `-O3` |
 |---|---:|---:|---:|---:|---:|---:|
-| `forward` | 288,621 | **248,396** | | | 146,505 | **140,723** |
-| `calibrate`, a clean frame | 496,817 | **346,531** | | | 270,132 | **203,616** |
-| `forward_adapted`, observing the frame | 555,604 | **370,512** | 1,374,516 | **1,158,047** | 310,490 | **212,729** |
-| `forward_adapted`, not observing | 301,742 | **247,193** | 836,189 | **784,861** | 152,831 | **141,395** |
+| `forward` | 288,621 | **241,549** | | | 146,505 | **137,123** |
+| `calibrate`, a clean frame | 496,817 | **341,646** | | | 270,132 | **200,638** |
+| `forward_adapted`, observing the frame | 555,604 | **363,699** | 1,374,516 | **1,157,707** | 310,490 | **210,923** |
+| `forward_adapted`, not observing | 301,742 | **240,548** | 836,189 | **784,522** | 152,831 | **139,215** |
 
-The adapted parameters and statistics take 1,344 bytes, the targets 640, the calibration 672, as tinymind (C++)'s. Observing a frame (each adapted layer's statistics at every fourth output pixel, then new requantizers and biases) costs 254k cycles on the M4F against the C++'s 123k, so with every frame observed the Rust takes 50% more cycles there (46% more on the M7); observe one frame in N to spread it. tinymind (C++)'s DSP build runs `forward_adapted` in 287,965 cycles observing and 164,494 not.
+The adapted parameters and statistics take 1,344 bytes, the targets 640, the calibration 672, as tinymind (C++)'s. Observing a frame (each adapted layer's statistics at every fourth output pixel, then new requantizers and biases) costs 254k cycles on the M4F against the C++'s 123k, so with every frame observed the Rust takes 53% more cycles there (47% more on the M7); observe one frame in N to spread it. tinymind (C++)'s DSP build runs `forward_adapted` in 287,965 cycles observing and 164,494 not.
 
-The palettized model's weights take 1,678 bytes against 3,408 in int8. Each convolution decodes its weights onto the stack and runs the int8 kernel, and the dense layer decodes one row at a time; with weights that are run-time data rather than constants the compiler can fold in, the convolutions take a little longer than the int8 model's. The MobileNetV3 image is 94,632 bytes on the F411 (tinymind (C++)'s, 66,480), 21,738 of them weights; at more than 32 KB neither fits the L031.
+The palettized model's weights take 1,678 bytes against 3,408 in int8. Each convolution decodes its weights onto the stack and runs the int8 kernel, and the dense layer decodes one row at a time; with weights that are run-time data rather than constants the compiler can fold in, the convolutions take a little longer than the int8 model's. The MobileNetV3 image is 94,632 bytes on the F411 (tinymind (C++)'s, 68,272), 21,738 of them weights; at more than 32 KB neither fits the L031.
 
 ## Detection post-processing and on-device training
 
@@ -261,11 +261,11 @@ tinymind (C++)'s on-board detection and training workloads, every hash matching 
 | detection, 192 anchors, fast NMS | 107,082 | **75,411** | 653,218 | **616,184** | **48,098** | 48,447 |
 | detection, 192 anchors, regular NMS | 111,942 | **88,855** | 726,710 | **700,163** | **51,398** | 52,723 |
 | detection, SSD MobileNet v1 shape (1,917 x 90) | 4,873,167 | **3,663,992** | - | - | **2,392,415** | 2,399,863 |
-| training the dense head: `forward` | 312,489 | **253,370** | | | 163,303 | **141,498** |
-| training the dense head: `backward` (f32 / Q12.20) | 136,700 / 134,283 | **122,029 / 99,092** | | | 160,727 / 85,571 | **144,374 / 75,688** |
-| training the biases: `backward` (f32 / Q12.20) | **54,626 / 40,040** | 69,787 / 53,531 | | | **32,200 / 18,749** | 60,615 / 30,556 |
+| training the dense head: `forward` | 312,489 | **248,433** | | | 163,303 | **137,761** |
+| training the dense head: `backward` (f32 / Q12.20) | 136,700 / 134,283 | **122,605 / 99,092** | | | 160,727 / 85,571 | **144,414 / 75,685** |
+| training the biases: `backward` (f32 / Q12.20) | **54,626 / 40,040** | 69,797 / 53,529 | | | **32,200 / 18,749** | 60,575 / 30,659 |
 
-On the M4F, detection decodes each box in double arithmetic (the result must equal TensorFlow Lite Micro's), and the chip's FPU is single-precision, so each double operation is a library call. Rust's routines are generic Rust and take about twice the cycles of the hand-written assembly in the C++ toolchain's libgcc (1,000 multiply-adds: 320,796 against 164,040), which is the gap: linked with libgcc's routines instead (see [Settings for your own build](#settings-for-your-own-build)), the Rust takes 79,937, 84,923 and 3,817,734 cycles, 6% more, 4.4% fewer and 4.2% more than the C++. On the M0+, where every float operation is a library call on both sides, the Rust takes 4 to 6% more. The generated training `forward` takes 23% more cycles than the C++'s; `backward` takes from 12% more (head) to 22% fewer (biases) with `f32` deltas, and from 36% more (head) to 25% fewer (biases) with Q12.20 ones. The M7 has `double` arithmetic in hardware, and there detection takes 0.3 to 2.5% fewer cycles than the C++; the training `forward` takes 15% more, the dense head's `backward` 11% (`f32`) and 13% (Q12.20) more, and the biases' `backward` 47% and 39% fewer. On the L031 only the biases-only training fits the 8 KB of RAM (its Q12.20 `backward` takes 80,662 cycles, the C++'s 372,237); the other methods' generated code needs more stack than the C++'s. Every method and the per-image details: `bench/README.md`.
+On the M4F, detection decodes each box in double arithmetic (the result must equal TensorFlow Lite Micro's), and the chip's FPU is single-precision, so each double operation is a library call. Rust's routines are generic Rust and take about twice the cycles of the hand-written assembly in the C++ toolchain's libgcc (1,000 multiply-adds: 320,796 against 164,040), which is the gap: linked with libgcc's routines instead (see [Settings for your own build](#settings-for-your-own-build)), the Rust takes 79,937, 84,923 and 3,817,734 cycles, 6% more, 4.4% fewer and 4.2% more than the C++. On the M0+, where every float operation is a library call on both sides, the Rust takes 4 to 6% more. The generated training `forward` takes 26% more cycles than the C++'s; `backward` takes from 11% more (head) to 22% fewer (biases) with `f32` deltas, and from 36% more (head) to 25% fewer (biases) with Q12.20 ones. The M7 has `double` arithmetic in hardware, and there detection takes 0.3 to 2.5% fewer cycles than the C++; the training `forward` takes 19% more, the dense head's `backward` 11% (`f32`) and 13% (Q12.20) more, and the biases' `backward` 47% and 39% fewer. On the L031 only the biases-only training fits the 8 KB of RAM (its Q12.20 `backward` takes 80,662 cycles, the C++'s 372,237); the other methods' generated code needs more stack than the C++'s. Every method and the per-image details: `bench/README.md`.
 
 ## Overlapped layers
 
@@ -282,34 +282,34 @@ ResNet-8 needs 24% less RAM in all (arena and stack) for 3.8% more cycles and 18
 
 ## Person detection, three arena plans
 
-TFLite Micro's person detection model (MobileNet v1, 96x96x1 input, 2 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) under the three arena plans of tinymind (C++) v26.0's person benchmark, one image each: the default plan, `overlap="all"`, and `row_stream=True`, which runs the first 12 layers as one row-streamed stage whose inner activations only ever exist as windows of rows. Every plan gives tinymind (C++)'s output hash on 4 seeded random inputs, on the F411 and the H753. RAM is static plus stack over the baseline image's, as tinymind (C++) counts it. Measured 2026-12-12, the H753 again 2026-12-13 (Rust 1.100.0); C++ and TFLM figures are tinymind (C++)'s v26.1 results.
+TFLite Micro's person detection model (MobileNet v1, 96x96x1 input, 2 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) under the three arena plans of tinymind (C++) v26.0's person benchmark, one image each: the default plan, `overlap="all"`, and `row_stream=True`, which runs the first 12 layers as one row-streamed stage whose inner activations only ever exist as windows of rows. Every plan gives tinymind (C++)'s output hash on 4 seeded random inputs, on the F411 and the H753. RAM is static plus stack over the baseline image's, as tinymind (C++) counts it. Measured 2026-12-12, the H753 again 2026-12-13 (Rust 1.100.0); C++ and TFLM figures are tinymind (C++)'s results at `d5311e3`.
 
 | F411, 100 MHz | Median cycles | RAM |
 |---|---:|---:|
 | **tinymind-rs**, default plan | **32,066,794** (321 ms) | 58,752 B |
 | **tinymind-rs**, row-streamed | 34,742,936 | **21,776 B** |
-| tinymind (C++), default plan, scalar / +SMLAD | 34,181,900 / 22,725,002 | 65,532 B |
-| tinymind (C++), row-streamed, scalar / +SMLAD | 37,248,981 / 25,873,814 | 27,992 B |
+| tinymind (C++), default plan, scalar / +SMLAD | 31,048,123 / 22,484,824 | 65,556 B |
+| tinymind (C++), row-streamed, scalar / +SMLAD | 33,684,166 / 25,177,207 | 27,864 B |
 | TFLM int8 (CMSIS-NN) | 29,257,710 | 83,908 B |
 
 | H753, 400 MHz | Median cycles | RAM |
 |---|---:|---:|
 | **tinymind-rs**, default plan | **15,788,218** (39.5 ms) | 58,700 B |
 | **tinymind-rs**, row-streamed | 17,841,085 | **21,732 B** |
-| tinymind (C++), default plan, scalar / +SMLAD | 18,770,127 / 14,343,310 | 65,576 B |
-| tinymind (C++), row-streamed, scalar / +SMLAD | 19,981,279 / 15,215,951 | 28,076 B |
+| tinymind (C++), default plan, scalar / +SMLAD | 16,895,560 / 13,869,474 | 65,552 B |
+| tinymind (C++), row-streamed, scalar / +SMLAD | 17,986,604 / 15,009,238 | 27,860 B |
 | TFLM int8 (CMSIS-NN) | 16,486,785 | 83,916 B |
 
-The Rust takes 6% fewer cycles than tinymind (C++)'s portable build on the F411 (16% fewer on the H753); row-streamed, it needs a quarter of TFLM's RAM for 8.3% more cycles than its default plan on the F411 (19.7 KB more code) and 13.0% more on the H753. On the H753 the default plan takes 4% fewer cycles than TFLM with CMSIS-NN. `overlap="all"` (46,080-byte arena against 55,296) costs 0.4% on the F411 and 0.6% on the H753. The full tables are in `bench/README.md`.
+The Rust takes 3% more cycles than tinymind (C++)'s portable build on the F411 and 7% fewer on the H753; row-streamed, it needs a quarter of TFLM's RAM for 8.3% more cycles than its default plan on the F411 (19.7 KB more code) and 13.0% more on the H753. On the H753 the default plan takes 4% fewer cycles than TFLM with CMSIS-NN. `overlap="all"` (46,080-byte arena against 55,296) costs 0.4% on the F411 and 0.6% on the H753. The full tables are in `bench/README.md`.
 
 ## MLPerf Tiny streaming wake word
 
-The MLPerf Tiny v1.3 streaming wake word reference model (a 1D DS-CNN over 30 frames of 40 log-mel values, 3 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) twice, as tinymind (C++)'s benchmark does: `forward` over the whole window, which the reference firmware reruns every 32 ms, and `step`, which takes one new frame per call and keeps the frames each layer still needs in its state. Timed as tinymind (C++)'s benchmark times it: `forward` on 8 windows of seeded quiet frames, `step` on each window's newest frame after an untimed replay of the frames before it. Both give tinymind (C++)'s output hash. Same caveats as above. Measured 2026-12-01 (Rust 1.100.0); C++ and TFLM figures are tinymind (C++)'s v26.1 results.
+The MLPerf Tiny v1.3 streaming wake word reference model (a 1D DS-CNN over 30 frames of 40 log-mel values, 3 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) twice, as tinymind (C++)'s benchmark does: `forward` over the whole window, which the reference firmware reruns every 32 ms, and `step`, which takes one new frame per call and keeps the frames each layer still needs in its state. Timed as tinymind (C++)'s benchmark times it: `forward` on 8 windows of seeded quiet frames, `step` on each window's newest frame after an untimed replay of the frames before it. Both give tinymind (C++)'s output hash. Same caveats as above. Measured 2026-12-01 (Rust 1.100.0); C++ and TFLM figures are tinymind (C++)'s results at `d5311e3`.
 
 | F411, 100 MHz, cycles | `forward`, one window | `step`, one frame |
 |---|---:|---:|
 | **tinymind-rs** | **3,551,210** (35.5 ms) | **274,092** (2.74 ms) |
-| tinymind (C++), scalar | 3,413,877 | 343,037 |
+| tinymind (C++), scalar | 3,266,795 | 235,568 |
 | tinymind (C++), +SMLAD | 2,110,104 | 164,422 |
 | TFLM int8 (CMSIS-NN), whole window | 2,917,973 | – |
 | TFLM int8 (reference kernels), whole window | 14,480,446 | – |
@@ -317,12 +317,12 @@ The MLPerf Tiny v1.3 streaming wake word reference model (a 1D DS-CNN over 30 fr
 | H753, 400 MHz, cycles | `forward`, one window | `step`, one frame |
 |---|---:|---:|
 | **tinymind-rs** | **1,566,288** (3.92 ms) | **143,914** (360 µs) |
-| tinymind (C++), scalar | 1,879,297 | 186,258 |
+| tinymind (C++), scalar | 1,613,956 | 147,976 |
 | tinymind (C++), +SMLAD | 1,280,122 | 105,810 |
 | TFLM int8 (CMSIS-NN), whole window | 1,631,439 | – |
 | TFLM int8 (reference kernels), whole window | 8,342,160 | – |
 
-`forward` takes 4% more cycles than tinymind (C++)'s portable build, and `step` 20% fewer (on the H753: 17% and 23% fewer); `step` needs 10 times fewer cycles than TFLM with CMSIS-NN rerunning the window. `forward` runs in a 6,656-byte arena; `step` in a 160-byte arena and 3,960 bytes of state, as tinymind (C++)'s. Most of a step is pointwise layers on a single frame, which are dense layers: from 32 input channels on, those widen the input minus its zero point once and run four filters per pass (128 x 128: 120,769 cycles, 7.4 per product, before; 77,059, 4.7 per product, after). Its depthwise layers have one output frame per channel; as in tinymind (C++) v21.0, they take the zero point off each input instead of folding it into the bias, which read every weight a second time: the four took 76,226 cycles of a step, now 65,216.
+`forward` takes 9% more cycles than tinymind (C++)'s portable build, and `step` 16% more, since tinymind (C++)'s #388 reads each input once for four weight rows in its single-frame pointwise layers (on the H753 both take 3% fewer); `step` needs 10 times fewer cycles than TFLM with CMSIS-NN rerunning the window. `forward` runs in a 6,656-byte arena; `step` in a 160-byte arena and 3,960 bytes of state, as tinymind (C++)'s. Most of a step is pointwise layers on a single frame, which are dense layers: from 32 input channels on, those widen the input minus its zero point once and run four filters per pass (128 x 128: 120,769 cycles, 7.4 per product, before; 77,059, 4.7 per product, after). Its depthwise layers have one output frame per channel; as in tinymind (C++) v21.0, they take the zero point off each input instead of folding it into the bias, which read every weight a second time: the four took 76,226 cycles of a step, now 65,216.
 
 ## Fine-tuning heads
 
@@ -424,8 +424,8 @@ The crate cannot choose compiler settings for you: `-C target-cpu` and `-C llvm-
 ## What these show
 
 - Exactness holds on all three cores: int8 inference and every training step match the C++ (and, for the anomaly demo, the host run) bit for bit on the chips themselves, not only on a desktop.
-- Against tinymind (C++)'s portable C++ (v26.1) the Rust MLP takes 9% fewer cycles on the Cortex-M4F and is 9–13% slower on the Cortex-M0+; the KWS-shaped network takes 10-20% fewer cycles, the MLPerf DS-CNN 7% fewer on the M4F, the streaming wake word 20% fewer per `step`, person detection 6% fewer on the M4F, and the digits CNN from ONNX 3 to 5% fewer on the M0+ in int8, with int4 weights and palettized. On the Cortex-M7 it takes fewer cycles than the portable C++ on the MLP, the KWS-shaped network, all three MLPerf models, the MobileNetV3 and person detection, from 3% fewer (ResNet-8) to 35% (the KWS-shaped network). It has no SMLAD backend of its own: the Arm DSP intrinsics are not available in stable Rust, and inline assembly would give up the crate's no-`unsafe` guarantee; only the 16-bit pairs of multi-channel convolutions reach `SMLAD`, through LLVM, with the opt-in option above.
-- Where the Rust is slower: tinymind (C++) v26.1's blocked portable kernels take fewer cycles than the Rust on the digits CNN from ONNX on the M4F (the Rust takes 15 to 27% more) and the M7 (level to 13% more), on ResNet-8 on the M4F (19% more), and in 16x8 on the M0+ (27% more); the MobileNetV3 is level on the M4F and the streaming wake word's whole-window `forward` 4% slower; the log-mel frame takes 12% (M4F) and 19% (M0+) more, and the real-input FFT 14% more on the M0+; test-time adaptation takes 16% (`forward`) to 50% (adapting while observing every frame) more on the M4F and 4% to 46% more on the M7; the model bound from its weight blob takes 27% (M4F) and 12% (M7) more; detection post-processing takes 26 to 42% more cycles than the C++ on the M4F, because its double arithmetic runs in Rust's software routines, about half as fast as the C++ toolchain's (with libgcc's, from 4.4% fewer to 6% more), and 4 to 6% more on the M0+; the generated training `forward` takes 12 to 24% (M4F) and 5 to 16% (M7) more, depending on the method, and its `backward` up to 12% (`f32`) and 36% (Q12.20) more for the dense head; and the generated models keep more on the stack than the C++'s, so only the biases-only training method fits the L031's 8 KB of RAM. On the M7 also six of the twelve generated training `backward` passes (up to 13% more, the dense head's), binding the weight blob (5%), and the full-covariance Gaussian score (2%).
+- Against tinymind (C++)'s portable C++ (at `d5311e3`, after v26.1) the Rust KWS-shaped network takes 9–19% fewer cycles, the MLPerf DS-CNN 7% fewer on the Cortex-M4F, and the digits CNN from ONNX 3 to 5% fewer on the Cortex-M0+ in int8, with int4 weights and palettized. On the Cortex-M7 it takes fewer cycles than the portable C++ on the KWS-shaped network, all three MLPerf models, the MobileNetV3 and person detection, from 3% fewer (ResNet-8, the streaming wake word) to 33% (the KWS-shaped network). It has no SMLAD backend of its own: the Arm DSP intrinsics are not available in stable Rust, and inline assembly would give up the crate's no-`unsafe` guarantee; only the 16-bit pairs of multi-channel convolutions reach `SMLAD`, through LLVM, with the opt-in option above.
+- Where the Rust is slower: since its #388 (after v26.1) tinymind (C++)'s portable dense layers read each input once for four weight rows, and the Rust MLP takes 42% more cycles on the M4F, 5% more on the M7 and 9–13% more on the M0+; its blocked portable kernels (v26.1, #386) take fewer cycles than the Rust on the digits CNN from ONNX on the M4F (the Rust takes 18 to 30% more) and the M7 (3 to 18% more), on ResNet-8 on the M4F (19% more), and in 16x8 on the M0+ (27% more); on the M4F the MobileNetV3 takes 4% more, person detection 3% more and the streaming wake word 9% more per window and 16% more per `step`; the log-mel frame takes 12% (M4F) and 19% (M0+) more, and the real-input FFT 14% more on the M0+; test-time adaptation takes 19% (`forward`) to 53% (adapting while observing every frame) more on the M4F and 7% to 47% more on the M7; the model bound from its weight blob takes 30% (M4F) and 16% (M7) more; detection post-processing takes 26 to 42% more cycles than the C++ on the M4F, because its double arithmetic runs in Rust's software routines, about half as fast as the C++ toolchain's (with libgcc's, from 4.4% fewer to 6% more), and 4 to 6% more on the M0+; the generated training `forward` takes 14 to 27% (M4F) and 8 to 19% (M7) more, depending on the method, and its `backward` up to 11% (`f32`) and 36% (Q12.20) more for the dense head; and the generated models keep more on the stack than the C++'s, so only the biases-only training method fits the L031's 8 KB of RAM. On the M7 also six of the twelve generated training `backward` passes (up to 13% more, the dense head's), binding the weight blob (5%), and the full-covariance Gaussian score (2%).
 - These are three boards, one model per task and one compiler version. Tuning for the core moves workloads both ways: on the F411, `target-cpu=cortex-m4` makes the int8 networks faster and the anomaly demo's training step 35% slower; see [Settings for your own build](#settings-for-your-own-build).
 - F411 timings are taken with every loop aligned to 16 bytes, so they do not move when unrelated code changes shift the hot loops in flash (without it, a 10-byte shift once made the MLPerf DS-CNN 11% slower). The alignment padding costs 0-2% on most workloads, up to 7.8% on the tree walks and 12% at `opt-level = "s"`. The L031 figures, without it, stay sensitive to placement; the H753's, with it, do not move.
 

@@ -23,6 +23,18 @@ break the API).
   merge gate. Its crate, `ci/fuzz-diff`, needs `unsafe` for the FFI and is
   not published; the library stays `#![forbid(unsafe_code)]`.
 
+### Changed
+
+- Checked against tinymind (C++) at `d5311e3` (#388, after v26.1), whose
+  changes are speed only. Every tinymind (C++) figure in the README, the
+  site and `bench/README.md` now comes from its results at that commit:
+  its portable dense layers read each input once for four weight rows,
+  so its int8 MLP takes 30% fewer cycles than this crate's on the
+  Cortex-M4F (and 5% fewer on the Cortex-M7), and its faster pointwise and
+  strided depthwise kernels take fewer cycles than this crate's on the
+  Cortex-M4F for person detection (3%), the MobileNetV3 (4%) and the
+  streaming wake word's `step` (14%).
+
 ## [0.4.3] - 2026-12-13
 
 ### Changed
