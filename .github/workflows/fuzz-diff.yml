@@ -17,10 +17,20 @@ name: Differential fuzz
 # The working corpus accumulates across runs through actions/cache, as
 # tinymind (C++)'s nightly fuzz run does; deleting the cache is always safe,
 # it regrows from tinymind (C++)'s committed corpus.
+#
+# Each harness fuzzes in one process per runner core (libFuzzer -fork):
+# 30 minutes a night, three hours on Sundays. The grown corpus is then
+# replayed through 32-bit builds of both halves: firmware has a 32-bit usize
+# and size_t, and an index or length that overflows only there would pass on
+# the 64-bit host. The second replay also takes the kernels' ARMv6-M code
+# shapes (--cfg tinymind_armv6m_paths, src/lib.rs), which an x86 host never
+# would: together the two are the code a Cortex-M4/M7 and a Cortex-M0+ run.
 
 on:
   schedule:
-    - cron: "41 4 * * *"
+    # Keep these two strings in step with LONG_RUN_CRON below.
+    - cron: "41 4 * * 1-6"
+    - cron: "41 4 * * 0"
   workflow_dispatch:
     inputs:
       seconds:
@@ -39,15 +49,20 @@ on:
 permissions:
   contents: read
 
+env:
+  LONG_RUN_CRON: "41 4 * * 0"
+
 jobs:
   fuzz:
     name: fuzz-diff ${{ matrix.harness }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The fuzzing time plus about ten minutes for the tools, the builds and
+    # the 32-bit replay.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 240 }}
     strategy:
       fail-fast: false
       matrix:
-        harness: [qlstm, qgru]
+        harness: [qlstm, qgru, qfft1d]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -62,13 +77,14 @@ jobs:
           ref: ${{ steps.ref.outputs.sha }}
           path: tinymind
           persist-credentials: false
+      # g++-multilib: the 32-bit C and C++ libraries the i686 build links.
       - name: Install Clang
         uses: ./tinymind-rs/.github/actions/apt-install
         with:
-          packages: clang
+          packages: clang g++-multilib
       - name: Install Rust (stable)
         run: |
-          rustup toolchain install stable --profile minimal
+          rustup toolchain install stable --profile minimal --target i686-unknown-linux-gnu
           rustup default stable
           rustc --version
           clang++ --version
@@ -84,8 +100,23 @@ jobs:
         env:
           TINYMIND_DIR: ${{ github.workspace }}/tinymind
           FUZZ_CXX: clang++
-          SECONDS_PER_HARNESS: ${{ github.event_name == 'pull_request' && '60' || github.event.inputs.seconds || '1800' }}
+          SECONDS_PER_HARNESS: ${{ github.event_name == 'pull_request' && '60' || github.event.inputs.seconds || (github.event.schedule == env.LONG_RUN_CRON && '10800') || '1800' }}
         run: scripts/fuzz-diff.sh "${{ matrix.harness }}" "$SECONDS_PER_HARNESS"
+      - name: Replay the corpus on 32-bit x86
+        working-directory: tinymind-rs
+        env:
+          TINYMIND_DIR: ${{ github.workspace }}/tinymind
+          FUZZ_CXX: clang++
+          FUZZ_ARCH: i686
+        run: scripts/fuzz-diff.sh --replay "${{ matrix.harness }}"
+      - name: Replay the corpus on 32-bit x86, ARMv6-M code shapes
+        working-directory: tinymind-rs
+        env:
+          TINYMIND_DIR: ${{ github.workspace }}/tinymind
+          FUZZ_CXX: clang++
+          FUZZ_ARCH: i686
+          FUZZ_SHAPES: armv6m
+        run: scripts/fuzz-diff.sh --replay "${{ matrix.harness }}"
       # A failing night must still save the grown corpus: the inputs that led
       # to the failure are the most valuable ones.
       - name: Save accumulated corpus

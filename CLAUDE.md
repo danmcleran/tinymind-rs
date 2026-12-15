@@ -128,7 +128,7 @@ CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true cargo test --release --test qformat_o
 scripts/upstream-changes.sh         # tinymind commits since TINYMIND_REF touching ported sources
 scripts/emit-intermediates.sh [host|arm|all]  # MIR, LLVM IR, asm (+ Arm .lst) into target/intermediates/
 scripts/qemu-bench.sh               # bench/ workloads + test sweeps under QEMU (Cortex-M4 + M0, opt 3/s/z): correctness only
-scripts/fuzz-diff.sh qlstm|qgru|qfft1d [seconds]  # differential libFuzzer against tinymind (C++)'s harness (needs clang); nightly in CI
+scripts/fuzz-diff.sh qlstm|qgru|qfft1d [seconds]  # differential libFuzzer against tinymind (C++)'s harness (needs clang; FUZZ_JOBS, FUZZ_ARCH=i686, FUZZ_SHAPES=armv6m, --replay); nightly in CI
 ```
 
 `cargo` comes from a user-level rustup install that `~/.profile`/`~/.bashrc` put on

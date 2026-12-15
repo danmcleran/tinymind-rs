@@ -102,6 +102,13 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+// A few kernels take a different code shape on ARMv6-M (Cortex-M0/M0+),
+// chosen with `cfg!(target_has_atomic = "32")`: the two shapes give the same
+// results. Building with `--cfg tinymind_armv6m_paths` selects the ARMv6-M
+// shapes on any target, so the host checks that run with it (the
+// differential fuzzer's replay, scripts/fuzz-diff.sh) cover the code a
+// Cortex-M0+ runs. It is a test switch, not a feature: no user should need it.
+
 // Host-side calibration (`int8::calibration`) needs f32::exp and f32::tanh.
 #[cfg(feature = "std")]
 extern crate std;
