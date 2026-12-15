@@ -344,6 +344,18 @@ MLP's 64- and 32-input layers are where it shows; C++ digits fc 17,402 ->
 layer first; the Rust reads in-bounds windows as slices, no ring). Full
 figures: bench.md 2026-12-14.
 
+**After tinymind (C++) v26.2 (`b082c67`, #389/#390, 2026-12-15):**
+one-channel convolutions of up to 16 taps compute four outputs at a time
+from the input rows (scalar and SMLAD builds, not Thumb-1; #390 is its
+AVX2 form, x86 only, out of reach without `unsafe`). The Rust stem is still
+faster per layer (KWS F411 98,406 vs 109,339, H753 52,116 vs 67,333; digits
+int8 stem 22,496 vs C++ c1 26,455 on the F411), but the whole KWS network
+flipped on the F411: 189,015 vs 178,691 (+6%; was -19%). The gap there is
+pointwise (43,652 vs 35,710) and dense (1,601 vs 1,057), i.e. the
+llvm#241851 scheduler effect (top-down took KWS to 175,319) and the
+dense/single-pixel candidate above. Digits F411 now +23/+26/+35% (int8,
+int4, palette), H753 +9/+13/+25%. Full figures: bench.md 2026-12-15.
+
 Dan ruled out `unsafe` in any form, including an opt-in feature (see
 CLAUDE.md). The `asm!` SMLAD experiment (F411: MLP 15,419, KWS 176,194,
 DS-CNN 9.93M, ResNet-8 38.9M cycles) is therefore closed; Dan kept it for
