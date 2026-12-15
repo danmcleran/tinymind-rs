@@ -23,7 +23,10 @@ break the API).
   runner core, for 30 minutes each night and three hours on Sundays, then
   replays every input found through 32-bit builds of both sides (firmware
   has a 32-bit `usize`), once with the code shapes a Cortex-M0+ takes; it is
-  not a merge gate. Its crate, `ci/fuzz-diff`, needs `unsafe` for the FFI and is
+  not a merge gate. Harnesses written in this repository cover ported code
+  tinymind (C++) has none for, starting with `int8::weight_blob`: the
+  header check, the CRC-32 and every decoder against the C++, and in the
+  Rust alone reads past the end of the payload and blobs cut short. Its crate, `ci/fuzz-diff`, needs `unsafe` for the FFI and is
   not published; the library stays `#![forbid(unsafe_code)]`.
 
 ### Changed

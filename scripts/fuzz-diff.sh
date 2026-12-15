@@ -20,9 +20,12 @@
 #                     Cortex-M0+ (src/lib.rs), which an x86 host never would.
 #   FUZZ_CXX, TINYMIND_DIR, FUZZ_DIFF_DIR   see below.
 #
-# <harness> is qlstm, qgru or qfft1d. One libFuzzer binary holds tinymind
-# (C++)'s own fuzz harness (fuzz/fuzz_<harness>.cpp, unmodified) and the Rust
-# decoders in tests/fuzz_harness/ (through ci/fuzz-diff); for every input it
+# <harness> is one of tinymind (C++)'s harnesses (qlstm, qgru, qfft1d:
+# fuzz/fuzz_<harness>.cpp, unmodified, with the Rust decoders in
+# tests/fuzz_harness/) or one of this repository's, for ported code tinymind
+# (C++) has none for (weight_blob: ci/fuzz-diff/harness/fuzz_<harness>.cpp,
+# with its Rust half in ci/fuzz-diff/src/). One libFuzzer binary holds the
+# C++ harness and the Rust half (through ci/fuzz-diff); for every input it
 # generates, the two digests of the emitted outputs must be equal
 # (ci/fuzz-diff/diff_main.cpp). The C++ is built with clang++,
 # -fsanitize=fuzzer,address,undefined, as tinymind (C++)'s nightly fuzz run
@@ -31,7 +34,9 @@
 # steer the search.
 #
 # Seeds: tinymind (C++)'s committed corpus at TINYMIND_DIR (default
-# ../tinymind), copied out first so nothing is written there. Inputs the
+# ../tinymind), copied out first so nothing is written there, or for this
+# repository's harnesses ci/fuzz-diff/corpus/<harness>/ (written by
+# ci/fuzz-diff/make_seeds.py). Inputs the
 # fuzzer finds go to target/fuzz-diff/<harness>/corpus (kept between runs;
 # FUZZ_DIFF_DIR moves it), and a failing input to
 # target/fuzz-diff/<harness>/crash-*. What a failure means:
@@ -55,9 +60,16 @@ fi
 harness="${1:-}"
 shift || true
 case "$harness" in
-  qlstm | qgru | qfft1d) ;;
+  qlstm | qgru | qfft1d)
+    harness_dir="$TINYMIND_DIR/fuzz"
+    seed_dir="$TINYMIND_DIR/fuzz/corpus/$harness"
+    ;;
+  weight_blob)
+    harness_dir="$ROOT/ci/fuzz-diff/harness"
+    seed_dir="$ROOT/ci/fuzz-diff/corpus/$harness"
+    ;;
   *)
-    echo "usage: $0 [--replay] qlstm|qgru|qfft1d [seconds | input files...]" >&2
+    echo "usage: $0 [--replay] qlstm|qgru|qfft1d|weight_blob [seconds | input files...]" >&2
     exit 2
     ;;
 esac
@@ -138,7 +150,7 @@ bin="$work/fuzz_diff_$harness$suffix"
   -Wall -Wextra -Wpedantic \
   -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1 \
   "-DTINYMIND_HARNESS=\"fuzz_$harness.cpp\"" "-DTINYMIND_RS_DIGEST=tinymind_rs_fuzz_$harness" \
-  -I"$TINYMIND_DIR/fuzz" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -I"$harness_dir" -I"$TINYMIND_DIR/fuzz" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
   -o "$bin" "$ROOT/ci/fuzz-diff/diff_main.cpp" "$OUT/cargo$suffix/$rustlib" \
   -lpthread -ldl -lm
 
@@ -150,7 +162,7 @@ fi
 
 # libFuzzer writes new inputs only to the first corpus directory; the seeds
 # are a copy all the same, so the tinymind checkout is never written to.
-cp -R "$TINYMIND_DIR/fuzz/corpus/$harness/." "$work/seeds/"
+cp -R "$seed_dir/." "$work/seeds/"
 
 if [ "$replay" = 1 ]; then
   echo "replaying $(find "$work/seeds" "$work/corpus" -type f | wc -l) inputs"

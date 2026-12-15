@@ -249,7 +249,34 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   variants do not rebuild each other). CI replays the corpus twice on
   i686: default shapes (M4/M7) and armv6m (M0+). Plant: `fits_i16` with
   `>> 16` (M0+-only path) passes the default qfft1d seed replay and fails
-  the armv6m one (exit 77).
+  the armv6m one (exit 77). In CI (dispatch run 49542059374, a temporary
+  commit since dropped): GRU `r*h + 1` only when `usize::BITS == 32`
+  passed 64-bit fuzzing and failed the qgru 32-bit replay. PR #204.
+  **Own harnesses** (2026-12-15, phase 2): `ci/fuzz-diff/harness/
+  fuzz_<h>.cpp` (ours, tinymind harness style, `fuzz_check.hpp` emit;
+  Allman) + Rust half `ci/fuzz-diff/src/<h>.rs` (uses `fuzz_harness::Digest`,
+  now pub(crate)); seeds `ci/fuzz-diff/corpus/<h>/` from
+  `ci/fuzz-diff/make_seeds.py` (rerun it to rewrite them). Script picks
+  harness and seed dirs per name. First: `weight_blob` (`cpp/
+  qweightblob.hpp`): flag byte repairs magic/version/size/hash and either
+  CRC (each side with its own crc32) so inputs reach the decoders; up to 16
+  decoder ops (i32s, i16s, i32 in bounds, i8, f32, requantizers, crc32
+  update) inside the payload only (C++ decoders do not check bounds). Rust
+  half then, outside the digest, calls every decoder at 4 offsets per op
+  (incl. past the end and `usize::MAX - offset`) and on blob prefixes, and
+  asserts the documented behaviour (false/None past the end, LE values
+  inside, prefix shorter than header+payload -> TooSmall, bytes after the
+  payload ignored). Seeds: the digits example's two blobs (ok, other
+  layout, other size, short, payload bit flipped with/without CRC repair)
+  + small repaired/unrepaired, header only, empty (16). First fuzz run
+  stopped on my own oracle: `read_requantizer` accepts a last requantizer
+  whose 12th (padding) byte is past the end; both libraries read only 11
+  bytes, so the harness now expects `12n - 1`. Then 120 s on 8 processes:
+  14.4M execs, cov 1313, clean. Plants: payload CRC unchecked and a CRC
+  table entry fail the seed replay (digest); requantizer shift `-31..=30`
+  and `read_i8` accepting 128 found by fuzzing (~22 s incl. build, by the
+  Rust-side assertions); `read_f32` past the end = 1 (Rust only) fails the
+  seed replay. Nightly matrix + `weight_blob`.
 - **Not done yet:** a coverage report. The sweeps on Cortex-M were first meant
   as the prerequisite for an opt-in `unsafe` DSP feature; Dan ruled `unsafe`
   out in any form (2026-11-11, CLAUDE.md), so they guard Arm code generation
