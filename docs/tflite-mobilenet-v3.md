@@ -38,7 +38,7 @@ All 17,970 outputs equal TFLite Micro's. The model reads 98.39% of the test digi
 
 On the right are the two squeeze-excite gates: for each digit, the mean value each channel's gate takes (0 shuts the channel, 1 passes it), minus that channel's mean over all digits. The first gate, after the stride-2 depthwise layer, barely depends on the digit: its per-digit means stay between 0.41 and 0.56. The second, after the 5x5 depthwise layer, does: its means run from 0.22 to 0.81, and single channels open or close by up to 0.25 for one digit.
 
-On the NUCLEO-F411RE the model takes 1,275,749 cycles per digit (12.8 ms at 100 MHz), 4% more than tinymind (C++)'s scalar build at `-O3` (1,229,680); see [On-board results]({{ site.baseurl }}/benchmarks). At 21,738 weight bytes and more code than that, it does not fit the 32 KB of flash of the Cortex-M0+ board, as tinymind (C++)'s build does not.
+On the NUCLEO-F411RE the model takes 1,275,749 cycles per digit (12.8 ms at 100 MHz), 5% more than tinymind (C++)'s scalar build at `-O3` (1,213,197); see [On-board results]({{ site.baseurl }}/benchmarks). At 21,738 weight bytes and more code than that, it does not fit the 32 KB of flash of the Cortex-M0+ board, as tinymind (C++)'s build does not.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 

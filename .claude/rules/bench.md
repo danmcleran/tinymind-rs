@@ -588,3 +588,35 @@ tier1 `speech` raw files moved too (H753 frame 83,894, model 692,445): no
 doc quotes them. Docs changed: docs/benchmarks.md, bench/README.md,
 README.md, docs/bit-for-bit.md, docs/int8.md, docs/tflite-mobilenet-v3.md,
 CHANGELOG [Unreleased]. Raw maps: session scratchpad `sync388/`.
+
+2026-12-15, C++ figures refreshed to tinymind (C++) v26.2 (`b082c67`: #389
+one-channel convolutions of up to 16 taps compute four outputs at a time
+from the input rows, scalar and SMLAD builds, not Thumb-1, so no L031 raw
+file moved; #390 the AVX2 form, x86 only; #391 release; every Cortex-M board
+re-measured, outputs bit-exact). No Rust figure moved (library unchanged, no
+board run). Same method as the d5311e3 refresh (raw diff: 1,639 values in 88
+files; rawdiff.py now drops `toolchain=` from tier1 `img=` lines, which v26.2
+added and which had left every tier1 value unpaired; each cell then read from
+the raw file). Conclusions that flipped (Rust / C++ scalar): F411 KWS 189,015
+/ 178,691 (+6%, was -19%; vs SMLAD 166,194 14% behind, was 4%); H753 person
+row-streamed 17,841,085 / 17,598,152 (+1%, was -1%). The Rust stem is still
+faster per layer: KWS F411 98,406 / 109,339 (-10%, was -35%), L031 400,956 /
+480,397 (-17%, unchanged), H753 52,116 / 67,333 (-23%, was -49%); the F411
+KWS gap is pointwise 43,652 / 35,710 and dense 1,601 / 1,057. Moved without
+flipping: KWS H753 -19% (was -33%; vs SMLAD 104,839 12% ahead, was 17%),
+KWS C++ flash F411 10,808 B (Rust 25% less, was 1.5%), H753 11,048 B (28%
+less), C++ RAM 5,120 / 5,124 B; digits F411 int8 +23% (233,161), int4 +26%,
+palette +35%, H753 int8 +9% (130,357), int4 +13%, palette +25%; MobileNetV3
+F411 +5% (1,213,197), H753 -16% (786,761); person F411 +4% (30,691,215; rows
++4%), H753 -5% (16,678,296); blob forward F411 +37% (245,498), H753 +25%
+(136,212), the C++'s blob-over-int8 overhead 5% / 4% (was 7% / 5%); TTA
+forward F411 +24%, observing +57% (C++ observing pass 121,658 cycles), H753
++14% / +54%, calibrate +41%; training forward F411 +20 to +32% (head +31%),
+H753 +15 to +27%; head backward f32 F411 +9% (125,706; was +11%). ResNet-8
+H753 C++ 26,941,647 -> 26,941,550 (no % change). Unchanged: everything on the
+L031, MLP, DS-CNN, ResNet-8 F411, SWW, 16x8 (all boards), FFT, features,
+detection, TFLM, and the SMLAD rows of MLP, DS-CNN, ResNet-8, SWW and 16x8.
+Docs changed: docs/benchmarks.md, bench/README.md, README.md,
+docs/bit-for-bit.md, docs/int8.md, docs/tflite-mobilenet-v3.md, CHANGELOG
+[Unreleased] (the d5311e3 entry rewritten for v26.2), roadmap. Raw maps:
+session scratchpad `sync262/`.

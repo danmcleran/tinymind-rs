@@ -31,15 +31,19 @@ break the API).
 
 ### Changed
 
-- Checked against tinymind (C++) at `d5311e3` (#388, after v26.1), whose
-  changes are speed only. Every tinymind (C++) figure in the README, the
-  site and `bench/README.md` now comes from its results at that commit:
-  its portable dense layers read each input once for four weight rows,
+- Checked against tinymind (C++) v26.2 (`b082c67`), whose changes since
+  v26.1 are speed only. Every tinymind (C++) figure in the README, the site
+  and `bench/README.md` now comes from its results at that commit: its
+  portable dense layers read each input once for four weight rows (#388),
   so its int8 MLP takes 30% fewer cycles than this crate's on the
-  Cortex-M4F (and 5% fewer on the Cortex-M7), and its faster pointwise and
-  strided depthwise kernels take fewer cycles than this crate's on the
-  Cortex-M4F for person detection (3%), the MobileNetV3 (4%) and the
-  streaming wake word's `step` (14%).
+  Cortex-M4F (and 5% fewer on the Cortex-M7); its faster pointwise and
+  strided depthwise kernels (#388) and its one-channel stem convolutions,
+  which compute four outputs at a time (#389), take fewer cycles than this
+  crate's on the Cortex-M4F for the KWS-shaped CNN (5%), person detection
+  (4%), the MobileNetV3 (5%) and the streaming wake word's `step` (14%).
+  This crate's stem convolution still takes fewer cycles than the C++'s on
+  every board, and it runs the KWS-shaped CNN in 9% fewer cycles than the
+  C++'s portable build on the Cortex-M0+ and 19% fewer on the Cortex-M7.
 
 ## [0.4.3] - 2026-12-13
 
