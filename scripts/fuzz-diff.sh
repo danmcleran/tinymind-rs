@@ -23,7 +23,7 @@
 # <harness> is one of tinymind (C++)'s harnesses (qlstm, qgru, qfft1d:
 # fuzz/fuzz_<harness>.cpp, unmodified, with the Rust decoders in
 # tests/fuzz_harness/) or one of this repository's, for ported code tinymind
-# (C++) has none for (weight_blob: ci/fuzz-diff/harness/fuzz_<harness>.cpp,
+# (C++) has none for (weight_blob, layers: ci/fuzz-diff/harness/fuzz_<harness>.cpp,
 # with its Rust half in ci/fuzz-diff/src/). One libFuzzer binary holds the
 # C++ harness and the Rust half (through ci/fuzz-diff); for every input it
 # generates, the two digests of the emitted outputs must be equal
@@ -64,12 +64,12 @@ case "$harness" in
     harness_dir="$TINYMIND_DIR/fuzz"
     seed_dir="$TINYMIND_DIR/fuzz/corpus/$harness"
     ;;
-  weight_blob)
+  weight_blob | layers)
     harness_dir="$ROOT/ci/fuzz-diff/harness"
     seed_dir="$ROOT/ci/fuzz-diff/corpus/$harness"
     ;;
   *)
-    echo "usage: $0 [--replay] qlstm|qgru|qfft1d|weight_blob [seconds | input files...]" >&2
+    echo "usage: $0 [--replay] qlstm|qgru|qfft1d|weight_blob|layers [seconds | input files...]" >&2
     exit 2
     ;;
 esac

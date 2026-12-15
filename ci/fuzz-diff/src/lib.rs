@@ -10,7 +10,7 @@
 //!   apart.
 //! - This repository's (`ci/fuzz-diff/harness/fuzz_<name>.cpp`), for
 //!   ported code tinymind (C++) has no fuzz harness for, with their Rust
-//!   halves in this crate (`weight_blob`) and their seeds in
+//!   halves in this crate (`weight_blob`, `layers`) and their seeds in
 //!   `ci/fuzz-diff/corpus/`.
 //!
 //! Its one `unsafe` operation turns the pointer and length libFuzzer passes
@@ -18,6 +18,7 @@
 
 #[path = "../../../tests/fuzz_harness/mod.rs"]
 mod fuzz_harness;
+mod layers;
 mod weight_blob;
 
 /// The input bytes. libFuzzer may pass a null or dangling pointer with a
@@ -79,4 +80,16 @@ pub unsafe extern "C" fn tinymind_rs_fuzz_qgru(data: *const u8, len: usize) -> u
 pub unsafe extern "C" fn tinymind_rs_fuzz_weight_blob(data: *const u8, len: usize) -> u64 {
     // SAFETY: forwarded from this function's contract.
     weight_blob::input(unsafe { input(data, len) })
+}
+
+/// `harness/fuzz_layers.cpp`'s digest of `data[..len]`, computed by the
+/// `tinymind::int8` convolution, pooling and dense layers.
+///
+/// # Safety
+///
+/// As [`input`]: `data` points to `len` readable bytes, or `len` is 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tinymind_rs_fuzz_layers(data: *const u8, len: usize) -> u64 {
+    // SAFETY: forwarded from this function's contract.
+    layers::input(unsafe { input(data, len) })
 }
