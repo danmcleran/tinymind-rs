@@ -540,7 +540,14 @@ the int8 quantization tiers, SIMD backends, and so on.
   the C++ trips AddressSanitizer or UndefinedBehaviorSanitizer, or the Rust
   panics (overflow checks on). Coverage from both sides steers the search.
   It found two planted defects within seconds that the corpus replay passes.
-  A scheduled job runs all three on every core of the runner for 30 minutes
+  The same binary also runs harnesses written here for ported code that
+  tinymind (C++) has none for, starting with the weight-blob reader
+  (`ci/fuzz-diff/harness/`): firmware reads a blob from flash or an
+  over-the-air update, so it is the input an attacker controls most
+  directly. Its Rust half also calls every decoder where the C++ cannot be
+  asked (past the end of the payload, at offsets up to `usize::MAX`, on
+  blobs cut short) and checks what the module documents.
+  A scheduled job runs all of them on every core of the runner for 30 minutes
   each night (three hours on Sundays), then replays every input it has found
   through 32-bit builds of both sides, since firmware has a 32-bit `usize`
   and a length that overflows only there would pass on the 64-bit host; the

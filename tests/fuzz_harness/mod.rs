@@ -27,15 +27,15 @@ use tinymind::int8::calibration::{
 use tinymind::int8::{CellStorage, QFft1D, QGruCell, QLstmCell, QRFft1D, Requantizer};
 
 /// `tinymind_fuzz::emit`: FNV-1a over the raw bytes of each output, reset
-/// for every input.
-struct Digest(u64);
+/// for every input. Crate-visible: ci/fuzz-diff's own harnesses use it too.
+pub(crate) struct Digest(pub(crate) u64);
 
 impl Digest {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Digest(0xCBF2_9CE4_8422_2325)
     }
 
-    fn bytes(&mut self, bytes: &[u8]) {
+    pub(crate) fn bytes(&mut self, bytes: &[u8]) {
         for &b in bytes {
             self.0 ^= u64::from(b);
             self.0 = self.0.wrapping_mul(0x0000_0100_0000_01B3);

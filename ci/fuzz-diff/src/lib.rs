@@ -1,16 +1,24 @@
 //! Rust entry points for the differential fuzzer (scripts/fuzz-diff.sh).
 //!
-//! `diff_main.cpp` includes one of tinymind (C++)'s fuzz harnesses and, for
-//! every input libFuzzer generates, compares the C++ harness's output digest
-//! with the digest these functions return for the same bytes. The decoders
-//! are tests/fuzz_harness/, the module tests/fuzz_replay.rs uses to replay
-//! the committed corpora, so the two checks cannot drift apart.
+//! `diff_main.cpp` includes one C++ fuzz harness and, for every input
+//! libFuzzer generates, compares the C++ harness's output digest with the
+//! digest these functions return for the same bytes. Two kinds of harness:
+//!
+//! - tinymind (C++)'s own (`fuzz/fuzz_<name>.cpp`): the decoders are
+//!   tests/fuzz_harness/, the module tests/fuzz_replay.rs uses to replay
+//!   tinymind (C++)'s committed corpora, so the two checks cannot drift
+//!   apart.
+//! - This repository's (`ci/fuzz-diff/harness/fuzz_<name>.cpp`), for
+//!   ported code tinymind (C++) has no fuzz harness for, with their Rust
+//!   halves in this crate (`weight_blob`) and their seeds in
+//!   `ci/fuzz-diff/corpus/`.
 //!
 //! Its one `unsafe` operation turns the pointer and length libFuzzer passes
 //! into a slice. The `tinymind` crate itself stays `#![forbid(unsafe_code)]`.
 
 #[path = "../../../tests/fuzz_harness/mod.rs"]
 mod fuzz_harness;
+mod weight_blob;
 
 /// The input bytes. libFuzzer may pass a null or dangling pointer with a
 /// length of 0.
@@ -59,4 +67,16 @@ pub unsafe extern "C" fn tinymind_rs_fuzz_qlstm(data: *const u8, len: usize) -> 
 pub unsafe extern "C" fn tinymind_rs_fuzz_qgru(data: *const u8, len: usize) -> u64 {
     // SAFETY: forwarded from this function's contract.
     fuzz_harness::gru_input(unsafe { input(data, len) })
+}
+
+/// `harness/fuzz_weight_blob.cpp`'s digest of `data[..len]`, computed by
+/// `tinymind::int8::weight_blob`.
+///
+/// # Safety
+///
+/// As [`input`]: `data` points to `len` readable bytes, or `len` is 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tinymind_rs_fuzz_weight_blob(data: *const u8, len: usize) -> u64 {
+    // SAFETY: forwarded from this function's contract.
+    weight_blob::input(unsafe { input(data, len) })
 }
