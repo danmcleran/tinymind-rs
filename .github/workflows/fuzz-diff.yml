@@ -3,8 +3,8 @@ name: Differential fuzz
 # Differential libFuzzer run against tinymind (C++), NOT a required check:
 # scripts/fuzz-diff.sh builds one binary holding a C++ fuzz harness
 # (tinymind (C++)'s own, or one of ci/fuzz-diff/harness/) and its Rust half, and fails on any input where the two
-# digests differ, a sanitizer fires in the C++ or the Rust panics (overflow
-# checks are on). Fuzzing is random and time-boxed, so a new finding must
+# digests differ, a sanitizer fires in the C++, the Rust panics (overflow
+# checks are on) or an input runs longer than 25 s (a hang). Fuzzing is random and time-boxed, so a new finding must
 # not turn an unrelated PR red: pull requests that touch the int8 layers or
 # the fuzzer get a one-minute smoke run, the schedule the real one.
 #
@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        harness: [qlstm, qgru, qfft1d, weight_blob, layers]
+        harness: [qlstm, qgru, qfft1d, weight_blob, layers, frontends, postprocess]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:

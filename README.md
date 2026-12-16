@@ -553,7 +553,16 @@ the int8 quantization tiers, SIMD backends, and so on.
   path, with fuzzed requantizers, biases, weights and inputs; its Rust half
   then runs each layer again on the same bytes outside the C++ contract
   (any multiplier and shift, biases that overflow the accumulator), where
-  the layers must wrap or saturate, never panic.
+  the layers must wrap or saturate, never panic. Two more cover the audio
+  front ends (the micro front end's windowing, FFT, filter bank, noise
+  reduction, PCAN and log steps; the log-mel spectrogram and its MFCCs) and
+  the post-processing that reads a model's output (SSD box decoding with
+  non-maximum suppression, the FOMO decoder, the uncertainty scores, gates
+  and temporal tracker), with fuzzed tables, parameters and signals, and
+  their Rust halves too run each input again outside the C++ contract
+  (tables cut short, any shift, zero points at the `i32` rails). That pass
+  found `QDetectionPostProcess::dequantize_score` panicking on such a zero
+  point (fixed). An input that runs longer than 25 seconds fails the run.
   A scheduled job runs all of them on every core of the runner for 30 minutes
   each night (three hours on Sundays), then replays every input it has found
   through 32-bit builds of both sides, since firmware has a 32-bit `usize`

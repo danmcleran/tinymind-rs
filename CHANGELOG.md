@@ -30,8 +30,20 @@ break the API).
   int8 convolution, depthwise, pointwise, grouped and dilated, transposed,
   pooling and dense layers in 86 shapes, then in the Rust alone the same
   layers outside the C++ contract (any shift, overflowing biases), where
-  they must not panic. Its crate, `ci/fuzz-diff`, needs `unsafe` for the FFI and is
-  not published; the library stays `#![forbid(unsafe_code)]`.
+  they must not panic; and the audio front ends (`int8::microfrontend`, the
+  log-mel spectrogram and MFCCs) and the post-processing (`int8::detection`,
+  the FOMO decoder, `int8::uncertainty`), with the same pass outside the
+  contract. An input that runs longer than 25 seconds fails the run. Its
+  crate, `ci/fuzz-diff`, needs `unsafe` for the FFI and is not published;
+  the library stays `#![forbid(unsafe_code)]`.
+
+### Fixed
+
+- `int8::detection::QDetectionPostProcess::dequantize_score`, and so
+  `forward`, no longer panics with overflow checks on (debug builds) when the
+  score zero point is near the `i32` rails: the subtraction wraps, as the
+  other int8 code does where tinymind (C++) is undefined. Results inside the
+  C++ contract are unchanged. Found by the differential fuzzer.
 
 ### Changed
 

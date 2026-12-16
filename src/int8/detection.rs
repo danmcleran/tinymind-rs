@@ -345,7 +345,9 @@ impl<
 
     /// An int8 score dequantized.
     pub fn dequantize_score(&self, score: i8) -> f32 {
-        self.params.score_scale * (i32::from(score) - self.params.score_zero_point) as f32
+        // Wrapping: a zero point near the `i32` rails overflows (undefined
+        // in the C++; equivalence rule 9). The importers write int8 ones.
+        self.params.score_scale * i32::from(score).wrapping_sub(self.params.score_zero_point) as f32
     }
 
     /// The decoded box of `anchor`, decoded on first use, and its area.
@@ -677,5 +679,43 @@ fn next_up(x: f32) -> f32 {
         x
     } else {
         f32::from_bits(x.to_bits() + 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Found by the differential fuzzer (ci/fuzz-diff, postprocess): a zero
+    // point near the rails overflowed the subtraction, a panic with overflow
+    // checks on.
+    #[test]
+    fn dequantize_score_wraps_at_the_rails() {
+        let table = [0.0f64; 256];
+        let anchors = [[0.0f32; 4]; 1];
+        let mut post = QDetectionPostProcess::<1, 1, 1, 1, false> {
+            params: QDetectionParams {
+                y_center_table: &table,
+                x_center_table: &table,
+                h_half_size_table: &table,
+                w_half_size_table: &table,
+                anchors: &anchors,
+                score_scale: 1.0,
+                score_zero_point: i32::MAX,
+                score_threshold: 0,
+                iou_threshold: 0.5,
+            },
+        };
+        assert_eq!(
+            post.dequantize_score(-128),
+            (-128i32).wrapping_sub(i32::MAX) as f32
+        );
+        post.params.score_zero_point = i32::MIN;
+        assert_eq!(
+            post.dequantize_score(127),
+            127i32.wrapping_sub(i32::MIN) as f32
+        );
+        post.params.score_zero_point = -128;
+        assert_eq!(post.dequantize_score(-128), 0.0);
     }
 }

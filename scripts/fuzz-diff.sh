@@ -23,9 +23,10 @@
 # <harness> is one of tinymind (C++)'s harnesses (qlstm, qgru, qfft1d:
 # fuzz/fuzz_<harness>.cpp, unmodified, with the Rust decoders in
 # tests/fuzz_harness/) or one of this repository's, for ported code tinymind
-# (C++) has none for (weight_blob, layers: ci/fuzz-diff/harness/fuzz_<harness>.cpp,
-# with its Rust half in ci/fuzz-diff/src/). One libFuzzer binary holds the
-# C++ harness and the Rust half (through ci/fuzz-diff); for every input it
+# (C++) has none for (weight_blob, layers, frontends, postprocess:
+# ci/fuzz-diff/harness/fuzz_<harness>.cpp, with its Rust half in
+# ci/fuzz-diff/src/). One libFuzzer binary holds the C++ harness and the
+# Rust half (through ci/fuzz-diff); for every input it
 # generates, the two digests of the emitted outputs must be equal
 # (ci/fuzz-diff/diff_main.cpp). The C++ is built with clang++,
 # -fsanitize=fuzzer,address,undefined, as tinymind (C++)'s nightly fuzz run
@@ -64,12 +65,12 @@ case "$harness" in
     harness_dir="$TINYMIND_DIR/fuzz"
     seed_dir="$TINYMIND_DIR/fuzz/corpus/$harness"
     ;;
-  weight_blob | layers)
+  weight_blob | layers | frontends | postprocess)
     harness_dir="$ROOT/ci/fuzz-diff/harness"
     seed_dir="$ROOT/ci/fuzz-diff/corpus/$harness"
     ;;
   *)
-    echo "usage: $0 [--replay] qlstm|qgru|qfft1d|weight_blob|layers [seconds | input files...]" >&2
+    echo "usage: $0 [--replay] qlstm|qgru|qfft1d|weight_blob|layers|frontends|postprocess [seconds | input files...]" >&2
     exit 2
     ;;
 esac
@@ -106,7 +107,10 @@ case "${FUZZ_ARCH:-}" in
   i686)
     target=(--target i686-unknown-linux-gnu)
     rustlib=i686-unknown-linux-gnu/release/libfuzz_diff.a
-    m32=(-m32)
+    # SSE2 for float arithmetic, as Rust's i686 target uses: clang's -m32
+    # default is the x87 unit, whose 80-bit intermediates round differently
+    # (the post-processing harness compares float outputs bit for bit).
+    m32=(-m32 -msse2 -mfpmath=sse)
     suffix="_i686"
     ;;
   *)
@@ -146,7 +150,7 @@ RUSTFLAGS="-Cpasses=sancov-module \
 
 # The C++ half, linked with the Rust static library.
 bin="$work/fuzz_diff_$harness$suffix"
-"$cxx" "${m32[@]}" -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -O1 -g -std=c++17 \
+"$cxx" "${m32[@]}" -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -O1 -g -std=c++17 -ffp-contract=off \
   -Wall -Wextra -Wpedantic \
   -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1 \
   "-DTINYMIND_HARNESS=\"fuzz_$harness.cpp\"" "-DTINYMIND_RS_DIGEST=tinymind_rs_fuzz_$harness" \
@@ -155,9 +159,10 @@ bin="$work/fuzz_diff_$harness$suffix"
   -lpthread -ldl -lm
 
 # Every mode writes a failing input under $work, never to the current
-# directory.
+# directory, and fails on an input that runs longer than this.
+timeout=25
 if [ ${#files[@]} -gt 0 ]; then
-  exec "$bin" -artifact_prefix="$work/" "${files[@]}"
+  exec "$bin" -timeout="$timeout" -artifact_prefix="$work/" "${files[@]}"
 fi
 
 # libFuzzer writes new inputs only to the first corpus directory; the seeds
@@ -166,15 +171,18 @@ cp -R "$seed_dir/." "$work/seeds/"
 
 if [ "$replay" = 1 ]; then
   echo "replaying $(find "$work/seeds" "$work/corpus" -type f | wc -l) inputs"
-  exec "$bin" -runs=0 -artifact_prefix="$work/" "$work/corpus" "$work/seeds"
+  exec "$bin" -runs=0 -timeout="$timeout" -artifact_prefix="$work/" "$work/corpus" "$work/seeds"
 fi
 # -fork runs the inputs in child processes that report back new coverage;
 # a crash in any of them stops the run with the crash file written, as in a
-# single process.
+# single process. A hang is a failure too: an input running longer than
+# $timeout s stops the run with a timeout-* file (fork mode ignores timeouts
+# unless told not to, and libFuzzer's default limit is 20 minutes; the
+# slowest legitimate input takes well under a second).
 fork=()
 if [ "$jobs" -gt 1 ]; then
-  fork=(-fork="$jobs")
+  fork=(-fork="$jobs" -ignore_timeouts=0)
 fi
 echo "fuzzing $harness for ${seconds} s in $jobs process(es)"
-exec "$bin" "${fork[@]}" -max_total_time="$seconds" -print_final_stats=1 -artifact_prefix="$work/" \
+exec "$bin" "${fork[@]}" -max_total_time="$seconds" -timeout="$timeout" -print_final_stats=1 -artifact_prefix="$work/" \
   "$work/corpus" "$work/seeds"
