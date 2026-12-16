@@ -1199,7 +1199,11 @@ joint `>>= 2` empties the small norm, product = 0 and `while (product <
 2^60) product <<= 2` never ends (int16 a = {32767 x3}, b = {1, 0, 0}, zp 0;
 `timeout 5` exit 124; the Python mirror in apps/uncertainty hangs the same
 way). Rust returns 32768 there (the zero-norm answer); the sweep skips
-those cases (`cosineHangs` in the C++). Also the qLog2Q16 comment says
+those cases (`cosineHangs` in the C++). Still unfixed at v26.2 (b082c67);
+the differential fuzzer found it again on its own (2026-12-15), also via
+`reset()`'s zero-filled feature history against a far zero point, so its
+harness keeps features and the feature zero point within
+isqrt((2^31-1)/F) (verification.md). Also the qLog2Q16 comment says
 error < 3 LSB; measured max 3.09 (our doc says < 4). When the fix lands,
 regenerate the golden. Checked by `tests/uncertainty_sweep.rs` (golden from
 `scripts/cpp/uncertainty_sweep.cpp`, seed 0x5EED002A, 609 lines,

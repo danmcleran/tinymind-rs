@@ -12,52 +12,12 @@
 //! panic (this crate builds with overflow checks on and `panic = "abort"`).
 
 use crate::fuzz_harness::Digest;
+use crate::reader::{Mode, Reader};
 use tinymind::int8::{
     QAvgPool2D, QConv2D, QConv2DGeneral, QConv2DPerChannel, QConvTranspose2D, QDense,
     QDensePerChannel, QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D, QPointwiseConv2D,
     QPointwiseConv2DPerChannel, Requantizer,
 };
-
-/// The C++ `ByteReader`: reads past the end return 0.
-pub(crate) struct Reader<'a> {
-    data: &'a [u8],
-    next: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn new(data: &'a [u8]) -> Self {
-        Reader { data, next: 0 }
-    }
-
-    fn u8(&mut self) -> u8 {
-        let b = self.data.get(self.next).copied().unwrap_or(0);
-        if self.next < self.data.len() {
-            self.next += 1;
-        }
-        b
-    }
-
-    fn i8(&mut self) -> i8 {
-        self.u8() as i8
-    }
-
-    fn u32(&mut self) -> u32 {
-        u32::from_le_bytes([self.u8(), self.u8(), self.u8(), self.u8()])
-    }
-
-    fn fill(&mut self, out: &mut [i8]) {
-        for v in out {
-            *v = self.i8();
-        }
-    }
-}
-
-/// Inside the C++ contract (`Contract`), or anywhere (`Wide`, Rust only).
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Mode {
-    Contract,
-    Wide,
-}
 
 fn requantizer(r: &mut Reader, mode: Mode) -> Requantizer {
     let m = r.u32();

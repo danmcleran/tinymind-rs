@@ -303,6 +303,63 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   conv_general sweeps pass), FastRequantizer zp limit 2^30 (both sweeps
   pass), pool `rounded_divide` half = (d - 1) / 2 and transposed source row
   `i + 1 < size` (conv_general sweep fails too). Nightly matrix + `layers`.
+  **Front ends and post-processing** (2026-12-15, phase 4): two harnesses,
+  same table pattern (C++ `kConfigs`, Rust `CONFIGS`; byte 0 picks one;
+  count + index emitted first). Shared Rust `Reader`/`Mode` now in
+  `ci/fuzz-diff/src/reader.rs` (layers uses it too). `frontends` (16):
+  `QMicroFrontend` <4,4,1> .. <480,512,40> x7 (whole config fuzzed:
+  window, shift, twiddles, energy range, filter-bank runs, weights,
+  noise reduction, 125-entry PCAN table, SNR shift, log bits/scale, int8
+  mapping; 1-4 frames, each reset?/process()/processLog(), noise emitted),
+  `QLogMelSpectrogram`+`QMfcc` N 4..512 x8 (bands, weights, pre-emphasis,
+  floor, DCT; 1-4 frames), and a scalar op list (sqrt32/64, log32, PCAN
+  gain/shrink). C++ contract enforced by decoding: shifts < width,
+  twiddles != -32768 (kissfft `cmul` m.i overflows int32 at four
+  -32768s), runs and bands inside their tables, log32 x >= 1 (x = 0 reads
+  past `logTable`), int8 mapping |mul| <= 2^15, add/offset `>> 3`, div 0
+  -> 1. Wide (Rust only): 9 table lengths and a channel count read first,
+  shifts raw (0xFF = u32::MAX, 0xFE = 2^31), raw ranges/bands/mapping,
+  -32768 twiddles. Seeds (31): per config loud and quiet signals through
+  builder-like tables (Hann, real twiddles, triangular banks, TFLM NR
+  defaults, micro_speech mapping, orthonormal DCT) + scalars. Clean: 120 s,
+  16 processes, 1.74M execs, cov 4,943. Plants (8 processes, from seeds,
+  all found in 10-30 s incl. build): auto-scale -32768 quirk dropped
+  (sweep fails too), int8 mapping saturating instead of wrapping out of
+  int8 low/high (sweeps pass), sqrt32 0xFFFE edge (sweep fails), mel cap
+  32766 (sweep fails), mel `real[start..]` unchecked (Wide panic; sweeps
+  pass). `postprocess` (21): `QDetectionPostProcess` x8 (fast and regular,
+  DPC 2..100, stride 4..6; tables linear/growing/raw doubles + raw patches,
+  anchors int16/1024 + raw float patches, raw-bit score scale and IoU by
+  flag; emits boxes, classes, scores, count and
+  `qDetectionBoxesAlwaysValid`; NaN emitted canonical), `QFomoDecoder` x7
+  (1x1 .. 32x32), `QTemporalUncertainty` x5 (i8/i16, F 0..8; reset,
+  features, confidence, update() per frame flag; margin/max-prob each
+  frame), and a gates op list (histograms <16,u8> <256,u16>, quantile,
+  gate, log2, sigmoid, entropy). Contract: zero points int16; tracker
+  features and the feature zero point within L = isqrt((2^31-1)/F) (the
+  stored history starts at 0, so zp must be within L of 0 too): the C++
+  `qCosineDriftQ16` hang (int8.md; still unfixed at v26.2) was found by the
+  first fuzz run in seconds (11 timeout inputs, all <3,2,i16>), first with
+  features clamped only, then again via the zero-filled history. Wide: zero
+  points and score threshold any i32, unclamped features, margin/max-prob
+  of any prefix (empty too). **Real Rust bug found** (Wide, 7 s):
+  `dequantize_score` plain `-` with zp near the rails panicked with overflow
+  checks; now `wrapping_sub` + unit test (fails on the old line). Clean
+  after: 120 s, 3.76M execs, cov 15,442. Plants (all found, 10-70 s; the
+  sweeps fail all five too): fast-form best class `>=`, FOMO centroid
+  without `+ w/2`, FOMO tie order `<=`, sigmoid `> 32 << 10` (needs z =
+  +-32768 exactly), margin `logits[0]` on an empty slice (Wide panic).
+  Plant-runner trap: it restores the planted file with `git checkout`, so
+  an uncommitted fix in that file is lost (happened with detection.rs;
+  commit before planting). Script: `-timeout=25` everywhere and
+  `-ignore_timeouts=0` in fork mode (fork mode ignores timeouts by default
+  and libFuzzer's limit is 1200 s: the first hang sat "wrapping up" for
+  10 min); a both-sides plant (`featureLimit` 65535) fails the run with a
+  timeout file, rc 70, after 71 s. `-ffp-contract=off` always and, for
+  FUZZ_ARCH=i686, `-msse2 -mfpmath=sse` (clang -m32 defaults to x87, whose
+  80-bit intermediates would break the float digests; Rust's i686 target is
+  SSE2). gdb cannot attach here (yama ptrace_scope); get a hang's stack by
+  `kill -SEGV` on the process (ASan prints it). Nightly matrix + both.
 - **Not done yet:** a coverage report. The sweeps on Cortex-M were first meant
   as the prerequisite for an opt-in `unsafe` DSP feature; Dan ruled `unsafe`
   out in any form (2026-11-11, CLAUDE.md), so they guard Arm code generation
