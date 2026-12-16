@@ -547,7 +547,13 @@ the int8 quantization tiers, SIMD backends, and so on.
   over-the-air update, so it is the input an attacker controls most
   directly. Its Rust half also calls every decoder where the C++ cannot be
   asked (past the end of the payload, at offsets up to `usize::MAX`, on
-  blobs cut short) and checks what the module documents.
+  blobs cut short) and checks what the module documents. A second one runs
+  the int8 convolution, depthwise, pointwise, grouped and dilated,
+  transposed, pooling and dense layers in 86 shapes that reach every kernel
+  path, with fuzzed requantizers, biases, weights and inputs; its Rust half
+  then runs each layer again on the same bytes outside the C++ contract
+  (any multiplier and shift, biases that overflow the accumulator), where
+  the layers must wrap or saturate, never panic.
   A scheduled job runs all of them on every core of the runner for 30 minutes
   each night (three hours on Sundays), then replays every input it has found
   through 32-bit builds of both sides, since firmware has a 32-bit `usize`

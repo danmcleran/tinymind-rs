@@ -128,7 +128,7 @@ CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true cargo test --release --test qformat_o
 scripts/upstream-changes.sh         # tinymind commits since TINYMIND_REF touching ported sources
 scripts/emit-intermediates.sh [host|arm|all]  # MIR, LLVM IR, asm (+ Arm .lst) into target/intermediates/
 scripts/qemu-bench.sh               # bench/ workloads + test sweeps under QEMU (Cortex-M4 + M0, opt 3/s/z): correctness only
-scripts/fuzz-diff.sh qlstm|qgru|qfft1d|weight_blob [seconds]  # differential libFuzzer against tinymind (C++) (needs clang; FUZZ_JOBS, FUZZ_ARCH=i686, FUZZ_SHAPES=armv6m, --replay); nightly in CI
+scripts/fuzz-diff.sh qlstm|qgru|qfft1d|weight_blob|layers [seconds]  # differential libFuzzer against tinymind (C++) (needs clang; FUZZ_JOBS, FUZZ_ARCH=i686, FUZZ_SHAPES=armv6m, --replay); nightly in CI
 ```
 
 `cargo` comes from a user-level rustup install that `~/.profile`/`~/.bashrc` put on
@@ -225,7 +225,7 @@ The third column is the notes file in `.claude/rules/`.
 | `examples/optical_digits.rs`, `examples/common/digits_driver.rs`, `data/optdigits.{tra,tes}` | `examples/optical_digits/optical_digits.cpp`, `optdigits.tra`, `optdigits.tes` | `core.md` |
 | `examples/common/cppfmt.rs` | (C++ iostreams) | `core.md` |
 | `tests/qformat_oracle.rs` | `unit_test/qformat_oracle/qformat_oracle_unit_test.cpp` | `core.md` |
-| `tests/fuzz_replay.rs`, `tests/fuzz_harness/`, `tests/golden/fuzz/`, `ci/fuzz-diff/`, `scripts/fuzz-diff.sh`, `.github/workflows/fuzz-diff.yml` | `fuzz/fuzz_qfft1d.cpp`, `fuzz/fuzz_qlstm.cpp`, `fuzz/fuzz_qgru.cpp`, `fuzz/replay_main.cpp` and their corpora in `fuzz/corpus/`; our own harnesses in `ci/fuzz-diff/harness/` (`fuzz_weight_blob.cpp` on `cpp/qweightblob.hpp`) in `fuzz/fuzz_check.hpp`'s style | `verification.md` |
+| `tests/fuzz_replay.rs`, `tests/fuzz_harness/`, `tests/golden/fuzz/`, `ci/fuzz-diff/`, `scripts/fuzz-diff.sh`, `.github/workflows/fuzz-diff.yml` | `fuzz/fuzz_qfft1d.cpp`, `fuzz/fuzz_qlstm.cpp`, `fuzz/fuzz_qgru.cpp`, `fuzz/replay_main.cpp` and their corpora in `fuzz/corpus/`; our own harnesses in `ci/fuzz-diff/harness/` (`fuzz_weight_blob.cpp` on `cpp/qweightblob.hpp`; `fuzz_layers.cpp` on the int8 conv, pool and dense layers) in `fuzz/fuzz_check.hpp`'s style | `verification.md` |
 | `tests/glibc_rand.rs` | (glibc) | `core.md` |
 | `tests/xor_golden.rs`, `tests/iris_golden.rs`, `tests/golden/` |  | `core.md` |
 

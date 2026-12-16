@@ -277,6 +277,32 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   and `read_i8` accepting 128 found by fuzzing (~22 s incl. build, by the
   Rust-side assertions); `read_f32` past the end = 1 (Rust only) fails the
   seed replay. Nightly matrix + `weight_blob`.
+  **Layers** (2026-12-15, phase 3): `fuzz_layers.cpp` + `layers.rs`, one
+  harness, a table of 86 configurations picked by byte 0 (C++ `kConfigs`,
+  Rust `LAYERS`, same order; both emit the table size and the index first,
+  so drift fails every input): QConv2D/PerChannel x10 shapes, depthwise x9
+  (two one-output), pointwise/PerChannel x6 (pairs, odd filter, one pixel
+  C=16 and C=32), QDense/QDensePerChannel x4 (C++ per-channel = 1x1
+  `QPointwiseConv2DPerChannel`), QConv2DGeneral x9 and QConvTranspose2D x7
+  (conv_general sweep's shapes), max/avg pools x9 (5 padded), global x3.
+  Requantizer 9 bytes: multiplier (bit 7 of the shift byte: raw i32, else
+  2^30 | m >> 2), shift (b & 0x7F) % 63 - 31, range kind (full = the fast
+  form, ReLU, raw lo/hi). Biases clamped to +-(2^31 - 2^24): sums stay
+  < 2^23, folds < 2^22, so accumulators get near the rails without
+  overflowing. First draft used `bias >> 2` (|acc| < 2^29): the planted
+  FastRequantizer zp-term limit 2^30 (could carry out of the nudge's high
+  word) then survived 60 s; with the clamp it is found at once. Rust half
+  then reruns the layer on the same bytes in `Mode::Wide` (raw multiplier,
+  shift -128..=127 plus i32::MIN/MAX, raw biases), outside the digest: a
+  panic is the only failure. Seeds: one per configuration from
+  make_seeds.py (16 calibration-like requantizers then random bytes, 1600
+  B; `LAYER_CONFIGS` there must equal the table size). Results: all 86
+  seeds match first run; 120 s on 16 processes 9.36M execs, cov 13,632,
+  clean (no UBSan). Plants (each from the seeds, 8 processes, 60 s budget, found within
+  ~4k-44k execs): folded bias plain `-` (wide mode only, panic; conv and
+  conv_general sweeps pass), FastRequantizer zp limit 2^30 (both sweeps
+  pass), pool `rounded_divide` half = (d - 1) / 2 and transposed source row
+  `i + 1 < size` (conv_general sweep fails too). Nightly matrix + `layers`.
 - **Not done yet:** a coverage report. The sweeps on Cortex-M were first meant
   as the prerequisite for an opt-in `unsafe` DSP feature; Dan ruled `unsafe`
   out in any form (2026-11-11, CLAUDE.md), so they guard Arm code generation
