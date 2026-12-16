@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-16
+
 ### Added
 
 - In the repository: `tests/fuzz_replay.rs` replays tinymind (C++)'s
@@ -19,11 +21,14 @@ break the API).
   `scripts/fuzz-diff.sh` links tinymind (C++)'s LSTM, GRU or FFT fuzz
   harness and the Rust layers into one libFuzzer binary and fails on any
   input where their outputs differ, the C++ trips a sanitizer or the Rust
-  panics. A scheduled workflow runs all three harnesses, in one process per
-  runner core, for 30 minutes each night and three hours on Sundays, then
+  panics. A scheduled workflow runs every harness (tinymind (C++)'s three
+  and the eight below), in one process per runner core, for 30 minutes each night and three hours on Sundays, then
   replays every input found through 32-bit builds of both sides (firmware
   has a 32-bit `usize`), once with the code shapes a Cortex-M0+ takes; it is
-  not a merge gate. Harnesses written in this repository cover ported code
+  not a merge gate, and pull requests that touch the library or the fuzzer
+  get a one-minute run of each harness. A test-only cfg,
+  `--cfg tinymind_armv6m_paths`, makes any target take the ARMv6-M code
+  shapes for that replay; it is not a feature. Harnesses written in this repository cover ported code
   tinymind (C++) has none for, starting with `int8::weight_blob`: the
   header check, the CRC-32 and every decoder against the C++, and in the
   Rust alone reads past the end of the payload and blobs cut short; and the
@@ -65,6 +70,9 @@ break the API).
   This crate's stem convolution still takes fewer cycles than the C++'s on
   every board, and it runs the KWS-shaped CNN in 9% fewer cycles than the
   C++'s portable build on the Cortex-M0+ and 19% fewer on the Cortex-M7.
+- SECURITY.md: `master` and the latest crates.io release are supported, and
+  it says which repository tooling uses `unsafe` and why none of it is
+  compiled into the library.
 
 ## [0.4.3] - 2026-12-13
 
@@ -1438,7 +1446,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.0...v0.4.1
