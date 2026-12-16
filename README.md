@@ -562,7 +562,19 @@ the int8 quantization tiers, SIMD backends, and so on.
   their Rust halves too run each input again outside the C++ contract
   (tables cut short, any shift, zero points at the `i32` rails). That pass
   found `QDetectionPostProcess::dequantize_score` panicking on such a zero
-  point (fixed). An input that runs longer than 25 seconds fails the run.
+  point (fixed). Four more cover the rest of the library, each also run in
+  the Rust alone outside the C++ contract: training on the device (the int8
+  backward passes and SGD updates in `f32`, `f64` and fixed point, the delta
+  masks, test-time adaptation, the anomaly scores and the k-means trainer);
+  the remaining int8 operations (addition, subtraction and multiplication,
+  broadcast and in place, PReLU, minimum and maximum, reductions, padding,
+  concatenation, slicing, transposition, resizing, batched products, the
+  int4 and palettized layers); the 16x8 layers with the int8 softmax, the
+  sequence LSTM and the SVDF; and the fine-tuning heads, the learning-rate
+  schedule, early stopping, scheduled sampling, weight decay inside a
+  training network, and the decision trees and boosted ensembles, on
+  malformed node tables too. An input that runs longer than 25 seconds fails
+  the run.
   A scheduled job runs all of them on every core of the runner for 30 minutes
   each night (three hours on Sundays), then replays every input it has found
   through 32-bit builds of both sides, since firmware has a 32-bit `usize`
@@ -907,7 +919,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++) at `TINYMIND_REF` for the compare script and the table check), and
   branch protection blocks merging unless they pass. The differential fuzzer is
   the exception: it runs nightly, and on a pull request only for a minute when
-  the int8 layers or the fuzzer change, without blocking the merge.
+  the library or the fuzzer change, without blocking the merge.
 
 ## License
 
