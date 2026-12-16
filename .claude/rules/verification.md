@@ -360,6 +360,67 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   80-bit intermediates would break the float digests; Rust's i686 target is
   SSE2). gdb cannot attach here (yama ptrace_scope); get a hang's stack by
   `kill -SEGV` on the process (ASan prints it). Nightly matrix + both.
+  **Phase 5: training and the rest** (2026-12-16): four harnesses, built in
+  parallel by forks in worktrees (FUZZ_JOBS=4 each, TINYMIND_DIR set
+  explicitly: the script's default ../tinymind is wrong inside
+  .claude/worktrees) and cherry-picked together (the shared lines in
+  lib.rs, fuzz-diff.sh and make_seeds.py `main()` conflict every time;
+  make_seeds must still regenerate every corpus unchanged). No real bug in
+  either library found by any of them. PR smoke-run paths widened to `src/**`.
+  `train` (37): qtrain backward + SGD for dense, pointwise, conv, depthwise
+  (f32, f64, Q16.16, Q12.20 round-up, Q8.8), max/avg pool backward (full
+  window via QGlobalAvgPool2D), masks (none, per channel, per tensor,
+  bounds; channel lists with out-of-range entries); TTA calibrator +
+  adapter on per-channel conv/depthwise/pointwise at steps 1-4; anomaly
+  k-means, trainer op lists, diag and full Gaussian scores, both builders.
+  Contract: float deltas int16/1024, scales (u16+1)/65536, inverses
+  (u16+1)/16, rates int16/4096 (finite, so no NaN reaches
+  `QTrainValue<float>::round`'s int32 cast); TTA biases +-2^25, targets and
+  momentum bounded; Gaussian offsets +-2^30, shift % 65. Wide: raw float
+  bits, mask outputs cut short, raw multipliers/shifts, raw TTA targets and
+  momentum. 61 seeds; clean 2.37M execs, cov 11,345. Plants 9/9 (TTA
+  `frame_mean - mean` Wide panic missed by tta_sweep; Q8.8 `round_product`
+  half - 1 missed by qtrain_sweep, caught by a unit test). Not covered:
+  per-tensor TTA layers (the C++ TTA is per channel only).
+  `ops` (100): QAdd/QAddBroadcast/QSub/QSubBroadcast<REV>, QMul(+Broadcast),
+  PReLU, QMinMaxBroadcast, QReduceMax, QArgMax, QConcat(+Slice,
+  +SliceRequantized), QPad2D (+channels), QSlice, QTranspose, nearest and
+  bilinear resize, QBatchMatMul (all adj, broadcast), int4 dense/conv
+  (every packed path)/depthwise + pack/unpack, palettized dense/conv/
+  depthwise (bits 1-7, above the decode limit) + pack/index. Flags byte:
+  bias on, output form (separate, in place over a, over b). Contract: add
+  left shift % 23 and rescaled sum < 2^30; biases +-(2^31-1-65536 taps);
+  nearest tables mod extent; palette indices < stride. Wide: raw
+  multipliers/shifts/biases, raw resize tables, palette stride from u16,
+  per-channel flag flipped, value table cut short. 100 seeds; clean 2.08M
+  execs, cov 14,018. Plants 6/6; sweeps miss three (PReLU `x > 0`, nearest
+  resize unchecked row index, `Palette::weight` unchecked).
+  `int16x8` (80): Requantizer and Requantizer32 lists, dense (+per channel),
+  conv (6 shapes x plain/per channel, 255/256/324 taps), depthwise, int16
+  max/avg/global pools, int32-accumulator layers, QAdd (all three forms on
+  the Rust side, C++ `forward`), apply_lut, sigmoid/tanh_int16, int16
+  softmax (both tables), int8 QSoftmax (first fuzz coverage), QLstmSequence
+  (forward::<3> then step()), QSvdf (i8 and i16 state). Contract: int32
+  layers narrow inputs by `inputShift(taps)` and biases +-2^29 so no sum
+  order overflows; SVDF time weights bounded by (2^30-1)/(M R max|s-zp|);
+  int16 softmax multiplier >= 0 (the Rust saturates where the C++ is
+  undefined; Wide covers it). 160 seeds; clean 3.72M execs, cov 12,487.
+  Plants 7/7; tests miss two (int64 requantizer multiplier threshold
+  0x7FFE_0000; SVDF `state_zero_point + v` Wide panic).
+  `heads` (34): QDecisionTree x3, QGBDT x4 (balanced and cyclic tables;
+  children/features/classes taken modulo; GBDT leaves +-(2^31-1)/(T+1)),
+  DenseHead x9 (Q16, Q8, f32, f64; SCE and SE), PrototypeHead x6 (both
+  distances), StepDecay + EarlyStopping (Q16, Q8), EarlyStopping on floats
+  (NaN included), ScheduledSampling (glibc `rand`, next draw emitted to
+  prove equal draw counts), and NeuralNetwork training with L2 decay and a
+  step-decay schedule (SGD, ReLU, Adam, RMSprop; initial weights read from
+  the input through both init policies). The harness `#define`s the LUT
+  macros and includes lookupTables.cpp itself. Wide: raw tree tables,
+  walk_tree on prefixes, `is_valid` against a spelled-out check (the C++
+  check is compile-time only), prototype classes raw. 63 seeds; clean
+  9.84M execs, cov 10,523. Plants 9/9; tests miss one (ScheduledSampling
+  unchecked `* 1000`, Wide panic). Skipped: float weight decay/schedules
+  (fixed point only in the C++), AdamFloat/RmsPropFloat, gradient clipping.
 - **Not done yet:** a coverage report. The sweeps on Cortex-M were first meant
   as the prerequisite for an opt-in `unsafe` DSP feature; Dan ruled `unsafe`
   out in any form (2026-11-11, CLAUDE.md), so they guard Arm code generation

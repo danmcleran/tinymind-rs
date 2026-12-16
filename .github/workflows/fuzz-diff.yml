@@ -5,7 +5,7 @@ name: Differential fuzz
 # (tinymind (C++)'s own, or one of ci/fuzz-diff/harness/) and its Rust half, and fails on any input where the two
 # digests differ, a sanitizer fires in the C++, the Rust panics (overflow
 # checks are on) or an input runs longer than 25 s (a hang). Fuzzing is random and time-boxed, so a new finding must
-# not turn an unrelated PR red: pull requests that touch the int8 layers or
+# not turn an unrelated PR red: pull requests that touch the library or
 # the fuzzer get a one-minute smoke run, the schedule the real one.
 #
 # Triage a failure (the crash input is uploaded as an artifact):
@@ -38,8 +38,7 @@ on:
         default: "1800"
   pull_request:
     paths:
-      - "src/int8.rs"
-      - "src/int8/**"
+      - "src/**"
       - "tests/fuzz_harness/**"
       - "ci/fuzz-diff/**"
       - "scripts/fuzz-diff.sh"
@@ -62,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        harness: [qlstm, qgru, qfft1d, weight_blob, layers, frontends, postprocess]
+        harness: [qlstm, qgru, qfft1d, weight_blob, layers, frontends, postprocess, train, ops, int16x8, heads]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:

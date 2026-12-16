@@ -33,7 +33,12 @@ break the API).
   they must not panic; and the audio front ends (`int8::microfrontend`, the
   log-mel spectrogram and MFCCs) and the post-processing (`int8::detection`,
   the FOMO decoder, `int8::uncertainty`), with the same pass outside the
-  contract. An input that runs longer than 25 seconds fails the run. Its
+  contract; and the rest of the library the same way: `int8::train`, the
+  test-time adapter and the anomaly scores and trainer; the remaining int8
+  operations (elementwise, layout, resizing, batched products, int4 and
+  palettized layers); `int16x8` with the int8 softmax, `QLstmSequence` and
+  `QSvdf`; and `head`, `training`, a training `NeuralNetwork` and `tree`. An
+  input that runs longer than 25 seconds fails the run. Its
   crate, `ci/fuzz-diff`, needs `unsafe` for the FFI and is not published;
   the library stays `#![forbid(unsafe_code)]`.
 
