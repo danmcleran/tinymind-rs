@@ -377,8 +377,9 @@ library's per-layer update loop (`optimizer::update_all`).
 
 tinymind (C++)'s tier1 features workload, median cycles over 33 calls
 cycling through 8 inputs; tinymind (C++)'s figures are its
-`benchmarks/tier1_onboard/results/raw_features_*_O3*.txt` at v26.1
-(gcc `-O3`, scalar kernels), every hash matching. Measured 2026-12-13
+`benchmarks/tier1_onboard/results/raw_features_*_O3*.txt` at `b082c67`
+(v26.2; unchanged since v26.1; gcc `-O3`, scalar kernels), every hash
+matching. Measured 2026-12-13
 (rustc 1.100.0), when the learning step's squares were narrowed.
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |

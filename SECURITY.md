@@ -29,15 +29,16 @@ credits the reporter unless they prefer otherwise.
 The library contains no `unsafe` code (`#![forbid(unsafe_code)]` enforces this), so
 memory-safety defects should not be possible in it. The repository's test tooling
 that calls C through FFI (`tests/glibc_rand.rs`, `ci/fuzz-diff`) does use `unsafe`;
-it is never published or linked into the crate. In scope:
+it is never compiled into the library: `tests/glibc_rand.rs` is an integration
+test, and `ci/fuzz-diff` is not published. In scope:
 
 - a panic reachable through the public API, which would halt firmware built on the
   crate;
 - wrong results for inputs the API accepts, where they break a documented guarantee.
 
-tinymind-rs reproduces tinymind's arithmetic bit for bit, so a defect may come from
+tinymind-rs reproduces tinymind (C++)'s arithmetic bit for bit, so a defect may come from
 the C++ library itself. If it does, please also report it to
-[tinymind](https://github.com/danmcleran/tinymind/security/advisories/new).
+[tinymind (C++)](https://github.com/danmcleran/tinymind/security/advisories/new).
 
 Out of scope: numerical accuracy of a trained model, and the `xor` example binary,
 which is a demonstration rather than hardened code. Reports about them are still

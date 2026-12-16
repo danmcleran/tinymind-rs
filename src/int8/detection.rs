@@ -343,7 +343,11 @@ impl<
         }
     }
 
-    /// An int8 score dequantized.
+    /// An int8 score dequantized: `score_scale * (score - score_zero_point)`.
+    ///
+    /// The subtraction wraps in `i32`, which only a zero point near the
+    /// `i32` rails (outside the C++ contract) can reach; an int8 zero point
+    /// never wraps.
     pub fn dequantize_score(&self, score: i8) -> f32 {
         // Wrapping: a zero point near the `i32` rails overflows (undefined
         // in the C++; equivalence rule 9). The importers write int8 ones.
