@@ -660,8 +660,8 @@ class ExportedModel:
 
     def verify(self, X, crate_dir: Optional[str] = None, target_dir: Optional[str] = None) -> dict:
         """Build the module with cargo against the `tinymind` crate (default:
-        this repository) and check that both forms, the pool walk and the
-        nested ifs, are bit-exact with predict_raw / predict, and
+        this repository) and check that all three forms, the pool walk, the
+        nested ifs and the packed trees, are bit-exact with predict_raw / predict, and
         quantize_features with FeatureQuant.quantize. Raises AssertionError on
         any difference. target_dir (a cargo target directory) lets several
         verifications share one build of the crate."""

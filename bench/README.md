@@ -1095,11 +1095,11 @@ Cycles for one prediction (median of 33), first held-out sample.
 | Gradient boosting, pool walk (pool copied to SRAM) | 7,724 | does not fit |
 | Gradient boosting, nested `if`s | 1,679 (17 µs) | 2,627 (82 µs) |
 | Random forest, pool walk / nested `if`s | 2,050 / 461 | 3,936 / 820 |
-| Gradient boosting / random forest, packed trees (`trees-compact` image) | 6,876 / 1,949 | 8,223 / 2,176 |
+| Gradient boosting / random forest, packed trees (`trees-compact` image) | 6,876 / 1,949 | 11,810 / 3,092 (opt-level s; 8,223 / 2,176 at 3) |
 | First 36 trees (256 nodes, 3 KB): flash / SRAM copy | 3,955 / 3,363 | 6,586 / 6,170 |
 | `quantize_features` (13 float divisions) | 535 | 9,304 |
 | Flash (text), whole image | 56,084 B | 32,384 B (opt-level s) |
-| Flash (text), `trees-compact` image | 31,484 B | 30,156 B |
+| Flash (text), `trees-compact` image | 31,484 B | 19,848 B (opt-level s; 30,156 B at 3) |
 
 - **Where the model is.** The node pools are immutable `static`s, so
   cortex-m-rt's linker script puts them in `.rodata`, in flash (the
@@ -1121,13 +1121,14 @@ Cycles for one prediction (median of 33), first held-out sample.
   its 7,560 B pool, and 645 B for the forest (100 nodes of 6 bytes, `i16`
   thresholds, and 45 `i8` leaves) against 2,580 B. For the gradient-boosting
   model the packed walk takes 21% fewer cycles than the pool walk on the
-  F411, 54% fewer on the L031 and 17% fewer on the H753; for the forest 5%
-  and 45% fewer, and 11% more on the H753. LLVM inlines each tree's walk
+  F411, 34% fewer on the L031 (both at opt-level s there) and 17% fewer on
+  the H753; for the forest 5% and 21% fewer, and 11% more on the H753. LLVM inlines each tree's walk
   into `forward_compact`, as the C++ policy's `eval` is inlined per tree:
   8.8 KB of code for the 90-tree model. With the walk `#[inline(never)]` the
-  image is 6.0 KB smaller (F411 25,484 B, L031 25,472 B) but the walk takes
-  32-42% more cycles (F411 9,103 / 2,340, L031 11,683 / 2,840, H753 6,165 /
-  1,596), slower than the pool walk on the F411 and the H753, so the library
+  image is 6.0 KB smaller on the F411 and 4.7 KB on the L031 at opt-level 3
+  (25,484 B, 25,472 B) but the walk takes 32-42% more cycles for the
+  gradient-boosting model and 13-31% more for the forest (F411 9,103 / 2,340,
+  L031 11,683 / 2,840, H753 6,165 / 1,596), slower than the pool walk on the F411 and the H753, so the library
   leaves the choice to the compiler.
 
 ### NUCLEO-H753ZI (Cortex-M7)

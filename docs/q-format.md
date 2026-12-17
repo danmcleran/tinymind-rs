@@ -28,7 +28,7 @@ pub type Q8_8 = QValue<i16, 8>;
 
 The C++ `QValue<FixedBits, FractionalBits>` chooses its storage type from the bit counts at compile time. Stable Rust cannot compute a type from const-generic arithmetic, so in Rust the storage type is an explicit parameter. A macro generates the methods and operators for each storage type, the same way the Rust standard library implements its integer methods.
 
-Any `FRAC` from 1 to one less than the storage width compiles (an invalid one is a compile-time error), but tanh, sigmoid and the `DenseHead` softmax exist only for the formats this port has lookup tables for: `Q16_16` and `Q8_8`. Using them on another format is a compile error, as it is in C++ when the matching table is not compiled in.
+Any `FRAC` from 1 to one less than the storage width compiles (an invalid one is a compile-time error), but tanh and sigmoid exist only for the formats this port has lookup tables for (`Q16_16`, `Q8_8`, and both in `Saturating`), and the `DenseHead` softmax only for plain `Q16_16` and `Q8_8`. Using them on another format is a compile error, as it is in C++ when the matching table is not compiled in.
 
 ## Arithmetic
 
@@ -43,15 +43,18 @@ The port implements tinymind (C++)'s default policies, `TruncatePolicy` and `Wra
 | `a.mul_round_toward_zero(b)` | As `a * b`, but the product is rounded toward zero instead of floored (C++ `multiplyRoundTowardZero`); SGD uses it for the momentum terms |
 | `a.mul_round_nearest(b)` | As `a * b`, but the product is rounded to nearest, ties away from zero, instead of floored (C++ `multiplyRoundNearest`); SGD uses it for the step `learning rate * gradient` |
 | `a.div_int(n)` | Division by a whole number, computed in `i64`; not the same as `a / QValue::from_int(n)` |
+| `a.mul_int(n)` | Exact product in `i64`, wrapped to the storage type (C++ `QValue * int`) |
 | `QValue::from_int(n)` | `n` truncated to the integer bits: in Q8.8, 200 becomes -56 |
 | comparisons | On the raw integer |
 | `a.sqrt()` (trait `Sqrt`) | Floor of the exact root: integer Newton iteration on `raw << FRAC` in the wide type; 0 for zero and negative values |
 
 `Display` prints the raw integer, as the C++ `operator<<` does.
 
+`QValueRoundUp<S, FRAC>` is the same type with tinymind (C++)'s `RoundUpPolicy`: only `*` differs, rounding the product to nearest, ties up.
+
 ## Saturating arithmetic
 
-`Saturating<Q>` wraps a `QValue` or `QValueRoundUp` and gives tinymind (C++)'s `MinMaxSaturatePolicy`: every result that would leave the storage range is clamped to its minimum or maximum instead of wrapping. It works like `std::num::Saturating`: build one as `Saturating(Q8_8::from_int(3))` and read the inner value as `.0`. It implements `Scalar`, so every network, optimizer and layer type takes it as its value type, as in C++, where the policy is a `QValue` template parameter.
+`Saturating<Q>` wraps a `QValue` or `QValueRoundUp` and gives tinymind (C++)'s `MinMaxSaturatePolicy`: every result that would leave the storage range is clamped to its minimum or maximum instead of wrapping. It works like `std::num::Saturating`: build one as `Saturating(Q8_8::from_int(3))` and read the inner value as `.0`. It implements `Scalar`, so the networks, the optimizers (built with `new`: their `Default` values are for the plain formats), `PrototypeHead`, and `DenseHead` with `SquaredErrorLoss` take it as their value type. The softmax head and `int8::train`'s deltas do not.
 
 | Operation | Behaviour |
 |---|---|
@@ -59,7 +62,7 @@ The port implements tinymind (C++)'s default policies, `TruncatePolicy` and `Wra
 | `a * b` | The wide product clamped to the range times `2^FRAC`, then rounded as the inner type rounds (floored for `QValue`, half up for `QValueRoundUp`) |
 | `a.mul_round_toward_zero(b)`, `a.mul_round_nearest(b)` | The same clamp, then the rounding of the plain method |
 | `a / b` | `(a × 2^FRAC) / b` truncated toward zero, then clamped; `a / 0` as for `QValue` |
-| `a.mul_int(n)`, `a.div_int(n)` | The exact result clamped |
+| `a.mul_int(n)`, `a.div_int(n)` | The exact result clamped; `div_int` by zero as `a / 0` |
 | `a.sqrt()`, comparisons, `Display` | As the inner type |
 
 In Q8.8, `100 * 2` is the format's maximum, `0x7FFF` raw, where the plain type gives -56. Tanh and sigmoid read the same tables as the plain formats, so `Saturating<Q16_16>` and `Saturating<Q8_8>` have them too. The inner type's constructors (`from_int`, `from_raw`) wrap, as the C++ constructors do.

@@ -99,8 +99,9 @@ pub struct QStateSpace1D<'a, const C: usize> {
 ///
 /// so the input decides how much of itself enters the state: the selectivity
 /// a Mamba-style model adds to a fixed recurrence, here a clamped affine
-/// with no lookup table. The gate is computed in Q15 (32767 stands for 1):
-/// `gate` holds `wg` times the input scale times 2^15, `gate_bias` holds
+/// with no lookup table. The gate is computed in Q15 (1.0 is 2^15) and
+/// clamped to [0, 32767], so a fully open gate passes 32767/32768 of the
+/// drive: `gate` holds `wg` times the input scale times 2^15, `gate_bias` holds
 /// `bg` times 2^15, and the gated drive is `(b_term * g + 2^14) >> 15`.
 ///
 /// ```

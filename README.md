@@ -61,7 +61,8 @@ break it. What it covers:
   trainable dense head and a nearest-class-mean head), and int8 anomaly scores
   (k-means with an on-device trainer, Gaussian mixtures with diagonal or full
   covariance matrices).
-- **Other models:** quantized decision trees and gradient-boosted ensembles,
+- **Other models:** quantized decision trees and gradient-boosted ensembles
+  (over a node pool, or packed as tinymind (C++)'s compact policy packs them),
   Q-learning (tabular or with a deep Q-network), and LSTM networks (in Q16.16,
   Q8.8, `f32` or `f64`).
 
@@ -154,11 +155,11 @@ the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and 
 
 ```toml
 [dependencies]
-tinymind = "0.4.4"
+tinymind = "0.4.5"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.4.4", features = ["std"] }
+# tinymind = { version = "0.4.5", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.4.4", features = ["libm"] }
+# tinymind = { version = "0.4.5", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
@@ -800,9 +801,10 @@ the int8 quantization tiers, SIMD backends, and so on.
   and int16 thresholds, ties, inputs on the thresholds).
   `tests/imported_trees_golden.rs` checks the imported-trees example against
   the tinymind (C++) runtime running the same models, imported with the
-  tinymind (C++) importer; the packed trees in its modules must equal
-  tinymind (C++)'s `QTreeCompactEval` tables, read from a C++ program built on
-  each header.
+  tinymind (C++) importer. `scripts/compare-with-cpp.sh` and
+  `tools/import_trees/test_parity.py` check that the packed trees in its
+  modules, in 20 more models and in synthetic trees equal tinymind (C++)'s
+  `QTreeCompactEval` tables, read from a C++ program built on each header.
 - `tests/qlearn_sweep.rs` checks the Q-learner against tinymind (C++)'s
   `QLearner`, hashing the whole Q table after every update: the maze as the
   C++ example runs it (in unsigned Q16.16; the port's signed Q16.16 gives the
@@ -899,7 +901,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++)'s on 504 and 48 calibrations; `test_ops.py` checks PAD, MUL and
   CONCATENATION on generated models against TFLite's reference kernels (LiteRT).
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
-  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, int8_on_device_training, int8 xor, GBDT) with the flags their
+  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
   example does, runs both sides, and compares every output file (326 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
@@ -909,8 +911,8 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `tests/qformat_oracle.rs`, ported from tinymind (C++)'s qformat oracle, checks every
   `QValue` operation against an exact reference: edge values and a fixed-seed
   sample for nine formats, and every operand pair for Q8.8 (about 34 billion
-  checks, run in CI with overflow checks on), for `QValue`, `QValueRoundUp` and
-  both in `Saturating`. A nightly job reruns the sample with
+  checks for each of `QValue`, `QValueRoundUp` and both in `Saturating`, run
+  in CI with overflow checks on). A nightly job reruns the sample with
   a fresh seed.
 - Kani proofs (`src/kani_proofs.rs`) check, for every input, that the
   `QValue` operations match their definitions (division: that it never panics),
@@ -921,7 +923,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   place too), padding and concatenation (in slices too), the
   tables, the softmax, the int8 LSTM and GRU cells, both FFTs (for any samples
   and twiddle tables), the trees, the Q-learner, the deep Q-network and the LSTM
-  network never panic, that small Q8.8 fine-tuning heads never panic and keep every
+  network never panic, that a packed tree that passes its validity check
+  always ends at one of its leaves, that small Q8.8 fine-tuning heads never panic and keep every
   class count within its cap, that the softmax's exp stays in [0, 1] and is 0
   at or below -6, that pooling's divide rounds half away from zero, that the FFT's
   Q1.15 multiply floors and its magnitudes saturate only where they must,
