@@ -1303,7 +1303,7 @@ shift) pairs are `&'a SsmCoefficients<C>` (`multiplier`, `shift` arrays) for
 plus `gate_bias: &[i32; C]`. The state is a plain `[i32; C]` (no
 `QSSMState` type: `forward` zeroes it, a stream starts from zeros). One
 private `Core::step` with a gate closure (identity for LTI). Sums the C++
-leaves to UB wrap; clamps are two `if`s; gated product in i64 then `as i32`
+leaves to UB wrap; output clamps are two `if`s (the gate uses `clamp(0, GATE_ONE)`: constant bounds, cannot panic; clippy's manual_clamp asked for it); gated product in i64 then `as i32`
 (|gated| <= |b_term|). Builders: `build_ssm_params(&a, &b, &c, Option<&d>,
 x, s, y) -> SsmParams { a, b, c, d: Option }` (`(r * x) / s` in f64, the C++
 order) and `build_selective_gate_params(&wg, &bg, x) -> (gate, bias)` (bias
