@@ -15,27 +15,54 @@ Documentation, including the API reference: <https://danmcleran.github.io/tinymi
 
 ## Status
 
-The port covers Q16.16 and Q8.8 arithmetic, ReLU, linear and
-lookup-table tanh and sigmoid activations, floating-point (`f32`, `f64`) networks
-trained with SGD or tinymind (C++)'s floating-point Adam and RMSprop (tanh,
-sigmoid, `pow` and `sqrt` from the math library: feature `std`, or `libm`
-without std), trainable networks with up to seven hidden layers (SGD with
-momentum, Adam or RMSprop, optional gradient clipping, L2 weight decay and a
-step-decay learning-rate schedule, plus early stopping and scheduled sampling for the training loop) and inference-only
-networks of the same depths that are just their weights, int8
-affine-quantized inference (the TFLite/CMSIS-NN model: requantizer, dense layer,
-2D convolution (standard, depthwise and pointwise; dilated, grouped or with a
-depth multiplier; transposed, for upsampling), pooling (also padded),
-elementwise addition (for residual connections), subtraction, multiplication,
-maximum and minimum, either with a broadcast scalar or per-channel operand,
-PReLU, padding (along the channels too), concatenation of any
-number of inputs, the maximum and arg-max along an axis, quantized
-ReLU, activation tables, a softmax that is bit-exact with TFLite's, LSTM and
-GRU cells, TFLite's integer LSTM over a whole sequence and SVDF, slices,
-transposes, nearest and bilinear resizing, batched matrix products, int4 weights packed two per byte, palettized weights (1- to 7-bit
-indices into tables of int8 values, as TFLite Micro's LUT compression), weight
-blobs (a generated model's trained values bound at run time from one byte
-image, tinymind (C++)'s format), and radix-2 FFTs on 16-bit samples, complex or real-input), TFLite's 16x8 scheme (int16 activations with int8 weights: dense, convolution and depthwise layers with `i64` or `i32` biases, max and average pooling, addition, activation tables, softmax, and TFLite Micro's int16 sigmoid, tanh and softmax), SSD detection post-processing (TFLite's, with TFLite Micro's results), FOMO centroid detection (a softmax over every grid cell's classes and an integer decoder that groups the cells into objects), on-device training of a frozen int8 network (backward passes, sparse SGD in `f32`, `f64` or fixed point), test-time adaptation of int8 convolutions to a drifting input (integer only), a fixed-point log-mel spectrogram and MFCC front end, TensorFlow Lite Micro's micro_speech audio front end (its features bit for bit), uncertainty gating for int8 and int16 classifiers (margin and probability scores, conformal and streaming thresholds, an abstention gate, and a temporal score over a stream that combines divergence, feature drift, class flips and confidence with fitted integer weights), int8 anomaly scores (k-means, with a trainer that learns the clusters on the device, and Gaussian mixtures with diagonal or full covariance matrices), quantized decision trees and gradient-boosted ensembles, Q-learning (tabular, or with a deep Q-network), LSTM recurrent networks (in Q16.16, Q8.8, `f32` or `f64`), and head-only fine-tuning: a trainable dense head and a nearest-class-mean head that adapt a frozen model on the device from a few labelled samples. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
+tinymind-rs is a partial port of tinymind (C++), and every ported path is
+checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may
+break it. What it covers:
+
+- **Arithmetic and activations:** Q16.16 and Q8.8 fixed point; ReLU, linear,
+  and lookup-table tanh and sigmoid.
+- **Networks and training:** trainable networks with up to seven hidden layers
+  (SGD with momentum, Adam or RMSprop; optional gradient clipping, L2 weight
+  decay and a step-decay learning-rate schedule; early stopping and scheduled
+  sampling for the training loop), inference-only networks of the same depths
+  that are just their weights, and floating-point (`f32`, `f64`) networks
+  trained with SGD or tinymind (C++)'s floating-point Adam and RMSprop (tanh,
+  sigmoid, `pow` and `sqrt` from the math library: feature `std`, or `libm`
+  without std).
+- **Int8 inference** in the TFLite/CMSIS-NN affine model: the requantizer and
+  dense layers; 2D convolution (standard, depthwise and pointwise; dilated,
+  grouped or with a depth multiplier; transposed, for upsampling); pooling
+  (also padded); elementwise addition (for residual connections), subtraction,
+  multiplication, maximum and minimum, also with a broadcast scalar or
+  per-channel operand; PReLU, padding (along the channels too), concatenation
+  of any number of inputs, slices, transposes, nearest and bilinear resizing
+  and batched matrix products; the maximum and arg-max along an axis;
+  quantized ReLU, activation tables and a softmax bit-exact with TFLite's;
+  LSTM and GRU cells, TFLite's integer LSTM over a whole sequence and SVDF;
+  radix-2 FFTs on 16-bit samples, complex or real-input.
+- **Compact weights:** int4 weights packed two per byte, palettized weights
+  (1- to 7-bit indices into int8 tables, as TFLite Micro's LUT compression),
+  and weight blobs (a generated model's trained values bound at run time,
+  tinymind (C++)'s format).
+- **16x8 inference:** TFLite's scheme with int16 activations and int8 weights
+  (dense, convolution and depthwise layers with `i64` or `i32` biases, max
+  and average pooling, addition, activation tables, softmax, and TFLite
+  Micro's int16 sigmoid, tanh and softmax).
+- **Audio front ends:** a fixed-point log-mel spectrogram and MFCCs, and
+  TensorFlow Lite Micro's micro_speech front end (its features bit for bit).
+- **Post-processing:** SSD detection (TFLite's, with TFLite Micro's results),
+  FOMO centroid detection, and uncertainty gating for int8 and int16
+  classifiers (margin and probability scores, conformal and streaming
+  thresholds, an abstention gate, and a temporal score over a stream).
+- **Learning on the device:** training a frozen int8 network (backward passes,
+  sparse SGD in `f32`, `f64` or fixed point), test-time adaptation of int8
+  convolutions to a drifting input (integer only), head-only fine-tuning (a
+  trainable dense head and a nearest-class-mean head), and int8 anomaly scores
+  (k-means with an on-device trainer, Gaussian mixtures with diagonal or full
+  covariance matrices).
+- **Other models:** quantized decision trees and gradient-boosted ensembles,
+  Q-learning (tabular or with a deep Q-network), and LSTM networks (in Q16.16,
+  Q8.8, `f32` or `f64`).
 
 The library is `no_std` by default. The `std` feature adds host-side calibration
 helpers (`int8::calibration`, `int16x8::calibration`) that turn float scales into
