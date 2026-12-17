@@ -8,8 +8,12 @@ thresholds and leaves, the tree classes, the base scores, the output scale and
 the feature grids. Then each output is checked on its own runtime against the
 shared integer reference: tinymind (C++)'s header with g++ under all three of its
 evaluation policies, and the Rust module with cargo in both of its forms (pool
-walk and nested ifs), including quantize_features. Equal references and two
-runtimes that each match theirs make the Rust and the C++ bit-identical.
+walk, nested ifs and packed trees), including quantize_features. Equal
+references and two runtimes that each match theirs make the Rust and the C++
+bit-identical. The packed trees (QTreeCompactEval's tables, which the Rust
+importer packs itself) must equal the C++ build's, read from a program
+compiled against each header, and from a header of synthetic trees that reach
+every type choice and a node shared by two parents.
 
   python3 -I -B tools/import_trees/test_parity.py
 
@@ -118,6 +122,82 @@ def same_integer_model(a, b):
             assert [int(v) for v in getattr(s, f)] == [int(v) for v in getattr(t, f)], f
 
 
+def compact_matches(tmp, header, name, kind, qtrees, cxx_inc):
+    """Our packer's tables equal tinymind (C++)'s detail::QCompactTree tables."""
+    import subprocess
+    src = os.path.join(tmp, name + "_compact.cpp")
+    exe = os.path.join(tmp, name + "_compact")
+    with open(src, "w") as fh:
+        fh.write(RS.compact_dump_cpp(os.path.basename(header), name, kind, len(qtrees)))
+    subprocess.run(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror", "-Wpedantic", "-o", exe, src,
+                    "-I" + os.path.dirname(header)] + ["-I" + d for d in cxx_inc], check=True)
+    cpp = subprocess.run([exe], check=True, capture_output=True, text=True).stdout
+    ours = RS.compact_dump(qtrees)
+    if cpp != ours:
+        diff = next(i for i, (a, b) in enumerate(zip(cpp.splitlines() + [""], ours.splitlines() + [""])) if a != b)
+        raise AssertionError("packed trees differ at line %d: C++ %r, ours %r"
+                             % (diff + 1, (cpp.splitlines() + [""])[diff], (ours.splitlines() + [""])[diff]))
+
+
+def synthetic_trees():
+    """Trees the trained models do not produce, for the packer's type choices:
+    a leaf root, int8 and int16 leaf bounds, int32 leaves, 128 distinct leaves
+    and 128 decision nodes (u16 references), split features 255 and 256 (u8
+    and u16 features), repeated leaves, and a subtree shared by two parents
+    (packed twice, counted once per path)."""
+    T = RS._QTree
+
+    def tree(nodes):
+        t = T()
+        for f, th, l, r, v in nodes:
+            t.feature.append(f)
+            t.threshold.append(th)
+            t.left.append(l)
+            t.right.append(r)
+            t.leaf.append(v)
+        return t
+
+    def leaf(v):
+        return (-1, 0, -1, -1, v)
+
+    def chain(n_internal, leaf_value, feature=0):
+        """A right-leaning chain: node i splits, its left is a leaf."""
+        nodes = []
+        for i in range(n_internal):
+            nodes.append((feature, i - 100, 2 * i + 1, 2 * i + 2, 0))
+            nodes.append(leaf(leaf_value(i)))
+        nodes.append(leaf(leaf_value(n_internal)))
+        return tree(nodes)
+
+    yield tree([leaf(-5)])
+    yield tree([(0, 0, 1, 2, 0), leaf(-128), leaf(127)])
+    yield tree([(1, -3, 1, 2, 0), leaf(-128), leaf(128)])
+    yield tree([(2, 7, 1, 2, 0), leaf(-32768), leaf(32767)])
+    yield tree([(3, 7, 1, 2, 0), leaf(-32769), leaf(5)])
+    yield tree([(255, 1, 1, 2, 0), leaf(4), leaf(4)])
+    yield tree([(256, 1, 1, 2, 0), leaf(1), leaf(2)])
+    yield chain(127, lambda i: i)            # 127 nodes, 128 leaves: u16
+    yield chain(126, lambda i: i % 3)        # 126 nodes, 3 leaves: u8
+    yield chain(127, lambda i: i % 3)        # 127 nodes: u8
+    yield chain(128, lambda i: i % 3)        # 128 nodes: u16
+    # Node 3 is the right child of node 0 and of node 1.
+    yield tree([(0, 0, 1, 3, 0), (1, 5, 2, 3, 0), leaf(9), (2, -5, 4, 5, 0), leaf(1), leaf(9)])
+
+
+def synthetic_header(path, name, trees):
+    rows = ["#pragma once\n#include <cstdint>\n#include \"qtree.hpp\"\nnamespace %s\n{\n" % name,
+            "    typedef int16_t InputType;\n"]
+    for k, t in enumerate(trees):
+        rows.append("    struct Tree%d\n    {\n        static constexpr tinymind::QTreeNode<InputType> nodes[%d] =\n"
+                    "        {\n" % (k, len(t)))
+        for f, th, l, r, v in zip(t.feature, t.threshold, t.left, t.right, t.leaf):
+            rows.append("            { %d, %d, %d, %d, %d },\n" % (f, th, l, r, v))
+        rows.append("        };\n    };\n")
+    rows.append("}\n")
+    with open(path, "w") as fh:
+        fh.write("".join(rows))
+
+
 def main():
     failures = 0
     cases = 0
@@ -148,11 +228,24 @@ def main():
                 assert np.array_equal(c.predict_raw(X), r.predict_raw(X))
                 c.verify(X, include_dirs=cxx_inc)
                 r.verify(X, target_dir=target)
+                compact_matches(tmp, os.path.join(tmp, "m%d.hpp" % k), "m%d" % k, c.kind, r.qtrees, cxx_inc)
                 cases += 1
                 print("case       %-40s %-7s %3d trees  IDENTICAL" % (name, dtype, len(r.qtrees)))
             except Exception as e:  # report every case, then fail
                 failures += 1
                 print("case       %-40s %-7s DIFFERENT: %s" % (name, dtype, e))
+        trees = list(synthetic_trees())
+        header = os.path.join(tmp, "synthetic.hpp")
+        synthetic_header(header, "synthetic", trees)
+        try:
+            compact_matches(tmp, header, "synthetic", "vote", trees, cxx_inc)
+            types = sorted({(c.ref_type, c.feature_type, c.leaf_type) for c in map(RS._compact, trees)})
+            print("case       %-40s %3d trees  IDENTICAL (%s)"
+                  % ("synthetic packed trees", len(trees), ", ".join("/".join(t) for t in types)))
+            cases += 1
+        except Exception as e:
+            failures += 1
+            print("case       %-40s DIFFERENT: %s" % ("synthetic packed trees", e))
     print("%d models identical, %d different" % (cases, failures))
     return 1 if failures else 0
 

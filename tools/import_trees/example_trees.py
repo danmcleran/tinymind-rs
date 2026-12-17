@@ -12,12 +12,17 @@
   python3 -I tools/import_trees/example_trees.py --data-rust examples/common/imported_trees_data.rs
   python3 -I tools/import_trees/example_trees.py --model gbdt --cpp gbdt.hpp   # tinymind (C++)'s importer
   python3 -I tools/import_trees/example_trees.py --data-cpp trees_data.hpp
+  python3 -I tools/import_trees/example_trees.py --model gbdt --compact-dump ours.txt
+  python3 -I tools/import_trees/example_trees.py --model gbdt --compact-cpp gbdt.hpp > dump.cpp
 
 --data-* writes the held-out 30% (54 samples) for the example programs.
 --cpp runs tinymind (C++)'s own importer (apps/import_trees, from TINYMIND_DIR,
 default ../tinymind) on the same model; scripts/compare-with-cpp.sh runs that
 header on the tinymind (C++) runtime and byte-compares the output with the Rust
-example's. Training is deterministic (fixed random_state), so with the same
+example's. --compact-dump prints the packed tables this repo's importer
+writes (QTreeCompactEval's), and --compact-cpp a C++ program that prints
+tinymind (C++)'s own; the compare script checks they are equal. Training is
+deterministic (fixed random_state), so with the same
 scikit-learn version the generated files are reproducible.
 
 The Wine data ships with scikit-learn (UCI Machine Learning Repository,
@@ -107,17 +112,32 @@ def main():
     ap.add_argument("--cpp", help="write a C++ header with tinymind (C++)'s importer")
     ap.add_argument("--data-rust", help="write the test samples as a Rust module")
     ap.add_argument("--data-cpp", help="write the test samples as a C++ header")
+    ap.add_argument("--compact-dump", help="print every tree's packed table (this repo's packer)")
+    ap.add_argument("--compact-cpp", metavar="HEADER",
+                    help="write a C++ program printing tinymind (C++)'s packed tables for the "
+                         "--cpp header HEADER (to stdout)")
     a = ap.parse_args()
     if a.data_rust:
         write_data(a.data_rust, True)
     if a.data_cpp:
         write_data(a.data_cpp, False)
-    if not (a.rust or a.cpp):
+    if not (a.rust or a.cpp or a.compact_dump or a.compact_cpp):
         return
     m, dtype, Xtr, Xte, yte = trained(a.model)
+    ours = load(os.path.join(HERE, "tinymind_import_trees.py"), "tinymind_import_trees")
+    if a.compact_dump or a.compact_cpp:
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            e = ours.export_trees(m, Xtr, os.path.join(tmp, "m.rs"), a.model,
+                                  quant=ours.FeatureQuant.from_data(Xtr, dtype))
+        if a.compact_dump:
+            with open(a.compact_dump, "w") as fh:
+                fh.write(ours.compact_dump(e.qtrees))
+        if a.compact_cpp:
+            print(ours.compact_dump_cpp(a.compact_cpp, a.model, e.kind, len(e.qtrees)), end="")
+        return
     if a.rust:
-        mod = load(os.path.join(HERE, "tinymind_import_trees.py"), "tinymind_import_trees")
-        e = mod.export_trees(m, Xtr, a.rust, a.model, quant=mod.FeatureQuant.from_data(Xtr, dtype))
+        e = ours.export_trees(m, Xtr, a.rust, a.model, quant=ours.FeatureQuant.from_data(Xtr, dtype))
     if a.cpp:
         tm = os.environ.get("TINYMIND_DIR", os.path.join(ROOT, "..", "tinymind"))
         mod = load(os.path.join(tm, "apps", "import_trees", "tinymind_import_trees.py"), "tinymind_import_trees_cpp")

@@ -29,7 +29,7 @@ use tinymind::qlearn;
 use tinymind::rand::GlibcRand;
 use tinymind::recurrent::LstmNetwork;
 use tinymind::training::{EarlyStopping, Scheduled, ScheduledSampling, StepDecay, WeightDecay};
-use tinymind::tree::{self, QDecisionTree, QGbdt, QTreeNode};
+use tinymind::tree::{self, QCompactTree, QCompactTreeNode, QDecisionTree, QGbdt, QTreeNode};
 
 use tinymind::{
     Activation, Adam, AdamFloat, Dense, InferenceDense, InferenceNetwork, InferencePerceptron,
@@ -1870,6 +1870,36 @@ fn trees<T: Copy + Into<i32>>(threshold: T, input: T) {
         base_score: if black_box(true) { Some(&base) } else { None },
     };
     black_box((g.forward(&x), g.predict(&x), g.is_valid()));
+    // Packed trees in both reference widths, every field and the root opaque
+    // (references and features out of range, back edges).
+    let small = QCompactTreeNode {
+        feature: black_box(0u8),
+        threshold: black_box(threshold),
+        left: black_box(1u8),
+        right: black_box(0x80u8),
+    };
+    let small_nodes: [QCompactTreeNode<u8, T, u8>; 4] = black_box([small; 4]);
+    let small_leaves: [i8; 3] = black_box([0; 3]);
+    let c = QCompactTree::<'_, u8, T, u8, i8, 4, 3, 3> {
+        nodes: &small_nodes,
+        leaves: &small_leaves,
+        root: black_box(0),
+    };
+    black_box((c.predict(&x), c.is_valid()));
+    let wide = QCompactTreeNode {
+        feature: black_box(0u16),
+        threshold: black_box(threshold),
+        left: black_box(1u16),
+        right: black_box(0x8000u16),
+    };
+    let wide_nodes: [QCompactTreeNode<u16, T, u16>; 4] = black_box([wide; 4]);
+    let wide_leaves: [i32; 3] = black_box([0; 3]);
+    let w = QCompactTree::<'_, u16, T, u16, i32, 4, 3, 3> {
+        nodes: &wide_nodes,
+        leaves: &wide_leaves,
+        root: black_box(0),
+    };
+    black_box((w.predict(&x), w.is_valid()));
 }
 
 /// An environment whose answers the optimiser cannot see: any number of valid
@@ -2209,6 +2239,7 @@ pub extern "C" fn _start() -> ! {
     black_box((
         imported_trees::predict(&q),
         imported_trees::predict_inline(&q),
+        imported_trees::predict_compact(&q),
     ));
     black_box(imported_cnn::forward(&black_box([[[0i8; 1]; 12]; 12])));
     black_box(imported_cnn_flat::forward(&black_box([[[0i8; 2]; 11]; 9])));
@@ -2476,6 +2507,7 @@ pub extern "C" fn _start() -> ! {
     black_box((
         imported_forest::predict(&f),
         imported_forest::predict_inline(&f),
+        imported_forest::predict_compact(&f),
     ));
     black_box(imported_trees::quantize_features(&black_box(
         [0.0; imported_trees::NUM_FEATURES],

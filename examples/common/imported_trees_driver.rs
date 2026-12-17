@@ -68,6 +68,18 @@ macro_rules! run_model {
                 "{} sample {s}: forms differ",
                 $name
             );
+            assert_eq!(
+                raw,
+                $m::forward_compact(&q),
+                "{} sample {s}: forms differ",
+                $name
+            );
+            assert_eq!(
+                class,
+                $m::predict_compact(&q),
+                "{} sample {s}: forms differ",
+                $name
+            );
             correct += usize::from(class == label);
             writeln!(
                 out,
@@ -88,6 +100,7 @@ macro_rules! run_model {
             }
             let raw = $m::forward(&q);
             assert_eq!(raw, $m::forward_inline(&q), "{}: forms differ", $name);
+            assert_eq!(raw, $m::forward_compact(&q), "{}: forms differ", $name);
             raw.iter().for_each(|&v| fnv(&mut hash, v));
             fnv(&mut hash, $m::predict(&q) as i32);
         }

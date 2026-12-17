@@ -7,6 +7,21 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- Packed decision trees (`tree::QCompactTree`, `tree::QCompactTreeNode`,
+  `tree::CompactRef`), tinymind (C++)'s `QTreeCompactEval` table: decision
+  nodes only, in pre-order, and each distinct leaf value once, in the
+  narrowest types that hold them (4 bytes a node for trees of up to 127 nodes
+  with `i8` thresholds). `is_valid` is a `const fn`; a malformed table is
+  total (a back edge, or a reference or feature out of range, ends the walk
+  with 0). The tree importer packs every tree as the C++ does at compile time
+  and writes `forward_compact` and `predict_compact` beside the pool walk and
+  the nested `if`s. Its tables equal the C++ build's for the example's two
+  models, `test_parity.py`'s 20 and synthetic trees that reach every type
+  choice; a Kani proof shows a table `is_valid` accepts always ends at one of
+  its leaves.
+
 ## [0.4.4] - 2026-12-16
 
 ### Added

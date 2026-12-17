@@ -120,6 +120,11 @@ Cycle counts are the median of 33 warm runs.
   every raw output and class must equal the host's (`EXPECT_HASH` in
   `src/trees.rs`). Both forms are timed, and the pool walk is timed from flash
   and from a copy in SRAM. The L031 image is built at `opt-level = "s"` to fit.
+- **`trees-compact`**: the same two models in their packed form alone
+  (`forward_compact`/`predict_compact`, tinymind (C++)'s `QTreeCompactEval`),
+  in an image of their own so its size is the packed trees' without the pools
+  or the nested `if`s. Same samples and the same hash as `trees` (the forms
+  give the same outputs).
 - **`kws`**: tinymind (C++)'s KWS-shaped int8 CNN from its framework comparison
   (20x20x1 input, conv 3x3x8 and pointwise layers with per-channel
   requantizers, 2x2 max pool, 3x3 depthwise, global average pool, a 16-10 dense
@@ -1090,9 +1095,11 @@ Cycles for one prediction (median of 33), first held-out sample.
 | Gradient boosting, pool walk (pool copied to SRAM) | 7,724 | does not fit |
 | Gradient boosting, nested `if`s | 1,679 (17 µs) | 2,627 (82 µs) |
 | Random forest, pool walk / nested `if`s | 2,050 / 461 | 3,936 / 820 |
+| Gradient boosting / random forest, packed trees (`trees-compact` image) | 6,876 / 1,949 | 8,223 / 2,176 |
 | First 36 trees (256 nodes, 3 KB): flash / SRAM copy | 3,955 / 3,363 | 6,586 / 6,170 |
 | `quantize_features` (13 float divisions) | 535 | 9,304 |
 | Flash (text), whole image | 56,084 B | 32,384 B (opt-level s) |
+| Flash (text), `trees-compact` image | 31,484 B | 30,156 B |
 
 - **Where the model is.** The node pools are immutable `static`s, so
   cortex-m-rt's linker script puts them in `.rodata`, in flash (the
@@ -1109,6 +1116,19 @@ Cycles for one prediction (median of 33), first held-out sample.
 - **Placement.** The same gradient-boosting walk measured 14,044 cycles on the
   L031 in an image that differed only in an extra test; as with the int8 MLP,
   the M0+ with one wait state is sensitive to code placement.
+- **Packed trees.** The packed tables are 2,512 B for the gradient-boosting
+  model (270 decision nodes of 4 bytes and 358 distinct `i32` leaves) against
+  its 7,560 B pool, and 645 B for the forest (100 nodes of 6 bytes, `i16`
+  thresholds, and 45 `i8` leaves) against 2,580 B. For the gradient-boosting
+  model the packed walk takes 21% fewer cycles than the pool walk on the
+  F411, 54% fewer on the L031 and 17% fewer on the H753; for the forest 5%
+  and 45% fewer, and 11% more on the H753. LLVM inlines each tree's walk
+  into `forward_compact`, as the C++ policy's `eval` is inlined per tree:
+  8.8 KB of code for the 90-tree model. With the walk `#[inline(never)]` the
+  image is 6.0 KB smaller (F411 25,484 B, L031 25,472 B) but the walk takes
+  32-42% more cycles (F411 9,103 / 2,340, L031 11,683 / 2,840, H753 6,165 /
+  1,596), slower than the pool walk on the F411 and the H753, so the library
+  leaves the choice to the compiler.
 
 ### NUCLEO-H753ZI (Cortex-M7)
 
@@ -1163,6 +1183,7 @@ Gaussian score 1.1% more, with the library unchanged.
 | Fine-tuning: whole adaptation, 900 steps | 3,842,932 | - | - | 8,173,070 | 2.13 |
 | Gradient-boosting trees: pool from flash / nested `if`s | 5,522 / 814 | - | - | 8,708 / 1,679 | 1.58 / 2.06 |
 | Random forest: pool / nested `if`s | 1,265 / 252 | - | - | 2,050 / 461 | 1.62 / 1.83 |
+| Gradient boosting / random forest: packed trees | 4,590 / 1,410 | - | - | 6,876 / 1,949 | 1.50 / 1.38 |
 | Trees: input quantisation | 472 | - | - | 535 | 1.13 |
 | Trees: 36-tree subset from flash / from an SRAM copy | 2,359 / 2,396 | - | - | 3,955 / 3,363 | 1.68 / 1.40 |
 | Anomaly demo: training step / detection | 3,583 / 736 | - | - | 8,489 / 1,611 | 2.37 / 2.19 |
