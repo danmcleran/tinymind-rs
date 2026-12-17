@@ -1990,6 +1990,22 @@ for model in gbdt forest; do
     status=1
   fi
 done
+# The packed trees (QTreeCompactEval) the Rust modules carry: this repo's
+# packer against tinymind's compile-time tables, read from a program built on
+# each header.
+for model in gbdt forest; do
+  "$PYTHON" -I -B "$ROOT/tools/import_trees/example_trees.py" --model "$model" --compact-dump "$TMP/trees/${model}_compact_rust.txt"
+  "$PYTHON" -I -B "$ROOT/tools/import_trees/example_trees.py" --model "$model" --compact-cpp "$model.hpp" > "$TMP/trees/${model}_compact.cpp"
+  g++ -O2 -Wall -Wextra -Werror -Wpedantic -o "$TMP/trees/${model}_compact" "$TMP/trees/${model}_compact.cpp" \
+    -I"$TMP/trees" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" -DTINYMIND_ENABLE_FLOAT=1
+  "$TMP/trees/${model}_compact" > "$TMP/trees/${model}_compact_cpp.txt"
+  if cmp -s "$TMP/trees/${model}_compact_cpp.txt" "$TMP/trees/${model}_compact_rust.txt"; then
+    same "imported_trees $model packed trees (QTreeCompactEval tables)"
+  else
+    echo "DIFFERENT  imported_trees $model packed trees (QTreeCompactEval tables)"
+    status=1
+  fi
+done
 "$PYTHON" -I -B "$ROOT/tools/import_trees/example_trees.py" --data-rust "$TMP/trees/data.rs"
 if cmp -s "$TMP/trees/data.rs" "$ROOT/examples/common/imported_trees_data.rs"; then
   same "imported_trees examples/common/imported_trees_data.rs (regenerated)"

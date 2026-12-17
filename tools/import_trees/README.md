@@ -45,16 +45,18 @@ Then in the Rust crate:
 mod my_model;
 
 let q = my_model::quantize_features(&x);   // [f32; NUM_FEATURES] -> the integer grid
-let class = my_model::predict(&q);         // or predict_inline(&q)
+let class = my_model::predict(&q);         // or predict_inline(&q), predict_compact(&q)
 let raw = my_model::forward(&q);           // votes, raw scores or the regression sum
 ```
 
-Every module has two forms of the same trees, with the same results:
+Every module has three forms of the same trees, tinymind (C++)'s three
+evaluation policies, with the same results:
 
 | Form | What it is | Trade-off |
 |---|---|---|
 | `forward`, `predict` | The node pool walked by `tinymind::tree` (`QGbdt`, or one `QDecisionTree` per voting tree) | Smaller: 12 bytes per node and one shared loop |
-| `forward_inline`, `predict_inline` | Every tree compiled to nested `if`s (tinymind (C++)'s `QTreeInlineEval`) | Faster: compares against constants; code grows with the node count |
+| `forward_inline`, `predict_inline` | Every tree compiled to nested `if`s (tinymind (C++)'s `QTreeInlineEval`) | Fastest: compares against constants; code grows with the node count |
+| `forward_compact`, `predict_compact` | Each tree packed into a `tinymind::tree::QCompactTree` (tinymind (C++)'s `QTreeCompactEval`): decision nodes only, in pre-order, and each distinct leaf value once, in the narrowest types that hold them | Smallest tables: 4 bytes per node for trees of up to 127 nodes on an 8-bit grid |
 
 What `forward` returns depends on the model:
 
@@ -115,14 +117,20 @@ cargo run --release --example imported_trees
   zero; int8, uint8, int16 and integer grids) exported by both importers. Every integer must be identical:
   nodes, thresholds, leaves, tree classes, base scores, output scale, grids.
   Then tinymind (C++)'s header is compiled with g++ and run under its three
-  evaluation policies, and the Rust module is built with cargo and run in both
-  forms; each must equal the shared integer reference on every sample,
+  evaluation policies, and the Rust module is built with cargo and run in all
+  three forms; each must equal the shared integer reference on every sample,
   including `quantize_features`. Planted defects in the Rust generator (`<` for
-  `<=`, swapped children, a rounding change) each fail it.
+  `<=`, swapped children, a rounding change) each fail it. The packed trees
+  must equal tinymind (C++)'s `QTreeCompactEval` tables, which a C++ program
+  built on each header prints, for every model and for synthetic trees that
+  reach every type choice (leaf roots, 128 leaves or nodes, features past 255,
+  `i16` and `i32` leaves, a subtree shared by two parents); planted packer
+  defects (children pushed in the other order, leaves not deduplicated, each
+  type bound off by one) each fail it.
 - `scripts/compare-with-cpp.sh` imports the example's two models with both
   importers, runs tinymind (C++)'s header on its C++ runtime and the Rust module on
   this crate, and byte-compares the outputs; it also regenerates the committed
-  modules and checks they are current. CI runs it with the library versions
-  pinned.
+  modules and checks they are current, and compares the two modules' packed
+  trees with the C++ build's. CI runs it with the library versions pinned.
 - Both of the example's generated modules (the gradient-boosted pool and the
   voting forest) are in the Cortex-M panic gate: no reachable panics.

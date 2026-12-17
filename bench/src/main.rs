@@ -39,6 +39,7 @@ mod kws;
     feature = "features-anomaly",
     feature = "head",
     feature = "trees",
+    feature = "trees-compact",
     feature = "kws",
     feature = "mlperf-kws",
     feature = "mlperf-ic",
@@ -65,6 +66,8 @@ mod sww;
 mod train;
 #[cfg(feature = "trees")]
 mod trees;
+#[cfg(feature = "trees-compact")]
+mod trees_compact;
 #[cfg(feature = "tta")]
 mod tta;
 #[cfg(any(feature = "xor-q16", feature = "xor-q8"))]
@@ -101,6 +104,7 @@ fn main() -> ! {
         feature = "features-anomaly",
         feature = "head",
         feature = "trees",
+        feature = "trees-compact",
         feature = "kws",
         feature = "mlperf-kws",
         feature = "mlperf-ic",
@@ -134,6 +138,8 @@ fn main() -> ! {
     person::run(&mut out);
     #[cfg(feature = "trees")]
     trees::run(&mut out);
+    #[cfg(feature = "trees-compact")]
+    trees_compact::run(&mut out);
     #[cfg(any(feature = "sweeps-a", feature = "sweeps-b"))]
     sweeps::run(&mut out);
     #[cfg(feature = "anomaly")]

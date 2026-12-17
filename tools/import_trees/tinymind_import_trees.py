@@ -31,9 +31,12 @@ model, quantizing features and thresholds, scaling the leaves and measuring
 the base score are tinymind (C++)'s code, unchanged, so a model imported here has
 the same integer trees as the same model imported with tinymind (C++); only the
 output is Rust. The module is integer-only and `no_std`, and gives each model
-two equivalent forms: a node pool walked by `tinymind::tree` (`forward`,
-`predict`), and the same trees compiled to nested `if`s (`forward_inline`,
-`predict_inline`, tinymind (C++)'s QTreeInlineEval).
+three equivalent forms, tinymind (C++)'s three evaluation policies: a node pool
+walked by `tinymind::tree` (`forward`, `predict`; QTreeWalkEval), the same trees
+compiled to nested `if`s (`forward_inline`, `predict_inline`; QTreeInlineEval),
+and each tree packed into a `tinymind::tree::QCompactTree` (`forward_compact`,
+`predict_compact`; QTreeCompactEval, packed here as the C++ packs it at
+compile time).
 
 Supported models:
 
@@ -807,6 +810,155 @@ def _inline_body(t: _QTree, n: int = 0) -> str:
         t.feature[n], t.threshold[n], _inline_body(t, t.left[n]), _inline_body(t, t.right[n]))
 
 
+# tinymind (C++)'s QTreeCompactEval packs each tree at compile time
+# (detail::qtreeShape, detail::qtreeBuildCompact, detail::QCompactTree in
+# cpp/qtree.hpp). Rust cannot pick a table's types from a pool in the type
+# system, so the importer packs here, step for step as the C++ does, and writes
+# the table out. `compact_dump` prints it in the form of the C++ dump program
+# `compact_dump_cpp` writes, which scripts/compare-with-cpp.sh compares.
+
+_COMPACT_MAX_REFS = 32767
+
+
+@dataclass
+class _CompactTree:
+    """One tree packed as QTreeCompactEval packs it."""
+    nodes: List[tuple]     # (feature, threshold, left, right), pre-order
+    leaves: List[int]      # each distinct leaf value once, first visit first
+    root: int              # 0 for a decision root, tag (leaf 0) for a leaf root
+    ref_type: str          # u8 or u16
+    feature_type: str      # u8 or u16
+    leaf_type: str         # i8, i16 or i32
+
+    @property
+    def tag(self) -> int:
+        return 0x80 if self.ref_type == "u8" else 0x8000
+
+
+def _compact(t: _QTree) -> _CompactTree:
+    """Pack tree t (root 0) as QTreeCompactEval does."""
+    # qtreeShape: decision nodes counted once per path, distinct leaf values,
+    # their range, and the largest split feature.
+    internal, values, max_feature, stack = 0, [], 0, [0]
+    while stack:
+        n = stack.pop()
+        if t.feature[n] < 0:
+            if t.leaf[n] not in values:
+                values.append(t.leaf[n])
+        else:
+            internal += 1
+            max_feature = max(max_feature, t.feature[n])
+            stack += [t.right[n], t.left[n]]
+    if internal > _COMPACT_MAX_REFS or len(values) > _COMPACT_MAX_REFS:
+        raise ValueError("compact form: tree has more than 32767 nodes or leaves")
+    narrow_refs = internal <= 127 and len(values) <= 127
+    lo, hi = min(values), max(values)
+    ref_type = "u8" if narrow_refs else "u16"
+    feature_type = "u8" if max_feature <= 255 else "u16"
+    leaf_type = "i8" if -128 <= lo and hi <= 127 else ("i16" if -32768 <= lo and hi <= 32767 else "i32")
+    tag = 0x80 if narrow_refs else 0x8000
+
+    # qtreeBuildCompact: decision nodes in pre-order (right pushed first, so
+    # the left child is popped next and lands at idx + 1), each distinct leaf
+    # value once.
+    nodes, leaves = [], []
+    stack = [(0, None, False)]
+    while stack:
+        n, parent, is_right = stack.pop()
+        if t.feature[n] < 0:
+            if t.leaf[n] not in leaves:
+                leaves.append(t.leaf[n])
+            ref = tag | leaves.index(t.leaf[n])
+        else:
+            ref = len(nodes)
+            nodes.append([t.feature[n], t.threshold[n], 0, 0])
+            stack.append((t.right[n], ref, True))
+            stack.append((t.left[n], ref, False))
+        if parent is not None:
+            nodes[parent][3 if is_right else 2] = ref
+    root = tag if t.feature[0] < 0 else 0
+    return _CompactTree([tuple(v) for v in nodes], leaves, root, ref_type, feature_type, leaf_type)
+
+
+def compact_dump(qtrees) -> str:
+    """Every tree's packed table, as the program compact_dump_cpp writes prints it."""
+    out = []
+    for k, t in enumerate(qtrees):
+        c = _compact(t)
+        out.append("tree %d: nodes=%d leaves=%d ref=%s feature=%s leaf=%s root=%d\n"
+                   % (k, len(c.nodes), len(c.leaves), c.ref_type, c.feature_type, c.leaf_type, c.root))
+        for i, (f, th, l, r) in enumerate(c.nodes):
+            out.append("  %d: %d %d %d %d\n" % (i, f, th, l, r))
+        out.append("  leaves:%s\n" % "".join(" %d" % v for v in c.leaves))
+    return "".join(out)
+
+
+def compact_dump_cpp(header: str, name: str, kind: str, num_trees: int) -> str:
+    """A C++ program printing tinymind (C++)'s own packed tables
+    (detail::QCompactTree) for the model in `header`, written by tinymind
+    (C++)'s importer as `name`: a voting model's trees are Pools Tree0..TreeN-1
+    rooted at 0, an additive model's share Pool Model and its tree_root."""
+    trees = []
+    for k in range(num_trees):
+        if kind == "vote":
+            trees.append("    dump<%s::Tree%d, 0>(%d);\n" % (name, k, k))
+        else:
+            trees.append("    dump<%s::Model, %s::Model::tree_root[%d]>(%d);\n" % (name, name, k, k))
+    return """// Generated by tinymind-rs tools/import_trees (compact_dump_cpp): prints
+// QTreeCompactEval's packed table of every tree of %(name)s.
+#include <cstdio>
+#include <cstdint>
+
+#include "%(header)s"
+
+template<typename T>
+static const char* typeName(const bool isSigned)
+{
+    return sizeof(T) == 1 ? (isSigned ? "i8" : "u8") : sizeof(T) == 2 ? (isSigned ? "i16" : "u16") : "i32";
+}
+
+template<typename Pool, int16_t Root>
+static void dump(const int k)
+{
+    typedef tinymind::detail::QCompactTree<Pool, Root> C;
+    std::printf("tree %%d: nodes=%%zu leaves=%%zu ref=%%s feature=%%s leaf=%%s root=%%d\\n", k,
+                static_cast<std::size_t>(C::shape.internal), static_cast<std::size_t>(C::shape.leaves),
+                typeName<typename C::RefType>(false), typeName<typename C::FeatureType>(false),
+                typeName<typename C::LeafType>(true), static_cast<int>(C::RootRef));
+    for (std::size_t i = 0; i < C::shape.internal; ++i)
+    {
+        std::printf("  %%zu: %%d %%d %%d %%d\\n", i, static_cast<int>(C::table.nodes[i].feature),
+                    static_cast<int>(C::table.nodes[i].threshold), static_cast<int>(C::table.nodes[i].left),
+                    static_cast<int>(C::table.nodes[i].right));
+    }
+    std::printf("  leaves:");
+    for (std::size_t i = 0; i < C::shape.leaves; ++i)
+    {
+        std::printf(" %%ld", static_cast<long>(C::table.leaves[i]));
+    }
+    std::printf("\\n");
+}
+
+int main()
+{
+%(trees)s    return 0;
+}
+""" % {"name": name, "header": header, "trees": "".join(trees)}
+
+
+def _compact_statics(k: int, c: _CompactTree) -> str:
+    rows = "".join("    packed(%d, %d, %d, %d),\n" % n for n in c.nodes)
+    ty = "QCompactTree<'static, %s, InputType, %s, %s, %d, %d, NUM_FEATURES>" % (
+        c.feature_type, c.ref_type, c.leaf_type, len(c.nodes), len(c.leaves))
+    return ("static COMPACT_%d_NODES: [QCompactTreeNode<%s, InputType, %s>; %d] = [\n%s];\n"
+            "static COMPACT_%d_LEAVES: [%s; %d] = %s;\n"
+            "const COMPACT_%d: %s = QCompactTree { nodes: &COMPACT_%d_NODES, leaves: &COMPACT_%d_LEAVES, root: %d };\n"
+            "const _: () = assert!(COMPACT_%d.is_valid());\n\n"
+            % (k, c.feature_type, c.ref_type, len(c.nodes), rows,
+               k, c.leaf_type, len(c.leaves), _rust_array(c.leaves),
+               k, ty, k, k, c.root, k))
+
+
 def _render(m: ExportedModel, model_name: str, classes) -> str:
     q = m.quant
     rt = _RUST_TYPES[q.dtype]
@@ -828,14 +980,16 @@ def _render(m: ExportedModel, model_name: str, classes) -> str:
     w("//! from a %s. Do not edit; regenerate from the model instead.\n//!\n" % model_name)
     w("//! Integer-only and `no_std`. Inputs are `%s` on each feature's grid\n" % rt)
     w("//! (`quantize_features` converts a float sample).\n//!\n//! The output is %s.\n//!\n" % what)
-    w("//! Two equivalent forms: `forward`/`predict` walk the node pool with\n"
-      "//! `tinymind::tree` (smaller code), `forward_inline`/`predict_inline` run the\n"
-      "//! same trees compiled to nested `if`s (faster, larger). Both give the same\n"
+    w("//! Three equivalent forms, tinymind (C++)'s three tree evaluation policies:\n"
+      "//! `forward`/`predict` walk the node pool with `tinymind::tree`,\n"
+      "//! `forward_inline`/`predict_inline` run the same trees compiled to nested\n"
+      "//! `if`s (fastest, largest code), and `forward_compact`/`predict_compact` walk\n"
+      "//! each tree packed into a `QCompactTree` (smallest tables). All give the same\n"
       "//! results.\n\n")
     w("// Not every program uses every item, and the trees are written as trained:\n"
       "// a split can have two equal leaves, and an `else` holds a nested `if`.\n"
       "#![allow(dead_code, clippy::if_same_then_else, clippy::collapsible_else_if)]\n\n")
-    w("use tinymind::tree::{%s, QTreeNode};\n\n" % ("QDecisionTree" if vote else "QGbdt"))
+    w("use tinymind::tree::{%s, QCompactTree, QCompactTreeNode, QTreeNode};\n\n" % ("QDecisionTree" if vote else "QGbdt"))
     w("/// The input feature type.\npub type InputType = %s;\n" % rt)
     w("/// Number of input features.\npub const NUM_FEATURES: usize = %d;\n" % F)
     w("/// Number of outputs (%s).\npub const NUM_OUTPUTS: usize = %d;\n"
@@ -873,6 +1027,10 @@ const fn split(feature: i16, threshold: InputType, left: i16, right: i16) -> QTr
 
 const fn leaf(value: i32) -> QTreeNode<InputType> {
     QTreeNode { feature: -1, threshold: 0, left: -1, right: -1, leaf_value: value }
+}
+
+const fn packed<F, R>(feature: F, threshold: InputType, left: R, right: R) -> QCompactTreeNode<F, InputType, R> {
+    QCompactTreeNode { feature, threshold, left, right }
 }
 
 /// The index of the largest value, the lowest on a tie.
@@ -913,6 +1071,12 @@ pub fn forward(x: &[InputType; NUM_FEATURES]) -> [i32; NUM_OUTPUTS] {
         for k in range(T):
             w("    vote(&mut votes, tree_%d(x));\n" % k)
         w("    votes\n}\n\n")
+        w("/// Votes per class, one per tree (walking the packed trees).\n"
+          "pub fn forward_compact(x: &[InputType; NUM_FEATURES]) -> [i32; NUM_OUTPUTS] {\n"
+          "    let mut votes = [0; NUM_OUTPUTS];\n")
+        for k in range(T):
+            w("    vote(&mut votes, COMPACT_%d.predict(x));\n" % k)
+        w("    votes\n}\n\n")
     else:
         pool, roots = [], []
         for t in m.qtrees:
@@ -945,26 +1109,34 @@ pub fn forward_inline(x: &[InputType; NUM_FEATURES]) -> [i32; NUM_OUTPUTS] {
         for k, c in enumerate(m.tree_class):
             w("    raw[%d] = raw[%d].wrapping_add(tree_%d(x));\n" % (c, c, k))
         w("    raw\n}\n\n")
+        w("/// Raw int32 outputs (walking the packed trees).\n"
+          "pub fn forward_compact(x: &[InputType; NUM_FEATURES]) -> [i32; NUM_OUTPUTS] {\n"
+          "    let mut raw = BASE_SCORE;\n")
+        for k, c in enumerate(m.tree_class):
+            w("    raw[%d] = raw[%d].wrapping_add(COMPACT_%d.predict(x));\n" % (c, c, k))
+        w("    raw\n}\n\n")
 
     for k, t in enumerate(m.qtrees):
         w("#[rustfmt::skip]\nfn tree_%d(x: &[InputType; NUM_FEATURES]) -> i32 {\n    %s\n}\n\n"
           % (k, _inline_body(t)))
+    for k, t in enumerate(m.qtrees):
+        w(_compact_statics(k, _compact(t)))
 
     if vote or m.task == "multiclass":
         rule = "most votes" if vote else "largest raw score"
-        for suffix in ("", "_inline"):
+        for suffix in ("", "_inline", "_compact"):
             w("/// Predicted class index: %s, ties to the lowest class.\n" % rule)
             w("pub fn predict%s(x: &[InputType; NUM_FEATURES]) -> usize {\n    argmax(&forward%s(x))\n}\n\n"
               % (suffix, suffix))
     elif m.task == "binary":
-        for suffix in ("", "_inline"):
+        for suffix in ("", "_inline", "_compact"):
             w("/// Predicted class index: 1 when the raw score is positive.\n")
             w("pub fn predict%s(x: &[InputType; NUM_FEATURES]) -> usize {\n    usize::from(forward%s(x)[0] > 0)\n}\n\n"
               % (suffix, suffix))
     elif m.task == "anomaly":
         w("/// Outlier test: the summed path length is short.\npub const ANOMALY_THRESHOLD: i32 = %d;\n\n"
           % m.anomaly_threshold)
-        for suffix in ("", "_inline"):
+        for suffix in ("", "_inline", "_compact"):
             w("/// 1 for an outlier (scikit-learn's `predict() == -1`), 0 for an inlier.\n")
             w("pub fn predict%s(x: &[InputType; NUM_FEATURES]) -> usize {\n"
               "    usize::from(forward%s(x)[0] < ANOMALY_THRESHOLD)\n}\n\n" % (suffix, suffix))
@@ -1021,7 +1193,7 @@ def _verify(m: ExportedModel, X, crate_dir, target_dir) -> dict:
         main += ["    [%s]," % ", ".join(_f32_literal(v) for v in row) for row in X]
         main.append("];")
     main.append("fn main() {\n    for s in 0..%d {\n        let x = &Q[s];" % n)
-    for form in ("", "_inline"):
+    for form in ("", "_inline", "_compact"):
         main.append('        print!("F%s");' % form)
         main.append('        for v in model::forward%s(x) { print!(" {v}"); }' % form)
         if m.task != "regression":
@@ -1049,10 +1221,10 @@ def _verify(m: ExportedModel, X, crate_dir, target_dir) -> dict:
         text = built.stdout
 
     rows = text.split("\n")
-    per = 2 + (1 if float_ok else 0)
+    per = 3 + (1 if float_ok else 0)
     for s in range(n):
         block = rows[s * per:(s + 1) * per]
-        for j, form in enumerate(("forward", "forward_inline")):
+        for j, form in enumerate(("forward", "forward_inline", "forward_compact")):
             parts = block[j].split()
             got = [int(v) for v in parts[1:1 + m.num_outputs]]
             assert got == [int(v) for v in expect_raw[s]], (
@@ -1064,7 +1236,7 @@ def _verify(m: ExportedModel, X, crate_dir, target_dir) -> dict:
             got_q = [int(v) for v in block[-1].split()[1:]]
             assert got_q == [int(v) for v in Q[s]], (
                 "quantize_features: sample %d gave %s, host reference %s" % (s, got_q, list(Q[s])))
-    return {"samples": n, "forms": ["forward", "forward_inline"], "agreement": m.agreement(X)}
+    return {"samples": n, "forms": ["forward", "forward_inline", "forward_compact"], "agreement": m.agreement(X)}
 
 
 def _rust_str(s: str) -> str:

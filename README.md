@@ -450,7 +450,7 @@ set.
 | `src/int8/tta.rs` | `cpp/qtta.hpp`: forward-only test-time adaptation of int8 convolutions in integer arithmetic (FORGE): `QTtaCalibrator` measures each channel's accumulator statistics on clean frames, `QTtaAdapter` keeps running ones on the device and folds the correction into the layer's requantizers and biases (`QConv2DPerChannel`, `QDepthwiseConv2D`, `QPointwiseConv2DPerChannel`) |
 | `src/int16x8.rs`, `src/int16x8/` | the int16 paths of `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qactivations.hpp`, `cpp/qsoftmax_fixedpoint.hpp` and `cpp/qsoftmax16_tables.hpp`: TFLite's 16x8 scheme (int16 activations, int8 weights, int64 accumulators): the 64-bit requantizer, dense, convolution, depthwise, max-pooling and average-pooling (optionally padded) layers (with `i32` biases too, `int16x8::acc32`), int16 addition, TFLite's 513-entry interpolated int16 activation tables and its int16 softmax, TFLite Micro's int16 sigmoid, tanh and softmax tables, with host-side calibration (feature `std`) |
 | `src/int8/calibration.rs` | `cpp/include/qcalibration.hpp`, `cpp/qactivations.hpp`: host-side calibration (feature `std`) |
-| `src/tree.rs` | `cpp/qtree.hpp`: quantized decision tree (`QDecisionTree`) and gradient-boosted ensemble (`QGbdt`) over a shared node pool; not the compile-time `QStatic*` forms |
+| `src/tree.rs` | `cpp/qtree.hpp`: quantized decision tree (`QDecisionTree`) and gradient-boosted ensemble (`QGbdt`) over a shared node pool, and the packed tree of the `QTreeCompactEval` policy (`QCompactTree`, `QCompactTreeNode`), whose tables the tree importer packs as the C++ does at compile time; not the compile-time `QStatic*` types |
 | `examples/gbdt_tabular_int8.rs` | `examples/gbdt_tabular_int8/gbdt_tabular_int8.cpp` |
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
@@ -776,7 +776,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   and int16 thresholds, ties, inputs on the thresholds).
   `tests/imported_trees_golden.rs` checks the imported-trees example against
   the tinymind (C++) runtime running the same models, imported with the
-  tinymind (C++) importer.
+  tinymind (C++) importer; the packed trees in its modules must equal
+  tinymind (C++)'s `QTreeCompactEval` tables, read from a C++ program built on
+  each header.
 - `tests/qlearn_sweep.rs` checks the Q-learner against tinymind (C++)'s
   `QLearner`, hashing the whole Q table after every update: the maze as the
   C++ example runs it (in unsigned Q16.16; the port's signed Q16.16 gives the
@@ -875,7 +877,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, int8_on_device_training, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (317 checks today, including
+  example does, runs both sides, and compares every output file (319 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

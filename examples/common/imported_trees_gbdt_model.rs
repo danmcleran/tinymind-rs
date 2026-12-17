@@ -6,16 +6,18 @@
 //!
 //! The output is int32 raw scores (log-odds or margins times `OUTPUT_SCALE`).
 //!
-//! Two equivalent forms: `forward`/`predict` walk the node pool with
-//! `tinymind::tree` (smaller code), `forward_inline`/`predict_inline` run the
-//! same trees compiled to nested `if`s (faster, larger). Both give the same
+//! Three equivalent forms, tinymind (C++)'s three tree evaluation policies:
+//! `forward`/`predict` walk the node pool with `tinymind::tree`,
+//! `forward_inline`/`predict_inline` run the same trees compiled to nested
+//! `if`s (fastest, largest code), and `forward_compact`/`predict_compact` walk
+//! each tree packed into a `QCompactTree` (smallest tables). All give the same
 //! results.
 
 // Not every program uses every item, and the trees are written as trained:
 // a split can have two equal leaves, and an `else` holds a nested `if`.
 #![allow(dead_code, clippy::if_same_then_else, clippy::collapsible_else_if)]
 
-use tinymind::tree::{QGbdt, QTreeNode};
+use tinymind::tree::{QCompactTree, QCompactTreeNode, QGbdt, QTreeNode};
 
 /// The input feature type.
 pub type InputType = i8;
@@ -84,6 +86,20 @@ const fn leaf(value: i32) -> QTreeNode<InputType> {
         left: -1,
         right: -1,
         leaf_value: value,
+    }
+}
+
+const fn packed<F, R>(
+    feature: F,
+    threshold: InputType,
+    left: R,
+    right: R,
+) -> QCompactTreeNode<F, InputType, R> {
+    QCompactTreeNode {
+        feature,
+        threshold,
+        left,
+        right,
     }
 }
 
@@ -855,6 +871,102 @@ pub fn forward_inline(x: &[InputType; NUM_FEATURES]) -> [i32; NUM_OUTPUTS] {
     raw
 }
 
+/// Raw int32 outputs (walking the packed trees).
+pub fn forward_compact(x: &[InputType; NUM_FEATURES]) -> [i32; NUM_OUTPUTS] {
+    let mut raw = BASE_SCORE;
+    raw[0] = raw[0].wrapping_add(COMPACT_0.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_1.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_2.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_3.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_4.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_5.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_6.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_7.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_8.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_9.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_10.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_11.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_12.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_13.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_14.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_15.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_16.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_17.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_18.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_19.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_20.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_21.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_22.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_23.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_24.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_25.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_26.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_27.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_28.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_29.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_30.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_31.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_32.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_33.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_34.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_35.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_36.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_37.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_38.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_39.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_40.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_41.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_42.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_43.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_44.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_45.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_46.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_47.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_48.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_49.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_50.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_51.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_52.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_53.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_54.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_55.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_56.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_57.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_58.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_59.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_60.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_61.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_62.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_63.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_64.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_65.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_66.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_67.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_68.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_69.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_70.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_71.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_72.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_73.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_74.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_75.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_76.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_77.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_78.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_79.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_80.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_81.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_82.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_83.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_84.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_85.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_86.predict(x));
+    raw[0] = raw[0].wrapping_add(COMPACT_87.predict(x));
+    raw[1] = raw[1].wrapping_add(COMPACT_88.predict(x));
+    raw[2] = raw[2].wrapping_add(COMPACT_89.predict(x));
+    raw
+}
+
 #[rustfmt::skip]
 fn tree_0(x: &[InputType; NUM_FEATURES]) -> i32 {
     if x[12] <= -40 { if x[2] <= 66 { -25712205 } else { 13693916 } } else { if x[6] <= -30 { -26735740 } else { 52102089 } }
@@ -1305,6 +1417,1256 @@ fn tree_89(x: &[InputType; NUM_FEATURES]) -> i32 {
     if x[6] <= -71 { if x[9] <= -83 { -18110039 } else { 18508276 } } else { if x[7] <= 109 { -18298445 } else { -19057295 } }
 }
 
+static COMPACT_0_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(2, 66, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_0_LEAVES: [i32; 4] = [-25712205, 13693916, -26735740, 52102089];
+const COMPACT_0: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> = QCompactTree {
+    nodes: &COMPACT_0_NODES,
+    leaves: &COMPACT_0_LEAVES,
+    root: 0,
+};
+const _: () = assert!(COMPACT_0.is_valid());
+
+static COMPACT_1_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -81, 1, 2),
+    packed(2, 88, 128, 129),
+    packed(1, -104, 130, 131),
+];
+static COMPACT_1_LEAVES: [i32; 4] = [42691131, -29987384, 44381329, -26073241];
+const COMPACT_1: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> = QCompactTree {
+    nodes: &COMPACT_1_NODES,
+    leaves: &COMPACT_1_LEAVES,
+    root: 0,
+};
+const _: () = assert!(COMPACT_1.is_valid());
+
+static COMPACT_2_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(12, -89, 128, 128),
+];
+static COMPACT_2_LEAVES: [i32; 2] = [-24385345, 67244437];
+const COMPACT_2: QCompactTree<'static, u8, InputType, u8, i32, 3, 2, NUM_FEATURES> = QCompactTree {
+    nodes: &COMPACT_2_NODES,
+    leaves: &COMPACT_2_LEAVES,
+    root: 0,
+};
+const _: () = assert!(COMPACT_2.is_valid());
+
+static COMPACT_3_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(2, 66, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_3_LEAVES: [i32; 4] = [-24427571, 10545955, -25435190, 43389950];
+const COMPACT_3: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> = QCompactTree {
+    nodes: &COMPACT_3_NODES,
+    leaves: &COMPACT_3_LEAVES,
+    root: 0,
+};
+const _: () = assert!(COMPACT_3.is_valid());
+
+static COMPACT_4_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -81, 1, 2),
+    packed(11, 109, 128, 129),
+    packed(2, -73, 130, 131),
+];
+static COMPACT_4_LEAVES: [i32; 4] = [37155359, -31022173, 40338320, -24188081];
+const COMPACT_4: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> = QCompactTree {
+    nodes: &COMPACT_4_NODES,
+    leaves: &COMPACT_4_LEAVES,
+    root: 0,
+};
+const _: () = assert!(COMPACT_4.is_valid());
+
+static COMPACT_5_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_5_LEAVES: [i32; 4] = [-23520522, 52771001, -24422323, -23559741];
+const COMPACT_5: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> = QCompactTree {
+    nodes: &COMPACT_5_NODES,
+    leaves: &COMPACT_5_LEAVES,
+    root: 0,
+};
+const _: () = assert!(COMPACT_5.is_valid());
+
+static COMPACT_6_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(2, 66, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_6_LEAVES: [i32; 4] = [-23335148, 7957391, -24344960, 37555557];
+const COMPACT_6: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> = QCompactTree {
+    nodes: &COMPACT_6_NODES,
+    leaves: &COMPACT_6_LEAVES,
+    root: 0,
+};
+const _: () = assert!(COMPACT_6.is_valid());
+
+static COMPACT_7_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -81, 1, 2),
+    packed(11, 109, 128, 129),
+    packed(2, -73, 130, 131),
+];
+static COMPACT_7_LEAVES: [i32; 4] = [33078132, -28747453, 35576193, -22570596];
+const COMPACT_7: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> = QCompactTree {
+    nodes: &COMPACT_7_NODES,
+    leaves: &COMPACT_7_LEAVES,
+    root: 0,
+};
+const _: () = assert!(COMPACT_7.is_valid());
+
+static COMPACT_8_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_8_LEAVES: [i32; 4] = [-22770923, 44064812, -24010103, -22856694];
+const COMPACT_8: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> = QCompactTree {
+    nodes: &COMPACT_8_NODES,
+    leaves: &COMPACT_8_LEAVES,
+    root: 0,
+};
+const _: () = assert!(COMPACT_8.is_valid());
+
+static COMPACT_9_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(2, 66, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_9_LEAVES: [i32; 4] = [-22401325, 5768767, -23426262, 33411105];
+const COMPACT_9: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> = QCompactTree {
+    nodes: &COMPACT_9_NODES,
+    leaves: &COMPACT_9_LEAVES,
+    root: 0,
+};
+const _: () = assert!(COMPACT_9.is_valid());
+
+static COMPACT_10_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -81, 1, 2),
+    packed(2, 88, 128, 129),
+    packed(1, -104, 130, 131),
+];
+static COMPACT_10_LEAVES: [i32; 4] = [30167293, -29115185, 33353979, -21240980];
+const COMPACT_10: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_10_NODES,
+        leaves: &COMPACT_10_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_10.is_valid());
+
+static COMPACT_11_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_11_LEAVES: [i32; 4] = [-22124202, 38283968, -22261245, -24392691];
+const COMPACT_11: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_11_NODES,
+        leaves: &COMPACT_11_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_11.is_valid());
+
+static COMPACT_12_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(5, 16, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_12_LEAVES: [i32; 4] = [-22898169, -8960869, -22648823, 30315350];
+const COMPACT_12: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_12_NODES,
+        leaves: &COMPACT_12_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_12.is_valid());
+
+static COMPACT_13_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -81, 1, 2),
+    packed(11, 109, 128, 129),
+    packed(2, -73, 130, 131),
+];
+static COMPACT_13_LEAVES: [i32; 4] = [27837729, -27332542, 30553882, -20034643];
+const COMPACT_13: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_13_NODES,
+        leaves: &COMPACT_13_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_13.is_valid());
+
+static COMPACT_14_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_14_LEAVES: [i32; 4] = [-21565361, 34195741, -23623445, -21726555];
+const COMPACT_14: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_14_NODES,
+        leaves: &COMPACT_14_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_14.is_valid());
+
+static COMPACT_15_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(5, 16, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_15_LEAVES: [i32; 4] = [-22275091, -8341978, -21989015, 27935130];
+const COMPACT_15: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_15_NODES,
+        leaves: &COMPACT_15_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_15.is_valid());
+
+static COMPACT_16_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -81, 1, 2),
+    packed(2, 88, 128, 129),
+    packed(0, -29, 130, 131),
+];
+static COMPACT_16_LEAVES: [i32; 4] = [26140015, -27577788, 8641560, -21365894];
+const COMPACT_16: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_16_NODES,
+        leaves: &COMPACT_16_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_16.is_valid());
+
+static COMPACT_17_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_17_LEAVES: [i32; 4] = [-21086920, 31160577, -21298884, -24274282];
+const COMPACT_17: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_17_NODES,
+        leaves: &COMPACT_17_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_17.is_valid());
+
+static COMPACT_18_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(12, -56, 128, 129),
+    packed(9, -89, 130, 131),
+];
+static COMPACT_18_LEAVES: [i32; 4] = [-21991500, -9320413, -27924298, 26095864];
+const COMPACT_18: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_18_NODES,
+        leaves: &COMPACT_18_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_18.is_valid());
+
+static COMPACT_19_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -81, 1, 2),
+    packed(11, 109, 128, 129),
+    packed(1, -104, 130, 131),
+];
+static COMPACT_19_LEAVES: [i32; 4] = [24678669, -26059307, 28598798, -18163048];
+const COMPACT_19: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_19_NODES,
+        leaves: &COMPACT_19_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_19.is_valid());
+
+static COMPACT_20_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_20_LEAVES: [i32; 4] = [-20671946, 28926686, -20916895, -24215081];
+const COMPACT_20: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_20_NODES,
+        leaves: &COMPACT_20_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_20.is_valid());
+
+static COMPACT_21_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(0, 7, 128, 129),
+    packed(9, -89, 130, 131),
+];
+static COMPACT_21_LEAVES: [i32; 4] = [-21740866, -9974620, -26524990, 24561712];
+const COMPACT_21: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_21_NODES,
+        leaves: &COMPACT_21_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_21.is_valid());
+
+static COMPACT_22_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -79, 1, 2),
+    packed(12, 0, 128, 129),
+    packed(0, -52, 130, 131),
+];
+static COMPACT_22_LEAVES: [i32; 4] = [23046058, -23604240, 24186511, -18908613];
+const COMPACT_22: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_22_NODES,
+        leaves: &COMPACT_22_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_22.is_valid());
+
+static COMPACT_23_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_23_LEAVES: [i32; 4] = [-20305663, 27189406, -20594958, -24113419];
+const COMPACT_23: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_23_NODES,
+        leaves: &COMPACT_23_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_23.is_valid());
+
+static COMPACT_24_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(2, 97, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_24_LEAVES: [i32; 4] = [-17818182, -30956902, -21327169, 23434252];
+const COMPACT_24: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_24_NODES,
+        leaves: &COMPACT_24_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_24.is_valid());
+
+static COMPACT_25_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -79, 1, 2),
+    packed(12, 0, 128, 129),
+    packed(12, -85, 130, 131),
+];
+static COMPACT_25_LEAVES: [i32; 4] = [21873126, -22795955, 9618578, -20549140];
+const COMPACT_25: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_25_NODES,
+        leaves: &COMPACT_25_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_25.is_valid());
+
+static COMPACT_26_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_26_LEAVES: [i32; 4] = [-19997265, 25852038, -23057533, -20286279];
+const COMPACT_26: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_26_NODES,
+        leaves: &COMPACT_26_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_26.is_valid());
+
+static COMPACT_27_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(0, 7, 128, 129),
+    packed(0, -9, 130, 131),
+];
+static COMPACT_27_LEAVES: [i32; 4] = [-21020174, -7920820, -25599019, 22353068];
+const COMPACT_27: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_27_NODES,
+        leaves: &COMPACT_27_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_27.is_valid());
+
+static COMPACT_28_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -79, 1, 2),
+    packed(12, 0, 128, 129),
+    packed(0, -52, 130, 131),
+];
+static COMPACT_28_LEAVES: [i32; 4] = [20950908, -22114950, 21254255, -17621030];
+const COMPACT_28: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_28_NODES,
+        leaves: &COMPACT_28_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_28.is_valid());
+
+static COMPACT_29_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_29_LEAVES: [i32; 4] = [-19730420, 24730650, -22654624, -20054145];
+const COMPACT_29: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_29_NODES,
+        leaves: &COMPACT_29_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_29.is_valid());
+
+static COMPACT_30_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(12, -56, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_30_LEAVES: [i32; 4] = [-20607759, -5098201, -20862341, 21560723];
+const COMPACT_30: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_30_NODES,
+        leaves: &COMPACT_30_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_30.is_valid());
+
+static COMPACT_31_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -88, 1, 2),
+    packed(3, 117, 128, 129),
+    packed(12, -85, 130, 131),
+];
+static COMPACT_31_LEAVES: [i32; 4] = [21946450, 29093250, 11861452, -17732696];
+const COMPACT_31: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_31_NODES,
+        leaves: &COMPACT_31_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_31.is_valid());
+
+static COMPACT_32_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_32_LEAVES: [i32; 4] = [-19500332, 23847729, -22589277, -19839233];
+const COMPACT_32: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_32_NODES,
+        leaves: &COMPACT_32_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_32.is_valid());
+
+static COMPACT_33_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(5, 16, 128, 129),
+    packed(9, -89, 130, 131),
+];
+static COMPACT_33_LEAVES: [i32; 4] = [-20172227, -2188801, -24583386, 20799152];
+const COMPACT_33: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_33_NODES,
+        leaves: &COMPACT_33_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_33.is_valid());
+
+static COMPACT_34_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -79, 1, 2),
+    packed(2, 88, 128, 129),
+    packed(2, -73, 130, 131),
+];
+static COMPACT_34_LEAVES: [i32; 4] = [19516382, -25520782, 24613186, -16049632];
+const COMPACT_34: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_34_NODES,
+        leaves: &COMPACT_34_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_34.is_valid());
+
+static COMPACT_35_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_35_LEAVES: [i32; 4] = [-19300508, 23080361, -22212267, -19671317];
+const COMPACT_35: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_35_NODES,
+        leaves: &COMPACT_35_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_35.is_valid());
+
+static COMPACT_36_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(6, 76, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_36_LEAVES: [i32; 4] = [-15699148, -27932024, -20468541, 20191648];
+const COMPACT_36: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_36_NODES,
+        leaves: &COMPACT_36_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_36.is_valid());
+
+static COMPACT_37_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -88, 1, 2),
+    packed(3, 117, 128, 129),
+    packed(12, -85, 130, 131),
+];
+static COMPACT_37_LEAVES: [i32; 4] = [20924300, 26945579, 11390190, -16761005];
+const COMPACT_37: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_37_NODES,
+        leaves: &COMPACT_37_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_37.is_valid());
+
+static COMPACT_38_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_38_LEAVES: [i32; 4] = [-19128380, 22412107, -19538712, -22966802];
+const COMPACT_38: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_38_NODES,
+        leaves: &COMPACT_38_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_38.is_valid());
+
+static COMPACT_39_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(2, 97, 128, 129),
+    packed(9, -89, 130, 131),
+];
+static COMPACT_39_LEAVES: [i32; 4] = [-15184406, -26805974, -23711185, 19642067];
+const COMPACT_39: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_39_NODES,
+        leaves: &COMPACT_39_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_39.is_valid());
+
+static COMPACT_40_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -79, 1, 2),
+    packed(2, 88, 128, 129),
+    packed(6, 96, 130, 131),
+];
+static COMPACT_40_LEAVES: [i32; 4] = [18516686, -23612209, -14156480, 34729637];
+const COMPACT_40: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_40_NODES,
+        leaves: &COMPACT_40_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_40.is_valid());
+
+static COMPACT_41_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_41_LEAVES: [i32; 4] = [-18977544, 21868479, -19429761, -22525870];
+const COMPACT_41: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_41_NODES,
+        leaves: &COMPACT_41_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_41.is_valid());
+
+static COMPACT_42_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -40, 1, 2),
+    packed(0, 7, 128, 129),
+    packed(9, -89, 130, 131),
+];
+static COMPACT_42_LEAVES: [i32; 4] = [-20058502, -2473520, -22957476, 19095679];
+const COMPACT_42: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_42_NODES,
+        leaves: &COMPACT_42_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_42.is_valid());
+
+static COMPACT_43_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, -29, 1, 2),
+    packed(6, -102, 128, 129),
+    packed(4, -73, 130, 131),
+];
+static COMPACT_43_LEAVES: [i32; 4] = [-20542705, 21759230, 16449371, -17076199];
+const COMPACT_43: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_43_NODES,
+        leaves: &COMPACT_43_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_43.is_valid());
+
+static COMPACT_44_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_44_LEAVES: [i32; 4] = [-18845266, 21413959, -21579601, -19301603];
+const COMPACT_44: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_44_NODES,
+        leaves: &COMPACT_44_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_44.is_valid());
+
+static COMPACT_45_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, 0, 1, 2),
+    packed(5, 16, 128, 129),
+    packed(11, 107, 130, 131),
+];
+static COMPACT_45_LEAVES: [i32; 4] = [-19571284, 5358481, 20350447, 21977522];
+const COMPACT_45: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_45_NODES,
+        leaves: &COMPACT_45_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_45.is_valid());
+
+static COMPACT_46_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, -29, 1, 2),
+    packed(6, -102, 128, 129),
+    packed(4, -73, 130, 131),
+];
+static COMPACT_46_LEAVES: [i32; 4] = [-20189190, 21292583, 15510151, -16589949];
+const COMPACT_46: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_46_NODES,
+        leaves: &COMPACT_46_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_46.is_valid());
+
+static COMPACT_47_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_47_LEAVES: [i32; 4] = [-18746544, 21011979, -19208148, -21980246];
+const COMPACT_47: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_47_NODES,
+        leaves: &COMPACT_47_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_47.is_valid());
+
+static COMPACT_48_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, 0, 1, 2),
+    packed(5, 16, 128, 129),
+    packed(11, 107, 130, 131),
+];
+static COMPACT_48_LEAVES: [i32; 4] = [-19396773, 4844981, 20027109, 21423506];
+const COMPACT_48: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_48_NODES,
+        leaves: &COMPACT_48_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_48.is_valid());
+
+static COMPACT_49_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -79, 1, 2),
+    packed(12, 0, 128, 129),
+    packed(6, 96, 130, 131),
+];
+static COMPACT_49_LEAVES: [i32; 4] = [17750492, -20097168, -13135091, 28488555];
+const COMPACT_49: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_49_NODES,
+        leaves: &COMPACT_49_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_49.is_valid());
+
+static COMPACT_50_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_50_LEAVES: [i32; 4] = [-18665877, 20612881, -19095739, -21594600];
+const COMPACT_50: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_50_NODES,
+        leaves: &COMPACT_50_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_50.is_valid());
+
+static COMPACT_51_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -47, 1, 2),
+    packed(11, 95, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_51_LEAVES: [i32; 4] = [-15565721, -23793267, -19244220, 18502127];
+const COMPACT_51: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_51_NODES,
+        leaves: &COMPACT_51_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_51.is_valid());
+
+static COMPACT_52_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, 0, 1, 2),
+    packed(6, -71, 128, 129),
+    packed(9, -81, 130, 131),
+];
+static COMPACT_52_LEAVES: [i32; 4] = [-10809520, 18933651, 11926008, -19884280];
+const COMPACT_52: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_52_NODES,
+        leaves: &COMPACT_52_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_52.is_valid());
+
+static COMPACT_53_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_53_LEAVES: [i32; 4] = [-18573541, 20290218, -20840602, -18992419];
+const COMPACT_53: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_53_NODES,
+        leaves: &COMPACT_53_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_53.is_valid());
+
+static COMPACT_54_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -47, 1, 2),
+    packed(1, 33, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_54_LEAVES: [i32; 4] = [-19462416, 1182088, -19075850, 18031606];
+const COMPACT_54: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_54_NODES,
+        leaves: &COMPACT_54_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_54.is_valid());
+
+static COMPACT_55_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, 0, 1, 2),
+    packed(6, -71, 128, 129),
+    packed(9, -81, 130, 131),
+];
+static COMPACT_55_LEAVES: [i32; 4] = [-10186006, 18358612, 11281141, -19780159];
+const COMPACT_55: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_55_NODES,
+        leaves: &COMPACT_55_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_55.is_valid());
+
+static COMPACT_56_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_56_LEAVES: [i32; 4] = [-18539716, 19992053, -18934665, -21120716];
+const COMPACT_56: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_56_NODES,
+        leaves: &COMPACT_56_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_56.is_valid());
+
+static COMPACT_57_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -56, 1, 2),
+    packed(11, 95, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_57_LEAVES: [i32; 4] = [-18997070, -22407701, -18798315, 17195199];
+const COMPACT_57: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_57_NODES,
+        leaves: &COMPACT_57_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_57.is_valid());
+
+static COMPACT_58_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -88, 1, 2),
+    packed(3, 117, 128, 129),
+    packed(4, -73, 130, 131),
+];
+static COMPACT_58_LEAVES: [i32; 4] = [19115957, 25027440, 14378852, -13292446];
+const COMPACT_58: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_58_NODES,
+        leaves: &COMPACT_58_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_58.is_valid());
+
+static COMPACT_59_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_59_LEAVES: [i32; 4] = [-18509104, 19742332, -18857337, -20780213];
+const COMPACT_59: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_59_NODES,
+        leaves: &COMPACT_59_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_59.is_valid());
+
+static COMPACT_60_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -56, 1, 2),
+    packed(11, 95, 128, 129),
+    packed(0, -9, 130, 131),
+];
+static COMPACT_60_LEAVES: [i32; 4] = [-18912697, -22266151, -20860398, 17163481];
+const COMPACT_60: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_60_NODES,
+        leaves: &COMPACT_60_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_60.is_valid());
+
+static COMPACT_61_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, 0, 1, 2),
+    packed(6, -71, 128, 129),
+    packed(9, -81, 130, 131),
+];
+static COMPACT_61_LEAVES: [i32; 4] = [-9785013, 17691512, 10570798, -19553400];
+const COMPACT_61: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_61_NODES,
+        leaves: &COMPACT_61_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_61.is_valid());
+
+static COMPACT_62_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_62_LEAVES: [i32; 4] = [-18434154, 19531545, -20047047, -18775183];
+const COMPACT_62: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_62_NODES,
+        leaves: &COMPACT_62_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_62.is_valid());
+
+static COMPACT_63_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -56, 1, 2),
+    packed(11, 95, 128, 129),
+    packed(0, -9, 130, 131),
+];
+static COMPACT_63_LEAVES: [i32; 4] = [-18807181, -21709912, -20525905, 16599233];
+const COMPACT_63: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_63_NODES,
+        leaves: &COMPACT_63_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_63.is_valid());
+
+static COMPACT_64_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, 0, 1, 2),
+    packed(6, -101, 128, 129),
+    packed(9, -82, 130, 131),
+];
+static COMPACT_64_LEAVES: [i32; 4] = [-18986305, 15512874, 19212164, -17980232];
+const COMPACT_64: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_64_NODES,
+        leaves: &COMPACT_64_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_64.is_valid());
+
+static COMPACT_65_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_65_LEAVES: [i32; 4] = [-18408996, 19355693, -19817310, -18700576];
+const COMPACT_65: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_65_NODES,
+        leaves: &COMPACT_65_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_65.is_valid());
+
+static COMPACT_66_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -56, 1, 2),
+    packed(11, 95, 128, 129),
+    packed(6, -30, 130, 131),
+];
+static COMPACT_66_LEAVES: [i32; 4] = [-18718107, -21251378, -18655144, 16262449];
+const COMPACT_66: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_66_NODES,
+        leaves: &COMPACT_66_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_66.is_valid());
+
+static COMPACT_67_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, -29, 1, 2),
+    packed(6, -102, 128, 129),
+    packed(9, -88, 130, 131),
+];
+static COMPACT_67_LEAVES: [i32; 4] = [-18947901, 19596656, 20844237, -13733798];
+const COMPACT_67: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_67_NODES,
+        leaves: &COMPACT_67_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_67.is_valid());
+
+static COMPACT_68_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(11, -57, 130, 131),
+];
+static COMPACT_68_LEAVES: [i32; 4] = [-18348503, 19201050, -19620393, -18633421];
+const COMPACT_68: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_68_NODES,
+        leaves: &COMPACT_68_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_68.is_valid());
+
+static COMPACT_69_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -56, 1, 2),
+    packed(11, 95, 128, 129),
+    packed(0, -9, 130, 131),
+];
+static COMPACT_69_LEAVES: [i32; 4] = [-18676608, -20807958, -20285549, 16013134];
+const COMPACT_69: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_69_NODES,
+        leaves: &COMPACT_69_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_69.is_valid());
+
+static COMPACT_70_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, 0, 1, 2),
+    packed(6, -71, 128, 129),
+    packed(1, -98, 130, 131),
+];
+static COMPACT_70_LEAVES: [i32; 4] = [-9359971, 16363496, 19531617, -17369008];
+const COMPACT_70: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_70_NODES,
+        leaves: &COMPACT_70_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_70.is_valid());
+
+static COMPACT_71_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_71_LEAVES: [i32; 4] = [-18289979, 19038264, -18575879, -19944942];
+const COMPACT_71: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_71_NODES,
+        leaves: &COMPACT_71_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_71.is_valid());
+
+static COMPACT_72_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -56, 1, 2),
+    packed(2, 96, 128, 129),
+    packed(5, -14, 130, 131),
+];
+static COMPACT_72_LEAVES: [i32; 4] = [-18598124, -20452771, -15936786, 16100914];
+const COMPACT_72: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_72_NODES,
+        leaves: &COMPACT_72_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_72.is_valid());
+
+static COMPACT_73_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, -29, 1, 2),
+    packed(6, -102, 128, 129),
+    packed(9, -88, 130, 131),
+];
+static COMPACT_73_LEAVES: [i32; 4] = [-18723800, 19251893, 20459163, -13140459];
+const COMPACT_73: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_73_NODES,
+        leaves: &COMPACT_73_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_73.is_valid());
+
+static COMPACT_74_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_74_LEAVES: [i32; 4] = [-18270675, 18926874, -18514700, -19724340];
+const COMPACT_74: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_74_NODES,
+        leaves: &COMPACT_74_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_74.is_valid());
+
+static COMPACT_75_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -56, 1, 2),
+    packed(2, 96, 128, 129),
+    packed(0, -9, 130, 131),
+];
+static COMPACT_75_LEAVES: [i32; 4] = [-18570400, -20118916, -19990147, 15392536];
+const COMPACT_75: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_75_NODES,
+        leaves: &COMPACT_75_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_75.is_valid());
+
+static COMPACT_76_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, 0, 1, 2),
+    packed(6, -71, 128, 129),
+    packed(1, -98, 130, 131),
+];
+static COMPACT_76_LEAVES: [i32; 4] = [-8901917, 15644833, 19306158, -16960880];
+const COMPACT_76: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_76_NODES,
+        leaves: &COMPACT_76_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_76.is_valid());
+
+static COMPACT_77_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_77_LEAVES: [i32; 4] = [-18222248, 18802276, -18458110, -19685613];
+const COMPACT_77: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_77_NODES,
+        leaves: &COMPACT_77_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_77.is_valid());
+
+static COMPACT_78_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -56, 1, 2),
+    packed(2, 96, 128, 129),
+    packed(2, 61, 130, 131),
+];
+static COMPACT_78_LEAVES: [i32; 4] = [-18504281, -19854027, 8304717, 21630471];
+const COMPACT_78: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_78_NODES,
+        leaves: &COMPACT_78_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_78.is_valid());
+
+static COMPACT_79_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -88, 1, 2),
+    packed(12, -9, 128, 129),
+    packed(4, -73, 130, 131),
+];
+static COMPACT_79_LEAVES: [i32; 4] = [18431763, 21670226, 13778230, -12436190];
+const COMPACT_79: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_79_NODES,
+        leaves: &COMPACT_79_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_79.is_valid());
+
+static COMPACT_80_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_80_LEAVES: [i32; 4] = [-18207342, 18718625, -18406563, -19493989];
+const COMPACT_80: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_80_NODES,
+        leaves: &COMPACT_80_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_80.is_valid());
+
+static COMPACT_81_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -22, 1, 2),
+    packed(12, 18, 128, 129),
+    packed(0, -9, 130, 131),
+];
+static COMPACT_81_LEAVES: [i32; 4] = [-18457443, 18435570, -19621634, 18007071];
+const COMPACT_81: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_81_NODES,
+        leaves: &COMPACT_81_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_81.is_valid());
+
+static COMPACT_82_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, 0, 1, 2),
+    packed(6, -101, 128, 129),
+    packed(1, -98, 130, 131),
+];
+static COMPACT_82_LEAVES: [i32; 4] = [-18442447, 13640524, 19111739, -16697343];
+const COMPACT_82: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_82_NODES,
+        leaves: &COMPACT_82_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_82.is_valid());
+
+static COMPACT_83_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -83, 1, 2),
+    packed(11, -42, 128, 129),
+    packed(9, 40, 130, 131),
+];
+static COMPACT_83_LEAVES: [i32; 4] = [18662456, -18169641, -17496866, 18569365];
+const COMPACT_83: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_83_NODES,
+        leaves: &COMPACT_83_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_83.is_valid());
+
+static COMPACT_84_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, -56, 1, 2),
+    packed(6, 21, 128, 129),
+    packed(2, 61, 130, 131),
+];
+static COMPACT_84_LEAVES: [i32; 4] = [-18397280, -19289369, 7911544, 20903866];
+const COMPACT_84: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_84_NODES,
+        leaves: &COMPACT_84_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_84.is_valid());
+
+static COMPACT_85_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(9, -88, 1, 2),
+    packed(3, 117, 128, 129),
+    packed(4, -73, 130, 131),
+];
+static COMPACT_85_LEAVES: [i32; 4] = [18329609, 21051435, 13325761, -12015949];
+const COMPACT_85: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_85_NODES,
+        leaves: &COMPACT_85_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_85.is_valid());
+
+static COMPACT_86_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_86_LEAVES: [i32; 4] = [-18139506, 18561610, -18326639, -19190718];
+const COMPACT_86: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_86_NODES,
+        leaves: &COMPACT_86_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_86.is_valid());
+
+static COMPACT_87_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(12, 0, 1, 2),
+    packed(3, 117, 128, 129),
+    packed(0, -3, 130, 131),
+];
+static COMPACT_87_LEAVES: [i32; 4] = [-6944387, -20708605, 18757273, 18369613];
+const COMPACT_87: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_87_NODES,
+        leaves: &COMPACT_87_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_87.is_valid());
+
+static COMPACT_88_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(0, -29, 1, 2),
+    packed(6, -102, 128, 129),
+    packed(3, 93, 130, 131),
+];
+static COMPACT_88_LEAVES: [i32; 4] = [-18357020, 18804817, -10270120, 20885027];
+const COMPACT_88: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_88_NODES,
+        leaves: &COMPACT_88_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_88.is_valid());
+
+static COMPACT_89_NODES: [QCompactTreeNode<u8, InputType, u8>; 3] = [
+    packed(6, -71, 1, 2),
+    packed(9, -83, 128, 129),
+    packed(7, 109, 130, 131),
+];
+static COMPACT_89_LEAVES: [i32; 4] = [-18110039, 18508276, -18298445, -19057295];
+const COMPACT_89: QCompactTree<'static, u8, InputType, u8, i32, 3, 4, NUM_FEATURES> =
+    QCompactTree {
+        nodes: &COMPACT_89_NODES,
+        leaves: &COMPACT_89_LEAVES,
+        root: 0,
+    };
+const _: () = assert!(COMPACT_89.is_valid());
+
 /// Predicted class index: largest raw score, ties to the lowest class.
 pub fn predict(x: &[InputType; NUM_FEATURES]) -> usize {
     argmax(&forward(x))
@@ -1313,6 +2675,11 @@ pub fn predict(x: &[InputType; NUM_FEATURES]) -> usize {
 /// Predicted class index: largest raw score, ties to the lowest class.
 pub fn predict_inline(x: &[InputType; NUM_FEATURES]) -> usize {
     argmax(&forward_inline(x))
+}
+
+/// Predicted class index: largest raw score, ties to the lowest class.
+pub fn predict_compact(x: &[InputType; NUM_FEATURES]) -> usize {
+    argmax(&forward_compact(x))
 }
 
 /// `raw / OUTPUT_SCALE` is the model's raw score (log-odds or margin).

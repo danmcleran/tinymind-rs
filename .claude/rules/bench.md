@@ -650,3 +650,15 @@ unpacked them, pointwise 42,539. (4) `#[inline(never)]` on
 `conv2d_gather`: stem 144,848 (needs its constants folded). Patches:
 session scratchpad `kwsgap/`.
 
+2026-12-17, `trees-compact` (bench/src/trees_compact.rs, its own image: the
+packed forms alone, same EXPECT_HASH as `trees`). All three boards, opt 3,
+hashes match (QEMU trees + trees-compact 3/s/z both cores too). gbdt / forest
+packed: F411 6,876 / 1,949, L031 8,223 / 2,176, H753 4,590 / 1,410 (pool
+8,708 / 2,050, 17,780 / 3,936, 5,522 / 1,265). Text F411 31,484, L031
+30,156 (fits at 3), H753 31,452. Tables 2,512 + 645 B vs pools 7,560 +
+2,580 B. `gbdt::forward_compact` is 8,808 B on the F411: every tree's walk
+inlined (as the C++ policy's eval). `#[inline(never)]` on the walk: text
+25,484 / 25,472 / 25,564, cycles F411 9,103 / 2,340, L031 11,683 / 2,840,
+H753 6,165 / 1,596 (slower than the pool on F411 and H753): not adopted.
+Every `trees` cell reproduced to the cycle on all three boards. Raw:
+scratchpad `bench-ct/`, `bench-ct-noinline/`.
