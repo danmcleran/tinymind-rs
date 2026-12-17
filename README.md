@@ -39,7 +39,8 @@ break it. What it covers:
   and batched matrix products; the maximum and arg-max along an axis;
   quantized ReLU, activation tables and a softmax bit-exact with TFLite's;
   LSTM and GRU cells, TFLite's integer LSTM over a whole sequence and SVDF;
-  radix-2 FFTs on 16-bit samples, complex or real-input.
+  diagonal state-space layers (S4-style, also input-gated) that stream in
+  fixed memory; radix-2 FFTs on 16-bit samples, complex or real-input.
 - **Compact weights:** int4 weights packed two per byte, palettized weights
   (1- to 7-bit indices into int8 tables, as TFLite Micro's LUT compression),
   and weight blobs (a generated model's trained values bound at run time,
@@ -205,6 +206,7 @@ cargo run --release --example tflite_fomo_digits_int8 -- output # FOMO: find the
 cargo run --release --example tflite_micro_speech_int8 -- output # micro_speech: "yes"/"no" from 16 kHz audio, front end and model from .tflite files: TFLite Micro's features and scores
 cargo run --release --example int8_on_device_training -- output # the int8 digit classifier adapted on the device to a new sensor, six ways (minutes)
 cargo run --release --features std --example gbdt_tabular_int8 -- output   # int8 gradient-boosted trees
+cargo run --release --features std --example state_space_int8 -- output    # int8 state-space (S4-style) layers as a streaming filter
 cargo run --release --features std --example kws_cortex_m_int8   # keyword-spotting shaped int8 CNN, per-layer report
 cargo run --release --example imported_trees                 # scikit-learn tree models via the tree importer
 cargo run --release --example maze -- output                 # Q-learning: find the way out of a six-room maze
@@ -369,7 +371,11 @@ minutes in release). The `int8_xor` example (feature
 quantizes a five-tree ensemble onto an int8 feature grid, compares it with the
 float trees over a 48x48 grid and writes `gbdt_tabular_int8.csv` (the predicted
 class at each point); `--golden` before the directory prints tinymind (C++)'s compact
-golden report instead. The `kws_cortex_m_int8` example (feature `std`) runs a
+golden report instead. The `state_space_int8` example (feature `std`) runs a
+four-channel signal through both int8 state-space layers, once with `forward`
+and once step by step (which must agree), compares them with float layers and
+writes `state_space_int8.csv` (channel 0, float against int8); `--golden`
+prints tinymind (C++)'s golden dump instead. The `kws_cortex_m_int8` example (feature `std`) runs a
 keyword-spotting shaped int8 network (convolution, max pooling, depthwise and
 pointwise convolution, global average pooling, a dense head) with synthetic
 weights, fits each layer's activation scale from a float reference pass over
@@ -441,6 +447,7 @@ set.
 | `src/int8/anomaly.rs` | `cpp/qanomaly.hpp`: anomaly scores for int8 feature vectors, k-means distance in units of each cluster's radius (`QKMeansAnomaly`), a trainer that learns the centroids, feature weights and radii on the device one sample at a time (`QKMeansAnomalyTrainer`), a diagonal Gaussian mixture (`QDiagGaussianAnomaly`) and one with full covariance matrices (`QGaussianAnomaly`), both built from a float fit on the host |
 | `src/int8/compose.rs` | `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`: int8 elementwise multiplication (TFLite MUL; also in place, and with a broadcast scalar or per-channel operand, `QMulBroadcast`, for squeeze-and-excite gates), explicit padding (PAD and PADV2, along the channels too) and channel concatenation (CONCATENATION) of two inputs (`QConcat`) or of any number, one slice per input (`QConcatSlice`, `QConcatSliceRequantized`) |
 | `src/int8/recurrent.rs` | `cpp/qlstm.hpp`, `cpp/qgru.hpp`: int8 LSTM cell (int8 or int16 cell state) and GRU cell, one time step at a time |
+| `src/int8/ssm.rs` | `cpp/qssm.hpp`: diagonal state-space layers (`QStateSpace1D`, the linear time-invariant form of S4-style models; `QSelectiveStateSpace1D`, its input drive scaled by a hard-sigmoid gate of the input, Mamba-style; coefficients per channel in `SsmCoefficients`), `step` by step or over a whole sequence, with a state of one `i32` per channel; `buildQSSMParams` and `buildQSelectiveGateParams` as `calibration::build_ssm_params` and `build_selective_gate_params` |
 | `src/int8/sequence.rs` | `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`: TFLite's integer LSTM over a whole sequence (`QLstmSequence`, UNIDIRECTIONAL_SEQUENCE_LSTM as TFLite Micro computes it: Q3.12 gates, an int16 cell state, an optional cell clip) and SVDF (`QSvdf`, the keyword-spotting layer, with an int8 or int16 state the caller keeps between frames) |
 | `src/int8/minmax.rs` | `cpp/qminmax.hpp`: the elementwise maximum and minimum of two tensors on one grid, either broadcast (`QMinMaxBroadcast`, TFLite MAXIMUM and MINIMUM), and the maximum and the index of the first maximum along an axis (`QReduceMax`, `QArgMax`) |
 | `src/int8/prelu.rs` | `cpp/qprelu.hpp`: PReLU with an int8 slope tensor, one slope per channel, per element or for the whole tensor (`QPRelu`, TFLite PRELU) |
@@ -452,6 +459,7 @@ set.
 | `src/int8/calibration.rs` | `cpp/include/qcalibration.hpp`, `cpp/qactivations.hpp`: host-side calibration (feature `std`) |
 | `src/tree.rs` | `cpp/qtree.hpp`: quantized decision tree (`QDecisionTree`) and gradient-boosted ensemble (`QGbdt`) over a shared node pool, and the packed tree of the `QTreeCompactEval` policy (`QCompactTree`, `QCompactTreeNode`), whose tables the tree importer packs as the C++ does at compile time; not the compile-time `QStatic*` types |
 | `examples/gbdt_tabular_int8.rs` | `examples/gbdt_tabular_int8/gbdt_tabular_int8.cpp` |
+| `examples/state_space_int8.rs` | `examples/state_space_int8/state_space_int8.cpp` |
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
 | `tools/import_pytorch/` | `apps/import_pytorch/tinymind_import.py`: the PyTorch importer, emitting Rust |
@@ -640,6 +648,14 @@ the int8 quantization tiers, SIMD backends, and so on.
   step from a random state; SVDFs with int16 and int8 state (the int8 one
   wrapping) and ranks 1 to 3, from `reset` and from a random state, the
   output and state hashed after every frame.
+- `tests/ssm_sweep.rs` checks the state-space layers against
+  tinymind (C++)'s `QStateSpace1D` and `QSelectiveStateSpace1D`: 84 random layers,
+  both forms with and without the skip, over 1 to 16 channels and 1 to 40
+  timesteps, `forward` and `step` (which must agree), outputs and final
+  state hashed; and `buildQSSMParams` and `buildQSelectiveGateParams` on 40
+  random sets of coefficients and scales. `tests/state_space_golden.rs`
+  checks the `state_space_int8` example's three outputs against
+  `tests/golden/state_space/`.
 - `tests/elementwise_sweep.rs` checks v24.0's elementwise layers against
   tinymind (C++)'s: `QSub` with `buildQAddParams`'s parameters on every
   pair of int8 inputs and with random parameters, `QSubBroadcast` with the
@@ -877,7 +893,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, int8_on_device_training, int8 xor, GBDT) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (319 checks today, including
+  example does, runs both sides, and compares every output file (324 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -911,7 +927,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   `QValueRoundUp`'s multiply rounds half up, `mul_int` wraps the exact product
   and a training step rounds the exact product of its raw words half away from
   zero, that the training passes of every int8 layer and pool never panic,
-  that the sequence LSTM, the SVDF, subtraction, PReLU, resizing, batched
+  that the sequence LSTM, the SVDF, the state-space layers, subtraction, PReLU, resizing, batched
   products and the test-time adapter never panic, that a slice copies its
   window, a transpose moves every element to its place, the reductions and
   MAXIMUM / MINIMUM pick the right values and bilinear resizing keeps a

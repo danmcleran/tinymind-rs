@@ -5,7 +5,7 @@
 //! `cpp/qsoftmax_fixedpoint.hpp`, `cpp/qlstm.hpp`, `cpp/qgru.hpp`,
 //! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
 //! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
-//! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`,
+//! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`, `cpp/qssm.hpp`,
 //! `cpp/qlayout.hpp`, `cpp/qminmax.hpp`, `cpp/qprelu.hpp`, `cpp/qresize.hpp`,
 //! `cpp/qbatchmatmul.hpp`, `cpp/qtta.hpp`, `cpp/qfomo.hpp`,
 //! `cpp/qmicrofrontend.hpp` and `cpp/quncertainty.hpp`.
@@ -229,6 +229,18 @@
 //! copies one slice along an axis (SLICE, STRIDED_SLICE, a SPLIT output),
 //! as a Keras LSTM's graph reads its last time step.
 //!
+//! # State-space layers
+//!
+//! [`QStateSpace1D`] is a diagonal state space, the linear recurrence of
+//! S4-style sequence models: one first-order recurrence per channel (`s = a s
+//! + b x`, `y = c s + d x`), so its state is one `i32` per channel whatever
+//! the sequence length, and a stream of any length runs in fixed memory.
+//! [`QSelectiveStateSpace1D`] scales each channel's input drive by a
+//! hard-sigmoid gate of the input (the selectivity of Mamba-style models, here
+//! with no lookup table). Both run `step` by step or `forward` over a
+//! sequence; their per-channel coefficients ([`SsmCoefficients`]) come from
+//! `calibration::build_ssm_params` and `build_selective_gate_params`.
+//!
 //! # Elementwise operators of TensorFlow Lite
 //!
 //! [`QSub`] and [`QSubBroadcast`] are TFLite's SUB, with [`QAdd`]'s fields
@@ -318,6 +330,7 @@ pub(crate) mod prelu;
 pub(crate) mod recurrent;
 pub(crate) mod resize;
 pub(crate) mod sequence;
+pub(crate) mod ssm;
 pub mod train;
 pub(crate) mod tta;
 pub mod uncertainty;
@@ -349,6 +362,7 @@ pub use prelu::QPRelu;
 pub use recurrent::{CellStorage, QGruCell, QLstmCell};
 pub use resize::{QResizeBilinear2D, QResizeNearest2D};
 pub use sequence::{QLstmSequence, QSvdf, SvdfState};
+pub use ssm::{QSelectiveStateSpace1D, QStateSpace1D, SsmCoefficients};
 pub use tta::{QTtaAdapter, QTtaCalibrator, QTtaTargets, TtaLayer};
 
 /// Saturating rounding doubling high multiply: `(a * b + 2^30) >> 31`, the

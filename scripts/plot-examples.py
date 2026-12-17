@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Render the example plots for the docs site: xor in both formats, iris,
-the handwritten digits, energy efficiency, anomaly detection, the int8 GBDT, the Q-learning and deep
+the handwritten digits, energy efficiency, anomaly detection, the int8 GBDT, the int8 state space, the Q-learning and deep
 Q-network mazes, the LSTM activity classifier, the air-quality forecaster and
 the gas sensor drift example, the log-mel front end and the vibration anomaly
 detector.
 
-Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `maze`,
+Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `state_space_int8`, `maze`,
 `dqn_maze`, `har_activity`, `air_quality`, `gas_sensor_drift`, `logmel_vibration`
 and `vibration_anomaly` examples (which, except anomaly, write byte-identical output to the C++ examples), then draws the learning curve and decision surface with tinymind's
 own plotting style (`examples/plotting/tinymind_plot.py`, imported read-only
@@ -37,6 +37,7 @@ DIGITS = os.path.join(ROOT, "target", "release", "examples", "optical_digits")
 ENERGY = os.path.join(ROOT, "target", "release", "examples", "energy_efficiency")
 ANOMALY = os.path.join(ROOT, "target", "release", "examples", "anomaly")
 GBDT = os.path.join(ROOT, "target", "release", "examples", "gbdt_tabular_int8")
+STATE_SPACE = os.path.join(ROOT, "target", "release", "examples", "state_space_int8")
 MAZE = os.path.join(ROOT, "target", "release", "examples", "maze")
 DQN_MAZE = os.path.join(ROOT, "target", "release", "examples", "dqn_maze")
 HAR = os.path.join(ROOT, "target", "release", "examples", "har_activity")
@@ -314,6 +315,30 @@ def anomaly(out_dir, png):
     fig.tight_layout(rect=(0, 0, 1, 0.93))
     fig.savefig(png)
     tp.plt.close(fig)
+
+
+def state_space(out_dir, png):
+    """The figure tinymind's examples/state_space_int8/plot.py draws: channel 0
+    of the time-invariant layer, float against int8, and the error per step."""
+    rows = list(csv.DictReader(open(os.path.join(out_dir, "state_space_int8.csv"), newline="")))
+    idx = [int(r["index"]) for r in rows]
+    fl = [float(r["float"]) for r in rows]
+    q = [float(r["int8"]) for r in rows]
+    err = [abs(a - b) for a, b in zip(fl, q)]
+
+    tp.apply_style()
+    fig, (ax1, ax2) = tp.plt.subplots(1, 2, figsize=(12, 4.6))
+    fig.suptitle("tinymind-rs: int8 diagonal state space vs float (channel 0, a = 0.88)",
+                 fontsize=14, fontweight="bold")
+    tp.line(ax1, idx, {"float reference": fl, "int8 dequantized": q},
+            xlabel="timestep", ylabel="output", markers=True)
+    ax1.set_title("output overlay", fontsize=10, color=tp.MUTED)
+    ax2.bar(idx, err, color=tp.PALETTE[3], width=0.9)
+    ax2.set_xlabel("timestep")
+    ax2.set_ylabel("|int8 - float|")
+    ax2.set_title("quantization error per step", fontsize=10, color=tp.MUTED)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    tp.finish(fig, png)
 
 
 def gbdt(out_dir, png):
@@ -1300,7 +1325,7 @@ def tflite_micro_speech(out_dir, png):
 
 
 def main():
-    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
+    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
                                            LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
                                            TFLITE_MNV3, TFLITE_STREAMING, TFLITE_FOMO, TFLITE_MICRO_SPEECH,
                                            ON_DEVICE_TRAINING)):
@@ -1345,6 +1370,11 @@ def main():
         subprocess.run([GBDT, tmp], check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "gbdt_regions.png")
         gbdt(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([STATE_SPACE, tmp], check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "state_space_int8.png")
+        state_space(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([MAZE, tmp], check=True, stdout=subprocess.DEVNULL)

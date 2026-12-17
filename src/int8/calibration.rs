@@ -8,7 +8,7 @@
 //! `quantizeQLSTMBiases`, `quantizeQGRUBiases`, `buildQFFTTwiddles`,
 //! `buildQHannWindow`, `buildQMelFilterbank`, `buildQDctMatrix`,
 //! `buildQDiagGaussianAnomaly`, `buildQGaussianAnomaly`,
-//! `quantizeInt4PerChannel`).
+//! `quantizeInt4PerChannel`, `buildQSSMParams`, `buildQSelectiveGateParams`).
 //!
 //! Needs the `std` feature, for `exp`, `tanh`, `cos`, `sin`, `log`, `log10`,
 //! `pow` and `sqrt`; tinymind (C++) gates the
@@ -18,7 +18,7 @@
 //! the C++ ones on the same platform: `exp` and `tanh` come from the system math
 //! library in both.
 
-use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer};
+use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer, SsmCoefficients};
 #[cfg(doc)]
 use super::{
     QDiagGaussianAnomaly, QFft1D, QGaussianAnomaly, QGruCell, QLogMelSpectrogram, QLstmCell, QMfcc,
@@ -1176,6 +1176,113 @@ pub fn detection_score_threshold(score_scale: f32, score_zero_point: i32, thresh
     (-128..=127)
         .find(|&v| score_scale * (v - score_zero_point) as f32 >= threshold)
         .unwrap_or(128)
+}
+
+/// [`quantize_multiplier`] for a ratio of either sign: the magnitude's pair
+/// with the multiplier negated for a negative ratio (C++
+/// `signedQuantizeMultiplier`).
+fn signed_quantize_multiplier(ratio: f64) -> (i32, i32) {
+    let magnitude = if ratio < 0.0 { -ratio } else { ratio };
+    let (m, shift) = quantize_multiplier(magnitude);
+    // quantize_multiplier's multiplier is 0 or at least 2^30: no overflow.
+    (if ratio < 0.0 { m.wrapping_neg() } else { m }, shift)
+}
+
+/// The coefficients of a diagonal state-space layer
+/// ([`QStateSpace1D`](super::QStateSpace1D),
+/// [`QSelectiveStateSpace1D`](super::QSelectiveStateSpace1D)), from
+/// [`build_ssm_params`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SsmParams<const C: usize> {
+    /// The decay.
+    pub a: SsmCoefficients<C>,
+    /// The input drive.
+    pub b: SsmCoefficients<C>,
+    /// The readout.
+    pub c: SsmCoefficients<C>,
+    /// The skip, when the model has one.
+    pub d: Option<SsmCoefficients<C>>,
+}
+
+/// The integer coefficients of a diagonal state-space layer from its real
+/// ones and the input, state and output scales (C++ `buildQSSMParams`):
+/// `a` as it is (dimensionless), `b * x_scale / s_scale`, `c * s_scale /
+/// y_scale` and `d * x_scale / y_scale`, each in `f64` and through
+/// [`quantize_multiplier`] with its sign. The state is stored in `i32` at
+/// `s_scale`; |a| < 1 keeps it bounded. `d` `None` leaves the skip out.
+///
+/// ```
+/// use tinymind::int8::calibration::build_ssm_params;
+///
+/// let p = build_ssm_params(&[0.5], &[1.0], &[-1.0], None, 0.1, 0.1, 0.1);
+/// assert_eq!((p.a.multiplier, p.a.shift), ([1 << 30], [0]));
+/// assert_eq!((p.c.multiplier, p.c.shift), ([-(1 << 30)], [-1]));
+/// assert!(p.d.is_none());
+/// ```
+pub fn build_ssm_params<const C: usize>(
+    a: &[f32; C],
+    b: &[f32; C],
+    c: &[f32; C],
+    d: Option<&[f32; C]>,
+    x_scale: f32,
+    s_scale: f32,
+    y_scale: f32,
+) -> SsmParams<C> {
+    let (x, s, y) = (f64::from(x_scale), f64::from(s_scale), f64::from(y_scale));
+    let build = |real: &[f32; C], ratio: &dyn Fn(f64) -> f64| {
+        let mut k = SsmCoefficients {
+            multiplier: [0; C],
+            shift: [0; C],
+        };
+        for ((&r, m), sh) in real.iter().zip(&mut k.multiplier).zip(&mut k.shift) {
+            (*m, *sh) = signed_quantize_multiplier(ratio(f64::from(r)));
+        }
+        k
+    };
+    // The C++ expression order: (real * scale) / scale.
+    SsmParams {
+        a: build(a, &|r| r),
+        b: build(b, &|r| r * x / s),
+        c: build(c, &|r| r * s / y),
+        d: d.map(|d| build(d, &|r| r * x / y)),
+    }
+}
+
+/// The gate of a [`QSelectiveStateSpace1D`](super::QSelectiveStateSpace1D)
+/// from its real weights `wg` and biases `bg` (C++
+/// `buildQSelectiveGateParams`): the gate is `wg * x + bg` in Q15, so the
+/// coefficient is `wg * x_scale * 2^15` (applied to the input minus its zero
+/// point) and the bias `bg * 2^15` rounded half away from zero. Returns
+/// `(gate, gate_bias)`.
+///
+/// ```
+/// use tinymind::int8::calibration::build_selective_gate_params;
+///
+/// let (gate, bias) = build_selective_gate_params(&[1.0], &[0.5], 1.0 / 32768.0);
+/// assert_eq!((gate.multiplier, gate.shift, bias), ([1 << 30], [-1], [16384]));
+/// ```
+pub fn build_selective_gate_params<const C: usize>(
+    wg: &[f32; C],
+    bg: &[f32; C],
+    x_scale: f32,
+) -> (SsmCoefficients<C>, [i32; C]) {
+    const Q15: f64 = 32768.0;
+    let mut gate = SsmCoefficients {
+        multiplier: [0; C],
+        shift: [0; C],
+    };
+    let mut bias = [0; C];
+    for (((&w, &b), (m, sh)), out) in wg
+        .iter()
+        .zip(bg)
+        .zip(gate.multiplier.iter_mut().zip(&mut gate.shift))
+        .zip(&mut bias)
+    {
+        (*m, *sh) = signed_quantize_multiplier(f64::from(w) * f64::from(x_scale) * Q15);
+        // C++ static_cast<int32_t>(std::lround(..)).
+        *out = (f64::from(b) * Q15).round() as i64 as i32;
+    }
+    (gate, bias)
 }
 
 #[cfg(test)]

@@ -113,6 +113,7 @@ cargo run --release --example air_quality      # args: [out_dir] [epoch limit, d
 cargo run --release --features std --example int8_xor   # args: [out_dir]
 cargo run --release --features std --example logmel_vibration   # args: [out_dir]
 cargo run --release --features std --example vibration_anomaly  # args: [out_dir] [machine seed, default 11]
+cargo run --release --features std --example state_space_int8   # args: [--golden] [out_dir]
 cargo run --release --example onnx_digits_int8   # args: [out_dir] [test set, default data/optdigits.tes]; needs Rust 1.88
 cargo run --release --example onnx_digits_int8 -- --drift  # args: [out_dir] [train set] [test set]; TTA under sensor drift (~15 s; 8 min in debug)
 cargo run --release --example tflite_digits_int8 # args as onnx_digits_int8; exits 1 if any output differs from TFLite Micro's
@@ -221,6 +222,7 @@ The third column is the notes file in `.claude/rules/`.
 | `examples/anomaly.rs`, `examples/common/anomaly_demo.rs`, `bench/src/anomaly.rs` | (none) | `core.md` |
 | `src/tree.rs`, `bench/src/trees_compact.rs` | `cpp/qtree.hpp` (`QTreeNode`, `walkQTree`, `QDecisionTree`, `QGBDT`; `QTreeCompactEval`'s table as `QCompactTree`, packed by the tree importer) | `trees.md` |
 | `examples/gbdt_tabular_int8.rs`, `examples/common/gbdt_driver.rs` | `examples/gbdt_tabular_int8/gbdt_tabular_int8.cpp` | `trees.md` |
+| `src/int8/ssm.rs` (re-exported from `int8`), `examples/state_space_int8.rs`, `examples/common/state_space_driver.rs`, `tests/ssm_sweep.rs`, `scripts/cpp/ssm_sweep.cpp`, `tests/state_space_golden.rs` | `cpp/qssm.hpp` (`QStateSpace1D`, `QSelectiveStateSpace1D`), `buildQSSMParams`/`buildQSelectiveGateParams` in `cpp/include/qcalibration.hpp`, `examples/state_space_int8` | `int8.md` |
 | `examples/iris.rs`, `examples/common/iris_driver.rs`, `data/iris.data` | `examples/iris/iris.cpp`, `iris.data` | `core.md` |
 | `examples/optical_digits.rs`, `examples/common/digits_driver.rs`, `data/optdigits.{tra,tes}` | `examples/optical_digits/optical_digits.cpp`, `optdigits.tra`, `optdigits.tes` | `core.md` |
 | `examples/common/cppfmt.rs` | (C++ iostreams) | `core.md` |

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build tinymind's C++ examples and their Rust ports (xor in Q16.16 and Q8.8,
-# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8), plus
+# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, state_space_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8), plus
 # the C++ programs in scripts/cpp/ (deep networks, inference-only networks, the
 # fine-tuning heads, the int8 softmax, the general and transposed convolutions, padded pools, broadcasts and concatenation slices, FFT, int4, 16x8, log-mel and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, tinymind's fuzz corpora for the FFT, LSTM and GRU, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
 # tinymind checkout (default ../tinymind). Set KEEP_CPP_OUTPUT=dir to keep the
@@ -268,6 +268,48 @@ for f in stdout.txt gbdt_tabular_int8.csv gbdt_tabular_int8.golden; do
     status=1
   fi
 done
+
+echo "== state_space_int8"
+mkdir -p "$TMP/ssm/cpp" "$TMP/ssm/rust"
+# Flags from examples/state_space_int8/Makefile's release target, plus
+# -ffp-contract=off: g++ on an FMA-default target would contract the float
+# reference's a*s + b*x (as for har, airq and gas). The C++ writes its CSV to
+# the working directory in both modes.
+g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -ffp-contract=off -o "$TMP/ssm/state_space_int8" \
+  "$TINYMIND_DIR/examples/state_space_int8/state_space_int8.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_QUANTIZATION=1
+(cd "$TMP/ssm/cpp" && ../state_space_int8 > stdout.txt && ../state_space_int8 --golden > state_space_int8.golden)
+"$ROOT/target/release/examples/state_space_int8" "$TMP/ssm/rust" > "$TMP/ssm/rust/stdout.txt"
+"$ROOT/target/release/examples/state_space_int8" --golden "$TMP/ssm/rust" > "$TMP/ssm/rust/state_space_int8.golden"
+for f in stdout.txt state_space_int8.csv state_space_int8.golden; do
+  if cmp -s "$TMP/ssm/cpp/$f" "$TMP/ssm/rust/$f"; then
+    same "state_space_int8 $f"
+  else
+    echo "DIFFERENT  state_space_int8 $f"
+    status=1
+  fi
+done
+
+echo "== ssm"
+# The state-space layers and builders (cpp/qssm.hpp, buildQSSMParams,
+# buildQSelectiveGateParams); tests/ssm_sweep.rs checks the Rust ones against
+# the committed golden.
+mkdir -p "$TMP/ssm/sweep"
+g++ -std=c++17 -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/ssm/sweep/ssm_sweep" \
+  "$ROOT/scripts/cpp/ssm_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/ssm/sweep/ssm_sweep" > "$TMP/ssm/sweep/stdout.txt"
+if cmp -s "$TMP/ssm/sweep/stdout.txt" "$ROOT/tests/golden/ssm/stdout.txt"; then
+  same "ssm stdout.txt (C++ vs tests/golden/ssm)"
+else
+  echo "DIFFERENT  ssm stdout.txt (C++ vs tests/golden/ssm)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --all-features --test ssm_sweep >/dev/null 2>&1 \
+  && same "ssm Rust vs tests/golden/ssm" \
+  || { echo "DIFFERENT  ssm Rust vs tests/golden/ssm"; status=1; }
 
 echo "== logmel_vibration"
 mkdir -p "$TMP/logmel/cpp" "$TMP/logmel/rust"
