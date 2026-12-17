@@ -112,7 +112,27 @@ fn oracle_16bit_storage_other_policies() {
     let c = run_config();
     let t = oracle::run_16bit_policies(c.seed, c.scale);
     report(&t, "16-bit storage, RoundUp and saturating");
-    assert!(t.checks > 3 * oracle::CHECKS_16BIT - 1000, "sample size");
+    if (c.seed, c.scale) == (0, 1) {
+        assert_eq!(
+            t.checks,
+            oracle::CHECKS_16BIT_POLICIES,
+            "default sample size"
+        );
+    }
+}
+
+#[test]
+fn oracle_device_policies() {
+    let c = run_config();
+    let t = oracle::run_device_policies(c.seed, c.scale);
+    report(&t, "Q8.8 and Q16.16, RoundUp and saturating");
+    if (c.seed, c.scale) == (0, 1) {
+        assert_eq!(
+            t.checks,
+            oracle::CHECKS_DEVICE_POLICIES,
+            "default sample size"
+        );
+    }
 }
 
 #[test]
@@ -120,7 +140,13 @@ fn oracle_32bit_storage_other_policies() {
     let c = run_config();
     let t = oracle::run_32bit_policies(c.seed, c.scale);
     report(&t, "32-bit storage, RoundUp and saturating");
-    assert!(t.checks > 3 * oracle::CHECKS_32BIT - 1000, "sample size");
+    if (c.seed, c.scale) == (0, 1) {
+        assert_eq!(
+            t.checks,
+            oracle::CHECKS_32BIT_POLICIES,
+            "default sample size"
+        );
+    }
 }
 
 /// Every Q8.8 operand pair through every binary operation, and every Q8.8 value

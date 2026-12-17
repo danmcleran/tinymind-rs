@@ -965,8 +965,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   calibrated parameters and twiddle tables from the goldens, since
   calibration needs `std`; built tables stay on the host) and the int8
   LSTM/GRU sweep's direct-parameter trials, whose reports must equal tinymind (C++)'s
-  goldens byte for byte, and the qformat oracle's default sample (240,277
-  checks). CI runs it on every pull request; the boards themselves are still
+  goldens byte for byte, and the qformat oracle's default sample (551,317
+  checks, saturating arithmetic included). CI runs it on every pull request; the boards themselves are still
   needed for timings.
 - `scripts/extract-luts.py` generates `src/lut.rs` from tinymind (C++)'s
   `cpp/lookupTables.cpp`; CI regenerates it and fails if the tables differ.

@@ -122,7 +122,11 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   12345 scale 3 too). Default sample pinned: `CHECKS_16BIT` 105,792,
   `CHECKS_32BIT` 134,485 (141,178 / 179,520 since 2026-12-17: the SGD products
   and `mul_int` joined the checks; `run_16bit_policies`/`run_32bit_policies`
-  run the other three policy pairs on the host, not on the device) (host asserts at seed 0 scale 1; device requires them).
+  run the other three policy pairs on the host; on the device
+  `run_device_policies`, Q8.8 and Q16.16 only, `CHECKS_DEVICE_POLICIES`
+  230,619, line `oracle_policies_match`: all nine formats took the M0 O3
+  sweeps image 27.7 KB past QEMU's 2 MB flash; a wrapping saturating add
+  fails m0-Os) (host asserts at seed 0 scale 1; device requires them).
   Sizes: M0 O3 image > 256K (conv alone overflowed by 4.3 KB) and LSTM stack
   73 KB, so QEMU's nRF51 gets flash-size 1M, sram-size 256K (2M flash since
   2026-11-12: the FFT sweep took the M0 O3 sweeps image 1.4 KB past 1M; QEMU

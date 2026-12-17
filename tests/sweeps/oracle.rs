@@ -423,6 +423,14 @@ impl Tally {
 /// the host prove they ran all of it.
 pub const CHECKS_16BIT: u64 = 141_178;
 pub const CHECKS_32BIT: u64 = 179_520;
+/// The default sample of [`run_16bit_policies`] (seed 0, scale 1).
+#[cfg_attr(target_os = "none", allow(dead_code))]
+pub const CHECKS_16BIT_POLICIES: u64 = 423_534;
+/// The default sample of [`run_32bit_policies`] (seed 0, scale 1).
+#[cfg_attr(target_os = "none", allow(dead_code))]
+pub const CHECKS_32BIT_POLICIES: u64 = 538_560;
+/// The default sample of [`run_device_policies`] (seed 0, scale 1).
+pub const CHECKS_DEVICE_POLICIES: u64 = 230_619;
 
 /// The 16-bit storage formats: Q8.8, Q1.15, Q7.9, Q15.1.
 pub fn run_16bit(seed: u64, scale: u64) -> Tally {
@@ -435,7 +443,9 @@ pub fn run_16bit(seed: u64, scale: u64) -> Tally {
 }
 
 /// The 16-bit storage formats under the other three policy pairs: RoundUp
-/// with wrapping, and Truncate and RoundUp with saturation.
+/// with wrapping, and Truncate and RoundUp with saturation. Host only: with
+/// the 32-bit ones it takes the M0 sweeps image past QEMU's 2 MB of flash.
+#[cfg_attr(target_os = "none", allow(dead_code))]
 pub fn run_16bit_policies(seed: u64, scale: u64) -> Tally {
     let mut t = Tally::default();
     t.merge(run_policies::<i16, 8>(seed, scale));
@@ -445,7 +455,8 @@ pub fn run_16bit_policies(seed: u64, scale: u64) -> Tally {
     t
 }
 
-/// The 32-bit storage formats under the other three policy pairs.
+/// The 32-bit storage formats under the other three policy pairs (host only).
+#[cfg_attr(target_os = "none", allow(dead_code))]
 pub fn run_32bit_policies(seed: u64, scale: u64) -> Tally {
     let mut t = Tally::default();
     t.merge(run_policies::<i32, 16>(seed, scale));
@@ -453,6 +464,14 @@ pub fn run_32bit_policies(seed: u64, scale: u64) -> Tally {
     t.merge(run_policies::<i32, 24>(seed, scale));
     t.merge(run_policies::<i32, 31>(seed, scale));
     t.merge(run_policies::<i32, 1>(seed, scale));
+    t
+}
+
+/// Q8.8 and Q16.16, the formats with activation tables, under the other three
+/// policy pairs: what the device sweeps run.
+pub fn run_device_policies(seed: u64, scale: u64) -> Tally {
+    let mut t = run_policies::<i16, 8>(seed, scale);
+    t.merge(run_policies::<i32, 16>(seed, scale));
     t
 }
 
