@@ -37,7 +37,7 @@ nav_exclude: true
 - **Bit-exact with C++.** The port is checked byte for byte against tinymind (C++)'s own C++ build on every pull request. See [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence).
 - **Built for microcontrollers, checked on them.** CI builds the library for Cortex-M4F (`thumbv7em-none-eabihf`) and Cortex-M0+ (`thumbv6m-none-eabi`), and it has been run on an STM32F411, an STM32H753 (Cortex-M7) and an STM32L031: int8 inference and on-device training match the C++ bit for bit there, at about tinymind (C++)'s code size. See [On-board results]({{ site.baseurl }}/benchmarks). Minimum Rust version: 1.85 (the `onnx_digits_int8`, `tflite_digits_int8`, `tflite_mobilenet_v3_int8`, `tflite_streaming_int8`, `tflite_fomo_digits_int8`, `tflite_micro_speech_int8` and `int8_on_device_training` examples need 1.88).
 
-How the port is checked, and what Rust's guarantees did and did not buy: [Bit for bit]({{ site.baseurl }}/bit-for-bit).
+How the port is checked against the C++ build, and where Rust's safety guarantees helped and where they fell short: see [Bit for bit]({{ site.baseurl }}/bit-for-bit).
 
 ## Status
 
