@@ -12,7 +12,7 @@ what to port next, and update it when a step is done.
      bench `trees-compact`);
   2. `qssm.hpp` + `examples/state_space_int8` (done: int8.md "ssm");
   3. saturating Q-format arithmetic (C++ `MinMaxSaturatePolicy`) as a
-     `Saturating<Q>` wrapper, saturation only (next).
+     `Saturating<Q>` wrapper, saturation only (done: core.md "Saturating").
   Ranked below (not approved): trainable GRU/Elman, the int8 transformer
   family, qbridge/qbatchnorm.
 - **v25.0 plan (2026-12-10; tinymind v25.0 = `8b13400`, #366-#373).** Dan

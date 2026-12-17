@@ -49,6 +49,21 @@ The port implements tinymind (C++)'s default policies, `TruncatePolicy` and `Wra
 
 `Display` prints the raw integer, as the C++ `operator<<` does.
 
+## Saturating arithmetic
+
+`Saturating<Q>` wraps a `QValue` or `QValueRoundUp` and gives tinymind (C++)'s `MinMaxSaturatePolicy`: every result that would leave the storage range is clamped to its minimum or maximum instead of wrapping. It works like `std::num::Saturating`: build one as `Saturating(Q8_8::from_int(3))` and read the inner value as `.0`. It implements `Scalar`, so every network, optimizer and layer type takes it as its value type, as in C++, where the policy is a `QValue` template parameter.
+
+| Operation | Behaviour |
+|---|---|
+| `a + b`, `a - b` | The exact sum clamped to the storage range |
+| `a * b` | The wide product clamped to the range times `2^FRAC`, then rounded as the inner type rounds (floored for `QValue`, half up for `QValueRoundUp`) |
+| `a.mul_round_toward_zero(b)`, `a.mul_round_nearest(b)` | The same clamp, then the rounding of the plain method |
+| `a / b` | `(a × 2^FRAC) / b` truncated toward zero, then clamped; `a / 0` as for `QValue` |
+| `a.mul_int(n)`, `a.div_int(n)` | The exact result clamped |
+| `a.sqrt()`, comparisons, `Display` | As the inner type |
+
+In Q8.8, `100 * 2` is the format's maximum, `0x7FFF` raw, where the plain type gives -56. Tanh and sigmoid read the same tables as the plain formats, so `Saturating<Q16_16>` and `Saturating<Q8_8>` have them too. The inner type's constructors (`from_int`, `from_raw`) wrap, as the C++ constructors do.
+
 ## Activation lookup tables
 
 Tanh, sigmoid and the fine-tuning head's softmax exp read 96-entry tables covering [-6, 6] in steps of 1/8, with linear interpolation between entries and clamping outside the range. The tables are generated from tinymind (C++)'s `cpp/lookupTables.cpp` by `scripts/extract-luts.py`, never typed by hand, and CI checks that they still match tinymind (C++). For how the tables are built, see tinymind (C++)'s [Activation LUTs page](https://danmcleran.github.io/tinymind/activation-luts.html).

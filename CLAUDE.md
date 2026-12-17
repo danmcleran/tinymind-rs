@@ -151,7 +151,7 @@ The third column is the notes file in `.claude/rules/`.
 
 | Rust | C++ (tinymind) | Notes |
 |------|----------------|-------|
-| `src/qformat.rs` | `cpp/qformat.hpp`, `cpp/typeChooser.hpp`, `cpp/include/tinymind_rounding.hpp` | `core.md` |
+| `src/qformat.rs` (`Saturating` too), `tests/saturating_sweep.rs`, `scripts/cpp/saturating_sweep.cpp` | `cpp/qformat.hpp` (`MinMaxSaturatePolicy` as `Saturating<Q>`), `cpp/typeChooser.hpp`, `cpp/include/tinymind_rounding.hpp` | `core.md` |
 | `src/activation.rs` | `cpp/activationFunctions.hpp`, `cpp/lookupTable.hpp`, `cpp/interpolate.hpp`, `cpp/tanh.hpp`, `cpp/sigmoid.hpp` | `core.md` |
 | `src/lut.rs` | `cpp/lookupTables.cpp` | `core.md` |
 | `src/neuralnet.rs` | `cpp/neuralnet.hpp` | `core.md` |

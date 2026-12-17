@@ -5,7 +5,7 @@
 //! implementing a trait. `Relu` and `Linear` need no table and work for every
 //! value type.
 //! `Tanh` and `Sigmoid` are implemented for the formats that have lookup
-//! tables (`Q16_16`, `Q8_8`): asking for `Tanh` on another format is a compile
+//! tables (`Q16_16`, `Q8_8`, and both in [`Saturating`]): asking for `Tanh` on another format is a compile
 //! error, as it is in C++ when the matching `TINYMIND_USE_TANH_x_y` table is not
 //! compiled in. For `f32` and `f64` they compute `tanh(x)` and `1 / (1 +
 //! exp(-x))`, as tinymind (C++)'s floating-point activations do, with the `std`
@@ -16,7 +16,7 @@
 use crate::lut::{
     NUMBER_OF_ACTIVATION_TABLE_VALUES, SIGMOID_Q8_8, SIGMOID_Q16_16, TANH_Q8_8, TANH_Q16_16,
 };
-use crate::qformat::{Q8_8, Q16_16, QValue, Scalar};
+use crate::qformat::{Q8_8, Q16_16, QValue, Saturating, Scalar};
 
 /// A neuron activation function and its derivative.
 pub trait Activation<V> {
@@ -92,6 +92,8 @@ macro_rules! impl_table_activations {
 
 impl_table_activations!(Q16_16, TANH_Q16_16, SIGMOID_Q16_16);
 impl_table_activations!(Q8_8, TANH_Q8_8, SIGMOID_Q8_8);
+impl_table_activations!(Saturating<Q16_16>, TANH_Q16_16, SIGMOID_Q16_16);
+impl_table_activations!(Saturating<Q8_8>, TANH_Q8_8, SIGMOID_Q8_8);
 
 /// `Tanh` and `Sigmoid` for a float type, as tinymind (C++)'s floating-point
 /// activation policies write them: `tanh(x)` and `1 / (1 + exp(-x))`, with the
@@ -167,6 +169,26 @@ impl<const FRAC: u32> TableFormat for QValue<i16, FRAC> {
     }
     fn from_raw_i32(raw: i32) -> Self {
         Self::from_raw(raw as i16)
+    }
+}
+
+impl<const FRAC: u32> TableFormat for Saturating<QValue<i32, FRAC>> {
+    const FRAC: u32 = FRAC;
+    fn raw_i32(self) -> i32 {
+        self.0.raw()
+    }
+    fn from_raw_i32(raw: i32) -> Self {
+        Saturating(QValue::<i32, FRAC>::from_raw(raw))
+    }
+}
+
+impl<const FRAC: u32> TableFormat for Saturating<QValue<i16, FRAC>> {
+    const FRAC: u32 = FRAC;
+    fn raw_i32(self) -> i32 {
+        i32::from(self.0.raw())
+    }
+    fn from_raw_i32(raw: i32) -> Self {
+        Saturating(QValue::<i16, FRAC>::from_raw(raw as i16))
     }
 }
 

@@ -1365,8 +1365,8 @@ not fit the F411, each half does. Each sweep writes its report into a sink that 
 line, as it is written, with the committed golden from tinymind (C++)'s
 program (no buffer: the goldens are in flash), and prints `<sweep>_match=1`,
 or the first golden line that differs. The oracle checks itself against exact
-arithmetic and must also run all of its default sample (105,792 checks on
-16-bit storage, 134,485 on 32-bit).
+arithmetic and must also run all of its default sample (141,178 checks on
+16-bit storage, 179,520 on 32-bit).
 
 Some of the host's report is not reproduced on the device:
 
