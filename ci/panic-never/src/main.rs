@@ -21,8 +21,9 @@ use tinymind::int8::{
     QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QLstmCell, QLstmSequence,
     QMaxPool2D, QMelWorkspace, QMfcc, QMinMaxBroadcast, QMul, QMulBroadcast, QPRelu, QPad2D,
     QPointwiseConv2D, QPointwiseConv2DPerChannel, QRFft1D, QReduceMax, QResizeBilinear2D,
-    QResizeNearest2D, QSlice, QSoftmax, QSub, QSubBroadcast, QSvdf, QTranspose, QTtaAdapter,
-    QTtaCalibrator, QTtaTargets, Requantizer, fomo_to_pixels, pack_palette_indices, palette_index,
+    QResizeNearest2D, QSelectiveStateSpace1D, QSlice, QSoftmax, QStateSpace1D, QSub, QSubBroadcast,
+    QSvdf, QTranspose, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer, SsmCoefficients,
+    fomo_to_pixels, pack_palette_indices, palette_index,
 };
 use tinymind::int16x8;
 use tinymind::qlearn;
@@ -1534,6 +1535,54 @@ fn int8_sequence<const IN: usize, const HID: usize, const T: usize>() {
 /// any nearest-neighbour index may be out of range, the bilinear sizes
 /// include one whose lower tap passes the input, and the products cover
 /// both transposes and either operand broadcast.
+/// The diagonal state-space layers with every parameter opaque, extreme
+/// shifts and an inverted output range included.
+#[inline(never)]
+fn int8_ssm<const C: usize, const T: usize>() {
+    let k = |m: i32, sh: i32| SsmCoefficients {
+        multiplier: black_box([m; C]),
+        shift: black_box([sh; C]),
+    };
+    let (a, b, c, d, g) = (
+        k(-(1 << 30), 1),
+        k(i32::MAX, -31),
+        k(i32::MIN, 31),
+        k(1 << 30, -2),
+        k(1 << 30, -12),
+    );
+    let bias = black_box([40000i32; C]);
+    let lti = QStateSpace1D {
+        input_zero_point: black_box(-3),
+        output_zero_point: black_box(5),
+        qmin: black_box(10),
+        qmax: black_box(-10),
+        a: &a,
+        b: &b,
+        c: &c,
+        d: black_box(Some(&d)),
+    };
+    let sel = QSelectiveStateSpace1D {
+        input_zero_point: black_box(-3),
+        output_zero_point: black_box(5),
+        qmin: black_box(-128),
+        qmax: black_box(127),
+        a: &a,
+        b: &b,
+        c: &c,
+        d: black_box(None),
+        gate: &g,
+        gate_bias: &bias,
+    };
+    let x = black_box([[7i8; C]; T]);
+    let mut y = [[0i8; C]; T];
+    let mut s = black_box([i32::MAX; C]);
+    lti.forward(&x, &mut s, &mut y);
+    lti.step(&x[0], &mut s, &mut y[0]);
+    sel.forward(&x, &mut s, &mut y);
+    sel.step(&x[0], &mut s, &mut y[0]);
+    black_box((&y, &s));
+}
+
 fn int8_layout() {
     let x: [[[i8; 3]; 4]; 2] = black_box([[[1; 3]; 4]; 2]);
     let mut t = [0i8; 24];
@@ -2219,6 +2268,8 @@ pub extern "C" fn _start() -> ! {
     int8_recurrent::<i8, 5, 7>(black_box(0));
     int8_sequence::<6, 10, 12>();
     int8_sequence::<1, 1, 1>();
+    int8_ssm::<1, 1>();
+    int8_ssm::<16, 24>();
     int8_layout();
     int8_tta();
     int8_fomo::<1, 1, 2, 1>();

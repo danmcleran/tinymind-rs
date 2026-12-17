@@ -9,6 +9,17 @@ break the API).
 
 ### Added
 
+- Int8 diagonal state-space layers, tinymind (C++)'s `cpp/qssm.hpp`:
+  `int8::QStateSpace1D` (the linear time-invariant recurrence of S4-style
+  models, `s = a s + b x`, `y = c s + d x` per channel, the skip `d`
+  optional) and `int8::QSelectiveStateSpace1D` (its input drive scaled by a
+  hard-sigmoid gate of the input, Mamba-style), with per-channel coefficients
+  in `int8::SsmCoefficients`. `step` advances one timestep and `forward` runs
+  a sequence from a cleared state; the state is one `i32` per channel. Host
+  builders (feature `std`): `int8::calibration::build_ssm_params` (with
+  `int8::calibration::SsmParams`) and `build_selective_gate_params`. Checked
+  against the C++ by a sweep of 84 random layers and both builders, and by
+  the new `state_space_int8` example, byte-identical to tinymind (C++)'s.
 - Packed decision trees (`tree::QCompactTree`, `tree::QCompactTreeNode`,
   `tree::CompactRef`), tinymind (C++)'s `QTreeCompactEval` table: decision
   nodes only, in pre-order, and each distinct leaf value once, in the

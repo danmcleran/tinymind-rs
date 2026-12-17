@@ -16,6 +16,11 @@ paths:
   - "src/int8/fomo.rs"
   - "tests/fomo_sweep.rs"
   - "scripts/cpp/fomo_sweep.cpp"
+  - "tests/ssm_sweep.rs"
+  - "scripts/cpp/ssm_sweep.cpp"
+  - "tests/state_space_golden.rs"
+  - "examples/state_space_int8.rs"
+  - "examples/common/state_space_driver.rs"
   - "tests/uncertainty_sweep.rs"
   - "scripts/cpp/uncertainty_sweep.cpp"
   - "src/int8/microfrontend.rs"
@@ -1282,3 +1287,45 @@ an odd filter, a pixel pair plus a single pixel) fails on `a01` from x0
 and on the second pixel's filter outputs swapped.
 Profile hook: temporary `Prof` in bench/src/digits.rs (not committed; a
 git stash in the session).
+
+## `src/int8/ssm.rs` (re-exported from `int8`): diagonal state-space layers
+
+C++ source: `cpp/qssm.hpp` (tinymind #144), `buildQSSMParams` and
+`buildQSelectiveGateParams` in `cpp/include/qcalibration.hpp`,
+`examples/state_space_int8`
+
+2026-12-17 at `b082c67`, item 3 of the slice Dan approved that day.
+`QStateSpace1D<'a, C>` and `QSelectiveStateSpace1D<'a, C>`: only the int8 /
+int32 / int8 instantiation (the only one tinymind uses); `SeqLength` is
+`forward::<T>`'s array length, not a type parameter. Per-channel (multiplier,
+shift) pairs are `&'a SsmCoefficients<C>` (`multiplier`, `shift` arrays) for
+`a`, `b`, `c`, `d: Option<..>` (the C++ `d_multiplier == nullptr`), `gate`,
+plus `gate_bias: &[i32; C]`. The state is a plain `[i32; C]` (no
+`QSSMState` type: `forward` zeroes it, a stream starts from zeros). One
+private `Core::step` with a gate closure (identity for LTI). Sums the C++
+leaves to UB wrap; clamps are two `if`s; gated product in i64 then `as i32`
+(|gated| <= |b_term|). Builders: `build_ssm_params(&a, &b, &c, Option<&d>,
+x, s, y) -> SsmParams { a, b, c, d: Option }` (`(r * x) / s` in f64, the C++
+order) and `build_selective_gate_params(&wg, &bg, x) -> (gate, bias)` (bias
+`round() as i64 as i32` = lround + cast); private
+`signed_quantize_multiplier`. gemmlowp trap for hand checks: the doubling
+high multiply rounds a negative half toward zero (-7.5 -> -7), so my first
+hand-computed unit-test values were wrong, not the code. Checked by
+`tests/ssm_sweep.rs` (golden `scripts/cpp/ssm_sweep.cpp`, seed 0x55D1A2B3,
+530 lines, UBSan clean, -O3 = plain): 7 shapes (C x T: 1x1, 1x40, 2x7, 3x16,
+4x32, 7x5, 16x24) x 3 reps x {LTI, selective} x {skip, none}; decays < 0.99,
+input drive shifts from -8 (the builders give -5 to -7), readout < 1, skip <
+8, so no C++ sum overflows; `forward` from a garbage state, then `step` from
+zeros, must agree; gate biases -40000..70000 (both clamps, asserted); then
+40 builder rows. Matched on the first run. Plants that fail (9): gate
+rounding dropped, gate one 32768, gate floor 1, skip reading x - 1, readout
+from the decayed state, LTI forward not clearing, gate bias truncated, sign
+dropped, gate scale 32767; `r * (x / s)` passes (an f64 ulp the 31-bit
+multiplier absorbs: equivalent). Example `state_space_int8` (feature std):
+stdout, CSV and `--golden` byte-identical on the first run; compare-with-cpp
+builds it with `-ffp-contract=off` (g++ 15 FMA default). Kani
+`ssm::ssm_steps_never_panic` (14 s; see verification.md). panic-never
+`int8_ssm::<1, 1>` and `<16, 24>` (inverted range, shifts +-31, i32::MAX
+state); a planted `gate_bias[c + 1]` fails the M0+ link at s. Not on the
+boards, the device sweeps or the differential fuzzer (no C++ fuzz harness
+for qssm).

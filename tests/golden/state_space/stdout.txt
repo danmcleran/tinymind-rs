@@ -1,0 +1,6 @@
+Diagonal state-space (S4-lite) int8 vs float reference
+  seq=32  channels=4   state: 4 x int32 (fixed, any length)
+  streaming step() == full-sequence forward(): YES (byte-identical, both variants)
+  LTI       max-abs err: 0.01289   (0.8% of range)
+  selective max-abs err: 0.01090   (0.7% of range)
+PASS

@@ -78,6 +78,7 @@ PORTED=(
   cpp/qgru.hpp
   cpp/qlstmsequence.hpp
   cpp/qsvdf.hpp
+  cpp/qssm.hpp
   cpp/qlayout.hpp
   cpp/qminmax.hpp
   cpp/qresize.hpp
@@ -108,6 +109,7 @@ PORTED=(
   cpp/qanomaly.hpp
   cpp/qtree.hpp
   examples/gbdt_tabular_int8
+  examples/state_space_int8
   examples/kws_cortex_m_int8
   cpp/include/qcalibration.hpp
   cpp/include/simd/simd_dispatch.hpp

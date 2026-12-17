@@ -56,6 +56,10 @@ name = "gbdt_tabular_int8"
 required-features = ["std"]
 
 [[example]]
+name = "state_space_int8"
+required-features = ["std"]
+
+[[example]]
 name = "kws_cortex_m_int8"
 required-features = ["std"]
 
@@ -97,6 +101,10 @@ required-features = ["std"]
 
 [[test]]
 name = "gbdt_golden"
+required-features = ["std"]
+
+[[test]]
+name = "state_space_golden"
 required-features = ["std"]
 
 [[test]]

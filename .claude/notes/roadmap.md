@@ -5,6 +5,16 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **ROI slice (2026-12-17, after 0.4.4).** Dan approved three items, one
+  PR each without per-step asks (release needs his go-ahead; all additive,
+  so 0.4.5):
+  1. `QTreeCompactEval` packed trees (done, #214: trees.md "QCompactTree",
+     bench `trees-compact`);
+  2. `qssm.hpp` + `examples/state_space_int8` (done: int8.md "ssm");
+  3. saturating Q-format arithmetic (C++ `MinMaxSaturatePolicy`) as a
+     `Saturating<Q>` wrapper, saturation only (next).
+  Ranked below (not approved): trainable GRU/Elman, the int8 transformer
+  family, qbridge/qbatchnorm.
 - **v25.0 plan (2026-12-10; tinymind v25.0 = `8b13400`, #366-#373).** Dan
   approved the order A -> C -> B -> D, one PR each without per-step asks
   (release needs his go-ahead):

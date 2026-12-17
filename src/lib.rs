@@ -28,7 +28,8 @@
 //! padding (along the channels too), concatenation, the maximum and arg-max
 //! along an axis, quantized activations,
 //! a TFLite-exact softmax, LSTM and GRU cells, TFLite's integer LSTM over a
-//! whole sequence and SVDF, slices, transposes, nearest and bilinear resizing,
+//! whole sequence and SVDF, diagonal state-space layers (S4-style, also
+//! input-gated), slices, transposes, nearest and bilinear resizing,
 //! batched matrix products, int4 weights packed two per
 //! byte, palettized weights (TFLite Micro's LUT compression), weight blobs that
 //! bind a generated model's trained values at run time (tinymind (C++)'s
