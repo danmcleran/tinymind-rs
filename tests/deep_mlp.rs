@@ -1,7 +1,8 @@
 // NeuralNetwork with two and three hidden layers against tinymind's
 // NeuralNetwork<..., HiddenLayers<...>, ...>, two regressions with a linear
 // output and gradient clipping, runs with the Adam and RMSprop optimizers, and
-// runs with weight decay, a step-decay schedule and early stopping.
+// runs with weight decay, a step-decay schedule and early stopping, and a
+// regression whose targets do not fit, wrapping and in `Saturating` formats.
 // tests/golden/deep_mlp/stdout.txt is
 // the output of scripts/cpp/deep_mlp.cpp: the same initial weights (glibc
 // rand(), as tinymind's examples draw them), the same samples, and an FNV-1a
@@ -14,7 +15,7 @@ use tinymind::rand::GlibcRand;
 use tinymind::training::{EarlyStopping, Scheduled, StepDecay, WeightDecay};
 use tinymind::{
     Adam, Dense, Layers, Linear, MultilayerPerceptron, NeuralNetwork, Q8_8, Q16_16, Relu, RmsProp,
-    Scalar, Sgd, Sigmoid, Tanh,
+    Saturating, Scalar, Sgd, Sigmoid, Tanh,
 };
 
 struct Lcg(u32);
@@ -57,6 +58,26 @@ impl Raw for Q8_8 {
     }
     fn to_raw_i32(self) -> i32 {
         i32::from(self.raw())
+    }
+}
+
+impl Raw for Saturating<Q16_16> {
+    const ONE_RAW: i32 = 1 << 16;
+    fn from_raw_i32(r: i32) -> Self {
+        Saturating(Q16_16::from_raw(r))
+    }
+    fn to_raw_i32(self) -> i32 {
+        self.0.raw()
+    }
+}
+
+impl Raw for Saturating<Q8_8> {
+    const ONE_RAW: i32 = 1 << 8;
+    fn from_raw_i32(r: i32) -> Self {
+        Saturating(Q8_8::from_raw(r as i16))
+    }
+    fn to_raw_i32(self) -> i32 {
+        i32::from(self.0.raw())
     }
 }
 
@@ -165,6 +186,37 @@ macro_rules! run_regression {
             absorb_layers!(&mut hash, nn, $($idx),+);
             if step % 500 == 0 {
                 writeln!($out, "{} step={step} error={} hash=0x{hash:08X}", $name, error.raw()).unwrap();
+            }
+        }
+    }};
+}
+
+/// The C++ runSaturation: a regression whose targets reach 108.0 (Q8.8,
+/// scale 12) or 27,000.0 (Q16.16, scale 3000); ReLU, linear output, no clip.
+macro_rules! run_saturation {
+    ($out:expr, $name:expr, $v:ty, $layers:ty, [$($idx:tt),+], $seed:expr, $steps:expr, $scale:expr) => {{
+        let one = <$v as Raw>::ONE_RAW;
+        let half = one / 2;
+        let mut rng = GlibcRand::new($seed);
+        let mut nn = NeuralNetwork::<$layers>::new(|| {
+            <$v>::from_raw_i32(rng.next_i32() % (2 * half + 1) - half)
+        });
+        nn.set_learning_rate(<$v>::from_raw_i32(one / 64));
+        let mut lcg = Lcg($seed);
+        let mut hash: u32 = 0x811C_9DC5;
+        for step in 1..=$steps {
+            let v: [i32; 3] = core::array::from_fn(|_| ((lcg.next() >> 8) % (2 * one) as u32) as i32 - one);
+            let x = v.map(<$v>::from_raw_i32);
+            let t = [
+                <$v>::from_raw_i32($scale * (3 * v[0] - 2 * v[1] + 4 * v[2])),
+                <$v>::from_raw_i32($scale * (-2 * v[0] + 3 * v[2])),
+            ];
+            nn.feed_forward(&x);
+            let error = nn.calculate_error(&t);
+            nn.train(&t);
+            absorb_layers!(&mut hash, nn, $($idx),+);
+            if step % 250 == 0 {
+                writeln!($out, "{} step={step} error={} hash=0x{hash:08X}", $name, error.to_raw_i32()).unwrap();
             }
         }
     }};
@@ -476,6 +528,82 @@ fn deep_mlp_matches_cpp() {
         52429
     );
     one_hidden_policies(&mut out);
+
+    type Sat8 = Saturating<Q8_8>;
+    type Sat16 = Saturating<Q16_16>;
+    type Big8 = (Dense<Q8_8, Relu, 3, 8>, Dense<Q8_8, Linear, 8, 2>);
+    type BigSat8 = (Dense<Sat8, Relu, 3, 8>, Dense<Sat8, Linear, 8, 2>);
+    type Big16 = (Dense<Q16_16, Relu, 3, 8>, Dense<Q16_16, Linear, 8, 2>);
+    type BigSat16 = (Dense<Sat16, Relu, 3, 8>, Dense<Sat16, Linear, 8, 2>);
+    type XorSat8 = (
+        Dense<Sat8, Tanh, 2, 4>,
+        Dense<Sat8, Tanh, 4, 4>,
+        Dense<Sat8, Sigmoid, 4, 1>,
+    );
+    run_saturation!(
+        out,
+        "q8.8 3-8-2 big targets wrap",
+        Q8_8,
+        Big8,
+        [0, 1],
+        17,
+        2000,
+        12
+    );
+    run_saturation!(
+        out,
+        "q8.8 3-8-2 big targets saturate",
+        Sat8,
+        BigSat8,
+        [0, 1],
+        17,
+        2000,
+        12
+    );
+    run_saturation!(
+        out,
+        "q16.16 3-8-2 big targets wrap",
+        Q16_16,
+        Big16,
+        [0, 1],
+        18,
+        2000,
+        3000
+    );
+    run_saturation!(
+        out,
+        "q16.16 3-8-2 big targets saturate",
+        Sat16,
+        BigSat16,
+        [0, 1],
+        18,
+        2000,
+        3000
+    );
+    run!(
+        out,
+        "q8.8 2-4-4-1 saturate",
+        Sat8,
+        2,
+        1,
+        XorSat8,
+        [0, 1, 2],
+        2,
+        4000
+    );
+    // The big-target runs overflow: saturating and wrapping must disagree at
+    // every report (the xor run never overflows, so it matches wrapping).
+    for fmt in ["q8.8", "q16.16"] {
+        let lines = |policy: &str| -> Vec<String> {
+            let prefix = format!("{fmt} 3-8-2 big targets {policy} ");
+            out.lines()
+                .filter_map(|l| l.strip_prefix(prefix.as_str()).map(str::to_string))
+                .collect()
+        };
+        let (wrap, sat) = (lines("wrap"), lines("saturate"));
+        assert_eq!(wrap.len(), 8);
+        assert!(wrap.iter().zip(&sat).all(|(w, s)| w != s), "{fmt}");
+    }
 
     let golden = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),

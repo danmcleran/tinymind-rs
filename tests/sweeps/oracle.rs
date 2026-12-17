@@ -6,17 +6,21 @@
 
 use core::fmt;
 
-use tinymind::{QValue, Scalar};
+use tinymind::{QValue, QValueRoundUp, Saturating, Scalar};
 
 pub type Wide = i64;
 
 // === Exact reference arithmetic =============================================
 
-/// A signed format whose width is its storage width.
+/// A signed format whose width is its storage width, with its rounding
+/// (TruncatePolicy or RoundUpPolicy) and saturation (WrapPolicy or
+/// MinMaxSaturatePolicy) policies, as the C++ oracle's `Format`.
 #[derive(Clone, Copy, Debug)]
 pub struct Format {
     fixed_bits: u32,
     frac_bits: u32,
+    round_up: bool,
+    saturate: bool,
 }
 
 impl Format {
@@ -45,17 +49,56 @@ impl Format {
         wrap_to(x, self.width())
     }
 
+    /// Clamp into the signed range (MinMaxSaturatePolicy).
+    fn clamp(self, x: Wide) -> Wide {
+        x.clamp(self.min(), self.max())
+    }
+
+    /// The result of an operation whose exact value is known: wrapped or
+    /// clamped by the format's policy (the C++ oracle's `finish`).
+    fn finish(self, exact: Wide) -> Wide {
+        if self.saturate {
+            self.clamp(exact)
+        } else {
+            self.wrap(exact)
+        }
+    }
+
     fn add(self, a: Wide, b: Wide) -> Wide {
-        self.wrap(a + b)
+        self.finish(a + b)
     }
 
     fn sub(self, a: Wide, b: Wide) -> Wide {
-        self.wrap(a - b)
+        self.finish(a - b)
     }
 
-    /// TruncatePolicy: the exact product, floored to the format's resolution.
+    /// The exact product rounded to the format's resolution: floored
+    /// (TruncatePolicy) or to nearest with ties up (RoundUpPolicy).
     fn mul(self, a: Wide, b: Wide) -> Wide {
-        self.wrap((a * b).div_euclid(self.one()))
+        let product = a * b;
+        let mut result = product.div_euclid(self.one());
+        if self.round_up && product.rem_euclid(self.one()) >= self.one() / 2 {
+            result += 1;
+        }
+        self.finish(result)
+    }
+
+    /// `mul_round_toward_zero`: the exact product truncated toward zero.
+    fn mul_toward_zero(self, a: Wide, b: Wide) -> Wide {
+        self.finish(a * b / self.one())
+    }
+
+    /// `mul_round_nearest`: the exact product rounded to nearest, ties away
+    /// from zero.
+    fn mul_nearest(self, a: Wide, b: Wide) -> Wide {
+        let product = a * b;
+        let magnitude = (product.abs() + self.one() / 2) / self.one();
+        self.finish(product.signum() * magnitude)
+    }
+
+    /// `mul_int`: exact, then wrapped or clamped.
+    fn mul_int(self, a: Wide, n: Wide) -> Wide {
+        self.finish(a * n)
     }
 
     fn div_by_zero(self, a: Wide) -> Wide {
@@ -71,7 +114,7 @@ impl Format {
         if b == 0 {
             self.div_by_zero(a)
         } else {
-            self.wrap(a * self.one() / b)
+            self.finish(a * self.one() / b)
         }
     }
 
@@ -80,7 +123,7 @@ impl Format {
         if n == 0 {
             self.div_by_zero(a)
         } else {
-            self.wrap(a / n)
+            self.finish(a / n)
         }
     }
 
@@ -130,32 +173,37 @@ pub trait Oracle: Scalar + Ord {
     fn q_from_f64_trunc(x: f64) -> Self;
     fn q_one() -> Self;
     fn q_zero() -> Self;
+    fn q_mul_int(self, n: i32) -> Self;
 }
 
-macro_rules! impl_oracle {
-    ($s:ty) => {
-        impl<const FRAC: u32> Oracle for QValue<$s, FRAC> {
+/// The `Oracle` impl of one type: `$t` is the type, `$inner` the plain
+/// format inside it, `$wrap`/`$get` turn one into the other.
+macro_rules! impl_oracle_for {
+    ($t:ty, $inner:ty, $s:ty, $round_up:literal, $saturate:literal, $wrap:expr, $get:expr) => {
+        impl<const FRAC: u32> Oracle for $t {
             const FORMAT: Format = Format {
                 fixed_bits: <$s>::BITS - FRAC,
                 frac_bits: FRAC,
+                round_up: $round_up,
+                saturate: $saturate,
             };
             fn from_wide(v: Wide) -> Self {
-                Self::from_raw(v as $s)
+                $wrap(<$inner>::from_raw(v as $s))
             }
             fn to_wide(self) -> Wide {
-                Wide::from(self.raw())
+                Wide::from($get(self).raw())
             }
             fn q_from_int(n: i32) -> Self {
-                Self::from_int(n)
+                $wrap(<$inner>::from_int(n))
             }
             fn q_within_zero_tolerance(self) -> bool {
-                self.is_within_zero_tolerance()
+                $get(self).is_within_zero_tolerance()
             }
             fn q_to_f64(self) -> f64 {
-                self.to_f64()
+                $get(self).to_f64()
             }
             fn q_from_f64_trunc(x: f64) -> Self {
-                Self::from_f64_trunc(x)
+                $wrap(<$inner>::from_f64_trunc(x))
             }
             fn q_one() -> Self {
                 Self::ONE
@@ -163,7 +211,44 @@ macro_rules! impl_oracle {
             fn q_zero() -> Self {
                 Self::ZERO
             }
+            fn q_mul_int(self, n: i32) -> Self {
+                self.mul_int(n)
+            }
         }
+    };
+}
+
+/// Every policy pair of one storage type.
+macro_rules! impl_oracle {
+    ($s:ty) => {
+        impl_oracle_for!(QValue<$s, FRAC>, QValue<$s, FRAC>, $s, false, false, |q| q, |q| q);
+        impl_oracle_for!(
+            QValueRoundUp<$s, FRAC>,
+            QValueRoundUp<$s, FRAC>,
+            $s,
+            true,
+            false,
+            |q| q,
+            |q| q
+        );
+        impl_oracle_for!(
+            Saturating<QValue<$s, FRAC>>,
+            QValue<$s, FRAC>,
+            $s,
+            false,
+            true,
+            Saturating,
+            |q: Saturating<QValue<$s, FRAC>>| q.0
+        );
+        impl_oracle_for!(
+            Saturating<QValueRoundUp<$s, FRAC>>,
+            QValueRoundUp<$s, FRAC>,
+            $s,
+            true,
+            true,
+            Saturating,
+            |q: Saturating<QValueRoundUp<$s, FRAC>>| q.0
+        );
     };
 }
 
@@ -198,6 +283,17 @@ fn compare<Q: Oracle>(a: Wide, b: Wide) -> Wide {
 }
 fn div_int<Q: Oracle>(a: Wide, n: Wide) -> Wide {
     Q::from_wide(a).div_int(n as i32).to_wide()
+}
+fn mul_int<Q: Oracle>(a: Wide, n: Wide) -> Wide {
+    Q::from_wide(a).q_mul_int(n as i32).to_wide()
+}
+fn mul_toward_zero<Q: Oracle>(a: Wide, b: Wide) -> Wide {
+    Q::from_wide(a)
+        .mul_round_toward_zero(Q::from_wide(b))
+        .to_wide()
+}
+fn mul_nearest<Q: Oracle>(a: Wide, b: Wide) -> Wide {
+    Q::from_wide(a).mul_round_nearest(Q::from_wide(b)).to_wide()
 }
 
 // === Fixed-capacity lists ===================================================
@@ -255,9 +351,11 @@ impl fmt::Display for Failure {
         let f = self.format;
         write!(
             out,
-            "Q{}.{} {}{:?}: got {}, expected {}",
+            "Q{}.{}{}{} {}{:?}: got {}, expected {}",
             f.fixed_bits,
             f.frac_bits,
+            if f.round_up { " RoundUp" } else { "" },
+            if f.saturate { " MinMaxSaturate" } else { "" },
             self.op,
             &self.inputs[..self.n_inputs],
             self.actual,
@@ -323,8 +421,16 @@ impl Tally {
 
 /// Checks in the default sample (seed 0, scale 1), pinned so the device and
 /// the host prove they ran all of it.
-pub const CHECKS_16BIT: u64 = 105_792;
-pub const CHECKS_32BIT: u64 = 134_485;
+pub const CHECKS_16BIT: u64 = 141_178;
+pub const CHECKS_32BIT: u64 = 179_520;
+/// The default sample of [`run_16bit_policies`] (seed 0, scale 1).
+#[cfg_attr(target_os = "none", allow(dead_code))]
+pub const CHECKS_16BIT_POLICIES: u64 = 423_534;
+/// The default sample of [`run_32bit_policies`] (seed 0, scale 1).
+#[cfg_attr(target_os = "none", allow(dead_code))]
+pub const CHECKS_32BIT_POLICIES: u64 = 538_560;
+/// The default sample of [`run_device_policies`] (seed 0, scale 1).
+pub const CHECKS_DEVICE_POLICIES: u64 = 230_619;
 
 /// The 16-bit storage formats: Q8.8, Q1.15, Q7.9, Q15.1.
 pub fn run_16bit(seed: u64, scale: u64) -> Tally {
@@ -333,6 +439,55 @@ pub fn run_16bit(seed: u64, scale: u64) -> Tally {
     t.merge(run_format::<QValue<i16, 15>>(seed, scale));
     t.merge(run_format::<QValue<i16, 9>>(seed, scale));
     t.merge(run_format::<QValue<i16, 1>>(seed, scale));
+    t
+}
+
+/// The 16-bit storage formats under the other three policy pairs: RoundUp
+/// with wrapping, and Truncate and RoundUp with saturation. Host only: with
+/// the 32-bit ones it takes the M0 sweeps image past QEMU's 2 MB of flash.
+#[cfg_attr(target_os = "none", allow(dead_code))]
+pub fn run_16bit_policies(seed: u64, scale: u64) -> Tally {
+    let mut t = Tally::default();
+    t.merge(run_policies::<i16, 8>(seed, scale));
+    t.merge(run_policies::<i16, 15>(seed, scale));
+    t.merge(run_policies::<i16, 9>(seed, scale));
+    t.merge(run_policies::<i16, 1>(seed, scale));
+    t
+}
+
+/// The 32-bit storage formats under the other three policy pairs (host only).
+#[cfg_attr(target_os = "none", allow(dead_code))]
+pub fn run_32bit_policies(seed: u64, scale: u64) -> Tally {
+    let mut t = Tally::default();
+    t.merge(run_policies::<i32, 16>(seed, scale));
+    t.merge(run_policies::<i32, 8>(seed, scale));
+    t.merge(run_policies::<i32, 24>(seed, scale));
+    t.merge(run_policies::<i32, 31>(seed, scale));
+    t.merge(run_policies::<i32, 1>(seed, scale));
+    t
+}
+
+/// Q8.8 and Q16.16, the formats with activation tables, under the other three
+/// policy pairs: what the device sweeps run.
+pub fn run_device_policies(seed: u64, scale: u64) -> Tally {
+    let mut t = run_policies::<i16, 8>(seed, scale);
+    t.merge(run_policies::<i32, 16>(seed, scale));
+    t
+}
+
+/// One storage type and `FRAC` under RoundUp, saturating Truncate and
+/// saturating RoundUp.
+fn run_policies<S, const FRAC: u32>(seed: u64, scale: u64) -> Tally
+where
+    QValueRoundUp<S, FRAC>: Oracle,
+    Saturating<QValue<S, FRAC>>: Oracle,
+    Saturating<QValueRoundUp<S, FRAC>>: Oracle,
+{
+    let mut t = run_format::<QValueRoundUp<S, FRAC>>(seed, scale);
+    t.merge(run_format::<Saturating<QValue<S, FRAC>>>(seed, scale));
+    t.merge(run_format::<Saturating<QValueRoundUp<S, FRAC>>>(
+        seed, scale,
+    ));
     t
 }
 
@@ -363,10 +518,15 @@ impl Rng {
     }
 }
 
-/// The C++ oracle's per-format seed for a signed, Truncate, Wrap format.
+/// The C++ oracle's per-format seed (signed; its round-up and saturation
+/// bits).
 fn seed_for(f: Format, seed: u64) -> u64 {
-    let base =
-        0x5EED_0000u64 ^ (u64::from(f.fixed_bits) << 24) ^ (u64::from(f.frac_bits) << 16) ^ 0x100;
+    let base = 0x5EED_0000u64
+        ^ (u64::from(f.fixed_bits) << 24)
+        ^ (u64::from(f.frac_bits) << 16)
+        ^ 0x100
+        ^ if f.round_up { 0x10 } else { 0 }
+        ^ u64::from(f.saturate);
     base ^ seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
@@ -516,6 +676,20 @@ pub fn check_pair<Q: Oracle>(t: &mut Tally, a: Wide, b: Wide) {
     t.check(f, "mul", &ab, mul::<Q>(a, b), f.mul(a, b));
     t.check(
         f,
+        "mulRoundTowardZero",
+        &ab,
+        mul_toward_zero::<Q>(a, b),
+        f.mul_toward_zero(a, b),
+    );
+    t.check(
+        f,
+        "mulRoundNearest",
+        &ab,
+        mul_nearest::<Q>(a, b),
+        f.mul_nearest(a, b),
+    );
+    t.check(
+        f,
         "compare",
         &ab,
         compare::<Q>(a, b),
@@ -527,6 +701,7 @@ pub fn check_pair<Q: Oracle>(t: &mut Tally, a: Wide, b: Wide) {
 pub fn check_int<Q: Oracle>(t: &mut Tally, a: Wide, n: Wide) {
     let f = Q::FORMAT;
     t.check(f, "divInt", &[a, n], div_int::<Q>(a, n), f.div_int(a, n));
+    t.check(f, "mulInt", &[a, n], mul_int::<Q>(a, n), f.mul_int(a, n));
 }
 
 /// Operations of one value: the Rust-only helpers have no C++ oracle
@@ -617,12 +792,13 @@ fn check_chain<Q: Oracle>(t: &mut Tally, rng: &mut Rng) {
     for _ in 0..CHAIN_LENGTH {
         let b = random_value(f, rng);
         let n = random_int(rng);
-        let (op, actual, expected) = match rng.next() % 5 {
+        let (op, actual, expected) = match rng.next() % 6 {
             0 => ("chain add", add::<Q>(a, b), f.add(a, b)),
             1 => ("chain sub", sub::<Q>(a, b), f.sub(a, b)),
             2 => ("chain mul", mul::<Q>(a, b), f.mul(a, b)),
             3 => ("chain div", div::<Q>(a, b), f.div(a, b)),
-            _ => ("chain divInt", div_int::<Q>(a, n), f.div_int(a, n)),
+            4 => ("chain divInt", div_int::<Q>(a, n), f.div_int(a, n)),
+            _ => ("chain mulInt", mul_int::<Q>(a, n), f.mul_int(a, n)),
         };
         t.check(f, op, &[a, b, n], actual, expected);
         a = actual;

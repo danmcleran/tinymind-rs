@@ -13,7 +13,9 @@
 //! drops the low bits) and `WrapPolicy` (addition and subtraction wrap modulo the
 //! storage width). [`QValueRoundUp`] is the same type with `RoundUpPolicy`
 //! (products rounded to nearest, ties up), the form tinymind (C++)'s
-//! generated training code uses.
+//! generated training code uses. [`Saturating`] wraps either of them with
+//! tinymind (C++)'s `MinMaxSaturatePolicy`: results that do not fit clamp to
+//! the format's bounds instead of wrapping.
 //!
 //! The module also defines [`Scalar`], the value-type trait every network is
 //! generic over, implemented for these formats and for `f32` and `f64` (and the
@@ -61,6 +63,44 @@ pub struct QValue<S, const FRAC: u32>(S);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct QValueRoundUp<S, const FRAC: u32>(S);
 
+/// A Q format with tinymind (C++)'s `MinMaxSaturatePolicy`: addition,
+/// subtraction, multiplication, division, [`mul_int`](Saturating::mul_int),
+/// [`div_int`](Saturating::div_int) and the SGD products clamp a result that
+/// does not fit to the storage type's minimum or maximum instead of wrapping
+/// it. The inner value is the public field, as in [`core::num::Saturating`].
+///
+/// C++ `QValue<FixedBits, FractionalBits, true, RoundingPolicy,
+/// MinMaxSaturatePolicy>` is `Saturating<QValue<S, FRAC>>` for
+/// `TruncatePolicy` and `Saturating<QValueRoundUp<S, FRAC>>` for
+/// `RoundUpPolicy`. As in the C++, a product is clamped to the bounds scaled
+/// by `2^FRAC` before it is rounded, a quotient after it is truncated, and a
+/// quotient by zero is the bound for the dividend's sign (0 for 0 / 0), as
+/// under wrapping. Construction (`from_int`, `from_raw`), comparisons,
+/// [`Sqrt`] and the constants are the inner format's: the C++ policy does not
+/// take part in them either.
+///
+/// It implements [`Scalar`], so every network runs in it, and
+/// [`Tanh`](crate::Tanh) and [`Sigmoid`](crate::Sigmoid) are implemented for
+/// `Saturating<Q16_16>` and `Saturating<Q8_8>` (the lookup's interpolation
+/// runs in saturating arithmetic, as the C++'s does).
+///
+/// ```
+/// use tinymind::{Q8_8, Saturating};
+///
+/// // 100.0 * 2.0 does not fit Q8.8: it clamps to the largest value,
+/// // where plain Q8.8 wraps to -56.0.
+/// let x = Saturating(Q8_8::from_int(100)) * Saturating(Q8_8::from_int(2));
+/// assert_eq!(x.0.raw(), i16::MAX);
+/// assert_eq!(Q8_8::from_int(100) * Q8_8::from_int(2), Q8_8::from_int(-56));
+///
+/// // Sums clamp too, toward the bound the addend moves to.
+/// let low = Saturating(Q8_8::from_int(-120)) - Saturating(Q8_8::from_int(20));
+/// assert_eq!(low.0.raw(), i16::MIN);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+pub struct Saturating<Q>(pub Q);
+
 /// Q16.16: 16 integer bits (including sign), 16 fractional bits, `i32` storage.
 pub type Q16_16 = QValue<i32, 16>;
 
@@ -76,6 +116,13 @@ impl<S: fmt::Display, const FRAC: u32> fmt::Display for QValue<S, FRAC> {
 
 /// Prints the raw LSBs, as [`QValue`] does.
 impl<S: fmt::Display, const FRAC: u32> fmt::Display for QValueRoundUp<S, FRAC> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+
+/// Prints the inner value's raw LSBs, as [`QValue`] does.
+impl<Q: fmt::Display> fmt::Display for Saturating<Q> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&self.0, f)
     }
@@ -408,6 +455,157 @@ macro_rules! impl_qvalue {
                 // n < 2^(2 * storage bits - 2), so the root is below 2^(storage
                 // bits - 1) and the narrowing (the C++ static_cast) never truncates.
                 Self(x as $s)
+            }
+        }
+
+        impl<const FRAC: u32> Saturating<$name<$s, FRAC>> {
+            /// 0.0
+            pub const ZERO: Self = Saturating($name::<$s, FRAC>::ZERO);
+            /// 1.0, the inner format's [`ONE`]($name::ONE) (which wraps for
+            /// Q1.15 and Q1.31, as the C++ constant does under either policy).
+            pub const ONE: Self = Saturating($name::<$s, FRAC>::ONE);
+
+            /// An exact product clamped to the format's bounds scaled by
+            /// `2^FRAC`, as the C++ multiplication does before its rounding
+            /// policy shifts it. The scaled bounds fit the wide type: at most
+            /// `2^(2 * storage bits - 2)` in magnitude.
+            const fn clamp_product(p: $wide) -> $wide {
+                let scale = (1 as $wide) << FRAC;
+                let lo = (<$s>::MIN as $wide) * scale;
+                let hi = (<$s>::MAX as $wide) * scale;
+                if p < lo {
+                    lo
+                } else if p > hi {
+                    hi
+                } else {
+                    p
+                }
+            }
+
+            /// An exact value clamped to the storage type.
+            const fn clamp_to_storage(v: i64) -> Self {
+                let v = if v < <$s>::MIN as i64 {
+                    <$s>::MIN
+                } else if v > <$s>::MAX as i64 {
+                    <$s>::MAX
+                } else {
+                    v as $s
+                };
+                Saturating($name::<$s, FRAC>(v))
+            }
+
+            /// The exact product of the raw words, clamped.
+            fn clamped_product(self, rhs: Self) -> $wide {
+                let () = $name::<$s, FRAC>::FORMAT_OK;
+                Self::clamp_product(<$wide>::from(self.0.0) * <$wide>::from(rhs.0.0))
+            }
+
+            /// Multiply by a whole number (C++ `QValue * int`): exact in
+            /// `i64`, then clamped to the storage type.
+            pub const fn mul_int(self, n: i32) -> Self {
+                Self::clamp_to_storage(self.0.0 as i64 * n as i64)
+            }
+
+            /// Divide by a whole number, truncating toward zero (C++
+            /// `QValue::operator/=(int)`), then clamp (only `MIN / -1` can
+            /// overflow). A zero divisor gives the bound for the dividend's
+            /// sign, 0 for 0.
+            pub const fn div_int(self, n: i32) -> Self {
+                if n == 0 {
+                    return Saturating($name::<$s, FRAC>::div_by_zero(self.0.0));
+                }
+                Self::clamp_to_storage(self.0.0 as i64 / n as i64)
+            }
+
+            /// `self * rhs` with the clamped product rounded toward zero (C++
+            /// `multiplyRoundTowardZero` under `MinMaxSaturatePolicy`).
+            pub fn mul_round_toward_zero(self, rhs: Self) -> Self {
+                let product = self.clamped_product(rhs);
+                // As in the wrapping form; the clamped product is no larger.
+                let bias = (product >> (<$wide>::BITS - 1)) & ((1 << FRAC) - 1);
+                Saturating($name::<$s, FRAC>(((product + bias) >> FRAC) as $s))
+            }
+
+            /// `self * rhs` with the clamped product rounded to nearest, ties
+            /// away from zero (C++ `multiplyRoundNearest` under
+            /// `MinMaxSaturatePolicy`).
+            pub fn mul_round_nearest(self, rhs: Self) -> Self {
+                let product = self.clamped_product(rhs);
+                let sign = product >> (<$wide>::BITS - 1);
+                Saturating($name::<$s, FRAC>(
+                    ((product + (1 << (FRAC - 1)) + sign) >> FRAC) as $s,
+                ))
+            }
+        }
+
+        impl<const FRAC: u32> Add for Saturating<$name<$s, FRAC>> {
+            type Output = Self;
+            fn add(self, rhs: Self) -> Self {
+                Saturating($name(self.0.0.saturating_add(rhs.0.0)))
+            }
+        }
+
+        impl<const FRAC: u32> AddAssign for Saturating<$name<$s, FRAC>> {
+            fn add_assign(&mut self, rhs: Self) {
+                *self = *self + rhs;
+            }
+        }
+
+        impl<const FRAC: u32> Sub for Saturating<$name<$s, FRAC>> {
+            type Output = Self;
+            fn sub(self, rhs: Self) -> Self {
+                Saturating($name(self.0.0.saturating_sub(rhs.0.0)))
+            }
+        }
+
+        impl<const FRAC: u32> Mul for Saturating<$name<$s, FRAC>> {
+            type Output = Self;
+            fn mul(self, rhs: Self) -> Self {
+                let product = self.clamped_product(rhs);
+                // The format's rounding after the clamp, as in the C++; the
+                // rounded bound is the storage bound, so the narrowing is exact.
+                let half: $wide = if $round_up { 1 << (FRAC - 1) } else { 0 };
+                Saturating($name(((product + half) >> FRAC) as $s))
+            }
+        }
+
+        impl<const FRAC: u32> Div for Saturating<$name<$s, FRAC>> {
+            type Output = Self;
+            fn div(self, rhs: Self) -> Self {
+                let () = $name::<$s, FRAC>::FORMAT_OK;
+                if rhs.0.0 == 0 {
+                    return Saturating($name::<$s, FRAC>::div_by_zero(self.0.0));
+                }
+                // |dividend| <= 2^(2 * storage bits - 2): the wide division
+                // cannot overflow, and its quotient fits i64.
+                let dividend = <$wide>::from(self.0.0) * ((1 as $wide) << FRAC);
+                Self::clamp_to_storage((dividend / <$wide>::from(rhs.0.0)) as i64)
+            }
+        }
+
+        /// The inner format's square root: the C++ approximation narrows
+        /// without the policy, and the root of a non-negative value never
+        /// exceeds the format's maximum except in Q1.15 and Q1.31.
+        impl<const FRAC: u32> Sqrt for Saturating<$name<$s, FRAC>> {
+            fn sqrt(self) -> Self {
+                Saturating(self.0.sqrt())
+            }
+        }
+
+        impl<const FRAC: u32> Scalar for Saturating<$name<$s, FRAC>> {
+            const ZERO: Self = Self::ZERO;
+            const ONE: Self = Self::ONE;
+            fn pow2_neg(n: u32) -> Self {
+                Saturating($name::<$s, FRAC>::pow2_neg(n))
+            }
+            fn div_int(self, n: i32) -> Self {
+                self.div_int(n)
+            }
+            fn mul_round_toward_zero(self, rhs: Self) -> Self {
+                self.mul_round_toward_zero(rhs)
+            }
+            fn mul_round_nearest(self, rhs: Self) -> Self {
+                self.mul_round_nearest(rhs)
             }
         }
 

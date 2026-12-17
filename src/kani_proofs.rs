@@ -25,7 +25,7 @@ macro_rules! format_proofs {
     ($module:ident, $s:ty, $frac:expr) => {
         mod $module {
             use super::congruent;
-            use crate::qformat::{QValue, QValueRoundUp, Scalar};
+            use crate::qformat::{QValue, QValueRoundUp, Saturating, Scalar};
 
             type Q = QValue<$s, $frac>;
             type R = QValueRoundUp<$s, $frac>;
@@ -192,6 +192,71 @@ macro_rules! format_proofs {
                 let r = a.mul_int(n);
                 assert!(congruent(wide(r), wide(a) * i64::from(n), BITS));
                 assert!(R::from_raw(a.raw()).mul_int(n).raw() == r.raw());
+            }
+
+            /// The exact value clamped to the storage type (MinMaxSaturatePolicy).
+            fn clamped(x: i128) -> i64 {
+                x.clamp(i128::from(<$s>::MIN), i128::from(<$s>::MAX)) as i64
+            }
+
+            /// `Saturating`: sums and `mul_int` are the exact result clamped,
+            /// in both rounding types; division and `div_int` never panic.
+            #[kani::proof]
+            fn saturating_sums_clamp() {
+                let (a, b) = (any(), any());
+                let n: i32 = kani::any();
+                let (sa, sb) = (Saturating(a), Saturating(b));
+                let (wa, wb) = (i128::from(wide(a)), i128::from(wide(b)));
+                assert!(wide((sa + sb).0) == clamped(wa + wb));
+                let mut c = sa;
+                c += sb;
+                assert!(wide(c.0) == clamped(wa + wb));
+                assert!(wide((sa - sb).0) == clamped(wa - wb));
+                assert!(wide(sa.mul_int(n).0) == clamped(wa * i128::from(n)));
+                let (ra, rb) = (Saturating(R::from_raw(a.raw())), Saturating(R::from_raw(b.raw())));
+                assert!(i64::from((ra - rb).0.raw()) == clamped(wa - wb));
+                let _ = sa / sb;
+                let _ = sa.div_int(n);
+                let _ = ra / rb;
+            }
+
+            /// `Saturating` products: the exact product rounded (floored,
+            /// half up for `QValueRoundUp`, toward zero, to nearest with ties
+            /// away), then clamped; the `Scalar` methods are the same functions.
+            #[kani::proof]
+            fn saturating_products_round_then_clamp() {
+                let (a, b) = (any(), any());
+                let (sa, sb) = (Saturating(a), Saturating(b));
+                let p = i128::from(wide(a)) * i128::from(wide(b));
+                let one = 1i128 << FRAC;
+                let half = 1i128 << (FRAC - 1);
+                // f: floor; u: half up; z: toward zero; n: nearest, ties away.
+                let (f, u, z, n): (i64, i64, i64, i64) =
+                    (kani::any(), kani::any(), kani::any(), kani::any());
+                let (fs, us, zs, ns) = (
+                    i128::from(f) * one,
+                    i128::from(u) * one,
+                    i128::from(z) * one,
+                    i128::from(n) * one,
+                );
+                kani::assume(fs <= p && p - fs < one);
+                kani::assume(us - half <= p && p < us + half);
+                if p >= 0 {
+                    kani::assume(zs <= p && p - zs < one);
+                    kani::assume(p - half < ns && ns <= p + half);
+                } else {
+                    kani::assume(p <= zs && zs - p < one);
+                    kani::assume(p - half <= ns && ns < p + half);
+                }
+                assert!(wide((sa * sb).0) == clamped(f.into()));
+                let (ra, rb) = (Saturating(R::from_raw(a.raw())), Saturating(R::from_raw(b.raw())));
+                assert!(i64::from((ra * rb).0.raw()) == clamped(u.into()));
+                let tz = sa.mul_round_toward_zero(sb);
+                assert!(wide(tz.0) == clamped(z.into()));
+                assert!(<Saturating<Q> as Scalar>::mul_round_toward_zero(sa, sb) == tz);
+                let tn = sa.mul_round_nearest(sb);
+                assert!(wide(tn.0) == clamped(n.into()));
+                assert!(<Saturating<Q> as Scalar>::mul_round_nearest(sa, sb) == tn);
             }
 
             /// The training step's `round_product` (C++

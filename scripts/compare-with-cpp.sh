@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build tinymind's C++ examples and their Rust ports (xor in Q16.16 and Q8.8,
 # iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, state_space_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8), plus
-# the C++ programs in scripts/cpp/ (deep networks, inference-only networks, the
+# the C++ programs in scripts/cpp/ (deep networks (wrapping and saturating), saturating Q-format arithmetic, inference-only networks, the
 # fine-tuning heads, the int8 softmax, the general and transposed convolutions, padded pools, broadcasts and concatenation slices, FFT, int4, 16x8, log-mel and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, tinymind's fuzz corpora for the FFT, LSTM and GRU, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
 # tinymind checkout (default ../tinymind). Set KEEP_CPP_OUTPUT=dir to keep the
 # C++ outputs, the only valid source for tests/golden.
@@ -185,6 +185,27 @@ fi
 cargo test -q --manifest-path "$ROOT/Cargo.toml" --test deep_mlp >/dev/null 2>&1 \
   && same "deep_mlp Rust vs tests/golden/deep_mlp" \
   || { echo "DIFFERENT  deep_mlp Rust vs tests/golden/deep_mlp"; status=1; }
+
+echo "== saturating"
+# QValue under MinMaxSaturatePolicy (seven formats, both rounding policies) and
+# the tanh and sigmoid policies in saturating Q8.8 and Q16.16;
+# tests/saturating_sweep.rs checks tinymind::Saturating against the golden.
+mkdir -p "$TMP/saturating"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/saturating/saturating_sweep" \
+  "$ROOT/scripts/cpp/saturating_sweep.cpp" "$TINYMIND_DIR/cpp/lookupTables.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_STD=1 -DTINYMIND_USE_SIGMOID_16_16=1 -DTINYMIND_USE_TANH_16_16=1 \
+  -DTINYMIND_USE_SIGMOID_8_8=1 -DTINYMIND_USE_TANH_8_8=1
+"$TMP/saturating/saturating_sweep" > "$TMP/saturating/stdout.txt"
+if cmp -s "$TMP/saturating/stdout.txt" "$ROOT/tests/golden/saturating/stdout.txt"; then
+  same "saturating stdout.txt (C++ vs tests/golden/saturating)"
+else
+  echo "DIFFERENT  saturating stdout.txt (C++ vs tests/golden/saturating)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test saturating_sweep >/dev/null 2>&1 \
+  && same "saturating Rust vs tests/golden/saturating" \
+  || { echo "DIFFERENT  saturating Rust vs tests/golden/saturating"; status=1; }
 
 echo "== float_mlp"
 # tinymind's NeuralNetwork in double and float with its floating-point

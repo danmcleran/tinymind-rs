@@ -2,7 +2,8 @@
 // trained with its default SGD with momentum, plus two regressions with a linear
 // output and gradient clipping, runs with the Adam and RMSprop optimizers, and
 // runs with L2 weight decay, a step-decay learning-rate schedule and early
-// stopping. Weights are initialised from
+// stopping, and a regression whose targets do not fit, in wrapping and in
+// saturating (MinMaxSaturatePolicy) Q8.8 and Q16.16. Weights are initialised from
 // glibc rand() as tinymind's examples do; samples come from an LCG. After every
 // training step an FNV-1a hash absorbs every weight, so any difference at any
 // step changes the printed hashes. tests/golden/deep_mlp/stdout.txt is this
@@ -307,6 +308,49 @@ static void runPolicies(const char* name, const size_t (&sizes)[L], const unsign
                 static_cast<int>(stopper.getBestError().getValue()));
 }
 
+// A regression whose targets reach 108.0 in Q8.8 (scale 12) or 27,000.0 in
+// Q16.16 (scale 3000): outputs, errors and their squares overflow, so a
+// wrapping and a saturating network train differently. ReLU hidden layer,
+// linear output, no clipping.
+template<typename ValueType, size_t IN, typename HL, size_t L, size_t OUT>
+static void runSaturation(const char* name, const size_t (&sizes)[L], const unsigned seed, const int steps,
+                          const int scale)
+{
+    typedef typename ValueType::FullWidthValueType Raw;
+    typedef tinymind::FixedPointTransferFunctions<ValueType, RandomWeights<ValueType>,
+                                                  tinymind::ReluActivationPolicy<ValueType>,
+                                                  tinymind::LinearActivationPolicy<ValueType>, OUT> TF;
+    typedef tinymind::NeuralNetwork<ValueType, IN, HL, OUT, TF> NN;
+    const int one = static_cast<int>(tinymind::Constants<ValueType>::one().getValue());
+
+    srand(seed);
+    static NN nn;
+    nn.setLearningRate(ValueType(static_cast<Raw>(one / 64)));
+    gState = seed;
+    uint32_t hash = 0x811C9DC5u;
+    ValueType x[IN];
+    ValueType t[OUT];
+    for (int step = 1; step <= steps; ++step)
+    {
+        int v[IN];
+        for (size_t i = 0; i < IN; ++i)
+        {
+            v[i] = static_cast<int>((nextU32() >> 8) % static_cast<uint32_t>(2 * one)) - one;
+            x[i] = ValueType(static_cast<Raw>(v[i]));
+        }
+        t[0] = ValueType(static_cast<Raw>(scale * (3 * v[0] - 2 * v[1] + 4 * v[2])));
+        t[1] = ValueType(static_cast<Raw>(scale * (-2 * v[0] + 3 * v[2])));
+        nn.feedForward(x);
+        const ValueType error = nn.calculateError(t);
+        nn.trainNetwork(t);
+        absorbWeights<NN, ValueType, IN, L>(nn, hash, sizes, OUT);
+        if (step % 250 == 0)
+        {
+            std::printf("%s step=%d error=%d hash=0x%08X\n", name, step, static_cast<int>(error.getValue()), hash);
+        }
+    }
+}
+
 int main()
 {
     typedef tinymind::QValue<16, 16, true> Q16;
@@ -363,5 +407,16 @@ int main()
     runPolicies<Q16, tinymind::TanhActivationPolicy, 2, tinymind::HiddenLayers<4>, 1, 1,
                 tinymind::L2WeightDecay<Q16, 0, 1311>, tinymind::StepDecaySchedule<Q16, 200, 0, 62259>,
                 tinymind::NullOptimizerPolicy<Q16> >("q16.16 2-4-1 decay schedule", one4, 16, 2000, 1 << 14);
+
+    // Saturation: the same regression wrapping and saturating, and the xor
+    // network saturating (it never overflows, so it matches the wrapping run).
+    typedef tinymind::QValue<8, 8, true, tinymind::TruncatePolicy, tinymind::MinMaxSaturatePolicy> QS8;
+    typedef tinymind::QValue<16, 16, true, tinymind::TruncatePolicy, tinymind::MinMaxSaturatePolicy> QS16;
+    static const size_t sat1[1] = {8};
+    runSaturation<Q8, 3, tinymind::HiddenLayers<8>, 1, 2>("q8.8 3-8-2 big targets wrap", sat1, 17, 2000, 12);
+    runSaturation<QS8, 3, tinymind::HiddenLayers<8>, 1, 2>("q8.8 3-8-2 big targets saturate", sat1, 17, 2000, 12);
+    runSaturation<Q16, 3, tinymind::HiddenLayers<8>, 1, 2>("q16.16 3-8-2 big targets wrap", sat1, 18, 2000, 3000);
+    runSaturation<QS16, 3, tinymind::HiddenLayers<8>, 1, 2>("q16.16 3-8-2 big targets saturate", sat1, 18, 2000, 3000);
+    run<QS8, tinymind::TanhActivationPolicy, 2, tinymind::HiddenLayers<4, 4>, 2, 1>("q8.8 2-4-4-1 saturate", xorSizes, 2, 4000);
     return 0;
 }

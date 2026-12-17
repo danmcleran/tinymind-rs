@@ -34,8 +34,8 @@ use tinymind::tree::{self, QCompactTree, QCompactTreeNode, QDecisionTree, QGbdt,
 
 use tinymind::{
     Activation, Adam, AdamFloat, Dense, InferenceDense, InferenceNetwork, InferencePerceptron,
-    Linear, MultilayerPerceptron, NeuralNetwork, Q8_8, Q16_16, Relu, RmsProp, RmsPropFloat, Scalar,
-    Sgd, Sigmoid, Sqrt, Tanh,
+    Linear, MultilayerPerceptron, NeuralNetwork, Q8_8, Q16_16, Relu, RmsProp, RmsPropFloat,
+    Saturating, Scalar, Sgd, Sigmoid, Sqrt, Tanh,
 };
 
 /// Every `QValue` operation on run-time operands.
@@ -86,6 +86,60 @@ fn arithmetic() {
         a.is_within_zero_tolerance(),
         a.to_f64(),
         Q8_8::from_f64_trunc(black_box(0.5)),
+    ));
+}
+
+/// Every `Saturating` operation, in both rounding types and storage widths.
+#[inline(never)]
+fn saturating() {
+    let n = black_box(3);
+    let (a, b) = (
+        Saturating(Q16_16::from_raw(black_box(1))),
+        Saturating(Q16_16::from_raw(black_box(2))),
+    );
+    let mut c = a;
+    c += b;
+    black_box((c, a - b, a * b, a / b, a.mul_int(n), a.div_int(n), a.sqrt()));
+    black_box((a.mul_round_toward_zero(b), a.mul_round_nearest(b), a < b));
+    black_box((
+        <Saturating<Q16_16> as Scalar>::pow2_neg(black_box(40)),
+        Scalar::div_int(a, n),
+        Saturating::<Q16_16>::ONE,
+    ));
+    let (a, b) = (
+        Saturating(Q8_8::from_raw(black_box(1))),
+        Saturating(Q8_8::from_raw(black_box(2))),
+    );
+    black_box((
+        a + b,
+        a - b,
+        a * b,
+        a / b,
+        a.mul_int(n),
+        a.div_int(n),
+        a.sqrt(),
+    ));
+    black_box((a.mul_round_toward_zero(b), a.mul_round_nearest(b)));
+    black_box((
+        <Tanh as Activation<Saturating<Q8_8>>>::activate(a),
+        <Sigmoid as Activation<Saturating<Q8_8>>>::derivative(b),
+        <Tanh as Activation<Saturating<Q16_16>>>::derivative(Saturating(Q16_16::from_raw(
+            black_box(7),
+        ))),
+        <Sigmoid as Activation<Saturating<Q16_16>>>::activate(Saturating(Q16_16::from_raw(
+            black_box(7),
+        ))),
+    ));
+    let (r, t) = (
+        Saturating(tinymind::QValueRoundUp::<i32, 20>::from_raw(black_box(1))),
+        Saturating(tinymind::QValueRoundUp::<i16, 8>::from_raw(black_box(2))),
+    );
+    black_box((r + r, r - r, r * r, r / r, r.mul_int(n), r.div_int(n)));
+    black_box((
+        t * t,
+        t / t,
+        t.mul_round_nearest(t),
+        t.mul_round_toward_zero(t),
     ));
 }
 
@@ -2576,6 +2630,11 @@ pub extern "C" fn _start() -> ! {
     adaptive::<Q16_16>(Q16_16::from_raw);
     adaptive::<Q8_8>(|r| Q8_8::from_raw(r as i16));
     deep_network::<Q8_8, Tanh, Sigmoid>(|r| Q8_8::from_raw(r as i16));
+    // Saturating formats: arithmetic and networks.
+    saturating();
+    network::<Saturating<Q8_8>, Tanh, Sigmoid, 2, 4, 1>(|r| Saturating(Q8_8::from_raw(r as i16)));
+    deep_network::<Saturating<Q16_16>, Relu, Linear>(|r| Saturating(Q16_16::from_raw(r)));
+    adaptive::<Saturating<Q16_16>>(|r| Saturating(Q16_16::from_raw(r)));
     // Floating point (Tanh and Sigmoid from the libm crate without std).
     network::<f32, Tanh, Sigmoid, 2, 4, 1>(|r| r as f32 / 65536.0);
     network::<f64, Relu, Linear, 8, 16, 2>(|r| f64::from(r) / 65536.0);

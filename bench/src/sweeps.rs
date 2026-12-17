@@ -670,6 +670,11 @@ fn run_a(out: &mut Uart, laps: &mut Laps) {
             oracle::run_32bit(0, 1),
             oracle::CHECKS_32BIT,
         ),
+        (
+            "oracle_policies",
+            oracle::run_device_policies(0, 1),
+            oracle::CHECKS_DEVICE_POLICIES,
+        ),
     ];
     laps.lap(out, "oracle", |_| {});
     for (name, t, expected) in oracles {

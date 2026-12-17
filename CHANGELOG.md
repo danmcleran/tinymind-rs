@@ -9,6 +9,17 @@ break the API).
 
 ### Added
 
+- `Saturating<Q>`, tinymind (C++)'s `MinMaxSaturatePolicy`: a wrapper, like
+  `std::num::Saturating`, over `QValue` or `QValueRoundUp` whose every
+  operation clamps to the storage range instead of wrapping (sums, the
+  three multiplies, division, `mul_int`, `div_int`; the square root and
+  comparisons are the inner type's). It implements `Scalar`, so networks,
+  optimizers and heads take it as their value type, and tanh and sigmoid
+  exist for `Saturating<Q16_16>` and `Saturating<Q8_8>`. Checked against the
+  C++ by a sweep over seven formats with both roundings and the saturating
+  activations, by saturating networks in the deep-network comparison, by the
+  Q-format oracle (now also every Q8.8 pair for all four policy pairs) and
+  by Kani proofs for six formats.
 - Int8 diagonal state-space layers, tinymind (C++)'s `cpp/qssm.hpp`:
   `int8::QStateSpace1D` (the linear time-invariant recurrence of S4-style
   models, `s = a s + b x`, `y = c s + d x` per channel, the skip `d`

@@ -3,10 +3,11 @@
 //
 // Every public `QValue` operation is run against an exact reference computed in
 // wide integers. The port has signed formats that fill their storage (`i16`,
-// `i32`) with tinymind's default TruncatePolicy and WrapPolicy, so this covers
-// the signed full-width formats of the C++ oracle's 16- and 32-bit matrices
-// under that policy pair: Q8.8, Q1.15, Q7.9, Q15.1, Q16.16, Q24.8, Q8.24, Q1.31
-// and Q31.1. Inputs are edge values plus a fixed-seed sample from the same
+// `i32`), so this covers the signed full-width formats of the C++ oracle's 16-
+// and 32-bit matrices: Q8.8, Q1.15, Q7.9, Q15.1, Q16.16, Q24.8, Q8.24, Q1.31
+// and Q31.1, under all four of its policy pairs: `QValue` (TruncatePolicy,
+// WrapPolicy), `QValueRoundUp` (RoundUpPolicy), and both inside `Saturating`
+// (MinMaxSaturatePolicy). Inputs are edge values plus a fixed-seed sample from the same
 // splitmix64 generator, per-format seeds and value mix as the C++ oracle, and
 // random chains of operations.
 //
@@ -31,7 +32,7 @@
 mod oracle;
 
 use oracle::{Oracle, Tally, Wide, check_int, check_pair, check_value, int_operands};
-use tinymind::QValue;
+use tinymind::{QValue, QValueRoundUp, Saturating};
 
 // === Seed, scale and report =================================================
 
@@ -106,14 +107,62 @@ fn oracle_32bit_storage() {
     }
 }
 
+#[test]
+fn oracle_16bit_storage_other_policies() {
+    let c = run_config();
+    let t = oracle::run_16bit_policies(c.seed, c.scale);
+    report(&t, "16-bit storage, RoundUp and saturating");
+    if (c.seed, c.scale) == (0, 1) {
+        assert_eq!(
+            t.checks,
+            oracle::CHECKS_16BIT_POLICIES,
+            "default sample size"
+        );
+    }
+}
+
+#[test]
+fn oracle_device_policies() {
+    let c = run_config();
+    let t = oracle::run_device_policies(c.seed, c.scale);
+    report(&t, "Q8.8 and Q16.16, RoundUp and saturating");
+    if (c.seed, c.scale) == (0, 1) {
+        assert_eq!(
+            t.checks,
+            oracle::CHECKS_DEVICE_POLICIES,
+            "default sample size"
+        );
+    }
+}
+
+#[test]
+fn oracle_32bit_storage_other_policies() {
+    let c = run_config();
+    let t = oracle::run_32bit_policies(c.seed, c.scale);
+    report(&t, "32-bit storage, RoundUp and saturating");
+    if (c.seed, c.scale) == (0, 1) {
+        assert_eq!(
+            t.checks,
+            oracle::CHECKS_32BIT_POLICIES,
+            "default sample size"
+        );
+    }
+}
+
 /// Every Q8.8 operand pair through every binary operation, and every Q8.8 value
-/// through the single-value checks and the integer divisors. About 4.3 billion
-/// pairs: run it in release (`cargo test --release --test qformat_oracle --
-/// --ignored`); CI runs it nightly.
+/// through the single-value checks and the integer operands, under all four
+/// policy pairs. About 4.3 billion pairs each: run it in release (`cargo test
+/// --release --test qformat_oracle -- --ignored`); CI runs it.
 #[test]
 #[ignore = "exhaustive: minutes in release, far longer in debug"]
 fn q8_8_exhaustive() {
-    type Q = QValue<i16, 8>;
+    exhaustive::<QValue<i16, 8>>("Q8.8 exhaustive");
+    exhaustive::<QValueRoundUp<i16, 8>>("Q8.8 RoundUp exhaustive");
+    exhaustive::<Saturating<QValue<i16, 8>>>("Q8.8 saturating exhaustive");
+    exhaustive::<Saturating<QValueRoundUp<i16, 8>>>("Q8.8 RoundUp saturating exhaustive");
+}
+
+fn exhaustive<Q: Oracle + Send>(name: &str) {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let all: Vec<Wide> = (Wide::from(i16::MIN)..=Wide::from(i16::MAX)).collect();
     let chunk = all.len().div_ceil(threads);
@@ -146,5 +195,5 @@ fn q8_8_exhaustive() {
     for t in tallies {
         total.merge(t);
     }
-    report(&total, "Q8.8 exhaustive");
+    report(&total, name);
 }
