@@ -41,7 +41,16 @@ How the port is checked against the C++ build, and where Rust's safety guarantee
 
 ## Status
 
-The port covers what twenty-one of tinymind (C++)'s examples use (XOR, iris, handwritten digits, energy efficiency, the Q-learning maze and its deep Q-network version, LSTM activity recognition and air-quality forecasting, gas sensor drift with on-device fine-tuning, an int8 XOR, int8 gradient-boosted trees, a keyword-spotting shaped int8 CNN, a log-mel front end for vibration, on-device vibration anomaly detection, a residual digit classifier generated from ONNX models in int8, int4, palettized and 16x8 (with its sensor-drift and uncertainty studies), the same kind of classifier from a TensorFlow Lite model, a 30-layer MobileNetV3 from a TensorFlow Lite model, a streaming vibration fault detector from TensorFlow Lite run one frame per call, a FOMO digit detector from TensorFlow Lite, TensorFlow Lite Micro's micro_speech keyword spotter with its audio front end, and the int8 digit classifier trained on the device after its input shifts), plus networks with several hidden layers, inference-only networks, floating-point (`f32`, `f64`) networks, the Adam and RMSprop optimizers, weight decay, learning-rate step decay, early stopping and scheduled sampling, the int8 softmax, convolution and pooling layers, residual addition, subtraction, multiplication, maximum and minimum, PReLU, padding and concatenation, dilated, grouped and transposed convolutions, int8 LSTM and GRU cells, TFLite's sequence LSTM and SVDF, slices, transposes, resizing and batched matrix products, test-time adaptation of int8 convolutions, uncertainty gating (with a host fitter for the temporal score's combiner), int4 and palettized weights, weight blobs, 16x8 inference (int16 activations), 16-bit FFTs (complex and real-input), a log-mel spectrogram and MFCC front end, TensorFlow Lite Micro's micro_speech audio front end, int8 anomaly scores (k-means with an on-device trainer, diagonal and full-covariance Gaussian mixtures), and tools that write Rust modules from PyTorch, ONNX, TFLite and tree models. It is a partial port of tinymind (C++), and every ported path is checked bit for bit against it:
+tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. It covers what twenty-one of tinymind (C++)'s examples use:
+
+- **Classic networks:** XOR, iris, handwritten digits, energy efficiency.
+- **Reinforcement learning:** the Q-learning maze and its deep Q-network version.
+- **Recurrent networks:** LSTM activity recognition and air-quality forecasting.
+- **Learning on the device:** gas sensor drift with head-only fine-tuning, vibration anomaly detection, and the int8 digit classifier trained after its input shifts.
+- **Int8 and imported models:** an int8 XOR, int8 gradient-boosted trees, a keyword-spotting shaped int8 CNN, a residual digit classifier generated from ONNX in int8, int4, palettized and 16x8 (with its sensor-drift and uncertainty studies), and from TensorFlow Lite the same kind of classifier, a 30-layer MobileNetV3, a streaming vibration fault detector run one frame per call, a FOMO digit detector and TensorFlow Lite Micro's micro_speech keyword spotter with its audio front end.
+- **Audio front end:** a log-mel spectrogram for vibration.
+
+Tools write Rust modules from PyTorch, ONNX, TFLite and tree models, and a host fitter sets the weights of the temporal uncertainty score. The layers and training features:
 
 | Ported | Not yet ported |
 |---|---|
