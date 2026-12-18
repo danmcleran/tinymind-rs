@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Render the example plots for the docs site: xor in both formats, iris,
-the handwritten digits, energy efficiency, anomaly detection, the int8 GBDT, the int8 state space, the Q-learning and deep
+the handwritten digits, energy efficiency, anomaly detection, the int8 GBDT, the int8 state space, the six int8 transformer examples, the Q-learning and deep
 Q-network mazes, the LSTM activity classifier, the air-quality forecaster, the
 Elman temporal XOR, the GRU XOR, the two LSTM sinusoid and
 the gas sensor drift example, the log-mel front end and the vibration anomaly
 detector.
 
-Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `state_space_int8`, `maze`,
+Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `state_space_int8`, the six int8 transformer examples, `maze`,
 `dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `gru_xor`, `lstm_sinusoid`, `lstm_sinusoid_float`, `gas_sensor_drift`, `logmel_vibration`
 and `vibration_anomaly` examples (which, except anomaly, write byte-identical output to the C++ examples), then draws the learning curve and decision surface with tinymind's
 own plotting style (`examples/plotting/tinymind_plot.py`, imported read-only
@@ -57,6 +57,9 @@ TFLITE_MNV3 = os.path.join(ROOT, "target", "release", "examples", "tflite_mobile
 TFLITE_FOMO = os.path.join(ROOT, "target", "release", "examples", "tflite_fomo_digits_int8")
 TFLITE_MICRO_SPEECH = os.path.join(ROOT, "target", "release", "examples", "tflite_micro_speech_int8")
 ON_DEVICE_TRAINING = os.path.join(ROOT, "target", "release", "examples", "int8_on_device_training")
+TRANSFORMERS = ["transformer_encoder_int8", "transformer_encoder_stack_int8",
+                "transformer_encoder_stack_softmax_int8", "seq2seq_int8", "seq2seq_softmax_int8"]
+TINY_GENERATE = os.path.join(ROOT, "target", "release", "examples", "tiny_generate_int8")
 MNV3_GATE_TITLES = ["block 1 gate (after the 3x3 / 2 depthwise, 16 channels)",
                     "block 3 gate (after the 5x5 depthwise, 72 channels)"]
 GAS_NAMES = ["Ethanol", "Ethylene", "Ammonia", "Acetaldehyde", "Acetone", "Toluene"]
@@ -342,6 +345,61 @@ def state_space(out_dir, png):
     ax2.set_xlabel("timestep")
     ax2.set_ylabel("|int8 - float|")
     ax2.set_title("quantization error per step", fontsize=10, color=tp.MUTED)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    tp.finish(fig, png)
+
+
+def transformer_parity(out_dir, name, png):
+    """The figure tinymind's examples/transformer_encoder_int8/plot.py (and the
+    stack and seq2seq examples' copies of it) draws: the first sample's output,
+    float against int8, and the error per element."""
+    rows = list(csv.DictReader(open(os.path.join(out_dir, name + ".csv"), newline="")))
+    idx = [int(r["index"]) for r in rows]
+    fl = [float(r["float"]) for r in rows]
+    q = [float(r["int8"]) for r in rows]
+    err = [abs(a - b) for a, b in zip(fl, q)]
+
+    tp.apply_style()
+    fig, (ax1, ax2) = tp.plt.subplots(1, 2, figsize=(12, 4.6))
+    fig.suptitle("tinymind-rs: int8 vs float parity  (%s)" % name, fontsize=14, fontweight="bold")
+    tp.line(ax1, idx, {"float reference": fl, "int8 dequantized": q},
+            xlabel="output element", ylabel="value", markers=len(idx) <= 32)
+    ax1.set_title("output overlay", fontsize=10, color=tp.MUTED)
+    ax2.bar(idx, err, color=tp.PALETTE[3], width=0.9)
+    ax2.set_xlabel("output element")
+    ax2.set_ylabel("|int8 - float|")
+    ax2.set_title("per-element quantization error", fontsize=10, color=tp.MUTED)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    tp.finish(fig, png)
+
+
+def tiny_generate(out_dir, png, gen=12):
+    """The figure tinymind's examples/tiny_generate_int8/plot.py draws: each
+    prompt's generated tokens, float against int8."""
+    rows = list(csv.DictReader(open(os.path.join(out_dir, "tiny_generate_int8.csv"), newline="")))
+    fl = [int(r["float"]) for r in rows]
+    q = [int(r["int8"]) for r in rows]
+    nseq = max(1, len(fl) // gen)
+    matches = sum(1 for a, b in zip(fl, q) if a == b)
+
+    tp.apply_style()
+    fig, axes = tp.plt.subplots(nseq, 1, figsize=(11, 7.2), sharex=True)
+    if nseq == 1:
+        axes = [axes]
+    fig.suptitle("tinymind-rs: int8 greedy decode vs float  --  %d/%d tokens match"
+                 % (matches, len(fl)), fontsize=14, fontweight="bold")
+    for s, ax in enumerate(axes):
+        seq_f = fl[s * gen:(s + 1) * gen]
+        seq_q = q[s * gen:(s + 1) * gen]
+        steps = list(range(1, len(seq_f) + 1))
+        ax.step(steps, seq_f, where="mid", color=tp.PALETTE[0], linewidth=2.2,
+                label="float reference" if s == 0 else None)
+        ax.scatter(steps, seq_q, color=tp.PALETTE[1], s=44, zorder=3, marker="x",
+                   label="int8 decode" if s == 0 else None)
+        ax.set_ylabel("prompt %d\ntoken" % s, fontsize=9, color=tp.MUTED)
+        ax.set_ylim(-0.7, 7.7)
+    axes[-1].set_xlabel("generation step")
+    axes[0].legend(loc="upper right", fontsize=9)
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     tp.finish(fig, png)
 
@@ -1423,7 +1481,7 @@ def tflite_micro_speech(out_dir, png):
 
 
 def main():
-    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, ELMAN, GRU_XOR, SINUSOID, SINUSOID_FLOAT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
+    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, TINY_GENERATE, ELMAN, GRU_XOR, SINUSOID, SINUSOID_FLOAT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
                                            LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
                                            TFLITE_MNV3, TFLITE_STREAMING, TFLITE_FOMO, TFLITE_MICRO_SPEECH,
                                            ON_DEVICE_TRAINING)):
@@ -1473,6 +1531,18 @@ def main():
         subprocess.run([STATE_SPACE, tmp], check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "state_space_int8.png")
         state_space(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    for name in TRANSFORMERS:
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = os.path.join(ROOT, "target", "release", "examples", name)
+            subprocess.run([exe, tmp], check=True, stdout=subprocess.DEVNULL)
+            png = os.path.join(OUT, name + ".png")
+            transformer_parity(tmp, name, png)
+            print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([TINY_GENERATE, tmp], check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "tiny_generate_int8.png")
+        tiny_generate(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([ELMAN, tmp], check=True, stdout=subprocess.DEVNULL)

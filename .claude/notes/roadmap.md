@@ -23,7 +23,8 @@ what to port next, and update it when a step is done.
   2a. layer norm, embedding, positional encoding (done: int8.md
   "transformer building blocks"); 2b. attention (plain,
   softmax, causal, multi-head, KV cache) (done: int8.md "self-attention"); 2c. cross-attention (done: int8.md "cross-attention"); 2d. the
-  transformer_encoder, encoder_stack, seq2seq and tiny_generate examples;
+  transformer_encoder, encoder_stack, seq2seq and tiny_generate examples
+  (done: int8.md "The six transformer examples");
   3. `qbatchnorm.hpp` and `qbridge.hpp`.
 - **v25.0 plan (2026-12-10; tinymind v25.0 = `8b13400`, #366-#373).** Dan
   approved the order A -> C -> B -> D, one PR each without per-step asks

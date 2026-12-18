@@ -1,0 +1,13 @@
+Tiny autoregressive generation in int8 (decoder-only nano-LM)
+  vocab=8  model=8  ffn=16  prompt=2  generate=12
+  KV state: 8 x 8 int32 (fixed -- independent of sequence length)
+  prompt [1 5] -> float: 6 7 0 1 2 3 4 5 6 7 0 1
+                   int8 : 6 7 0 1 2 3 4 5 6 7 0 1
+  prompt [3 6] -> float: 7 0 1 2 3 4 5 6 7 0 1 2
+                   int8 : 7 0 1 2 3 4 5 6 7 0 1 2
+  prompt [7 2] -> float: 3 4 5 6 7 0 1 2 3 4 5 6
+                   int8 : 3 4 5 6 7 0 1 2 3 4 5 6
+  prompt [4 0] -> float: 1 2 3 4 5 6 7 0 1 2 3 4
+                   int8 : 1 2 3 4 5 6 7 0 1 2 3 4
+  int8 greedy decode reproduces 48 / 48 float tokens (100.0%)
+PASS

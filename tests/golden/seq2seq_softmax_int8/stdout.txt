@@ -1,0 +1,6 @@
+Int8 seq2seq transformer with SOFTMAX decoder attention vs float
+  vocab=16  src=6  tgt=6  model=8  ffn=16
+  output range: [-0.829, +2.561]  scale=0.01330 zp=-66
+  growing-cache incremental decode == full-sequence: YES (byte-identical)
+  worst seq2seq max-abs err: 0.03021   (0.9% of output range)
+PASS (tolerance 1.69527, 50% of range)

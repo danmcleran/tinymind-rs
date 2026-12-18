@@ -1,0 +1,7 @@
+Int8 encoder-decoder (seq2seq) transformer vs float reference
+  vocab=16  src_seq=6  tgt_seq=6  model=8  ffn=16
+  memory  range: [-1.493, +1.759]  scale=0.01275 zp=-11
+  output  range: [-1.479, +1.761]  scale=0.01270 zp=-12
+  KV-cache incremental decode == full-sequence: YES (byte-identical)
+  worst seq2seq max-abs err: 0.02127   (0.7% of output range)
+PASS (tolerance 1.29585, 40% of range)
