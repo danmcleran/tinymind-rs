@@ -12,6 +12,7 @@ use tinymind::head::{
     DenseHead, ManhattanDistance, PrototypeHead, SoftmaxCrossEntropyLoss, SoftmaxExp,
     SquaredErrorLoss,
 };
+use tinymind::int8::bridge::{self as qbridge, AffineToQValueIntParams, QValueToAffineIntParams};
 use tinymind::int8::{
     self, Palette, QAdd, QAddBroadcast, QArgMax, QAvgPool2D, QBatchMatMul, QConcat, QConcatSlice,
     QConcatSliceRequantized, QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized,
@@ -32,6 +33,7 @@ use tinymind::int8::{
     QCrossAttentionScratch, QCrossAttentionSoftmax1D, QCrossSoftmaxScratch, QLinearKvState,
     QMultiHeadLinearAttention1D, QSoftmaxKvCache, softmax_lut_index,
 };
+use tinymind::int8::{QBatchNorm1D, QBatchNorm2D, QBatchNormChannelParams};
 use tinymind::int16x8;
 use tinymind::qlearn;
 use tinymind::rand::GlibcRand;
@@ -1734,6 +1736,79 @@ fn int8_ssm<const C: usize, const T: usize>() {
     black_box((&y, &s));
 }
 
+/// Batch norm with every parameter opaque: extreme multipliers, shifts and
+/// offsets, and an inverted output range.
+#[inline(never)]
+fn int8_batch_norm<const H: usize, const W: usize, const C: usize>() {
+    let params = black_box(
+        [QBatchNormChannelParams {
+            multiplier: i32::MIN,
+            shift: -31,
+            bias_addend: i32::MAX,
+        }; C],
+    );
+    let mut y = [[[0i8; C]; W]; H];
+    QBatchNorm2D {
+        params: &params,
+        input_zero_point: black_box(-128),
+        output_zero_point: black_box(127),
+        qmin: black_box(10),
+        qmax: black_box(-10),
+    }
+    .forward(&black_box([[[-128i8; C]; W]; H]), &mut y);
+    let mut z = [[0i8; C]; W];
+    QBatchNorm1D {
+        params: &params,
+        input_zero_point: black_box(5),
+        output_zero_point: black_box(-5),
+        qmin: black_box(-128),
+        qmax: black_box(127),
+    }
+    .forward(&black_box([[127i8; C]; W]), &mut z);
+    black_box((&y, &z));
+}
+
+/// The int8 <-> Q-format bridges with every parameter opaque, in each Q
+/// format: shifts of +-31, extreme zero points, an inverted range, and
+/// floats that are NaN, infinite or far outside the formats.
+#[inline(never)]
+fn int8_bridge<Q: tinymind::QFormat>(n: usize) {
+    let to_q = black_box(AffineToQValueIntParams {
+        multiplier: i32::MIN,
+        shift: -31,
+        zero_point: i32::MAX,
+    });
+    let to_i8 = black_box(QValueToAffineIntParams {
+        multiplier: i32::MAX,
+        shift: 31,
+        zero_point: i32::MIN,
+        qmin: 10,
+        qmax: -10,
+    });
+    let src = black_box([-128i8, 0, 127, 5]);
+    let mut qs = [qbridge::affine_to_qvalue_int::<Q>(src[0], &to_q); 4];
+    qbridge::affine_to_qvalue_int_buffer(&src[..n.min(4)], &mut qs, &to_q);
+    let mut back = [0i8; 3];
+    qbridge::qvalue_to_affine_int_buffer(&qs, &mut back, &to_i8);
+    black_box(qbridge::qvalue_to_affine_int(qs[0], &to_i8));
+    let xs = black_box([f32::NAN, f32::INFINITY, -1e30, 0.5]);
+    let (scale, zp) = (black_box(0.0f32), black_box(i32::MIN));
+    let mut fs = [0.0f32; 4];
+    qbridge::float_to_qvalue_buffer(&xs, &mut qs);
+    qbridge::qvalue_to_float_buffer(&qs, &mut fs);
+    qbridge::affine_dequantize_buffer(&src, &mut fs, scale, zp);
+    qbridge::affine_quantize_buffer(&xs, &mut back, scale, zp, 10, -10);
+    qbridge::qvalue_to_affine_buffer(&qs, &mut back, scale, zp, -128, 127);
+    qbridge::affine_to_qvalue_buffer(&src, &mut qs, scale, zp);
+    black_box(qbridge::affine_to_qvalue::<Q>(src[1], scale, zp));
+    black_box(qbridge::qvalue_to_affine(qs[1], scale, zp, -128, 127));
+    black_box(qbridge::affine_quantize(xs[0], scale, zp, -128, 127));
+    black_box(qbridge::affine_dequantize(src[2], scale, zp));
+    black_box(qbridge::float_to_qvalue::<Q>(xs[1]));
+    black_box(qbridge::qvalue_to_float(qs[2]));
+    black_box((&qs, &back, &fs));
+}
+
 /// The transformer building blocks with every parameter opaque: extreme
 /// gammas, betas, epsilons and output shifts, an inverted output range, and
 /// tokens past either end of the embedding table.
@@ -2645,6 +2720,12 @@ pub extern "C" fn _start() -> ! {
     int8_sequence::<1, 1, 1>();
     int8_ssm::<1, 1>();
     int8_ssm::<16, 24>();
+    int8_batch_norm::<1, 1, 1>();
+    int8_batch_norm::<3, 5, 17>();
+    int8_bridge::<Q8_8>(black_box(4));
+    int8_bridge::<Q16_16>(black_box(2));
+    int8_bridge::<Saturating<Q16_16>>(black_box(9));
+    int8_bridge::<QValueRoundUp<i16, 8>>(black_box(0));
     int8_transformer::<1, 1>();
     int8_transformer::<4, 33>();
     int8_attention::<1, 1, 1, 1, 2>();

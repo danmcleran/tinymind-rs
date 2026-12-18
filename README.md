@@ -40,7 +40,9 @@ break it. What it covers:
   quantized ReLU, activation tables and a softmax bit-exact with TFLite's;
   LSTM and GRU cells, TFLite's integer LSTM over a whole sequence and SVDF;
   diagonal state-space layers (S4-style, also input-gated) that stream in
-  fixed memory; transformer building blocks (layer normalization, token
+  fixed memory; standalone batch normalization; integer and float bridges
+  between the int8 grid and the Q formats, for models that run part int8,
+  part fixed point; transformer building blocks (layer normalization, token
   embeddings, positional encodings), self-attention (linear and softmax,
   causal with a KV state or cache for token-by-token decoding, multi-head)
   and encoder-decoder cross-attention; radix-2 FFTs on 16-bit samples, complex or real-input.
@@ -211,6 +213,7 @@ cargo run --release --example tflite_micro_speech_int8 -- output # micro_speech:
 cargo run --release --example int8_on_device_training -- output # the int8 digit classifier adapted on the device to a new sensor, six ways (minutes)
 cargo run --release --features std --example gbdt_tabular_int8 -- output   # int8 gradient-boosted trees
 cargo run --release --features std --example state_space_int8 -- output    # int8 state-space (S4-style) layers as a streaming filter
+cargo run --release --features std --example mixed_precision_mlp_int8_qformat -- output   # int8 layers around a Q8.8 layer, through the integer bridges
 cargo run --release --features std --example transformer_encoder_int8 -- output   # an int8 transformer encoder block
 cargo run --release --features std --example transformer_encoder_stack_int8 -- output   # embedding, positions and two encoder blocks
 cargo run --release --features std --example transformer_encoder_stack_softmax_int8 -- output   # the same stack with softmax attention
@@ -403,7 +406,13 @@ golden report instead. The `state_space_int8` example (feature `std`) runs a
 four-channel signal through both int8 state-space layers, once with `forward`
 and once step by step (which must agree), compares them with float layers and
 writes `state_space_int8.csv` (channel 0, float against int8); `--golden`
-prints tinymind (C++)'s golden dump instead. Six transformer examples
+prints tinymind (C++)'s golden dump instead. The
+`mixed_precision_mlp_int8_qformat` example (feature `std`) runs a three-layer
+MLP whose middle layer is Q8.8: an int8 dense layer with ReLU, the integer
+bridge into Q8.8, the Q8.8 layer, the bridge back to int8 and an int8
+classifier; it compares the logits with the float model's and writes
+`mixed_precision_mlp_int8_qformat.csv` (the first sample, float against
+int8); `--golden` prints tinymind (C++)'s golden dump instead. Six transformer examples
 (feature `std`) build a model in float, calibrate it and run it in int8:
 `transformer_encoder_int8` (one encoder block), `transformer_encoder_stack_int8`
 and `transformer_encoder_stack_softmax_int8` (an embedding, positions and two
@@ -491,6 +500,8 @@ set.
 | `src/int8/attention.rs` | `cpp/qattention1d.hpp`, `cpp/qattention_softmax.hpp`, `cpp/qcausalattention1d.hpp`, `cpp/qcausalattention_softmax.hpp`, `cpp/qkvcache.hpp`, `cpp/qmha.hpp`: int8 self-attention: linear attention, `Q (K^T V)` with no softmax (`QAttention1D`), several heads side by side (`QMultiHeadLinearAttention1D`), softmax attention through a 256-entry exp table (`QAttentionSoftmax1D`), and their causal forms, which decode one token at a time from a running `K^T V` state (`QCausalAttention1D`, `QLinearKvState`) or a key/value cache (`QCausalAttentionSoftmax1D`, `QSoftmaxKvCache`); `buildQSoftmaxExpLUT` and `qAttentionInvSqrt` in `calibration` |
 | `src/int8/cross_attention.rs` | `cpp/qcrossattention.hpp`: int8 encoder-decoder cross-attention, the decoder's queries against a fixed encoder memory whose keys and values are prefilled once: linear (`QCrossAttention1D`, the memory collapsed into one `K^T V` matrix) and softmax (`QCrossAttentionSoftmax1D`, the memory in a `QSoftmaxKvCache`), each queried one decoder token at a time or over a whole sequence |
 | `src/int8/ssm.rs` | `cpp/qssm.hpp`: diagonal state-space layers (`QStateSpace1D`, the linear time-invariant form of S4-style models; `QSelectiveStateSpace1D`, its input drive scaled by a hard-sigmoid gate of the input, Mamba-style; coefficients per channel in `SsmCoefficients`), `step` by step or over a whole sequence, with a state of one `i32` per channel; `buildQSSMParams` and `buildQSelectiveGateParams` as `calibration::build_ssm_params` and `build_selective_gate_params` |
+| `src/int8/batchnorm.rs` | `cpp/qbatchnorm.hpp`: standalone int8 batch normalization over an NHWC tensor or a sequence (`QBatchNorm2D`, `QBatchNorm1D`), one multiplier, shift and offset per channel, for a norm not folded into the convolution before it (`calibration::fold_batch_norm` folds one) |
+| `src/int8/bridge.rs` | `cpp/qbridge.hpp` (`int8::bridge`): conversions between the int8 affine grid and the Q formats, integer only (a Q0.31 multiplier and shift built on the host) or through `f32`, and `f32` to and from either, one value or a buffer at a time |
 | `src/int8/sequence.rs` | `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`: TFLite's integer LSTM over a whole sequence (`QLstmSequence`, UNIDIRECTIONAL_SEQUENCE_LSTM as TFLite Micro computes it: Q3.12 gates, an int16 cell state, an optional cell clip) and SVDF (`QSvdf`, the keyword-spotting layer, with an int8 or int16 state the caller keeps between frames) |
 | `src/int8/minmax.rs` | `cpp/qminmax.hpp`: the elementwise maximum and minimum of two tensors on one grid, either broadcast (`QMinMaxBroadcast`, TFLite MAXIMUM and MINIMUM), and the maximum and the index of the first maximum along an axis (`QReduceMax`, `QArgMax`) |
 | `src/int8/prelu.rs` | `cpp/qprelu.hpp`: PReLU with an int8 slope tensor, one slope per channel, per element or for the whole tensor (`QPRelu`, TFLite PRELU) |
@@ -503,6 +514,7 @@ set.
 | `src/tree.rs` | `cpp/qtree.hpp`: quantized decision tree (`QDecisionTree`) and gradient-boosted ensemble (`QGbdt`) over a shared node pool, and the packed tree of the `QTreeCompactEval` policy (`QCompactTree`, `QCompactTreeNode`), whose tables the tree importer packs as the C++ does at compile time; not the compile-time `QStatic*` types |
 | `examples/gbdt_tabular_int8.rs` | `examples/gbdt_tabular_int8/gbdt_tabular_int8.cpp` |
 | `examples/state_space_int8.rs` | `examples/state_space_int8/state_space_int8.cpp` |
+| `examples/mixed_precision_mlp_int8_qformat.rs` | `examples/mixed_precision_mlp_int8_qformat/mixed_precision_mlp_int8_qformat.cpp` |
 | `examples/transformer_encoder_int8.rs`, `examples/transformer_encoder_stack_int8.rs`, `examples/transformer_encoder_stack_softmax_int8.rs`, `examples/seq2seq_int8.rs`, `examples/seq2seq_softmax_int8.rs`, `examples/tiny_generate_int8.rs` | `examples/transformer_encoder_int8`, `examples/transformer_encoder_stack_int8`, `examples/transformer_encoder_stack_softmax_int8`, `examples/seq2seq_int8`, `examples/seq2seq_softmax_int8`, `examples/tiny_generate_int8` |
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
@@ -712,6 +724,17 @@ the int8 quantization tiers, SIMD backends, and so on.
   random sets of coefficients and scales. `tests/state_space_golden.rs`
   checks the `state_space_int8` example's three outputs against
   `tests/golden/state_space/`.
+- `tests/bridge_sweep.rs` checks batch normalization and the bridges
+  against tinymind (C++)'s `QBatchNorm2D`, `QBatchNorm1D` and `qbridge.hpp`:
+  56 batch norms over seven shapes (calibrated, random, narrow or inverted
+  ranges, saturating rescales), `buildQBatchNormChannelParams` on 60 random
+  channels and `foldBatchNorm` on six filter banks; for six Q formats (Q8.8,
+  Q16.16, Q1.15, Q24.8, Q8.8 rounding up, saturating Q16.16) both integer
+  bridges with built and random parameters over every int8 value and 2,000
+  raw words, the float bridges, and the affine quantize and dequantize.
+  `tests/mixed_precision_golden.rs` checks the
+  `mixed_precision_mlp_int8_qformat` example's three outputs against
+  `tests/golden/mixed_precision/`.
 - `tests/transformer_examples_golden.rs` checks the six transformer
   examples' three outputs each (report, CSV, golden dump) against
   `tests/golden/<example>/`.
@@ -980,9 +1003,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++)'s on 504 and 48 calibrations; `test_ops.py` checks PAD, MUL and
   CONCATENATION on generated models against TFLite's reference kernels (LiteRT).
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
-  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
+  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (374 checks today, including
+  example does, runs both sides, and compares every output file (379 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

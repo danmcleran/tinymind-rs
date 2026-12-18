@@ -18,7 +18,7 @@ site, published at <https://danmcleran.github.io/tinymind-rs/> by
 `master`) and adds the crate's rustdoc under `/api/`. Its `build site` job is not a
 required check.
 
-- Pages: Home, XOR example, Iris example, Handwritten digits, Energy example, Anomaly detection, Decision trees, Maze (Q-learning), Activity recognition (LSTM), Air quality (LSTM forecast), Temporal XOR (Elman), XOR with a GRU, Sinusoid prediction (LSTM), Fine-tuning on the device, Log-mel front end, Vibration anomaly detection, State space (S4-style), Transformers (int8), Digits from ONNX, Digits from TensorFlow Lite, MobileNetV3 from TensorFlow Lite, Streaming from TensorFlow Lite, FOMO from TensorFlow Lite, micro_speech from TensorFlow Lite, Training int8 on the device, Int8 inference, Q-format in Rust, On-board
+- Pages: Home, XOR example, Iris example, Handwritten digits, Energy example, Anomaly detection, Decision trees, Maze (Q-learning), Activity recognition (LSTM), Air quality (LSTM forecast), Temporal XOR (Elman), XOR with a GRU, Sinusoid prediction (LSTM), Fine-tuning on the device, Log-mel front end, Vibration anomaly detection, State space (S4-style), Mixed precision (int8 + Q8.8), Transformers (int8), Digits from ONNX, Digits from TensorFlow Lite, MobileNetV3 from TensorFlow Lite, Streaming from TensorFlow Lite, FOMO from TensorFlow Lite, micro_speech from TensorFlow Lite, Training int8 on the device, Int8 inference, Q-format in Rust, On-board
   results, Equivalence with tinymind, API reference, and "Bit for bit" (the launch write-up:
   how the port is checked and what Rust bought; its numbers must be kept current or the
   page dated). Keep them about what is ported; link to tinymind's site for concepts

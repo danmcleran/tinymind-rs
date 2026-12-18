@@ -1,0 +1,2 @@
+mixed_precision_mlp_int8_qformat: worst max-abs error vs float = 0.00503218 (tolerance 0.75723, logits range 1.26205)
+PASS

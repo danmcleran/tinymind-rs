@@ -1,7 +1,7 @@
 ---
 title: Streaming from TensorFlow Lite
 layout: default
-nav_order: 22
+nav_order: 23
 ---
 
 # Streaming from TensorFlow Lite: one frame per call, bit for bit

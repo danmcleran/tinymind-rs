@@ -6,6 +6,7 @@
 //! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
 //! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
 //! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`, `cpp/qssm.hpp`,
+//! `cpp/qbatchnorm.hpp`, `cpp/qbridge.hpp`,
 //! `cpp/qlayernorm.hpp`, `cpp/qembedding.hpp`, `cpp/qpositional.hpp`,
 //! `cpp/qlayout.hpp`, `cpp/qminmax.hpp`, `cpp/qprelu.hpp`, `cpp/qresize.hpp`,
 //! `cpp/qbatchmatmul.hpp`, `cpp/qtta.hpp`, `cpp/qfomo.hpp`,
@@ -242,6 +243,23 @@
 //! sequence; their per-channel coefficients ([`SsmCoefficients`]) come from
 //! `calibration::build_ssm_params` and `build_selective_gate_params`.
 //!
+//! # Batch normalization and the Q-format bridges
+//!
+//! [`QBatchNorm2D`] (NHWC) and [`QBatchNorm1D`] (a sequence of channel rows)
+//! apply a batch normalization that was not folded into the layer before it:
+//! per channel, `x - input_zero_point` rescaled by a Q0.31 multiplier and
+//! shift, plus an offset on the output grid ([`QBatchNormChannelParams`],
+//! from `calibration::build_batch_norm_params`). Where a convolution or
+//! dense layer precedes the norm, `calibration::fold_batch_norm` folds it
+//! into that layer's float weights and biases before quantization instead.
+//!
+//! [`bridge`] converts between the int8 affine grid and the Q formats
+//! ([`QValue`](crate::QValue), [`QValueRoundUp`](crate::QValueRoundUp) and
+//! their [`Saturating`](crate::Saturating) forms), so a model can run part in
+//! int8 and part in fixed point: integer only through a multiplier and shift
+//! built on the host (`calibration::build_affine_to_qvalue_int_params`,
+//! `build_qvalue_to_affine_int_params`), or through `f32`.
+//!
 //! # Transformer building blocks
 //!
 //! [`QLayerNorm1D`] normalizes each row of a `[[i8; F]; R]` sequence to zero
@@ -354,6 +372,8 @@
 pub(crate) mod add;
 pub(crate) mod anomaly;
 pub(crate) mod attention;
+pub(crate) mod batchnorm;
+pub mod bridge;
 #[cfg(feature = "std")]
 pub mod calibration;
 pub(crate) mod compose;
@@ -390,6 +410,7 @@ pub use attention::{
     QCausalAttention1D, QCausalAttentionSoftmax1D, QCausalSoftmaxScratch, QLinearKvState,
     QMultiHeadLinearAttention1D, QSoftmaxKvCache, SOFTMAX_EXP_LUT_SIZE, softmax_lut_index,
 };
+pub use batchnorm::{QBatchNorm1D, QBatchNorm2D, QBatchNormChannelParams};
 pub use compose::{QConcat, QConcatSlice, QConcatSliceRequantized, QMul, QMulBroadcast, QPad2D};
 pub use conv::{
     QConv2D, QConv2DPerChannel, QDepthwiseConv2D, QPointwiseConv2D, QPointwiseConv2DPerChannel,
