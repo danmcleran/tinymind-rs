@@ -20,7 +20,8 @@
 #                     Cortex-M0+ (src/lib.rs), which an x86 host never would.
 #   FUZZ_CXX, TINYMIND_DIR, FUZZ_DIFF_DIR   see below.
 #
-# <harness> is one of tinymind (C++)'s harnesses (qlstm, qgru, qfft1d, qlayernorm:
+# <harness> is one of tinymind (C++)'s harnesses (qlstm, qgru, qfft1d,
+# qlayernorm, qattention_softmax, qmha:
 # fuzz/fuzz_<harness>.cpp, unmodified, with the Rust decoders in
 # tests/fuzz_harness/) or one of this repository's, for ported code tinymind
 # (C++) has none for (weight_blob, layers, frontends, postprocess, train,
@@ -62,7 +63,7 @@ fi
 harness="${1:-}"
 shift || true
 case "$harness" in
-  qlstm | qgru | qfft1d | qlayernorm)
+  qlstm | qgru | qfft1d | qlayernorm | qattention_softmax | qmha)
     harness_dir="$TINYMIND_DIR/fuzz"
     seed_dir="$TINYMIND_DIR/fuzz/corpus/$harness"
     ;;
@@ -71,7 +72,7 @@ case "$harness" in
     seed_dir="$ROOT/ci/fuzz-diff/corpus/$harness"
     ;;
   *)
-    echo "usage: $0 [--replay] qlstm|qgru|qfft1d|qlayernorm|weight_blob|layers|frontends|postprocess|train|ops|int16x8|heads [seconds | input files...]" >&2
+    echo "usage: $0 [--replay] qlstm|qgru|qfft1d|qlayernorm|qattention_softmax|qmha|weight_blob|layers|frontends|postprocess|train|ops|int16x8|heads [seconds | input files...]" >&2
     exit 2
     ;;
 esac

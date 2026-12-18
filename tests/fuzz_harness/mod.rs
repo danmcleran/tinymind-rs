@@ -22,14 +22,20 @@
 // - `fuzz_qlayernorm.cpp`: a QLayerNorm1D at 1x4, 2x8, 1x16, 4x8 with gamma,
 //   beta and the output parameters built from fuzzed floats, constant rows
 //   by flag.
+// - `fuzz_qattention_softmax.cpp`: a QAttentionSoftmax1D at 1x8x4, 4x4x4,
+//   3x2x8, 8x3x2 (S x E x P), calibrated from fuzzed scales.
+// - `fuzz_qmha.cpp`: a QMultiHeadLinearAttention1D at 2x4x2x2, 3x3x4x2,
+//   1x6x2x3, 4x2x3x2 (S x E x D x heads), the same way.
 
 use tinymind::int8::calibration::{
-    GruScales, LstmScales, SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE, build_fft_twiddles,
-    build_gru_params, build_layer_norm_output_params, build_lstm_params, build_sigmoid_lut,
-    build_tanh_lut, quantize_gate_biases, quantize_layer_norm_beta, quantize_layer_norm_gamma,
+    GruScales, LstmScales, SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE, attention_inv_sqrt,
+    build_fft_twiddles, build_gru_params, build_layer_norm_output_params, build_lstm_params,
+    build_requantizer, build_sigmoid_lut, build_softmax_exp_lut, build_tanh_lut,
+    quantize_gate_biases, quantize_layer_norm_beta, quantize_layer_norm_gamma, quantize_multiplier,
 };
 use tinymind::int8::{
-    CellStorage, QFft1D, QGruCell, QLayerNorm1D, QLstmCell, QRFft1D, Requantizer,
+    CellStorage, QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
+    QFft1D, QGruCell, QLayerNorm1D, QLstmCell, QMultiHeadLinearAttention1D, QRFft1D, Requantizer,
 };
 
 /// `tinymind_fuzz::emit`: FNV-1a over the raw bytes of each output, reset
@@ -419,6 +425,206 @@ pub fn layer_norm_input(data: &[u8]) -> u64 {
         1 => layer_norm::<2, 8>(&mut r, &mut d),
         2 => layer_norm::<1, 16>(&mut r, &mut d),
         _ => layer_norm::<4, 8>(&mut r, &mut d),
+    }
+    d.0
+}
+
+// Shared by the attention harnesses: `[W_q, W_k, W_v]` in the C++ flat
+// order, and a projection's biases from fuzzed reals (`int32_t(b / (s_in
+// s_w))`, truncating).
+fn attention_weights<const E: usize, const P: usize>(r: &mut Reader) -> [[[i8; P]; E]; 3] {
+    core::array::from_fn(|_| core::array::from_fn(|_| r.i8_array()))
+}
+
+fn attention_biases<const P: usize>(
+    r: &mut Reader,
+    in_scale: f32,
+    w_scale: &[f32; 3],
+) -> [[i32; P]; 3] {
+    core::array::from_fn(|g| {
+        core::array::from_fn(|_| {
+            let b_real = r.f(-8.0, 8.0);
+            (b_real / (in_scale * w_scale[g])) as i32
+        })
+    })
+}
+
+// fuzz_qattention_softmax.cpp
+
+fn attention_softmax<const S: usize, const E: usize, const P: usize>(
+    r: &mut Reader,
+    d: &mut Digest,
+) {
+    let input: [[i8; E]; S] = core::array::from_fn(|_| r.i8_array());
+    let weights = attention_weights::<E, P>(r);
+    let in_scale = r.f(1.0 / 256.0, 2.0);
+    let w_scale: [f32; 3] = core::array::from_fn(|_| r.f(1.0 / 256.0, 1.0));
+    let q_scale = in_scale * w_scale[0] * r.f(0.5, 128.0);
+    let k_scale = in_scale * w_scale[1] * r.f(0.5, 128.0);
+    let v_scale = in_scale * w_scale[2] * r.f(0.5, 128.0);
+    let with_bias = r.u8() & 0x01 != 0;
+    let biases = attention_biases::<P>(r, in_scale, &w_scale);
+    let input_zero_point = r.i8();
+    let q_zero_point = r.i8();
+    let k_zero_point = r.i8();
+    let v_zero_point = r.i8();
+    let proj = |s_w: f32, s_out: f32, zp: i8| {
+        build_requantizer(in_scale, s_w, s_out, i32::from(zp), -128, 127)
+    };
+    let q_requantizer = proj(w_scale[0], q_scale, q_zero_point);
+    let k_requantizer = proj(w_scale[1], k_scale, k_zero_point);
+    let v_requantizer = proj(w_scale[2], v_scale, v_zero_point);
+    let inv_sqrt_p = attention_inv_sqrt(P);
+    let score_scale =
+        (f64::from(q_scale) * f64::from(k_scale) * inv_sqrt_p * f64::from(r.f(0.5, 128.0))) as f32;
+    let (multiplier, shift) = quantize_multiplier(
+        f64::from(q_scale) * f64::from(k_scale) * inv_sqrt_p / f64::from(score_scale),
+    );
+    let score_requantizer = Requantizer {
+        multiplier,
+        shift,
+        zero_point: r.i8(),
+        qmin: -128,
+        qmax: 127,
+    };
+    let lut = build_softmax_exp_lut(score_scale);
+    let out_scale = (1.0f32 / 256.0) * v_scale * r.f(0.5, 128.0);
+    let out_zp = r.i8();
+    let output_requantizer = build_requantizer(
+        1.0 / 256.0,
+        v_scale,
+        out_scale,
+        i32::from(out_zp),
+        -128,
+        127,
+    );
+    let att = QAttentionSoftmax1D::<'_, S, E, P> {
+        weights: &weights,
+        biases: with_bias.then_some(&biases),
+        input_zero_point,
+        q_zero_point,
+        k_zero_point,
+        v_zero_point,
+        attn_zero_point: -128,
+        q_requantizer,
+        k_requantizer,
+        v_requantizer,
+        score_requantizer,
+        softmax_exp_lut: &lut,
+        attn_qmin: -128,
+        attn_qmax: 127,
+        output_requantizer,
+    };
+    let mut scratch = QAttentionSoftmaxScratch::<S, P>::new();
+    let mut output = [[0i8; P]; S];
+    att.forward(&input, &mut scratch, &mut output);
+    d.i8s(output.as_flattened());
+}
+
+pub fn attention_softmax_input(data: &[u8]) -> u64 {
+    let mut r = Reader::new(data);
+    let mut d = Digest::new();
+    match r.u8() & 0x03 {
+        0 => attention_softmax::<1, 8, 4>(&mut r, &mut d),
+        1 => attention_softmax::<4, 4, 4>(&mut r, &mut d),
+        2 => attention_softmax::<3, 2, 8>(&mut r, &mut d),
+        _ => attention_softmax::<8, 3, 2>(&mut r, &mut d),
+    }
+    d.0
+}
+
+// fuzz_qmha.cpp
+
+/// One head's decoded parameters (everything but the borrowed arrays).
+struct MhaHead {
+    with: [i8; 5],
+    rq: [Requantizer; 5],
+}
+
+fn mha<const S: usize, const E: usize, const D: usize, const NH: usize, const TOTAL: usize>(
+    r: &mut Reader,
+    d: &mut Digest,
+) {
+    let input: [[i8; E]; S] = core::array::from_fn(|_| r.i8_array());
+    let in_scale = r.f(1.0 / 256.0, 2.0);
+    let with_bias = r.u8() & 0x01 != 0;
+    let mut weights = [[[[0i8; D]; E]; 3]; NH];
+    let mut biases = [[[0i32; D]; 3]; NH];
+    let mut heads: [Option<MhaHead>; NH] = [const { None }; NH];
+    for h in 0..NH {
+        weights[h] = attention_weights::<E, D>(r);
+        let w_scale: [f32; 3] = core::array::from_fn(|_| r.f(1.0 / 256.0, 1.0));
+        let q_scale = in_scale * w_scale[0] * r.f(0.5, 128.0);
+        let k_scale = in_scale * w_scale[1] * r.f(0.5, 128.0);
+        let v_scale = in_scale * w_scale[2] * r.f(0.5, 128.0);
+        let kv_scale = k_scale * v_scale * r.f(0.5, 128.0);
+        let out_scale = q_scale * kv_scale * r.f(0.5, 128.0);
+        biases[h] = attention_biases::<D>(r, in_scale, &w_scale);
+        // input, q, k, v and kv zero points
+        let zp: [i8; 5] = core::array::from_fn(|_| r.i8());
+        let (q_zp, k_zp, v_zp, kv_zp) = (
+            i32::from(zp[1]),
+            i32::from(zp[2]),
+            i32::from(zp[3]),
+            i32::from(zp[4]),
+        );
+        let q = build_requantizer(in_scale, w_scale[0], q_scale, q_zp, q_zp, 127);
+        let k = build_requantizer(in_scale, w_scale[1], k_scale, k_zp, k_zp, 127);
+        let v = build_requantizer(in_scale, w_scale[2], v_scale, v_zp, -128, 127);
+        let kv = build_requantizer(k_scale, v_scale, kv_scale, kv_zp, -128, 127);
+        let out_zp = i32::from(r.i8());
+        let out = build_requantizer(q_scale, kv_scale, out_scale, out_zp, -128, 127);
+        heads[h] = Some(MhaHead {
+            with: zp,
+            rq: [q, k, v, kv, out],
+        });
+    }
+    let mha = QMultiHeadLinearAttention1D::<'_, S, E, D, NH, TOTAL> {
+        heads: core::array::from_fn(|h| {
+            let (zp, rq) = heads[h]
+                .as_ref()
+                .map_or(([0; 5], [rq0(); 5]), |p| (p.with, p.rq));
+            QAttention1D {
+                weights: &weights[h],
+                biases: with_bias.then_some(&biases[h]),
+                input_zero_point: zp[0],
+                q_zero_point: zp[1],
+                k_zero_point: zp[2],
+                v_zero_point: zp[3],
+                kv_zero_point: zp[4],
+                q_requantizer: rq[0],
+                k_requantizer: rq[1],
+                v_requantizer: rq[2],
+                kv_requantizer: rq[3],
+                output_requantizer: rq[4],
+            }
+        }),
+    };
+    let mut scratch = QAttentionScratch::<S, D>::new();
+    let mut head_output = [[0i8; D]; S];
+    let mut output = [[0i8; TOTAL]; S];
+    mha.forward(&input, &mut scratch, &mut head_output, &mut output);
+    d.i8s(output.as_flattened());
+}
+
+fn rq0() -> Requantizer {
+    Requantizer {
+        multiplier: 0,
+        shift: 0,
+        zero_point: 0,
+        qmin: -128,
+        qmax: 127,
+    }
+}
+
+pub fn mha_input(data: &[u8]) -> u64 {
+    let mut r = Reader::new(data);
+    let mut d = Digest::new();
+    match r.u8() & 0x03 {
+        0 => mha::<2, 4, 2, 2, 4>(&mut r, &mut d),
+        1 => mha::<3, 3, 4, 2, 8>(&mut r, &mut d),
+        2 => mha::<1, 6, 2, 3, 6>(&mut r, &mut d),
+        _ => mha::<4, 2, 3, 2, 6>(&mut r, &mut d),
     }
     d.0
 }
