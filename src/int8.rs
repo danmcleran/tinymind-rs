@@ -255,6 +255,27 @@
 //! [`QPositionalEncoding1D`] adds a positional table through a [`QAdd`]; the
 //! fixed sinusoidal table is `calibration::sinusoidal_positional_table`.
 //!
+//! # Self-attention
+//!
+//! [`QAttention1D`] is linear attention over a `[[i8; E]; S]` sequence:
+//! each row is projected to a query, key and value of `P` features, and
+//! the output is `Q (K^T V)`, with no softmax, so its cost grows with `S`
+//! and not `S^2`. [`QMultiHeadLinearAttention1D`] runs several of them side
+//! by side, each head filling its own columns of the output.
+//! [`QAttentionSoftmax1D`] is softmax attention, `softmax(Q K^T) V`, the
+//! softmax through a 256-entry exp table from
+//! `calibration::build_softmax_exp_lut` (indexed by [`softmax_lut_index`]),
+//! the attention weights on a 1/256 grid. The causal forms decode one token
+//! at a time: [`QCausalAttention1D`] folds each key and value into a running
+//! `K^T V` sum ([`QLinearKvState`]); [`QCausalAttentionSoftmax1D`] appends
+//! them to a [`QSoftmaxKvCache`] of at most `MAX` rows and attends over the
+//! cache (when it is full, further tokens attend over it without being
+//! added). Their `forward` over a sequence equals `step` token by token from
+//! a reset state. Scratch buffers ([`QAttentionScratch`],
+//! [`QAttentionSoftmaxScratch`], [`QCausalSoftmaxScratch`]) belong to the
+//! caller; `calibration::attention_inv_sqrt` gives the usual `1 / sqrt(P)`
+//! score scale.
+//!
 //! # Elementwise operators of TensorFlow Lite
 //!
 //! [`QSub`] and [`QSubBroadcast`] are TFLite's SUB, with [`QAdd`]'s fields
@@ -324,6 +345,7 @@
 
 pub(crate) mod add;
 pub(crate) mod anomaly;
+pub(crate) mod attention;
 #[cfg(feature = "std")]
 pub mod calibration;
 pub(crate) mod compose;
@@ -354,6 +376,11 @@ pub mod weight_blob;
 
 pub use add::{QAdd, QAddBroadcast, QSub, QSubBroadcast, Tensor};
 pub use anomaly::{QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer};
+pub use attention::{
+    QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
+    QCausalAttention1D, QCausalAttentionSoftmax1D, QCausalSoftmaxScratch, QLinearKvState,
+    QMultiHeadLinearAttention1D, QSoftmaxKvCache, SOFTMAX_EXP_LUT_SIZE, softmax_lut_index,
+};
 pub use compose::{QConcat, QConcatSlice, QConcatSliceRequantized, QMul, QMulBroadcast, QPad2D};
 pub use conv::{
     QConv2D, QConv2DPerChannel, QDepthwiseConv2D, QPointwiseConv2D, QPointwiseConv2DPerChannel,

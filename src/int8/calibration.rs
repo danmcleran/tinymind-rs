@@ -1350,6 +1350,28 @@ pub fn sinusoidal_positional_table(seq_len: usize, dim: usize, out: &mut [f32]) 
     }
 }
 
+/// The exp table of a LUT softmax over scores on a grid of `input_scale`
+/// (C++ `buildQSoftmaxExpLUT`): entry `i` is `exp((i - 255) * input_scale)`
+/// in Q2.30 (`2^30` is 1.0), rounded half away from zero; index it with
+/// [`softmax_lut_index`](super::softmax_lut_index). Used by
+/// [`QAttentionSoftmax1D`](super::QAttentionSoftmax1D) and
+/// [`QCausalAttentionSoftmax1D`](super::QCausalAttentionSoftmax1D).
+pub fn build_softmax_exp_lut(input_scale: f32) -> [i32; super::SOFTMAX_EXP_LUT_SIZE] {
+    let scale = f64::from(1u32 << 30);
+    core::array::from_fn(|idx| {
+        let diff = idx as i32 - 255;
+        let q = (f64::from(diff) * f64::from(input_scale)).exp() * scale;
+        let q = q.clamp(0.0, 2_147_483_647.0);
+        q.round() as i32
+    })
+}
+
+/// `1 / sqrt(n)` (C++ `qAttentionInvSqrt`), the factor a softmax
+/// attention's score requantizer folds in for a projection width `n`.
+pub fn attention_inv_sqrt(n: usize) -> f64 {
+    1.0 / (n as f64).sqrt()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

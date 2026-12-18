@@ -42,6 +42,21 @@ break the API).
   `sinusoidal_positional_table` (feature `std`). Checked against the C++ by a
   random sweep of all five and their builders, and by replaying and fuzzing
   tinymind (C++)'s layer-norm fuzz harness against the Rust layer.
+- Self-attention, tinymind (C++)'s `cpp/qattention1d.hpp`,
+  `cpp/qattention_softmax.hpp`, `cpp/qcausalattention1d.hpp`,
+  `cpp/qcausalattention_softmax.hpp`, `cpp/qkvcache.hpp` and `cpp/qmha.hpp`:
+  `int8::QAttention1D` (linear attention), `int8::QMultiHeadLinearAttention1D`,
+  `int8::QAttentionSoftmax1D` (softmax attention through an exp table),
+  `int8::QCausalAttention1D` with `int8::QLinearKvState` and
+  `int8::QCausalAttentionSoftmax1D` with `int8::QSoftmaxKvCache` (token by
+  token decoding), their scratch types `int8::QAttentionScratch`,
+  `int8::QAttentionSoftmaxScratch` and `int8::QCausalSoftmaxScratch`,
+  `int8::softmax_lut_index` and `int8::SOFTMAX_EXP_LUT_SIZE`, with the host
+  builders `calibration::build_softmax_exp_lut` and `attention_inv_sqrt`
+  (feature `std`). Checked against the C++ by a random sweep of every layer
+  (the causal ones also step by step past the sequence and a full cache),
+  and by replaying and fuzzing tinymind (C++)'s softmax-attention and
+  multi-head fuzz harnesses against the Rust layers.
 - `Tanh` and `Sigmoid` for `QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>`
   (tinymind (C++)'s round-up Q formats with their lookup tables), so the
   networks train in round-up Q16.16 and Q8.8 as the C++ recurrent examples do.

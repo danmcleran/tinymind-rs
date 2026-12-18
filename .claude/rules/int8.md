@@ -19,6 +19,8 @@ paths:
   - "tests/ssm_sweep.rs"
   - "tests/transformer_sweep.rs"
   - "scripts/cpp/transformer_sweep.cpp"
+  - "tests/attention_sweep.rs"
+  - "scripts/cpp/attention_sweep.cpp"
   - "scripts/cpp/ssm_sweep.cpp"
   - "tests/state_space_golden.rs"
   - "examples/state_space_int8.rs"
@@ -1392,4 +1394,63 @@ see verification.md). panic-never `int8_transformer::<1, 1>` and `<4, 33>`
 tokens -1 / past the table, a QAdd with shifts of 40); an indexed embedding
 row fails the M4F link. Fuzz: tinymind's `fuzz_qlayernorm.cpp` corpus
 replayed and in `scripts/fuzz-diff.sh` (verification.md).
+
+## `src/int8/attention.rs` (re-exported from `int8`): self-attention
+
+C++ source: `cpp/qattention1d.hpp`, `cpp/qattention_softmax.hpp`,
+`cpp/qcausalattention1d.hpp`, `cpp/qcausalattention_softmax.hpp`,
+`cpp/qkvcache.hpp`, `cpp/qmha.hpp`, `qSoftmaxLUTIndex` in
+`cpp/qsoftmax.hpp`, `buildQSoftmaxExpLUT` and `qAttentionInvSqrt` in
+`cpp/include/qcalibration.hpp`
+
+2026-12-18 at `b082c67`, step 2b of the slice Dan approved that day. Only the
+int8 / int32 instantiations. Weights `&[[[i8; P]; E]; 3]` (`[W_q, W_k, W_v]`,
+the C++ flat `3 * E * P` order), biases `Option<&[[i32; P]; 3]>` (C++
+nullptr). The C++ scratch pointers became caller-owned types:
+`QAttentionScratch<S, P>` (q, k, v rows and the requantized `kv` P x P; `S
+= 1` serves the causal step), `QAttentionSoftmaxScratch<S, P>` (q, k, v,
+score and attn S x S), `QCausalSoftmaxScratch<S, P, MAX>` (score and attn of
+MAX). `QLinearKvState<P>` (pub `kv: [[i32; P]; P]`) and `QSoftmaxKvCache<MAX,
+P>` (pub k, v; length private; `append -> Option<usize>`, None when full:
+C++ returns false). `QCausalAttentionSoftmax1D<.., MAX = S>` const-asserts
+MAX >= S; `QMultiHeadLinearAttention1D<.., HD, H, TOTAL>` const-asserts H >
+0 and HD * H == TOTAL (checked_mul; `is_some_and` is not const, `matches!`).
+`forward` of the causal forms resets the state/cache first (as the C++).
+QAttention1DScales / QAttentionSoftmaxScales (unused calibration records)
+not ported. Sums wrapping (projection terms summed gate-outer, input-inner:
+order is free under wrapping). `lut_softmax` = the C++ loop: max score, i64
+sum of table entries, sum <= 0 -> every weight clamp(zp), else `((entry <<
+8) + sum / 2) / sum + zp`, two-`if` clamp. **panic-never at opt z** first
+failed both cores: `i32::clamp` in `softmax_lut_index` stays out of line
+with its `min <= max` assert (now `max().min()`), and `&r[j]` column reads
+inside closures plus `scratch.q[t]` kept bounds checks (now zips, a
+`column()` helper with `get`, `get(..n)`); the lut read is `get` too.
+Builders (std): `build_softmax_exp_lut(scale) -> [i32; 256]` (f64 exp *
+2^30, clamped, rounded), `attention_inv_sqrt(n) -> f64`. Checked by
+`tests/attention_sweep.rs` (golden `scripts/cpp/attention_sweep.cpp`, seed
+0xA77E0001, 141 lines, ASan+UBSan identical): linear (6 shapes), softmax
+(6), causal linear (4), causal softmax (5, MAX >= S, MAX == S included),
+MHA (5); trials: calibrated (jitter 0.5-2 around an expected accumulator
+magnitude), no bias, wild (random multipliers/shifts/zp and output ranges);
+the softmax types add trial 3 (all-zero table, random attn zp: every weight
+is the zp) and 4 (wild with the full attention range: with random ranges
+the lut-index clamp plant was clamped away). Wild q/k/score requantizers
+use the full int8 range so a score row spans 255 (both table ends read).
+Random tables are never negative: the C++ shifts each entry left (UB for
+a negative one; UBSan found it). Causal cases: forward from a stale state
+(random kv) or a cache prefilled by `append`, then step from reset over S
++ 4 (linear) or MAX - S + 2 (softmax) extra rows; `agree=` (step == forward
+over the first S), extra rows, final state/cache and `full=` hashed.
+`rails=` per line: calibrated trials ~75% interior. Matched on the first
+run. Plants that fail (17): lut index -254, softmax not rounded, zero-sum
+row gives 0, grid 1/128, projection zp off by one, all biases from q,
+column off by one, projection weights reversed, KV transposed, causal kv
+before the current token, token not scoring itself, MHA heads reversed,
+full cache dropping its last row, causal forward keeping state, keeping
+cache, exp table truncated, inv sqrt as sqrt of the reciprocal. Fuzz:
+tinymind's `fuzz_qattention_softmax.cpp` and `fuzz_qmha.cpp` replayed and
+differentially fuzzed (verification.md). Kani `mod attention` (5, see
+verification.md). panic-never `int8_attention::<1,1,1,1,2>` and
+`<4,8,5,6,10>` (inverted ranges, shifts +-40, a full cache stepped MAX + 2
+times); a planted `&score[..=n]` fails the M0+ link at s.
 

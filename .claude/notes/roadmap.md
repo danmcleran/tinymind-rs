@@ -22,7 +22,7 @@ what to port next, and update it when a step is done.
   1c. `lstm_sinusoid` + `lstm_sinusoid_float` (done: recurrent.md "LSTM sinusoid");
   2a. layer norm, embedding, positional encoding (done: int8.md
   "transformer building blocks"); 2b. attention (plain,
-  softmax, causal, multi-head, KV cache); 2c. cross-attention; 2d. the
+  softmax, causal, multi-head, KV cache) (done: int8.md "self-attention"); 2c. cross-attention; 2d. the
   transformer_encoder, encoder_stack, seq2seq and tiny_generate examples;
   3. `qbatchnorm.hpp` and `qbridge.hpp`.
 - **v25.0 plan (2026-12-10; tinymind v25.0 = `8b13400`, #366-#373).** Dan

@@ -26,6 +26,11 @@ use tinymind::int8::{
     QSvdf, QTranspose, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer, SsmCoefficients,
     fomo_to_pixels, inv_sqrt_q30, pack_palette_indices, palette_index,
 };
+use tinymind::int8::{
+    QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
+    QCausalAttention1D, QCausalAttentionSoftmax1D, QCausalSoftmaxScratch, QLinearKvState,
+    QMultiHeadLinearAttention1D, QSoftmaxKvCache, softmax_lut_index,
+};
 use tinymind::int16x8;
 use tinymind::qlearn;
 use tinymind::rand::GlibcRand;
@@ -1781,6 +1786,127 @@ fn int8_transformer<const R: usize, const F: usize>() {
     black_box(&y);
 }
 
+/// The self-attention layers with opaque weights, zero points, requantizers
+/// (an inverted range, shifts of +-40), exp tables and states: the causal
+/// softmax steps past a full cache and MAX > S.
+fn int8_attention<
+    const S: usize,
+    const E: usize,
+    const P: usize,
+    const MAX: usize,
+    const TOTAL: usize,
+>() {
+    black_box(softmax_lut_index(black_box(i32::MIN), black_box(i32::MAX)));
+    let rq = black_box(Requantizer {
+        multiplier: i32::MIN,
+        shift: 40,
+        zero_point: -128,
+        qmin: 1,
+        qmax: -1,
+    });
+    let rq2 = black_box(Requantizer {
+        multiplier: i32::MAX,
+        shift: -40,
+        zero_point: 127,
+        qmin: -128,
+        qmax: 127,
+    });
+    let weights = black_box([[[-128i8; P]; E]; 3]);
+    let biases = black_box([[i32::MAX; P]; 3]);
+    let lut = black_box([i32::MAX; 256]);
+    let input = black_box([[127i8; E]; S]);
+    let mut y = [[0i8; P]; S];
+    let linear = QAttention1D::<'_, S, E, P> {
+        weights: &weights,
+        biases: black_box(Some(&biases)),
+        input_zero_point: black_box(-128),
+        q_zero_point: black_box(127),
+        k_zero_point: black_box(-128),
+        v_zero_point: black_box(127),
+        kv_zero_point: black_box(-128),
+        q_requantizer: rq,
+        k_requantizer: rq2,
+        v_requantizer: rq,
+        kv_requantizer: rq2,
+        output_requantizer: rq,
+    };
+    let mut scratch = QAttentionScratch::<S, P>::new();
+    linear.forward(&input, &mut scratch, &mut y);
+    let causal = QCausalAttention1D::<'_, S, E, P> {
+        weights: &weights,
+        biases: black_box(None),
+        input_zero_point: linear.input_zero_point,
+        q_zero_point: linear.q_zero_point,
+        k_zero_point: linear.k_zero_point,
+        v_zero_point: linear.v_zero_point,
+        kv_zero_point: linear.kv_zero_point,
+        q_requantizer: rq2,
+        k_requantizer: rq,
+        v_requantizer: rq2,
+        kv_requantizer: rq,
+        output_requantizer: rq2,
+    };
+    let mut state = QLinearKvState::<P> {
+        kv: black_box([[i32::MIN; P]; P]),
+    };
+    causal.forward(&input, &mut state, &mut scratch, &mut y);
+    let mut one = QAttentionScratch::<1, P>::new();
+    let mut o = [0i8; P];
+    causal.step(&input[0], &mut state, &mut one, &mut o);
+    let soft = QAttentionSoftmax1D::<'_, S, E, P> {
+        weights: &weights,
+        biases: black_box(Some(&biases)),
+        input_zero_point: black_box(-128),
+        q_zero_point: black_box(127),
+        k_zero_point: black_box(-128),
+        v_zero_point: black_box(127),
+        attn_zero_point: black_box(127),
+        q_requantizer: rq,
+        k_requantizer: rq2,
+        v_requantizer: rq,
+        score_requantizer: rq2,
+        softmax_exp_lut: &lut,
+        attn_qmin: black_box(10),
+        attn_qmax: black_box(-10),
+        output_requantizer: rq,
+    };
+    let mut ss = QAttentionSoftmaxScratch::<S, P>::new();
+    soft.forward(&input, &mut ss, &mut y);
+    let csoft = QCausalAttentionSoftmax1D::<'_, S, E, P, MAX> {
+        weights: &weights,
+        biases: black_box(None),
+        input_zero_point: soft.input_zero_point,
+        q_zero_point: soft.q_zero_point,
+        k_zero_point: soft.k_zero_point,
+        v_zero_point: soft.v_zero_point,
+        attn_zero_point: soft.attn_zero_point,
+        q_requantizer: rq2,
+        k_requantizer: rq,
+        v_requantizer: rq2,
+        score_requantizer: rq,
+        softmax_exp_lut: black_box(&[0; 256]),
+        attn_qmin: black_box(-128),
+        attn_qmax: black_box(127),
+        output_requantizer: rq2,
+    };
+    let mut cache = QSoftmaxKvCache::<MAX, P>::new();
+    let mut cs = QCausalSoftmaxScratch::<S, P, MAX>::new();
+    csoft.forward(&input, &mut cache, &mut cs, &mut y);
+    let mut c1 = QCausalSoftmaxScratch::<1, P, MAX>::new();
+    for _ in 0..black_box(MAX + 2) {
+        csoft.step(&input[0], &mut cache, &mut c1, &mut o);
+    }
+    black_box(cache.append(&black_box([0; P]), &black_box([0; P])));
+    black_box((cache.len(), cache.is_empty(), cache.is_full()));
+    let heads = QMultiHeadLinearAttention1D::<'_, S, E, P, 2, TOTAL> {
+        heads: [linear, linear],
+    };
+    let mut ho = [[0i8; P]; S];
+    let mut ym = [[0i8; TOTAL]; S];
+    heads.forward(&input, &mut scratch, &mut ho, &mut ym);
+    black_box((&y, &o, &ym));
+}
+
 /// TFLite's layout layers with opaque tables, zero points and requantizer:
 /// any nearest-neighbour index may be out of range, the bilinear sizes
 /// include one whose lower tap passes the input, and the products cover
@@ -2474,6 +2600,8 @@ pub extern "C" fn _start() -> ! {
     int8_ssm::<16, 24>();
     int8_transformer::<1, 1>();
     int8_transformer::<4, 33>();
+    int8_attention::<1, 1, 1, 1, 2>();
+    int8_attention::<4, 8, 5, 6, 10>();
     int8_layout();
     int8_tta();
     int8_fomo::<1, 1, 2, 1>();

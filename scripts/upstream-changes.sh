@@ -86,6 +86,13 @@ PORTED=(
   cpp/qlayernorm.hpp
   cpp/qembedding.hpp
   cpp/qpositional.hpp
+  cpp/qattention1d.hpp
+  cpp/qattention_softmax.hpp
+  cpp/qcausalattention1d.hpp
+  cpp/qcausalattention_softmax.hpp
+  cpp/qkvcache.hpp
+  cpp/qmha.hpp
+  cpp/qsoftmax.hpp
   cpp/qlayout.hpp
   cpp/qminmax.hpp
   cpp/qresize.hpp
