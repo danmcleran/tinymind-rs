@@ -2,12 +2,12 @@
 """Render the example plots for the docs site: xor in both formats, iris,
 the handwritten digits, energy efficiency, anomaly detection, the int8 GBDT, the int8 state space, the Q-learning and deep
 Q-network mazes, the LSTM activity classifier, the air-quality forecaster, the
-Elman temporal XOR, the GRU XOR and
+Elman temporal XOR, the GRU XOR, the two LSTM sinusoid and
 the gas sensor drift example, the log-mel front end and the vibration anomaly
 detector.
 
 Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `state_space_int8`, `maze`,
-`dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `gru_xor`, `gas_sensor_drift`, `logmel_vibration`
+`dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `gru_xor`, `lstm_sinusoid`, `lstm_sinusoid_float`, `gas_sensor_drift`, `logmel_vibration`
 and `vibration_anomaly` examples (which, except anomaly, write byte-identical output to the C++ examples), then draws the learning curve and decision surface with tinymind's
 own plotting style (`examples/plotting/tinymind_plot.py`, imported read-only
 from TINYMIND_DIR, default ../tinymind). Writes PNGs to docs/assets/plots/.
@@ -41,6 +41,8 @@ GBDT = os.path.join(ROOT, "target", "release", "examples", "gbdt_tabular_int8")
 STATE_SPACE = os.path.join(ROOT, "target", "release", "examples", "state_space_int8")
 ELMAN = os.path.join(ROOT, "target", "release", "examples", "elman_temporal_xor")
 GRU_XOR = os.path.join(ROOT, "target", "release", "examples", "gru_xor")
+SINUSOID = os.path.join(ROOT, "target", "release", "examples", "lstm_sinusoid")
+SINUSOID_FLOAT = os.path.join(ROOT, "target", "release", "examples", "lstm_sinusoid_float")
 MAZE = os.path.join(ROOT, "target", "release", "examples", "maze")
 DQN_MAZE = os.path.join(ROOT, "target", "release", "examples", "dqn_maze")
 HAR = os.path.join(ROOT, "target", "release", "examples", "har_activity")
@@ -392,6 +394,48 @@ def gru_xor(out_dir, png):
     ax2.set_title("decision surface", fontsize=10, color=tp.MUTED)
     fig.colorbar(im, ax=ax2, fraction=0.046, pad=0.04, label="P(XOR=1)")
     fig.tight_layout(rect=(0, 0, 1, 0.94))
+    tp.finish(fig, png, show=False)
+
+
+def sinusoid(out_dir, png):
+    """tinymind's examples/lstm_sinusoid/plot.py: the held-out signal and both
+    predictions."""
+    cols, _ = tp.read_csv(os.path.join(out_dir, "lstm_sinusoid.csv"))
+    fig, ax = tp.new_fig(
+        "LSTM sinusoid prediction (Q16.16)",
+        "tinymind-rs: held-out signal (shifted half a sample), one-step-ahead and free-run")
+    tp.line(ax, cols["step"],
+            {"ground truth": cols["true"],
+             "one-step-ahead": cols["one_step"],
+             "free-run (auto-regressive)": cols["free_run"]},
+            xlabel="prediction step", ylabel="value", markers=False)
+    tp.finish(fig, png, show=False)
+
+
+def sinusoid_float(out_dir, png):
+    """tinymind's examples/lstm_sinusoid_float/plot.py: f64 against Q16.16, one
+    panel per prediction mode."""
+    cols, _ = tp.read_csv(os.path.join(out_dir, "lstm_sinusoid_float.csv"))
+    tp.apply_style()
+    fig, (ax_top, ax_bot) = tp.plt.subplots(2, 1, figsize=(9, 8), sharex=True)
+    fig.suptitle("tinymind-rs: LSTM sinusoid, f64 vs Q16.16",
+                 fontsize=14, fontweight="bold", y=0.98)
+
+    def rms(name):
+        errors = [p - t for p, t in zip(cols[name], cols["true"])]
+        return (sum(e * e for e in errors) / len(errors)) ** 0.5
+
+    for ax, mode, title in ((ax_top, "one_step", "one-step-ahead (teacher forced)"),
+                            (ax_bot, "free_run", "auto-regressive free-run")):
+        ax.set_title("%s: RMS error f64 %.4f, Q16.16 %.4f"
+                     % (title, rms("float_" + mode), rms("q_" + mode)),
+                     fontsize=10, color=tp.MUTED)
+        tp.line(ax, cols["step"],
+                {"ground truth": cols["true"],
+                 "f64": cols["float_" + mode],
+                 "Q16.16": cols["q_" + mode]},
+                xlabel="prediction step" if ax is ax_bot else None,
+                ylabel="value", markers=False)
     tp.finish(fig, png, show=False)
 
 
@@ -1379,7 +1423,7 @@ def tflite_micro_speech(out_dir, png):
 
 
 def main():
-    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, ELMAN, GRU_XOR, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
+    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, ELMAN, GRU_XOR, SINUSOID, SINUSOID_FLOAT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
                                            LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
                                            TFLITE_MNV3, TFLITE_STREAMING, TFLITE_FOMO, TFLITE_MICRO_SPEECH,
                                            ON_DEVICE_TRAINING)):
@@ -1440,6 +1484,13 @@ def main():
         png = os.path.join(OUT, "gru_xor.png")
         gru_xor(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
+    for exe, plot, name in ((SINUSOID, sinusoid, "lstm_sinusoid"),
+                            (SINUSOID_FLOAT, sinusoid_float, "lstm_sinusoid_float")):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([exe, tmp], check=True, stdout=subprocess.DEVNULL)
+            png = os.path.join(OUT, name + ".png")
+            plot(tmp, png)
+            print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([MAZE, tmp], check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "maze_paths.png")
