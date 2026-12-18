@@ -19,12 +19,18 @@
 // - `fuzz_qlstm.cpp`: a QLstmCell (i8 cell state at 3x4, 1x8, 4x2; i16 at
 //   3x4), calibrated from fuzzed scales, run for 1 to 4 steps.
 // - `fuzz_qgru.cpp`: a QGruCell at 3x4, 1x8, 4x2, 2x6, the same way.
+// - `fuzz_qlayernorm.cpp`: a QLayerNorm1D at 1x4, 2x8, 1x16, 4x8 with gamma,
+//   beta and the output parameters built from fuzzed floats, constant rows
+//   by flag.
 
 use tinymind::int8::calibration::{
     GruScales, LstmScales, SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE, build_fft_twiddles,
-    build_gru_params, build_lstm_params, build_sigmoid_lut, build_tanh_lut, quantize_gate_biases,
+    build_gru_params, build_layer_norm_output_params, build_lstm_params, build_sigmoid_lut,
+    build_tanh_lut, quantize_gate_biases, quantize_layer_norm_beta, quantize_layer_norm_gamma,
 };
-use tinymind::int8::{CellStorage, QFft1D, QGruCell, QLstmCell, QRFft1D, Requantizer};
+use tinymind::int8::{
+    CellStorage, QFft1D, QGruCell, QLayerNorm1D, QLstmCell, QRFft1D, Requantizer,
+};
 
 /// `tinymind_fuzz::emit`: FNV-1a over the raw bytes of each output, reset
 /// for every input. Crate-visible: ci/fuzz-diff's own harnesses use it too.
@@ -368,6 +374,51 @@ pub fn gru_input(data: &[u8]) -> u64 {
         1 => gru::<1, 8>(&mut r, &mut d),
         2 => gru::<4, 2>(&mut r, &mut d),
         _ => gru::<2, 6>(&mut r, &mut d),
+    }
+    d.0
+}
+
+// fuzz_qlayernorm.cpp
+
+fn layer_norm<const R: usize, const F: usize>(r: &mut Reader, d: &mut Digest) {
+    let mut input: [[i8; F]; R] = core::array::from_fn(|_| r.i8_array());
+    let gamma_real: [f32; F] = core::array::from_fn(|_| r.f(-4.0, 4.0));
+    let beta_real: [f32; F] = core::array::from_fn(|_| r.f(-2.0, 2.0));
+    let output_scale = r.f(1.0 / 4096.0, 1.0);
+    let mut gamma = [0i16; F];
+    let mut beta = [0i32; F];
+    quantize_layer_norm_gamma(&gamma_real, &mut gamma);
+    quantize_layer_norm_beta(&beta_real, output_scale, &mut beta);
+    let (output_multiplier, output_shift) = build_layer_norm_output_params(output_scale);
+    let ln = QLayerNorm1D::<'_, R, F> {
+        gamma: &gamma,
+        beta: &beta,
+        epsilon_q: i32::from(r.u8()) + 1,
+        output_multiplier,
+        output_shift,
+        output_zero_point: 0,
+        qmin: -128,
+        qmax: 127,
+    };
+    if r.u8() & 0x01 != 0 {
+        for row in &mut input {
+            let first = row[0];
+            row.fill(first);
+        }
+    }
+    let mut output = [[0i8; F]; R];
+    ln.forward(&input, &mut output);
+    d.i8s(output.as_flattened());
+}
+
+pub fn layer_norm_input(data: &[u8]) -> u64 {
+    let mut r = Reader::new(data);
+    let mut d = Digest::new();
+    match r.u8() & 0x03 {
+        0 => layer_norm::<1, 4>(&mut r, &mut d),
+        1 => layer_norm::<2, 8>(&mut r, &mut d),
+        2 => layer_norm::<1, 16>(&mut r, &mut d),
+        _ => layer_norm::<4, 8>(&mut r, &mut d),
     }
     d.0
 }

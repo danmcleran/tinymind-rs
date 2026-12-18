@@ -19,7 +19,7 @@
 
 mod fuzz_harness;
 
-use fuzz_harness::{fft_input, gru_input, lstm_input};
+use fuzz_harness::{fft_input, gru_input, layer_norm_input, lstm_input};
 
 // The goldens
 
@@ -90,6 +90,15 @@ fn qgru_corpus_matches_tinymind_cpp() {
     let (inputs, distinct) = replay(include_str!("golden/fuzz/qgru.txt"), gru_input);
     assert!(
         inputs >= 350 && distinct >= 150,
+        "{inputs} inputs, {distinct} digests"
+    );
+}
+
+#[test]
+fn qlayernorm_corpus_matches_tinymind_cpp() {
+    let (inputs, distinct) = replay(include_str!("golden/fuzz/qlayernorm.txt"), layer_norm_input);
+    assert!(
+        inputs >= 150 && distinct >= 100,
         "{inputs} inputs, {distinct} digests"
     );
 }

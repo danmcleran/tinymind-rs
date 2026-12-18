@@ -17,13 +17,14 @@ use tinymind::int8::{
     QConcatSliceRequantized, QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized,
     QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4, QDensePalettized, QDensePerChannel,
     QDepthwiseConv2D, QDepthwiseConv2DInt4, QDepthwiseConv2DPalettized, QDiagGaussianAnomaly,
-    QFft1D, QFomoDecoder, QFomoDetection, QFomoWorkspace, QGaussianAnomaly, QGlobalAvgPool2D,
-    QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram, QLstmCell, QLstmSequence,
-    QMaxPool2D, QMelWorkspace, QMfcc, QMinMaxBroadcast, QMul, QMulBroadcast, QPRelu, QPad2D,
-    QPointwiseConv2D, QPointwiseConv2DPerChannel, QRFft1D, QReduceMax, QResizeBilinear2D,
+    QEmbedding, QFft1D, QFomoDecoder, QFomoDetection, QFomoWorkspace, QGaussianAnomaly,
+    QGlobalAvgPool2D, QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLayerNorm1D,
+    QLogMelSpectrogram, QLstmCell, QLstmSequence, QMaxPool2D, QMelWorkspace, QMfcc,
+    QMinMaxBroadcast, QMul, QMulBroadcast, QPRelu, QPad2D, QPointwiseConv2D,
+    QPointwiseConv2DPerChannel, QPositionalEncoding1D, QRFft1D, QReduceMax, QResizeBilinear2D,
     QResizeNearest2D, QSelectiveStateSpace1D, QSlice, QSoftmax, QStateSpace1D, QSub, QSubBroadcast,
     QSvdf, QTranspose, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer, SsmCoefficients,
-    fomo_to_pixels, pack_palette_indices, palette_index,
+    fomo_to_pixels, inv_sqrt_q30, pack_palette_indices, palette_index,
 };
 use tinymind::int16x8;
 use tinymind::qlearn;
@@ -1679,10 +1680,6 @@ fn int8_sequence<const IN: usize, const HID: usize, const T: usize>() {
     black_box((&step, &first, &mid));
 }
 
-/// TFLite's layout layers with opaque tables, zero points and requantizer:
-/// any nearest-neighbour index may be out of range, the bilinear sizes
-/// include one whose lower tap passes the input, and the products cover
-/// both transposes and either operand broadcast.
 /// The diagonal state-space layers with every parameter opaque, extreme
 /// shifts and an inverted output range included.
 #[inline(never)]
@@ -1731,6 +1728,63 @@ fn int8_ssm<const C: usize, const T: usize>() {
     black_box((&y, &s));
 }
 
+/// The transformer building blocks with every parameter opaque: extreme
+/// gammas, betas, epsilons and output shifts, an inverted output range, and
+/// tokens past either end of the embedding table.
+#[inline(never)]
+fn int8_transformer<const R: usize, const F: usize>() {
+    black_box(inv_sqrt_q30(black_box(0)));
+    black_box(inv_sqrt_q30(black_box(u32::MAX)));
+    let gamma = black_box([i16::MIN; F]);
+    let beta = black_box([i32::MAX; F]);
+    let mut y = [[0i8; F]; R];
+    for (epsilon_q, shift, qmin, qmax) in [(i32::MIN, -31, 10, -10), (i32::MAX, 31, -128, 127)] {
+        QLayerNorm1D {
+            gamma: &gamma,
+            beta: &beta,
+            epsilon_q: black_box(epsilon_q),
+            output_multiplier: black_box(i32::MIN),
+            output_shift: black_box(shift),
+            output_zero_point: black_box(-128),
+            qmin: black_box(qmin),
+            qmax: black_box(qmax),
+        }
+        .forward(&black_box([[-128i8; F]; R]), &mut y);
+    }
+    let table = black_box([[3i8; F]; R]);
+    let rq = Requantizer {
+        multiplier: black_box(i32::MIN),
+        shift: black_box(-40),
+        zero_point: black_box(-128),
+        qmin: black_box(1),
+        qmax: black_box(-1),
+    };
+    QEmbedding {
+        table: &table,
+        requantizer: black_box(Some(rq)),
+    }
+    .forward(&black_box([-1, 0, i32::MAX, R as i32]), &mut y);
+    QPositionalEncoding1D {
+        table: &table,
+        adder: black_box(QAdd {
+            input_a_zero_point: -128,
+            input_b_zero_point: 127,
+            left_shift: 40,
+            input_a_multiplier: i32::MIN,
+            input_a_shift: -40,
+            input_b_multiplier: i32::MAX,
+            input_b_shift: 40,
+            output_requantizer: rq,
+        }),
+    }
+    .forward(&black_box([[-128i8; F]; R]), &mut y);
+    black_box(&y);
+}
+
+/// TFLite's layout layers with opaque tables, zero points and requantizer:
+/// any nearest-neighbour index may be out of range, the bilinear sizes
+/// include one whose lower tap passes the input, and the products cover
+/// both transposes and either operand broadcast.
 fn int8_layout() {
     let x: [[[i8; 3]; 4]; 2] = black_box([[[1; 3]; 4]; 2]);
     let mut t = [0i8; 24];
@@ -2418,6 +2472,8 @@ pub extern "C" fn _start() -> ! {
     int8_sequence::<1, 1, 1>();
     int8_ssm::<1, 1>();
     int8_ssm::<16, 24>();
+    int8_transformer::<1, 1>();
+    int8_transformer::<4, 33>();
     int8_layout();
     int8_tta();
     int8_fomo::<1, 1, 2, 1>();

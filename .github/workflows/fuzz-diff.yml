@@ -61,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        harness: [qlstm, qgru, qfft1d, weight_blob, layers, frontends, postprocess, train, ops, int16x8, heads]
+        harness: [qlstm, qgru, qfft1d, qlayernorm, weight_blob, layers, frontends, postprocess, train, ops, int16x8, heads]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:

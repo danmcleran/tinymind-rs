@@ -40,7 +40,8 @@ break it. What it covers:
   quantized ReLU, activation tables and a softmax bit-exact with TFLite's;
   LSTM and GRU cells, TFLite's integer LSTM over a whole sequence and SVDF;
   diagonal state-space layers (S4-style, also input-gated) that stream in
-  fixed memory; radix-2 FFTs on 16-bit samples, complex or real-input.
+  fixed memory; transformer building blocks (layer normalization, token
+  embeddings, positional encodings); radix-2 FFTs on 16-bit samples, complex or real-input.
 - **Compact weights:** int4 weights packed two per byte, palettized weights
   (1- to 7-bit indices into int8 tables, as TFLite Micro's LUT compression),
   and weight blobs (a generated model's trained values bound at run time,
@@ -469,6 +470,7 @@ set.
 | `src/int8/anomaly.rs` | `cpp/qanomaly.hpp`: anomaly scores for int8 feature vectors, k-means distance in units of each cluster's radius (`QKMeansAnomaly`), a trainer that learns the centroids, feature weights and radii on the device one sample at a time (`QKMeansAnomalyTrainer`), a diagonal Gaussian mixture (`QDiagGaussianAnomaly`) and one with full covariance matrices (`QGaussianAnomaly`), both built from a float fit on the host |
 | `src/int8/compose.rs` | `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`: int8 elementwise multiplication (TFLite MUL; also in place, and with a broadcast scalar or per-channel operand, `QMulBroadcast`, for squeeze-and-excite gates), explicit padding (PAD and PADV2, along the channels too) and channel concatenation (CONCATENATION) of two inputs (`QConcat`) or of any number, one slice per input (`QConcatSlice`, `QConcatSliceRequantized`) |
 | `src/int8/recurrent.rs` | `cpp/qlstm.hpp`, `cpp/qgru.hpp`: int8 LSTM cell (int8 or int16 cell state) and GRU cell, one time step at a time |
+| `src/int8/layernorm.rs`, `src/int8/embedding.rs` | `cpp/qlayernorm.hpp`, `cpp/qembedding.hpp`, `cpp/qpositional.hpp`: layer normalization over each row (`QLayerNorm1D`, with its integer inverse square root `inv_sqrt_q30`), a token embedding table, optionally requantized (`QEmbedding`), and a positional encoding added through a `QAdd` (`QPositionalEncoding1D`); the host builders (`quantizeLayerNormGamma`, `quantizeLayerNormBeta`, `buildQLayerNormOutputParams`, `quantizeLayerNormEpsilon`, `buildSinusoidalPositionalTable`) in `calibration` |
 | `src/int8/ssm.rs` | `cpp/qssm.hpp`: diagonal state-space layers (`QStateSpace1D`, the linear time-invariant form of S4-style models; `QSelectiveStateSpace1D`, its input drive scaled by a hard-sigmoid gate of the input, Mamba-style; coefficients per channel in `SsmCoefficients`), `step` by step or over a whole sequence, with a state of one `i32` per channel; `buildQSSMParams` and `buildQSelectiveGateParams` as `calibration::build_ssm_params` and `build_selective_gate_params` |
 | `src/int8/sequence.rs` | `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`: TFLite's integer LSTM over a whole sequence (`QLstmSequence`, UNIDIRECTIONAL_SEQUENCE_LSTM as TFLite Micro computes it: Q3.12 gates, an int16 cell state, an optional cell clip) and SVDF (`QSvdf`, the keyword-spotting layer, with an int8 or int16 state the caller keeps between frames) |
 | `src/int8/minmax.rs` | `cpp/qminmax.hpp`: the elementwise maximum and minimum of two tensors on one grid, either broadcast (`QMinMaxBroadcast`, TFLite MAXIMUM and MINIMUM), and the maximum and the index of the first maximum along an axis (`QReduceMax`, `QArgMax`) |
@@ -598,13 +600,13 @@ the int8 quantization tiers, SIMD backends, and so on.
   part, on the built tables and on random ones. It also checks every bin of the
   real FFT against an exact DFT for lengths 4 to 256.
 - `tests/fuzz_replay.rs` replays tinymind (C++)'s libFuzzer corpora for the
-  FFTs, the int8 LSTM cell and the GRU cell (1,426 inputs that coverage-guided
+  FFTs, the int8 LSTM cell, the GRU cell and layer normalization (1,612 inputs that coverage-guided
   fuzzing kept for reaching new code) through the Rust layers. Each input
   must give the same digest of every output as tinymind (C++)'s own harness,
   replayed by `compare-with-cpp.sh`; the goldens in `tests/golden/fuzz/` hold
   the inputs and the C++ digests.
 - `scripts/fuzz-diff.sh` goes past those corpora: it builds one libFuzzer
-  binary from tinymind (C++)'s LSTM, GRU or FFT harness and the same Rust
+  binary from tinymind (C++)'s LSTM, GRU, FFT or layer-norm harness and the same Rust
   decoders, and fails on any generated input where the two digests differ,
   the C++ trips AddressSanitizer or UndefinedBehaviorSanitizer, or the Rust
   panics (overflow checks on). Coverage from both sides steers the search.
@@ -689,6 +691,14 @@ the int8 quantization tiers, SIMD backends, and so on.
   random sets of coefficients and scales. `tests/state_space_golden.rs`
   checks the `state_space_int8` example's three outputs against
   `tests/golden/state_space/`.
+- `tests/transformer_sweep.rs` checks the transformer building blocks
+  against tinymind (C++)'s: the inverse square root on its edges and 4,000
+  random inputs; 136 random `QLayerNorm1D` layers over ten shapes (constant
+  rows, rows at the int8 rails, rows with one outlier that saturate the
+  gamma product, epsilons that clamp the denominator, single-value and
+  inverted output ranges); 26 embeddings with and without a requantizer;
+  18 positional encodings from `buildQAddParams`; and the five builders,
+  the sinusoidal table at six shapes hashed bit for bit.
 - `tests/elementwise_sweep.rs` checks v24.0's elementwise layers against
   tinymind (C++)'s: `QSub` with `buildQAddParams`'s parameters on every
   pair of int8 inputs and with random parameters, `QSubBroadcast` with the
@@ -934,7 +944,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (346 checks today, including
+  example does, runs both sides, and compares every output file (350 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -971,7 +981,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   operation, `QValueRoundUp`'s multiply rounds half up, `mul_int` wraps the exact product
   and a training step rounds the exact product of its raw words half away from
   zero, that the training passes of every int8 layer and pool never panic,
-  that the sequence LSTM, the SVDF, the state-space layers, subtraction, PReLU, resizing, batched
+  that the sequence LSTM, the SVDF, the state-space layers, layer normalization, the embedding
+  and positional encoding, subtraction, PReLU, resizing, batched
   products and the test-time adapter never panic, that a slice copies its
   window, a transpose moves every element to its place, the reductions and
   MAXIMUM / MINIMUM pick the right values and bilinear resizing keeps a

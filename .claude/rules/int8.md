@@ -17,6 +17,8 @@ paths:
   - "tests/fomo_sweep.rs"
   - "scripts/cpp/fomo_sweep.cpp"
   - "tests/ssm_sweep.rs"
+  - "tests/transformer_sweep.rs"
+  - "scripts/cpp/transformer_sweep.cpp"
   - "scripts/cpp/ssm_sweep.cpp"
   - "tests/state_space_golden.rs"
   - "examples/state_space_int8.rs"
@@ -1329,3 +1331,65 @@ builds it with `-ffp-contract=off` (g++ 15 FMA default). Kani
 state); a planted `gate_bias[c + 1]` fails the M0+ link at s. Not on the
 boards, the device sweeps or the differential fuzzer (no C++ fuzz harness
 for qssm).
+
+## `src/int8/layernorm.rs`, `src/int8/embedding.rs` (re-exported from `int8`): transformer building blocks
+
+C++ source: `cpp/qlayernorm.hpp` (`qInvSqrtQ30`, `QLayerNorm1D`),
+`cpp/qembedding.hpp` (`QEmbedding`), `cpp/qpositional.hpp`
+(`QPositionalEncoding1D`), `quantizeLayerNormGamma`, `quantizeLayerNormBeta`,
+`buildQLayerNormOutputParams`, `quantizeLayerNormEpsilon`,
+`buildSinusoidalPositionalTable` in `cpp/include/qcalibration.hpp`
+
+2026-12-18 at `b082c67`, step 2a of the slice Dan approved that day. Only
+the int8 instantiations (the only ones tinymind uses). `inv_sqrt_q30(x)` =
+`2^44 / floor(sqrt(x << 28))` saturated to 0x7FFF_FFFF (0 too); the floor
+root is `tta::sqrt_u64` (exact, unit-tested), which equals the C++ Newton
+iteration for every input below 2^60; the division through `checked_div`.
+`QLayerNorm1D<'a, ROWS, FEATURES>` with the C++ public fields (`gamma: &[i16;
+F]` Q1.14, `beta: &[i32; F]` on the output grid, `epsilon_q`, output
+multiplier/shift/zp, qmin/qmax); `forward(&[[i8; F]; R], &mut [[i8; F]; R])`
+as the C++ step by step: mean rounded half away (truncating division with a
+signed half), variance `(ssum + N/2) / N` capped at 0x7FFF_FFFF, denominator
+`var + eps` clamped to [0, u32::MAX] (a negative epsilon can push it to 0 ->
+inv sqrt saturates), `normalized = (dev * inv) >> 16` (Q.14), `weighted = normalized
+* gamma` (Q.28) saturated to i32, `multiply_by_quantized_multiplier`, then
+`wrapping_add` beta and zp (C++ UB past i32), two-`if` clamp.
+`QEmbedding<'a, VOCAB, DIM> { table, requantizer: Option<Requantizer> }`
+(C++ `requantize` flag + fields): zips tokens with output rows; a token
+outside `0..VOCAB` leaves its row (C++ reads out of bounds).
+`QPositionalEncoding1D<'a, SEQ, DIM> { table, adder: QAdd }`: `forward` =
+`adder.forward(input, table, output)` (input is operand a, as the C++).
+Builders (std): `quantize_layer_norm_gamma` (lround of g * 16384, clamped
+to i16), `quantize_layer_norm_beta` (lround of b / scale),
+`build_layer_norm_output_params(scale)` (`quantize_multiplier` of 1 / (2^28
+scale)),
+`quantize_layer_norm_epsilon(eps, input_scale)` (>= 1; non-positive input
+scale gives 1), `sinusoidal_positional_table(seq, dim, &mut [f32])`
+(`10000f32.powf`, f32 `sin`/`cos`, as the C++ float expressions; glibc). Checked by
+`tests/transformer_sweep.rs` (golden `scripts/cpp/transformer_sweep.cpp`,
+seed 0x7A5F0C31, 262 lines, ASan+UBSan identical to plain): inv sqrt edges
+(every 2^k, 2^k +- 1 for k = 0, 3, .., 30, 0, u32::MAX) + 4,000 random
+(half below 4096); 120 layer norms over 1x1 .. 1x64 (gammas over the whole
+int16 range, betas mostly within +-100 and a quarter near +-2^29, eps
+negative / tiny / medium / near 2^31, shifts mostly 20..26 and a quarter
+1..31; rows constant, at the rails, near-constant, one outlier, random;
+ranges full, half, single-value, inverted) + 16 saturating ones (beta 0,
+shifts -3..0, so the weighted product saturates); per line `clamped=` (only
+35% of non-saturating outputs are interior: first draft had betas up to
+2^29 and shifts 16..24, 80% clamped); 26 embeddings (5x4, 16x8, 3x1, 1x3,
+requantized or not, up to 12 tokens into 12 rows, rest left 0); 18
+positional encodings from buildQAddParams; 40 builder rows + sinusoidal
+tables at six shapes hashed by bits. Matched on the first run. Plants that
+fail (11): mean rounding without sign, variance truncating, clamp order
+swapped, inv sqrt `<< 27`, embedding requantizer skipped, gamma wrapping,
+epsilon allowed 0, angle by reciprocal (f32 ulps), `weighted` wrapping
+(only after the outlier rows were added; it passed before). Equivalent:
+denominator clamp one low (u32::MAX - 1: the sqrt floors the same),
+`weighted` rail one low (an LSB at 2^31 vanishes in the rescale), pow in
+f64 (rounds to the same f32 at these shapes). Kani `mod transformer` (3,
+see verification.md). panic-never `int8_transformer::<1, 1>` and `<4, 33>`
+(gamma i16::MIN, beta i32::MAX, eps both rails, shifts +-31, inverted range,
+tokens -1 / past the table, a QAdd with shifts of 40); an indexed embedding
+row fails the M4F link. Fuzz: tinymind's `fuzz_qlayernorm.cpp` corpus
+replayed and in `scripts/fuzz-diff.sh` (verification.md).
+

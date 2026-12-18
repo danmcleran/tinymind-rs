@@ -2,7 +2,7 @@
 # Build tinymind's C++ examples and their Rust ports (xor in Q16.16 and Q8.8,
 # iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, state_space_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8), plus
 # the C++ programs in scripts/cpp/ (deep networks (wrapping and saturating), saturating Q-format arithmetic, inference-only networks, the
-# fine-tuning heads, the int8 softmax, the general and transposed convolutions, padded pools, broadcasts and concatenation slices, FFT, int4, 16x8, log-mel and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, tinymind's fuzz corpora for the FFT, LSTM and GRU, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
+# fine-tuning heads, the int8 softmax, the general and transposed convolutions, padded pools, broadcasts and concatenation slices, FFT, int4, 16x8, log-mel and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, tinymind's fuzz corpora for the FFT, LSTM, GRU and layer norm, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
 # tinymind checkout (default ../tinymind). Set KEEP_CPP_OUTPUT=dir to keep the
 # C++ outputs, the only valid source for tests/golden.
 set -euo pipefail
@@ -331,6 +331,27 @@ fi
 cargo test -q --manifest-path "$ROOT/Cargo.toml" --all-features --test ssm_sweep >/dev/null 2>&1 \
   && same "ssm Rust vs tests/golden/ssm" \
   || { echo "DIFFERENT  ssm Rust vs tests/golden/ssm"; status=1; }
+
+echo "== transformer"
+# The transformer building blocks and builders (cpp/qlayernorm.hpp,
+# cpp/qembedding.hpp, cpp/qpositional.hpp); tests/transformer_sweep.rs checks
+# the Rust ones against the committed golden. -ffp-contract=off: the
+# sinusoidal table and the builders are float arithmetic.
+mkdir -p "$TMP/transformer"
+g++ -std=c++17 -O3 -Wall -Wextra -Werror -Wpedantic -ffp-contract=off -o "$TMP/transformer/transformer_sweep" \
+  "$ROOT/scripts/cpp/transformer_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/transformer/transformer_sweep" > "$TMP/transformer/stdout.txt"
+if cmp -s "$TMP/transformer/stdout.txt" "$ROOT/tests/golden/transformer/stdout.txt"; then
+  same "transformer stdout.txt (C++ vs tests/golden/transformer)"
+else
+  echo "DIFFERENT  transformer stdout.txt (C++ vs tests/golden/transformer)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --all-features --test transformer_sweep >/dev/null 2>&1 \
+  && same "transformer Rust vs tests/golden/transformer" \
+  || { echo "DIFFERENT  transformer Rust vs tests/golden/transformer"; status=1; }
 
 echo "== logmel_vibration"
 mkdir -p "$TMP/logmel/cpp" "$TMP/logmel/rust"
@@ -750,7 +771,7 @@ echo "== fuzz corpora"
 # ("-" when empty); tests/fuzz_replay.rs decodes each input as the harness does
 # and checks the Rust layers give the same digest.
 mkdir -p "$TMP/fuzz"
-for harness in qfft1d qlstm qgru; do
+for harness in qfft1d qlstm qgru qlayernorm; do
   g++ -std=c++17 -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/fuzz/fuzz_$harness" \
     "$TINYMIND_DIR/fuzz/fuzz_$harness.cpp" "$TINYMIND_DIR/fuzz/replay_main.cpp" \
     -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
@@ -2289,8 +2310,10 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp "$TMP/onnx_adapt/stdout.txt" "$KEEP_CPP_OUTPUT/onnx_adapt/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/conv"
   cp "$TMP/conv/stdout.txt" "$KEEP_CPP_OUTPUT/conv/stdout.txt"
+  mkdir -p "$KEEP_CPP_OUTPUT/transformer"
+  cp "$TMP/transformer/stdout.txt" "$KEEP_CPP_OUTPUT/transformer/"
   mkdir -p "$KEEP_CPP_OUTPUT/fuzz"
-  cp "$TMP/fuzz/"{qfft1d,qlstm,qgru}.txt "$KEEP_CPP_OUTPUT/fuzz/"
+  cp "$TMP/fuzz/"{qfft1d,qlstm,qgru,qlayernorm}.txt "$KEEP_CPP_OUTPUT/fuzz/"
   mkdir -p "$KEEP_CPP_OUTPUT/compose"
   cp "$TMP/compose/stdout.txt" "$KEEP_CPP_OUTPUT/compose/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/add"
