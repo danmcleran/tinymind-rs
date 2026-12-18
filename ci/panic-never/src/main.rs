@@ -28,14 +28,14 @@ use tinymind::int8::{
 use tinymind::int16x8;
 use tinymind::qlearn;
 use tinymind::rand::GlibcRand;
-use tinymind::recurrent::LstmNetwork;
+use tinymind::recurrent::{ElmanNetwork, LstmNetwork};
 use tinymind::training::{EarlyStopping, Scheduled, ScheduledSampling, StepDecay, WeightDecay};
 use tinymind::tree::{self, QCompactTree, QCompactTreeNode, QDecisionTree, QGbdt, QTreeNode};
 
 use tinymind::{
     Activation, Adam, AdamFloat, Dense, InferenceDense, InferenceNetwork, InferencePerceptron,
-    Linear, MultilayerPerceptron, NeuralNetwork, Q8_8, Q16_16, Relu, RmsProp, RmsPropFloat,
-    Saturating, Scalar, Sgd, Sigmoid, Sqrt, Tanh,
+    Linear, MultilayerPerceptron, NeuralNetwork, Q8_8, Q16_16, QValueRoundUp, Relu, RmsProp,
+    RmsPropFloat, Saturating, Scalar, Sgd, Sigmoid, Sqrt, Tanh,
 };
 
 /// Every `QValue` operation on run-time operands.
@@ -387,6 +387,55 @@ fn lstm<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>(
     nn.set_input_weights(&black_box([[[raw(3); 4]; HID]; IN]));
     nn.set_input_bias_weights(&black_box([[raw(3); 4]; HID]));
     nn.set_recurrent_weights(&black_box([[[raw(3); 4]; HID]; HID]));
+    nn.set_hidden_weights(&black_box([[raw(3); OUT]; HID]));
+    nn.set_hidden_bias_weights(&black_box([raw(3); OUT]));
+    nn.feed_forward(&black_box([raw(1); IN]));
+    black_box(nn.learned_values());
+}
+
+/// An Elman network: sequences with resets, training with clipping, an
+/// optimizer, and every getter and setter.
+fn elman<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>(
+    raw: fn(i32) -> V,
+    opt: Opt,
+) where
+    V: Scalar,
+    H: Activation<V>,
+    O: Activation<V>,
+    Opt: tinymind::Optimizer<V>,
+{
+    let mut rng = GlibcRand::new(black_box(1));
+    let mut nn =
+        ElmanNetwork::<V, H, O, IN, HID, OUT, Opt>::with_optimizer(|| raw(rng.next_i32()), opt);
+    nn.set_learning_rate(raw(black_box(8192)));
+    nn.set_momentum_rate(raw(black_box(4096)));
+    nn.set_acceleration_rate(raw(black_box(2048)));
+    nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))));
+    for step in 0..black_box(10) {
+        if black_box(step) == 4 {
+            nn.reset_state();
+        }
+        nn.feed_forward(&black_box([raw(1); IN]));
+        let target = black_box([raw(2); OUT]);
+        if black_box(nn.calculate_error(&target)) != V::ZERO {
+            nn.train(&target);
+        }
+    }
+    black_box((nn.learned_values(), nn.hidden_outputs(), nn.learning_rate()));
+    black_box((nn.output_pre_activations(), nn.predicted_class()));
+    black_box((
+        nn.input_weights(),
+        nn.input_bias_weights(),
+        nn.recurrent_weights(),
+    ));
+    black_box((
+        nn.hidden_weights(),
+        nn.hidden_bias_weights(),
+        nn.optimizer(),
+    ));
+    nn.set_input_weights(&black_box([[raw(3); HID]; IN]));
+    nn.set_input_bias_weights(&black_box([raw(3); HID]));
+    nn.set_recurrent_weights(&black_box([[raw(3); HID]; HID]));
     nn.set_hidden_weights(&black_box([[raw(3); OUT]; HID]));
     nn.set_hidden_bias_weights(&black_box([raw(3); OUT]));
     nn.feed_forward(&black_box([raw(1); IN]));
@@ -2669,6 +2718,33 @@ pub extern "C" fn _start() -> ! {
             StepDecay::new(black_box(100), black_box(0.9f32)),
         ),
     );
+    // Elman networks: both formats, round-up (elman_temporal_xor's), Adam,
+    // a schedule, floating point; a round-up feed-forward network beside it.
+    elman::<QValueRoundUp<i32, 16>, Tanh, Sigmoid, 1, 8, 1, _>(
+        QValueRoundUp::<i32, 16>::from_raw,
+        Sgd,
+    );
+    elman::<Q8_8, Relu, Linear, 2, 4, 2, _>(|r| Q8_8::from_raw(r as i16), Sgd);
+    elman::<QValueRoundUp<i16, 8>, Tanh, Sigmoid, 2, 3, 2, _>(
+        |r| QValueRoundUp::<i16, 8>::from_raw(r as i16),
+        Sgd,
+    );
+    elman::<Q16_16, Tanh, Sigmoid, 2, 4, 2, _>(
+        Q16_16::from_raw,
+        Scheduled::new(
+            WeightDecay::new(
+                Adam::new(
+                    Q16_16::from_raw(black_box(58982)),
+                    Q16_16::from_raw(black_box(65470)),
+                    Q16_16::from_raw(black_box(16)),
+                ),
+                Q16_16::from_raw(black_box(66)),
+            ),
+            StepDecay::new(black_box(400), Q16_16::from_raw(black_box(58982))),
+        ),
+    );
+    elman::<f32, Tanh, Sigmoid, 2, 3, 1, _>(|r| r as f32 / 65536.0, Sgd);
+    network::<QValueRoundUp<i32, 16>, Tanh, Sigmoid, 1, 8, 1>(QValueRoundUp::<i32, 16>::from_raw);
     q_learning::<Q16_16>(Q16_16::from_raw);
     q_learning::<Q8_8>(|r| Q8_8::from_raw(r as i16));
     q_learning::<f32>(|r| r as f32 / 65536.0);

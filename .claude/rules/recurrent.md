@@ -9,14 +9,20 @@ paths:
   - "examples/air_quality.rs"
   - "examples/common/airq_driver.rs"
   - "tests/airq_golden.rs"
+  - "examples/elman_temporal_xor.rs"
+  - "examples/common/elman_driver.rs"
+  - "tests/elman_golden.rs"
+  - "tests/rnn_sweep.rs"
+  - "tests/sweeps/rnn.rs"
+  - "scripts/cpp/rnn_sweep.cpp"
 ---
 
-# LSTM (`LstmNetwork`) and `har_activity`
+# LSTM (`LstmNetwork`), Elman (`ElmanNetwork`) and their examples
 
 Porting notes moved out of CLAUDE.md (2026-11-11). They load when a file under
 `paths:` is read. The Rust <- C++ map is the layout table in CLAUDE.md; add new
 hard-won detail here, and new files to `paths:`.
-The history of the C++ recurrent fixes (R1-R5) and what is next (GRU, Elman)
+The history of the C++ recurrent fixes (R1-R5) and what is next (GRU)
 is in `.claude/notes/roadmap.md`. The int8 cells are in `int8.md`.
 
 ## `src/recurrent.rs`, `examples/har_activity.rs`, `examples/common/har_driver.rs`
@@ -30,3 +36,13 @@ C++ source: `cpp/neuralnet.hpp` (`LstmNeuralNetwork`, `LstmHiddenLayer`, `Traina
 C++ source: `examples/air_quality/air_quality.cpp`
 
 Ported 2026-11-14 at `3d89270`, byte-identical first run (stdout, `airq_loss.csv`, `airq_forecast.csv`). 1-16-1 LSTM, Tanh/Sigmoid, `GradientClipByValue` [-1, 1], lr 0.5 (`toQ` truncates here, unlike the MLP examples' `lround`), momentum/acceleration at the C++ defaults, zero-tolerance skip before `train`, state reset every 24 steps, 15000 epochs (Rust release 19.4 s, C++ -O3 18.1 s). Synthetic series: glibc `rand()` seeded 7 after the seed-1 weight init; `std::pow(x, 2.0)` is written `x * x` (gcc folds it; compare-with-cpp confirms with -ffp-contract=off); `rand() / RAND_MAX` = `/ i32::MAX`. The loss is flat from epoch 27 (0.00156059): every error is inside the 1/128 zero-tolerance band, so nothing trains. tinymind #280 (ported 2026-11-15 at `7336296`, byte-identical first run) stops at the first epoch with no trained sample: 28 epochs, stdout says "up to 15000" and "Training complete after 28 epochs (...)", forecast unchanged, loss CSV = first 28 rows; the unused includes are gone. Golden test runs the default (was `air_quality 100`); compare-with-cpp checks the goldens against the fresh C++ default run. Plant: reset at `t % 24 == 1` fails (stdout line 4). The real-data path (`AirQualityUCI.csv`, `;`-separated, decimal commas, -200 missing, `istringstream >> double` = `parse_leading_f64`) matched the C++ once by hand (UCI zip, 7674 values, 20 epochs, all three files); the file is not in the repo, so CI does not check it.
+
+## `ElmanNetwork`, `examples/elman_temporal_xor.rs`, `tests/rnn_sweep.rs`
+
+C++ source: `cpp/neuralnet.hpp` (`ElmanNeuralNetwork` = `RecurrentNeuralNetwork` with `RecurrentHiddenLayerConfig`, depth 1), `examples/elman_temporal_xor`
+
+Ported 2026-12-18 at `b082c67` (item 1a of the plan Dan approved that day: GRU/Elman training, int8 transformers, qbridge/qbatchnorm). C++ order that matters: hidden sum = bias term, `+=` the inputs' sum (from 0, by source), `+=` the recurrent sum (from 0); in fixed point the grouping is exact, but floats see it (a planted swap of the two `+=` passes rnn_sweep and elman_golden and fails float_mlp). `latchPreviousOutputs` runs at the start of `feedForward`, so `reset_state` not zeroing the recurrent outputs is an equivalent mutant only if nothing reads them before the next forward pass (nothing does). Hidden delta = `(sum_o w * delta_o) * H'(y)`; recurrent gradient = h[t-1] * hidden delta (R4, fixed upstream); update order output, recurrent, input (+bias), irrelevant since each connection reads only itself. Weight init order: inputs, input bias, hidden, hidden bias, output neurons (one unused draw each), recurrent. Forward sums are accumulated source-outer (`accumulate`, no indexing): the first draft indexed `n.connections[j]` and failed the panic-never link at opt z on both targets.
+
+`QValueRoundUp` got `Tanh`/`Sigmoid` (same tables, `TableFormat` for round-up i32/i16): all three C++ recurrent examples use `QValue<16,16,true,RoundUpPolicy>`; a Q16r sigmoid on the tanh table fails rnn_sweep (line 33) and elman_golden.
+
+Checks: `tests/rnn_sweep.rs` + `tests/sweeps/rnn.rs` (golden from `scripts/cpp/rnn_sweep.cpp`, 76 lines; `Kind` struct with `Gates`, so GRU joins as a second Kind; ten configs: q16.16r 1-8-1, q16.16 2-6-3, relu/linear scale 3, q8.8 clip, q8.8r relu/sigmoid asymmetric clip, q8.8r tanh/linear, 1-1-1, Adam, decay schedule, q16.16r Adam + decay); on the device in bench `sweeps-a` (`rnn_match=1` m4/m0 3/s/z; a dropped recurrent sum fails m0-Os). `tests/elman_golden.rs` (stdout + `elman_temporal_xor.csv`; Elman 100%, MLP 51.0851%; both byte-identical first run). `tests/float_mlp.rs` 4 Elman runs (f64/f32, SGD, Adam, RMSprop; C++ `runRecurrent<Kind>`), first run. Plants that fail rnn_sweep: recurrent sum dropped, hidden delta without the derivative, input-bias update dropped, recurrent gradients skipped. Kani `elman_never_panics` (Q8.8, 41 s) and `elman_round_up_never_panics` (`QValueRoundUp<i16, 8>`, 47 s): two steps with training and a reset, everything symbolic, unwind 6; a planted assert fails it. panic-never: five Elman configurations plus a round-up MLP.

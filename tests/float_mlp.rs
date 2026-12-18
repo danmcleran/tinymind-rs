@@ -5,7 +5,8 @@
 // transfer-function bundle (learning rate 0.15, momentum 0.5, acceleration
 // 0.1), five with SGD and four with its AdamOptimizerFloat and
 // RmsPropOptimizerFloat (learning rate 0.01), plus four LstmNeuralNetwork
-// runs (SGD and Adam) on short sequences, and hashes every weight after
+// runs (SGD and Adam) and four ElmanNeuralNetwork runs (SGD, Adam and
+// RMSprop) on short sequences, and hashes every weight after
 // every step; scripts/compare-with-cpp.sh
 // rebuilds it and checks the golden is current. tanh and exp come from the
 // platform's math library on both sides (feature `std`), so on a glibc host
@@ -16,7 +17,7 @@
 use std::fmt::Write;
 
 use tinymind::rand::GlibcRand;
-use tinymind::recurrent::LstmNetwork;
+use tinymind::recurrent::{ElmanNetwork, LstmNetwork};
 use tinymind::{
     Activation, AdamFloat, Dense, Linear, NeuralNetwork, Optimizer, Relu, RmsPropFloat, Scalar,
     Sgd, Sigmoid, Tanh,
@@ -220,30 +221,89 @@ fn run_with<V, L, O, const IN: usize, const OUT: usize>(
     }
 }
 
-/// The C++ program's `runLstm`: an LSTM network on sequences of 1 to 12 steps.
-fn run_lstm<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>(
+/// A recurrent network as `run_recurrent` drives it: the LSTM or the Elman
+/// network, whose weights it hashes in the C++ program's order.
+trait Recurrent<V, const IN: usize, const OUT: usize> {
+    fn set_rates(&mut self, learning: V, momentum: V, acceleration: V);
+    fn reset_state(&mut self);
+    fn feed_forward(&mut self, x: &[V; IN]);
+    fn calculate_error(&self, t: &[V; OUT]) -> V;
+    fn train(&mut self, t: &[V; OUT]);
+    fn learned_values(&self) -> [V; OUT];
+    fn absorb_weights(&self, hash: &mut u32);
+}
+
+macro_rules! impl_recurrent {
+    ($net:ident, $($gated:ident)?) => {
+        impl<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>
+            Recurrent<V, IN, OUT> for $net<V, H, O, IN, HID, OUT, Opt>
+        where
+            V: Float,
+            H: Activation<V>,
+            O: Activation<V>,
+            Sigmoid: Activation<V>,
+            Tanh: Activation<V>,
+            Opt: Optimizer<V>,
+        {
+            fn set_rates(&mut self, learning: V, momentum: V, acceleration: V) {
+                self.set_learning_rate(learning);
+                self.set_momentum_rate(momentum);
+                self.set_acceleration_rate(acceleration);
+            }
+            fn reset_state(&mut self) {
+                $net::reset_state(self);
+            }
+            fn feed_forward(&mut self, x: &[V; IN]) {
+                $net::feed_forward(self, x);
+            }
+            fn calculate_error(&self, t: &[V; OUT]) -> V {
+                $net::calculate_error(self, t)
+            }
+            fn train(&mut self, t: &[V; OUT]) {
+                $net::train(self, t);
+            }
+            fn learned_values(&self) -> [V; OUT] {
+                $net::learned_values(self)
+            }
+            fn absorb_weights(&self, hash: &mut u32) {
+                for w in self.input_weights().iter().flatten()$(.$gated())? {
+                    w.absorb(hash);
+                }
+                for w in self.input_bias_weights().iter()$(.$gated())? {
+                    w.absorb(hash);
+                }
+                for w in self.recurrent_weights().iter().flatten()$(.$gated())? {
+                    w.absorb(hash);
+                }
+                for w in self.hidden_weights().iter().flatten() {
+                    w.absorb(hash);
+                }
+                for w in self.hidden_bias_weights() {
+                    w.absorb(hash);
+                }
+            }
+        }
+    };
+}
+impl_recurrent!(LstmNetwork, flatten);
+impl_recurrent!(ElmanNetwork,);
+
+/// The C++ program's `runRecurrent`: a recurrent network on sequences of 1 to
+/// 12 steps. `make` builds the network from its weight initializer.
+fn run_recurrent<V, N, const IN: usize, const OUT: usize>(
     name: &str,
     seed: u32,
     steps: i32,
-    opt: Opt,
     lr: f64,
+    make: impl FnOnce(&mut dyn FnMut() -> V) -> N,
     out: &mut String,
 ) where
     V: Float,
-    H: Activation<V>,
-    O: Activation<V>,
-    Sigmoid: Activation<V>,
-    Tanh: Activation<V>,
-    Opt: Optimizer<V>,
+    N: Recurrent<V, IN, OUT>,
 {
     let mut rand = GlibcRand::new(seed);
-    let mut nn = LstmNetwork::<V, H, O, IN, HID, OUT, Opt>::with_optimizer(
-        || V::from_f64(f64::from(rand.next_i32()) / f64::from(i32::MAX) - 0.5),
-        opt,
-    );
-    nn.set_learning_rate(V::from_f64(lr));
-    nn.set_momentum_rate(V::from_f64(0.5));
-    nn.set_acceleration_rate(V::from_f64(0.1));
+    let mut nn = make(&mut || V::from_f64(f64::from(rand.next_i32()) / f64::from(i32::MAX) - 0.5));
+    nn.set_rates(V::from_f64(lr), V::from_f64(0.5), V::from_f64(0.1));
     let mut g = Lcg(seed);
     let mut hash = 0x811C_9DC5u32;
     let mut step = 0;
@@ -277,21 +337,7 @@ fn run_lstm<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>(
             for y in nn.learned_values() {
                 y.absorb(&mut hash);
             }
-            for w in nn.input_weights().iter().flatten().flatten() {
-                w.absorb(&mut hash);
-            }
-            for w in nn.input_bias_weights().iter().flatten() {
-                w.absorb(&mut hash);
-            }
-            for w in nn.recurrent_weights().iter().flatten().flatten() {
-                w.absorb(&mut hash);
-            }
-            for w in nn.hidden_weights().iter().flatten() {
-                w.absorb(&mut hash);
-            }
-            for w in nn.hidden_bias_weights() {
-                w.absorb(&mut hash);
-            }
+            nn.absorb_weights(&mut hash);
             if step % 250 == 0 {
                 writeln!(
                     out,
@@ -399,36 +445,86 @@ fn float_networks_match_cpp() {
         &mut out,
     );
     // LSTM networks.
-    run_lstm::<f64, Tanh, Sigmoid, 3, 6, 2, _>(
+    run_recurrent::<f64, _, 3, 2>(
         "f64 lstm 3-6-2 tanh/sigmoid",
         10,
         1500,
-        Sgd,
         0.15,
+        |init| LstmNetwork::<f64, Tanh, Sigmoid, 3, 6, 2, _>::with_optimizer(init, Sgd),
         &mut out,
     );
-    run_lstm::<f32, Tanh, Sigmoid, 2, 4, 2, _>(
+    run_recurrent::<f32, _, 2, 2>(
         "f32 lstm 2-4-2 tanh/sigmoid",
         11,
         1500,
-        Sgd,
         0.15,
+        |init| LstmNetwork::<f32, Tanh, Sigmoid, 2, 4, 2, _>::with_optimizer(init, Sgd),
         &mut out,
     );
-    run_lstm::<f64, Relu, Linear, 2, 5, 1, _>(
+    run_recurrent::<f64, _, 2, 1>(
         "f64 lstm 2-5-1 relu/linear adam",
         12,
         1500,
-        AdamFloat::default(),
         0.01,
+        |init| {
+            LstmNetwork::<f64, Relu, Linear, 2, 5, 1, _>::with_optimizer(init, AdamFloat::default())
+        },
         &mut out,
     );
-    run_lstm::<f32, Tanh, Sigmoid, 2, 3, 2, _>(
+    run_recurrent::<f32, _, 2, 2>(
         "f32 lstm 2-3-2 tanh/sigmoid adam",
         13,
         1500,
-        AdamFloat::default(),
         0.01,
+        |init| {
+            LstmNetwork::<f32, Tanh, Sigmoid, 2, 3, 2, _>::with_optimizer(
+                init,
+                AdamFloat::default(),
+            )
+        },
+        &mut out,
+    );
+    // Elman networks.
+    run_recurrent::<f64, _, 3, 2>(
+        "f64 elman 3-6-2 tanh/sigmoid",
+        14,
+        1500,
+        0.15,
+        |init| ElmanNetwork::<f64, Tanh, Sigmoid, 3, 6, 2, _>::with_optimizer(init, Sgd),
+        &mut out,
+    );
+    run_recurrent::<f32, _, 2, 2>(
+        "f32 elman 2-4-2 tanh/sigmoid",
+        15,
+        1500,
+        0.15,
+        |init| ElmanNetwork::<f32, Tanh, Sigmoid, 2, 4, 2, _>::with_optimizer(init, Sgd),
+        &mut out,
+    );
+    run_recurrent::<f64, _, 2, 1>(
+        "f64 elman 2-5-1 relu/linear adam",
+        16,
+        1500,
+        0.01,
+        |init| {
+            ElmanNetwork::<f64, Relu, Linear, 2, 5, 1, _>::with_optimizer(
+                init,
+                AdamFloat::default(),
+            )
+        },
+        &mut out,
+    );
+    run_recurrent::<f32, _, 2, 2>(
+        "f32 elman 2-3-2 tanh/sigmoid rmsprop",
+        17,
+        1500,
+        0.01,
+        |init| {
+            ElmanNetwork::<f32, Tanh, Sigmoid, 2, 3, 2, _>::with_optimizer(
+                init,
+                RmsPropFloat::default(),
+            )
+        },
         &mut out,
     );
     // With TINYMIND_FLOAT_MLP_CPP set (scripts/compare-with-cpp.sh sets it),

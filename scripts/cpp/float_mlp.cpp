@@ -15,11 +15,12 @@
 // 3-6-2 ReLU/linear regression in double; then four with tinymind's
 // AdamOptimizerFloat and RmsPropOptimizerFloat, attached as nn_unit_test.cpp
 // attaches them (the bundle with an OptimizerPolicyType typedef); last, four
-// LstmNeuralNetwork runs (see runLstm). Weights start from
+// LstmNeuralNetwork and four ElmanNeuralNetwork runs (see runRecurrent).
+// Weights start from
 // rand() / RAND_MAX - 0.5 (glibc rand, seeded per configuration). Built with
 // -ffp-contract=off: a compiler that fuses multiply-adds would change the
 // sums. tests/float_mlp.rs repeats every step with tinymind::NeuralNetwork and
-// tinymind::recurrent::LstmNetwork over f32/f64; tests/golden/float_mlp/stdout.txt is this program's output.
+// tinymind::recurrent::{LstmNetwork, ElmanNetwork} over f32/f64; tests/golden/float_mlp/stdout.txt is this program's output.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -368,21 +369,43 @@ static void run(const char* name, const size_t (&sizes)[L], const unsigned seed,
     }
 }
 
-// LstmNeuralNetwork with the same bundle, on sequences of 1 to 12 steps with
+// The recurrent networks: tinymind's LSTM (four gates per hidden cell) and
+// Elman (one) networks, with one hidden layer.
+struct Lstm
+{
+    static const size_t Gates = 4;
+    template<typename V, size_t IN, size_t HID, size_t OUT, typename TF>
+    struct Net
+    {
+        typedef tinymind::LstmNeuralNetwork<V, IN, tinymind::HiddenLayers<HID>, OUT, TF> type;
+    };
+};
+
+struct Elman
+{
+    static const size_t Gates = 1;
+    template<typename V, size_t IN, size_t HID, size_t OUT, typename TF>
+    struct Net
+    {
+        typedef tinymind::ElmanNeuralNetwork<V, IN, HID, OUT, TF> type;
+    };
+};
+
+// A recurrent network with the same bundle, on sequences of 1 to 12 steps with
 // resetState() before each: inputs in [-1, 1), output 0 is 1 when the
 // previous step's first input was positive, output 1 when the sign of the
 // first input changed. Every step is trained unless it is a multiple of 7 or
 // the error is within zero tolerance; the outputs and every weight (input,
 // input bias, recurrent, hidden -> output, hidden bias) are hashed after it.
-template<typename ValueType, template<typename> class Hidden, template<typename> class Output,
+template<typename Kind, typename ValueType, template<typename> class Hidden, template<typename> class Output,
          size_t IN, size_t HID, size_t OUT, template<typename> class Opt = NoOptimizer>
-static void runLstm(const char* name, const unsigned seed, const int steps)
+static void runRecurrent(const char* name, const unsigned seed, const int steps)
 {
     typedef FloatingPointTransferFunctions<ValueType, FloatRandomGen, Hidden, Output,
                                            tinymind::NullActivationPolicy, tinymind::ZeroToleranceCalculator,
                                            OUT> Bundle;
     typedef WithOptimizer<Bundle, Opt<ValueType> > TF;
-    typedef tinymind::LstmNeuralNetwork<ValueType, IN, tinymind::HiddenLayers<HID>, OUT, TF> NN;
+    typedef typename Kind::template Net<ValueType, IN, HID, OUT, TF>::type NN;
 
     srand(seed);
     static NN nn;
@@ -422,12 +445,12 @@ static void runLstm(const char* name, const unsigned seed, const int steps)
             for (size_t o = 0; o < OUT; ++o)
                 absorb(hash, y[o]);
             for (size_t i = 0; i < IN; ++i)
-                for (size_t c = 0; c < 4 * HID; ++c)
+                for (size_t c = 0; c < Kind::Gates * HID; ++c)
                     absorb(hash, nn.getInputLayerWeightForNeuronAndConnection(i, c));
-            for (size_t c = 0; c < 4 * HID; ++c)
+            for (size_t c = 0; c < Kind::Gates * HID; ++c)
                 absorb(hash, nn.getInputLayerBiasNeuronWeightForConnection(c));
             for (size_t j = 0; j < HID; ++j)
-                for (size_t c = 0; c < 4 * HID; ++c)
+                for (size_t c = 0; c < Kind::Gates * HID; ++c)
                     absorb(hash, nn.getRecurrentLayer().getWeightForNeuronAndConnection(j, c));
             for (size_t j = 0; j < HID; ++j)
                 for (size_t o = 0; o < OUT; ++o)
@@ -471,13 +494,22 @@ int main()
     run<float, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 2,
         tinymind::HiddenLayers<4, 4>, 2, 1, tinymind::RmsPropOptimizerFloat>("f32 2-4-4-1 tanh/sigmoid rmsprop", fourFour, 9, 2000);
     // LSTM networks.
-    runLstm<double, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 3, 6, 2>(
+    runRecurrent<Lstm, double, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 3, 6, 2>(
         "f64 lstm 3-6-2 tanh/sigmoid", 10, 1500);
-    runLstm<float, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 2, 4, 2>(
+    runRecurrent<Lstm, float, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 2, 4, 2>(
         "f32 lstm 2-4-2 tanh/sigmoid", 11, 1500);
-    runLstm<double, tinymind::ReluActivationPolicy, tinymind::LinearActivationPolicy, 2, 5, 1,
+    runRecurrent<Lstm, double, tinymind::ReluActivationPolicy, tinymind::LinearActivationPolicy, 2, 5, 1,
             tinymind::AdamOptimizerFloat>("f64 lstm 2-5-1 relu/linear adam", 12, 1500);
-    runLstm<float, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 2, 3, 2,
+    runRecurrent<Lstm, float, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 2, 3, 2,
             tinymind::AdamOptimizerFloat>("f32 lstm 2-3-2 tanh/sigmoid adam", 13, 1500);
+    // Elman networks.
+    runRecurrent<Elman, double, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 3, 6, 2>(
+        "f64 elman 3-6-2 tanh/sigmoid", 14, 1500);
+    runRecurrent<Elman, float, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 2, 4, 2>(
+        "f32 elman 2-4-2 tanh/sigmoid", 15, 1500);
+    runRecurrent<Elman, double, tinymind::ReluActivationPolicy, tinymind::LinearActivationPolicy, 2, 5, 1,
+                 tinymind::AdamOptimizerFloat>("f64 elman 2-5-1 relu/linear adam", 16, 1500);
+    runRecurrent<Elman, float, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 2, 3, 2,
+                 tinymind::RmsPropOptimizerFloat>("f32 elman 2-3-2 tanh/sigmoid rmsprop", 17, 1500);
     return 0;
 }

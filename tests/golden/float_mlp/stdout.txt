@@ -52,3 +52,15 @@ f64 lstm 2-5-1 relu/linear adam step=750 error= 3F84C7A56565F8D5 hash=0xFE75DB08
 f64 lstm 2-5-1 relu/linear adam step=1000 error= 3FD3B3DD346FD51E hash=0x900FE3D6
 f64 lstm 2-5-1 relu/linear adam step=1250 error= 3FC7A1E9411B6020 hash=0x30C07EBA
 f64 lstm 2-5-1 relu/linear adam step=1500 error= 3FDBF7CA654B07E2 hash=0x595A0815
+f64 elman 3-6-2 tanh/sigmoid step=250 error= 3FBE1352D895E78F hash=0xFD08BC19
+f64 elman 3-6-2 tanh/sigmoid step=500 error= 3FC490F44ED44182 hash=0x6106C8A2
+f64 elman 3-6-2 tanh/sigmoid step=750 error= 3FC443AD2EAD70F5 hash=0x274B6EFD
+f64 elman 3-6-2 tanh/sigmoid step=1000 error= 3FC96A68857ECA8B hash=0x9F9AB39A
+f64 elman 3-6-2 tanh/sigmoid step=1250 error= 3FD7267B2570062B hash=0x86501398
+f64 elman 3-6-2 tanh/sigmoid step=1500 error= 3F92ACEA419C3575 hash=0x9844F53C
+f64 elman 2-5-1 relu/linear adam step=250 error= 3FBA80FD87307167 hash=0x842FBE5D
+f64 elman 2-5-1 relu/linear adam step=500 error= 3FD5967D83EAE94A hash=0x20C14665
+f64 elman 2-5-1 relu/linear adam step=750 error= 3FCD7288A8EEFB8C hash=0x308EC091
+f64 elman 2-5-1 relu/linear adam step=1000 error= 3FD8DC4A8C099706 hash=0x04890139
+f64 elman 2-5-1 relu/linear adam step=1250 error= 3FC089F53D94BBC3 hash=0xE4F66674
+f64 elman 2-5-1 relu/linear adam step=1500 error= 3F8432CC97CD49A8 hash=0x2CBFB6A9

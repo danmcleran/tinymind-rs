@@ -464,6 +464,52 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test lstm_sweep >/dev/null 2>
   && same "lstm Rust vs tests/golden/lstm" \
   || { echo "DIFFERENT  lstm Rust vs tests/golden/lstm"; status=1; }
 
+echo "== rnn"
+# tinymind's ElmanNeuralNetwork on short sequences, every weight hashed after
+# every step; tests/rnn_sweep.rs checks the Rust network against the committed
+# golden, so the golden must still be what the C++ prints.
+mkdir -p "$TMP/rnn"
+g++ -O2 -Wall -Wextra -Werror -Wpedantic -o "$TMP/rnn/rnn_sweep" "$ROOT/scripts/cpp/rnn_sweep.cpp" \
+  "$TINYMIND_DIR/cpp/lookupTables.cpp" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_HOSTED_RAND=1 -DTINYMIND_USE_SIGMOID_16_16=1 -DTINYMIND_USE_TANH_16_16=1 \
+  -DTINYMIND_USE_SIGMOID_8_8=1 -DTINYMIND_USE_TANH_8_8=1
+"$TMP/rnn/rnn_sweep" > "$TMP/rnn/stdout.txt"
+if cmp -s "$TMP/rnn/stdout.txt" "$ROOT/tests/golden/rnn/stdout.txt"; then
+  same "rnn stdout.txt (C++ vs tests/golden/rnn)"
+else
+  echo "DIFFERENT  rnn stdout.txt (C++ vs tests/golden/rnn)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test rnn_sweep >/dev/null 2>&1 \
+  && same "rnn Rust vs tests/golden/rnn" \
+  || { echo "DIFFERENT  rnn Rust vs tests/golden/rnn"; status=1; }
+
+echo "== elman_temporal_xor"
+# Flags from examples/elman_temporal_xor/Makefile's release target. The C++
+# writes its CSV to the working directory.
+mkdir -p "$TMP/elman/cpp" "$TMP/elman/rust"
+g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/elman/elman_temporal_xor" \
+  "$TINYMIND_DIR/examples/elman_temporal_xor/elman_temporal_xor.cpp" "$TINYMIND_DIR/cpp/lookupTables.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_OSTREAMS=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_HOSTED_RAND=1 \
+  -DTINYMIND_USE_SIGMOID_16_16=1 -DTINYMIND_USE_TANH_16_16=1
+(cd "$TMP/elman/cpp" && ../elman_temporal_xor > stdout.txt)
+"$ROOT/target/release/examples/elman_temporal_xor" "$TMP/elman/rust" > "$TMP/elman/rust/stdout.txt"
+for f in stdout.txt elman_temporal_xor.csv; do
+  if cmp -s "$TMP/elman/cpp/$f" "$TMP/elman/rust/$f"; then
+    same "elman_temporal_xor $f"
+  else
+    echo "DIFFERENT  elman_temporal_xor $f"
+    status=1
+  fi
+  if cmp -s "$TMP/elman/cpp/$f" "$ROOT/tests/golden/elman/$f"; then
+    same "elman_temporal_xor $f (C++ vs tests/golden/elman)"
+  else
+    echo "DIFFERENT  elman_temporal_xor $f (C++ vs tests/golden/elman)"
+    status=1
+  fi
+done
+
 echo "== har_activity"
 mkdir -p "$TMP/har/cpp" "$TMP/har/rust"
 # Flags from examples/har_activity/Makefile's release target, plus

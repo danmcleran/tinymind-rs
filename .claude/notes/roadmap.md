@@ -13,8 +13,17 @@ what to port next, and update it when a step is done.
   2. `qssm.hpp` + `examples/state_space_int8` (done: int8.md "ssm");
   3. saturating Q-format arithmetic (C++ `MinMaxSaturatePolicy`) as a
      `Saturating<Q>` wrapper, saturation only (done: core.md "Saturating").
-  Ranked below (not approved): trainable GRU/Elman, the int8 transformer
-  family, qbridge/qbatchnorm.
+  Released in 0.4.5.
+- **Recurrent, transformer and bridge slice (2026-12-18, after 0.4.5).** Dan
+  approved all three ranked items ("let's do 1,2 and 3"), one PR each,
+  merged when green (release needs his go-ahead):
+  1a. `ElmanNetwork` + `elman_temporal_xor` (done: recurrent.md "ElmanNetwork");
+  1b. trainable GRU + `gru_xor` (a `Gru` Kind with 3 gates in rnn_sweep.cpp);
+  1c. `lstm_sinusoid`;
+  2a. layer norm, embedding, positional encoding; 2b. attention (plain,
+  softmax, causal, multi-head, KV cache); 2c. cross-attention; 2d. the
+  transformer_encoder, encoder_stack, seq2seq and tiny_generate examples;
+  3. `qbatchnorm.hpp` and `qbridge.hpp`.
 - **v25.0 plan (2026-12-10; tinymind v25.0 = `8b13400`, #366-#373).** Dan
   approved the order A -> C -> B -> D, one PR each without per-step asks
   (release needs his go-ahead):

@@ -1309,13 +1309,14 @@ mod conv {
     }
 }
 
-/// LSTM network: no panic for any weights, rates, clipping range, inputs and
-/// targets, over two steps with training and a reset (one input, one cell, one
-/// output in Q8.8; every loop is over the network's const sizes).
+/// LSTM and Elman networks: no panic for any weights, rates, clipping range,
+/// inputs and targets, over two steps with training and a reset (one input,
+/// one cell or neuron, one output in Q8.8, Elman also in round-up Q8.8; every
+/// loop is over the network's const sizes).
 mod recurrent {
     use crate::activation::{Sigmoid, Tanh};
-    use crate::qformat::Q8_8;
-    use crate::recurrent::LstmNetwork;
+    use crate::qformat::{Q8_8, QValueRoundUp};
+    use crate::recurrent::{ElmanNetwork, LstmNetwork};
 
     fn any_q8_8() -> Q8_8 {
         Q8_8::from_raw(kani::any())
@@ -1338,6 +1339,41 @@ mod recurrent {
         }
         nn.feed_forward(&[any_q8_8()]);
         let _ = (nn.calculate_error(&[any_q8_8()]), nn.learned_values());
+    }
+
+    /// Two steps of an Elman network over any value type with `any`.
+    fn elman_steps<V>(any: fn() -> V)
+    where
+        V: crate::qformat::Scalar,
+        Tanh: crate::activation::Activation<V>,
+        Sigmoid: crate::activation::Activation<V>,
+    {
+        let mut nn = ElmanNetwork::<V, Tanh, Sigmoid, 1, 1, 1>::new(any);
+        nn.set_learning_rate(any());
+        nn.set_momentum_rate(any());
+        nn.set_acceleration_rate(any());
+        if kani::any() {
+            nn.set_gradient_clip(Some((any(), any())));
+        }
+        nn.feed_forward(&[any()]);
+        nn.train(&[any()]);
+        if kani::any() {
+            nn.reset_state();
+        }
+        nn.feed_forward(&[any()]);
+        let _ = (nn.calculate_error(&[any()]), nn.learned_values());
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn elman_never_panics() {
+        elman_steps(any_q8_8);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn elman_round_up_never_panics() {
+        elman_steps(|| QValueRoundUp::<i16, 8>::from_raw(kani::any()));
     }
 }
 

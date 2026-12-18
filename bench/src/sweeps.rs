@@ -62,6 +62,9 @@ mod qlearn;
 #[path = "../../tests/sweeps/recurrent_int8.rs"]
 mod recurrent_int8;
 #[cfg(feature = "sweeps-a")]
+#[path = "../../tests/sweeps/rnn.rs"]
+mod rnn;
+#[cfg(feature = "sweeps-a")]
 #[path = "../../tests/sweeps/softmax.rs"]
 mod softmax;
 #[cfg(feature = "sweeps-a")]
@@ -645,6 +648,10 @@ fn run_a(out: &mut Uart, laps: &mut Laps) {
     let mut e = Expect::new(include_str!("../../tests/golden/lstm/stdout.txt"));
     lstm::report(&mut e);
     laps.lap(out, "lstm", |out| e.report(out, "lstm"));
+
+    let mut e = Expect::new(include_str!("../../tests/golden/rnn/stdout.txt"));
+    rnn::report(&mut e);
+    laps.lap(out, "rnn", |out| e.report(out, "rnn"));
 
     let mut e = Expect::new(include_str!("../../tests/golden/tree/stdout.txt"));
     tree::report(&mut e);
