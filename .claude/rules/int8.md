@@ -25,6 +25,18 @@ paths:
   - "tests/state_space_golden.rs"
   - "examples/state_space_int8.rs"
   - "examples/common/state_space_driver.rs"
+  - "examples/transformer_encoder_int8.rs"
+  - "examples/transformer_encoder_stack_int8.rs"
+  - "examples/transformer_encoder_stack_softmax_int8.rs"
+  - "examples/seq2seq_int8.rs"
+  - "examples/seq2seq_softmax_int8.rs"
+  - "examples/tiny_generate_int8.rs"
+  - "examples/common/transformer_parts.rs"
+  - "examples/common/transformer_encoder_driver.rs"
+  - "examples/common/transformer_stack_driver.rs"
+  - "examples/common/seq2seq_driver.rs"
+  - "examples/common/tiny_generate_driver.rs"
+  - "tests/transformer_examples_golden.rs"
   - "tests/uncertainty_sweep.rs"
   - "scripts/cpp/uncertainty_sweep.cpp"
   - "src/int8/microfrontend.rs"
@@ -1480,4 +1492,40 @@ stale rows, keys from W_v, scores past the cache length, query bias
 dropped. No C++ fuzz harness. Kani 2 (verification.md); panic-never in
 `int8_attention` (DEC = S, ENC = MAX; partly filled cache, inverted attention
 range); a planted `&score[..=n]` fails the M0+ link at s.
+
+## The six transformer examples (2026-12-18, step 2d)
+
+`transformer_encoder_int8`, `transformer_encoder_stack_int8`,
+`transformer_encoder_stack_softmax_int8`, `seq2seq_int8`,
+`seq2seq_softmax_int8`, `tiny_generate_int8` (feature `std`; `--golden`
+first, then out_dir). Drivers in `examples/common/`: the two stacks share
+`transformer_stack_driver.rs` and the two seq2seq `seq2seq_driver.rs`, each
+with `enum Attention { Linear, Softmax }` (the C++ files are near copies);
+float reference ops, quantization helpers and the table holders are in
+`transformer_parts.rs` (`#![allow(dead_code)]`, included by `#[path]`).
+All byte-identical (stdout, CSV, `--golden`) on the first run, but for one
+driver slip (seq2seq `zeros` too short, a panic). What had to match:
+- The float reference is f32 in the C++ loop and sum order (`std::exp(float)`
+  = `f32::exp`); layer norm `1/sqrt(v + eps)` then `gamma * (x - m) * inv + beta`.
+- Weight quantization `lround(double(w) / double(scale))`, clamped +-127;
+  scale = absmax / 127 in f32. The encoder's attention biases round in f64;
+  the softmax seq2seq's in f32 (`lround(float / (float * float))`), as the C++ writes them.
+- Grids: `computeAffineParamsAsymmetric(min, max, -128, 127)`, ReLU tensors
+  from 0 (which tensors differ per example: see the drivers). Linear q/k
+  requantizers clamp at `qmin = zp`. Softmax blocks: q/k/v zero point 0,
+  probabilities on 1/256 with zero point -128, score multiplier
+  `quantize_multiplier((qs*ks)/score_scale * attention_inv_sqrt(E))` in f64.
+- The tolerance `percent / 100 * range` in f32 equals the C++ literals 0.40f/0.50f.
+- tiny_generate's argmax ties to the first index (float and int8).
+Checked by `tests/transformer_examples_golden.rs` (one test per example,
+goldens in `tests/golden/<example>/` from the C++ build) and the compare
+script's "transformer examples" loop (18 comparisons). Plants (13): fail:
+weights truncated, float layer norm without eps, causal softmax over every
+row, softmax score without 1/sqrt(E), stack block input grid, encoder add
+operands swapped, cross keys on the decoder grid, stale incremental state,
+head reading h[c]. Pass (outputs absorb them): softmax biases in f64 (the
+f32/f64 roundings agree for these values), tiny_generate's positions x0.07,
+its int8 positional row off by one, its argmax ties to the last (no ties
+occur): the token stream is the counter's either way, and the golden only
+has tokens. Site page `docs/transformers.md`.
 

@@ -1,7 +1,7 @@
 ---
 title: micro_speech from TensorFlow Lite
 layout: default
-nav_order: 23
+nav_order: 24
 ---
 
 # micro_speech from TensorFlow Lite: keyword spotting from raw audio, bit for bit

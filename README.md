@@ -211,6 +211,12 @@ cargo run --release --example tflite_micro_speech_int8 -- output # micro_speech:
 cargo run --release --example int8_on_device_training -- output # the int8 digit classifier adapted on the device to a new sensor, six ways (minutes)
 cargo run --release --features std --example gbdt_tabular_int8 -- output   # int8 gradient-boosted trees
 cargo run --release --features std --example state_space_int8 -- output    # int8 state-space (S4-style) layers as a streaming filter
+cargo run --release --features std --example transformer_encoder_int8 -- output   # an int8 transformer encoder block
+cargo run --release --features std --example transformer_encoder_stack_int8 -- output   # embedding, positions and two encoder blocks
+cargo run --release --features std --example transformer_encoder_stack_softmax_int8 -- output   # the same stack with softmax attention
+cargo run --release --features std --example seq2seq_int8 -- output   # an int8 encoder-decoder transformer
+cargo run --release --features std --example seq2seq_softmax_int8 -- output   # the same with softmax decoder attention
+cargo run --release --features std --example tiny_generate_int8 -- output   # a nano language model generating one token per step
 cargo run --release --features std --example kws_cortex_m_int8   # keyword-spotting shaped int8 CNN, per-layer report
 cargo run --release --example imported_trees                 # scikit-learn tree models via the tree importer
 cargo run --release --example maze -- output                 # Q-learning: find the way out of a six-room maze
@@ -397,7 +403,16 @@ golden report instead. The `state_space_int8` example (feature `std`) runs a
 four-channel signal through both int8 state-space layers, once with `forward`
 and once step by step (which must agree), compares them with float layers and
 writes `state_space_int8.csv` (channel 0, float against int8); `--golden`
-prints tinymind (C++)'s golden dump instead. The `kws_cortex_m_int8` example (feature `std`) runs a
+prints tinymind (C++)'s golden dump instead. Six transformer examples
+(feature `std`) build a model in float, calibrate it and run it in int8:
+`transformer_encoder_int8` (one encoder block), `transformer_encoder_stack_int8`
+and `transformer_encoder_stack_softmax_int8` (an embedding, positions and two
+blocks, with linear or softmax attention), `seq2seq_int8` and
+`seq2seq_softmax_int8` (an encoder-decoder model, which also checks that
+decoding one token at a time reproduces the full pass) and
+`tiny_generate_int8` (a decoder-only model generating tokens through
+`QCausalAttention1D::step`). Each writes a CSV of its first sample, float
+against int8, and with `--golden` prints tinymind (C++)'s golden dump instead. The `kws_cortex_m_int8` example (feature `std`) runs a
 keyword-spotting shaped int8 network (convolution, max pooling, depthwise and
 pointwise convolution, global average pooling, a dense head) with synthetic
 weights, fits each layer's activation scale from a float reference pass over
@@ -488,6 +503,7 @@ set.
 | `src/tree.rs` | `cpp/qtree.hpp`: quantized decision tree (`QDecisionTree`) and gradient-boosted ensemble (`QGbdt`) over a shared node pool, and the packed tree of the `QTreeCompactEval` policy (`QCompactTree`, `QCompactTreeNode`), whose tables the tree importer packs as the C++ does at compile time; not the compile-time `QStatic*` types |
 | `examples/gbdt_tabular_int8.rs` | `examples/gbdt_tabular_int8/gbdt_tabular_int8.cpp` |
 | `examples/state_space_int8.rs` | `examples/state_space_int8/state_space_int8.cpp` |
+| `examples/transformer_encoder_int8.rs`, `examples/transformer_encoder_stack_int8.rs`, `examples/transformer_encoder_stack_softmax_int8.rs`, `examples/seq2seq_int8.rs`, `examples/seq2seq_softmax_int8.rs`, `examples/tiny_generate_int8.rs` | `examples/transformer_encoder_int8`, `examples/transformer_encoder_stack_int8`, `examples/transformer_encoder_stack_softmax_int8`, `examples/seq2seq_int8`, `examples/seq2seq_softmax_int8`, `examples/tiny_generate_int8` |
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
 | `tools/import_pytorch/` | `apps/import_pytorch/tinymind_import.py`: the PyTorch importer, emitting Rust |
@@ -696,6 +712,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   random sets of coefficients and scales. `tests/state_space_golden.rs`
   checks the `state_space_int8` example's three outputs against
   `tests/golden/state_space/`.
+- `tests/transformer_examples_golden.rs` checks the six transformer
+  examples' three outputs each (report, CSV, golden dump) against
+  `tests/golden/<example>/`.
 - `tests/transformer_sweep.rs` checks the transformer building blocks
   against tinymind (C++)'s: the inverse square root on its edges and 4,000
   random inputs; 136 random `QLayerNorm1D` layers over ten shapes (constant
@@ -961,9 +980,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++)'s on 504 and 48 calibrations; `test_ops.py` checks PAD, MUL and
   CONCATENATION on generated models against TFLite's reference kernels (LiteRT).
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
-  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8) with the flags their
+  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (356 checks today, including
+  example does, runs both sides, and compares every output file (374 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

@@ -1,0 +1,8 @@
+Transformer encoder STACK int8 vs float reference
+  vocab=16  seq=8  embed=8  ffn=16  blocks=2
+  embed   range: [-0.550, +0.694]  scale=0.00488 zp=-15
+  pos     range: [-0.990, +1.000]  scale=0.00780 zp=-1
+  stk in  range: [-1.491, +1.693]  scale=0.01249 zp=-9
+  output  range: [-1.462, +1.746]  scale=0.01258 zp=-12
+  worst stack max-abs err: 0.03399   (1.1% of output range)
+PASS (tolerance 1.28298, 40% of range)

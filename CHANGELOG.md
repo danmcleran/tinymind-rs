@@ -63,6 +63,15 @@ break the API).
   with their scratch types `int8::QCrossAttentionScratch` and
   `int8::QCrossSoftmaxScratch`. Checked against the C++ by the attention
   sweep (also with stale and partly filled caches).
+- Six int8 transformer examples, ports of tinymind (C++)'s (feature `std`):
+  `transformer_encoder_int8` (one encoder block), `transformer_encoder_stack_int8`
+  and `transformer_encoder_stack_softmax_int8` (an embedding, positions and
+  two blocks, linear or softmax attention), `seq2seq_int8` and
+  `seq2seq_softmax_int8` (an encoder-decoder model, decoded token by token and
+  checked against the full pass) and `tiny_generate_int8` (a decoder-only
+  model generating tokens through `QCausalAttention1D::step`). Each builds
+  its model in float, calibrates and runs it in int8; every output is
+  byte-identical to the C++ example's.
 - `Tanh` and `Sigmoid` for `QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>`
   (tinymind (C++)'s round-up Q formats with their lookup tables), so the
   networks train in round-up Q16.16 and Q8.8 as the C++ recurrent examples do.

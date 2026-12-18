@@ -1,0 +1,11 @@
+Transformer encoder int8 vs float reference
+  input   range: [-1.200, +1.200]  scale=0.00941 zp=0
+  ln1     range: [-2.039, +1.800]  scale=0.01506 zp=7
+  attn    range: [-1.593, +0.000]  scale=0.00625 zp=127
+  skip1   range: [-1.996, +1.185]  scale=0.01247 zp=32
+  ln2     range: [-2.039, +1.786]  scale=0.01500 zp=8
+  ff1     range: [+0.000, +0.129]  scale=0.00051 zp=-128
+  ff2     range: [-0.158, +0.158]  scale=0.00124 zp=0
+  output  range: [-1.954, +1.304]  scale=0.01278 zp=25
+  worst block max-abs err: 0.06175   (1.9% of output range)
+PASS (tolerance 1.30306, 40% of range)

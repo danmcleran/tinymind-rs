@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build tinymind's C++ examples and their Rust ports (xor in Q16.16 and Q8.8,
-# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, state_space_int8, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8), plus
+# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, state_space_int8, the six int8 transformer examples, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8), plus
 # the C++ programs in scripts/cpp/ (deep networks (wrapping and saturating), saturating Q-format arithmetic, inference-only networks, the
 # fine-tuning heads, the int8 softmax, the general and transposed convolutions, padded pools, broadcasts and concatenation slices, FFT, int4, 16x8, log-mel and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, tinymind's fuzz corpora for the FFT, LSTM, GRU, layer norm, softmax attention and multi-head attention, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
 # tinymind checkout (default ../tinymind). Set KEEP_CPP_OUTPUT=dir to keep the
@@ -310,6 +310,31 @@ for f in stdout.txt state_space_int8.csv state_space_int8.golden; do
     echo "DIFFERENT  state_space_int8 $f"
     status=1
   fi
+done
+
+echo "== transformer examples"
+# tinymind (C++)'s int8 transformer examples: each writes stdout, a CSV of
+# the first sample (float against int8) and, with --golden, the int8 outputs.
+# Flags from their Makefiles' release targets, plus -ffp-contract=off as for
+# state_space_int8 (float references).
+for ex in transformer_encoder_int8 transformer_encoder_stack_int8 transformer_encoder_stack_softmax_int8 \
+  seq2seq_int8 seq2seq_softmax_int8 tiny_generate_int8; do
+  mkdir -p "$TMP/$ex/cpp" "$TMP/$ex/rust"
+  g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -ffp-contract=off -o "$TMP/$ex/$ex" \
+    "$TINYMIND_DIR/examples/$ex/$ex.cpp" \
+    -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+    -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_QUANTIZATION=1
+  (cd "$TMP/$ex/cpp" && "../$ex" > stdout.txt && "../$ex" --golden > "$ex.golden")
+  "$ROOT/target/release/examples/$ex" "$TMP/$ex/rust" > "$TMP/$ex/rust/stdout.txt"
+  "$ROOT/target/release/examples/$ex" --golden "$TMP/$ex/rust" > "$TMP/$ex/rust/$ex.golden"
+  for f in stdout.txt "$ex.csv" "$ex.golden"; do
+    if cmp -s "$TMP/$ex/cpp/$f" "$TMP/$ex/rust/$f"; then
+      same "$ex $f"
+    else
+      echo "DIFFERENT  $ex $f"
+      status=1
+    fi
+  done
 done
 
 echo "== ssm"
@@ -2335,6 +2360,13 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp "$TMP/attention/stdout.txt" "$KEEP_CPP_OUTPUT/attention/"
   mkdir -p "$KEEP_CPP_OUTPUT/transformer"
   cp "$TMP/transformer/stdout.txt" "$KEEP_CPP_OUTPUT/transformer/"
+  mkdir -p "$KEEP_CPP_OUTPUT/state_space"
+  cp "$TMP/ssm/cpp/"{stdout.txt,state_space_int8.csv,state_space_int8.golden} "$KEEP_CPP_OUTPUT/state_space/"
+  for ex in transformer_encoder_int8 transformer_encoder_stack_int8 transformer_encoder_stack_softmax_int8 \
+    seq2seq_int8 seq2seq_softmax_int8 tiny_generate_int8; do
+    mkdir -p "$KEEP_CPP_OUTPUT/$ex"
+    cp "$TMP/$ex/cpp/"{stdout.txt,"$ex.csv","$ex.golden"} "$KEEP_CPP_OUTPUT/$ex/"
+  done
   mkdir -p "$KEEP_CPP_OUTPUT/fuzz"
   cp "$TMP/fuzz/"{qfft1d,qlstm,qgru,qlayernorm,qattention_softmax,qmha}.txt "$KEEP_CPP_OUTPUT/fuzz/"
   mkdir -p "$KEEP_CPP_OUTPUT/compose"

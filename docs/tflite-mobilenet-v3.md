@@ -1,7 +1,7 @@
 ---
 title: MobileNetV3 from TensorFlow Lite
 layout: default
-nav_order: 20
+nav_order: 21
 ---
 
 # MobileNetV3 from TensorFlow Lite: 30 layers, TFLite Micro's outputs, bit for bit

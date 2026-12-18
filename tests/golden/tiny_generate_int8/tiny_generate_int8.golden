@@ -1,0 +1,6 @@
+# tiny_generate_int8 golden output
+# prompts=4 gen=12 token_match=48/48
+prompt 1 5 -> 6 7 0 1 2 3 4 5 6 7 0 1
+prompt 3 6 -> 7 0 1 2 3 4 5 6 7 0 1 2
+prompt 7 2 -> 3 4 5 6 7 0 1 2 3 4 5 6
+prompt 4 0 -> 1 2 3 4 5 6 7 0 1 2 3 4
