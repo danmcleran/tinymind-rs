@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-17
+
 ### Added
 
 - `Saturating<Q>`, tinymind (C++)'s `MinMaxSaturatePolicy`: a wrapper, like
@@ -14,7 +16,8 @@ break the API).
   operation clamps to the storage range instead of wrapping (sums, the
   three multiplies, division, `mul_int`, `div_int`; the square root and
   comparisons are the inner type's). It implements `Scalar`, so networks,
-  optimizers and heads take it as their value type, and tanh and sigmoid
+  optimizers (through `new`) and the heads (not the softmax loss) take it as
+  their value type, and tanh and sigmoid
   exist for `Saturating<Q16_16>` and `Saturating<Q8_8>`. Checked against the
   C++ by a sweep over seven formats with both roundings and the saturating
   activations, by saturating networks in the deep-network comparison, by the
@@ -43,6 +46,13 @@ break the API).
   models, `test_parity.py`'s 20 and synthetic trees that reach every type
   choice; a Kani proof shows a table `is_valid` accepts always ends at one of
   its leaves.
+- In the repository: the board benchmark's `trees-compact` workload (the
+  imported trees in their packed form alone, same hash as `trees`). The
+  packed gradient-boosting walk takes 21% fewer cycles than the pool walk on
+  the F411 (6,876 vs 8,708), 34% fewer on the L031 and 17% fewer on the H753,
+  in 2,512 B of tables against a 7,560 B pool. The Q-format oracle's
+  Cortex-M run (QEMU in CI) now also covers `QValueRoundUp` and both
+  `Saturating` policies (551,317 checks).
 
 ## [0.4.4] - 2026-12-16
 
@@ -1483,7 +1493,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.1...v0.4.2

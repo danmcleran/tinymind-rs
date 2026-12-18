@@ -31,7 +31,7 @@ The int8 ensemble agrees with the float trees on 2,256 of the 2,304 grid points 
 
 - The example's three outputs (the report, the CSV and the compact golden report) are byte-identical to the C++ example's.
 - A C++ program on tinymind (C++)'s `QDecisionTree` and `QGBDT` (`scripts/cpp/tree_sweep.cpp`) runs 72 random ensembles: int8, uint8 and int16 thresholds, eight trees of depth up to 5 sharing a 512-node pool, with and without base scores, small leaf values so that classes tie, and inputs on or next to the thresholds. The Rust trees produce the same scores and predictions for every input.
-- Kani proves that the walk, the ensemble and the validity checks never panic for every value of every field of small `i8` node pools (indices in or out of range, cycles), and every root, class, base score and input. The Cortex-M panic gate links them for `i8`, `u8` and `i16` at fixed sizes.
+- Kani proves that the walk, the ensemble and the validity checks never panic for every value of every field of small `i8` node pools (indices in or out of range, cycles), and every root, class, base score and input. The Cortex-M panic gate links them for `i8`, `u8` and `i16` at fixed sizes. Kani also proves that a packed tree's walk never panics for any table, back edges included, and that a table `is_valid` accepts always ends at one of its leaves; the panic gate also links both example modules' `predict_compact`.
 
 ## Importing a trained model
 
@@ -56,4 +56,4 @@ The same two models imported with tinymind (C++)'s importer and run on the tinym
 
 ## Not ported
 
-tinymind (C++)'s compile-time models (`QStaticDecisionTree`, `QStaticGBDT`) and their packed `QTreeCompactEval` form. The importer's two forms cover the walk and inline policies.
+tinymind (C++)'s compile-time models (`QStaticDecisionTree`, `QStaticGBDT`): Rust cannot compute a table's types from a pool. The importer's three forms cover their three evaluation policies (walk, inline and compact).

@@ -23,7 +23,7 @@ because that name is taken on crates.io.
 
 **Publishing:** `tinymind` is on crates.io (owner `danmcleran`; docs on docs.rs).
 Releases, each with a tag `vX.Y.Z` and a GitHub release (contents in `CHANGELOG.md`):
-0.1.0, 0.1.1, 0.1.2, 0.1.3, 0.1.4, 0.1.5, 0.2.0, 0.3.0, 0.3.1 (2026-11-11), 0.3.2, 0.3.3 (2026-11-12), 0.3.4 (2026-11-13), 0.3.5, 0.3.6 (2026-11-14), 0.3.7 (2026-11-15), 0.3.8 (2026-11-20), 0.3.9 (2026-11-25), 0.3.10 (2026-11-28), 0.3.11 (2026-12-01), 0.3.12 (2026-12-02), 0.3.13 (2026-12-03), 0.4.0 (2026-12-06), 0.4.1 (2026-12-10), 0.4.2 (2026-12-12), 0.4.3 (2026-12-13), 0.4.4 (2026-12-16). Agents run the
+0.1.0, 0.1.1, 0.1.2, 0.1.3, 0.1.4, 0.1.5, 0.2.0, 0.3.0, 0.3.1 (2026-11-11), 0.3.2, 0.3.3 (2026-11-12), 0.3.4 (2026-11-13), 0.3.5, 0.3.6 (2026-11-14), 0.3.7 (2026-11-15), 0.3.8 (2026-11-20), 0.3.9 (2026-11-25), 0.3.10 (2026-11-28), 0.3.11 (2026-12-01), 0.3.12 (2026-12-02), 0.3.13 (2026-12-03), 0.4.0 (2026-12-06), 0.4.1 (2026-12-10), 0.4.2 (2026-12-12), 0.4.3 (2026-12-13), 0.4.4 (2026-12-16), 0.4.5 (2026-12-17). Agents run the
 whole release in a session, including `cargo publish` (Dan's preference,
 2026-11-07), but only after Dan's explicit go-ahead for that release: a version
 cannot be deleted, only yanked. Semver applies: before 1.0 a minor bump may break
@@ -125,7 +125,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo fmt --check
 PYTHON=<python with numpy> scripts/compare-with-cpp.sh   # all C++ comparisons; the importer checks need numpy, scikit-learn, xgboost, lightgbm (CI pins them; here: a venv)
 python3 -I scripts/extract-luts.py  # regenerates src/lut.rs from ../tinymind's lookupTables.cpp
-CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true cargo test --release --test qformat_oracle -- --ignored  # every Q8.8 pair (~15 s)
+CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true cargo test --release --test qformat_oracle -- --ignored  # every Q8.8 pair, four policy pairs (~70 s)
 scripts/upstream-changes.sh         # tinymind commits since TINYMIND_REF touching ported sources
 scripts/emit-intermediates.sh [host|arm|all]  # MIR, LLVM IR, asm (+ Arm .lst) into target/intermediates/
 scripts/qemu-bench.sh               # bench/ workloads + test sweeps under QEMU (Cortex-M4 + M0, opt 3/s/z): correctness only

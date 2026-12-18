@@ -360,17 +360,17 @@ It runs each stage twiddle by twiddle, loading each twiddle pair once per stage 
 
 ## Decision trees, imported from scikit-learn
 
-The [`imported_trees` example]({{ site.baseurl }}/trees) on the boards: a 90-tree gradient-boosted model (int8 inputs) and a 15-tree voting forest (int16), both 53 of 54 correct on the held-out Wine samples, as on the host. Cycles for one prediction:
+The [`imported_trees` example]({{ site.baseurl }}/trees) on the boards: a 90-tree gradient-boosted model (int8 inputs) and a 15-tree voting forest (int16), both 53 of 54 correct on the held-out Wine samples, as on the host. Cycles for one prediction (the L031 images built at `opt-level = "s"`, where the whole trees image fits its 32 KB):
 
 | | F411 | L031 | H753 |
 |---|---:|---:|---:|
 | Gradient boosting, walking the node pool | 8,708 (87 µs) | 17,780 (556 µs) | 5,522 (14 µs) |
 | Gradient boosting, nested `if`s | 1,679 (17 µs) | 2,627 (82 µs) | 814 (2 µs) |
 | Random forest, pool / nested `if`s | 2,050 / 461 | 3,936 / 820 | 1,265 / 252 |
-| Gradient boosting / random forest, packed trees | 6,876 / 1,949 | 8,223 / 2,176 | 4,590 / 1,410 |
+| Gradient boosting / random forest, packed trees | 6,876 / 1,949 | 11,810 / 3,092 | 4,590 / 1,410 |
 | 36 trees (3 KB of nodes) read from flash / from an SRAM copy | 3,955 / 3,363 | 6,586 / 6,170 | 2,359 / 2,396 |
 
-The model is read-only data, so the linker places it in flash, and the CPU reads it from there as it reads its instructions; nothing is copied to SRAM. Reading it from flash costs 13-18% on the F411 and 7% on the L031 compared with an SRAM copy, and on the H753, with its data cache on, the flash copy is 2% faster than one in its tightly coupled RAM, while the nested-`if` form is 4 to 7 times faster than the pool walk. The packed form (tinymind (C++)'s compact policy, in an image of its own) keeps 3.2 KB of tables against the pools' 10.1 KB and walks them faster than the pool: 21% on the F411, 54% on the L031, 17% on the H753 for the gradient-boosting model, though the H753's forest is 11% slower packed. LLVM inlines each tree's walk, as the C++ inlines its policy per tree, so the code grows with the tree count; details in the bench README. The 7.5 KB gradient-boosting pool would not fit beside the stack in the L031's 8 KB of SRAM.
+The model is read-only data, so the linker places it in flash, and the CPU reads it from there as it reads its instructions; nothing is copied to SRAM. Reading it from flash costs 13-18% on the F411 and 7% on the L031 compared with an SRAM copy, and on the H753, with its data cache on, the flash copy is 2% faster than one in its tightly coupled RAM, while the nested-`if` form is 4 to 7 times faster than the pool walk. The packed form (tinymind (C++)'s compact policy, in an image of its own) keeps 3.2 KB of tables against the pools' 10.1 KB and walks them faster than the pool: 21% on the F411, 34% on the L031, 17% on the H753 for the gradient-boosting model, though the H753's forest is 11% slower packed. LLVM inlines each tree's walk, as the C++ inlines its policy per tree, so the code grows with the tree count; details in the bench README. The 7.5 KB gradient-boosting pool would not fit beside the stack in the L031's 8 KB of SRAM.
 
 ## Build settings
 

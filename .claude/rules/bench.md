@@ -662,3 +662,7 @@ inlined (as the C++ policy's eval). `#[inline(never)]` on the walk: text
 H753 6,165 / 1,596 (slower than the pool on F411 and H753): not adopted.
 Every `trees` cell reproduced to the cycle on all three boards. Raw:
 scratchpad `bench-ct/`, `bench-ct-noinline/`.
+L031 `trees-compact` at opt s (2026-12-17, release 0.4.5 audit: the pool
+figures are from the `trees` image at s, so the docs had compared s with 3):
+gbdt / forest 11,810 / 3,092, text 19,848, stack 704; docs now quote these
+(-34% / -21% vs the pool), the opt-3 figures beside them.

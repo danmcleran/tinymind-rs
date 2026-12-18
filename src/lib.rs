@@ -48,7 +48,8 @@
 //! weights ([`int16x8`]: dense, convolution, depthwise and pooling layers,
 //! addition, activation tables and softmax, TFLite Micro's int16 sigmoid, tanh
 //! and softmax), quantized decision trees and gradient-boosted
-//! ensembles ([`tree`]), Q-learning, tabular or with a deep Q-network
+//! ensembles ([`tree`], over a node pool or packed as tinymind (C++)'s compact
+//! policy packs them), Q-learning, tabular or with a deep Q-network
 //! ([`qlearn`]), LSTM recurrent
 //! networks ([`recurrent::LstmNetwork`]), and head-only fine-tuning ([`head`]:
 //! a trainable dense head and a nearest-class-mean head that adapt a frozen
