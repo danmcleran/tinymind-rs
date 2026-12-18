@@ -37,32 +37,47 @@ struct Projection<'p, const E: usize, const P: usize> {
 impl<const E: usize, const P: usize> Projection<'_, E, P> {
     /// Project one input row into `q`, `k` and `v` (C++ `project`).
     fn row(&self, x: &[i8; E], q: &mut [i8; P], k: &mut [i8; P], v: &mut [i8; P]) {
-        let zp = i32::from(self.input_zero_point);
-        let mut acc = match self.biases {
-            Some(b) => *b,
-            None => [[0i32; P]; 3],
-        };
-        // Wrapping sums, so the order of the terms does not matter; zips
-        // rather than indices keep the loops free of bounds checks.
-        for (acc_g, w_g) in acc.iter_mut().zip(self.weights) {
-            for (&xe, w_row) in x.iter().zip(w_g) {
-                let xv = i32::from(xe).wrapping_sub(zp);
-                for (a, &w) in acc_g.iter_mut().zip(w_row) {
-                    *a = a.wrapping_add(i32::from(w).wrapping_mul(xv));
-                }
-            }
+        let biases = self.biases.map(|b| [&b[0], &b[1], &b[2]]);
+        for (g, ((out, w), rq)) in [q, k, v]
+            .into_iter()
+            .zip(self.weights)
+            .zip(self.requantizers)
+            .enumerate()
+        {
+            let b = biases.and_then(|b| b.get(g).copied());
+            project(x, self.input_zero_point, w, b, rq, out);
         }
-        for (out, (acc_g, rq)) in [q, k, v].into_iter().zip(acc.iter().zip(self.requantizers)) {
-            for (o, &a) in out.iter_mut().zip(acc_g) {
-                *o = rq.apply(a);
-            }
+    }
+}
+
+/// One projection of one row: `bias + sum_e (x[e] - zp) * w[e]`, wrapping,
+/// requantized into `out`.
+pub(super) fn project<const E: usize, const P: usize>(
+    x: &[i8; E],
+    zero_point: i8,
+    weights: &[[i8; P]; E],
+    bias: Option<&[i32; P]>,
+    requantizer: &Requantizer,
+    out: &mut [i8; P],
+) {
+    let zp = i32::from(zero_point);
+    let mut acc = bias.copied().unwrap_or([0; P]);
+    // Wrapping sums, so the order of the terms does not matter; zips rather
+    // than indices keep the loops free of bounds checks.
+    for (&xe, w_row) in x.iter().zip(weights) {
+        let xv = i32::from(xe).wrapping_sub(zp);
+        for (a, &w) in acc.iter_mut().zip(w_row) {
+            *a = a.wrapping_add(i32::from(w).wrapping_mul(xv));
         }
+    }
+    for (o, &a) in out.iter_mut().zip(&acc) {
+        *o = requantizer.apply(a);
     }
 }
 
 /// Column `j` of `rows` (empty past the row length; `get` keeps the
 /// callers free of panic paths when nothing is inlined).
-fn column<'x, const P: usize>(
+pub(super) fn column<'x, const P: usize>(
     rows: impl IntoIterator<Item = &'x [i8; P]>,
     j: usize,
 ) -> impl Iterator<Item = &'x i8> {
@@ -70,7 +85,7 @@ fn column<'x, const P: usize>(
 }
 
 /// `sum_i (a[i] - a_zp) * (b[i] - b_zp)`, wrapping.
-fn dot_centered<'x>(
+pub(super) fn dot_centered<'x>(
     a: impl IntoIterator<Item = &'x i8>,
     a_zp: i32,
     b: impl IntoIterator<Item = &'x i8>,
@@ -88,7 +103,7 @@ fn dot_centered<'x>(
 /// value over the row's sum, on a 1/256 grid, plus `zero_point`, clamped to
 /// `[lo, hi]`; a row whose table values sum to 0 or less gives the zero
 /// point everywhere.
-fn lut_softmax(
+pub(super) fn lut_softmax(
     scores: &[i8],
     lut: &[i32; SOFTMAX_EXP_LUT_SIZE],
     zero_point: i32,
@@ -625,7 +640,7 @@ impl<const MAX: usize, const P: usize> QSoftmaxKvCache<MAX, P> {
     }
 
     /// The valid key and value rows.
-    fn rows(&self) -> (&[[i8; P]], &[[i8; P]]) {
+    pub(super) fn rows(&self) -> (&[[i8; P]], &[[i8; P]]) {
         let n = self.length.min(MAX);
         (
             self.k.get(..n).unwrap_or(&[]),

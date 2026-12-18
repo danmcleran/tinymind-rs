@@ -92,6 +92,7 @@ PORTED=(
   cpp/qcausalattention_softmax.hpp
   cpp/qkvcache.hpp
   cpp/qmha.hpp
+  cpp/qcrossattention.hpp
   cpp/qsoftmax.hpp
   cpp/qlayout.hpp
   cpp/qminmax.hpp

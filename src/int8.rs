@@ -276,6 +276,14 @@
 //! caller; `calibration::attention_inv_sqrt` gives the usual `1 / sqrt(P)`
 //! score scale.
 //!
+//! [`QCrossAttention1D`] and [`QCrossAttentionSoftmax1D`] are encoder-decoder
+//! cross-attention: queries come from the decoder rows, keys and values from
+//! a fixed encoder memory (each with its own input zero point), with no
+//! mask. `prefill` projects the memory once (into a `K^T V` matrix, or a
+//! [`QSoftmaxKvCache`] of `ENC` rows), then `query` attends one decoder
+//! token at a time; `forward` does both over a decoder sequence, with
+//! scratch in [`QCrossAttentionScratch`] or [`QCrossSoftmaxScratch`].
+//!
 //! # Elementwise operators of TensorFlow Lite
 //!
 //! [`QSub`] and [`QSubBroadcast`] are TFLite's SUB, with [`QAdd`]'s fields
@@ -351,6 +359,7 @@ pub mod calibration;
 pub(crate) mod compose;
 pub(crate) mod conv;
 pub(crate) mod conv_general;
+pub(crate) mod cross_attention;
 pub mod detection;
 pub(crate) mod embedding;
 pub(crate) mod fft;
@@ -386,6 +395,9 @@ pub use conv::{
     QConv2D, QConv2DPerChannel, QDepthwiseConv2D, QPointwiseConv2D, QPointwiseConv2DPerChannel,
 };
 pub use conv_general::{QConv2DGeneral, QConvTranspose2D};
+pub use cross_attention::{
+    QCrossAttention1D, QCrossAttentionScratch, QCrossAttentionSoftmax1D, QCrossSoftmaxScratch,
+};
 pub use embedding::{QEmbedding, QPositionalEncoding1D};
 pub use fft::{QFft1D, QRFft1D};
 pub use fomo::{QFomoDecoder, QFomoDetection, QFomoWorkspace, fomo_to_pixels};

@@ -28,7 +28,8 @@ use tinymind::int8::{
 };
 use tinymind::int8::{
     QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
-    QCausalAttention1D, QCausalAttentionSoftmax1D, QCausalSoftmaxScratch, QLinearKvState,
+    QCausalAttention1D, QCausalAttentionSoftmax1D, QCausalSoftmaxScratch, QCrossAttention1D,
+    QCrossAttentionScratch, QCrossAttentionSoftmax1D, QCrossSoftmaxScratch, QLinearKvState,
     QMultiHeadLinearAttention1D, QSoftmaxKvCache, softmax_lut_index,
 };
 use tinymind::int16x8;
@@ -1904,6 +1905,52 @@ fn int8_attention<
     let mut ho = [[0i8; P]; S];
     let mut ym = [[0i8; TOTAL]; S];
     heads.forward(&input, &mut scratch, &mut ho, &mut ym);
+    let memory = black_box([[-128i8; E]; MAX]);
+    let cross = QCrossAttention1D::<'_, S, MAX, E, P> {
+        weights: &weights,
+        biases: black_box(Some(&biases)),
+        q_input_zero_point: black_box(127),
+        kv_input_zero_point: black_box(-128),
+        q_zero_point: black_box(127),
+        k_zero_point: black_box(-128),
+        v_zero_point: black_box(127),
+        kv_zero_point: black_box(-128),
+        q_requantizer: rq,
+        k_requantizer: rq2,
+        v_requantizer: rq,
+        kv_requantizer: rq2,
+        output_requantizer: rq,
+    };
+    let mut cs1 = QCrossAttentionScratch::<S, MAX, P>::new();
+    cross.forward(&input, &memory, &mut cs1, &mut y);
+    cross.query(&input[0], &cs1.kv, &mut o.clone(), &mut o);
+    let csx = QCrossAttentionSoftmax1D::<'_, S, MAX, E, P> {
+        weights: &weights,
+        biases: black_box(None),
+        q_input_zero_point: black_box(-128),
+        kv_input_zero_point: black_box(127),
+        q_zero_point: soft.q_zero_point,
+        k_zero_point: soft.k_zero_point,
+        v_zero_point: soft.v_zero_point,
+        attn_zero_point: soft.attn_zero_point,
+        q_requantizer: rq2,
+        k_requantizer: rq,
+        v_requantizer: rq2,
+        score_requantizer: rq,
+        softmax_exp_lut: &lut,
+        attn_qmin: black_box(10),
+        attn_qmax: black_box(-10),
+        output_requantizer: rq2,
+    };
+    // A partly filled cache first (black-boxed length), then a prefill.
+    cache.reset();
+    for _ in 0..black_box(MAX / 2) {
+        black_box(cache.append(&black_box([1; P]), &black_box([2; P])));
+    }
+    let (mut q1, mut sc, mut at) = ([0i8; P], [0i8; MAX], [0i8; MAX]);
+    csx.query(&input[0], &cache, &mut q1, &mut sc, &mut at, &mut o);
+    let mut cs2 = QCrossSoftmaxScratch::<S, MAX, P>::new();
+    csx.forward(&input, &memory, &mut cache, &mut cs2, &mut y);
     black_box((&y, &o, &ym));
 }
 
