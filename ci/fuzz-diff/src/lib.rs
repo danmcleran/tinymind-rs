@@ -77,6 +77,17 @@ pub unsafe extern "C" fn tinymind_rs_fuzz_qgru(data: *const u8, len: usize) -> u
     fuzz_harness::gru_input(unsafe { input(data, len) })
 }
 
+/// `fuzz_qlayernorm.cpp`'s digest of `data[..len]`, computed by the Rust layers.
+///
+/// # Safety
+///
+/// As [`input`]: `data` points to `len` readable bytes, or `len` is 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tinymind_rs_fuzz_qlayernorm(data: *const u8, len: usize) -> u64 {
+    // SAFETY: forwarded from this function's contract.
+    fuzz_harness::layer_norm_input(unsafe { input(data, len) })
+}
+
 /// `harness/fuzz_weight_blob.cpp`'s digest of `data[..len]`, computed by
 /// `tinymind::int8::weight_blob`.
 ///

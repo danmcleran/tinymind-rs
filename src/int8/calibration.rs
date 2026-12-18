@@ -8,7 +8,10 @@
 //! `quantizeQLSTMBiases`, `quantizeQGRUBiases`, `buildQFFTTwiddles`,
 //! `buildQHannWindow`, `buildQMelFilterbank`, `buildQDctMatrix`,
 //! `buildQDiagGaussianAnomaly`, `buildQGaussianAnomaly`,
-//! `quantizeInt4PerChannel`, `buildQSSMParams`, `buildQSelectiveGateParams`).
+//! `quantizeInt4PerChannel`, `buildQSSMParams`, `buildQSelectiveGateParams`,
+//! `quantizeLayerNormGamma`, `quantizeLayerNormBeta`,
+//! `buildQLayerNormOutputParams`, `quantizeLayerNormEpsilon`,
+//! `sinusoidalPositionalTable`).
 //!
 //! Needs the `std` feature, for `exp`, `tanh`, `cos`, `sin`, `log`, `log10`,
 //! `pow` and `sqrt`; tinymind (C++) gates the
@@ -21,7 +24,8 @@
 use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer, SsmCoefficients};
 #[cfg(doc)]
 use super::{
-    QDiagGaussianAnomaly, QFft1D, QGaussianAnomaly, QGruCell, QLogMelSpectrogram, QLstmCell, QMfcc,
+    QDiagGaussianAnomaly, QFft1D, QGaussianAnomaly, QGruCell, QLayerNorm1D, QLogMelSpectrogram,
+    QLstmCell, QMfcc, QPositionalEncoding1D,
 };
 
 /// C `frexp`: `x = mantissa * 2^exponent` with `|mantissa|` in `[0.5, 1)`.
@@ -1283,6 +1287,67 @@ pub fn build_selective_gate_params<const C: usize>(
         *out = (f64::from(b) * Q15).round() as i64 as i32;
     }
     (gate, bias)
+}
+
+/// C `lround` then a conversion to `int32_t` as the C++ builders write it:
+/// half away from zero, wrapping past the `i32` range (NaN gives 0).
+fn lround_i32(x: f64) -> i32 {
+    x.round() as i64 as i32
+}
+
+/// Quantize a [`QLayerNorm1D`] `gamma` to Q1.14 (C++ `quantizeLayerNormGamma`):
+/// `round(gamma * 2^14)`, saturated to `i16`. Fills as many entries as both
+/// slices hold.
+pub fn quantize_layer_norm_gamma(gamma: &[f32], out: &mut [i16]) {
+    for (o, &g) in out.iter_mut().zip(gamma) {
+        let q = (f64::from(g) * f64::from(1 << 14)).round() as i64;
+        *o = q.clamp(-32768, 32767) as i16;
+    }
+}
+
+/// Quantize a [`QLayerNorm1D`] `beta` to output codes (C++
+/// `quantizeLayerNormBeta`): `round(beta / output_scale)`. Fills as many
+/// entries as both slices hold.
+pub fn quantize_layer_norm_beta(beta: &[f32], output_scale: f32, out: &mut [i32]) {
+    for (o, &b) in out.iter_mut().zip(beta) {
+        *o = lround_i32(f64::from(b) / f64::from(output_scale));
+    }
+}
+
+/// A [`QLayerNorm1D`]'s `(output_multiplier, output_shift)` (C++
+/// `buildQLayerNormOutputParams`): [`quantize_multiplier`] of
+/// `1 / (2^28 * output_scale)`, which undoes the Q?.28 of the normalized value
+/// times `gamma`.
+pub fn build_layer_norm_output_params(output_scale: f32) -> (i32, i32) {
+    quantize_multiplier(1.0 / (f64::from(1u32 << 28) * f64::from(output_scale)))
+}
+
+/// A [`QLayerNorm1D`]'s `epsilon_q` (C++ `quantizeLayerNormEpsilon`):
+/// `round(epsilon / input_scale^2)`, at least 1 (also for a scale whose
+/// square is not positive), so a constant row never divides by zero.
+pub fn quantize_layer_norm_epsilon(epsilon: f32, input_scale: f32) -> i32 {
+    let s2 = f64::from(input_scale) * f64::from(input_scale);
+    if s2 <= 0.0 {
+        return 1;
+    }
+    let q = (f64::from(epsilon) / s2).round() as i64;
+    if q < 1 { 1 } else { q as i32 }
+}
+
+/// The fixed sinusoidal positional encoding of "Attention Is All You Need"
+/// for a [`QPositionalEncoding1D`] (C++ `sinusoidalPositionalTable`), in
+/// `f32`: `out[pos * dim + 2i] = sin(pos / 10000^(2i / dim))` and
+/// `out[pos * dim + 2i + 1] = cos(...)`, for `pos < seq_len` and as many
+/// entries as `out` holds. Quantize it onto the table's grid before use.
+pub fn sinusoidal_positional_table(seq_len: usize, dim: usize, out: &mut [f32]) {
+    let positions = (0..seq_len).flat_map(|pos| (0..dim).map(move |i| (pos, i)));
+    for (o, (pos, i)) in out.iter_mut().zip(positions) {
+        let pair = i / 2;
+        let exponent = (2 * pair) as f32 / dim as f32;
+        let denom = 10000.0f32.powf(exponent);
+        let angle = pos as f32 / denom;
+        *o = if i & 1 == 0 { angle.sin() } else { angle.cos() };
+    }
 }
 
 #[cfg(test)]

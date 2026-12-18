@@ -31,6 +31,17 @@ break the API).
   tinymind (C++)'s: an LSTM network predicts the next sample of a sine wave, one step
   ahead and free-running, in round-up Q16.16 and (the float example, feature
   `std`) in `f64` beside it; byte-identical to the C++ examples' output.
+- Transformer building blocks, tinymind (C++)'s `cpp/qlayernorm.hpp`,
+  `cpp/qembedding.hpp` and `cpp/qpositional.hpp`: `int8::QLayerNorm1D`
+  (layer normalization over each row, with its integer inverse square root
+  `int8::inv_sqrt_q30`), `int8::QEmbedding` (a token embedding table,
+  optionally requantized) and `int8::QPositionalEncoding1D` (a positional
+  table added through a `QAdd`), with the host builders
+  `calibration::quantize_layer_norm_gamma`, `quantize_layer_norm_beta`,
+  `build_layer_norm_output_params`, `quantize_layer_norm_epsilon` and
+  `sinusoidal_positional_table` (feature `std`). Checked against the C++ by a
+  random sweep of all five and their builders, and by replaying and fuzzing
+  tinymind (C++)'s layer-norm fuzz harness against the Rust layer.
 - `Tanh` and `Sigmoid` for `QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>`
   (tinymind (C++)'s round-up Q formats with their lookup tables), so the
   networks train in round-up Q16.16 and Q8.8 as the C++ recurrent examples do.

@@ -83,6 +83,9 @@ PORTED=(
   cpp/qlstmsequence.hpp
   cpp/qsvdf.hpp
   cpp/qssm.hpp
+  cpp/qlayernorm.hpp
+  cpp/qembedding.hpp
+  cpp/qpositional.hpp
   cpp/qlayout.hpp
   cpp/qminmax.hpp
   cpp/qresize.hpp

@@ -6,6 +6,7 @@
 //! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
 //! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
 //! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`, `cpp/qssm.hpp`,
+//! `cpp/qlayernorm.hpp`, `cpp/qembedding.hpp`, `cpp/qpositional.hpp`,
 //! `cpp/qlayout.hpp`, `cpp/qminmax.hpp`, `cpp/qprelu.hpp`, `cpp/qresize.hpp`,
 //! `cpp/qbatchmatmul.hpp`, `cpp/qtta.hpp`, `cpp/qfomo.hpp`,
 //! `cpp/qmicrofrontend.hpp` and `cpp/quncertainty.hpp`.
@@ -241,6 +242,19 @@
 //! sequence; their per-channel coefficients ([`SsmCoefficients`]) come from
 //! `calibration::build_ssm_params` and `build_selective_gate_params`.
 //!
+//! # Transformer building blocks
+//!
+//! [`QLayerNorm1D`] normalizes each row of a `[[i8; F]; R]` sequence to zero
+//! mean and unit variance in integer arithmetic (mean and variance rounded,
+//! [`inv_sqrt_q30`] for `1 / sqrt(var + epsilon)` in Q1.30), then scales by a
+//! Q1.14 `gamma`, rescales onto the output grid and adds `beta`. Its
+//! parameters come from `calibration::quantize_layer_norm_gamma`,
+//! `quantize_layer_norm_beta`, `build_layer_norm_output_params` and
+//! `quantize_layer_norm_epsilon`. [`QEmbedding`] looks token ids up in an int8
+//! table (requantized onto another grid if given a [`Requantizer`]), and
+//! [`QPositionalEncoding1D`] adds a positional table through a [`QAdd`]; the
+//! fixed sinusoidal table is `calibration::sinusoidal_positional_table`.
+//!
 //! # Elementwise operators of TensorFlow Lite
 //!
 //! [`QSub`] and [`QSubBroadcast`] are TFLite's SUB, with [`QAdd`]'s fields
@@ -316,9 +330,11 @@ pub(crate) mod compose;
 pub(crate) mod conv;
 pub(crate) mod conv_general;
 pub mod detection;
+pub(crate) mod embedding;
 pub(crate) mod fft;
 pub(crate) mod fomo;
 pub(crate) mod int4;
+pub(crate) mod layernorm;
 pub(crate) mod layout;
 pub(crate) mod matmul;
 pub(crate) mod mel;
@@ -343,12 +359,14 @@ pub use conv::{
     QConv2D, QConv2DPerChannel, QDepthwiseConv2D, QPointwiseConv2D, QPointwiseConv2DPerChannel,
 };
 pub use conv_general::{QConv2DGeneral, QConvTranspose2D};
+pub use embedding::{QEmbedding, QPositionalEncoding1D};
 pub use fft::{QFft1D, QRFft1D};
 pub use fomo::{QFomoDecoder, QFomoDetection, QFomoWorkspace, fomo_to_pixels};
 pub use int4::{
     INT4_UNPACK_MAX_WEIGHTS, QConv2DInt4, QDenseInt4, QDepthwiseConv2DInt4, int4_packed_bytes,
     pack_int4, unpack_int4,
 };
+pub use layernorm::{QLayerNorm1D, inv_sqrt_q30};
 pub use layout::{QSlice, QTranspose};
 pub use matmul::QBatchMatMul;
 pub use mel::{QLogMelSpectrogram, QMelWorkspace, QMfcc};
