@@ -51,6 +51,7 @@ PORTED=(
   examples/har_activity
   examples/air_quality
   examples/elman_temporal_xor
+  examples/gru_xor
   examples/gas_sensor_drift
   examples/logmel_vibration
   examples/vibration_anomaly

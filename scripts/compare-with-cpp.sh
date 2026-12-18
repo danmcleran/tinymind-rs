@@ -465,7 +465,7 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test lstm_sweep >/dev/null 2>
   || { echo "DIFFERENT  lstm Rust vs tests/golden/lstm"; status=1; }
 
 echo "== rnn"
-# tinymind's ElmanNeuralNetwork on short sequences, every weight hashed after
+# tinymind's ElmanNeuralNetwork and GruNeuralNetwork on short sequences, every weight hashed after
 # every step; tests/rnn_sweep.rs checks the Rust network against the committed
 # golden, so the golden must still be what the C++ prints.
 mkdir -p "$TMP/rnn"
@@ -506,6 +506,32 @@ for f in stdout.txt elman_temporal_xor.csv; do
     same "elman_temporal_xor $f (C++ vs tests/golden/elman)"
   else
     echo "DIFFERENT  elman_temporal_xor $f (C++ vs tests/golden/elman)"
+    status=1
+  fi
+done
+
+echo "== gru_xor"
+# Flags from examples/gru_xor/Makefile's release target. The C++ writes its
+# CSVs to the working directory.
+mkdir -p "$TMP/gru_xor/cpp" "$TMP/gru_xor/rust"
+g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/gru_xor/gru_xor" \
+  "$TINYMIND_DIR/examples/gru_xor/gru_xor.cpp" "$TINYMIND_DIR/cpp/lookupTables.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_OSTREAMS=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_HOSTED_RAND=1 \
+  -DTINYMIND_USE_SIGMOID_16_16=1 -DTINYMIND_USE_TANH_16_16=1
+(cd "$TMP/gru_xor/cpp" && ../gru_xor > stdout.txt)
+"$ROOT/target/release/examples/gru_xor" "$TMP/gru_xor/rust" > "$TMP/gru_xor/rust/stdout.txt"
+for f in stdout.txt gru_xor_results.csv gru_xor_decision_surface.csv; do
+  if cmp -s "$TMP/gru_xor/cpp/$f" "$TMP/gru_xor/rust/$f"; then
+    same "gru_xor $f"
+  else
+    echo "DIFFERENT  gru_xor $f"
+    status=1
+  fi
+  if cmp -s "$TMP/gru_xor/cpp/$f" "$ROOT/tests/golden/gru_xor/$f"; then
+    same "gru_xor $f (C++ vs tests/golden/gru_xor)"
+  else
+    echo "DIFFERENT  gru_xor $f (C++ vs tests/golden/gru_xor)"
     status=1
   fi
 done
@@ -2193,6 +2219,10 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp -r "$TMP/har/cpp" "$KEEP_CPP_OUTPUT/har"
   cp -r "$TMP/gas/cpp" "$KEEP_CPP_OUTPUT/gas"
   cp -r "$TMP/airq/cpp" "$KEEP_CPP_OUTPUT/airq"
+  cp -r "$TMP/elman/cpp" "$KEEP_CPP_OUTPUT/elman"
+  cp -r "$TMP/gru_xor/cpp" "$KEEP_CPP_OUTPUT/gru_xor"
+  mkdir -p "$KEEP_CPP_OUTPUT/rnn"
+  cp "$TMP/rnn/stdout.txt" "$KEEP_CPP_OUTPUT/rnn/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/sampling"
   cp "$TMP/sampling/stdout.txt" "$KEEP_CPP_OUTPUT/sampling/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/head"

@@ -5,8 +5,8 @@
 // transfer-function bundle (learning rate 0.15, momentum 0.5, acceleration
 // 0.1), five with SGD and four with its AdamOptimizerFloat and
 // RmsPropOptimizerFloat (learning rate 0.01), plus four LstmNeuralNetwork
-// runs (SGD and Adam) and four ElmanNeuralNetwork runs (SGD, Adam and
-// RMSprop) on short sequences, and hashes every weight after
+// runs (SGD and Adam) and four ElmanNeuralNetwork and four GruNeuralNetwork
+// runs (SGD, Adam and RMSprop) on short sequences, and hashes every weight after
 // every step; scripts/compare-with-cpp.sh
 // rebuilds it and checks the golden is current. tanh and exp come from the
 // platform's math library on both sides (feature `std`), so on a glibc host
@@ -17,7 +17,7 @@
 use std::fmt::Write;
 
 use tinymind::rand::GlibcRand;
-use tinymind::recurrent::{ElmanNetwork, LstmNetwork};
+use tinymind::recurrent::{ElmanNetwork, GruNetwork, LstmNetwork};
 use tinymind::{
     Activation, AdamFloat, Dense, Linear, NeuralNetwork, Optimizer, Relu, RmsPropFloat, Scalar,
     Sgd, Sigmoid, Tanh,
@@ -234,12 +234,12 @@ trait Recurrent<V, const IN: usize, const OUT: usize> {
 }
 
 macro_rules! impl_recurrent {
-    ($net:ident, $($gated:ident)?) => {
-        impl<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>
-            Recurrent<V, IN, OUT> for $net<V, H, O, IN, HID, OUT, Opt>
+    ($net:ident, [$($h:ident)?], $($gated:ident)?) => {
+        impl<V, $($h,)? O, const IN: usize, const HID: usize, const OUT: usize, Opt>
+            Recurrent<V, IN, OUT> for $net<V, $($h,)? O, IN, HID, OUT, Opt>
         where
             V: Float,
-            H: Activation<V>,
+            $($h: Activation<V>,)?
             O: Activation<V>,
             Sigmoid: Activation<V>,
             Tanh: Activation<V>,
@@ -285,8 +285,9 @@ macro_rules! impl_recurrent {
         }
     };
 }
-impl_recurrent!(LstmNetwork, flatten);
-impl_recurrent!(ElmanNetwork,);
+impl_recurrent!(LstmNetwork, [H], flatten);
+impl_recurrent!(ElmanNetwork, [H],);
+impl_recurrent!(GruNetwork, [], flatten);
 
 /// The C++ program's `runRecurrent`: a recurrent network on sequences of 1 to
 /// 12 steps. `make` builds the network from its weight initializer.
@@ -524,6 +525,42 @@ fn float_networks_match_cpp() {
                 init,
                 RmsPropFloat::default(),
             )
+        },
+        &mut out,
+    );
+    // GRU networks (the cells' activations are fixed: sigmoid gates, a tanh
+    // candidate).
+    run_recurrent::<f64, _, 3, 2>(
+        "f64 gru 3-6-2 sigmoid",
+        18,
+        1500,
+        0.15,
+        |init| GruNetwork::<f64, Sigmoid, 3, 6, 2, _>::with_optimizer(init, Sgd),
+        &mut out,
+    );
+    run_recurrent::<f32, _, 2, 2>(
+        "f32 gru 2-4-2 sigmoid",
+        19,
+        1500,
+        0.15,
+        |init| GruNetwork::<f32, Sigmoid, 2, 4, 2, _>::with_optimizer(init, Sgd),
+        &mut out,
+    );
+    run_recurrent::<f64, _, 2, 1>(
+        "f64 gru 2-5-1 linear adam",
+        20,
+        1500,
+        0.01,
+        |init| GruNetwork::<f64, Linear, 2, 5, 1, _>::with_optimizer(init, AdamFloat::default()),
+        &mut out,
+    );
+    run_recurrent::<f32, _, 2, 2>(
+        "f32 gru 2-3-2 sigmoid rmsprop",
+        21,
+        1500,
+        0.01,
+        |init| {
+            GruNetwork::<f32, Sigmoid, 2, 3, 2, _>::with_optimizer(init, RmsPropFloat::default())
         },
         &mut out,
     );

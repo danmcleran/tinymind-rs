@@ -7,7 +7,7 @@ use core::fmt::Write;
 
 use tinymind::optimizer::Optimizer;
 use tinymind::rand::GlibcRand;
-use tinymind::recurrent::ElmanNetwork;
+use tinymind::recurrent::{ElmanNetwork, GruNetwork};
 use tinymind::training::{Scheduled, StepDecay, WeightDecay};
 use tinymind::{
     Activation, Adam, Linear, Q8_8, Q16_16, QValueRoundUp, Relu, Scalar, Sgd, Sigmoid, Tanh,
@@ -77,49 +77,59 @@ trait Net<V: Raw, const IN: usize, const OUT: usize> {
     fn absorb_weights(&self, hash: &mut u32);
 }
 
-impl<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt> Net<V, IN, OUT>
-    for ElmanNetwork<V, H, O, IN, HID, OUT, Opt>
-where
-    V: Raw,
-    H: Activation<V>,
-    O: Activation<V>,
-    Opt: Optimizer<V>,
-{
-    fn reset_state(&mut self) {
-        ElmanNetwork::reset_state(self);
-    }
-    fn feed_forward(&mut self, inputs: &[V; IN]) {
-        ElmanNetwork::feed_forward(self, inputs);
-    }
-    fn calculate_error(&self, targets: &[V; OUT]) -> V {
-        ElmanNetwork::calculate_error(self, targets)
-    }
-    fn train(&mut self, targets: &[V; OUT]) {
-        ElmanNetwork::train(self, targets);
-    }
-    fn learned_values(&self) -> [V; OUT] {
-        ElmanNetwork::learned_values(self)
-    }
-    fn set_learning_rate(&mut self, rate: V) {
-        ElmanNetwork::set_learning_rate(self, rate);
-    }
-    fn set_gradient_clip(&mut self, range: Option<(V, V)>) {
-        ElmanNetwork::set_gradient_clip(self, range);
-    }
-    fn absorb_weights(&self, hash: &mut u32) {
-        let weights = self
-            .input_weights()
-            .into_iter()
-            .flatten()
-            .chain(self.input_bias_weights())
-            .chain(self.recurrent_weights().into_iter().flatten())
-            .chain(self.hidden_weights().into_iter().flatten())
-            .chain(self.hidden_bias_weights());
-        for w in weights {
-            absorb(hash, w.to_raw_i32());
+macro_rules! impl_net {
+    ($net:ident, [$($h:ident)?], $($gated:ident)?) => {
+        impl<V, $($h,)? O, const IN: usize, const HID: usize, const OUT: usize, Opt> Net<V, IN, OUT>
+            for $net<V, $($h,)? O, IN, HID, OUT, Opt>
+        where
+            V: Raw,
+            $($h: Activation<V>,)?
+            O: Activation<V>,
+            Sigmoid: Activation<V>,
+            Tanh: Activation<V>,
+            Opt: Optimizer<V>,
+        {
+            fn reset_state(&mut self) {
+                $net::reset_state(self);
+            }
+            fn feed_forward(&mut self, inputs: &[V; IN]) {
+                $net::feed_forward(self, inputs);
+            }
+            fn calculate_error(&self, targets: &[V; OUT]) -> V {
+                $net::calculate_error(self, targets)
+            }
+            fn train(&mut self, targets: &[V; OUT]) {
+                $net::train(self, targets);
+            }
+            fn learned_values(&self) -> [V; OUT] {
+                $net::learned_values(self)
+            }
+            fn set_learning_rate(&mut self, rate: V) {
+                $net::set_learning_rate(self, rate);
+            }
+            fn set_gradient_clip(&mut self, range: Option<(V, V)>) {
+                $net::set_gradient_clip(self, range);
+            }
+            fn absorb_weights(&self, hash: &mut u32) {
+                let weights = self
+                    .input_weights()
+                    .into_iter()
+                    .flatten()
+                    $(.$gated())?
+                    .chain(self.input_bias_weights().into_iter()$(.$gated())?)
+                    .chain(self.recurrent_weights().into_iter().flatten()$(.$gated())?)
+                    .chain(self.hidden_weights().into_iter().flatten())
+                    .chain(self.hidden_bias_weights());
+                for w in weights {
+                    absorb(hash, w.to_raw_i32());
+                }
+            }
         }
-    }
+    };
 }
+
+impl_net!(ElmanNetwork, [H],);
+impl_net!(GruNetwork, [], flatten);
 
 /// The C++ `QuarterWeights`: `(rand() % (2 * quarter + 1)) - quarter` in int.
 fn quarter_weight<V: Raw>(rng: &mut GlibcRand) -> V {
@@ -215,144 +225,166 @@ fn adam<V: Raw>() -> Adam<V> {
     )
 }
 
-/// The Elman runs (scripts/cpp/rnn_sweep.cpp's `runAll<Elman>`).
-fn elman(out: &mut impl Write) {
-    let k = "elman";
-    // GradientClipByValue<Q8r, 2, 0x80>-style bounds: -1.5 and 2.5.
-    let asymmetric8 = Some((Q8r::from_raw(-384), Q8r::from_raw(640)));
+/// The runs of scripts/cpp/rnn_sweep.cpp's `runAll<Kind>` for one network:
+/// `$net!(H, O, IN, HID, OUT)` names its type (a GRU ignores `H`, as the C++
+/// does).
+macro_rules! runs {
+    ($name:ident, $kind:literal, $net:ident) => {
+        fn $name(out: &mut impl Write) {
+            let k = $kind;
+            // GradientClipByValue<Q8r, 2, 0x80>-style bounds: -1.5 and 2.5.
+            let asymmetric8 = Some((Q8r::from_raw(-384), Q8r::from_raw(640)));
 
-    run::<Q16r, _, 1, 1>(
-        out,
-        k,
-        "q16.16r 1-8-1 tanh/sigmoid clip[-1,1]",
-        1,
-        2000,
-        6553,
-        1,
-        unit(),
-        |w| ElmanNetwork::<_, Tanh, Sigmoid, 1, 8, 1>::new(w),
-    );
-    run::<Q16_16, _, 2, 3>(
-        out,
-        k,
-        "q16.16 2-6-3 tanh/sigmoid",
-        2,
-        2000,
-        0,
-        1,
-        None,
-        |w| ElmanNetwork::<_, Tanh, Sigmoid, 2, 6, 3>::new(w),
-    );
-    run::<Q16_16, _, 2, 2>(
-        out,
-        k,
-        "q16.16 2-5-2 relu/linear clip[-1,1]",
-        3,
-        2000,
-        1 << 10,
-        3,
-        unit(),
-        |w| ElmanNetwork::<_, Relu, Linear, 2, 5, 2>::new(w),
-    );
-    run::<Q8_8, _, 2, 2>(
-        out,
-        k,
-        "q8.8 2-4-2 tanh/sigmoid clip[-1,1]",
-        4,
-        2000,
-        0,
-        1,
-        unit(),
-        |w| ElmanNetwork::<_, Tanh, Sigmoid, 2, 4, 2>::new(w),
-    );
-    run::<Q8r, _, 3, 3>(
-        out,
-        k,
-        "q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5]",
-        5,
-        2000,
-        0,
-        1,
-        asymmetric8,
-        |w| ElmanNetwork::<_, Relu, Sigmoid, 3, 6, 3>::new(w),
-    );
-    run::<Q8r, _, 2, 2>(
-        out,
-        k,
-        "q8.8r 2-3-2 tanh/linear",
-        6,
-        2000,
-        0,
-        2,
-        None,
-        |w| ElmanNetwork::<_, Tanh, Linear, 2, 3, 2>::new(w),
-    );
-    run::<Q16_16, _, 1, 1>(
-        out,
-        k,
-        "q16.16 1-1-1 tanh/sigmoid",
-        7,
-        1000,
-        0,
-        1,
-        None,
-        |w| ElmanNetwork::<_, Tanh, Sigmoid, 1, 1, 1>::new(w),
-    );
-    run::<Q16_16, _, 2, 2>(
-        out,
-        k,
-        "q16.16 2-4-2 tanh/sigmoid adam",
-        8,
-        2000,
-        1 << 11,
-        1,
-        None,
-        |w| ElmanNetwork::<_, Tanh, Sigmoid, 2, 4, 2, _>::with_optimizer(w, adam()),
-    );
-    // Weight decay and a step-decay schedule: lambda 655/65536 = 0.01 and
-    // 0.8 every 300 steps; tinymind's L2WeightDecay (66) with 0.9 every 400
-    // under Adam, round-up.
-    run::<Q16_16, _, 2, 3>(
-        out,
-        k,
-        "q16.16 2-6-3 tanh/sigmoid decay schedule",
-        9,
-        2000,
-        0,
-        1,
-        None,
-        |w| {
-            ElmanNetwork::<_, Tanh, Sigmoid, 2, 6, 3, _>::with_optimizer(
-                w,
-                Scheduled::new(
-                    WeightDecay::new(Sgd, Q16_16::from_raw(655)),
-                    StepDecay::new(300, Q16_16::from_raw(52429)),
-                ),
-            )
-        },
-    );
-    run::<Q16r, _, 2, 2>(
-        out,
-        k,
-        "q16.16r 2-4-2 tanh/sigmoid adam decay schedule",
-        10,
-        2000,
-        1 << 11,
-        1,
-        None,
-        |w| {
-            ElmanNetwork::<_, Tanh, Sigmoid, 2, 4, 2, _>::with_optimizer(
-                w,
-                Scheduled::new(
-                    WeightDecay::new(adam(), Q16r::from_raw(66)),
-                    StepDecay::new(400, Q16r::from_raw(58982)),
-                ),
-            )
-        },
-    );
+            run::<Q16r, _, 1, 1>(
+                out,
+                k,
+                "q16.16r 1-8-1 tanh/sigmoid clip[-1,1]",
+                1,
+                2000,
+                6553,
+                1,
+                unit(),
+                |w| <$net!(Tanh, Sigmoid, 1, 8, 1)>::new(w),
+            );
+            run::<Q16_16, _, 2, 3>(
+                out,
+                k,
+                "q16.16 2-6-3 tanh/sigmoid",
+                2,
+                2000,
+                0,
+                1,
+                None,
+                |w| <$net!(Tanh, Sigmoid, 2, 6, 3)>::new(w),
+            );
+            run::<Q16_16, _, 2, 2>(
+                out,
+                k,
+                "q16.16 2-5-2 relu/linear clip[-1,1]",
+                3,
+                2000,
+                1 << 10,
+                3,
+                unit(),
+                |w| <$net!(Relu, Linear, 2, 5, 2)>::new(w),
+            );
+            run::<Q8_8, _, 2, 2>(
+                out,
+                k,
+                "q8.8 2-4-2 tanh/sigmoid clip[-1,1]",
+                4,
+                2000,
+                0,
+                1,
+                unit(),
+                |w| <$net!(Tanh, Sigmoid, 2, 4, 2)>::new(w),
+            );
+            run::<Q8r, _, 3, 3>(
+                out,
+                k,
+                "q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5]",
+                5,
+                2000,
+                0,
+                1,
+                asymmetric8,
+                |w| <$net!(Relu, Sigmoid, 3, 6, 3)>::new(w),
+            );
+            run::<Q8r, _, 2, 2>(
+                out,
+                k,
+                "q8.8r 2-3-2 tanh/linear",
+                6,
+                2000,
+                0,
+                2,
+                None,
+                |w| <$net!(Tanh, Linear, 2, 3, 2)>::new(w),
+            );
+            run::<Q16_16, _, 1, 1>(
+                out,
+                k,
+                "q16.16 1-1-1 tanh/sigmoid",
+                7,
+                1000,
+                0,
+                1,
+                None,
+                |w| <$net!(Tanh, Sigmoid, 1, 1, 1)>::new(w),
+            );
+            run::<Q16_16, _, 2, 2>(
+                out,
+                k,
+                "q16.16 2-4-2 tanh/sigmoid adam",
+                8,
+                2000,
+                1 << 11,
+                1,
+                None,
+                |w| <$net!(Tanh, Sigmoid, 2, 4, 2)>::with_optimizer(w, adam()),
+            );
+            // Weight decay and a step-decay schedule: lambda 655/65536 = 0.01 and
+            // 0.8 every 300 steps; tinymind's L2WeightDecay (66) with 0.9 every 400
+            // under Adam, round-up.
+            run::<Q16_16, _, 2, 3>(
+                out,
+                k,
+                "q16.16 2-6-3 tanh/sigmoid decay schedule",
+                9,
+                2000,
+                0,
+                1,
+                None,
+                |w| {
+                    <$net!(Tanh, Sigmoid, 2, 6, 3)>::with_optimizer(
+                        w,
+                        Scheduled::new(
+                            WeightDecay::new(Sgd, Q16_16::from_raw(655)),
+                            StepDecay::new(300, Q16_16::from_raw(52429)),
+                        ),
+                    )
+                },
+            );
+            run::<Q16r, _, 2, 2>(
+                out,
+                k,
+                "q16.16r 2-4-2 tanh/sigmoid adam decay schedule",
+                10,
+                2000,
+                1 << 11,
+                1,
+                None,
+                |w| {
+                    <$net!(Tanh, Sigmoid, 2, 4, 2)>::with_optimizer(
+                        w,
+                        Scheduled::new(
+                            WeightDecay::new(adam(), Q16r::from_raw(66)),
+                            StepDecay::new(400, Q16r::from_raw(58982)),
+                        ),
+                    )
+                },
+            );
+        }
+    };
 }
+
+macro_rules! elman_net {
+    ($h:ident, $o:ident, $i:literal, $hid:literal, $out:literal) => {
+        ElmanNetwork<_, $h, $o, $i, $hid, $out, _>
+    };
+}
+
+macro_rules! gru_net {
+    ($h:ident, $o:ident, $i:literal, $hid:literal, $out:literal) => {
+        GruNetwork<_, $o, $i, $hid, $out, _>
+    };
+}
+
+runs!(elman, "elman", elman_net);
+runs!(gru, "gru", gru_net);
 
 /// Write the sweep's report (tests/golden/rnn/stdout.txt).
 pub fn report(out: &mut impl Write) {
     elman(out);
+    gru(out);
 }

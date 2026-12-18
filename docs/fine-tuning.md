@@ -1,7 +1,7 @@
 ---
 title: Fine-tuning on the device
 layout: default
-nav_order: 12
+nav_order: 13
 ---
 
 # Fine-tuning on the device

@@ -2,12 +2,12 @@
 """Render the example plots for the docs site: xor in both formats, iris,
 the handwritten digits, energy efficiency, anomaly detection, the int8 GBDT, the int8 state space, the Q-learning and deep
 Q-network mazes, the LSTM activity classifier, the air-quality forecaster, the
-Elman temporal XOR and
+Elman temporal XOR, the GRU XOR and
 the gas sensor drift example, the log-mel front end and the vibration anomaly
 detector.
 
 Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `state_space_int8`, `maze`,
-`dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `gas_sensor_drift`, `logmel_vibration`
+`dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `gru_xor`, `gas_sensor_drift`, `logmel_vibration`
 and `vibration_anomaly` examples (which, except anomaly, write byte-identical output to the C++ examples), then draws the learning curve and decision surface with tinymind's
 own plotting style (`examples/plotting/tinymind_plot.py`, imported read-only
 from TINYMIND_DIR, default ../tinymind). Writes PNGs to docs/assets/plots/.
@@ -40,6 +40,7 @@ ANOMALY = os.path.join(ROOT, "target", "release", "examples", "anomaly")
 GBDT = os.path.join(ROOT, "target", "release", "examples", "gbdt_tabular_int8")
 STATE_SPACE = os.path.join(ROOT, "target", "release", "examples", "state_space_int8")
 ELMAN = os.path.join(ROOT, "target", "release", "examples", "elman_temporal_xor")
+GRU_XOR = os.path.join(ROOT, "target", "release", "examples", "gru_xor")
 MAZE = os.path.join(ROOT, "target", "release", "examples", "maze")
 DQN_MAZE = os.path.join(ROOT, "target", "release", "examples", "dqn_maze")
 HAR = os.path.join(ROOT, "target", "release", "examples", "har_activity")
@@ -358,6 +359,39 @@ def elman(out_dir, png):
              "MLP (no memory)": [float(r["mlp"]) for r in rows]},
             xlabel="timestep", ylabel="output / target", markers=True)
     ax.axhline(0.5, color="#999999", linewidth=0.8, linestyle="--", zorder=0)
+    tp.finish(fig, png, show=False)
+
+
+def gru_xor(out_dir, png):
+    """The two figures tinymind's examples/gru_xor/plot.py draws, side by side:
+    the four-case XOR error through training and the decision surface."""
+    curve, _ = tp.read_csv(os.path.join(out_dir, "gru_xor_results.csv"))
+    surf, _ = tp.read_csv(os.path.join(out_dir, "gru_xor_decision_surface.csv"))
+    prob = surf["prob"]
+    g = int(round(len(prob) ** 0.5))
+    grid = [[0.0] * g for _ in range(g)]
+    for k in range(len(prob)):
+        grid[k // g][k % g] = prob[k]
+
+    tp.apply_style()
+    fig, (ax1, ax2) = tp.plt.subplots(1, 2, figsize=(12, 4.8))
+    fig.suptitle("tinymind-rs: GRU XOR (2->8->1, round-up Q16.16, state reset per sample)",
+                 fontsize=14, fontweight="bold")
+    tp.line(ax1, curve["iteration"], {"4-case XOR error": curve["xor_error"]},
+            xlabel="training iteration", ylabel="average |error|")
+    ax1.set_title("learning curve", fontsize=10, color=tp.MUTED)
+    im = ax2.imshow(grid, origin="lower", extent=(0, 1, 0, 1),
+                    cmap="RdBu_r", vmin=0.0, vmax=1.0, aspect="auto")
+    axis = [i / (g - 1) for i in range(g)]
+    ax2.contour(axis, axis, grid, levels=[0.5], colors=tp.FG, linewidths=1.5)
+    for (cx, cy, lbl) in [(0, 0, 0), (0, 1, 1), (1, 0, 1), (1, 1, 0)]:
+        ax2.scatter([cx], [cy], s=160, edgecolor="white", linewidth=1.5,
+                    color=("#C44E52" if lbl else "#4C72B0"), zorder=5)
+    ax2.set_xlabel("x0")
+    ax2.set_ylabel("x1")
+    ax2.set_title("decision surface", fontsize=10, color=tp.MUTED)
+    fig.colorbar(im, ax=ax2, fraction=0.046, pad=0.04, label="P(XOR=1)")
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
     tp.finish(fig, png, show=False)
 
 
@@ -1345,7 +1379,7 @@ def tflite_micro_speech(out_dir, png):
 
 
 def main():
-    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, ELMAN, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
+    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, ELMAN, GRU_XOR, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
                                            LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
                                            TFLITE_MNV3, TFLITE_STREAMING, TFLITE_FOMO, TFLITE_MICRO_SPEECH,
                                            ON_DEVICE_TRAINING)):
@@ -1400,6 +1434,11 @@ def main():
         subprocess.run([ELMAN, tmp], check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "elman_temporal_xor.png")
         elman(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([GRU_XOR, tmp], check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "gru_xor.png")
+        gru_xor(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([MAZE, tmp], check=True, stdout=subprocess.DEVNULL)

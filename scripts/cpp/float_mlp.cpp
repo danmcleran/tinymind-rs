@@ -15,12 +15,13 @@
 // 3-6-2 ReLU/linear regression in double; then four with tinymind's
 // AdamOptimizerFloat and RmsPropOptimizerFloat, attached as nn_unit_test.cpp
 // attaches them (the bundle with an OptimizerPolicyType typedef); last, four
-// LstmNeuralNetwork and four ElmanNeuralNetwork runs (see runRecurrent).
+// LstmNeuralNetwork, four ElmanNeuralNetwork and four GruNeuralNetwork runs
+// (see runRecurrent).
 // Weights start from
 // rand() / RAND_MAX - 0.5 (glibc rand, seeded per configuration). Built with
 // -ffp-contract=off: a compiler that fuses multiply-adds would change the
 // sums. tests/float_mlp.rs repeats every step with tinymind::NeuralNetwork and
-// tinymind::recurrent::{LstmNetwork, ElmanNetwork} over f32/f64; tests/golden/float_mlp/stdout.txt is this program's output.
+// tinymind::recurrent::{LstmNetwork, ElmanNetwork, GruNetwork} over f32/f64; tests/golden/float_mlp/stdout.txt is this program's output.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -369,8 +370,8 @@ static void run(const char* name, const size_t (&sizes)[L], const unsigned seed,
     }
 }
 
-// The recurrent networks: tinymind's LSTM (four gates per hidden cell) and
-// Elman (one) networks, with one hidden layer.
+// The recurrent networks: tinymind's LSTM (four gates per hidden cell), GRU
+// (three) and Elman (one) networks, with one hidden layer.
 struct Lstm
 {
     static const size_t Gates = 4;
@@ -388,6 +389,16 @@ struct Elman
     struct Net
     {
         typedef tinymind::ElmanNeuralNetwork<V, IN, HID, OUT, TF> type;
+    };
+};
+
+struct Gru
+{
+    static const size_t Gates = 3;
+    template<typename V, size_t IN, size_t HID, size_t OUT, typename TF>
+    struct Net
+    {
+        typedef tinymind::GruNeuralNetwork<V, IN, tinymind::HiddenLayers<HID>, OUT, TF> type;
     };
 };
 
@@ -511,5 +522,15 @@ int main()
                  tinymind::AdamOptimizerFloat>("f64 elman 2-5-1 relu/linear adam", 16, 1500);
     runRecurrent<Elman, float, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 2, 3, 2,
                  tinymind::RmsPropOptimizerFloat>("f32 elman 2-3-2 tanh/sigmoid rmsprop", 17, 1500);
+    // GRU networks (sigmoid gates and a tanh candidate whatever the bundle's
+    // hidden activation).
+    runRecurrent<Gru, double, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 3, 6, 2>(
+        "f64 gru 3-6-2 sigmoid", 18, 1500);
+    runRecurrent<Gru, float, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 2, 4, 2>(
+        "f32 gru 2-4-2 sigmoid", 19, 1500);
+    runRecurrent<Gru, double, tinymind::TanhActivationPolicy, tinymind::LinearActivationPolicy, 2, 5, 1,
+                 tinymind::AdamOptimizerFloat>("f64 gru 2-5-1 linear adam", 20, 1500);
+    runRecurrent<Gru, float, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 2, 3, 2,
+                 tinymind::RmsPropOptimizerFloat>("f32 gru 2-3-2 sigmoid rmsprop", 21, 1500);
     return 0;
 }
