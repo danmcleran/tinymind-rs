@@ -1,0 +1,7 @@
+Training LSTM on sinusoid (20 samples/period, Q16.16)...
+Training complete. One-step RMS error on the training signal (last epoch): 0.00751968
+Held-out signal (phase shifted by 0.5 sample), 40 steps:
+  one-step RMS error:    0.00755059
+  persistence baseline:  0.110616
+  free-run RMS error:    0.0111048
+Prediction written to lstm_sinusoid.csv

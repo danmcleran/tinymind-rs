@@ -27,6 +27,10 @@ break the API).
   `GRU_GATE_RESET` and `GRU_GATE_CANDIDATE`. Checked against the C++ by the
   same ten-configuration sweep as the Elman network, four `f32`/`f64`
   networks, and the new `gru_xor` example, byte-identical to tinymind (C++)'s.
+- The `lstm_sinusoid` and `lstm_sinusoid_float` examples, ports of
+  tinymind (C++)'s: an LSTM network predicts the next sample of a sine wave, one step
+  ahead and free-running, in round-up Q16.16 and (the float example, feature
+  `std`) in `f64` beside it; byte-identical to the C++ examples' output.
 - `Tanh` and `Sigmoid` for `QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>`
   (tinymind (C++)'s round-up Q formats with their lookup tables), so the
   networks train in round-up Q16.16 and Q8.8 as the C++ recurrent examples do.

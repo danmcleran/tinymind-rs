@@ -1,0 +1,7 @@
+Training Q16.16 LSTM on sinusoid (20 samples/period)...
+Training double LSTM on sinusoid...
+double one-step RMS error: 0.00582026
+double free-run RMS error: 0.0141758
+Q16.16 one-step RMS error: 0.00440964
+Q16.16 free-run RMS error: 0.0115647
+Prediction written to lstm_sinusoid_float.csv

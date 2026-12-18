@@ -59,6 +59,11 @@ required-features = ["std"]
 name = "state_space_int8"
 required-features = ["std"]
 
+# The f64 network's tanh, sigmoid and the f64 LSTM need std (or libm).
+[[example]]
+name = "lstm_sinusoid_float"
+required-features = ["std"]
+
 [[example]]
 name = "kws_cortex_m_int8"
 required-features = ["std"]

@@ -19,7 +19,7 @@ what to port next, and update it when a step is done.
   merged when green (release needs his go-ahead):
   1a. `ElmanNetwork` + `elman_temporal_xor` (done: recurrent.md "ElmanNetwork");
   1b. trainable GRU + `gru_xor` (done: recurrent.md "GruNetwork");
-  1c. `lstm_sinusoid`;
+  1c. `lstm_sinusoid` + `lstm_sinusoid_float` (done: recurrent.md "LSTM sinusoid");
   2a. layer norm, embedding, positional encoding; 2b. attention (plain,
   softmax, causal, multi-head, KV cache); 2c. cross-attention; 2d. the
   transformer_encoder, encoder_stack, seq2seq and tiny_generate examples;

@@ -112,6 +112,8 @@ cargo run --release --example optical_digits   # args: [out_dir] [data dir, defa
 cargo run --release --example air_quality      # args: [out_dir] [epoch limit, default 15000; stops after 28] [learning rate]
 cargo run --release --example elman_temporal_xor   # args: [out_dir]
 cargo run --release --example gru_xor          # args: [out_dir] [learning rate, default 0.5] [momentum, default 0.9]
+cargo run --release --example lstm_sinusoid    # args: [out_dir]
+cargo run --release --features std --example lstm_sinusoid_float   # args: [out_dir]
 cargo run --release --features std --example int8_xor   # args: [out_dir]
 cargo run --release --features std --example logmel_vibration   # args: [out_dir]
 cargo run --release --features std --example vibration_anomaly  # args: [out_dir] [machine seed, default 11]
@@ -163,6 +165,7 @@ The third column is the notes file in `.claude/rules/`.
 | (same, `QNetwork`), `examples/dqn_maze.rs`, `examples/common/dqn_maze_driver.rs` | `cpp/qlearn.hpp` (`QValueNeuralNetworkPolicy`), `examples/dqn_maze` | `qlearn.md` |
 | `src/recurrent.rs`, `examples/har_activity.rs`, `examples/common/har_driver.rs` | `cpp/neuralnet.hpp` (`LstmNeuralNetwork`, `LstmHiddenLayer`, `TrainableLstmHiddenLayerNeuron`, `ChainBackPropagationThruTimePolicy` and the recurrent chain calculators), `examples/har_activity` | `recurrent.md` |
 | `examples/air_quality.rs`, `examples/common/airq_driver.rs`, `tests/airq_golden.rs` | `examples/air_quality/air_quality.cpp` | `recurrent.md` |
+| `examples/lstm_sinusoid.rs`, `examples/lstm_sinusoid_float.rs`, `examples/common/sinusoid_driver.rs`, `tests/sinusoid_golden.rs` | `examples/lstm_sinusoid/lstm_sinusoid.cpp`, `examples/lstm_sinusoid_float/lstm_sinusoid_float.cpp` | `recurrent.md` |
 | (same, `ElmanNetwork`), `examples/elman_temporal_xor.rs`, `examples/common/elman_driver.rs`, `tests/elman_golden.rs`, `tests/rnn_sweep.rs`, `tests/sweeps/rnn.rs`, `scripts/cpp/rnn_sweep.cpp`; `Tanh`/`Sigmoid` for `QValueRoundUp` | `cpp/neuralnet.hpp` (`ElmanNeuralNetwork`, `RecurrentHiddenLayerConfig`), `examples/elman_temporal_xor` | `recurrent.md` |
 | (same, `GruNetwork`), `examples/gru_xor.rs`, `examples/common/gru_xor_driver.rs`, `tests/gru_xor_golden.rs` | `cpp/neuralnet.hpp` (`GruNeuralNetwork`, `GruHiddenLayer`, `TrainableGruHiddenLayerNeuron`), `examples/gru_xor` | `recurrent.md` |
 | `src/head.rs`, `examples/gas_sensor_drift.rs`, `examples/common/gas_driver.rs`, `tests/head_sweep.rs`, `scripts/cpp/head_sweep.cpp` | `cpp/densehead.hpp`, `cpp/prototypehead.hpp`, `examples/gas_sensor_drift` | `core.md` |

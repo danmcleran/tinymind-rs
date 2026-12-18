@@ -536,6 +536,44 @@ for f in stdout.txt gru_xor_results.csv gru_xor_decision_surface.csv; do
   fi
 done
 
+echo "== lstm_sinusoid, lstm_sinusoid_float"
+# Flags from each example's Makefile release target (the float one adds
+# TINYMIND_ENABLE_FLOAT), with -ffp-contract=off as for har_activity: the
+# signal is double sin(), the float network all double arithmetic. The C++
+# writes its CSV to the working directory.
+for ex in lstm_sinusoid lstm_sinusoid_float; do
+  mkdir -p "$TMP/$ex/cpp" "$TMP/$ex/rust"
+  float_flag=""
+  [ "$ex" = lstm_sinusoid_float ] && float_flag="-DTINYMIND_ENABLE_FLOAT=1"
+  g++ -g -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/$ex/$ex" \
+    "$TINYMIND_DIR/examples/$ex/$ex.cpp" "$TINYMIND_DIR/cpp/lookupTables.cpp" \
+    -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+    -DTINYMIND_ENABLE_OSTREAMS=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_HOSTED_RAND=1 \
+    -DTINYMIND_USE_SIGMOID_16_16=1 -DTINYMIND_USE_TANH_16_16=1 $float_flag
+  (cd "$TMP/$ex/cpp" && "../$ex" > stdout.txt)
+  "$ROOT/target/release/examples/$ex" "$TMP/$ex/rust" > "$TMP/$ex/rust/stdout.txt"
+  # Golden names in tests/golden/sinusoid/: the float example's stdout is
+  # float_stdout.txt.
+  golden_stdout=stdout.txt
+  [ "$ex" = lstm_sinusoid_float ] && golden_stdout=float_stdout.txt
+  for f in stdout.txt "$ex.csv"; do
+    if cmp -s "$TMP/$ex/cpp/$f" "$TMP/$ex/rust/$f"; then
+      same "$ex $f"
+    else
+      echo "DIFFERENT  $ex $f"
+      status=1
+    fi
+    g="$f"
+    [ "$f" = stdout.txt ] && g="$golden_stdout"
+    if cmp -s "$TMP/$ex/cpp/$f" "$ROOT/tests/golden/sinusoid/$g"; then
+      same "$ex $f (C++ vs tests/golden/sinusoid/$g)"
+    else
+      echo "DIFFERENT  $ex $f (C++ vs tests/golden/sinusoid/$g)"
+      status=1
+    fi
+  done
+done
+
 echo "== har_activity"
 mkdir -p "$TMP/har/cpp" "$TMP/har/rust"
 # Flags from examples/har_activity/Makefile's release target, plus
@@ -2221,6 +2259,10 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp -r "$TMP/airq/cpp" "$KEEP_CPP_OUTPUT/airq"
   cp -r "$TMP/elman/cpp" "$KEEP_CPP_OUTPUT/elman"
   cp -r "$TMP/gru_xor/cpp" "$KEEP_CPP_OUTPUT/gru_xor"
+  mkdir -p "$KEEP_CPP_OUTPUT/sinusoid"
+  cp "$TMP/lstm_sinusoid/cpp/"{stdout.txt,lstm_sinusoid.csv} "$KEEP_CPP_OUTPUT/sinusoid/"
+  cp "$TMP/lstm_sinusoid_float/cpp/lstm_sinusoid_float.csv" "$KEEP_CPP_OUTPUT/sinusoid/"
+  cp "$TMP/lstm_sinusoid_float/cpp/stdout.txt" "$KEEP_CPP_OUTPUT/sinusoid/float_stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/rnn"
   cp "$TMP/rnn/stdout.txt" "$KEEP_CPP_OUTPUT/rnn/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/sampling"

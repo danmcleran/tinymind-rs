@@ -1,7 +1,7 @@
 ---
 title: Q-format in Rust
 layout: default
-nav_order: 25
+nav_order: 26
 ---
 
 # Q-format in Rust

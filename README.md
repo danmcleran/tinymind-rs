@@ -216,6 +216,8 @@ cargo run --release --example har_activity -- output         # LSTM: classify ac
 cargo run --release --example air_quality -- output          # LSTM: forecast the next hour of a pollutant series
 cargo run --release --example elman_temporal_xor -- output   # Elman vs feed-forward on a task that needs memory
 cargo run --release --example gru_xor -- output              # a GRU network learns XOR, its state cleared per sample
+cargo run --release --example lstm_sinusoid -- output        # an LSTM network predicts a sine wave, then free-runs
+cargo run --release --features std --example lstm_sinusoid_float -- output   # the same LSTM in Q16.16 and f64
 cargo run --release --example gas_sensor_drift -- output     # sensor drift, then on-device fine-tuning from a few samples
 cargo run --release --features std --example logmel_vibration -- output   # fixed-point log-mel and MFCCs of a vibration recording vs float
 cargo run --release --features std --example vibration_anomaly -- output  # learn normal vibration on the device, then flag faults
@@ -269,7 +271,12 @@ It writes `elman_temporal_xor.csv`. The `gru_xor` example trains a 2-8-1 GRU
 network on XOR in round-up Q16.16, clearing its state before every sample; it
 takes an optional output directory, learning rate and momentum (defaults 0.5
 and 0.9) and writes `gru_xor_results.csv` (the four-case error every 500
-samples) and `gru_xor_decision_surface.csv`. The
+samples) and `gru_xor_decision_surface.csv`. The `lstm_sinusoid` example
+trains a 1-16-1 LSTM network in round-up Q16.16 to predict the next sample of
+a sine wave, then predicts a copy shifted by half a sample, one step ahead and
+free-running on its own outputs; it writes `lstm_sinusoid.csv`.
+`lstm_sinusoid_float` (feature `std`) trains the same network in Q16.16 and
+in `f64` and writes `lstm_sinusoid_float.csv`. The
 `gas_sensor_drift` example trains a 128-32-6 Q16.16 network on the first of 10
 batches of a synthetic 16-sensor gas array whose sensors drift, shows the
 accuracy falling batch by batch, then splits the network into a frozen
@@ -431,6 +438,7 @@ set.
 | `examples/air_quality.rs` | `examples/air_quality/air_quality.cpp` |
 | `examples/elman_temporal_xor.rs` | `examples/elman_temporal_xor/elman_temporal_xor.cpp` |
 | `examples/gru_xor.rs` | `examples/gru_xor/gru_xor.cpp` |
+| `examples/lstm_sinusoid.rs`, `examples/lstm_sinusoid_float.rs` | `examples/lstm_sinusoid/lstm_sinusoid.cpp`, `examples/lstm_sinusoid_float/lstm_sinusoid_float.cpp` |
 | `src/head.rs` | `cpp/densehead.hpp`, `cpp/prototypehead.hpp`: head-only fine-tuning, a trainable dense head (`DenseHead`, softmax cross-entropy or squared error) and a nearest-class-mean head (`PrototypeHead`, squared Euclidean or Manhattan distance) on top of a frozen model |
 | `examples/gas_sensor_drift.rs` | `examples/gas_sensor_drift/gas_sensor_drift.cpp` |
 | `examples/logmel_vibration.rs` | `examples/logmel_vibration/logmel_vibration.cpp` |
@@ -509,7 +517,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   air_quality against
   `tests/golden/airq/`, `tests/elman_golden.rs` for elman_temporal_xor against
   `tests/golden/elman/`, `tests/gru_xor_golden.rs` for gru_xor against
-  `tests/golden/gru_xor/`, `tests/gas_golden.rs` for
+  `tests/golden/gru_xor/`, `tests/sinusoid_golden.rs` for lstm_sinusoid and
+  lstm_sinusoid_float against `tests/golden/sinusoid/`, `tests/gas_golden.rs` for
   gas_sensor_drift (training, the drift curve and every adaptation method)
   against `tests/golden/gas/`, `tests/logmel_golden.rs` for logmel_vibration
   against `tests/golden/logmel/`, `tests/vibration_golden.rs` for
@@ -923,9 +932,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++)'s on 504 and 48 calibrations; `test_ops.py` checks PAD, MUL and
   CONCATENATION on generated models against TFLite's reference kernels (LiteRT).
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
-  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8) with the flags their
+  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (338 checks today, including
+  example does, runs both sides, and compares every output file (346 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

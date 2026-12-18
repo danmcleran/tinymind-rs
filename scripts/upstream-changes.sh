@@ -52,6 +52,8 @@ PORTED=(
   examples/air_quality
   examples/elman_temporal_xor
   examples/gru_xor
+  examples/lstm_sinusoid
+  examples/lstm_sinusoid_float
   examples/gas_sensor_drift
   examples/logmel_vibration
   examples/vibration_anomaly
