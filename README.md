@@ -63,8 +63,8 @@ break it. What it covers:
   covariance matrices).
 - **Other models:** quantized decision trees and gradient-boosted ensembles
   (over a node pool, or packed as tinymind (C++)'s compact policy packs them),
-  Q-learning (tabular or with a deep Q-network), and recurrent networks: LSTM
-  (in Q16.16, Q8.8, `f32` or `f64`) and Elman.
+  Q-learning (tabular or with a deep Q-network), and recurrent networks: LSTM,
+  GRU and Elman (in Q16.16, Q8.8, `f32` or `f64`).
 
 The library is `no_std` by default. The `std` feature adds host-side calibration
 helpers (`int8::calibration`, `int16x8::calibration`) that turn float scales into
@@ -215,6 +215,7 @@ cargo run --release --example dqn_maze -- output             # the same maze, le
 cargo run --release --example har_activity -- output         # LSTM: classify accelerometer windows into four activities
 cargo run --release --example air_quality -- output          # LSTM: forecast the next hour of a pollutant series
 cargo run --release --example elman_temporal_xor -- output   # Elman vs feed-forward on a task that needs memory
+cargo run --release --example gru_xor -- output              # a GRU network learns XOR, its state cleared per sample
 cargo run --release --example gas_sensor_drift -- output     # sensor drift, then on-device fine-tuning from a few samples
 cargo run --release --features std --example logmel_vibration -- output   # fixed-point log-mel and MFCCs of a vibration recording vs float
 cargo run --release --features std --example vibration_anomaly -- output  # learn normal vibration on the device, then flag faults
@@ -264,7 +265,11 @@ rate, and writes `airq_loss.csv` and `airq_forecast.csv`. The
 network of the same shape, both in round-up Q16.16, on a bit stream whose
 target is each bit XOR the previous one; only the Elman network remembers the
 previous bit (100% held-out accuracy against the feed-forward network's 51%).
-It writes `elman_temporal_xor.csv`. The
+It writes `elman_temporal_xor.csv`. The `gru_xor` example trains a 2-8-1 GRU
+network on XOR in round-up Q16.16, clearing its state before every sample; it
+takes an optional output directory, learning rate and momentum (defaults 0.5
+and 0.9) and writes `gru_xor_results.csv` (the four-case error every 500
+samples) and `gru_xor_decision_surface.csv`. The
 `gas_sensor_drift` example trains a 128-32-6 Q16.16 network on the first of 10
 batches of a synthetic 16-sensor gas array whose sensors drift, shows the
 accuracy falling batch by batch, then splits the network into a frozen
@@ -421,10 +426,11 @@ set.
 | `src/qlearn.rs` | `cpp/qlearn.hpp`: Q-learning (`QLearner` with `ArgMaxPolicy` and `DefaultLearningPolicy`), its Q values in a `QTable` (`QValueTablePolicy`) or a deep Q-network, `QNetwork` (`QValueNeuralNetworkPolicy`) |
 | `examples/maze.rs` | `examples/maze/maze.cpp`, `mazelearner.h` |
 | `examples/dqn_maze.rs` | `examples/dqn_maze/dqn_maze.cpp`, `dqn_mazelearner.h` |
-| `src/recurrent.rs` | `cpp/neuralnet.hpp` (`LstmNeuralNetwork`, `ElmanNeuralNetwork`): an LSTM network (`LstmNetwork`) and an Elman network (`ElmanNetwork`) with one hidden layer, trained one step back in time with SGD with momentum, Adam or RMSprop and optional gradient clipping, and `output_pre_activations` and `predicted_class` |
+| `src/recurrent.rs` | `cpp/neuralnet.hpp` (`LstmNeuralNetwork`, `GruNeuralNetwork`, `ElmanNeuralNetwork`): an LSTM network (`LstmNetwork`), a GRU network (`GruNetwork`) and an Elman network (`ElmanNetwork`) with one hidden layer, trained one step back in time with SGD with momentum, Adam or RMSprop and optional gradient clipping, and `output_pre_activations` and `predicted_class` |
 | `examples/har_activity.rs` | `examples/har_activity/har_activity.cpp` |
 | `examples/air_quality.rs` | `examples/air_quality/air_quality.cpp` |
 | `examples/elman_temporal_xor.rs` | `examples/elman_temporal_xor/elman_temporal_xor.cpp` |
+| `examples/gru_xor.rs` | `examples/gru_xor/gru_xor.cpp` |
 | `src/head.rs` | `cpp/densehead.hpp`, `cpp/prototypehead.hpp`: head-only fine-tuning, a trainable dense head (`DenseHead`, softmax cross-entropy or squared error) and a nearest-class-mean head (`PrototypeHead`, squared Euclidean or Manhattan distance) on top of a frozen model |
 | `examples/gas_sensor_drift.rs` | `examples/gas_sensor_drift/gas_sensor_drift.cpp` |
 | `examples/logmel_vibration.rs` | `examples/logmel_vibration/logmel_vibration.cpp` |
@@ -482,8 +488,8 @@ set.
 | `examples/imported_onnx.rs` | five models written by the ONNX importer (two residual networks) and four int4 and 16x8 variants, checked against tinymind (C++)'s ONNX importer + C++ runtime and its code generator |
 
 Everything else in tinymind (C++) is not ported: other Q
-formats, unsigned and 8/64-bit storage, the other activations, the trainable GRU
-network and recurrent networks with more than one hidden layer,
+formats, unsigned and 8/64-bit storage, the other activations, recurrent
+networks with more than one hidden layer,
 the int8 quantization tiers, SIMD backends, and so on.
 
 ## How equivalence is proven
@@ -502,7 +508,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   har_activity against `tests/golden/har/`, `tests/airq_golden.rs` for
   air_quality against
   `tests/golden/airq/`, `tests/elman_golden.rs` for elman_temporal_xor against
-  `tests/golden/elman/`, `tests/gas_golden.rs` for
+  `tests/golden/elman/`, `tests/gru_xor_golden.rs` for gru_xor against
+  `tests/golden/gru_xor/`, `tests/gas_golden.rs` for
   gas_sensor_drift (training, the drift curve and every adaptation method)
   against `tests/golden/gas/`, `tests/logmel_golden.rs` for logmel_vibration
   against `tests/golden/logmel/`, `tests/vibration_golden.rs` for
@@ -824,13 +831,14 @@ the int8 quantization tiers, SIMD backends, and so on.
   cells; sigmoid or linear outputs; gradient clipping; Adam; weight decay and
   a step-decay schedule), hashing the
   outputs and every weight after every step of sequences with state resets;
-  `tests/float_mlp.rs` does the same for four `f32` and `f64` LSTM networks
-  and four Elman networks.
-- `tests/rnn_sweep.rs` does the same for the Elman network against
-  tinymind (C++)'s `ElmanNeuralNetwork` in ten configurations (Q16.16 and
-  Q8.8, each with truncating and round-up multiplies; tanh or ReLU hidden
-  layers; sigmoid or linear outputs; symmetric and asymmetric gradient
-  clipping; Adam; weight decay and a step-decay schedule).
+  `tests/float_mlp.rs` does the same for four `f32` and `f64` LSTM networks,
+  four Elman and four GRU networks.
+- `tests/rnn_sweep.rs` does the same for the Elman and GRU networks against
+  tinymind (C++)'s `ElmanNeuralNetwork` and `GruNeuralNetwork` in ten
+  configurations each (Q16.16 and Q8.8, each with truncating and round-up
+  multiplies; tanh or ReLU hidden layers for Elman; sigmoid or linear
+  outputs; symmetric and asymmetric gradient clipping; Adam; weight decay
+  and a step-decay schedule).
 - `tests/scheduled_sampling.rs` checks `ScheduledSampling` against
   tinymind (C++)'s on eight decay lengths (how often it picks the true value in
   each quarter of the window, the ratio, and that it draws no random number
@@ -915,9 +923,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++)'s on 504 and 48 calibrations; `test_ops.py` checks PAD, MUL and
   CONCATENATION on generated models against TFLite's reference kernels (LiteRT).
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
-  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8) with the flags their
+  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (332 checks today, including
+  example does, runs both sides, and compares every output file (338 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -936,8 +944,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   too), pooling (padded too), addition and multiplication (broadcast and in
   place too), padding and concatenation (in slices too), the
   tables, the softmax, the int8 LSTM and GRU cells, both FFTs (for any samples
-  and twiddle tables), the trees, the Q-learner, the deep Q-network and the LSTM
-  and Elman networks never panic, that a packed tree that passes its validity check
+  and twiddle tables), the trees, the Q-learner, the deep Q-network and the LSTM,
+  Elman and GRU networks never panic, that a packed tree that passes its validity check
   always ends at one of its leaves, that small Q8.8 fine-tuning heads never panic and keep every
   class count within its cap, that the softmax's exp stays in [0, 1] and is 0
   at or below -6, that pooling's divide rounds half away from zero, that the FFT's

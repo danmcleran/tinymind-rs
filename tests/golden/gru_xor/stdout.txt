@@ -1,0 +1,6 @@
+GRU XOR training complete. Final 4-case XOR error: 0.065815
+  0 ^ 0 = 0  pred=0.0468445  ok
+  0 ^ 1 = 1  pred=0.932739  ok
+  1 ^ 0 = 1  pred=0.934433  ok
+  1 ^ 1 = 0  pred=0.0835876  ok
+4/4 patterns classified correctly.

@@ -40,7 +40,12 @@ for core in ${CORES:-m4 m0}; do
     done
     [ -f src/gen/person.rs ] && default="$default person person-all person-rows"
   fi
-  for wl in ${WORKLOADS:-$default}; do
+  workloads=" ${WORKLOADS:-$default} "
+  # The whole sweeps image passed QEMU's 2 MB of nRF51 flash at opt 3 when
+  # the GRU sweep joined it (2026-12-18), so the M0 runs its two halves as
+  # separate images, as the F411 does.
+  [ "$core" = m0 ] && workloads="${workloads/ sweeps / sweeps-a sweeps-b }"
+  for wl in $workloads; do
     for opt in ${OPTS:-3 s z}; do
       name="$core-$wl-O$opt"
       log="$OUT/$name.txt"

@@ -64,3 +64,15 @@ f64 elman 2-5-1 relu/linear adam step=750 error= 3FCD7288A8EEFB8C hash=0x308EC09
 f64 elman 2-5-1 relu/linear adam step=1000 error= 3FD8DC4A8C099706 hash=0x04890139
 f64 elman 2-5-1 relu/linear adam step=1250 error= 3FC089F53D94BBC3 hash=0xE4F66674
 f64 elman 2-5-1 relu/linear adam step=1500 error= 3F8432CC97CD49A8 hash=0x2CBFB6A9
+f64 gru 3-6-2 sigmoid step=250 error= 3FD730B60AFA1288 hash=0x3A84B06A
+f64 gru 3-6-2 sigmoid step=500 error= 3FD1319FC1B12CD6 hash=0x233563CA
+f64 gru 3-6-2 sigmoid step=750 error= 3FC75BF41F877DA8 hash=0x463BC18A
+f64 gru 3-6-2 sigmoid step=1000 error= 3FC2AE2CE83D5683 hash=0x2D4076B7
+f64 gru 3-6-2 sigmoid step=1250 error= 3FC9E0DC7B51F1D4 hash=0x1FFB99B5
+f64 gru 3-6-2 sigmoid step=1500 error= 3FCD817FABD4344E hash=0x5AFC0150
+f64 gru 2-5-1 linear adam step=250 error= 3FBF0E18153066B4 hash=0x0F0C84A0
+f64 gru 2-5-1 linear adam step=500 error= 3FB11B99FC9AF080 hash=0xED2689BD
+f64 gru 2-5-1 linear adam step=750 error= 3FB7EB37113F592B hash=0x046E7F9B
+f64 gru 2-5-1 linear adam step=1000 error= 3FC5CCC638357603 hash=0x634268F9
+f64 gru 2-5-1 linear adam step=1250 error= 3FA19B97489693C1 hash=0x75A590FC
+f64 gru 2-5-1 linear adam step=1500 error= 3FB49440B68D7D5F hash=0xC8AE8BE6

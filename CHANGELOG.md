@@ -20,6 +20,13 @@ break the API).
   `elman_temporal_xor` example (an Elman network against a feed-forward
   network on a task that needs one step of memory), byte-identical to
   tinymind (C++)'s.
+- `recurrent::GruNetwork`, tinymind (C++)'s `GruNeuralNetwork`: gated
+  recurrent units (update and reset gates, a tanh candidate whose recurrent
+  term the reset gate scales), trained one step back in time like
+  `LstmNetwork`, with the gate indices `GRU_GATES`, `GRU_GATE_UPDATE`,
+  `GRU_GATE_RESET` and `GRU_GATE_CANDIDATE`. Checked against the C++ by the
+  same ten-configuration sweep as the Elman network, four `f32`/`f64`
+  networks, and the new `gru_xor` example, byte-identical to tinymind (C++)'s.
 - `Tanh` and `Sigmoid` for `QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>`
   (tinymind (C++)'s round-up Q formats with their lookup tables), so the
   networks train in round-up Q16.16 and Q8.8 as the C++ recurrent examples do.

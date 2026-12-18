@@ -1,5 +1,5 @@
 // tinymind's recurrent networks other than the LSTM (lstm_sweep.cpp covers
-// it): ElmanNeuralNetwork trained on short sequences, in Q16.16 and Q8.8 with
+// it): ElmanNeuralNetwork and GruNeuralNetwork trained on short sequences, in Q16.16 and Q8.8 with
 // truncating and round-up multiplies, with tanh or ReLU hidden activations,
 // sigmoid or linear outputs, gradient clipping, the Adam optimizer, and L2
 // weight decay with a step-decay learning-rate schedule. Weights come from
@@ -88,6 +88,19 @@ struct Elman
     struct Net
     {
         typedef tinymind::ElmanNeuralNetwork<V, IN, HID, OUT, TF> type;
+    };
+};
+
+// GRU cells use sigmoid gates and a tanh candidate whatever the transfer
+// functions' hidden activation, so the runs below that name ReLU train the
+// same GRU as tanh would with those weights.
+struct Gru
+{
+    static const size_t Gates = 3;
+    template<typename V, size_t IN, size_t HID, size_t OUT, typename TF>
+    struct Net
+    {
+        typedef tinymind::GruNeuralNetwork<V, IN, tinymind::HiddenLayers<HID>, OUT, TF> type;
     };
 };
 
@@ -242,5 +255,6 @@ static void runAll(const char* kind)
 int main()
 {
     runAll<Elman>("elman");
+    runAll<Gru>("gru");
     return 0;
 }
