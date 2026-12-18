@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Render the example plots for the docs site: xor in both formats, iris,
 the handwritten digits, energy efficiency, anomaly detection, the int8 GBDT, the int8 state space, the Q-learning and deep
-Q-network mazes, the LSTM activity classifier, the air-quality forecaster and
+Q-network mazes, the LSTM activity classifier, the air-quality forecaster, the
+Elman temporal XOR and
 the gas sensor drift example, the log-mel front end and the vibration anomaly
 detector.
 
 Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `state_space_int8`, `maze`,
-`dqn_maze`, `har_activity`, `air_quality`, `gas_sensor_drift`, `logmel_vibration`
+`dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `gas_sensor_drift`, `logmel_vibration`
 and `vibration_anomaly` examples (which, except anomaly, write byte-identical output to the C++ examples), then draws the learning curve and decision surface with tinymind's
 own plotting style (`examples/plotting/tinymind_plot.py`, imported read-only
 from TINYMIND_DIR, default ../tinymind). Writes PNGs to docs/assets/plots/.
@@ -38,6 +39,7 @@ ENERGY = os.path.join(ROOT, "target", "release", "examples", "energy_efficiency"
 ANOMALY = os.path.join(ROOT, "target", "release", "examples", "anomaly")
 GBDT = os.path.join(ROOT, "target", "release", "examples", "gbdt_tabular_int8")
 STATE_SPACE = os.path.join(ROOT, "target", "release", "examples", "state_space_int8")
+ELMAN = os.path.join(ROOT, "target", "release", "examples", "elman_temporal_xor")
 MAZE = os.path.join(ROOT, "target", "release", "examples", "maze")
 DQN_MAZE = os.path.join(ROOT, "target", "release", "examples", "dqn_maze")
 HAR = os.path.join(ROOT, "target", "release", "examples", "har_activity")
@@ -339,6 +341,24 @@ def state_space(out_dir, png):
     ax2.set_title("quantization error per step", fontsize=10, color=tp.MUTED)
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     tp.finish(fig, png)
+
+
+def elman(out_dir, png):
+    """The figure tinymind's examples/elman_temporal_xor/plot.py draws: the
+    target and both networks' outputs over the first held-out steps."""
+    rows = list(csv.DictReader(open(os.path.join(out_dir, "elman_temporal_xor.csv"), newline="")))
+    step = [int(r["step"]) for r in rows]
+    fig, ax = tp.new_fig(
+        "tinymind-rs: temporal XOR, Elman (recurrent) vs feed-forward MLP",
+        "target[t] = x[t] XOR x[t-1]; the net sees only x[t]. "
+        "Elman recovers it from memory (100%); the memoryless MLP sits near 0.5 (51%)")
+    tp.line(ax, step,
+            {"target (x[t] XOR x[t-1])": [float(r["target"]) for r in rows],
+             "Elman (recurrent)": [float(r["elman"]) for r in rows],
+             "MLP (no memory)": [float(r["mlp"]) for r in rows]},
+            xlabel="timestep", ylabel="output / target", markers=True)
+    ax.axhline(0.5, color="#999999", linewidth=0.8, linestyle="--", zorder=0)
+    tp.finish(fig, png, show=False)
 
 
 def gbdt(out_dir, png):
@@ -1325,7 +1345,7 @@ def tflite_micro_speech(out_dir, png):
 
 
 def main():
-    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
+    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, ELMAN, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
                                            LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
                                            TFLITE_MNV3, TFLITE_STREAMING, TFLITE_FOMO, TFLITE_MICRO_SPEECH,
                                            ON_DEVICE_TRAINING)):
@@ -1375,6 +1395,11 @@ def main():
         subprocess.run([STATE_SPACE, tmp], check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "state_space_int8.png")
         state_space(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([ELMAN, tmp], check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "elman_temporal_xor.png")
+        elman(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([MAZE, tmp], check=True, stdout=subprocess.DEVNULL)

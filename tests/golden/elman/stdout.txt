@@ -1,0 +1,6 @@
+Training Elman network on temporal XOR (Q16.16)...
+Training feed-forward MLP on temporal XOR (Q16.16)...
+Held-out accuracy (599 bits):
+  Elman (recurrent) : 100%
+  MLP   (no memory) : 51.0851%
+Prediction written to elman_temporal_xor.csv

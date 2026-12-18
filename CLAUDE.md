@@ -110,6 +110,7 @@ cargo run --release --example xor       # writes output/ (gitignored); args: [--
 cargo run --release --example iris      # args: [out_dir] [data file, default data/iris.data]
 cargo run --release --example optical_digits   # args: [out_dir] [data dir, default data/]
 cargo run --release --example air_quality      # args: [out_dir] [epoch limit, default 15000; stops after 28] [learning rate]
+cargo run --release --example elman_temporal_xor   # args: [out_dir]
 cargo run --release --features std --example int8_xor   # args: [out_dir]
 cargo run --release --features std --example logmel_vibration   # args: [out_dir]
 cargo run --release --features std --example vibration_anomaly  # args: [out_dir] [machine seed, default 11]
@@ -161,6 +162,7 @@ The third column is the notes file in `.claude/rules/`.
 | (same, `QNetwork`), `examples/dqn_maze.rs`, `examples/common/dqn_maze_driver.rs` | `cpp/qlearn.hpp` (`QValueNeuralNetworkPolicy`), `examples/dqn_maze` | `qlearn.md` |
 | `src/recurrent.rs`, `examples/har_activity.rs`, `examples/common/har_driver.rs` | `cpp/neuralnet.hpp` (`LstmNeuralNetwork`, `LstmHiddenLayer`, `TrainableLstmHiddenLayerNeuron`, `ChainBackPropagationThruTimePolicy` and the recurrent chain calculators), `examples/har_activity` | `recurrent.md` |
 | `examples/air_quality.rs`, `examples/common/airq_driver.rs`, `tests/airq_golden.rs` | `examples/air_quality/air_quality.cpp` | `recurrent.md` |
+| (same, `ElmanNetwork`), `examples/elman_temporal_xor.rs`, `examples/common/elman_driver.rs`, `tests/elman_golden.rs`, `tests/rnn_sweep.rs`, `tests/sweeps/rnn.rs`, `scripts/cpp/rnn_sweep.cpp`; `Tanh`/`Sigmoid` for `QValueRoundUp` | `cpp/neuralnet.hpp` (`ElmanNeuralNetwork`, `RecurrentHiddenLayerConfig`), `examples/elman_temporal_xor` | `recurrent.md` |
 | `src/head.rs`, `examples/gas_sensor_drift.rs`, `examples/common/gas_driver.rs`, `tests/head_sweep.rs`, `scripts/cpp/head_sweep.cpp` | `cpp/densehead.hpp`, `cpp/prototypehead.hpp`, `examples/gas_sensor_drift` | `core.md` |
 | `src/training.rs`, `tests/scheduled_sampling.rs`, `scripts/cpp/scheduled_sampling.cpp` | `cpp/weightDecay.hpp`, `cpp/learningRateSchedule.hpp`, `cpp/earlyStopping.hpp`, `cpp/teacherForcing.hpp` | `core.md` |
 | `src/rand.rs` | (glibc) | `core.md` |

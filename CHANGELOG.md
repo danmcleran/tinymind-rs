@@ -7,6 +7,23 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- `recurrent::ElmanNetwork`, tinymind (C++)'s `ElmanNeuralNetwork`: the simple
+  recurrent network, one hidden layer that also reads its own previous
+  outputs (`h[t] = H(W x[t] + b + U h[t-1])`), trained one step back in time
+  like `LstmNetwork`, with the same optimizers, gradient clipping, weight
+  decay and learning-rate schedule, weight getters and setters, and
+  `output_pre_activations`/`predicted_class`. Checked against the C++ by a
+  sweep of ten fixed-point configurations (Q16.16 and Q8.8, truncating and
+  round-up), four `f32`/`f64` networks in the float comparison, and the new
+  `elman_temporal_xor` example (an Elman network against a feed-forward
+  network on a task that needs one step of memory), byte-identical to
+  tinymind (C++)'s.
+- `Tanh` and `Sigmoid` for `QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>`
+  (tinymind (C++)'s round-up Q formats with their lookup tables), so the
+  networks train in round-up Q16.16 and Q8.8 as the C++ recurrent examples do.
+
 ## [0.4.5] - 2026-12-17
 
 ### Added

@@ -14,7 +14,7 @@
 //! [`Adam`] or [`RmsProp`], with optional gradient clipping, L2 weight decay
 //! and a step-decay learning-rate schedule ([`training`], which also has
 //! early stopping and scheduled sampling; the decay and the schedule also apply to
-//! [`MultilayerPerceptron`] and [`recurrent::LstmNetwork`])) and their
+//! [`MultilayerPerceptron`] and the recurrent networks)) and their
 //! inference-only form ([`InferenceNetwork`] over [`InferenceDense`] layers:
 //! the weights only, tinymind (C++)'s `IsTrainable = false`); a one-hidden-layer
 //! perceptron that
@@ -50,8 +50,8 @@
 //! and softmax), quantized decision trees and gradient-boosted
 //! ensembles ([`tree`], over a node pool or packed as tinymind (C++)'s compact
 //! policy packs them), Q-learning, tabular or with a deep Q-network
-//! ([`qlearn`]), LSTM recurrent
-//! networks ([`recurrent::LstmNetwork`]), and head-only fine-tuning ([`head`]:
+//! ([`qlearn`]), recurrent networks
+//! ([`recurrent::LstmNetwork`], [`recurrent::ElmanNetwork`]), and head-only fine-tuning ([`head`]:
 //! a trainable dense head and a nearest-class-mean head that adapt a frozen
 //! model on the device from a few labelled samples). Every part produces the same bits as
 //! tinymind (C++) (floating point: with `std` on a glibc host). [`rand`] re-implements glibc's `rand()`, which tinymind (C++)'s
