@@ -57,6 +57,12 @@ break the API).
   (the causal ones also step by step past the sequence and a full cache),
   and by replaying and fuzzing tinymind (C++)'s softmax-attention and
   multi-head fuzz harnesses against the Rust layers.
+- Cross-attention, tinymind (C++)'s `cpp/qcrossattention.hpp`:
+  `int8::QCrossAttention1D` (linear) and `int8::QCrossAttentionSoftmax1D`
+  (softmax), encoder-decoder attention over a prefilled encoder memory,
+  with their scratch types `int8::QCrossAttentionScratch` and
+  `int8::QCrossSoftmaxScratch`. Checked against the C++ by the attention
+  sweep (also with stale and partly filled caches).
 - `Tanh` and `Sigmoid` for `QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>`
   (tinymind (C++)'s round-up Q formats with their lookup tables), so the
   networks train in round-up Q16.16 and Q8.8 as the C++ recurrent examples do.

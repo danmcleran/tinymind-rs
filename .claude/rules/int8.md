@@ -1454,3 +1454,30 @@ verification.md). panic-never `int8_attention::<1,1,1,1,2>` and
 `<4,8,5,6,10>` (inverted ranges, shifts +-40, a full cache stepped MAX + 2
 times); a planted `&score[..=n]` fails the M0+ link at s.
 
+**Cross-attention** (2026-12-18, `cpp/qcrossattention.hpp`, step 2c):
+`src/int8/cross_attention.rs`, `QCrossAttention1D<'a, DEC, ENC, E, P>` and
+`QCrossAttentionSoftmax1D<'a, DEC, ENC, E, P>` with the C++ fields (two input
+zero points: decoder rows and encoder memory). C++ methods kept: linear
+`prefill(memory, k, v, kv)`, `query(x, kv, q, out)`; softmax
+`prefill(memory, &mut QSoftmaxKvCache<ENC, P>)` (resets, ENC appends),
+`query(x, &cache, q, score, attn, out)` (7 inputs with self: clippy's
+limit); `forward` with `QCrossAttentionScratch<DEC, ENC, P>` (q, k, v, kv) or
+`QCrossSoftmaxScratch<DEC, ENC, P>` (q rows, one score/attn row reused, as
+the C++). The query sees only `cache.len()` rows (an empty cache gives
+apply(0); the C++ reads `score_scratch[0]` uninitialized there, unused).
+attention.rs's `project` (one projection of one row, now shared by
+`Projection::row`), `column`, `dot_centered`, `lut_softmax` and
+`QSoftmaxKvCache::rows` are `pub(super)`. Sweep: appended to
+`attention_sweep` after the builders (first 141 lines unchanged, 191 now,
+ASan+UBSan identical): cross linear 5 shapes x 3 trials (draws as a
+self-attention layer over the memory: `linear_layer::<ENC, ..>`), cross
+softmax 7 shapes x 5 trials (`softmax_parts`), DEC + 1 decoder rows (the
+last queried after forward), the softmax cache prefilled with `stale`
+appended rows, then a `part`-row cache (0..=ENC) queried. Matched on the
+first run. Plants that fail (8): linear query with the memory zp, keys with
+the value requantizer, query reading KV rows, KV diagonal, prefill keeping
+stale rows, keys from W_v, scores past the cache length, query bias
+dropped. No C++ fuzz harness. Kani 2 (verification.md); panic-never in
+`int8_attention` (DEC = S, ENC = MAX; partly filled cache, inverted attention
+range); a planted `&score[..=n]` fails the M0+ link at s.
+

@@ -3293,4 +3293,70 @@ mod attention {
         in_range(o[0], &c.output_requantizer);
         assert!(cache.len() <= 2 && !cache.is_empty());
     }
+
+    /// Linear cross-attention: prefill from one memory row, then one query.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn cross_attention_never_panics() {
+        let weights = kani::any();
+        let biases = kani::any();
+        let l = any_linear(&weights, &biases);
+        let c = crate::int8::QCrossAttention1D::<'_, 1, 1, 1, 1> {
+            weights: l.weights,
+            biases: l.biases,
+            q_input_zero_point: kani::any(),
+            kv_input_zero_point: kani::any(),
+            q_zero_point: l.q_zero_point,
+            k_zero_point: l.k_zero_point,
+            v_zero_point: l.v_zero_point,
+            kv_zero_point: l.kv_zero_point,
+            q_requantizer: l.q_requantizer,
+            k_requantizer: l.k_requantizer,
+            v_requantizer: l.v_requantizer,
+            kv_requantizer: l.kv_requantizer,
+            output_requantizer: l.output_requantizer,
+        };
+        let mut scratch = crate::int8::QCrossAttentionScratch::<1, 1, 1>::new();
+        let mut y = [[0i8; 1]; 1];
+        c.forward(&kani::any(), &kani::any(), &mut scratch, &mut y);
+        in_range(y[0][0], &c.output_requantizer);
+    }
+
+    /// Softmax cross-attention: a query against a two-row cache holding any
+    /// number of rows (empty included), then a one-row prefill.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn cross_softmax_never_panics() {
+        let weights: [[[i8; 1]; 1]; 3] = kani::any();
+        let lut: [i32; 256] = kani::any();
+        let c = crate::int8::QCrossAttentionSoftmax1D::<'_, 1, 2, 1, 1> {
+            weights: &weights,
+            biases: None,
+            q_input_zero_point: kani::any(),
+            kv_input_zero_point: kani::any(),
+            q_zero_point: kani::any(),
+            k_zero_point: kani::any(),
+            v_zero_point: kani::any(),
+            attn_zero_point: kani::any(),
+            q_requantizer: any_requantizer(),
+            k_requantizer: any_requantizer(),
+            v_requantizer: any_requantizer(),
+            score_requantizer: any_requantizer(),
+            softmax_exp_lut: &lut,
+            attn_qmin: kani::any(),
+            attn_qmax: kani::any(),
+            output_requantizer: any_requantizer(),
+        };
+        let mut cache = QSoftmaxKvCache::<2, 1>::new();
+        let rows: u8 = kani::any();
+        kani::assume(rows <= 2);
+        for _ in 0..rows {
+            let _ = cache.append(&kani::any(), &kani::any());
+        }
+        let (mut q, mut score, mut attn, mut o) = ([0i8; 1], [0i8; 2], [0i8; 2], [0i8; 1]);
+        c.query(&kani::any(), &cache, &mut q, &mut score, &mut attn, &mut o);
+        in_range(o[0], &c.output_requantizer);
+        c.prefill(&kani::any(), &mut cache);
+        assert!(cache.len() == 2);
+    }
 }

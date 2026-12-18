@@ -1,7 +1,7 @@
 // tinymind (C++)'s int8 self-attention layers (cpp/qattention1d.hpp,
 // cpp/qattention_softmax.hpp, cpp/qcausalattention1d.hpp,
-// cpp/qcausalattention_softmax.hpp, cpp/qkvcache.hpp, cpp/qmha.hpp) and
-// their builders. tests/golden/attention/stdout.txt is the output of
+// cpp/qcausalattention_softmax.hpp, cpp/qkvcache.hpp, cpp/qmha.hpp), its
+// cross-attention layers (cpp/qcrossattention.hpp) and their builders. tests/golden/attention/stdout.txt is the output of
 // scripts/cpp/attention_sweep.cpp, which draws the same inputs from the same
 // generator, in the same order; scripts/compare-with-cpp.sh rebuilds it and
 // checks the golden is current. See that program for what the cases cover.
@@ -13,7 +13,8 @@ use std::fmt::Write as _;
 use tinymind::int8::calibration::{attention_inv_sqrt, build_softmax_exp_lut, quantize_multiplier};
 use tinymind::int8::{
     QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
-    QCausalAttention1D, QCausalAttentionSoftmax1D, QCausalSoftmaxScratch, QLinearKvState,
+    QCausalAttention1D, QCausalAttentionSoftmax1D, QCausalSoftmaxScratch, QCrossAttention1D,
+    QCrossAttentionScratch, QCrossAttentionSoftmax1D, QCrossSoftmaxScratch, QLinearKvState,
     QMultiHeadLinearAttention1D, QSoftmaxKvCache, Requantizer, SOFTMAX_EXP_LUT_SIZE,
 };
 
@@ -558,6 +559,133 @@ fn builders(rng: &mut Rng, out: &mut String) {
     writeln!(out, "inv_sqrt hash={:016x}", h.0).unwrap();
 }
 
+fn cross_linear<const DEC: usize, const ENC: usize, const E: usize, const P: usize>(
+    rng: &mut Rng,
+    out: &mut String,
+) {
+    for trial in 0..3 {
+        let c = Common::<E, P>::draw(rng);
+        let kv_input_zero_point = rng.i8(-128, 127);
+        // The same draws as a self-attention layer over the memory.
+        let l = linear_layer::<ENC, E, P>(rng, &c, trial);
+        let a = QCrossAttention1D::<DEC, ENC, E, P> {
+            weights: l.weights,
+            biases: l.biases,
+            q_input_zero_point: c.in_zp,
+            kv_input_zero_point,
+            q_zero_point: l.q_zero_point,
+            k_zero_point: l.k_zero_point,
+            v_zero_point: l.v_zero_point,
+            kv_zero_point: l.kv_zero_point,
+            q_requantizer: l.q_requantizer,
+            k_requantizer: l.k_requantizer,
+            v_requantizer: l.v_requantizer,
+            kv_requantizer: l.kv_requantizer,
+            output_requantizer: l.output_requantizer,
+        };
+        let dec = rng.rows::<E>(DEC + 1);
+        let memory: [[i8; E]; ENC] = first(&rng.rows::<E>(ENC));
+        let mut scratch = QCrossAttentionScratch::<DEC, ENC, P>::new();
+        let mut y = [[0i8; P]; DEC];
+        a.forward(&first(&dec), &memory, &mut scratch, &mut y);
+        let (mut q1, mut o1) = ([0i8; P], [0i8; P]);
+        a.query(&dec[DEC], &scratch.kv, &mut q1, &mut o1);
+        let (mut h, mut hs, mut hx) = (Hash::new(), Hash::new(), Hash::new());
+        h.bytes(y.iter().flatten());
+        hs.bytes(scratch.q.iter().flatten());
+        hs.bytes(scratch.k.iter().flatten());
+        hs.bytes(scratch.v.iter().flatten());
+        hs.bytes(scratch.kv.iter().flatten());
+        hx.bytes(&q1);
+        hx.bytes(&o1);
+        writeln!(
+            out,
+            "cross dec={DEC} enc={ENC} e={E} p={P} trial={trial} out_rq={} out0={} rails={} hash={:016x} scratch={:016x} extra={:016x}",
+            rq_text(&a.output_requantizer),
+            y[0][0],
+            rails(y.iter().flatten()),
+            h.0,
+            hs.0,
+            hx.0
+        )
+        .unwrap();
+    }
+}
+
+fn cross_softmax<const DEC: usize, const ENC: usize, const E: usize, const P: usize>(
+    rng: &mut Rng,
+    out: &mut String,
+) {
+    for trial in 0..5 {
+        let c = Common::<E, P>::draw(rng);
+        let kv_input_zero_point = rng.i8(-128, 127);
+        let s = softmax_parts(rng, &c, trial);
+        let a = QCrossAttentionSoftmax1D::<DEC, ENC, E, P> {
+            weights: &c.weights,
+            biases: (trial != 1).then_some(&c.biases),
+            q_input_zero_point: c.in_zp,
+            kv_input_zero_point,
+            q_zero_point: c.q_zp,
+            k_zero_point: c.k_zp,
+            v_zero_point: c.v_zp,
+            attn_zero_point: s.attn_zero_point,
+            q_requantizer: s.rq[0],
+            k_requantizer: s.rq[1],
+            v_requantizer: s.rq[2],
+            score_requantizer: s.rq[3],
+            softmax_exp_lut: &s.lut,
+            attn_qmin: s.attn_qmin,
+            attn_qmax: s.attn_qmax,
+            output_requantizer: s.output,
+        };
+        let dec = rng.rows::<E>(DEC + 1);
+        let memory: [[i8; E]; ENC] = first(&rng.rows::<E>(ENC));
+        let mut cache = QSoftmaxKvCache::<ENC, P>::new();
+        let stale = rng.range(0, ENC as i32);
+        for _ in 0..stale {
+            let k: [i8; P] = core::array::from_fn(|_| rng.i8(-128, 127));
+            let v: [i8; P] = core::array::from_fn(|_| rng.i8(-128, 127));
+            let _ = cache.append(&k, &v);
+        }
+        let mut scratch = QCrossSoftmaxScratch::<DEC, ENC, P>::new();
+        let mut y = [[0i8; P]; DEC];
+        a.forward(&first(&dec), &memory, &mut cache, &mut scratch, &mut y);
+        let (mut h, mut hs, mut hc) = (Hash::new(), Hash::new(), Hash::new());
+        h.bytes(y.iter().flatten());
+        hs.bytes(scratch.q.iter().flatten());
+        hs.bytes(&scratch.score);
+        hs.bytes(&scratch.attn);
+        hc.bytes(cache.k.iter().flatten());
+        hc.bytes(cache.v.iter().flatten());
+        let mut partial = QSoftmaxKvCache::<ENC, P>::new();
+        let part = rng.range(0, ENC as i32);
+        for row in 0..part as usize {
+            let _ = partial.append(&cache.k[row], &cache.v[row]);
+        }
+        let (mut q1, mut o1) = ([0i8; P], [0i8; P]);
+        let QCrossSoftmaxScratch { score, attn, .. } = &mut scratch;
+        a.query(&dec[DEC], &partial, &mut q1, score, attn, &mut o1);
+        let mut hx = Hash::new();
+        hx.bytes(&q1);
+        hx.bytes(&scratch.score);
+        hx.bytes(&scratch.attn);
+        hx.bytes(&o1);
+        writeln!(
+            out,
+            "cross_softmax dec={DEC} enc={ENC} e={E} p={P} trial={trial} attn0={} out0={} rails={} hash={:016x} scratch={:016x} cache={:016x} len={} part={part} extra={:016x}",
+            scratch.attn[0],
+            y[0][0],
+            rails(y.iter().flatten()),
+            h.0,
+            hs.0,
+            hc.0,
+            cache.len(),
+            hx.0
+        )
+        .unwrap();
+    }
+}
+
 #[test]
 fn attention_matches_cpp() {
     let mut rng = Rng(0xA77E_0001);
@@ -591,6 +719,18 @@ fn attention_matches_cpp() {
     mha::<4, 2, 3, 2, 6>(r, o);
     mha::<8, 8, 4, 4, 16>(r, o);
     builders(r, o);
+    cross_linear::<1, 1, 1, 1>(r, o);
+    cross_linear::<4, 6, 8, 4>(r, o);
+    cross_linear::<3, 5, 2, 7>(r, o);
+    cross_linear::<8, 3, 16, 8>(r, o);
+    cross_linear::<2, 16, 4, 2>(r, o);
+    cross_softmax::<1, 1, 1, 1>(r, o);
+    cross_softmax::<1, 1, 8, 4>(r, o);
+    cross_softmax::<4, 6, 4, 4>(r, o);
+    cross_softmax::<3, 8, 2, 8>(r, o);
+    cross_softmax::<8, 3, 3, 2>(r, o);
+    cross_softmax::<5, 16, 8, 8>(r, o);
+    cross_softmax::<2, 7, 7, 3>(r, o);
 
     let golden = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),

@@ -41,8 +41,9 @@ break it. What it covers:
   LSTM and GRU cells, TFLite's integer LSTM over a whole sequence and SVDF;
   diagonal state-space layers (S4-style, also input-gated) that stream in
   fixed memory; transformer building blocks (layer normalization, token
-  embeddings, positional encodings) and self-attention (linear and softmax,
-  causal with a KV state or cache for token-by-token decoding, multi-head); radix-2 FFTs on 16-bit samples, complex or real-input.
+  embeddings, positional encodings), self-attention (linear and softmax,
+  causal with a KV state or cache for token-by-token decoding, multi-head)
+  and encoder-decoder cross-attention; radix-2 FFTs on 16-bit samples, complex or real-input.
 - **Compact weights:** int4 weights packed two per byte, palettized weights
   (1- to 7-bit indices into int8 tables, as TFLite Micro's LUT compression),
   and weight blobs (a generated model's trained values bound at run time,
@@ -473,6 +474,7 @@ set.
 | `src/int8/recurrent.rs` | `cpp/qlstm.hpp`, `cpp/qgru.hpp`: int8 LSTM cell (int8 or int16 cell state) and GRU cell, one time step at a time |
 | `src/int8/layernorm.rs`, `src/int8/embedding.rs` | `cpp/qlayernorm.hpp`, `cpp/qembedding.hpp`, `cpp/qpositional.hpp`: layer normalization over each row (`QLayerNorm1D`, with its integer inverse square root `inv_sqrt_q30`), a token embedding table, optionally requantized (`QEmbedding`), and a positional encoding added through a `QAdd` (`QPositionalEncoding1D`); the host builders (`quantizeLayerNormGamma`, `quantizeLayerNormBeta`, `buildQLayerNormOutputParams`, `quantizeLayerNormEpsilon`, `buildSinusoidalPositionalTable`) in `calibration` |
 | `src/int8/attention.rs` | `cpp/qattention1d.hpp`, `cpp/qattention_softmax.hpp`, `cpp/qcausalattention1d.hpp`, `cpp/qcausalattention_softmax.hpp`, `cpp/qkvcache.hpp`, `cpp/qmha.hpp`: int8 self-attention: linear attention, `Q (K^T V)` with no softmax (`QAttention1D`), several heads side by side (`QMultiHeadLinearAttention1D`), softmax attention through a 256-entry exp table (`QAttentionSoftmax1D`), and their causal forms, which decode one token at a time from a running `K^T V` state (`QCausalAttention1D`, `QLinearKvState`) or a key/value cache (`QCausalAttentionSoftmax1D`, `QSoftmaxKvCache`); `buildQSoftmaxExpLUT` and `qAttentionInvSqrt` in `calibration` |
+| `src/int8/cross_attention.rs` | `cpp/qcrossattention.hpp`: int8 encoder-decoder cross-attention, the decoder's queries against a fixed encoder memory whose keys and values are prefilled once: linear (`QCrossAttention1D`, the memory collapsed into one `K^T V` matrix) and softmax (`QCrossAttentionSoftmax1D`, the memory in a `QSoftmaxKvCache`), each queried one decoder token at a time or over a whole sequence |
 | `src/int8/ssm.rs` | `cpp/qssm.hpp`: diagonal state-space layers (`QStateSpace1D`, the linear time-invariant form of S4-style models; `QSelectiveStateSpace1D`, its input drive scaled by a hard-sigmoid gate of the input, Mamba-style; coefficients per channel in `SsmCoefficients`), `step` by step or over a whole sequence, with a state of one `i32` per channel; `buildQSSMParams` and `buildQSelectiveGateParams` as `calibration::build_ssm_params` and `build_selective_gate_params` |
 | `src/int8/sequence.rs` | `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`: TFLite's integer LSTM over a whole sequence (`QLstmSequence`, UNIDIRECTIONAL_SEQUENCE_LSTM as TFLite Micro computes it: Q3.12 gates, an int16 cell state, an optional cell clip) and SVDF (`QSvdf`, the keyword-spotting layer, with an int8 or int16 state the caller keeps between frames) |
 | `src/int8/minmax.rs` | `cpp/qminmax.hpp`: the elementwise maximum and minimum of two tensors on one grid, either broadcast (`QMinMaxBroadcast`, TFLite MAXIMUM and MINIMUM), and the maximum and the index of the first maximum along an axis (`QReduceMax`, `QArgMax`) |
@@ -711,7 +713,11 @@ the int8 quantization tiers, SIMD backends, and so on.
   stale state or cache, then step token by token past the sequence (and
   past a full cache), and must agree with `forward`. Every output and
   scratch buffer is hashed, and `buildQSoftmaxExpLUT` and
-  `qAttentionInvSqrt` are compared on 40 scales and 300 lengths.
+  `qAttentionInvSqrt` are compared on 40 scales and 300 lengths. The same
+  sweep runs both cross-attention layers at five and seven shapes, with
+  one more decoder token queried after `forward`; the softmax form
+  prefills a cache holding stale rows and queries a cache holding only
+  part of the memory, none included.
 - `tests/elementwise_sweep.rs` checks v24.0's elementwise layers against
   tinymind (C++)'s: `QSub` with `buildQAddParams`'s parameters on every
   pair of int8 inputs and with random parameters, `QSubBroadcast` with the

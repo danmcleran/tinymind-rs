@@ -20,6 +20,13 @@
 //   softmax cache starts with stale rows appended and runs past MaxSeq,
 //   where append stops.
 // - The builders buildQSoftmaxExpLUT and qAttentionInvSqrt.
+// - Cross-attention (QCrossAttention1D, QCrossAttentionSoftmax1D), after the
+//   builders so the lines above keep their draws: the self-attention
+//   trials over a decoder sequence and a separate encoder memory (each with
+//   its own input zero point), then one more decoder row queried against
+//   the prefilled memory; the softmax form prefills a cache holding stale
+//   rows and queries that extra row against only its first `part` rows (0
+//   included).
 //
 // Accumulators stay far inside int32 (|x - zp| <= 255, at most 16 terms
 // per sum, biases within 2^15), so no C++ sum overflows.
@@ -37,6 +44,7 @@
 #include "qattention_softmax.hpp"
 #include "qcausalattention1d.hpp"
 #include "qcausalattention_softmax.hpp"
+#include "qcrossattention.hpp"
 #include "qkvcache.hpp"
 #include "qmha.hpp"
 #include "include/qcalibration.hpp"
@@ -568,6 +576,147 @@ static void builders()
     std::printf("inv_sqrt hash=%016llx\n", static_cast<unsigned long long>(h.h));
 }
 
+template<std::size_t DEC, std::size_t ENC, std::size_t E, std::size_t P>
+static void crossLinear()
+{
+    typedef QCrossAttention1D<int8_t, int8_t, int32_t, int8_t, int8_t, int8_t, DEC, ENC, E, P>
+        Att;
+    for (int trial = 0; trial < 3; ++trial)
+    {
+        const bool wild = trial == 2;
+        Common<E, P> c;
+        c.draw_all();
+        Att a;
+        a.weights = c.weights;
+        a.biases = (trial == 1) ? static_cast<const int32_t*>(nullptr) : c.biases;
+        a.q_input_zero_point = c.in_zp;
+        a.kv_input_zero_point = i8(-128, 127);
+        a.q_zero_point = c.q_zp;
+        a.k_zero_point = c.k_zp;
+        a.v_zero_point = c.v_zp;
+        a.kv_zero_point = i8(-30, 30);
+        a.q_requantizer = requantizer(projAcc(E), c.q_zp, c.q_zp, 127, wild);
+        a.k_requantizer = requantizer(projAcc(E), c.k_zp, c.k_zp, 127, wild);
+        a.v_requantizer = requantizer(projAcc(E), c.v_zp, -128, 127, wild);
+        a.kv_requantizer = requantizer(prodAcc(ENC), a.kv_zero_point, -128, 127, wild);
+        a.output_requantizer = requantizer(prodAcc(P), i8(-30, 30), -128, 127, wild);
+        int8_t dec[(DEC + 1) * E];
+        int8_t memory[ENC * E];
+        fillInput(dec, (DEC + 1) * E);
+        fillInput(memory, ENC * E);
+        int8_t q[DEC * P] = {}, k[ENC * P] = {}, v[ENC * P] = {}, kv[P * P] = {};
+        int8_t out[DEC * P] = {};
+        a.forward(dec, memory, k, v, kv, q, out);
+        // One more decoder row against the same prefilled memory.
+        int8_t q1[P] = {}, o1[P] = {};
+        a.query(dec + DEC * E, kv, q1, o1);
+        Hash h, hs, hx;
+        h.bytes(out, DEC * P);
+        hs.bytes(q, DEC * P);
+        hs.bytes(k, ENC * P);
+        hs.bytes(v, ENC * P);
+        hs.bytes(kv, P * P);
+        hx.bytes(q1, P);
+        hx.bytes(o1, P);
+        std::printf("cross dec=%zu enc=%zu e=%zu p=%zu trial=%d", DEC, ENC, E, P, trial);
+        printRq("out_rq", a.output_requantizer);
+        std::printf(" out0=%d rails=%d hash=%016llx scratch=%016llx extra=%016llx\n", out[0],
+                    rails(out, DEC * P), static_cast<unsigned long long>(h.h),
+                    static_cast<unsigned long long>(hs.h),
+                    static_cast<unsigned long long>(hx.h));
+    }
+}
+
+template<std::size_t DEC, std::size_t ENC, std::size_t E, std::size_t P>
+static void crossSoftmax()
+{
+    typedef QCrossAttentionSoftmax1D<int8_t, int8_t, int32_t, int8_t, int8_t, int8_t, int8_t, DEC,
+                                     ENC, E, P>
+        Att;
+    for (int trial = 0; trial < 5; ++trial)
+    {
+        const bool wild = trial == 2 || trial == 4;
+        const bool zeroTable = trial == 3;
+        Common<E, P> c;
+        c.draw_all();
+        int32_t lut[kQSoftmaxExpLUTSize];
+        Att a;
+        a.weights = c.weights;
+        a.biases = (trial == 1) ? static_cast<const int32_t*>(nullptr) : c.biases;
+        a.q_input_zero_point = c.in_zp;
+        a.kv_input_zero_point = i8(-128, 127);
+        a.q_zero_point = c.q_zp;
+        a.k_zero_point = c.k_zp;
+        a.v_zero_point = c.v_zp;
+        a.attn_zero_point = (wild || zeroTable) ? i8(-128, 127) : static_cast<int8_t>(-128);
+        a.q_requantizer = requantizer(projAcc(E), c.q_zp, -128, 127, wild);
+        a.k_requantizer = requantizer(projAcc(E), c.k_zp, -128, 127, wild);
+        a.v_requantizer = requantizer(projAcc(E), c.v_zp, -128, 127, wild);
+        a.score_requantizer = requantizer(prodAcc(P), i8(-30, 30), -128, 127, wild);
+        a.q_requantizer.qmin = -128;
+        a.q_requantizer.qmax = 127;
+        a.k_requantizer.qmin = -128;
+        a.k_requantizer.qmax = 127;
+        a.score_requantizer.qmin = -128;
+        a.score_requantizer.qmax = 127;
+        expLut(lut, wild, zeroTable);
+        a.softmax_exp_lut = lut;
+        a.attn_qmin = (trial == 2) ? i8(-128, 127) : static_cast<int8_t>(-128);
+        a.attn_qmax = (trial == 2) ? i8(-128, 127) : static_cast<int8_t>(127);
+        a.output_requantizer = requantizer(12000.0, i8(-30, 30), -128, 127, wild);
+        int8_t dec[(DEC + 1) * E];
+        int8_t memory[ENC * E];
+        fillInput(dec, (DEC + 1) * E);
+        fillInput(memory, ENC * E);
+        // A cache with stale rows: prefill must reset it.
+        typename Att::KVCache cache;
+        std::memset(&cache, 0, sizeof cache);
+        cache.reset();
+        const int stale = range(0, static_cast<int32_t>(ENC));
+        for (int r = 0; r < stale; ++r)
+        {
+            int8_t sk[P], sv[P];
+            fillInput(sk, P);
+            fillInput(sv, P);
+            cache.append(sk, sv);
+        }
+        int8_t q[DEC * P] = {}, score[ENC] = {}, attn[ENC] = {}, out[DEC * P] = {};
+        a.forward(dec, memory, cache, q, score, attn, out);
+        Hash h, hs, hc;
+        h.bytes(out, DEC * P);
+        hs.bytes(q, DEC * P);
+        hs.bytes(score, ENC);
+        hs.bytes(attn, ENC);
+        hc.bytes(cache.k, ENC * P);
+        hc.bytes(cache.v, ENC * P);
+        // One more decoder row against the first `part` encoder rows only
+        // (0 included: nothing to attend over).
+        typename Att::KVCache partial;
+        std::memset(&partial, 0, sizeof partial);
+        partial.reset();
+        const int part = range(0, static_cast<int32_t>(ENC));
+        for (int r = 0; r < part; ++r)
+        {
+            partial.append(cache.k + r * P, cache.v + r * P);
+        }
+        int8_t q1[P] = {}, o1[P] = {};
+        a.query(dec + DEC * E, partial, q1, score, attn, o1);
+        Hash hx;
+        hx.bytes(q1, P);
+        hx.bytes(score, ENC);
+        hx.bytes(attn, ENC);
+        hx.bytes(o1, P);
+        std::printf("cross_softmax dec=%zu enc=%zu e=%zu p=%zu trial=%d attn0=%d out0=%d"
+                    " rails=%d hash=%016llx scratch=%016llx cache=%016llx len=%zu part=%d"
+                    " extra=%016llx\n",
+                    DEC, ENC, E, P, trial, attn[0], out[0], rails(out, DEC * P),
+                    static_cast<unsigned long long>(h.h),
+                    static_cast<unsigned long long>(hs.h),
+                    static_cast<unsigned long long>(hc.h), cache.length, part,
+                    static_cast<unsigned long long>(hx.h));
+    }
+}
+
 int main()
 {
     linear<1, 1, 1>();
@@ -597,5 +746,17 @@ int main()
     mha<4, 2, 3, 2>();
     mha<8, 8, 4, 4>();
     builders();
+    crossLinear<1, 1, 1, 1>();
+    crossLinear<4, 6, 8, 4>();
+    crossLinear<3, 5, 2, 7>();
+    crossLinear<8, 3, 16, 8>();
+    crossLinear<2, 16, 4, 2>();
+    crossSoftmax<1, 1, 1, 1>();
+    crossSoftmax<1, 1, 8, 4>();
+    crossSoftmax<4, 6, 4, 4>();
+    crossSoftmax<3, 8, 2, 8>();
+    crossSoftmax<8, 3, 3, 2>();
+    crossSoftmax<5, 16, 8, 8>();
+    crossSoftmax<2, 7, 7, 3>();
     return 0;
 }
