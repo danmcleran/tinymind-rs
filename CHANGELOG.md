@@ -85,7 +85,11 @@ break the API).
   `calibration::build_affine_to_qvalue_int_params` and
   `build_qvalue_to_affine_int_params`) or through `f32` (`affine_quantize`,
   `affine_dequantize`, `qvalue_to_float`, `float_to_qvalue`,
-  `qvalue_to_affine`, `affine_to_qvalue`), each with a buffer form. The
+  `qvalue_to_affine`, `affine_to_qvalue`), each with a buffer form
+  (`affine_to_qvalue_int_buffer`, `qvalue_to_affine_int_buffer`,
+  `affine_quantize_buffer`, `affine_dequantize_buffer`,
+  `qvalue_to_float_buffer`, `float_to_qvalue_buffer`,
+  `qvalue_to_affine_buffer`, `affine_to_qvalue_buffer`). The
   sealed trait `QFormat` names the formats they take: `QValue`,
   `QValueRoundUp` and `Saturating` of either. Checked against the C++ by a
   random sweep of batch norm, its builders and every bridge in six Q
