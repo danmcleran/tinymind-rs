@@ -10,6 +10,9 @@
 //! range, or the int8 `qmin..=qmax`. The float bridge goes through `f32`
 //! (no `std` needed), for hosts and cores with a floating-point unit.
 //!
+//! The affine side is `i8` only, and the C++'s fp16 and bf16 bridges are not
+//! ported: stable Rust has no `f16` type.
+//!
 //! [`calibration::build_affine_to_qvalue_int_params`]: super::calibration::build_affine_to_qvalue_int_params
 //! [`calibration::build_qvalue_to_affine_int_params`]: super::calibration::build_qvalue_to_affine_int_params
 //!
