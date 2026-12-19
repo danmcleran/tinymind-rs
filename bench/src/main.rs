@@ -22,6 +22,8 @@ mod detect;
 // build.rs sets cfg(digits) for exactly one tier1 model feature.
 #[cfg(digits)]
 mod digits;
+#[cfg(any(feature = "faults-mel", feature = "faults-bands"))]
+mod faults;
 #[cfg(any(feature = "features-mel", feature = "features-anomaly"))]
 mod features;
 #[cfg(feature = "fft")]
@@ -36,6 +38,8 @@ mod kws;
     feature = "anomaly",
     feature = "fft",
     feature = "features-mel",
+    feature = "faults-mel",
+    feature = "faults-bands",
     feature = "features-anomaly",
     feature = "head",
     feature = "trees",
@@ -101,6 +105,8 @@ fn main() -> ! {
         feature = "anomaly",
         feature = "fft",
         feature = "features-mel",
+        feature = "faults-mel",
+        feature = "faults-bands",
         feature = "features-anomaly",
         feature = "head",
         feature = "trees",
@@ -150,6 +156,8 @@ fn main() -> ! {
     head::run(&mut out);
     #[cfg(any(feature = "features-mel", feature = "features-anomaly"))]
     features::run(&mut out);
+    #[cfg(any(feature = "faults-mel", feature = "faults-bands"))]
+    faults::run(&mut out);
     #[cfg(feature = "xor-q16")]
     xor::run::<tinymind::Q16_16>(&mut out, "xor-q16.16", xor::Q16_EXPECT);
     #[cfg(feature = "xor-q8")]

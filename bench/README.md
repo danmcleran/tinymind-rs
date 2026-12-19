@@ -58,6 +58,13 @@ Cycle counts are the median of 33 warm runs.
   `gen_tables.cpp` printed. The whole image overflows the L031's 32 KB at
   opt-level 3, so there `run.sh` runs `features-mel` (log-mel, MFCC) and
   `features-anomaly` (the scores and learning) as two images.
+- **`faults`**: tinymind (C++)'s tier1 faults workload (`IMG=faults`), on
+  `tests/sweeps/faults_bench.rs`: the `vibration_faults` example's front ends
+  (log-mel frames with 32 and 8 bands, `QBandEnergies` with 8 bands,
+  `QTimeStats`) and its classifier over 9 and 32 features, with tables and
+  hashes from the same header, checked by the same test. On the L031 `run.sh`
+  runs `faults-mel` (the log-mel front ends, the 32-feature classifier) and
+  `faults-bands` (the rest) as two images.
 - **`digits-int8`**, **`digits-int4`**, **`digits-palette`**,
   **`digits-16x8`**, **`digits-blob`**, **`mnv3`**: tinymind (C++)'s tier1
   model workloads, the residual CNN of its `examples/onnx_digits_int8` in
@@ -178,7 +185,9 @@ models on the F411, with the same compiler: all but a few figures were
 unchanged to the cycle, and those few (the F411's features, blob-bound
 digits, MobileNetV3, training `forward` and MLP `fc2`; the FFT on both
 boards) moved by under 2% and carry that day's figure. Every H753 figure was
-measured on 2026-12-13, in one run with the same compiler. A section that
+measured on 2026-12-13, in one run with the same compiler, except the
+sensor-feature and fault-classifier figures: those were measured on all three
+boards on 2026-12-19, as was the L031's full-covariance Gaussian score. A section that
 gives an earlier date is describing how a figure got there. C++ figures are tinymind (C++)'s own
 (`docs/benchmarks.md`, gcc 13.2.1 `-O3`), measured on these same boards.
 
@@ -272,6 +281,7 @@ sensitive to placement (see below).
 | 256-point real-input FFT: spectrum hash = tinymind (C++)'s (`0x316EE142`) | match | match | match |
 | Fine-tuning heads: dense step, prediction, prototype update and prediction, whole adaptation: hashes = tinymind (C++)'s | match | match | match |
 | Log-mel frame, MFCCs, k-means, Gaussian and full-covariance Gaussian scores, k-means learning: hashes = tinymind (C++)'s (`0x8658E8AF`, `0x793B419E`, `0x39A381B6`, `0x45F5EBB5`, `0xAF586801`, `0x10A2C62E`) | match | match | match |
+| Log-mel frames (32 and 8 bands), band energies, time statistics, 9- and 32-feature fault classifiers: hashes = tinymind (C++)'s (`0xA01D9B23`, `0xA9979FC4`, `0xE14FEEF2`, `0xD9E09330`, `0xF55A74E7`, `0x1878DA74`) | match | match | match |
 | Digits CNN from ONNX, int8 / int4 / palettized / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x7779D53D`, `0x4C676A3B`) | match | match | match |
 | Digits CNN bound from its weight blob: hash = the int8 model's (`0xE7304483`), the bind succeeds | match | match | match |
 | MobileNetV3 from TFLite: hash = TFLite Micro's outputs' (`0xBAA285DC`) | match | - | match |
@@ -286,7 +296,8 @@ sensitive to placement (see below).
 
 Every tinymind (C++) and TFLM figure below is from tinymind (C++)'s `-O3` builds
 (`benchmarks/framework_comparison_f411`, its `results/raw_*_O3.txt`), at
-tinymind (C++) commit `b082c67` (v26.2), which re-measured every board after
+tinymind (C++) commit `b082c67` (v26.2; the sensor-feature and
+fault-classifier figures at `d122c96`, v27.0), which re-measured every board after
 faster one-channel stem convolutions (after v26.1 its #388 had sped up the
 portable dense, pointwise and strided depthwise kernels, and v26.1's #386
 brought the blocked convolutions; the fine-tuning heads, which its benchmark does not
@@ -385,7 +396,8 @@ cycling through 8 inputs; tinymind (C++)'s figures are its
 `benchmarks/tier1_onboard/results/raw_features_*_O3*.txt` at `b082c67`
 (v26.2; unchanged since v26.1; gcc `-O3`, scalar kernels), every hash
 matching. Measured 2026-12-13
-(rustc 1.100.0), when the learning step's squares were narrowed.
+(rustc 1.100.0), when the learning step's squares were narrowed; the L031's
+full-covariance score 2026-12-19.
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ |
 |---|---:|---:|---:|---:|
@@ -393,7 +405,7 @@ matching. Measured 2026-12-13
 | 13 MFCCs from 32 bands | **2,449** | 2,742 | 34,650 | **33,567** |
 | k-means score, 32 features, 8 clusters | 3,718 | **3,559** | 24,672 | **23,570** |
 | Gaussian score, 32 features, 4 components | **1,786** | 1,964 | **12,170** | 12,435 |
-| Full-covariance Gaussian score, 32 features, 1 component | **5,334** | 5,686 | **12,039** | 12,153 |
+| Full-covariance Gaussian score, 32 features, 1 component | **5,334** | 5,686 | **9,826** | 12,153 |
 | k-means learning step | **2,509** | 2,930 | **11,450** | 25,550 |
 
 The full-covariance score works through its 528-entry whitening triangle
@@ -401,7 +413,9 @@ two rows at a time on Armv7-M, so each feature loaded serves two products:
 one row at a time it took 6,113 cycles on the F411 (8% more than the C++)
 and 2,801 on the H753 (14% more). On the M0+, with eight low registers, the
 pairs spill (12,678 cycles), so ARMv6-M keeps one row at a time; both forms
-give the same scores (a unit test runs both on the host).
+give the same scores (a unit test runs both on the host). Since 2026-12-19
+ARMv6-M also forms each row's capped square from three 32-bit products of
+16-bit halves instead of calling the 64-bit multiply: 12,039 to 9,826 cycles.
 
 The log-mel frame takes 12% (M4F) and 19% (M0+) more cycles than the C++
 since v26.1, which forms the pre-emphasized sample in 32 bits as this crate
@@ -416,7 +430,7 @@ Its real FFT is this crate's (`QRFft1D`, 23,083 / 55,823 cycles alone), the
 rest is the window, block scaling, filters and log. At opt-level 3 LLVM
 unrolls the MFCCs' 13 x 32 sum and the learning step's loops completely, for
 flash: the F411 image is 34,344 B (21,028 B over the baseline), the L031's
-two images 24,548 B and 23,684 B (12,112 B and 11,248 B over it). The
+two images 24,548 B and 23,692 B (12,112 B and 11,256 B over it). The
 learning step squares each distance term (`x * 256 - c`, at most 65,535 in
 magnitude) as one 32x32 -> 64 multiply on Armv7-M, and on ARMv6-M, which has
 no such multiply (a 64-bit product is a library call), as the square of its
@@ -425,6 +439,40 @@ form there: 29,009). On the M4F and the
 M7 the `u32` form was slower (2,774 and 1,661 cycles, against 2,509 and
 1,274 for the 32x32 -> 64 multiply, and 2,729 and 1,616 before). Raw
 reports: session scratchpad `sync383/`.
+
+### Sensor features and fault classifiers
+
+tinymind (C++)'s tier1 faults workload (`IMG=faults`), median cycles over 33
+calls cycling through 8 inputs; tinymind (C++)'s figures are its
+`benchmarks/tier1_onboard/results/raw_faults_*_O3.txt` at `d122c96` (v27.0;
+gcc `-O3`, scalar kernels), every hash matching. Measured 2026-12-19 (rustc
+1.100.0). Text: F411 44,612 B, H753 44,756 B, L031 29,276 B (`faults-mel`)
+and 29,232 B (`faults-bands`).
+
+| Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust | H753 C++ |
+|---|---:|---:|---:|---:|---:|---:|
+| Log-mel frame, 256 samples to 32 bands, no pre-emphasis | 43,637 | **39,322** | 156,328 | **130,800** | **21,346** | 22,568 |
+| Log-mel frame, 256 samples to 8 bands | 40,012 | **36,947** | 143,801 | **122,102** | **19,856** | 21,269 |
+| `QBandEnergies`, 256 samples to 8 bands and the spectral summary | 35,603 | **35,077** | 79,417 | **75,866** | **18,589** | 20,702 |
+| `QTimeStats`, 256 samples | **13,465** | 16,341 | **40,343** | 45,542 | **8,141** | 10,418 |
+| Fault classifier, 9 features, 4 conditions | 3,071 | **2,451** | 7,591 | **6,641** | 1,716 | **1,438** |
+| Fault classifier, 32 features, 4 conditions | **22,230** | 29,312 | **43,463** | 49,807 | **10,408** | 12,888 |
+
+Two changes came from the first run, with every output unchanged:
+
+- The spectral centroid multiplied each bin's power by its index, a 64-bit
+  product per bin. Going down from the last bin and adding up the running
+  total gives the same moment from additions: `QBandEnergies` went from
+  92,439 to 79,417 cycles on the L031, 37,527 to 35,603 on the F411 and 19,164
+  to 18,589 on the H753.
+- The full-covariance Gaussian's squares (see the section above): the
+  9-feature classifier went from 9,843 to 7,591 cycles on the L031 and the
+  32-feature one from 50,808 to 43,463.
+
+One row of the whitening triangle at a time instead of two was tried for the
+9-feature classifier: 4,317 cycles against 3,071 on the F411 and 2,466
+against 1,717 on the H753. The real FFT (55,823 cycles against 48,943) is
+6,880 of the cycles by which the L031's log-mel frames are behind.
 
 ### Digits model from ONNX: int8, int4, palettized, 16x8; MobileNetV3 from TFLite
 
@@ -1222,7 +1270,7 @@ model but the KWS-shaped CNN, which the Rust runs in 12% fewer cycles. The
 Rust also takes more cycles than the C++ in these places: the model bound
 from its weight blob (bind 5%, forward 25%), test-time adaptation (forward
 14%, calibrating 41%, adapting while observing 54%, not observing 16%), the
-full-covariance Gaussian score (2%), every training `forward` (15% to 27%),
+full-covariance Gaussian score (2%), the 9-feature fault classifier (19%), every training `forward` (15% to 27%),
 and six of the twelve training `backward` passes (from under 0.1% to 13%
 more; the dense head's the most, 11% with `f32` deltas and 13% with Q12.20).
 
@@ -1356,13 +1404,14 @@ The `sweeps` workload (`src/sweeps.rs`) runs every test sweep under
 Micro, detection or training sweeps, which run on the host only; the heads,
 detection and training are checked on the device by their own workloads): convolution and pooling, addition, composition (multiply, concat,
 pad), softmax, the FFT (with tinymind (C++)'s twiddle tables from the
-golden), the int8 LSTM and GRU cells, LSTM training, decision trees and
+golden), the int8 LSTM and GRU cells, LSTM, Elman and GRU training, decision trees and
 Q-learning, and the qformat oracle (feature `sweeps-a`), and tinymind (C++)
 v19.0's log-mel front end, 16x8 layers, anomaly scores and trainer, and int4
 layers, and v21.0's general and transposed convolutions and padded pools,
-broadcasts and concatenation slices, and palettized layers (feature `sweeps-b`), from `tests/sweeps/`, which the host tests
+broadcasts and concatenation slices, and palettized layers, and the sensor
+features (feature `sweeps-b`), from `tests/sweeps/`, which the host tests
 include too. `sweeps` is both halves (what QEMU runs); the whole image does
-not fit the F411, each half does. Each sweep writes its report into a sink that compares it line by
+not fit the F411 or (since its goldens passed 2 MB) the H753, which runs each half. Each sweep writes its report into a sink that compares it line by
 line, as it is written, with the committed golden from tinymind (C++)'s
 program (no buffer: the goldens are in flash), and prints `<sweep>_match=1`,
 or the first golden line that differs. The oracle checks itself against exact
@@ -1394,6 +1443,9 @@ Some of the host's report is not reproduced on the device:
   hashed in the golden: on the device the two random-table configurations
   run (82 of 269 lines; twiddles from the FFT golden), and the built ones
   only make their draws, to keep the generator in step.
+- The sensor-feature sweep's built tables and edges need libm: on the device
+  the time statistics, the random-table bands and the uneven edges run (240
+  of 503 lines).
 - The anomaly sweep's built Gaussians (trials 3 to 5) are only hashed: 120 of
   138 lines run on the device. The int4 sweep's float quantizer lines (24 of
   28 run) and the 16x8 sweep's built sigmoid and tanh tables (92 of 100 run)

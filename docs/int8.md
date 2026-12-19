@@ -1,7 +1,7 @@
 ---
 title: Int8 inference
 layout: default
-nav_order: 27
+nav_order: 28
 ---
 
 # Int8 inference
@@ -73,12 +73,12 @@ Alongside the Q-format networks, the crate runs **int8 affine-quantized** models
 | `QMfcc<'a, BANDS, COEFFS>` | MFCCs from log-mel bands: an orthonormal DCT-II in Q1.15, `i32` out | `QMfcc` (`cpp/qmel.hpp`) |
 | `QBandEnergies<'a, N, HALF, BANDS, LOG_FRAC_BITS>` | Log energies of one frame in rectangular bands of FFT bins, laid out as the application needs, as `i16` in Q(`LOG_FRAC_BITS`, default 8), and a `QSpectralSummary` (broadband log energy, centroid, peak bin) over a range of bins. Windowed and block-scaled as the log-mel frame, in the same `QMelWorkspace<N, BINS>` | `QBandEnergies`, `QSpectralSummary` (`cpp/qfeatures.hpp`) |
 | `bands_from_edges` | `QBandEnergies`'s band tables from bin edges; a `const fn` | `buildQBandsFromEdges` (`cpp/qfeatures.hpp`) |
-| `QTimeStats<N, FRAC_BITS>` | A window's mean, RMS, standard deviation, peak, peak-to-peak, crest factor, skewness, excess kurtosis and zero crossings (`QTimeStatsResult`), in Q(`FRAC_BITS`, default 8): 2 to 16,384 samples, each feature exact up to its final rounding | `QTimeStats` (`cpp/qfeatures.hpp`) |
+| `QTimeStats<N, FRAC_BITS>` | A window's mean, RMS, standard deviation, peak, peak-to-peak, crest factor, skewness, excess kurtosis and zero crossings (`QTimeStatsResult`), in Q(`FRAC_BITS`, default 8): 2 to 16,384 samples, each feature exact up to its final rounding (skewness and kurtosis to a relative error near 2^-29) | `QTimeStats` (`cpp/qfeatures.hpp`) |
 | `QKMeansAnomaly<'a, F, K>` | Anomaly score of an int8 feature vector: the (optionally weighted) squared distance to the nearest of `K` centroids over that cluster's mean squared radius, in Q8 (a typical member of a cluster scores about 256) | `QKMeansAnomaly` (`cpp/qanomaly.hpp`) |
 | `QKMeansAnomalyTrainer<F, K>` | Learns a `QKMeansAnomaly` on the device from normal samples, one at a time: online k-means on Q8 centroids (with a cap that turns each centroid into a moving average), feature weights from each feature's spread within its cluster, then the radii from calibration samples. RAM `3 * K * F` bytes plus 18 per cluster and 10 per feature, plus a few fixed bytes (16 on a 64-bit host) | `QKMeansAnomalyTrainer` (`cpp/qanomaly.hpp`) |
 | `QDiagGaussianAnomaly<'a, F, K>` | Negative log-likelihood of an int8 feature vector under its most likely component of a diagonal Gaussian mixture, in Q8 nats | `QDiagGaussianAnomaly` (`cpp/qanomaly.hpp`) |
 | `QGaussianAnomaly<'a, F, K, W>` | The same under a mixture with full covariance matrices, so correlated features count: `W = F * (F + 1) / 2` entries of an int16 whitening triangle per component, int32 offsets that keep the mean off the grid, a power-of-two scale and a bias; integer arithmetic only | `QGaussianAnomaly` (`cpp/qanomaly.hpp`) |
-| `calibration` (feature `std`) | Host side: build requantizers, rescalers, additions, multiplications, sigmoid/tanh tables, softmax and recurrent-cell parameters from float scales, FFT twiddle tables, the log-mel window, filters and DCT, band edges from frequencies or log-spaced, Gaussian-mixture anomaly tables (diagonal or full covariance) from a float fit, per-channel int4 weights, and the detection post-processing's decode tables and score threshold; affine parameters from a float range; quantize and dequantize | `cpp/include/qcalibration.hpp` |
+| `calibration` (feature `std`) | Host side: build requantizers, rescalers, additions, multiplications, sigmoid/tanh tables, softmax and recurrent-cell parameters from float scales, FFT twiddle tables, the log-mel window, filters and DCT, band edges from frequencies (mel-spaced with `hz_to_mel` and `mel_to_hz`) or log-spaced, Gaussian-mixture anomaly tables (diagonal or full covariance) from a float fit, per-channel int4 weights, and the detection post-processing's decode tables and score threshold; affine parameters from a float range; quantize and dequantize | `cpp/include/qcalibration.hpp` |
 
 To train a model on the features of `QTimeStats` and `QBandEnergies`, [`tools/features`](https://github.com/danmcleran/tinymind-rs/tree/master/tools/features) computes them in Python, bit for bit, and writes a `QBandEnergies` with its tables as a Rust module, so the device runs on the tables the training features came from.
 

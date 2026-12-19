@@ -764,11 +764,26 @@ pub fn build_hann_window<const N: usize>(periodic: bool) -> [i16; N] {
     })
 }
 
-fn hz_to_mel(hz: f64) -> f64 {
+/// A frequency in Hz on the HTK mel scale (C++ `qmelHzToMel`), the scale
+/// [`build_mel_filterbank`] spaces its filters on.
+pub fn hz_to_mel(hz: f64) -> f64 {
     2595.0 * (1.0 + hz / 700.0).log10()
 }
 
-fn mel_to_hz(mel: f64) -> f64 {
+/// The frequency in Hz of an HTK mel value (C++ `qmelMelToHz`), the inverse
+/// of [`hz_to_mel`]. With [`build_band_edges_from_hz`], mel-spaced band edges
+/// for a [`QBandEnergies`]:
+///
+/// ```
+/// use tinymind::int8::calibration::{build_band_edges_from_hz, hz_to_mel, mel_to_hz};
+///
+/// // 8 bands of a 256-point FFT at 3.2 kHz, from 5 to 1,600 Hz.
+/// let (low, high) = (hz_to_mel(5.0), hz_to_mel(1600.0));
+/// let hz: [f64; 9] = std::array::from_fn(|j| mel_to_hz(low + (high - low) * j as f64 / 8.0));
+/// let edges = build_band_edges_from_hz::<256, 9>(3200.0, &hz);
+/// assert_eq!(edges, [1, 10, 20, 32, 46, 63, 81, 103, 128]);
+/// ```
+pub fn mel_to_hz(mel: f64) -> f64 {
     700.0 * (10f64.powf(mel / 2595.0) - 1.0)
 }
 

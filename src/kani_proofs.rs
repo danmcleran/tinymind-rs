@@ -1817,6 +1817,15 @@ mod anomaly {
         model.score(&x);
     }
 
+    /// The square from 16-bit halves (the ARMv6-M form) never overflows a
+    /// 32-bit product and stays within its cap, for every `z`. (That it is
+    /// exact is a unit test: the equality did not finish in 8 minutes here.)
+    #[kani::proof]
+    fn capped_square_from_halves_never_panics() {
+        let z: i32 = kani::any();
+        assert!(crate::int8::anomaly::capped_square_as::<true>(z) <= 1 << 54);
+    }
+
     /// One feature, one component: the score is `min(z^2, 2^54)` rounded
     /// half up by the shift (any shift below 64), plus the bias, saturated
     /// (spec in i128).

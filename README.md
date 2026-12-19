@@ -239,6 +239,7 @@ cargo run --release --features std --example lstm_sinusoid_float -- output   # t
 cargo run --release --example gas_sensor_drift -- output     # sensor drift, then on-device fine-tuning from a few samples
 cargo run --release --features std --example logmel_vibration -- output   # fixed-point log-mel and MFCCs of a vibration recording vs float
 cargo run --release --features std --example vibration_anomaly -- output  # learn normal vibration on the device, then flag faults
+cargo run --release --features std --example vibration_faults -- output   # tell which fault, on machines the classifier was not trained on
 cargo test --all-features                                # unit, doc and golden tests against the C++ output
 PYTHON=<python with the packages below> scripts/compare-with-cpp.sh   # rebuild the C++ side and diff everything
 ```
@@ -314,7 +315,13 @@ alarm threshold, and scores normal running and three growing faults beside a
 Euclidean k-means and two host-fitted Gaussians, one diagonal and one with a
 full covariance matrix; it writes `vibration_anomaly.csv` and
 `vibration_anomaly_summary.csv`, and takes the machine's seed as a second
-argument. The
+argument. The `vibration_faults` example (feature `std`) tells which of those
+faults a machine has, on machines the classifier was not trained on: it
+compares log-mel bands, `QBandEnergies` and `QTimeStats` as the input of one
+`QGaussianAnomaly` per condition, with and without the machine's own baseline
+subtracted, over five synthetic fleets, and writes `vibration_faults.csv`,
+`vibration_faults_summary.csv` and `vibration_faults_confusion.csv` (a seed as
+the second argument runs one fleet). The
 `onnx_digits_int8` example runs the residual int8 CNN that tinymind (C++)'s
 example of that name generates from ONNX Runtime models, on the 1,797 test
 digits of the UCI optical digits set, in four variants written by
@@ -477,6 +484,7 @@ set.
 | `examples/gas_sensor_drift.rs` | `examples/gas_sensor_drift/gas_sensor_drift.cpp` |
 | `examples/logmel_vibration.rs` | `examples/logmel_vibration/logmel_vibration.cpp` |
 | `examples/vibration_anomaly.rs` | `examples/vibration_anomaly/vibration_anomaly.cpp` |
+| `examples/vibration_faults.rs` | `examples/vibration_faults/vibration_faults.cpp` |
 | `examples/onnx_digits_int8.rs` | `examples/onnx_digits_int8/onnx_digits_int8.cpp` (its `--drift` and `--uncertainty` studies too, with its fitted `uncertainty_combiner.hpp`), its `model.hpp`, `model_int4.hpp`, `model_int16x8.hpp`, `model_palette.hpp` and `model_adapt.hpp` (regenerated here from its `models/*.onnx` by `tools/import_onnx`) and `reference.hpp` |
 | `examples/tflite_digits_int8.rs` | `examples/tflite_digits_int8/tflite_digits_int8.cpp`, its `model.hpp` (regenerated here from its `models/digits_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
 | `examples/tflite_mobilenet_v3_int8.rs` | `examples/tflite_mobilenet_v3_int8/tflite_mobilenet_v3_int8.cpp`, its `model.hpp` (regenerated here from its `models/mobilenet_v3_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
@@ -569,7 +577,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   vibration_anomaly against `tests/golden/vibration/` (the C++ comparison
   runs two machine seeds; the trainer's size in
   the last line of stdout is the one difference by design: 1,248 bytes here,
-  1,264 in the C++, whose field order needs more padding), and
+  1,264 in the C++, whose field order needs more padding),
+  `tests/vibration_faults_golden.rs` for vibration_faults against
+  `tests/golden/vibration_faults/` (one fleet, and in release, `--ignored`, all five), and
   `tests/int8_xor_golden.rs` for the int8 example against `tests/golden/int8_xor/`,
   `tests/imported_mlp_golden.rs`, `tests/imported_cnn_golden.rs` and
   `tests/imported_lstm_golden.rs` for the PyTorch importer's models, and
@@ -676,8 +686,11 @@ the int8 quantization tiers, SIMD backends, and so on.
   their Rust halves too run each input again outside the C++ contract
   (tables cut short, any shift, zero points at the `i32` rails). That pass
   found `QDetectionPostProcess::dequantize_score` panicking on such a zero
-  point (fixed). Four more cover the rest of the library, each also run in
-  the Rust alone outside the C++ contract: training on the device (the int8
+  point (fixed). Four more cover most of the rest of the library (the
+  sensor features, the state-space layers, batch normalization, the Q-format
+  bridges, the embedding and positional encoding, causal and cross-attention,
+  the recurrent networks and Q-learning are left to the sweeps), each also run
+  in the Rust alone outside the C++ contract: training on the device (the int8
   backward passes and SGD updates in `f32`, `f64` and fixed point, the delta
   masks, test-time adaptation, the anomaly scores and the k-means trainer);
   the remaining int8 operations (addition, subtraction and multiplication,
@@ -858,11 +871,13 @@ the int8 quantization tiers, SIMD backends, and so on.
   the edge cases (calibrating before learning, fewer samples than clusters, a
   stream where every distance ties, 600 features).
 - `tests/features_bench.rs` runs tinymind (C++)'s on-board features benchmark
-  (log-mel frame, MFCCs, k-means and both Gaussian scores, k-means learning) on the
-  host: every table this crate's calibration builds, including a k-means model
+  (log-mel frame, MFCCs, k-means and both Gaussian scores, k-means learning)
+  and its faults benchmark (log-mel frames with 32 and 8 bands,
+  `QBandEnergies`, `QTimeStats`, the fault classifiers over 9 and 32 features)
+  on the host: every table this crate's calibration builds, including a k-means model
   learned and calibrated as a device would, and every workload hash must equal
   those tinymind (C++)'s `gen_tables.cpp` writes; `bench/` runs the same
-  workload on the boards.
+  workloads on the boards.
 - `tests/tta_bench.rs` runs tinymind (C++)'s on-board test-time adaptation
   benchmark on the host: calibrating the adaptive digits model on
   `gen_tables.cpp`'s 8 test digits gives its targets, and adapting to a
@@ -1027,9 +1042,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++)'s on 504 and 48 calibrations; `test_ops.py` checks PAD, MUL and
   CONCATENATION on generated models against TFLite's reference kernels (LiteRT).
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
-  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
+  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, vibration_faults, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (383 checks today, including
+  example does, runs both sides, and compares every output file (391 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -1085,7 +1100,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   Cortex-M4 and a Cortex-M0 (the boards' instruction sets), at three
   optimisation levels: every workload's output hash (the int8 MLP and CNNs,
   the MLPerf models, xor training, the anomaly demo, the FFT, the fine-tuning heads, the trees,
-  the log-mel and anomaly-score features benchmark, the digits CNN from ONNX in int8, int4, palettized and 16x8, and bound from its weight blob,
+  the log-mel and anomaly-score features benchmark, the sensor-feature and
+  fault-classifier benchmark, the digits CNN from ONNX in int8, int4, palettized and 16x8, and bound from its weight blob,
   the MobileNetV3 and person detection (three arena plans, Cortex-M4) from
   TFLite, detection post-processing, the digits CNN's
   on-device training in `f32` and Q12.20 and its test-time adaptation, `tta`,

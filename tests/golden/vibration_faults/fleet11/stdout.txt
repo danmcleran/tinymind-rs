@@ -1,0 +1,38 @@
+band edges (FFT bins): 1 10 20 32 46 63 81 103 129
+fleet 11: trained on machines 11 to 14 (38944 frames), tested on 111 to 114 (29952 frames); balanced accuracy with the baseline: logmel32 99.6% logmel8 99.3% bands 99.9% stats 70.5% bands+stats 100.0%
+
+mean over 1 fleet: recall on normal running, and on each fault by severity; balanced = mean
+recall over normal running and the faults at 25% of full severity or more (worst fleet in
+brackets)
+mode     set         feat  normal fault       0-25%  25-50%  50-75% 75-100%  balanced (worst)
+absolute logmel32      32   60.0% bearing     17.8%   53.6%   68.6%   88.5%
+                                  imbalance   62.7%   93.9%  100.0%  100.0%
+                                  looseness   10.9%   75.8%   99.7%  100.0%     80.0% (80.0%)
+absolute logmel8        8   57.7% bearing     75.7%  100.0%  100.0%  100.0%
+                                  imbalance   52.3%   76.1%   98.9%  100.0%
+                                  looseness   30.3%   86.7%  100.0%  100.0%     86.2% (86.2%)
+absolute bands          9   51.2% bearing     72.5%  100.0%  100.0%  100.0%
+                                  imbalance   64.2%   93.5%  100.0%  100.0%
+                                  looseness   19.6%   87.8%  100.0%  100.0%     86.2% (86.2%)
+absolute stats          4   41.4% bearing     38.1%   97.9%  100.0%  100.0%
+                                  imbalance   61.8%   88.6%   99.5%   99.9%
+                                  looseness    9.2%   28.3%   47.3%   57.2%     70.2% (70.2%)
+absolute bands+stats   13   52.6% bearing     73.2%  100.0%  100.0%  100.0%
+                                  imbalance   59.2%   94.2%  100.0%  100.0%
+                                  looseness   17.2%   86.5%   99.9%  100.0%     86.5% (86.5%)
+baseline logmel32      32   98.8% bearing     63.3%   99.9%  100.0%  100.0%
+                                  imbalance   59.7%  100.0%  100.0%  100.0%
+                                  looseness   45.8%   99.3%  100.0%  100.0%     99.6% (99.6%)
+baseline logmel8        8   97.7% bearing     82.2%  100.0%  100.0%  100.0%
+                                  imbalance   48.1%   99.1%  100.0%  100.0%
+                                  looseness   53.6%   99.9%  100.0%  100.0%     99.3% (99.3%)
+baseline bands          9   99.7% bearing     79.8%  100.0%  100.0%  100.0%
+                                  imbalance   43.1%   99.7%  100.0%  100.0%
+                                  looseness   48.1%   99.7%  100.0%  100.0%     99.9% (99.9%)
+baseline stats          4   80.3% bearing     47.1%   98.9%  100.0%  100.0%
+                                  imbalance   12.4%   27.7%   33.3%   36.5%
+                                  looseness   20.5%   59.3%   71.0%   78.5%     70.5% (70.5%)
+baseline bands+stats   13   99.9% bearing     79.5%  100.0%  100.0%  100.0%
+                                  imbalance   40.0%   99.9%  100.0%  100.0%
+                                  looseness   47.9%   99.8%  100.0%  100.0%    100.0% (100.0%)
+classifier tables (int8 map and four Gaussians): logmel32 5012 bytes, logmel8 500 bytes, bands 596 bytes, stats 196 bytes, bands+stats 1060 bytes

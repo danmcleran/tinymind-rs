@@ -36,7 +36,7 @@ pub const WHITENING: usize = FEATURES * (FEATURES + 1) / 2;
 pub type FullGaussian<'a> = QGaussianAnomaly<'a, FEATURES, 1, WHITENING>;
 pub type Workspace = QMelWorkspace<MEL_N, BINS>;
 
-fn lcg(state: &mut u32) -> u32 {
+pub fn lcg(state: &mut u32) -> u32 {
     *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
     *state
 }

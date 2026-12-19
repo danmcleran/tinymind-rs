@@ -117,6 +117,7 @@ cargo run --release --features std --example lstm_sinusoid_float   # args: [out_
 cargo run --release --features std --example int8_xor   # args: [out_dir]
 cargo run --release --features std --example logmel_vibration   # args: [out_dir]
 cargo run --release --features std --example vibration_anomaly  # args: [out_dir] [machine seed, default 11]
+cargo run --release --features std --example vibration_faults   # args: [out_dir] [fleet seed, default five fleets]
 cargo run --release --features std --example state_space_int8   # args: [--golden] [out_dir]
 cargo run --release --features std --example mixed_precision_mlp_int8_qformat   # args: [--golden] [out_dir]
 cargo run --release --features std --example transformer_encoder_int8   # also _stack_int8, _stack_softmax_int8, seq2seq_int8, seq2seq_softmax_int8, tiny_generate_int8; args: [--golden] [out_dir]
@@ -232,6 +233,7 @@ The third column is the notes file in `.claude/rules/`.
 | `examples/imported_trees.rs`, `examples/common/imported_trees_{driver,gbdt_model,forest_model,data}.rs`, `scripts/cpp/imported_trees.cpp` | (tinymind tree importer + C++ runtime) | `importers.md` |
 | `examples/logmel_vibration.rs`, `examples/common/logmel_driver.rs`, `tests/logmel_golden.rs` | `examples/logmel_vibration/logmel_vibration.cpp` | `int8.md` |
 | `examples/vibration_anomaly.rs`, `examples/common/vibration_driver.rs`, `tests/vibration_golden.rs` | `examples/vibration_anomaly/vibration_anomaly.cpp` | `int8.md` |
+| `examples/vibration_faults.rs`, `examples/common/vibration_faults_driver.rs`, `tests/vibration_faults_golden.rs`; `tests/sweeps/faults_bench.rs`, `bench/src/faults.rs` | `examples/vibration_faults/vibration_faults.cpp`; `benchmarks/tier1_onboard` `IMG=faults` (v27.0) | `int8.md`, `bench.md` |
 | `examples/energy_efficiency.rs`, `examples/common/energy_driver.rs`, `data/ENB2012_data.csv` | `examples/energy_efficiency/energy_efficiency.cpp`, `ENB2012_data.csv` | `core.md` |
 | `examples/anomaly.rs`, `examples/common/anomaly_demo.rs`, `bench/src/anomaly.rs` | (none) | `core.md` |
 | `src/tree.rs`, `bench/src/trees_compact.rs` | `cpp/qtree.hpp` (`QTreeNode`, `walkQTree`, `QDecisionTree`, `QGBDT`; `QTreeCompactEval`'s table as `QCompactTree`, packed by the tree importer) | `trees.md` |

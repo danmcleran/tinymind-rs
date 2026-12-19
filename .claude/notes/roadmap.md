@@ -12,7 +12,8 @@ what to port next, and update it when a step is done.
      features golden (done: int8.md "features.rs");
   2. `apps/features/tinymind_features.py` with Rust table output (done:
      `tools/features`, importers.md);
-  3. `examples/vibration_faults` and the tier1 `IMG=faults` bench.
+  3. `examples/vibration_faults` and the tier1 `IMG=faults` bench (done:
+     int8.md, bench.md).
 
 - **ROI slice (2026-12-17, after 0.4.4).** Dan approved three items, one
   PR each without per-step asks (release needs his go-ahead; all additive,

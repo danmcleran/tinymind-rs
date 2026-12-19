@@ -92,7 +92,7 @@ for board in "${@:-f411 l031}"; do
   for b in $board; do
     read -r target cfg serial n <<< "$(board_info "$b")"
     python3 -I "$HERE/gen.py" "$n" >/dev/null
-    wls="${WORKLOADS:-baseline mlp profile xor-q16 xor-q8 anomaly fft head features trees trees-compact kws kws-profile digits-int8 digits-int4 digits-palette digits-16x8 digits-blob mnv3 tta detect-ssd train train-q}"
+    wls="${WORKLOADS:-baseline mlp profile xor-q16 xor-q8 anomaly fft head features faults trees trees-compact kws kws-profile digits-int8 digits-int4 digits-palette digits-16x8 digits-blob mnv3 tta detect-ssd train train-q}"
     # The MobileNetV3 needs more than the L031's 32 KB of flash (as the C++).
     [ "$b" = l031 ] && wls="${wls/ mnv3/}"
     # Detection: the SSD's 1,917 anchors are the F411's alone (as the C++).
@@ -106,7 +106,11 @@ for board in "${@:-f411 l031}"; do
     [ "$b" = l031 ] && wls="${wls/ train train-q/ train-bias train-q-bias}"
     # The whole features image overflows the L031's 32 KB at opt-level 3: run
     # it there as two images, the log-mel front end and the anomaly scores.
-    [ "$b" = l031 ] && wls="${wls/features/features-mel features-anomaly}"
+    [ "$b" = l031 ] && [[ " $wls " == *" features "* ]] && wls="${wls/features/features-mel features-anomaly}"
+    # Nor does the whole faults image fit it (the C++'s does): the log-mel
+    # front ends with the 32-feature classifier, and the bands, statistics
+    # and 9-feature classifier.
+    [ "$b" = l031 ] && [[ " $wls " == *" faults "* ]] && wls="${wls/faults/faults-mel faults-bands}"
     for wl in $wls; do
       features="$b"; [ "$wl" = baseline ] || features="$b,$wl"
       [ "$b-$wl" = l031-tta ] && features="$b,tta-small"
