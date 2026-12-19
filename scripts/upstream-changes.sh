@@ -57,6 +57,7 @@ PORTED=(
   examples/gas_sensor_drift
   examples/logmel_vibration
   examples/vibration_anomaly
+  examples/vibration_faults
   examples/onnx_digits_int8
   examples/tflite_digits_int8
   examples/tflite_mobilenet_v3_int8

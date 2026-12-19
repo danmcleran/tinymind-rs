@@ -8,15 +8,21 @@
 // tests/golden/features/tables.h is gen_tables.cpp's output, unchanged
 // (scripts/compare-with-cpp.sh rebuilds it and checks the golden is
 // current); bench/src/features.rs runs the same workload on the boards from
-// that header's tables.
+// that header's tables. The same for its faults workload (IMG=faults, the
+// vibration_faults example's front ends and classifiers) and
+// bench/src/faults.rs.
 
+#[path = "sweeps/faults_bench.rs"]
+mod faults_bench;
 #[path = "sweeps/features_bench.rs"]
 mod features_bench;
 
+use faults_bench::*;
 use features_bench::*;
+use tinymind::int8::bands_from_edges;
 use tinymind::int8::calibration::{
-    build_dct_matrix, build_diag_gaussian_anomaly, build_fft_twiddles, build_gaussian_anomaly,
-    build_hann_window, build_mel_filterbank,
+    build_band_edges_from_hz, build_dct_matrix, build_diag_gaussian_anomaly, build_fft_twiddles,
+    build_gaussian_anomaly, build_hann_window, build_mel_filterbank, hz_to_mel, mel_to_hz,
 };
 
 /// The values of `static const <type> <name>[n] = {...};` in the golden.
@@ -175,4 +181,186 @@ fn features_tables_and_hashes_match_cpp() {
         run_learn(&mut trainer, &make_features(1 + r % FRAMES as u32));
     }
     assert_eq!(hash_trainer(&trainer), hash(&header, "HASH_LEARN"), "learn");
+}
+
+/// A fault classifier's tables, as gen_tables.cpp's `fitFaultClassifier`
+/// builds them: the int8 map from the spread of the inputs, and one
+/// full-covariance Gaussian per condition fitted to synthetic samples.
+struct Fitted<const F: usize, const W: usize> {
+    center: [i32; F],
+    gain: [i32; F],
+    whitening: [[i16; W]; CLASSES],
+    offset: [[i32; F]; CLASSES],
+    shift: [[u8; 1]; CLASSES],
+    bias: [[i32; 1]; CLASSES],
+}
+
+impl<const F: usize, const W: usize> Fitted<F, W> {
+    fn new(raw: &[[i32; F]; FRAMES]) -> Self {
+        let mut fitted = Fitted {
+            center: [0; F],
+            gain: [0; F],
+            whitening: [[0; W]; CLASSES],
+            offset: [[0; F]; CLASSES],
+            shift: [[0; 1]; CLASSES],
+            bias: [[0; 1]; CLASSES],
+        };
+        for f in 0..F {
+            let (mut sum, mut sum_squares) = (0.0, 0.0);
+            for x in raw {
+                let v = f64::from(x[f]);
+                sum += v;
+                sum_squares += v * v;
+            }
+            let mean = sum / FRAMES as f64;
+            let sd = (sum_squares / FRAMES as f64 - mean * mean).max(1.0).sqrt();
+            fitted.center[f] = mean.round() as i32;
+            fitted.gain[f] = (65536.0 * 24.0 / sd).round() as i32;
+        }
+        let mut state = 12345u32;
+        for c in 0..CLASSES {
+            let n = 300.0;
+            let mut mean = [[0.0f64; F]; 1];
+            let mut covariance = [[[0.0f64; F]; F]; 1];
+            for _ in 0..300 {
+                let x: [f64; F] = core::array::from_fn(|f| {
+                    let centre = ((c * 37 + f * 11) % 160) as f64 / 2.0 - 40.0;
+                    centre + f64::from((lcg(&mut state) >> 27) as i32 - 16)
+                });
+                for a in 0..F {
+                    mean[0][a] += x[a] / n;
+                    for b in 0..F {
+                        covariance[0][a][b] += x[a] * x[b] / n;
+                    }
+                }
+            }
+            for a in 0..F {
+                for b in 0..F {
+                    covariance[0][a][b] -= mean[0][a] * mean[0][b];
+                }
+            }
+            let (whitening, offset, shift, bias) =
+                build_gaussian_anomaly::<F, 1, W>(&mean, &covariance, &[1.0], 1.0, 0, 1.0 / 12.0)
+                    .expect("the covariance is positive definite");
+            fitted.whitening[c] = whitening[0];
+            fitted.offset[c] = offset[0];
+            fitted.shift[c] = shift;
+            fitted.bias[c] = bias;
+        }
+        fitted
+    }
+
+    fn classifier(&self) -> FaultClassifier<'_, F, W> {
+        FaultClassifier {
+            center: &self.center,
+            gain: &self.gain,
+            whitening: &self.whitening,
+            offset: &self.offset,
+            shift: &self.shift,
+            bias: &self.bias,
+        }
+    }
+
+    fn same(&self, header: &str, prefix: &str) {
+        same(header, &format!("{prefix}Center"), &self.center);
+        same(header, &format!("{prefix}Gain"), &self.gain);
+        same(
+            header,
+            &format!("{prefix}Whitening"),
+            self.whitening.as_flattened(),
+        );
+        same(
+            header,
+            &format!("{prefix}Offset"),
+            self.offset.as_flattened(),
+        );
+        same(header, &format!("{prefix}Shift"), self.shift.as_flattened());
+        same(header, &format!("{prefix}Bias"), self.bias.as_flattened());
+    }
+}
+
+#[test]
+fn faults_tables_and_hashes_match_cpp() {
+    let header = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/golden/features/tables.h"
+    ))
+    .unwrap();
+
+    // The front ends share the window and twiddles, which the features test
+    // checks; none has pre-emphasis.
+    let window = build_hann_window::<MEL_N>(true);
+    let (cos, sin) = build_fft_twiddles::<MEL_N, HALF>();
+    let wide = build_mel_filterbank::<MEL_N, BANDS, { 2 * BINS }>(3200.0, 5.0, 1600.0).unwrap();
+    let mel: Mel<'_> = Mel {
+        window: &window,
+        twiddle_cos: &cos,
+        twiddle_sin: &sin,
+        band_start: &wide.band_start,
+        band_length: &wide.band_length,
+        weights: wide.weights(),
+        preemphasis: 0,
+        log_floor: -32768,
+    };
+    let fb = build_mel_filterbank::<MEL_N, MEL_NARROW, { 2 * BINS }>(3200.0, 5.0, 1600.0).unwrap();
+    same(&header, "kNarrowStart", &fb.band_start);
+    same(&header, "kNarrowLength", &fb.band_length);
+    same(&header, "kNarrowWeights", fb.weights());
+    let narrow: MelNarrow<'_> = MelNarrow {
+        window: &window,
+        twiddle_cos: &cos,
+        twiddle_sin: &sin,
+        band_start: &fb.band_start,
+        band_length: &fb.band_length,
+        weights: fb.weights(),
+        preemphasis: 0,
+        log_floor: -32768,
+    };
+
+    // 8 rectangular bands with mel-spaced edges; the last takes the Nyquist
+    // bin too.
+    let (low, high) = (hz_to_mel(5.0), hz_to_mel(1600.0));
+    let hz: [f64; FAULT_BANDS + 1] =
+        core::array::from_fn(|j| mel_to_hz(low + (high - low) * j as f64 / FAULT_BANDS as f64));
+    let mut edges = build_band_edges_from_hz::<MEL_N, { FAULT_BANDS + 1 }>(3200.0, &hz);
+    edges[FAULT_BANDS] = BINS as u16;
+    let (band_start, band_length) = bands_from_edges(&edges);
+    same(&header, "kFaultBandStart", &band_start);
+    same(&header, "kFaultBandLength", &band_length);
+    let bands: Bands<'_> = Bands {
+        window: &window,
+        twiddle_cos: &cos,
+        twiddle_sin: &sin,
+        band_start: &band_start,
+        band_length: &band_length,
+        first_bin: 1,
+        last_bin: HALF as u16,
+        log_floor: -32768,
+    };
+
+    let mut ws = Box::new(Workspace::new());
+    let mut frame = [0i16; MEL_N];
+    let mut raw_mel = [[0i32; BANDS]; FRAMES];
+    let mut raw_bands = [[0i32; BAND_FEATURES]; FRAMES];
+    let [mel32, mel8] = hash_fault_mels(&mel, &narrow, &mut ws, &mut frame, &mut raw_mel);
+    let [energies, stats] = hash_fault_bands(&bands, &mut ws, &mut frame, &mut raw_bands);
+    assert_eq!(mel32, hash(&header, "HASH_FAULT_MEL32"), "mel, 32 bands");
+    assert_eq!(mel8, hash(&header, "HASH_FAULT_MEL8"), "mel, 8 bands");
+    assert_eq!(energies, hash(&header, "HASH_FAULT_BANDS"), "band energies");
+    assert_eq!(stats, hash(&header, "HASH_FAULT_STATS"), "time statistics");
+
+    let of_bands = Fitted::<BAND_FEATURES, 45>::new(&raw_bands);
+    of_bands.same(&header, "kBandCls");
+    let classifier = of_bands.classifier();
+    let h = hash_classes(
+        raw_bands
+            .iter()
+            .map(|x| run_band_classifier(&classifier, x)),
+    );
+    assert_eq!(h, hash(&header, "HASH_FAULT_BAND_CLS"), "9 features");
+    let of_mel = Fitted::<BANDS, 528>::new(&raw_mel);
+    of_mel.same(&header, "kMelCls");
+    let classifier = of_mel.classifier();
+    let h = hash_classes(raw_mel.iter().map(|x| run_mel_classifier(&classifier, x)));
+    assert_eq!(h, hash(&header, "HASH_FAULT_MEL_CLS"), "32 features");
 }

@@ -1,7 +1,7 @@
 ---
 title: State space (S4-style)
 layout: default
-nav_order: 17
+nav_order: 18
 ---
 
 # Int8 state-space layers

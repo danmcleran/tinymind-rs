@@ -38,6 +38,8 @@ The second argument is the machine's seed (default 11, as the C++ example's, whi
 
 Learned from 2,998 frames, the weighted k-means raises false alarms on 0.17% of 3,000 normal frames. It flags the bearing defect on 92.9% of its frames (AUC 0.985) and sustains an alarm from 8% severity, imbalance on 69.0% (AUC 0.943) from 36%, and looseness on 84.5% (AUC 0.961) from 16%. The Euclidean k-means never alarms on imbalance (AUC 0.761): that fault changes a few low-frequency bands, and an unweighted distance over 32 features loses the change among bands that vary a lot in normal running. With the weights, a band that is normally steady counts for more when it moves. The diagonal Gaussian performs like the weighted k-means. The full-covariance Gaussian sees what both miss in imbalance: the fault moves bands that normally move together apart from each other, so it keeps 83.9% of those frames in alarm (AUC 0.965) and alarms from 17% severity, at a small cost on looseness (80.3%, AUC 0.957, from 22%) and with 0.10% false alarms. The on-device state is the 1,248-byte trainer and the 1,028-byte log-mel workspace.
 
+The [vibration fault example]({{ site.baseurl }}/vibration-faults) goes one step further: it tells which of the three faults a machine has, on machines it was not trained on.
+
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 
 [Source on GitHub](https://github.com/danmcleran/tinymind-rs/blob/master/examples/vibration_anomaly.rs)

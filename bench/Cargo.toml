@@ -49,6 +49,12 @@ head = []
 features = ["features-mel", "features-anomaly"]
 features-mel = []
 features-anomaly = []
+# tinymind (C++)'s tier1 faults workload: the vibration_faults example's front
+# ends (log-mel with 32 and 8 bands, band energies, time statistics) and fault
+# classifiers, hash-matched to tinymind (C++).
+faults = ["faults-mel", "faults-bands"]
+faults-mel = []
+faults-bands = []
 # The imported scikit-learn tree models: results, both forms, flash vs SRAM.
 trees = []
 # The same models in their packed form alone (QTreeCompactEval): a separate

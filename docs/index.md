@@ -41,16 +41,16 @@ How the port is checked against the C++ build, and where Rust's safety guarantee
 
 ## Status
 
-tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. It covers what thirty-three of tinymind (C++)'s examples use:
+tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. It covers what thirty-four of tinymind (C++)'s examples use:
 
 - **Classic networks:** XOR, iris, handwritten digits, energy efficiency.
 - **Reinforcement learning:** the Q-learning maze and its deep Q-network version.
 - **Recurrent networks:** LSTM activity recognition and air-quality forecasting, sinusoid prediction, an Elman network that learns a task needing memory, and XOR with a GRU.
 - **Learning on the device:** gas sensor drift with head-only fine-tuning, vibration anomaly detection, and the int8 digit classifier trained after its input shifts.
 - **Int8 and imported models:** an int8 XOR, int8 gradient-boosted trees, int8 state-space layers streaming a signal, an MLP mixing int8 and Q8.8 layers through integer bridges, int8 transformers (encoder stacks, encoder-decoder models and a nano language model generating tokens), a keyword-spotting shaped int8 CNN, a residual digit classifier generated from ONNX in int8, int4, palettized and 16x8 (with its sensor-drift and uncertainty studies), and from TensorFlow Lite the same kind of classifier, a 30-layer MobileNetV3, a streaming vibration fault detector run one frame per call, a FOMO digit detector and TensorFlow Lite Micro's micro_speech keyword spotter with its audio front end.
-- **Audio front end:** a log-mel spectrogram for vibration.
+- **Front ends and sensor features:** a log-mel spectrogram for vibration, and classifying which fault a machine has, on machines the classifier was not trained on.
 
-Tools write Rust modules from PyTorch, ONNX, TFLite and tree models, and a host fitter sets the weights of the temporal uncertainty score. The layers and training features:
+Tools write Rust modules from PyTorch, ONNX, TFLite and tree models, a host fitter sets the weights of the temporal uncertainty score, and a Python mirror of the sensor features computes a model's training data bit for bit and writes the band tables. The layers and training features:
 
 | Ported | Not yet ported |
 |---|---|
@@ -112,6 +112,7 @@ cargo run --release --features std --example lstm_sinusoid_float -- output   # t
 cargo run --release --example gas_sensor_drift -- output     # sensor drift, then on-device fine-tuning from a few samples
 cargo run --release --features std --example logmel_vibration -- output   # fixed-point log-mel and MFCCs of a vibration recording vs float
 cargo run --release --features std --example vibration_anomaly -- output  # learn normal vibration on the device, then flag faults
+cargo run --release --features std --example vibration_faults -- output   # tell which fault, on machines the classifier was not trained on
 cargo test --all-features                                # unit, doc and golden tests
 ```
 

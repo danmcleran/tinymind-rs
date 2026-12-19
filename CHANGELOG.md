@@ -18,17 +18,28 @@ break the API).
   `calibration::build_log_spaced_band_edges` (feature `std`) compute.
   `int8::QTimeStats` gives a window's mean, RMS, standard deviation, peak,
   peak-to-peak, crest factor, skewness, excess kurtosis and zero crossings
-  (`int8::QTimeStatsResult`), each exact up to its final rounding. Checked
-  against the C++ by a sweep that also runs on Cortex-M4 and Cortex-M0 under
-  QEMU.
+  (`int8::QTimeStatsResult`), each exact up to its final rounding (skewness
+  and kurtosis to a relative error near 2^-29). Checked against the C++ by a
+  sweep that also runs on Cortex-M4 and Cortex-M0 under QEMU.
 - `tools/features`, a port of tinymind (C++)'s `apps/features`: a Python
   mirror of `int8::QTimeStats`, `int8::QBandEnergies` and their table
   builders, bit for bit, for training a model on the numbers the device will
   compute. `write_tables_module` writes a `QBandEnergies` and its tables as a
   Rust module.
+- The `vibration_faults` example (feature `std`), a port of tinymind (C++)'s:
+  which fault a machine has, on machines the classifier was not trained on.
+  Log-mel bands, `int8::QBandEnergies` and `int8::QTimeStats` feed the same
+  classifier, one `int8::QGaussianAnomaly` per condition, with and without the
+  machine's own baseline subtracted. Byte-identical to the C++ over five
+  fleets of synthetic machines.
+- `int8::calibration::hz_to_mel` and `mel_to_hz` (feature `std`), the HTK mel
+  scale the mel filterbank uses, for mel-spaced band edges.
 
 ### Changed
 
+- `int8::QGaussianAnomaly` squares in 32-bit products on ARMv6-M: a score over
+  32 features takes 9,826 cycles on a Cortex-M0+, 12,039 before. The scores are
+  unchanged.
 - Checked against tinymind (C++) v27.0 (`TINYMIND_REF` d122c96), whose only
   library change since v26.2 is the new header.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build tinymind's C++ examples and their Rust ports (xor in Q16.16 and Q8.8,
-# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, state_space_int8, mixed_precision_mlp_int8_qformat, the six int8 transformer examples, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8), plus
+# iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, state_space_int8, mixed_precision_mlp_int8_qformat, the six int8 transformer examples, logmel_vibration, vibration_anomaly, vibration_faults, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8), plus
 # the C++ programs in scripts/cpp/ (deep networks (wrapping and saturating), saturating Q-format arithmetic, inference-only networks, the
 # fine-tuning heads, the int8 softmax, the general and transposed convolutions, padded pools, broadcasts and concatenation slices, FFT, int4, 16x8, log-mel, sensor-feature and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, tinymind's fuzz corpora for the FFT, LSTM, GRU, layer norm, softmax attention and multi-head attention, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
 # tinymind checkout (default ../tinymind). Set KEEP_CPP_OUTPUT=dir to keep the
@@ -488,6 +488,31 @@ for seed in 11 13; do
       same "vibration_anomaly seed $seed $f"
     else
       echo "DIFFERENT  vibration_anomaly seed $seed $f"
+      status=1
+    fi
+  done
+done
+
+echo "== vibration_faults"
+mkdir -p "$TMP/vibration_faults"
+# examples/vibration_faults/Makefile's release flags. The default run (five
+# fleets), then the first fleet alone, its seed the C++'s only argument and
+# Rust's after the output directory. The goldens must be what the C++ writes.
+g++ -g -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/vibration_faults/vibration_faults" \
+  "$TINYMIND_DIR/examples/vibration_faults/vibration_faults.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
+for seed in "" 11; do
+  cpp="$TMP/vibration_faults/cpp$seed"; rust="$TMP/vibration_faults/rust$seed"
+  golden="$ROOT/tests/golden/vibration_faults${seed:+/fleet$seed}"
+  mkdir -p "$cpp" "$rust"
+  (cd "$cpp" && ../vibration_faults $seed > stdout.txt)
+  "$ROOT/target/release/examples/vibration_faults" "$rust" $seed > "$rust/stdout.txt"
+  for f in stdout.txt vibration_faults.csv vibration_faults_summary.csv vibration_faults_confusion.csv; do
+    if cmp -s "$cpp/$f" "$rust/$f" && { [ "$f" = vibration_faults.csv ] || cmp -s "$cpp/$f" "$golden/$f"; }; then
+      same "vibration_faults${seed:+ (fleet $seed)} $f"
+    else
+      echo "DIFFERENT  vibration_faults${seed:+ (fleet $seed)} $f (C++, Rust or golden)"
       status=1
     fi
   done
