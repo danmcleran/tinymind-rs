@@ -2,7 +2,7 @@
 # Build tinymind's C++ examples and their Rust ports (xor in Q16.16 and Q8.8,
 # iris, optical_digits, energy_efficiency, gas_sensor_drift, air_quality, maze, dqn_maze, the int8 pytorch_quant xor, gbdt_tabular_int8, state_space_int8, mixed_precision_mlp_int8_qformat, the six int8 transformer examples, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8), plus
 # the C++ programs in scripts/cpp/ (deep networks (wrapping and saturating), saturating Q-format arithmetic, inference-only networks, the
-# fine-tuning heads, the int8 softmax, the general and transposed convolutions, padded pools, broadcasts and concatenation slices, FFT, int4, 16x8, log-mel and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, tinymind's fuzz corpora for the FFT, LSTM, GRU, layer norm, softmax attention and multi-head attention, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
+# fine-tuning heads, the int8 softmax, the general and transposed convolutions, padded pools, broadcasts and concatenation slices, FFT, int4, 16x8, log-mel, sensor-feature and anomaly sweeps, scheduled sampling, the Q-learning and tree sweeps, tinymind's fuzz corpora for the FFT, LSTM, GRU, layer norm, softmax attention and multi-head attention, the PyTorch importer's models (LSTM included), the ONNX importer's and the tree importer's), run both sides, and cmp every output file. Set TINYMIND_DIR to the
 # tinymind checkout (default ../tinymind). Set KEEP_CPP_OUTPUT=dir to keep the
 # C++ outputs, the only valid source for tests/golden.
 set -euo pipefail
@@ -1042,6 +1042,24 @@ fi
 cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test mel_sweep >/dev/null 2>&1 \
   && same "mel Rust vs tests/golden/mel" \
   || { echo "DIFFERENT  mel Rust vs tests/golden/mel"; status=1; }
+
+echo "== qfeatures"
+# tinymind's QTimeStats, QBandEnergies and their band-table builders;
+# tests/qfeatures_sweep.rs checks the Rust side against the committed golden.
+mkdir -p "$TMP/qfeatures"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/qfeatures/qfeatures_sweep" \
+  "$ROOT/scripts/cpp/qfeatures_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include"
+"$TMP/qfeatures/qfeatures_sweep" > "$TMP/qfeatures/stdout.txt"
+if cmp -s "$TMP/qfeatures/stdout.txt" "$ROOT/tests/golden/qfeatures/stdout.txt"; then
+  same "qfeatures stdout.txt (C++ vs tests/golden/qfeatures)"
+else
+  echo "DIFFERENT  qfeatures stdout.txt (C++ vs tests/golden/qfeatures)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test qfeatures_sweep >/dev/null 2>&1 \
+  && same "qfeatures Rust vs tests/golden/qfeatures" \
+  || { echo "DIFFERENT  qfeatures Rust vs tests/golden/qfeatures"; status=1; }
 
 echo "== head"
 # tinymind's DenseHead and PrototypeHead (Q16.16, Q8.8, f64, f32);

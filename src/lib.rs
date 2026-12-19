@@ -45,6 +45,8 @@
 //! and biases), test-time adaptation of int8 convolutions to a drifting input
 //! (FORGE, integer only), radix-2 FFTs on 16-bit
 //! samples, complex or real-input, a log-mel spectrogram and MFCC front end,
+//! integer sensor features (log energies in any bands of FFT bins, and a
+//! window's time-domain statistics up to kurtosis),
 //! TensorFlow Lite Micro's micro_speech audio front end (bit for bit),
 //! uncertainty gating (margin and probability scores, conformal and
 //! streaming thresholds, an abstention gate, and a temporal score over a

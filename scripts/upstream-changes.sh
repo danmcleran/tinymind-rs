@@ -122,6 +122,7 @@ PORTED=(
   cpp/qfft1d.hpp
   cpp/qsoftmax16_tables.hpp
   cpp/qmel.hpp
+  cpp/qfeatures.hpp
   cpp/qint4.hpp
   cpp/qanomaly.hpp
   cpp/qtree.hpp
