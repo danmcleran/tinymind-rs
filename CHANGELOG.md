@@ -21,6 +21,11 @@ break the API).
   (`int8::QTimeStatsResult`), each exact up to its final rounding. Checked
   against the C++ by a sweep that also runs on Cortex-M4 and Cortex-M0 under
   QEMU.
+- `tools/features`, a port of tinymind (C++)'s `apps/features`: a Python
+  mirror of `int8::QTimeStats`, `int8::QBandEnergies` and their table
+  builders, bit for bit, for training a model on the numbers the device will
+  compute. `write_tables_module` writes a `QBandEnergies` and its tables as a
+  Rust module.
 
 ### Changed
 

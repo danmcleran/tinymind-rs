@@ -1060,6 +1060,26 @@ fi
 cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test qfeatures_sweep >/dev/null 2>&1 \
   && same "qfeatures Rust vs tests/golden/qfeatures" \
   || { echo "DIFFERENT  qfeatures Rust vs tests/golden/qfeatures"; status=1; }
+# The Python mirror is tinymind's, unchanged: from its `import math` line to
+# the C++ back end (`def write_tables_header(`), in ours to the Rust back end.
+features_cpp() { awk '/^import math/{p=1} /^def write_tables_header\(/{exit} p' "$1"; }
+features_rust() { awk '/^import math/{p=1} /^# The Rust back end/{exit} p' "$1"; }
+if [ -n "$(features_cpp "$TINYMIND_DIR/apps/features/tinymind_features.py")" ] && \
+   cmp -s <(features_cpp "$TINYMIND_DIR/apps/features/tinymind_features.py") \
+          <(features_rust "$ROOT/tools/features/tinymind_features.py"); then
+  same "sensor-feature mirror (tinymind's tinymind_features.py, verbatim)"
+else
+  echo "DIFFERENT  sensor-feature mirror vs tinymind's apps/features/tinymind_features.py"
+  status=1
+fi
+# Its tests, with the Rust layers in place of the C++ header.
+if (cd "$ROOT/tools/features" && "$PYTHON" -I -B test_features.py) > "$TMP/qfeatures/tool.txt" 2>&1; then
+  same "sensor-feature mirror tests (mirror vs the Rust layers, emitted module)"
+else
+  echo "DIFFERENT  sensor-feature mirror tests (see below)"
+  cat "$TMP/qfeatures/tool.txt"
+  status=1
+fi
 
 echo "== head"
 # tinymind's DenseHead and PrototypeHead (Q16.16, Q8.8, f64, f32);
