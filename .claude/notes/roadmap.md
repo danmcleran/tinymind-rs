@@ -7,7 +7,7 @@ what to port next, and update it when a step is done.
 
 - **v27.0 plan (2026-12-19; tinymind v27.0 = `d122c96`, #392-#394 since
   b082c67).** Dan approved three PRs, one after another, merged when green
-  (release 0.4.7 needs his go-ahead):
+  (released as 0.4.7):
   1. `qfeatures.hpp`: `QTimeStats`, `QBandEnergies`, band builders, pin and
      features golden (done: int8.md "features.rs");
   2. `apps/features/tinymind_features.py` with Rust table output (done:

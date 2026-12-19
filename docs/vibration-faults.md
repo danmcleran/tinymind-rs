@@ -55,7 +55,7 @@ Balanced accuracy is the mean recall over normal running and the three faults at
 | `bands+stats` | 90.5% (83.9%) | 97.7% (94.6%) |
 
 - **Fewer bands carry over better.** With 32 bands the classifier learns the training machines' own spectra; 8 bands, of either kind, leave less to overfit.
-- **The baseline matters as much as the features.** Every spectral set gains 7 to 13 points from subtracting what the machine looked like at commissioning.
+- **The baseline helps every spectral set.** Each gains 7 to 13 points from subtracting what the machine looked like at commissioning.
 - **The time statistics see the bearing defect only.** Its impacts raise the kurtosis and the crest factor (94% to 100% recall above 25% severity), but imbalance and looseness change them little, and adding the statistics to the bands lowers the accuracy.
 - **Faults below a quarter of full severity are often missed** by every set: 32% to 50% of those frames are classified correctly with the baseline.
 
