@@ -10,7 +10,8 @@ what to port next, and update it when a step is done.
   (release 0.4.7 needs his go-ahead):
   1. `qfeatures.hpp`: `QTimeStats`, `QBandEnergies`, band builders, pin and
      features golden (done: int8.md "features.rs");
-  2. `apps/features/tinymind_features.py` with Rust table output;
+  2. `apps/features/tinymind_features.py` with Rust table output (done:
+     `tools/features`, importers.md);
   3. `examples/vibration_faults` and the tier1 `IMG=faults` bench.
 
 - **ROI slice (2026-12-17, after 0.4.4).** Dan approved three items, one

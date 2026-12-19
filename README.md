@@ -190,6 +190,9 @@ Micro audio preprocessor model (micro_speech's) into a
 `tools/uncertainty` fits the integer combiner of the temporal uncertainty
 score (`tinymind::int8::uncertainty::QTemporalUncertainty`) on recorded
 frames and writes it as a Rust module.
+`tools/features` computes the features of `QTimeStats` and `QBandEnergies` in
+Python, bit for bit, to train a model on the numbers the device will compute,
+and writes the band tables as a Rust module.
 
 ## Quick start
 
@@ -527,6 +530,7 @@ set.
 | `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`, including the general, transposed and grouped convolutions, padded pools, broadcast and constant additions and multiplications, concatenations and hard-swish of tinymind (C++) v21.0, GELU of v22.0, and v24.0's `Sub`, `Max`, `Min`, `PRelu`, `LeakyRelu`, `Pad`, `Resize`, `Split`, `Slice`, `Transpose`, `MatMul` of two activations, `ReduceMax` and `ArgMax` (arena form); with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; with `weights_blob`, a module that binds its trained values at run time from a weight blob, and the blob (tinymind (C++)'s format, written by its code generator's writer, unchanged); with `trainable=`, a module that trains chosen layers on the device (`backward`, through `int8::train`, planned by its code generator's training planner, unchanged); with `adapt=`, a module that adapts chosen convolutions to a drifting input at test time (`calibrate`, `forward_adapted`, through `int8::QTtaAdapter`, checked by its code generator's `plan_adaptation`, unchanged); with `overlap=` (on by default) and `overlap_band_rows=`, an arena where a convolution or pool writes its output over an input that dies with it, run in bands of output rows (its code generator's `overlap_displacement`, unchanged); with `row_stream=` (v26.0), the first convolutions and pools run as one row-streamed stage whose inner activations live only in windows of rows (its code generator's `plan_row_stream`, unchanged); FOMO models, whose last softmax runs over each grid cell's classes, and with `fomo=N` the module's `FomoDecoder` for the grid; with `uncertainty=`, a `model_uncertainty` scoring each output (`int8::uncertainty`, v25.0); `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
 | `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py`, `tinymind_import_frontend.py` and `tflite_flatbuffer.py`: the int8 and 16x8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call, dilated, grouped, depth-multiplier and transposed convolutions, broadcast and constant additions and multiplications, concatenations, hard-swish and padded pools as tinymind (C++) v21.0's importer takes them, GELU (v22.0), and of v24.0 Keras LSTMs (UNIDIRECTIONAL_SEQUENCE_LSTM with its STRIDED_SLICE and SLICE ops), SVDF (a stateful module: `State`, `reset`), SUB, MAXIMUM, MINIMUM, LEAKY_RELU, PRELU, PAD and PADV2 (height, width and channels), REDUCE_MAX, ARG_MAX, RESIZE_NEAREST_NEIGHBOR, RESIZE_BILINEAR, SPLIT, SPLIT_V, TRANSPOSE and BATCH_MATMUL, of v25.0 models compressed by TFLite Micro's tool (TFLM_DECODE, LUT method; the compressed layers palettized, or decoded with `--decode-luts`) and FOMO models, whose softmax runs over each cell's classes (with `--fomo N` also a `FomoDecoder` for the grid), with `--uncertainty` a `model_uncertainty` scoring each output (`int8::uncertainty`), with `--palette-bits` palettized weights, with `--weights-blob` a module bound at run time from the weight blob it also writes, with `--train` a module that trains chosen layers on the device, with `--adapt` one that adapts chosen convolutions at test time, with `--no-overlap`, `--overlap-all` and `--overlap-band-rows` the arena's overlap options, with `--row-stream [N]` a row-streamed stage (v26.0), and SSD detectors ending in TFLite's detection post-processing; the audio front end importer (`tinymind_import_frontend.py`, its parser unchanged), which writes a TFLite Micro audio preprocessor model's tables and configuration as a Rust module for `QMicroFrontend`; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
 | `tools/uncertainty/` | `apps/uncertainty/tinymind_uncertainty.py`: the combiner fitter of the temporal uncertainty score (its integer mirror of the tracker and its logistic fit unchanged), writing the weights as a Rust module; `examples/onnx_digits_int8/fit_uncertainty.py` as `example_digits.py` |
+| `tools/features/` | `apps/features/tinymind_features.py`: the bit-exact Python mirror of the sensor features and their table builders (unchanged), writing a `QBandEnergies` and its tables as a Rust module in place of the C++ header |
 | `tools/import_trees/` | `apps/import_trees/tinymind_import_trees.py`: the scikit-learn / XGBoost / LightGBM tree importer (scikit-learn's `IsolationForest` as a path-length ensemble), emitting Rust |
 | `examples/imported_trees.rs` | two models written by that importer, checked against tinymind (C++)'s importer + C++ runtime |
 | `examples/imported_cnn.rs` | two convolutional models written by the PyTorch importer, checked against tinymind (C++)'s importer + C++ runtime |
@@ -987,6 +991,13 @@ the int8 quantization tiers, SIMD backends, and so on.
   plans, and each must give tinymind (C++)'s hash (`0x9602DBF1`); and the
   script checks that the
   flatbuffer reader and the parser are tinymind (C++)'s, unchanged.
+- `tools/features/test_features.py` (run by `scripts/compare-with-cpp.sh`) is
+  tinymind (C++)'s test of its feature mirror with `QTimeStats`,
+  `QBandEnergies` and the table builders in place of the C++ header: every
+  feature and table must be equal, bit for bit, over noise, tones, impulses,
+  offsets, the int16 rails and constant windows, and the emitted module must
+  compile and give the mirror's features. The script also checks that the
+  mirror is tinymind (C++)'s, unchanged.
 - `tools/uncertainty/test_uncertainty.py` (run by
   `scripts/compare-with-cpp.sh`) is tinymind (C++)'s test of its combiner
   fitter with `QTemporalUncertainty` in place of the C++ header: the
@@ -1018,7 +1029,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (381 checks today, including
+  example does, runs both sides, and compares every output file (383 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

@@ -115,6 +115,7 @@ PORTED=(
   cpp/qmicrofrontend.hpp
   cpp/quncertainty.hpp
   apps/uncertainty
+  apps/features
   cpp/qtrain.hpp
   benchmarks/framework_comparison_f411/gen/out/mlp_tinymind.hpp
   cpp/qactivations.hpp

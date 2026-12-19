@@ -967,6 +967,22 @@ noise 2N, episode gain index, gate >=). Plot `onnx_digits_uncertainty` in
 plot-examples.py (the C++ plot.py's); section on docs/onnx-digits.md.
 
 
+## `tools/features` (v27.0, 2026-12-19, `d122c96`, tinymind #392)
+
+C++ source: `apps/features/tinymind_features.py`, `test_features.py`. The
+file from `import math` to before `def write_tables_header(` is verbatim
+(compare-with-cpp awk check); the Rust back end (`emit_rust`,
+`write_tables_module`) writes the five tables and, unlike the C++ header, the
+`QBandEnergies` static over them, and refuses a prefix, floor or window length
+that would not compile. `test_features.py`: the C++ test's inputs (same seeds
+and instantiations) with one cargo driver (argv picks the instantiation)
+instead of three g++ ones; the emitted module is built under
+`deny(warnings)` (in the driver, not RUSTFLAGS, so a new lint in the library
+does not fail it) and run. Passed on the first run. 8 plants, all caught: in
+the emitter the cosine table as the sine, last_bin off by one, log_floor or
+log_frac_bits dropped, an unused static; in the mirror halves rounded down
+and the centroid truncated; in the library the square root's tie.
+
 ## Row-streamed stage (v26.0, 2026-12-12, `58db2b9`, tinymind #376/#378)
 
 `row_stream=False | True | N` in `emit_rust_module` and both importers
