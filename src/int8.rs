@@ -8,6 +8,9 @@
 //! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`, `cpp/qssm.hpp`,
 //! `cpp/qbatchnorm.hpp`, `cpp/qbridge.hpp`,
 //! `cpp/qlayernorm.hpp`, `cpp/qembedding.hpp`, `cpp/qpositional.hpp`,
+//! `cpp/qattention1d.hpp`, `cpp/qattention_softmax.hpp`,
+//! `cpp/qcausalattention1d.hpp`, `cpp/qcausalattention_softmax.hpp`,
+//! `cpp/qkvcache.hpp`, `cpp/qmha.hpp`, `cpp/qcrossattention.hpp`,
 //! `cpp/qlayout.hpp`, `cpp/qminmax.hpp`, `cpp/qprelu.hpp`, `cpp/qresize.hpp`,
 //! `cpp/qbatchmatmul.hpp`, `cpp/qtta.hpp`, `cpp/qfomo.hpp`,
 //! `cpp/qmicrofrontend.hpp` and `cpp/quncertainty.hpp`.

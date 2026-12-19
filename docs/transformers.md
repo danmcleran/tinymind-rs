@@ -28,7 +28,7 @@ cargo run --release --features std --example seq2seq_softmax_int8 -- output     
 cargo run --release --features std --example tiny_generate_int8 -- output                      # a nano language model, one token per step
 ```
 
-Each writes a CSV of its first sample, float against int8; `--golden` before the directory prints tinymind (C++)'s golden dump of the int8 outputs instead of the report. Each exits with status 1 if its check fails.
+Each writes a CSV of its first sample, float against int8 (`tiny_generate_int8`: every generated token of its four prompts); `--golden` before the directory prints tinymind (C++)'s golden dump of the int8 outputs instead of the report. Each exits with status 1 if its check fails.
 
 | Example | Model | Worst error (of the output range) |
 |---|---|---|

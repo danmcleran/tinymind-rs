@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-18
+
 ### Added
 
 - `recurrent::ElmanNetwork`, tinymind (C++)'s `ElmanNeuralNetwork`: the simple
@@ -1587,7 +1589,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.2...v0.4.3

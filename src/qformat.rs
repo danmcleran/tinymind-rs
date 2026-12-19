@@ -13,13 +13,18 @@
 //! drops the low bits) and `WrapPolicy` (addition and subtraction wrap modulo the
 //! storage width). [`QValueRoundUp`] is the same type with `RoundUpPolicy`
 //! (products rounded to nearest, ties up), the form tinymind (C++)'s
-//! generated training code uses. [`Saturating`] wraps either of them with
+//! generated training code uses and the format of its recurrent examples'
+//! networks (`QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>` have the
+//! tanh and sigmoid tables too). [`Saturating`] wraps either of them with
 //! tinymind (C++)'s `MinMaxSaturatePolicy`: results that do not fit clamp to
 //! the format's bounds instead of wrapping.
 //!
 //! The module also defines [`Scalar`], the value-type trait every network is
 //! generic over, implemented for these formats and for `f32` and `f64` (and the
-//! deprecated [`Fixed`], its name up to 0.1.5).
+//! deprecated [`Fixed`], its name up to 0.1.5), and [`QFormat`], the sealed
+//! trait naming the fixed-point formats (`QValue`, `QValueRoundUp` and
+//! `Saturating` of either) that the [`int8::bridge`](crate::int8::bridge)
+//! functions take.
 
 use core::fmt;
 use core::ops::{Add, AddAssign, Div, Mul, Sub};

@@ -41,7 +41,7 @@ How the port is checked against the C++ build, and where Rust's safety guarantee
 
 ## Status
 
-tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. It covers what twenty-six of tinymind (C++)'s examples use:
+tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. It covers what thirty-three of tinymind (C++)'s examples use:
 
 - **Classic networks:** XOR, iris, handwritten digits, energy efficiency.
 - **Reinforcement learning:** the Q-learning maze and its deep Q-network version.
@@ -56,7 +56,7 @@ Tools write Rust modules from PyTorch, ONNX, TFLite and tree models, and a host 
 |---|---|
 | Q16.16 (`i32`) and Q8.8 (`i16`) arithmetic, Truncate and Wrap policies, the round-half-up multiply (`QValueRoundUp`, tinymind (C++)'s RoundUpPolicy), and saturation (`Saturating`, tinymind (C++)'s MinMaxSaturatePolicy) | Other Q formats (8- and 64-bit storage, unsigned) |
 | ReLU, linear, and tanh and sigmoid via lookup tables; int8 inference (requantizer, dense layers, 2D convolution (standard, depthwise and pointwise; dilated, grouped or with a depth multiplier; transposed), pooling (also padded), elementwise addition, subtraction, multiplication, maximum and minimum (also with a broadcast scalar or per-channel operand), PReLU, padding (along the channels too), concatenation of any number of inputs, the maximum and arg-max along an axis, quantized ReLU, int8 activation tables, softmax bit-exact with TFLite's, LSTM and GRU cells, TFLite's integer LSTM over a whole sequence and SVDF, diagonal state-space layers (S4-style, also input-gated), standalone batch normalization, bridges between the int8 grid and the Q formats, layer normalization, token embeddings and positional encodings, self-attention (linear, softmax, causal with a KV cache, multi-head) and cross-attention, slices, transposes, nearest and bilinear resizing, batched matrix products, test-time adaptation of int8 convolutions to a drifting input, int4 weights packed two per byte, palettized weights (TFLite Micro's LUT compression), weight blobs (a generated model's trained values bound at run time, tinymind (C++)'s format), radix-2 FFTs on 16-bit samples, complex or real-input; TFLite's 16x8 scheme with int16 activations; SSD detection post-processing; FOMO centroid detection; a log-mel spectrogram and MFCCs, TensorFlow Lite Micro's micro_speech audio front end (window, real FFT, mel filterbank, noise reduction, PCAN gain control, log), uncertainty gating (margin and probability scores, conformal and streaming thresholds, an abstention gate, a temporal score over a stream), anomaly scores (k-means with an on-device trainer, Gaussian mixtures with diagonal or full covariance matrices)); quantized decision trees and gradient-boosted ensembles (over a node pool, or packed as tinymind (C++)'s compact policy packs them), with an importer for scikit-learn, XGBoost and LightGBM models; importers for PyTorch models, int8 ONNX models quantized by ONNX Runtime, and int8 and 16x8 TFLite models, SSD detectors among them, and TFLite Micro audio preprocessor models | The other activations (capped and leaky ReLU, ...) |
-| Trainable networks with up to seven hidden layers (SGD with momentum, Adam or RMSprop; optional gradient clipping, L2 weight decay and a step-decay learning-rate schedule; early stopping; scheduled sampling for recurrent networks; the class from the output logits, `predicted_class`); inference-only networks of the same depths (weights only, can live in flash) | The rest of the int8 family (closed-form and liquid-time-constant cells, mixture of experts, ...), SIMD |
+| Trainable networks with up to seven hidden layers (SGD with momentum, Adam or RMSprop; optional gradient clipping, L2 weight decay and a step-decay learning-rate schedule; early stopping; scheduled sampling for recurrent networks; the class from the output logits, `predicted_class`); inference-only networks of the same depths (weights only, can live in flash) | The rest of the int8 family (closed-form and liquid-time-constant cells, mixture of experts, fp16 and bf16 bridges, ...), SIMD |
 | Floating-point (`f32`, `f64`) networks, trained with SGD or tinymind (C++)'s floating-point Adam and RMSprop | |
 | Q-learning (`QLearner`) over a Q table or a deep Q-network (`QNetwork`), with tinymind (C++)'s maze and deep Q-network maze examples | |
 | LSTM, GRU and Elman networks with one hidden layer (`LstmNetwork`, `GruNetwork`, `ElmanNetwork`, in fixed or floating point), with tinymind (C++)'s activity-recognition, air-quality forecasting, sinusoid, GRU XOR and temporal XOR examples | Recurrent networks with more than one hidden layer |
@@ -119,11 +119,11 @@ To use the library from another project:
 
 ```toml
 [dependencies]
-tinymind = "0.4.5"
+tinymind = "0.4.6"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.4.5", features = ["std"] }
+# tinymind = { version = "0.4.6", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.4.5", features = ["libm"] }
+# tinymind = { version = "0.4.6", features = ["libm"] }
 ```
 
 The [API reference]({{ site.baseurl }}/api/tinymind/) starts with a complete example that trains XOR; it runs as a test on every build.

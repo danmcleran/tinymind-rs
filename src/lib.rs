@@ -3,7 +3,8 @@
 //!
 //! Scope: Q16.16 and Q8.8 arithmetic, wrapping or saturating
 //! ([`Saturating`], tinymind (C++)'s `MinMaxSaturatePolicy`), the round-half-up multiply of
-//! [`QValueRoundUp`] (the training passes' fixed-point deltas), and a
+//! [`QValueRoundUp`] (the training passes' fixed-point deltas, and with tanh and
+//! sigmoid the format of the recurrent networks in tinymind (C++)'s examples), and a
 //! fixed-point square root ([`Sqrt`]); ReLU, [`Linear`] and the tanh and sigmoid
 //! lookup-table activations; `f32` and `f64` as network value types (their
 //! [`Tanh`] and [`Sigmoid`] need the `std` or `libm` feature, as do the
