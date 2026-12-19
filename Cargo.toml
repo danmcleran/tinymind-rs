@@ -173,6 +173,10 @@ name = "mel_sweep"
 required-features = ["std"]
 
 [[test]]
+name = "qfeatures_sweep"
+required-features = ["std"]
+
+[[test]]
 name = "qanomaly_sweep"
 required-features = ["std"]
 

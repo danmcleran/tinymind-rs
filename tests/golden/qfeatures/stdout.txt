@@ -1,0 +1,503 @@
+stats n=2 q=0 signal=0 mean=0 rms=0 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=2 q=0 signal=1 mean=1 rms=1 stddev=1 peak=1 p2p=1 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=0 signal=2 mean=-1 rms=1 stddev=1 peak=1 p2p=2 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=0 signal=3 mean=-853 rms=20968 stddev=20951 peak=20951 p2p=41901 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=0 signal=4 mean=0 rms=32768 stddev=32768 peak=32768 p2p=65535 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=0 signal=5 mean=-1500 rms=2121 stddev=1500 peak=1500 p2p=3000 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=0 signal=6 mean=3 rms=3 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=2 q=0 signal=7 mean=1000 rms=1000 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=2 q=0 signal=8 mean=-32768 rms=32768 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=2 q=0 signal=9 mean=0 rms=32768 stddev=32768 peak=32768 p2p=65535 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=0 signal=10 mean=0 rms=32768 stddev=32768 peak=32768 p2p=65535 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=0 signal=11 mean=0 rms=32768 stddev=32768 peak=32768 p2p=65535 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=0 signal=12 mean=-30305 rms=30307 stddev=310 peak=310 p2p=620 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=0 signal=13 mean=-1050 rms=1061 stddev=150 peak=150 p2p=300 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=0 signal=14 mean=-625 rms=710 stddev=336 peak=336 p2p=672 crest=1 skew=0 kurt=-2 crossings=1
+stats n=2 q=14 signal=0 mean=0 rms=0 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=2 q=14 signal=1 mean=8192 rms=11585 stddev=8192 peak=8192 p2p=16384 crest=16384 skew=0 kurt=-32768 crossings=1
+stats n=2 q=14 signal=2 mean=-32768 rms=32768 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=2 q=14 signal=3 mean=-229105664 rms=315818261 stddev=217374720 peak=217374720 p2p=434749440 crest=16384 skew=0 kurt=-32768 crossings=1
+stats n=2 q=14 signal=4 mean=-536870912 rms=536870912 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=2 q=14 signal=5 mean=-24576000 rms=34755713 stddev=24576000 peak=24576000 p2p=49152000 crest=16384 skew=0 kurt=-32768 crossings=1
+stats n=2 q=14 signal=6 mean=49152 rms=49152 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=2 q=14 signal=7 mean=16384000 rms=16384000 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=2 q=14 signal=8 mean=-536870912 rms=536870912 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=2 q=14 signal=9 mean=-8192 rms=536862720 stddev=536862720 peak=536862720 p2p=1073725440 crest=16384 skew=0 kurt=-32768 crossings=1
+stats n=2 q=14 signal=10 mean=-8192 rms=536862720 stddev=536862720 peak=536862720 p2p=1073725440 crest=16384 skew=0 kurt=-32768 crossings=1
+stats n=2 q=14 signal=11 mean=-8192 rms=536862720 stddev=536862720 peak=536862720 p2p=1073725440 crest=16384 skew=0 kurt=-32768 crossings=1
+stats n=2 q=14 signal=12 mean=-494780416 rms=494781459 stddev=1015808 peak=1015808 p2p=2031616 crest=16384 skew=0 kurt=-32768 crossings=1
+stats n=2 q=14 signal=13 mean=-17203200 rms=17377856 stddev=2457600 peak=2457600 p2p=4915200 crest=16384 skew=0 kurt=-32768 crossings=1
+stats n=2 q=14 signal=14 mean=-72695808 rms=75256463 stddev=19464192 peak=19464192 p2p=38928384 crest=16384 skew=0 kurt=-32768 crossings=1
+stats n=3 q=8 signal=0 mean=0 rms=0 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=3 q=8 signal=1 mean=85 rms=148 stddev=121 peak=171 p2p=256 crest=362 skew=181 kurt=-384 crossings=2
+stats n=3 q=8 signal=2 mean=-256 rms=330 stddev=209 peak=256 p2p=512 crest=314 skew=0 kurt=-384 crossings=1
+stats n=3 q=8 signal=3 mean=3130539 rms=3131890 stddev=92009 peak=129621 p2p=204288 crest=361 skew=175 kurt=-384 crossings=1
+stats n=3 q=8 signal=4 mean=-8388608 rms=8388608 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=3 q=8 signal=5 mean=-512000 rms=627069 stddev=362039 peak=512000 p2p=768000 crest=362 skew=181 kurt=-384 crossings=2
+stats n=3 q=8 signal=6 mean=768 rms=768 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=3 q=8 signal=7 mean=256000 rms=256000 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=3 q=8 signal=8 mean=-8388608 rms=8388608 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=3 q=8 signal=9 mean=-2796288 rms=8388523 stddev=7908735 peak=11184640 p2p=16776960 crest=362 skew=181 kurt=-384 crossings=1
+stats n=3 q=8 signal=10 mean=2796032 rms=8388437 stddev=7908735 peak=11184640 p2p=16776960 crest=362 skew=-181 kurt=-384 crossings=1
+stats n=3 q=8 signal=11 mean=2796032 rms=8388437 stddev=7908735 peak=11184640 p2p=16776960 crest=362 skew=-181 kurt=-384 crossings=2
+stats n=3 q=8 signal=12 mean=-7829504 rms=7829846 stddev=73132 peak=103424 p2p=155392 crest=362 skew=181 kurt=-384 crossings=1
+stats n=3 q=8 signal=13 mean=-230400 rms=238781 stddev=62707 peak=76800 p2p=153600 crest=314 skew=0 kurt=-384 crossings=1
+stats n=3 q=8 signal=14 mean=-1701205 rms=1871578 stddev=780195 peak=1099093 p2p=1732608 crest=361 skew=175 kurt=-384 crossings=1
+stats n=7 q=14 signal=0 mean=0 rms=0 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=7 q=14 signal=1 mean=2341 rms=6193 stddev=5733 peak=14043 p2p=16384 crest=40132 skew=33444 kurt=35499 crossings=2
+stats n=7 q=14 signal=2 mean=-16384 rms=22328 stddev=15169 peak=16384 p2p=32768 crest=17697 skew=0 kurt=-30037 crossings=3
+stats n=7 q=14 signal=3 mean=105997458 rms=326297790 stddev=308601339 peak=423666834 p2p=816431104 crest=22493 skew=-1425 kurt=-27458 crossings=3
+stats n=7 q=14 signal=4 mean=-230092215 rms=536866231 stddev=485059710 peak=766946743 p2p=1073725440 crest=25905 skew=15543 kurt=-18022 crossings=3
+stats n=7 q=14 signal=5 mean=-28086857 rms=37155420 stddev=24323932 peak=28086857 p2p=49152000 crest=18919 skew=4730 kurt=-31403 crossings=6
+stats n=7 q=14 signal=6 mean=7022 rms=49152 stddev=48648 peak=56174 p2p=98304 crest=18919 skew=-4730 kurt=-31403 crossings=1
+stats n=7 q=14 signal=7 mean=16384000 rms=16384000 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=7 q=14 signal=8 mean=-536870912 rms=536870912 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=7 q=14 signal=9 mean=-383481563 rms=536868571 stddev=375725636 peak=920336091 p2p=1073725440 crest=40132 skew=33444 kurt=35499 crossings=1
+stats n=7 q=14 signal=10 mean=383465179 rms=536856869 stddev=375725636 peak=920336091 p2p=1073725440 crest=40132 skew=-33444 kurt=35499 crossings=1
+stats n=7 q=14 signal=11 mean=76686482 rms=536861550 stddev=531356290 peak=613557394 p2p=1073725440 crest=18919 skew=-4730 kurt=-31403 crossings=6
+stats n=7 q=14 signal=12 mean=-498089984 rms=498112047 stddev=4688197 peak=7536640 p2p=13385728 crest=26339 skew=-4322 kurt=-20677 crossings=4
+stats n=7 q=14 signal=13 mean=-4915200 rms=10990721 stddev=9830400 peak=14745600 p2p=29491200 crest=24576 skew=0 kurt=-20480 crossings=1
+stats n=7 q=14 signal=14 mean=-89894327 rms=136696462 stddev=102980253 peak=174363209 p2p=263667712 crest=27741 skew=-11218 kurt=-20384 crossings=3
+stats n=64 q=8 signal=0 mean=0 rms=0 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=64 q=8 signal=1 mean=4 rms=32 stddev=32 peak=252 p2p=256 crest=2032 skew=2000 kurt=15108 crossings=2
+stats n=64 q=8 signal=2 mean=-120 rms=304 stddev=279 peak=392 p2p=768 crest=360 skew=-39 kurt=-327 crossings=32
+stats n=64 q=8 signal=3 mean=-292100 rms=4852403 stddev=4843603 peak=8591876 p2p=16328192 crest=454 skew=45 kurt=-313 crossings=36
+stats n=64 q=8 signal=4 mean=-786548 rms=8388492 stddev=8351535 peak=9174900 p2p=16776960 crest=281 skew=48 kurt=-503 crossings=36
+stats n=64 q=8 signal=5 mean=-96000 rms=450280 stddev=439927 peak=672000 p2p=1344000 crest=391 skew=0 kurt=-317 crossings=15
+stats n=64 q=8 signal=6 mean=0 rms=768 stddev=768 peak=768 p2p=1536 crest=256 skew=0 kurt=-512 crossings=15
+stats n=64 q=8 signal=7 mean=256000 rms=256000 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=64 q=8 signal=8 mean=-8388608 rms=8388608 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=64 q=8 signal=9 mean=-8126468 rms=8388604 stddev=2080672 peak=16514820 p2p=16776960 crest=2032 skew=2000 kurt=15108 crossings=1
+stats n=64 q=8 signal=10 mean=8126212 rms=8388356 stddev=2080672 peak=16514820 p2p=16776960 crest=2032 skew=-2000 kurt=15108 crossings=1
+stats n=64 q=8 signal=11 mean=-128 rms=8388480 stddev=8388480 peak=8388480 p2p=16776960 crest=256 skew=0 kurt=-512 crossings=63
+stats n=64 q=8 signal=12 mean=-7800268 rms=7800628 stddev=74906 peak=127028 p2p=250880 crest=434 skew=3 kurt=-301 crossings=31
+stats n=64 q=8 signal=13 mean=-4800 rms=200454 stddev=200396 peak=312000 p2p=614400 crest=399 skew=4 kurt=-319 crossings=14
+stats n=64 q=8 signal=14 mean=-1356768 rms=1931488 stddev=1374710 peak=2707488 p2p=4064256 crest=504 skew=-172 kurt=-259 crossings=27
+stats n=255 q=8 signal=0 mean=0 rms=0 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=255 q=8 signal=1 mean=1 rms=16 stddev=16 peak=255 p2p=256 crest=4080 skew=4064 kurt=64001 crossings=2
+stats n=255 q=8 signal=2 mean=-134 rms=319 stddev=290 peak=390 p2p=768 crest=344 skew=14 kurt=-356 crossings=133
+stats n=255 q=8 signal=3 mean=-199891 rms=4712840 stddev=4708599 peak=8514259 p2p=16569600 crest=463 skew=19 kurt=-293 crossings=135
+stats n=255 q=8 signal=4 mean=-296192 rms=8388485 stddev=8383254 peak=8684544 p2p=16776960 crest=265 skew=18 kurt=-511 crossings=126
+stats n=255 q=8 signal=5 mean=-41219 rms=449895 stddev=448003 peak=759555 p2p=1486336 crest=434 skew=10 kurt=-315 crossings=16
+stats n=255 q=8 signal=6 mean=3 rms=768 stddev=768 peak=771 p2p=1536 crest=257 skew=-2 kurt=-512 crossings=63
+stats n=255 q=8 signal=7 mean=256000 rms=256000 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=255 q=8 signal=8 mean=-8388608 rms=8388608 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=255 q=8 signal=9 mean=-8322816 rms=8388607 stddev=1048552 peak=16711168 p2p=16776960 crest=4080 skew=4064 kurt=64001 crossings=1
+stats n=255 q=8 signal=10 mean=8322560 rms=8388353 stddev=1048552 peak=16711168 p2p=16776960 crest=4080 skew=-4064 kurt=64001 crossings=1
+stats n=255 q=8 signal=11 mean=32768 rms=8388479 stddev=8388415 peak=8421376 p2p=16776960 crest=257 skew=-2 kurt=-512 crossings=254
+stats n=255 q=8 signal=12 mean=-7808376 rms=7808756 stddev=76976 peak=131448 p2p=258816 crest=437 skew=13 kurt=-324 crossings=129
+stats n=255 q=8 signal=13 mean=-2711 rms=198821 stddev=198802 peak=309911 p2p=614400 crest=399 skew=5 kurt=-317 crossings=56
+stats n=255 q=8 signal=14 mean=-1461061 rms=1967714 stddev=1318028 peak=2700475 p2p=4161536 crest=525 skew=-150 kurt=-265 crossings=110
+stats n=256 q=8 signal=0 mean=0 rms=0 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=256 q=8 signal=1 mean=1 rms=16 stddev=16 peak=255 p2p=256 crest=4088 skew=4072 kurt=64257 crossings=2
+stats n=256 q=8 signal=2 mean=-106 rms=288 stddev=268 peak=406 p2p=768 crest=388 skew=-30 kurt=-300 crossings=132
+stats n=256 q=8 signal=3 mean=47078 rms=4835683 stddev=4835454 peak=8358118 p2p=16671488 crest=442 skew=-9 kurt=-306 crossings=122
+stats n=256 q=8 signal=4 mean=130942 rms=8388478 stddev=8387456 peak=8519550 p2p=16776960 crest=260 skew=-8 kurt=-512 crossings=121
+stats n=256 q=8 signal=5 mean=-24064 rms=443838 stddev=443185 peak=743936 p2p=1487872 crest=430 skew=0 kurt=-308 crossings=15
+stats n=256 q=8 signal=6 mean=0 rms=768 stddev=768 peak=768 p2p=1536 crest=256 skew=0 kurt=-512 crossings=63
+stats n=256 q=8 signal=7 mean=256000 rms=256000 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=256 q=8 signal=8 mean=-8388608 rms=8388608 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=256 q=8 signal=9 mean=-8323073 rms=8388607 stddev=1046510 peak=16711425 p2p=16776960 crest=4088 skew=4072 kurt=64257 crossings=1
+stats n=256 q=8 signal=10 mean=8322817 rms=8388353 stddev=1046510 peak=16711425 p2p=16776960 crest=4088 skew=-4072 kurt=64257 crossings=1
+stats n=256 q=8 signal=11 mean=-128 rms=8388480 stddev=8388480 peak=8388480 p2p=16776960 crest=256 skew=0 kurt=-512 crossings=255
+stats n=256 q=8 signal=12 mean=-7799725 rms=7800073 stddev=73638 peak=136275 p2p=261888 crest=474 skew=-15 kurt=-294 crossings=123
+stats n=256 q=8 signal=13 mean=-3000 rms=198490 stddev=198468 peak=310200 p2p=614400 crest=400 skew=6 kurt=-316 crossings=56
+stats n=256 q=8 signal=14 mean=-1420734 rms=1926753 stddev=1301496 peak=2740802 p2p=4161536 crest=539 skew=-153 kurt=-253 crossings=111
+stats n=1000 q=11 signal=0 mean=0 rms=0 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=1000 q=11 signal=1 mean=2 rms=65 stddev=65 peak=2046 p2p=2048 crest=64731 skew=64666 kurt=2037762 crossings=2
+stats n=1000 q=11 signal=2 mean=-983 rms=2490 stddev=2288 peak=3113 p2p=6144 crest=2787 skew=-28 kurt=-2781 crossings=496
+stats n=1000 q=11 signal=3 mean=1655710 rms=38718171 stddev=38682753 peak=68692894 p2p=134103040 crest=3637 skew=-46 kurt=-2416 crossings=492
+stats n=1000 q=11 signal=4 mean=2146427 rms=67107807 stddev=67073472 peak=69255291 p2p=134215680 crest=2115 skew=-131 kurt=-4088 crossings=503
+stats n=1000 q=11 signal=5 mean=-49152 rms=3547467 stddev=3547127 peak=6094848 p2p=12189696 crest=3519 skew=0 kurt=-2458 crossings=15
+stats n=1000 q=11 signal=6 mean=0 rms=6144 stddev=6144 peak=6144 p2p=12288 crest=2048 skew=0 kurt=-4096 crossings=249
+stats n=1000 q=11 signal=7 mean=2048000 rms=2048000 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=1000 q=11 signal=8 mean=-67108864 rms=67108864 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=1000 q=11 signal=9 mean=-66974648 rms=67108862 stddev=4242150 peak=134081464 p2p=134215680 crest=64731 skew=64666 kurt=2037762 crossings=1
+stats n=1000 q=11 signal=10 mean=66972600 rms=67106818 stddev=4242150 peak=134081464 p2p=134215680 crest=64731 skew=-64666 kurt=2037762 crossings=1
+stats n=1000 q=11 signal=11 mean=-1024 rms=67107840 stddev=67107840 peak=67107840 p2p=134215680 crest=2048 skew=0 kurt=-4096 crossings=999
+stats n=1000 q=11 signal=12 mean=-62458366 rms=62461183 stddev=593223 peak=1065470 p2p=2095104 crest=3678 skew=62 kurt=-2273 crossings=475
+stats n=1000 q=11 signal=13 mean=-2458 rms=1587484 stddev=1587482 peak=2460058 p2p=4915200 crest=3174 skew=2 kurt=-2521 crossings=222
+stats n=1000 q=11 signal=14 mean=-11167631 rms=15016957 stddev=10039571 peak=22124657 p2p=33292288 crest=4513 skew=-1270 kurt=-1832 crossings=479
+stats n=16383 q=0 signal=0 mean=0 rms=0 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=16383 q=0 signal=1 mean=0 rms=0 stddev=0 peak=1 p2p=1 crest=128 skew=128 kurt=16378 crossings=2
+stats n=16383 q=0 signal=2 mean=-1 rms=1 stddev=1 peak=2 p2p=3 crest=1 skew=0 kurt=-1 crossings=8217
+stats n=16383 q=0 signal=3 mean=257 rms=18973 stddev=18971 peak=33017 p2p=65527 crest=2 skew=0 kurt=-1 crossings=8154
+stats n=16383 q=0 signal=4 mean=354 rms=32767 stddev=32766 peak=33122 p2p=65535 crest=1 skew=0 kurt=-2 crossings=8175
+stats n=16383 q=0 signal=5 mean=-3 rms=1733 stddev=1733 peak=3000 p2p=5997 crest=2 skew=0 kurt=-1 crossings=16
+stats n=16383 q=0 signal=6 mean=0 rms=3 stddev=3 peak=3 p2p=6 crest=1 skew=0 kurt=-2 crossings=4095
+stats n=16383 q=0 signal=7 mean=1000 rms=1000 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=16383 q=0 signal=8 mean=-32768 rms=32768 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=16383 q=0 signal=9 mean=-32764 rms=32768 stddev=512 peak=65531 p2p=65535 crest=128 skew=128 kurt=16378 crossings=1
+stats n=16383 q=0 signal=10 mean=32763 rms=32767 stddev=512 peak=65531 p2p=65535 crest=128 skew=-128 kurt=16378 crossings=1
+stats n=16383 q=0 signal=11 mean=2 rms=32767 stddev=32767 peak=32770 p2p=65535 crest=1 skew=0 kurt=-2 crossings=16382
+stats n=16383 q=0 signal=12 mean=-30486 rms=30487 stddev=294 peak=514 p2p=1023 crest=2 skew=0 kurt=-1 crossings=8160
+stats n=16383 q=0 signal=13 mean=0 rms=775 stddev=775 peak=1200 p2p=2400 crest=2 skew=0 kurt=-1 crossings=3640
+stats n=16383 q=0 signal=14 mean=-5411 rms=7275 stddev=4862 peak=10845 p2p=16256 crest=2 skew=-1 kurt=-1 crossings=7867
+stats n=16384 q=14 signal=0 mean=0 rms=0 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=16384 q=14 signal=1 mean=1 rms=128 stddev=128 peak=16383 p2p=16384 crest=2097088 skew=2096960 kurt=268353537 crossings=2
+stats n=16384 q=14 signal=2 mean=-8146 rms=20087 stddev=18362 peak=24622 p2p=49152 crest=21970 skew=-134 kurt=-22381 crossings=8243
+stats n=16384 q=14 signal=3 mean=2136847 rms=311607870 stddev=311600543 peak=539007759 p2p=1073692672 crest=28341 skew=-141 kurt=-19855 crossings=8093
+stats n=16384 q=14 signal=4 mean=974833 rms=536862705 stddev=536861820 peak=537845745 p2p=1073725440 crest=16414 skew=-60 kurt=-32768 crossings=8278
+stats n=16384 q=14 signal=5 mean=-32128 rms=28377951 stddev=28377933 peak=49134976 p2p=98254848 crest=28368 skew=0 kurt=-19661 crossings=15
+stats n=16384 q=14 signal=6 mean=0 rms=49152 stddev=49152 peak=49152 p2p=98304 crest=16384 skew=0 kurt=-32768 crossings=4095
+stats n=16384 q=14 signal=7 mean=16384000 rms=16384000 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=16384 q=14 signal=8 mean=-536870912 rms=536870912 stddev=0 peak=0 p2p=0 crest=0 skew=0 kurt=0 crossings=0
+stats n=16384 q=14 signal=9 mean=-536805377 rms=536870911 stddev=8388224 peak=1073659905 p2p=1073725440 crest=2097088 skew=2096960 kurt=268353537 crossings=1
+stats n=16384 q=14 signal=10 mean=536788993 rms=536854529 stddev=8388224 peak=1073659905 p2p=1073725440 crest=2097088 skew=-2096960 kurt=268353537 crossings=1
+stats n=16384 q=14 signal=11 mean=-8192 rms=536862720 stddev=536862720 peak=536862720 p2p=1073725440 crest=16384 skew=0 kurt=-32768 crossings=16383
+stats n=16384 q=14 signal=12 mean=-499592543 rms=499615854 stddev=4826245 peak=8449375 p2p=16760832 crest=28684 skew=281 kurt=-19645 crossings=8195
+stats n=16384 q=14 signal=13 mean=-3000 rms=12691185 stddev=12691185 peak=19663800 p2p=39321600 crest=25385 skew=6 kurt=-20153 crossings=3640
+stats n=16384 q=14 signal=14 mean=-89505860 rms=120472174 stddev=80636504 peak=176832444 p2p=266338304 crest=35929 skew=-10490 kurt=-14414 crossings=7953
+stats sparse=0 crest=2097088 skew=2096960 kurt=268353537
+stats sparse=1 crest=1605130 skew=-381299 kurt=138122015
+stats sparse=2 crest=2066483 skew=2007185 kurt=253137805
+stats sparse=3 crest=1882385 skew=1673011 kurt=182850165
+stats sparse=4 crest=2097088 skew=2096960 kurt=268353537
+stats sparse=5 crest=1497711 skew=44622 kurt=134222588
+stats sparse=6 crest=1918944 skew=1490759 kurt=193427745
+stats sparse=7 crest=1409897 skew=1233614 kurt=95762570
+stats sparse=8 crest=2097088 skew=2096960 kurt=268353537
+stats sparse=9 crest=1957050 skew=-1801519 kurt=207997915
+stats sparse=10 crest=2090605 skew=-2078512 kurt=265059301
+stats sparse=11 crest=1613956 skew=-1118146 kurt=109923235
+stats sparse=12 crest=2097088 skew=-2096960 kurt=268353537
+stats sparse=13 crest=2047774 skew=-1973472 kurt=244562787
+stats sparse=14 crest=1914652 skew=1690878 kurt=191694102
+stats sparse=15 crest=1556662 skew=-424176 kurt=119534552
+stats sparse=16 crest=2097088 skew=2096960 kurt=268353537
+stats sparse=17 crest=1759857 skew=-1576478 kurt=156535906
+stats sparse=18 crest=1483380 skew=889837 kurt=101838966
+stats sparse=19 crest=1506180 skew=-1374130 kurt=118711265
+stats sparse=20 crest=2097088 skew=-2096960 kurt=268353537
+stats sparse=21 crest=1963038 skew=-1628653 kurt=210144188
+stats sparse=22 crest=1785186 skew=-1546021 kurt=155758412
+stats sparse=23 crest=1273688 skew=304680 kurt=91090116
+stats sparse=24 crest=2097088 skew=-2096960 kurt=268353537
+stats sparse=25 crest=1489611 skew=1482686 kurt=134147120
+stats sparse=26 crest=1804739 skew=-1068541 kurt=164528892
+stats sparse=27 crest=1299861 skew=1102313 kurt=76192387
+stats sparse=28 crest=2097088 skew=-2096960 kurt=268353537
+stats sparse=29 crest=1757450 skew=-893531 kurt=156133515
+stats sparse=30 crest=1687103 skew=1403518 kurt=129232318
+stats sparse=31 crest=1299820 skew=-1163207 kurt=86270564
+stats sparse=32 crest=2097088 skew=-2096960 kurt=268353537
+stats sparse=33 crest=1729677 skew=-1555583 kurt=151591826
+stats sparse=34 crest=1505982 skew=-691011 kurt=103224938
+stats sparse=35 crest=1410573 skew=1256069 kurt=101901217
+stats sparse=36 crest=2097088 skew=2096960 kurt=268353537
+stats sparse=37 crest=1520997 skew=115716 kurt=134531865
+stats sparse=38 crest=1797792 skew=-1306597 kurt=154373122
+stats sparse=39 crest=1610172 skew=1430070 kurt=129300555
+tables rand16 random start=60ffc13a length=71e57eb8 first=4 last=4
+bands rand16 signal=0 out=-32768,-32768,-32768,-32768 hash=6fa40ded broadband=-32768 peak=4 centroid=0
+bands rand16 signal=1 out=-5112,-5346,-5346,-5524 hash=4b35f5fd broadband=-5524 peak=4 centroid=1024
+bands rand16 signal=2 out=-4516,-4311,-4970,-5044 hash=e9e1aa9b broadband=-4759 peak=4 centroid=1024
+bands rand16 signal=3 out=680,230,571,-310 hash=3c2c3726 broadband=-256 peak=4 centroid=1024
+bands rand16 signal=4 out=817,665,740,733 hash=1818a62e broadband=36 peak=4 centroid=1024
+bands rand16 signal=5 out=-503,-759,-758,-779 hash=b660d5e6 broadband=-2125 peak=4 centroid=1024
+bands rand16 signal=6 out=-3810,-4691,-4063,-4224 hash=ffff3764 broadband=-4469 peak=4 centroid=1024
+bands rand16 signal=7 out=-902,-1277,-1354,-1363 hash=15968d00 broadband=-1935 peak=4 centroid=1024
+bands rand16 signal=8 out=885,509,433,423 hash=a331a866 broadband=-149 peak=4 centroid=1024
+bands rand16 signal=9 out=916,436,593,547 hash=487a9cca broadband=236 peak=4 centroid=1024
+bands rand16 signal=10 out=861,625,558,477 hash=e3881a76 broadband=347 peak=4 centroid=1024
+bands rand16 signal=11 out=766,433,509,478 hash=ac08dd4c broadband=-149 peak=4 centroid=1024
+bands rand16 signal=12 out=845,470,393,383 hash=6cd0b276 broadband=-185 peak=4 centroid=1024
+bands rand16 signal=13 out=-947,-1170,-1099,-1527 hash=f7046b0f broadband=-1464 peak=4 centroid=1024
+bands rand16 signal=14 out=290,-187,-148,-213 hash=8c76996d broadband=-102 peak=4 centroid=1024
+tables rand16-empty random start=3a70c260 length=2779f646 first=8 last=0
+bands rand16-empty signal=0 out=-32768,-32768,-32768 hash=c675d81d broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=1 out=-22,-22,-22 hash=aa3b99ca broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=2 out=-17,-17,-17 hash=911f685f broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=3 out=2,2,2 hash=23cfee3f broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=4 out=3,2,2 hash=2779f646 broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=5 out=-3,-3,-3 hash=208cbd55 broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=6 out=-15,-17,-17 hash=e7a049c5 broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=7 out=-4,-4,-4 hash=ef923c04 broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=8 out=3,3,3 hash=51a3baee broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=9 out=3,3,3 hash=51a3baee broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=10 out=2,1,1 hash=4df9b2e7 broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=11 out=2,2,2 hash=23cfee3f broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=12 out=3,3,3 hash=51a3baee broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=13 out=-4,-5,-5 hash=ca22da80 broadband=-32768 peak=8 centroid=0
+bands rand16-empty signal=14 out=1,1,1 hash=ad4b544c broadband=-32768 peak=8 centroid=0
+tables rand64 random start=bd747a27 length=71c1046a first=11 last=29
+bands rand64 signal=0 out=-32768,-32768,-32768,-32768 hash=31671bbd broadband=-32768 peak=11 centroid=0
+bands rand64 signal=1 out=-32768,-32768,-32768,-32768 hash=31671bbd broadband=-32768 peak=11 centroid=5120
+bands rand64 signal=2 out=-32768,-32768,-32768,-32768 hash=31671bbd broadband=-32768 peak=14 centroid=4811
+bands rand64 signal=3 out=32767,32767,32767,32767 hash=53cbabf1 broadband=32767 peak=29 centroid=5647
+bands rand64 signal=4 out=32767,32767,32767,32767 hash=53cbabf1 broadband=32767 peak=20 centroid=4980
+bands rand64 signal=5 out=-12976,-21955,1695,3320 hash=e2369da6 broadband=7462 peak=11 centroid=4941
+bands rand64 signal=6 out=-32768,-32768,-32768,-32768 hash=31671bbd broadband=-32768 peak=26 centroid=5015
+bands rand64 signal=7 out=-32768,-26691,-13982,-22115 hash=8db7b215 broadband=-9364 peak=18 centroid=5035
+bands rand64 signal=8 out=32767,32767,32767,32767 hash=53cbabf1 broadband=32767 peak=18 centroid=5036
+bands rand64 signal=9 out=32767,32767,32767,32767 hash=53cbabf1 broadband=32767 peak=18 centroid=5032
+bands rand64 signal=10 out=32767,32767,32767,32767 hash=53cbabf1 broadband=32767 peak=20 centroid=5213
+bands rand64 signal=11 out=32767,32767,32767,32767 hash=53cbabf1 broadband=32767 peak=14 centroid=4678
+bands rand64 signal=12 out=32767,32767,32767,32767 hash=53cbabf1 broadband=32767 peak=18 centroid=5039
+bands rand64 signal=13 out=-32768,-32768,-26070,-28921 hash=9f52e743 broadband=-23310 peak=24 centroid=5269
+bands rand64 signal=14 out=19932,32767,32767,32767 hash=752a01ff broadband=32767 peak=20 centroid=4765
+tables n4 start=476eaad6 length=216c306d
+bands n4 signal=0 out=-32768,-32768 hash=3ef06415 broadband=-32768 peak=0 centroid=0
+bands n4 signal=1 out=-5323,-5323 hash=d39d5bf5 broadband=-5042 peak=1 centroid=256
+bands n4 signal=2 out=-5323,-32768 hash=a6befbc9 broadband=-4911 peak=0 centroid=51
+bands n4 signal=3 out=44,-313 hash=093cf894 broadband=187 peak=1 centroid=219
+bands n4 signal=4 out=0,355 hash=b24923f1 broadband=412 peak=2 centroid=461
+bands n4 signal=5 out=-1224,-1224 hash=5f51b80d broadband=-943 peak=0 centroid=256
+bands n4 signal=6 out=-4761,-9227 hash=b49cdab5 broadband=-4349 peak=0 centroid=51
+bands n4 signal=7 out=-1787,-6388 hash=bab95776 broadband=-1375 peak=0 centroid=51
+bands n4 signal=8 out=0,-32768 hash=cb952b95 broadband=412 peak=0 centroid=51
+bands n4 signal=9 out=177,0 hash=ed9600b4 broadband=355 peak=1 centroid=256
+bands n4 signal=10 out=0,-32768 hash=cb952b95 broadband=412 peak=0 centroid=51
+bands n4 signal=11 out=0,355 hash=b24923f1 broadband=412 peak=2 centroid=461
+bands n4 signal=12 out=-37,-2751 hash=9596d89d broadband=376 peak=0 centroid=51
+bands n4 signal=13 out=-1991,-32768 hash=775f74c4 broadband=-1624 peak=0 centroid=61
+bands n4 signal=14 out=-469,-1909 hash=1c5df817 broadband=-69 peak=0 centroid=54
+tables n64 start=941402a9 length=504fd7fb
+bands n64 signal=0 out=-1500,-1500,-1500,-1500 hash=2dca2565 broadband=-1500 peak=1 centroid=0
+bands n64 signal=1 out=-1500,-1500,-1500,-1500 hash=2dca2565 broadband=-1500 peak=1 centroid=4224
+bands n64 signal=2 out=-1500,-1500,-1500,-1500 hash=2dca2565 broadband=-1500 peak=9 centroid=3857
+bands n64 signal=3 out=569,-120,793,771 hash=60669211 broadband=1476 peak=9 centroid=3587
+bands n64 signal=4 out=375,426,710,917 hash=24c81658 broadband=1704 peak=20 centroid=4817
+bands n64 signal=5 out=-870,-1500,-1500,-1500 hash=1b8ced8e broadband=203 peak=8 centroid=3291
+bands n64 signal=6 out=-1500,-1500,-1500,-1500 hash=2dca2565 broadband=-1500 peak=8 centroid=2648
+bands n64 signal=7 out=-367,-1500,-1500,-1500 hash=257dbbb4 broadband=-367 peak=1 centroid=256
+bands n64 signal=8 out=1419,-1500,-1500,-1500 hash=d05d3b13 broadband=1419 peak=1 centroid=256
+bands n64 signal=9 out=1420,-1500,-1500,-1500 hash=4451bff0 broadband=1420 peak=1 centroid=256
+bands n64 signal=10 out=1420,-1500,-1500,-1500 hash=4451bff0 broadband=1420 peak=1 centroid=256
+bands n64 signal=11 out=-1500,-1500,-1500,-1500 hash=70c3d319 broadband=1831 peak=32 centroid=8141
+bands n64 signal=12 out=1382,-1500,-1500,-1432 hash=cb84811e broadband=1382 peak=1 centroid=257
+bands n64 signal=13 out=-1500,-1500,-1500,-1500 hash=34b7a74c broadband=-217 peak=7 centroid=2937
+bands n64 signal=14 out=500,-716,-239,92 hash=d02b69f2 broadband=889 peak=1 centroid=3497
+tables n256 start=8e608cb5 length=57f41cc3
+bands n256 signal=0 out=-32768,-32768,-32768,-32768 hash=2bfba905 broadband=-32768 peak=1 centroid=0
+bands n256 signal=1 out=-5323,-5327,-5043,-4914 hash=3c2b5598 broadband=-4083 peak=1 centroid=16511
+bands n256 signal=2 out=-3737,-4057,-3700,-3721 hash=479d7613 broadband=-2843 peak=65 centroid=16455
+bands n256 signal=3 out=459,608,1045,1396 hash=c6a86ee6 broadband=2149 peak=110 centroid=17052
+bands n256 signal=4 out=1207,918,1122,1694 hash=5db67fb6 broadband=2409 peak=69 centroid=16682
+bands n256 signal=5 out=-873,-32768,-2986,779 hash=ca998dea broadband=906 peak=8 centroid=4906
+bands n256 signal=6 out=-6331,-6686,-6484,-6484 hash=96d5f7da broadband=-2350 peak=32 centroid=10592
+bands n256 signal=7 out=343,-32768,-3669,-3847 hash=2c3dd17a broadband=343 peak=1 centroid=256
+bands n256 signal=8 out=2129,-32768,-1895,-1895 hash=e8a64a8f broadband=2129 peak=1 centroid=256
+bands n256 signal=9 out=2129,-2484,-1870,-1895 hash=8bf0cb5a broadband=2129 peak=1 centroid=256
+bands n256 signal=10 out=2130,-32768,-1922,-1922 hash=cb62bb04 broadband=2130 peak=1 centroid=256
+bands n256 signal=11 out=-1597,-32768,-1922,-2026 hash=d4694d11 broadband=2541 peak=128 centroid=32717
+bands n256 signal=12 out=2092,-1432,-1033,-691 hash=a0fd0ea8 broadband=2092 peak=1 centroid=260
+bands n256 signal=13 out=-3137,-3492,-3211,-2986 hash=a266e91b broadband=493 peak=28 centroid=11748
+bands n256 signal=14 out=1263,-226,198,656 hash=6527772d broadband=1547 peak=1 centroid=11662
+tables n256-q0 start=ae6d7f0e length=27ce8e6b
+bands n256-q0 signal=0 out=-128,-128,-128,-128 hash=9ccc9d45 broadband=-128 peak=5 centroid=0
+bands n256-q0 signal=1 out=-21,-21,-21,-21 hash=c65012bb broadband=-17 peak=5 centroid=8319
+bands n256-q0 signal=2 out=-14,-21,-16,-16 hash=90b290be broadband=-12 peak=41 centroid=7623
+bands n256-q0 signal=3 out=3,4,3,1 hash=25150fb0 broadband=7 peak=15 centroid=7685
+bands n256-q0 signal=4 out=6,4,5,6 hash=52fb3abb broadband=9 peak=20 centroid=7660
+bands n256-q0 signal=5 out=-3,-128,-12,-128 hash=4a8ed6ca broadband=3 peak=8 centroid=3586
+bands n256-q0 signal=6 out=-25,-26,-26,-26 hash=fef763a1 broadband=-9 peak=32 centroid=8192
+bands n256-q0 signal=7 out=1,-128,-15,-128 hash=fe23822b broadband=-13 peak=17 centroid=5271
+bands n256-q0 signal=8 out=8,-128,-8,-128 hash=cabd9af5 broadband=-6 peak=31 centroid=7367
+bands n256-q0 signal=9 out=8,-10,-8,-10 hash=eb54c460 broadband=-6 peak=5 centroid=7512
+bands n256-q0 signal=10 out=8,-128,-8,-128 hash=8b4806d1 broadband=-5 peak=15 centroid=7724
+bands n256-q0 signal=11 out=-6,-128,-8,-128 hash=2ed47ac6 broadband=-6 peak=43 centroid=7546
+bands n256-q0 signal=12 out=8,-3,-4,-5 hash=2ef674b8 broadband=-1 peak=7 centroid=8454
+bands n256-q0 signal=13 out=-12,-14,-14,-14 hash=c0c72fa0 broadband=2 peak=28 centroid=8888
+bands n256-q0 signal=14 out=5,2,1,0 hash=b061d6ea broadband=5 peak=15 centroid=6921
+tables n512-q14 start=39c15e16 length=3037e7cb
+bands n512-q14 signal=0 out=-32768,-32768,-32768,-32768 hash=10de9e45 broadband=-32768 peak=0 centroid=0
+bands n512-q14 signal=1 out=-32768,-32768,-32768,-32768 hash=10de9e45 broadband=-32768 peak=1 centroid=32768
+bands n512-q14 signal=2 out=-32768,-32768,-32768,-32768 hash=10de9e45 broadband=-32768 peak=0 centroid=22448
+bands n512-q14 signal=3 out=32767,32767,32767,32767 hash=1a41f625 broadband=32767 peak=55 centroid=31080
+bands n512-q14 signal=4 out=32767,32767,32767,32767 hash=1a41f625 broadband=32767 peak=112 centroid=31867
+bands n512-q14 signal=5 out=-32768,-32768,-32768,-32768 hash=b897958a broadband=32767 peak=8 centroid=5738
+bands n512-q14 signal=6 out=-32768,-32768,-32768,-32768 hash=10de9e45 broadband=-32768 peak=64 centroid=21184
+bands n512-q14 signal=7 out=32767,-32768,-32768,-32768 hash=95d22eab broadband=32767 peak=0 centroid=51
+bands n512-q14 signal=8 out=32767,-32768,-32768,-32768 hash=95d22eab broadband=32767 peak=0 centroid=51
+bands n512-q14 signal=9 out=32767,-32768,-32768,-32768 hash=95d22eab broadband=32767 peak=0 centroid=51
+bands n512-q14 signal=10 out=32767,-32768,-32768,-32768 hash=95d22eab broadband=32767 peak=0 centroid=51
+bands n512-q14 signal=11 out=-32768,-32768,-32768,-32768 hash=7f70201b broadband=32767 peak=256 centroid=65485
+bands n512-q14 signal=12 out=32767,-32768,-32768,-32768 hash=7c21cd98 broadband=32767 peak=0 centroid=53
+bands n512-q14 signal=13 out=-32768,-32768,-32768,-32768 hash=0e89f540 broadband=32767 peak=57 centroid=23500
+bands n512-q14 signal=14 out=32767,2133,18325,14769 hash=56b7cbb3 broadband=32767 peak=0 centroid=10670
+tables n1024 start=38bbd013 length=478d575b
+bands n1024 signal=0 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=2 centroid=0
+bands n1024 signal=1 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=3 centroid=65668
+bands n1024 signal=2 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=112 centroid=65551
+bands n1024 signal=3 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=463 centroid=66282
+bands n1024 signal=4 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=506 centroid=67939
+bands n1024 signal=5 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=8 centroid=6565
+bands n1024 signal=6 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=128 centroid=42365
+bands n1024 signal=7 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=511 centroid=48240
+bands n1024 signal=8 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=179 centroid=46228
+bands n1024 signal=9 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=179 centroid=46228
+bands n1024 signal=10 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=511 centroid=48036
+bands n1024 signal=11 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=511 centroid=130816
+bands n1024 signal=12 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=102 centroid=61083
+bands n1024 signal=13 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=114 centroid=47002
+bands n1024 signal=14 out=32767,32767,32767,32767 hash=bef29fbd broadband=32767 peak=69 centroid=68071
+log 1,2
+log 1,7
+log 1,22
+log 1,67
+log 1,202
+log 1,607
+log 1,1822
+log 1,5467
+log 1,16402
+log 1,49207
+log 3,4
+log 3,13
+log 3,40
+log 3,121
+log 3,364
+log 3,1093
+log 3,3280
+log 3,9841
+log 3,29524
+log 7,8
+log 7,25
+log 7,76
+log 7,229
+log 7,688
+log 7,2065
+log 7,6196
+log 7,18589
+log 7,55768
+log 15,16
+log 15,49
+log 15,148
+log 15,445
+log 15,1336
+log 15,4009
+log 15,12028
+log 15,36085
+log 31,32
+log 31,97
+log 31,292
+log 31,877
+log 31,2632
+log 31,7897
+log 31,23692
+log 1,2,3,4
+log 1,2,6,13
+log 1,3,12,40
+log 1,5,24,121
+log 1,7,51,364
+log 1,10,106,1093
+log 1,15,221,3280
+log 1,21,459,9841
+log 1,31,955,29524
+log 3,4,5,6
+log 3,6,10,19
+log 3,8,22,58
+log 3,12,45,175
+log 3,17,94,526
+log 3,24,196,1579
+log 3,35,407,4738
+log 3,50,846,14215
+log 3,73,1760,42646
+log 7,8,9,10
+log 7,11,19,31
+log 7,17,40,94
+log 7,24,82,283
+log 7,35,172,850
+log 7,50,357,2551
+log 7,72,743,7654
+log 7,104,1545,22963
+log 15,16,17,18
+log 15,23,36,55
+log 15,33,74,166
+log 15,48,155,499
+log 15,70,323,1498
+log 15,100,672,4495
+log 15,145,1397,13486
+log 15,209,2907,40459
+log 31,32,33,34
+log 31,46,69,103
+log 31,67,144,310
+log 31,96,300,931
+log 31,139,623,2794
+log 31,200,1296,8383
+log 31,289,2697,25150
+log 1,2,3,4,5,6,7,8,9
+log 1,2,3,4,5,8,12,18,28
+log 1,2,3,5,9,16,28,49,85
+log 1,2,4,8,16,32,64,128,256
+log 1,2,5,12,28,64,146,335,769
+log 1,3,7,18,48,126,333,877,2308
+log 1,3,9,28,83,251,759,2293,6925
+log 1,3,12,42,144,499,1730,5996,20776
+log 3,4,5,6,7,8,9,10,11
+log 3,4,6,7,10,14,19,25,34
+log 3,5,7,11,18,27,43,66,103
+log 3,5,10,17,30,54,97,174,310
+log 3,6,13,26,53,108,222,454,931
+log 3,7,17,39,92,215,506,1189,2794
+log 3,8,22,59,159,428,1153,3109,8383
+log 3,9,29,89,275,850,2628,8130,25150
+log 7,8,9,10,11,12,13,14,15
+log 7,9,11,14,18,23,29,36,46
+log 7,10,15,21,31,45,66,96,139
+log 7,12,19,32,54,90,150,251,418
+log 7,13,26,49,94,179,343,656,1255
+log 7,15,34,74,162,356,782,1716,3766
+log 7,18,44,112,281,708,1783,4488,11299
+log 7,20,58,169,487,1407,4064,11737,33898
+log 15,16,17,18,19,20,21,22,23
+log 15,18,22,27,32,39,48,58,70
+log 15,21,29,40,56,78,109,152,211
+log 15,24,38,61,98,156,249,397,634
+log 15,27,50,92,169,310,567,1039,1903
+log 15,32,66,139,293,615,1293,2717,5710
+log 15,36,87,210,507,1222,2947,7105,17131
+log 15,41,115,317,878,2429,6717,18581,51394
+log 31,32,33,34,35,36,37,38,39
+log 31,37,43,51,60,71,84,100,118
+log 31,42,57,77,105,142,193,262,355
+log 31,48,75,117,182,283,440,685,1066
+log 31,55,99,176,315,562,1004,1792,3199
+log 31,63,130,266,545,1117,2288,4686,9598
+log 31,73,171,402,945,2220,5216,12255,28795
+log 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34
+log 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,25,29,33,39,44,51,59,68,78,90,103
+log 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,19,23,27,32,38,46,55,65,77,92,109,130,155,184,219,261,310
+log 1,2,3,4,5,6,7,8,9,10,11,12,13,15,18,22,28,34,42,51,63,78,95,117,144,178,218,269,330,407,500,615,757,931
+log 1,2,3,4,5,6,7,8,9,10,11,14,18,23,29,37,47,60,76,96,123,156,198,252,321,408,519,660,840,1068,1358,1727,2197,2794
+log 1,2,3,4,5,6,7,8,9,12,15,20,27,35,46,61,80,105,138,182,239,314,413,543,713,938,1234,1622,2133,2804,3687,4849,6375,8383
+log 1,2,3,4,5,6,7,9,12,16,22,29,40,54,74,100,136,185,251,342,465,631,858,1167,1586,2156,2932,3985,5417,7364,10011,13609,18501,25150
+log 3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36
+log 3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,24,26,30,33,37,41,46,51,57,63,71,79,88,98,109
+log 3,4,5,6,7,8,9,10,11,12,13,14,17,19,22,25,29,34,39,45,52,59,69,79,91,105,121,140,161,186,214,247,285,328
+log 3,4,5,6,7,8,9,10,12,15,17,21,25,29,35,42,50,59,71,84,100,120,143,170,203,242,288,343,409,488,582,693,826,985
+log 3,4,5,6,7,9,11,13,16,20,24,30,37,45,56,69,85,105,129,159,196,241,297,366,451,556,685,844,1040,1282,1580,1947,2399,2956
+log 3,4,5,6,8,10,13,16,21,27,34,43,55,70,89,113,145,184,235,299,381,485,618,787,1003,1278,1628,2074,2642,3366,4289,5464,6961,8869
+log 3,4,5,7,9,12,16,21,27,36,47,62,82,108,142,187,246,324,427,563,741,976,1285,1693,2230,2937,3869,5096,6712,8841,11644,15337,20201,26608
+log 7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40
+log 7,8,9,10,11,12,13,14,15,16,17,18,20,22,23,26,28,30,33,36,39,43,47,51,56,61,66,72,79,86,93,102,111,121
+log 7,8,9,10,11,13,14,16,18,21,23,26,29,33,37,42,48,54,60,68,77,87,98,110,124,140,157,177,200,225,254,286,323,364
+log 7,8,10,11,13,15,18,20,24,28,32,38,44,51,60,70,81,94,110,128,149,174,203,237,276,321,374,436,508,593,691,805,938,1093
+log 7,8,10,12,15,18,21,26,31,37,45,54,66,79,95,115,138,166,200,241,291,350,422,509,613,739,890,1072,1292,1556,1875,2259,2722,3280
+log 7,9,11,14,17,21,26,33,41,51,63,78,98,122,152,189,235,293,365,455,566,705,878,1094,1363,1698,2115,2634,3282,4088,5092,6342,7900,9841
+log 7,9,12,15,19,25,32,41,53,68,88,113,146,188,242,311,401,516,664,856,1102,1419,1827,2353,3031,3903,5026,6472,8335,10734,13824,17802,22926,29524
+log 15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48
+log 15,16,17,18,20,21,23,24,26,28,30,32,34,37,39,42,45,48,52,55,59,64,68,73,78,84,90,96,103,110,118,126,135,145
+log 15,17,18,20,23,25,28,31,34,38,42,46,51,57,63,69,77,85,94,104,116,128,142,157,174,193,213,236,262,290,321,355,394,436
+log 15,17,20,23,26,30,34,39,44,51,58,67,76,87,100,114,131,150,172,197,225,258,295,338,387,443,507,581,665,762,872,998,1143,1309
+log 15,18,21,25,29,35,41,49,58,68,81,96,114,134,159,188,223,264,313,370,438,519,614,727,860,1019,1206,1427,1690,2000,2368,2803,3318,3928
+log 15,18,22,27,34,41,50,62,76,92,113,138,169,207,254,311,380,465,569,697,853,1044,1277,1563,1913,2341,2865,3507,4292,5253,6429,7868,9629,11785
+log 15,19,24,30,38,49,62,78,99,125,158,200,253,320,404,512,647,819,1036,1311,1659,2100,2657,3361,4253,5382,6809,8616,10902,13794,17454,22084,27943,35356
+log 31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64
+log 31,33,35,37,39,41,43,46,48,51,54,57,60,64,67,71,75,80,84,89,94,99,105,111,117,124,131,138,146,155,163,173,183,193
+log 31,34,37,40,44,48,53,58,63,69,75,82,90,98,107,117,128,140,153,167,183,200,218,239,261,285,312,341,372,407,444,486,531,580
+log 31,35,40,45,51,57,64,73,82,93,105,119,134,152,171,193,219,247,279,315,356,402,455,514,580,656,741,837,946,1068,1207,1364,1541,1741
+log 31,36,42,49,58,67,79,92,107,125,147,171,200,234,273,319,372,435,508,593,693,810,946,1105,1290,1507,1761,2057,2402,2806,3278,3829,4472,5224
+log 31,37,45,55,66,80,96,116,140,169,204,247,298,360,435,525,634,766,925,1117,1349,1629,1967,2376,2869,3465,4184,5053,6102,7369,8899,10747,12978,15673
+log 31,39,48,60,75,94,117,147,183,228,285,356,445,555,693,865,1081,1349,1684,2103,2625,3278,4092,5109,6379,7964,9944,12415,15500,19352,24161,30165,37661,47020
+hz 0,0,1,1,2,8,8,128,129,129
+start 0,0,1,1,2,8,8,128,129
+length 0,1,0,1,6,0,120,1,0
+hz 0,0,1,1,1,3,3,38,38,513
+start 0,0,1,1,1,3,3,38,38
+length 0,1,0,0,2,0,35,0,475
+hz 0,0,3,3,3,3,3,3,3,3
+start 0,0,3,3,3,3,3,3,3
+length 0,3,0,0,0,0,0,0,0
+start 1,4,4,2
+length 3,0,0,65533

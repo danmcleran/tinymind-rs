@@ -65,6 +65,8 @@ paths:
   - "tests/recurrent_int8_sweep.rs"
   - "tests/softmax_sweep.rs"
   - "tests/mel_sweep.rs"
+  - "tests/qfeatures_sweep.rs"
+  - "scripts/cpp/qfeatures_sweep.cpp"
   - "tests/int4_sweep.rs"
   - "scripts/cpp/int4_sweep.cpp"
   - "tests/palette_sweep.rs"
@@ -495,6 +497,37 @@ bands) and N=256 (32 bands), a short weights slice; planted `LOG2_TABLE[x >>
 fails the mel sweep. Kani `mod mel`: `log2_q30_brackets`,
 `natural_log_never_overflows` (|arg| < 200 << 30), `log_mel_never_panics` (N=4,
 every field symbolic, unwind 6).
+
+## `src/int8/features.rs` (re-exported from `int8`)
+
+C++ source: `cpp/qfeatures.hpp` (tinymind #392, #394, v27.0)
+
+2026-12-19 at `d122c96`. `QTimeStats<N, FRAC_BITS: u32 = 8>` is a unit struct
+with an associated `forward(&[i16; N]) -> QTimeStatsResult` (nothing to hold);
+`QBandEnergies<'a, N, HALF, BANDS, LOG_FRAC_BITS: u32 = 8>` as
+`QLogMelSpectrogram` (same `QMelWorkspace`; the C++ alias `QSpectrumWorkspace`
+was not ported), `forward` returns the `QSpectralSummary`. `bands_from_edges`
+is a `const fn` outside `calibration` (integer only, no std); the edge
+builders are in `calibration`, `build_log_spaced_band_edges` gives `None`
+where the C++ leaves the precondition to the caller. Bands and summary range
+past the bins (UB in the C++) sum what exists.
+
+The C++'s U128 and SignedSum128 are `u128`/`i128` here: every term of a3/a4 is
+below 2^121. `NARROW_PRODUCTS` picks the 32-bit power sums on ARMv6-M
+(`target_has_atomic`, `tinymind_armv6m_paths`), as the C++'s
+`TINYMIND_FEATURES_NARROW_PRODUCTS`. Divisors are `NonZeroU64` or
+`checked_div`, so no panic path depends on inlining. `isqrt64` is the C++'s
+(core's `u64::isqrt` is the oracle in its unit test).
+
+Checked by `tests/qfeatures_sweep.rs` (golden from
+`scripts/cpp/qfeatures_sweep.cpp`, 503 lines; -O1 ASan+UBSan with the narrow
+form = -O3 wide; matched on the first run, both shapes) and on device in
+`sweeps-b` (the `stats` and random-table lines, 240+). 26 plants: 24 fail it.
+Not caught: `0x3FFF` for the narrow split mask (host takes the wide form; the
+unit tests catch it, and QEMU m0 `sweeps-b` alone fails on it), and no pull
+from the top in the log-spaced edges (unreachable: geometric edges are convex,
+so the last gap is at least one bin). A 30-bit ratio passed until the 40
+sparse-impulse windows (kurtosis near N in Q14) were added.
 
 ## `src/int8/anomaly.rs` (re-exported from `int8`)
 

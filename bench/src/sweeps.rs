@@ -55,6 +55,9 @@ mod palette;
 #[cfg(feature = "sweeps-b")]
 #[path = "../../tests/sweeps/qanomaly.rs"]
 mod qanomaly;
+#[cfg(feature = "sweeps-b")]
+#[path = "../../tests/sweeps/qfeatures.rs"]
+mod qfeatures;
 #[cfg(feature = "sweeps-a")]
 #[path = "../../tests/sweeps/qlearn.rs"]
 mod qlearn;
@@ -488,6 +491,18 @@ impl int16x8::Calibrate for Int16x8Params {
     }
 }
 
+/// The FFT golden's twiddles for length `N`.
+#[cfg(feature = "sweeps-b")]
+fn golden_twiddles<const N: usize, const HALF: usize>() -> ([i16; HALF], [i16; HALF]) {
+    let first = FFT
+        .lines()
+        .find(|l| l.starts_with("twiddles ") && l.split(' ').nth(1) == Some(itoa_eq(N)))
+        .expect("FFT golden twiddles for this length");
+    let offset = first.as_ptr() as usize - FFT.as_ptr() as usize;
+    let rest = FFT.get(offset..).expect("offset inside the golden");
+    fft::Twiddles::twiddles::<N, HALF>(&mut FftTwiddles(GoldenLines::new(rest, "twiddles ")))
+}
+
 const FFT: &str = include_str!("../../tests/golden/fft/stdout.txt");
 
 /// The log-mel sweep on the device: twiddles from the FFT golden's tables for
@@ -499,13 +514,7 @@ struct MelTables;
 #[cfg(feature = "sweeps-b")]
 impl mel::Calibrate for MelTables {
     fn twiddles<const N: usize, const HALF: usize>(&mut self) -> ([i16; HALF], [i16; HALF]) {
-        let first = FFT
-            .lines()
-            .find(|l| l.starts_with("twiddles ") && l.split(' ').nth(1) == Some(itoa_eq(N)))
-            .expect("FFT golden twiddles for this length");
-        let offset = first.as_ptr() as usize - FFT.as_ptr() as usize;
-        let rest = FFT.get(offset..).expect("offset inside the golden");
-        fft::Twiddles::twiddles::<N, HALF>(&mut FftTwiddles(GoldenLines::new(rest, "twiddles ")))
+        golden_twiddles::<N, HALF>()
     }
 
     fn tables<const N: usize, const BANDS: usize, const COEFFS: usize, const CAP: usize>(
@@ -516,6 +525,17 @@ impl mel::Calibrate for MelTables {
         _f_max: f64,
     ) -> Option<mel::Tables<N, BANDS, COEFFS, CAP>> {
         None
+    }
+}
+
+/// What `qfeatures::uneven_edges` writes, the golden's last two lines.
+#[cfg(feature = "sweeps-b")]
+const UNEVEN: [&str; 2] = ["start 1,4,4,2", "length 3,0,0,65533"];
+
+#[cfg(feature = "sweeps-b")]
+impl qfeatures::Calibrate for MelTables {
+    fn twiddles<const N: usize, const HALF: usize>(&mut self) -> ([i16; HALF], [i16; HALF]) {
+        golden_twiddles::<N, HALF>()
     }
 }
 
@@ -708,6 +728,16 @@ fn run_b(out: &mut Uart, laps: &mut Laps) {
     });
     mel::run(&mut e, &mut MelTables);
     laps.lap(out, "mel", |out| e.report(out, "mel"));
+
+    // Every time-statistics line and the random-table bands; then the last
+    // two lines, which need no libm either.
+    let mut e = Expect::keeping(
+        include_str!("../../tests/golden/qfeatures/stdout.txt"),
+        |l| l.starts_with("stats ") || l.contains(" rand") || l == UNEVEN[0] || l == UNEVEN[1],
+    );
+    qfeatures::run(&mut e, &mut qfeatures::Rng::new(), &mut MelTables);
+    qfeatures::uneven_edges(&mut e);
+    laps.lap(out, "qfeatures", |out| e.report(out, "qfeatures"));
 
     const INT16X8: &str = include_str!("../../tests/golden/int16x8/stdout.txt");
     // Tables 0 and 1 are random, 2 to 5 built (host only).

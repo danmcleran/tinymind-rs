@@ -7,6 +7,26 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- Integer sensor features, tinymind (C++) v27.0's `cpp/qfeatures.hpp`, for
+  vibration, IMU and other windows of `i16` samples. `int8::QBandEnergies`
+  gives a frame's log energies in rectangular bands of FFT bins, with an
+  `int8::QSpectralSummary` (broadband energy, centroid, peak bin);
+  `int8::bands_from_edges`, a `const fn`, makes its band tables, from edges
+  that `calibration::build_band_edges_from_hz` and
+  `calibration::build_log_spaced_band_edges` (feature `std`) compute.
+  `int8::QTimeStats` gives a window's mean, RMS, standard deviation, peak,
+  peak-to-peak, crest factor, skewness, excess kurtosis and zero crossings
+  (`int8::QTimeStatsResult`), each exact up to its final rounding. Checked
+  against the C++ by a sweep that also runs on Cortex-M4 and Cortex-M0 under
+  QEMU.
+
+### Changed
+
+- Checked against tinymind (C++) v27.0 (`TINYMIND_REF` d122c96), whose only
+  library change since v26.2 is the new header.
+
 ## [0.4.6] - 2026-12-18
 
 ### Added

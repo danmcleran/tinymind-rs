@@ -3,7 +3,7 @@
 //! `cpp/qpointwiseconv2d.hpp`, `cpp/qconvgeneral.hpp`, `cpp/qconvtranspose2d.hpp`,
 //! `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`, `cpp/qactivations.hpp`,
 //! `cpp/qsoftmax_fixedpoint.hpp`, `cpp/qlstm.hpp`, `cpp/qgru.hpp`,
-//! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
+//! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qfeatures.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
 //! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
 //! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`, `cpp/qssm.hpp`,
 //! `cpp/qbatchnorm.hpp`, `cpp/qbridge.hpp`,
@@ -345,7 +345,7 @@
 //! tables it computes the `N / 2 + 1` bins that are not redundant with about
 //! half the work.
 //!
-//! # Log-mel features and anomaly scores
+//! # Log-mel and sensor features, and anomaly scores
 //!
 //! [`QLogMelSpectrogram`] turns a frame of 16-bit samples into natural-log mel
 //! energies (torchaudio's `MelSpectrogram` followed by a log) in integer
@@ -353,6 +353,13 @@
 //! even a quiet frame to the FFT at full scale, [`QRFft1D`], the mel filters
 //! and a table-based log. [`QMfcc`] turns the bands into MFCCs.
 //! `calibration` builds the window, the filters and the DCT.
+//!
+//! [`QBandEnergies`] takes the same frame to log energies in rectangular
+//! bands of FFT bins, laid out as the application needs
+//! ([`bands_from_edges`]), with the broadband energy, the spectral centroid
+//! and the peak bin. [`QTimeStats`] needs no FFT: it gives a window's mean,
+//! RMS, standard deviation, peak, crest factor, skewness, excess kurtosis and
+//! zero crossings, each exact up to its final rounding.
 //!
 //! [`QKMeansAnomaly`] scores an int8 feature vector (log-mel bands requantized
 //! to int8, a network's embedding, sensor readings) by its distance to the
@@ -385,6 +392,7 @@ pub(crate) mod conv_general;
 pub(crate) mod cross_attention;
 pub mod detection;
 pub(crate) mod embedding;
+pub(crate) mod features;
 pub(crate) mod fft;
 pub(crate) mod fomo;
 pub(crate) mod int4;
@@ -423,6 +431,9 @@ pub use cross_attention::{
     QCrossAttention1D, QCrossAttentionScratch, QCrossAttentionSoftmax1D, QCrossSoftmaxScratch,
 };
 pub use embedding::{QEmbedding, QPositionalEncoding1D};
+pub use features::{
+    QBandEnergies, QSpectralSummary, QTimeStats, QTimeStatsResult, bands_from_edges,
+};
 pub use fft::{QFft1D, QRFft1D};
 pub use fomo::{QFomoDecoder, QFomoDetection, QFomoWorkspace, fomo_to_pixels};
 pub use int4::{

@@ -56,6 +56,9 @@ break it. What it covers:
   Micro's int16 sigmoid, tanh and softmax).
 - **Audio front ends:** a fixed-point log-mel spectrogram and MFCCs, and
   TensorFlow Lite Micro's micro_speech front end (its features bit for bit).
+- **Sensor features:** log energies in any bands of FFT bins with the spectral
+  centroid and peak, and a window's mean, RMS, crest factor, skewness, kurtosis
+  and zero crossings, for vibration and IMU models.
 - **Post-processing:** SSD detection (TFLite's, with TFLite Micro's results),
   FOMO centroid detection, and uncertainty gating for int8 and int16
   classifiers (margin and probability scores, conformal and streaming
@@ -494,6 +497,7 @@ set.
 | `src/int8/palette.rs` | `cpp/qpalette.hpp`: dense, convolution and depthwise layers over palettized weights (`QDensePalettized`, `QConv2DPalettized`, `QDepthwiseConv2DPalettized`: 1- to 7-bit indices packed big-endian into a bit stream, into one table of int8 values per output channel or one for the tensor, TFLite Micro's LUT compression), with the same results as the int8 layers on the decoded weights; packing and reading helpers |
 | `src/int8/int4.rs` | `cpp/qint4.hpp`: dense, convolution and depthwise layers over int4 weights packed two per byte (TFLite and ONNX nibble order), with the same results as the int8 layers on the same weights; packing helpers, and per-channel int4 quantization (feature `std`) |
 | `src/int8/mel.rs` | `cpp/qmel.hpp`: log-mel spectrogram of int16 frames (pre-emphasis, window, per-frame block scaling, the real FFT, mel filters, natural log) and MFCCs (`QLogMelSpectrogram`, `QMfcc`), with host-side builders for the Hann window, the mel filters and the DCT |
+| `src/int8/features.rs` | `cpp/qfeatures.hpp`: integer features of sensor windows: time-domain statistics (`QTimeStats`: mean, RMS, standard deviation, peak, peak-to-peak, crest factor, skewness, excess kurtosis, zero crossings) and log energies in rectangular bands of FFT bins with the broadband energy, spectral centroid and peak bin (`QBandEnergies`), the band tables from bin edges (`bands_from_edges`), and host-side builders for edges from frequencies or log-spaced |
 | `src/int8/anomaly.rs` | `cpp/qanomaly.hpp`: anomaly scores for int8 feature vectors, k-means distance in units of each cluster's radius (`QKMeansAnomaly`), a trainer that learns the centroids, feature weights and radii on the device one sample at a time (`QKMeansAnomalyTrainer`), a diagonal Gaussian mixture (`QDiagGaussianAnomaly`) and one with full covariance matrices (`QGaussianAnomaly`), both built from a float fit on the host |
 | `src/int8/compose.rs` | `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`: int8 elementwise multiplication (TFLite MUL; also in place, and with a broadcast scalar or per-channel operand, `QMulBroadcast`, for squeeze-and-excite gates), explicit padding (PAD and PADV2, along the channels too) and channel concatenation (CONCATENATION) of two inputs (`QConcat`) or of any number, one slice per input (`QConcatSlice`, `QConcatSliceRequantized`) |
 | `src/int8/recurrent.rs` | `cpp/qlstm.hpp`, `cpp/qgru.hpp`: int8 LSTM cell (int8 or int16 cell state) and GRU cell, one time step at a time |
@@ -834,6 +838,12 @@ the int8 quantization tiers, SIMD backends, and so on.
   (silence, a one-LSB impulse, noise of a few LSB, full-scale noise and rails,
   a sawtooth, a quiet square wave, DC, a pre-emphasis step) with pre-emphasis
   off and on, through the built tables and through random ones.
+- `tests/qfeatures_sweep.rs` checks the sensor features against tinymind (C++)'s
+  `QTimeStats`, `QBandEnergies` and their band-table builders: every statistic of
+  windows of 2 to 16,384 samples in Q0 to Q14 (silence, quiet and full-scale
+  noise, the rails, single outliers, sparse impulses), the band energies and
+  spectral summary of frames of 4 to 1,024 samples through built and random
+  tables, and the edges built from frequencies and log-spaced.
 - `tests/qanomaly_sweep.rs` checks the anomaly scores against tinymind (C++)'s
   `QKMeansAnomaly`, `QKMeansAnomalyTrainer`, `QDiagGaussianAnomaly`,
   `QGaussianAnomaly`, `buildQDiagGaussianAnomaly` and `buildQGaussianAnomaly`:
@@ -1008,7 +1018,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (379 checks today, including
+  example does, runs both sides, and compares every output file (381 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -1037,7 +1047,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   decay with lambda 0 changes no weight, that the FFT's saturation skip on
   cores without a saturating instruction changes no output, and that the int4,
   palettized and 16x8 layers (the 16x8 requantizer's 32-bit form included), the in-place
-  addition, the log-mel spectrogram, the anomaly scores and the k-means
+  addition, the log-mel spectrogram, the band energies (and the time-domain statistics
+  of small samples), the anomaly scores and the k-means
   trainer never panic, that the full-covariance Gaussian score caps each
   squared row and rounds as specified, that the weight-blob checks and field decoders never
   panic on any bytes, that its CRC-32 equals the bitwise one, that
@@ -1070,7 +1081,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   with `tta-small` on the Cortex-M0) must match, as
   on the boards. It also runs the convolution and pooling, LSTM, Elman and GRU network, decision-tree
   and Q-learning sweeps on Cortex-M, along with the addition, composition,
-  softmax, FFT, 16x8, int4, anomaly-score and log-mel sweeps, the general and
+  softmax, FFT, 16x8, int4, anomaly-score, sensor-feature and log-mel sweeps, the general and
   transposed convolution, padded pool, broadcast, concatenation-slice and
   palette sweeps (with the C++'s
   calibrated parameters and twiddle tables from the goldens, since

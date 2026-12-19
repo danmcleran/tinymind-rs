@@ -14,8 +14,8 @@ use tinymind::head::{
 };
 use tinymind::int8::bridge::{self as qbridge, AffineToQValueIntParams, QValueToAffineIntParams};
 use tinymind::int8::{
-    self, Palette, QAdd, QAddBroadcast, QArgMax, QAvgPool2D, QBatchMatMul, QConcat, QConcatSlice,
-    QConcatSliceRequantized, QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized,
+    self, Palette, QAdd, QAddBroadcast, QArgMax, QAvgPool2D, QBandEnergies, QBatchMatMul, QConcat,
+    QConcatSlice, QConcatSliceRequantized, QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized,
     QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4, QDensePalettized, QDensePerChannel,
     QDepthwiseConv2D, QDepthwiseConv2DInt4, QDepthwiseConv2DPalettized, QDiagGaussianAnomaly,
     QEmbedding, QFft1D, QFomoDecoder, QFomoDetection, QFomoWorkspace, QGaussianAnomaly,
@@ -24,8 +24,9 @@ use tinymind::int8::{
     QMinMaxBroadcast, QMul, QMulBroadcast, QPRelu, QPad2D, QPointwiseConv2D,
     QPointwiseConv2DPerChannel, QPositionalEncoding1D, QRFft1D, QReduceMax, QResizeBilinear2D,
     QResizeNearest2D, QSelectiveStateSpace1D, QSlice, QSoftmax, QStateSpace1D, QSub, QSubBroadcast,
-    QSvdf, QTranspose, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer, SsmCoefficients,
-    fomo_to_pixels, inv_sqrt_q30, pack_palette_indices, palette_index,
+    QSvdf, QTimeStats, QTranspose, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer,
+    SsmCoefficients, bands_from_edges, fomo_to_pixels, inv_sqrt_q30, pack_palette_indices,
+    palette_index,
 };
 use tinymind::int8::{
     QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
@@ -706,6 +707,36 @@ fn int8_rfft<const N: usize, const HALF: usize, const BINS: usize>() {
     let mut mag = black_box([0i32; BINS]);
     fft.magnitude_squared(&real, &imag, &mut mag);
     black_box(&mag);
+}
+
+/// The sensor features, with every table, field and sample opaque (a band
+/// table and a summary range that reach past the bins included).
+fn int8_band_energies<const N: usize, const HALF: usize, const BINS: usize>() {
+    let window = black_box([black_box(32767i16); N]);
+    let cos = black_box([black_box(32767i16); HALF]);
+    let sin = black_box([black_box(-32768i16); HALF]);
+    let edges = black_box([black_box(1u16), black_box(9), black_box(3)]);
+    let (start, length): ([u16; 2], [u16; 2]) = black_box(bands_from_edges(&edges));
+    let bands: QBandEnergies<'_, N, HALF, 2> = black_box(QBandEnergies {
+        window: &window,
+        twiddle_cos: &cos,
+        twiddle_sin: &sin,
+        band_start: &start,
+        band_length: &length,
+        first_bin: black_box(1),
+        last_bin: black_box(60000),
+        log_floor: black_box(-2048),
+    });
+    let frame = black_box([black_box(5i16); N]);
+    let mut workspace = black_box(QMelWorkspace::<N, BINS>::new());
+    let mut out = black_box([0i16; 2]);
+    black_box(bands.forward(&frame, &mut out, &mut workspace));
+    black_box(&out);
+}
+
+fn int8_time_stats<const N: usize, const FRAC: u32>() {
+    let window = black_box([black_box(5i16); N]);
+    black_box(QTimeStats::<N, FRAC>::forward(&window));
 }
 
 /// The log-mel front end and MFCCs, with every table, field and sample opaque
@@ -2705,6 +2736,11 @@ pub extern "C" fn _start() -> ! {
     int8_rfft::<256, 128, 129>();
     int8_mel::<4, 2, 3, 2>();
     int8_mel::<256, 128, 129, 32>();
+    int8_band_energies::<4, 2, 3>();
+    int8_band_energies::<256, 128, 129>();
+    int8_time_stats::<2, 0>();
+    int8_time_stats::<255, 8>();
+    int8_time_stats::<256, 14>();
     int8_anomaly::<1, 1>();
     int8_anomaly::<32, 8>();
     int8_full_gaussian::<1, 1, 1>();

@@ -5,6 +5,14 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **v27.0 plan (2026-12-19; tinymind v27.0 = `d122c96`, #392-#394 since
+  b082c67).** Dan approved three PRs, one after another, merged when green
+  (release 0.4.7 needs his go-ahead):
+  1. `qfeatures.hpp`: `QTimeStats`, `QBandEnergies`, band builders, pin and
+     features golden (done: int8.md "features.rs");
+  2. `apps/features/tinymind_features.py` with Rust table output;
+  3. `examples/vibration_faults` and the tier1 `IMG=faults` bench.
+
 - **ROI slice (2026-12-17, after 0.4.4).** Dan approved three items, one
   PR each without per-step asks (release needs his go-ahead; all additive,
   so 0.4.5):

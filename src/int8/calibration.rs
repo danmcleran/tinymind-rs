@@ -11,10 +11,11 @@
 //! `quantizeInt4PerChannel`, `buildQSSMParams`, `buildQSelectiveGateParams`,
 //! `quantizeLayerNormGamma`, `quantizeLayerNormBeta`,
 //! `buildQLayerNormOutputParams`, `quantizeLayerNormEpsilon`,
-//! `sinusoidalPositionalTable`).
+//! `sinusoidalPositionalTable`, `buildQBandEdgesFromHz`,
+//! `buildQLogSpacedBandEdges`).
 //!
 //! Needs the `std` feature, for `exp`, `tanh`, `cos`, `sin`, `log`, `log10`,
-//! `pow` and `sqrt`; tinymind (C++) gates the
+//! `pow`, `sqrt` and `ceil`; tinymind (C++) gates the
 //! same functions on `TINYMIND_ENABLE_FLOAT && TINYMIND_ENABLE_STD`. On a device,
 //! run these on the host and embed the results as constants. The float
 //! arithmetic follows the C++ step for step, so the tables and requantizers match
@@ -25,8 +26,8 @@ use super::bridge::{AffineToQValueIntParams, QValueToAffineIntParams};
 use super::{LUT_SIZE, QAdd, QBatchNormChannelParams, QSoftmax, Requantizer, SsmCoefficients};
 #[cfg(doc)]
 use super::{
-    QDiagGaussianAnomaly, QFft1D, QGaussianAnomaly, QGruCell, QLayerNorm1D, QLogMelSpectrogram,
-    QLstmCell, QMfcc, QPositionalEncoding1D,
+    QBandEnergies, QDiagGaussianAnomaly, QFft1D, QGaussianAnomaly, QGruCell, QLayerNorm1D,
+    QLogMelSpectrogram, QLstmCell, QMfcc, QPositionalEncoding1D, bands_from_edges,
 };
 use crate::qformat::QFormat;
 
@@ -896,6 +897,75 @@ pub fn build_dct_matrix<const BANDS: usize, const COEFFS: usize>() -> [[i16; BAN
             (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16
         })
     })
+}
+
+/// Bin edges for [`QBandEnergies`] bands whose edges are the frequencies
+/// `edges_hz`, for an `N`-point FFT at `sample_rate` (C++
+/// `buildQBandEdgesFromHz`). A band from `f_lo` to `f_hi` covers the bins
+/// whose frequency `k * sample_rate / N` lies in `[f_lo, f_hi)`, so an edge
+/// `e` becomes `ceil(e * N / sample_rate)`, limited to `0..=N / 2 + 1`. Pass
+/// the result to [`bands_from_edges`].
+///
+/// ```
+/// use tinymind::int8::bands_from_edges;
+/// use tinymind::int8::calibration::build_band_edges_from_hz;
+///
+/// // 256-point frames at 3,200 Hz: bins of 12.5 Hz.
+/// let edges = build_band_edges_from_hz::<256, 3>(3200.0, &[10.0, 100.0, 1600.1]);
+/// assert_eq!(edges, [1, 8, 129]);
+/// let (start, length): ([u16; 2], [u16; 2]) = bands_from_edges(&edges);
+/// assert_eq!((start, length), ([1, 8], [7, 121]));
+/// ```
+pub fn build_band_edges_from_hz<const N: usize, const EDGES: usize>(
+    sample_rate: f64,
+    edges_hz: &[f64; EDGES],
+) -> [u16; EDGES] {
+    let limit = (N / 2 + 1) as f64;
+    edges_hz.map(|hz| {
+        let bin = (hz * N as f64 / sample_rate).ceil();
+        let bin = if bin < 0.0 { 0.0 } else { bin };
+        (if bin > limit { limit } else { bin }) as u16
+    })
+}
+
+/// `EDGES` bin edges (one more than there are bands) spaced geometrically
+/// from `first_bin` to `end_bin`, one past the last bin, each band at least
+/// one bin wide, for [`bands_from_edges`] (C++ `buildQLogSpacedBandEdges`).
+/// With `B = EDGES - 1` bands, edge `j` is
+/// `round(first_bin * (end_bin / first_bin)^(j / B))`, pushed up past the
+/// edge before it and then, from the top down, pulled below the edge after
+/// it. `None` if `first_bin` is 0 or there are fewer bins than bands (the C++
+/// leaves both to the caller).
+///
+/// ```
+/// use tinymind::int8::calibration::build_log_spaced_band_edges;
+///
+/// assert_eq!(build_log_spaced_band_edges(1, 129), Some([1, 5, 26, 129]));
+/// // Too few bins for three bands.
+/// assert_eq!(build_log_spaced_band_edges::<4>(1, 3), None);
+/// ```
+pub fn build_log_spaced_band_edges<const EDGES: usize>(
+    first_bin: u16,
+    end_bin: u16,
+) -> Option<[u16; EDGES]> {
+    const { assert!(EDGES >= 2, "at least one band") };
+    let bands = EDGES - 1;
+    if first_bin == 0 || usize::from(end_bin.checked_sub(first_bin)?) < bands {
+        return None;
+    }
+    let low = f64::from(first_bin);
+    let ratio = f64::from(end_bin) / low;
+    // usize: pushed-up edges may pass end_bin before the second loop.
+    let mut edges = [usize::from(first_bin); EDGES];
+    for j in 1..bands {
+        let edge = (low * ratio.powf(j as f64 / bands as f64) + 0.5).floor() as usize;
+        edges[j] = edge.max(edges[j - 1] + 1);
+    }
+    edges[bands] = usize::from(end_bin);
+    for j in (1..bands).rev() {
+        edges[j] = edges[j].min(edges[j + 1] - 1);
+    }
+    Some(edges.map(|e| e as u16))
 }
 
 /// Build [`QDiagGaussianAnomaly`] tables from a float fit (C++
