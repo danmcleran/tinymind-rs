@@ -3,12 +3,12 @@
 the handwritten digits, energy efficiency, anomaly detection, the int8 GBDT, the int8 state space, the six int8 transformer examples, the Q-learning and deep
 Q-network mazes, the LSTM activity classifier, the air-quality forecaster, the
 Elman temporal XOR, the GRU XOR, the two LSTM sinusoid and
-the gas sensor drift example, the log-mel front end and the vibration anomaly
-detector.
+the gas sensor drift example, the log-mel front end, the vibration anomaly
+detector and the vibration fault classifier.
 
 Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `state_space_int8`, `mixed_precision_mlp_int8_qformat`, the six int8 transformer examples, `maze`,
-`dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `gru_xor`, `lstm_sinusoid`, `lstm_sinusoid_float`, `gas_sensor_drift`, `logmel_vibration`
-and `vibration_anomaly` examples (which, except anomaly, write byte-identical output to the C++ examples), then draws the learning curve and decision surface with tinymind's
+`dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `gru_xor`, `lstm_sinusoid`, `lstm_sinusoid_float`, `gas_sensor_drift`, `logmel_vibration`,
+`vibration_anomaly` and `vibration_faults` examples (which, except anomaly, write byte-identical output to the C++ examples), then draws the learning curve and decision surface with tinymind's
 own plotting style (`examples/plotting/tinymind_plot.py`, imported read-only
 from TINYMIND_DIR, default ../tinymind). Writes PNGs to docs/assets/plots/.
 
@@ -51,6 +51,7 @@ AIRQ = os.path.join(ROOT, "target", "release", "examples", "air_quality")
 GAS = os.path.join(ROOT, "target", "release", "examples", "gas_sensor_drift")
 LOGMEL = os.path.join(ROOT, "target", "release", "examples", "logmel_vibration")
 VIBRATION = os.path.join(ROOT, "target", "release", "examples", "vibration_anomaly")
+VIBRATION_FAULT_CLASSES = os.path.join(ROOT, "target", "release", "examples", "vibration_faults")
 ONNX_DIGITS = os.path.join(ROOT, "target", "release", "examples", "onnx_digits_int8")
 TFLITE_DIGITS = os.path.join(ROOT, "target", "release", "examples", "tflite_digits_int8")
 TFLITE_STREAMING = os.path.join(ROOT, "target", "release", "examples", "tflite_streaming_int8")
@@ -920,6 +921,119 @@ ODT_METHODS = [
 ]
 
 
+VIBRATION_SETS = [("logmel32", "log-mel, 32 bands"),
+        ("logmel8", "log-mel, 8 bands"),
+        ("bands", "QBandEnergies, 8 bands + centroid"),
+        ("stats", "QTimeStats, 4 statistics"),
+        ("bands+stats", "bands + statistics")]
+VIBRATION_CONDITIONS = ["normal"] + VIBRATION_FAULTS
+
+
+def vibration_condition_color(name):
+    return tp.MUTED if name == "normal" else tp.PALETTE[VIBRATION_FAULTS.index(name) + 4]
+
+
+def vibration_spans(values, times):
+    """(value, start, end) for each run of equal values."""
+    out = []
+    start = 0
+    for i in range(1, len(values) + 1):
+        if i == len(values) or values[i] != values[start]:
+            out.append((values[start], times[start], times[i - 1] + 0.04))
+            start = i
+    return out
+
+
+def vibration_faults(out_dir, png):
+    """The figure tinymind's examples/vibration_faults/plot.py draws: each
+    feature set's predictions over one test machine's run, recall by fault
+    severity, and balanced accuracy with and without the machine's baseline."""
+    with open(os.path.join(out_dir, "vibration_faults.csv"), newline="") as f:
+        rows = list(csv.DictReader(f))
+    with open(os.path.join(out_dir, "vibration_faults_summary.csv"), newline="") as f:
+        summary = list(csv.DictReader(f))
+    fleets = len({r["fleet"] for r in summary} - {"mean", "worst"})
+    machine = rows[0]["machine"]
+    run = [r for r in rows if r["machine"] == machine]
+    t0 = float(run[0]["time_s"])
+    t = [float(r["time_s"]) - t0 for r in run]
+
+    tp.apply_style()
+    fig = tp.plt.figure(figsize=(13, 9.2))
+    grid = fig.add_gridspec(2, 2, height_ratios=[1.1, 1.0])
+    fig.suptitle("tinymind-rs: vibration fault classification on machines it was not trained on",
+                 fontsize=14, fontweight="bold")
+
+    # 1) The truth and each set's prediction over one test machine's run,
+    # with the machine's baseline subtracted.
+    ax = fig.add_subplot(grid[0, :])
+    lanes = [("true condition", [r["condition"] for r in run])]
+    for key, label in VIBRATION_SETS:
+        lanes.append((label, [r[key + "_baseline"] for r in run]))
+    for lane, (label, values) in enumerate(lanes):
+        y = len(lanes) - 1 - lane
+        for name, a, b in vibration_spans(values, t):
+            ax.broken_barh([(a, b - a)], (y - 0.38, 0.76), facecolors=vibration_condition_color(name), linewidth=0)
+    ax.set_yticks(range(len(lanes)))
+    ax.set_yticklabels([label for label, _ in reversed(lanes)])
+    ax.set_xlim(t[0], t[-1])
+    ax.set_xlabel("test time (s); each fault grows from nothing to full severity over its 60 s")
+    ax.set_title("test machine %s, features less its baseline: the condition each frame was given" % machine,
+                 fontsize=10, color=tp.MUTED)
+    handles = [tp.plt.Rectangle((0, 0), 1, 1, color=vibration_condition_color(c)) for c in VIBRATION_CONDITIONS]
+    ax.legend(handles, VIBRATION_CONDITIONS, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=4, fontsize=9)
+
+    # 2) Recall on the faults by severity, averaged over the three faults.
+    ax = fig.add_subplot(grid[1, 0])
+    centres = [12.5, 37.5, 62.5, 87.5]
+    for i, (key, label) in enumerate(VIBRATION_SETS):
+        recall = []
+        for b in range(4):
+            values = [float(r["recall"]) for r in summary
+                      if r["fleet"] == "mean" and r["mode"] == "baseline" and r["set"] == key
+                      and r["condition"] in VIBRATION_FAULTS and r["severity_bin"] == str(b)]
+            recall.append(100.0 * sum(values) / len(values))
+        ax.plot(centres, recall, color=tp.PALETTE[i], marker="o", linewidth=1.6, label=label)
+    ax.set_xticks(centres)
+    ax.set_xticklabels(["0-25%", "25-50%", "50-75%", "75-100%"])
+    ax.set_xlabel("fault severity")
+    ax.set_ylabel("fault frames classified correctly (%)")
+    ax.set_ylim(0, 105)
+    ax.set_title("recall on the three faults by severity, with the baseline (mean of %d fleets)" % fleets,
+                 fontsize=10, color=tp.MUTED)
+    ax.legend(fontsize=8, loc="lower right")
+
+    # 3) Balanced accuracy with and without the machine's baseline.
+    ax = fig.add_subplot(grid[1, 1])
+    width = 0.38
+    for m, (mode, label) in enumerate((("absolute", "features as computed"),
+                                       ("baseline", "less the machine's baseline"))):
+        values = []
+        worst = []
+        for key, _ in VIBRATION_SETS:
+            pick = [r for r in summary if r["mode"] == mode and r["set"] == key and r["condition"] == "balanced"]
+            values.append(100.0 * float(next(r for r in pick if r["fleet"] == "mean")["recall"]))
+            worst.append(100.0 * float(next(r for r in pick if r["fleet"] == "worst")["recall"]))
+        xs = [x + (m - 0.5) * width for x in range(len(VIBRATION_SETS))]
+        ax.bar(xs, values, width, color=tp.PALETTE[m * 2], alpha=0.55 if m == 0 else 1.0, label=label)
+        # The worst fleet, as a tick below the mean.
+        ax.errorbar(xs, values, yerr=[[v - w for v, w in zip(values, worst)], [0] * len(values)], fmt="none",
+                    ecolor=tp.FG, elinewidth=1.0, capsize=3)
+        for x, v in zip(xs, values):
+            ax.text(x, v + 1, "%.0f" % v, ha="center", va="bottom", fontsize=8)
+    ax.set_xticks(range(len(VIBRATION_SETS)))
+    ax.set_xticklabels([key for key, _ in VIBRATION_SETS], fontsize=9)
+    ax.set_ylim(0, 115)
+    ax.set_yticks(range(0, 101, 20))
+    ax.set_ylabel("balanced accuracy (%)")
+    ax.set_title("balanced accuracy, mean of %d fleets (whisker: worst fleet)" % fleets, fontsize=10,
+                 color=tp.MUTED)
+    ax.legend(fontsize=8, loc="upper center", ncol=2)
+
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    tp.finish(fig, png, show=False)
+
+
 def on_device_training(out_dir, png):
     """The figure tinymind's examples/int8_on_device_training/plot.py draws:
     accuracy on the shifted test set and on the original one against labelled
@@ -1483,7 +1597,7 @@ def tflite_micro_speech(out_dir, png):
 
 def main():
     if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, MIXED_PRECISION, TINY_GENERATE, ELMAN, GRU_XOR, SINUSOID, SINUSOID_FLOAT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
-                                           LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
+                                           LOGMEL, VIBRATION, VIBRATION_FAULT_CLASSES, ONNX_DIGITS, TFLITE_DIGITS,
                                            TFLITE_MNV3, TFLITE_STREAMING, TFLITE_FOMO, TFLITE_MICRO_SPEECH,
                                            ON_DEVICE_TRAINING)):
         sys.exit("build first: cargo build --release --examples --features std")
@@ -1590,7 +1704,8 @@ def main():
             fn(tmp, png)
             print("wrote", os.path.relpath(png, ROOT))
     for exe, name, fn in ((LOGMEL, "logmel_vibration.png", logmel),
-                          (VIBRATION, "vibration_anomaly.png", vibration)):
+                          (VIBRATION, "vibration_anomaly.png", vibration),
+                          (VIBRATION_FAULT_CLASSES, "vibration_faults.png", vibration_faults)):
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run([exe, tmp], check=True, stdout=subprocess.DEVNULL)
             png = os.path.join(OUT, name)

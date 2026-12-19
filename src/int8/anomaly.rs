@@ -59,8 +59,9 @@ fn weighted_squared_distance<const F: usize>(
     }
 }
 
-/// Whether [`QKMeansAnomalyTrainer::learn`] squares a distance term in 32
-/// bits. Both forms give the same results. A term is `x * 256 - c` with an
+/// Whether squares come from 32-bit products only, here and in
+/// [`QGaussianAnomaly::score`] ([`capped_square_as`]). Both forms give the
+/// same results. In [`QKMeansAnomalyTrainer::learn`] a term is `x * 256 - c` with an
 /// int8 `x` and an i16 `c`, so `|d| <= 65,535` and `d * d < 2^32`. ARMv6-M
 /// has no 32x32 -> 64 multiply (a 64-bit product is a library call), so
 /// there the square of `|d|` in a `u32` takes the learning step from 29,009
@@ -564,6 +565,28 @@ impl<const F: usize, const K: usize> QDiagGaussianAnomaly<'_, F, K> {
 /// the differential fuzzer can check it on the host (see `lib.rs`).
 const TWO_ROWS: bool = cfg!(all(target_has_atomic = "32", not(tinymind_armv6m_paths)));
 
+/// `min(z^2, 2^54)`, from 16-bit halves (`HALVES`) or as one 64-bit product;
+/// the same result either way. Below the cap `|z| < 2^27`, so each of the
+/// three products of halves fits 32 bits: on a Cortex-M0+, whose 64-bit
+/// product is a library call, four scores over 32 features take 43,463 cycles
+/// against 50,808, and four over 9 features 7,591 against 9,843 (the
+/// features' int8 map included).
+#[inline(always)]
+pub(crate) fn capped_square_as<const HALVES: bool>(z: i32) -> u64 {
+    const CAP: u64 = 1 << 54;
+    if HALVES {
+        let m = z.unsigned_abs();
+        if m >= 1 << 27 {
+            return CAP;
+        }
+        let (high, low) = (m >> 16, m & 0xFFFF);
+        (u64::from(high * high) << 32) + (u64::from(2 * high * low) << 16) + u64::from(low * low)
+    } else {
+        let z = i64::from(z);
+        ((z * z) as u64).min(CAP)
+    }
+}
+
 /// Mixture of `K` Gaussians with full covariance matrices over `F` int8
 /// features, scored by hard assignment like [`QDiagGaussianAnomaly`] (C++
 /// `QGaussianAnomaly`):
@@ -622,12 +645,12 @@ pub struct QGaussianAnomaly<'a, const F: usize, const K: usize, const W: usize> 
 impl<const F: usize, const K: usize, const W: usize> QGaussianAnomaly<'_, F, K, W> {
     /// The score of `x` in Q8 nats (see the type's documentation).
     pub fn score(&self, x: &[i8; F]) -> i32 {
-        self.score_rows::<TWO_ROWS>(x)
+        self.score_rows::<TWO_ROWS, SQUARE_IN_32_BITS>(x)
     }
 
     /// [`score`](Self::score), two rows of the whitening matrix at a time or
     /// one; the same result either way (both are tested on the host).
-    pub(crate) fn score_rows<const TWO: bool>(&self, x: &[i8; F]) -> i32 {
+    pub(crate) fn score_rows<const TWO: bool, const HALVES: bool>(&self, x: &[i8; F]) -> i32 {
         const {
             assert!(F > 0, "at least one feature");
             assert!(K > 0, "at least one component");
@@ -636,15 +659,13 @@ impl<const F: usize, const K: usize, const W: usize> QGaussianAnomaly<'_, F, K, 
             assert!(F <= 255, "too many features for a 32-bit row sum");
             assert!(W == F * (F + 1) / 2, "W must be F * (F + 1) / 2");
         };
-        const CAP: u64 = 1 << 54;
         let mut best = i64::MAX;
         let components = self.whitening.iter().zip(self.offset);
         for ((whitening, offset), (&s, &b)) in components.zip(self.shift.iter().zip(self.bias)) {
             let mut sum = 0u64;
             let mut add = |acc: i32, o: i32| {
                 // Within the tables' contract no term wraps.
-                let z = i64::from(acc.wrapping_sub(o));
-                sum = sum.wrapping_add(((z * z) as u64).min(CAP));
+                sum = sum.wrapping_add(capped_square_as::<HALVES>(acc.wrapping_sub(o)));
             };
             // Rows i and i + 1 together, so each feature loaded serves two
             // products (row i + 1 has one entry more); on ARMv6-M one row at
@@ -723,6 +744,26 @@ mod tests {
         assert_eq!(normalize_distance(big, 1 << 24), (big >> 16) << 16);
     }
 
+    #[test]
+    fn capped_square_forms_agree() {
+        let mut values = std::vec![0, i32::MIN, i32::MAX];
+        for bit in 0..31 {
+            for delta in [-2, -1, 0, 1, 2] {
+                values.push((1i32 << bit).wrapping_add(delta));
+            }
+        }
+        // Every low half under a few high halves, and a spread over all.
+        for low in 0..=0xFFFF {
+            values.extend([low, (1234 << 16) | low, (2047 << 16) | low]);
+        }
+        values.extend((0..200_000i64).map(|i| (i * 21_473 - (1 << 31)) as i32));
+        for z in values.into_iter().flat_map(|z| [z, z.wrapping_neg()]) {
+            let exact = (i128::from(z) * i128::from(z)).min(1 << 54) as u64;
+            assert_eq!(capped_square_as::<true>(z), exact, "halves, z = {z}");
+            assert_eq!(capped_square_as::<false>(z), exact, "product, z = {z}");
+        }
+    }
+
     /// The two-row form (Armv7-M and the host) and the one-row form
     /// (ARMv6-M) give the same scores, the cap and the saturation included.
     #[test]
@@ -759,8 +800,8 @@ mod tests {
                 for _ in 0..8 {
                     let x: [i8; F] = core::array::from_fn(|_| next() as i8);
                     assert_eq!(
-                        model.score_rows::<true>(&x),
-                        model.score_rows::<false>(&x),
+                        model.score_rows::<true, false>(&x),
+                        model.score_rows::<false, true>(&x),
                         "F {F} trial {trial}"
                     );
                 }

@@ -358,8 +358,9 @@
 //! bands of FFT bins, laid out as the application needs
 //! ([`bands_from_edges`]), with the broadband energy, the spectral centroid
 //! and the peak bin. [`QTimeStats`] needs no FFT: it gives a window's mean,
-//! RMS, standard deviation, peak, crest factor, skewness, excess kurtosis and
-//! zero crossings, each exact up to its final rounding.
+//! RMS, standard deviation, peak, peak-to-peak, crest factor, skewness, excess
+//! kurtosis and zero crossings, each exact up to its final rounding (skewness
+//! and kurtosis to a relative error near 2^-29).
 //!
 //! [`QKMeansAnomaly`] scores an int8 feature vector (log-mel bands requantized
 //! to int8, a network's embedding, sensor readings) by its distance to the

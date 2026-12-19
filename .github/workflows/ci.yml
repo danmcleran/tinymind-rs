@@ -72,6 +72,11 @@ jobs:
       - name: onnx_digits_int8 drift study (release)
         if: success() || failure()
         run: cargo test --release --test onnx_digits_golden -- --ignored
+      # The vibration_faults example's default run, five fleets (one runs in
+      # the debug tests above).
+      - name: vibration_faults, five fleets (release)
+        if: success() || failure()
+        run: cargo test --release --features std --test vibration_faults_golden -- --ignored
       - name: cargo doc (warnings are errors)
         if: success() || failure()
         env:
@@ -228,13 +233,13 @@ jobs:
             --out src/gen/person.rs --out-all src/gen/person_all.rs --out-rows src/gen/person_rows.rs \
             --data src/gen/person_data.rs --target-dir "$RUNNER_TEMP/tflite_target"
           for spec in f411:thumbv7em-none-eabihf l031:thumbv6m-none-eabi h753:thumbv7em-none-eabihf; do
-            for wl in "" ",mlp" ",profile" ",xor-q16" ",xor-q8" ",anomaly" ",fft" ",fft-runtime" ",features" ",features-mel" ",features-anomaly" ",trees" ",trees-compact" ",kws" ",kws-profile" ",digits-int8" ",digits-int4" ",digits-palette" ",digits-16x8" ",digits-blob" ",mnv3" ",tta" ",tta-small" ",detect" ",detect-ssd" ",train" ",train-q" ",train,train-only-bias" ",train-q,train-only-bias" ",mlperf-kws" ",mlperf-ic" ",mlperf-sww" ",person" ",person-all" ",person-rows"; do
+            for wl in "" ",mlp" ",profile" ",xor-q16" ",xor-q8" ",anomaly" ",fft" ",fft-runtime" ",features" ",features-mel" ",features-anomaly" ",faults" ",faults-mel" ",faults-bands" ",trees" ",trees-compact" ",kws" ",kws-profile" ",digits-int8" ",digits-int4" ",digits-palette" ",digits-16x8" ",digits-blob" ",mnv3" ",tta" ",tta-small" ",detect" ",detect-ssd" ",train" ",train-q" ",train,train-only-bias" ",train-q,train-only-bias" ",mlperf-kws" ",mlperf-ic" ",mlperf-sww" ",person" ",person-all" ",person-rows"; do
               # The MLPerf and person models, the MobileNetV3 and the SSD detector do not
-              # fit the L031, nor the whole features workload at opt-level 3
-              # (run.sh runs its two halves there), nor a training image with
+              # fit the L031, nor the whole features and faults workloads at opt-level 3
+              # (run.sh runs their two halves there), nor a training image with
               # every method (one per method there; only bias fits its RAM),
               # nor the whole test-time adaptation image (tta-small there).
-              case "${spec%%:*}$wl" in l031,mlperf-*|l031,person*|l031,mnv3|l031,features|l031,detect-ssd|l031,train|l031,train-q|l031,tta) continue ;; esac
+              case "${spec%%:*}$wl" in l031,mlperf-*|l031,person*|l031,mnv3|l031,features|l031,faults|l031,detect-ssd|l031,train|l031,train-q|l031,tta) continue ;; esac
               echo "== ${spec%%:*}$wl"
               # As run.sh: the L031 trees image fits 32 KB only at opt-level s,
               # the weight-blob digits and test-time adaptation images at 2.

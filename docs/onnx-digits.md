@@ -1,7 +1,7 @@
 ---
 title: Digits from ONNX (int8, int4, palette, 16x8)
 layout: default
-nav_order: 20
+nav_order: 21
 ---
 
 # Digits from ONNX: one network, four encodings

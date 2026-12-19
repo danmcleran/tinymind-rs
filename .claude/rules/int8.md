@@ -74,6 +74,9 @@ paths:
   - "scripts/cpp/palette_sweep.cpp"
   - "tests/logmel_golden.rs"
   - "tests/vibration_golden.rs"
+  - "tests/vibration_faults_golden.rs"
+  - "examples/vibration_faults.rs"
+  - "examples/common/vibration_faults_driver.rs"
   - "examples/logmel_vibration.rs"
   - "examples/vibration_anomaly.rs"
   - "examples/common/logmel_driver.rs"
@@ -631,6 +634,30 @@ halved, normal's saved value dropped, error bucket rounded; `previous_sample`
 off by one passes (pre-emphasis is 0 in that example: equivalent). Plots:
 `scripts/plot-examples.py` `logmel`/`vibration` = tinymind's two plot.py.
 Site pages `docs/logmel.md`, `docs/vibration.md` (nav 12, 13).
+
+## `examples/vibration_faults.rs` (+ `examples/common/vibration_faults_driver.rs`)
+
+C++ source: `examples/vibration_faults` (tinymind #393, v27.0), 2026-12-19 at
+`d122c96`. Feature `std`. The machine's parameters are drawn in the C++
+constructor's order (`canonical_f64`), which the `let`s in `Machine::new`
+keep; signals as in vibration_anomaly, 4 pi phase wrap. `Classifier<F, W>` is
+generic over the feature count, with `W` spelled through `triangle()`.
+`hz_to_mel`/`mel_to_hz` became public for the band edges (C++ `qmelHzToMel`,
+`qmelMelToHz`). All four outputs byte-identical on the first run, five fleets
+and fleet 11 alone. Goldens: stdout, summary and confusion of both runs; the
+3.4 MB per-frame CSV (the first fleet's in both) by length/lines/FNV-1a. One
+fleet runs in the debug tests (13 s); the five are `--ignored`, run in
+release by CI. Plants that fail: ties to the last class, the baseline
+truncated, regularization 1/11, mel_to_hz's constant. Plot:
+`vibration_faults` in plot-examples.py = the C++ plot.py.
+
+`QBandEnergies`'s summary and `QGaussianAnomaly`'s square were reworked after
+the board run (bench.md, 2026-12-19): `spectral_moments` (running totals from
+the last bin down) and `capped_square_as::<HALVES>` (ARMv6-M). Unit tests
+compare each with the definition; plants (first_bin term dropped, total not
+subtracted, ties upwards, last bin left out, cap at 2^26 or 2^28, cross term
+once) each fail them. Kani `capped_square_from_halves_never_panics`; its
+equality with the 64-bit product did not finish in 500 s.
 
 ## `examples/kws_cortex_m_int8.rs`, `examples/common/kws_int8_driver.rs`, `examples/common/std_random.rs`, `scripts/cpp/kws_int8_dump.cpp`
 

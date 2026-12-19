@@ -3,6 +3,8 @@ paths:
   - "bench/**"
   - "tests/tta_bench.rs"
   - "tests/sweeps/tta_bench.rs"
+  - "tests/features_bench.rs"
+  - "tests/sweeps/faults_bench.rs"
 ---
 
 # On-board checks (`bench/`)
@@ -666,3 +668,23 @@ L031 `trees-compact` at opt s (2026-12-17, release 0.4.5 audit: the pool
 figures are from the `trees` image at s, so the docs had compared s with 3):
 gbdt / forest 11,810 / 3,092, text 19,848, stack 704; docs now quote these
 (-34% / -21% vs the pool), the opt-3 figures beside them.
+
+2026-12-19, `faults` (bench/src/faults.rs on tests/sweeps/faults_bench.rs;
+C++ tier1 `IMG=faults`, v27.0): first run, every hash matching on the three
+boards; tables and hashes from the features golden via build.rs, rebuilt by
+`tests/features_bench.rs`. First figures F411 / L031 / H753: bands 37,527 /
+92,439 / 19,164, 9-feature classifier 3,071 / 9,843 / 1,717, 32-feature
+22,230 / 50,808 / 10,408. Then (a) the centroid's moment from running totals,
+bins walked with `enumerate().rev()`: 35,603 / 79,671 / 18,480. The same sum
+walked with `(first..=last).zip(..).rev()` was worse on Armv7-M (40,485 /
+84,668 / 21,487): the iterator shape, not the idea. (b) capped square from
+halves on ARMv6-M: 7,591 and 43,463, features image full Gaussian 12,039 ->
+9,826. Tried, no: one whitening row at a time for F = 9 (F411 4,317, H753
+2,466). L031 needs two images (whole: 9.1 KB over). `run.sh` now expands
+`features`/`faults` for the L031 only as whole words, so a half can be named
+in WORKLOADS. QEMU features + faults + sweeps, both cores, 3/s/z: 21 runs
+match.
+
+2026-12-19: the whole `sweeps` image (a + b) no longer fits the H753 either
+(121 KB over its 2 MB); run `WORKLOADS="sweeps-a sweeps-b" bench/run.sh h753`
+(1,451,436 and 845,896 B of text; every report matched).
