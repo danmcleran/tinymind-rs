@@ -60,6 +60,10 @@ name = "state_space_int8"
 required-features = ["std"]
 
 [[example]]
+name = "mixed_precision_mlp_int8_qformat"
+required-features = ["std"]
+
+[[example]]
 name = "transformer_encoder_int8"
 required-features = ["std"]
 
@@ -134,6 +138,10 @@ required-features = ["std"]
 
 [[test]]
 name = "state_space_golden"
+required-features = ["std"]
+
+[[test]]
+name = "mixed_precision_golden"
 required-features = ["std"]
 
 [[test]]

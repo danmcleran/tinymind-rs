@@ -72,6 +72,31 @@ break the API).
   model generating tokens through `QCausalAttention1D::step`). Each builds
   its model in float, calibrates and runs it in int8; every output is
   byte-identical to the C++ example's.
+- Standalone batch normalization, tinymind (C++)'s `cpp/qbatchnorm.hpp`:
+  `int8::QBatchNorm2D` (NHWC) and `int8::QBatchNorm1D` (a sequence of channel
+  rows), per channel a Q0.31 multiplier, shift and output offset
+  (`int8::QBatchNormChannelParams`), with the host builders
+  `calibration::build_batch_norm_params` and `calibration::fold_batch_norm`
+  (folds a norm into the float layer before it; feature `std`).
+- `int8::bridge`, tinymind (C++)'s `cpp/qbridge.hpp`: conversions between
+  the int8 affine grid and the Q formats, integer only
+  (`affine_to_qvalue_int`, `qvalue_to_affine_int`, with
+  `AffineToQValueIntParams` and `QValueToAffineIntParams` from
+  `calibration::build_affine_to_qvalue_int_params` and
+  `build_qvalue_to_affine_int_params`) or through `f32` (`affine_quantize`,
+  `affine_dequantize`, `qvalue_to_float`, `float_to_qvalue`,
+  `qvalue_to_affine`, `affine_to_qvalue`), each with a buffer form
+  (`affine_to_qvalue_int_buffer`, `qvalue_to_affine_int_buffer`,
+  `affine_quantize_buffer`, `affine_dequantize_buffer`,
+  `qvalue_to_float_buffer`, `float_to_qvalue_buffer`,
+  `qvalue_to_affine_buffer`, `affine_to_qvalue_buffer`). The
+  sealed trait `QFormat` names the formats they take: `QValue`,
+  `QValueRoundUp` and `Saturating` of either. Checked against the C++ by a
+  random sweep of batch norm, its builders and every bridge in six Q
+  formats.
+- The `mixed_precision_mlp_int8_qformat` example, a port of tinymind (C++)'s
+  (feature `std`): int8 dense layers around a Q8.8 dense layer, joined by
+  the integer bridges; byte-identical to the C++ example's output.
 - `Tanh` and `Sigmoid` for `QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>`
   (tinymind (C++)'s round-up Q formats with their lookup tables), so the
   networks train in round-up Q16.16 and Q8.8 as the C++ recurrent examples do.

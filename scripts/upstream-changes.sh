@@ -83,6 +83,8 @@ PORTED=(
   cpp/qlstmsequence.hpp
   cpp/qsvdf.hpp
   cpp/qssm.hpp
+  cpp/qbatchnorm.hpp
+  cpp/qbridge.hpp
   cpp/qlayernorm.hpp
   cpp/qembedding.hpp
   cpp/qpositional.hpp
@@ -125,6 +127,7 @@ PORTED=(
   cpp/qtree.hpp
   examples/gbdt_tabular_int8
   examples/state_space_int8
+  examples/mixed_precision_mlp_int8_qformat
   examples/kws_cortex_m_int8
   cpp/include/qcalibration.hpp
   cpp/include/simd/simd_dispatch.hpp

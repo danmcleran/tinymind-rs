@@ -25,6 +25,13 @@ paths:
   - "tests/state_space_golden.rs"
   - "examples/state_space_int8.rs"
   - "examples/common/state_space_driver.rs"
+  - "src/int8/batchnorm.rs"
+  - "src/int8/bridge.rs"
+  - "tests/bridge_sweep.rs"
+  - "scripts/cpp/bridge_sweep.cpp"
+  - "examples/mixed_precision_mlp_int8_qformat.rs"
+  - "examples/common/mixed_precision_driver.rs"
+  - "tests/mixed_precision_golden.rs"
   - "examples/transformer_encoder_int8.rs"
   - "examples/transformer_encoder_stack_int8.rs"
   - "examples/transformer_encoder_stack_softmax_int8.rs"
@@ -1528,4 +1535,65 @@ f32/f64 roundings agree for these values), tiny_generate's positions x0.07,
 its int8 positional row off by one, its argmax ties to the last (no ties
 occur): the token stream is the counter's either way, and the golden only
 has tokens. Site page `docs/transformers.md`.
+
+## `src/int8/batchnorm.rs`, `src/int8/bridge.rs` (`int8::bridge`): batch norm and the Q-format bridges
+
+C++ source: `cpp/qbatchnorm.hpp`, `cpp/qbridge.hpp`,
+`buildQBatchNormChannelParams`, `foldBatchNorm`,
+`buildAffineToQValueIntParams`, `buildQValueToAffineIntParams` in
+`cpp/include/qcalibration.hpp`, `examples/mixed_precision_mlp_int8_qformat`
+
+2026-12-18 at `b082c67`, item 3 of the slice Dan approved that day.
+`QBatchNorm2D<'a, C>` / `QBatchNorm1D<'a, C>` (int8 only, the C++'s only
+instantiation): `params: &[QBatchNormChannelParams; C]` (multiplier, shift,
+bias_addend), zero points, qmin/qmax; element = `mbqm(x - zp_in)`,
+`wrapping_add` bias and zp_out (C++ int32 UB), two-`if` clamp; const
+assert non-empty. Bridges are generic over a new sealed public trait
+`QFormat` (src/qformat.rs; `sealed::QFormatRaw` gives FRAC, MIN_RAW,
+MAX_RAW, `raw_i32`, `from_raw_i32`), implemented for QValue and
+QValueRoundUp over i32/i16 and `Saturating` of each by `impl_qformat!`.
+Integer bridges: `affine_to_qvalue_int` (`q - zp` wrapping, mbqm,
+`saturate_raw`) and `qvalue_to_affine_int` (mbqm, `wrapping_add` zp,
+low-first clamp, `as i8`); buffer forms zip (shorter slice wins; C++ takes
+n). Float bridges (core only): `affine_quantize` multiplies by `1/scale`
+(not `x / scale`: the sweep's half-step values tell them apart) and rounds
+`(x +- 0.5) as i32` (saturating cast where the C++ is UB),
+`qvalue_to_float` = raw * `pow2_neg(FRAC)`, `float_to_qvalue` through
+`saturate_raw`. fp16/bf16 bridges not ported (no f16 type on stable).
+Builders (std): `build_batch_norm_params` (ratio in f64 from f32 scale,
+offset `beta - s*mean` in f32, bias `lround(f64(offset)/f64(out))`),
+`fold_batch_norm(&mut weights, &mut biases, ..) -> bool` (false when the
+weights are not a multiple of the filters; C++ takes a nullable bias, here
+zeros), the two bridge builders (ratio `f64(scale) * 2^FRAC`, and its
+reciprocal). Checked by `tests/bridge_sweep.rs` (golden
+`scripts/cpp/bridge_sweep.cpp`, seed 0xB71D6E01, 364 lines, ASan+UBSan
+identical, -O1 = -O3; one LCG draw per statement via `shiftedRange`,
+`scaleOver`, `randomWord`): batch norm 7 shapes x 4 trials (calibrated
+with in/out scale ratio 0.1-0.6 so outputs are interior, random with 3 of
+4 channels near unity gain, narrow/inverted ranges, shift -31 saturating;
+offsets < 2^29 so the C++ sum never overflows), 60 builder rows (a third
+with output scales near 1e-8 so an f32 ulp of the offset moves the bias),
+6 fold cases, six formats (Q8.8, Q16.16, Q1.15, Q24.8, Q8.8r, saturating
+Q16.16) x {20 built grids over all int8 and 2,005 raw words, 12 random
+parameter sets (to-Q shifts near -FRAC: wider random shifts gave the same
+all-saturated hash), float->Q on 600 reals below 2^30 / 2^FRAC and 13
+edges, Q->float, 6 compositions (|x| < 1 so the C++ float->int cast stays
+defined)}, then 30 affine grids with half the values exactly between two
+steps. Matched the C++ on the first run. Plants that fail (14): bn zp
+added, bn clamp order, bn channel params reversed, bn offset in f64, bn
+ratio in f32, fold bias distributed, fold scale in f64, to-Q no clamp,
+to-i8 clamp order, ties to even, floor for the negative half, quantize by
+division, float->Q no upper clamp, buffer skipping its first. Equivalent:
+the to-affine ratio divided twice and the to-Q ratio in f32 (2^FRAC is
+exact either way). Example `mixed_precision_mlp_int8_qformat` (feature
+std): stdout, CSV, `--golden` byte-identical on the first run (built with
+`-ffp-contract=off`); the Q8.8 layer is a driver function (C++
+`qFormatDenseTanh`, identity activation, half-away rounding). Plants that
+fail (7): ReLU dropped, to-Q bridge on h2's grid, mid rounding truncating
+or half up, weight scale /128, mid weights transposed, to-i8 zp 0. Pass:
+the h1_relu observer (unused: the C++ reuses p_h1), zero biases truncated,
+input phase in f64. Kani `mod bridge` (5, ~9 s; see verification.md).
+panic-never `int8_batch_norm::<1,1,1>` and `<3,5,17>`, `int8_bridge::<Q>`
+for Q8.8, Q16.16, saturating Q16.16, Q8.8r (NaN/inf floats, zero scale,
+shifts +-31); a planted `[zp_out][shift & 1]` fails the M0+ link at s.
 

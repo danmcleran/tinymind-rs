@@ -30,7 +30,9 @@
 //! along an axis, quantized activations,
 //! a TFLite-exact softmax, LSTM and GRU cells, TFLite's integer LSTM over a
 //! whole sequence and SVDF, diagonal state-space layers (S4-style, also
-//! input-gated), layer normalization, token embeddings and positional
+//! input-gated), standalone batch normalization, bridges between the int8
+//! grid and the Q formats ([`int8::bridge`], for models run part in int8 and
+//! part in fixed point), layer normalization, token embeddings and positional
 //! encodings, self-attention (linear, softmax, causal with a KV cache,
 //! multi-head) and cross-attention, slices, transposes, nearest and bilinear resizing,
 //! batched matrix products, int4 weights packed two per
@@ -147,4 +149,4 @@ pub use optimizer::{Adam, Optimizer, RmsProp, Sgd};
 pub use optimizer::{AdamFloat, RmsPropFloat};
 #[allow(deprecated)]
 pub use qformat::Fixed;
-pub use qformat::{Q8_8, Q16_16, QValue, QValueRoundUp, Saturating, Scalar, Sqrt};
+pub use qformat::{Q8_8, Q16_16, QFormat, QValue, QValueRoundUp, Saturating, Scalar, Sqrt};

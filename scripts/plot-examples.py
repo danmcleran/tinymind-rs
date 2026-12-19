@@ -6,7 +6,7 @@ Elman temporal XOR, the GRU XOR, the two LSTM sinusoid and
 the gas sensor drift example, the log-mel front end and the vibration anomaly
 detector.
 
-Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `state_space_int8`, the six int8 transformer examples, `maze`,
+Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `state_space_int8`, `mixed_precision_mlp_int8_qformat`, the six int8 transformer examples, `maze`,
 `dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `gru_xor`, `lstm_sinusoid`, `lstm_sinusoid_float`, `gas_sensor_drift`, `logmel_vibration`
 and `vibration_anomaly` examples (which, except anomaly, write byte-identical output to the C++ examples), then draws the learning curve and decision surface with tinymind's
 own plotting style (`examples/plotting/tinymind_plot.py`, imported read-only
@@ -39,6 +39,7 @@ ENERGY = os.path.join(ROOT, "target", "release", "examples", "energy_efficiency"
 ANOMALY = os.path.join(ROOT, "target", "release", "examples", "anomaly")
 GBDT = os.path.join(ROOT, "target", "release", "examples", "gbdt_tabular_int8")
 STATE_SPACE = os.path.join(ROOT, "target", "release", "examples", "state_space_int8")
+MIXED_PRECISION = os.path.join(ROOT, "target", "release", "examples", "mixed_precision_mlp_int8_qformat")
 ELMAN = os.path.join(ROOT, "target", "release", "examples", "elman_temporal_xor")
 GRU_XOR = os.path.join(ROOT, "target", "release", "examples", "gru_xor")
 SINUSOID = os.path.join(ROOT, "target", "release", "examples", "lstm_sinusoid")
@@ -351,7 +352,7 @@ def state_space(out_dir, png):
 
 def transformer_parity(out_dir, name, png):
     """The figure tinymind's examples/transformer_encoder_int8/plot.py (and the
-    stack and seq2seq examples' copies of it) draws: the first sample's output,
+    stack, seq2seq and mixed_precision_mlp_int8_qformat examples' copies of it) draws: the first sample's output,
     float against int8, and the error per element."""
     rows = list(csv.DictReader(open(os.path.join(out_dir, name + ".csv"), newline="")))
     idx = [int(r["index"]) for r in rows]
@@ -1481,7 +1482,7 @@ def tflite_micro_speech(out_dir, png):
 
 
 def main():
-    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, TINY_GENERATE, ELMAN, GRU_XOR, SINUSOID, SINUSOID_FLOAT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
+    if not all(os.path.exists(p) for p in (XOR, IRIS, DIGITS, ENERGY, ANOMALY, GBDT, STATE_SPACE, MIXED_PRECISION, TINY_GENERATE, ELMAN, GRU_XOR, SINUSOID, SINUSOID_FLOAT, MAZE, DQN_MAZE, HAR, AIRQ, GAS,
                                            LOGMEL, VIBRATION, ONNX_DIGITS, TFLITE_DIGITS,
                                            TFLITE_MNV3, TFLITE_STREAMING, TFLITE_FOMO, TFLITE_MICRO_SPEECH,
                                            ON_DEVICE_TRAINING)):
@@ -1532,7 +1533,7 @@ def main():
         png = os.path.join(OUT, "state_space_int8.png")
         state_space(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
-    for name in TRANSFORMERS:
+    for name in TRANSFORMERS + ["mixed_precision_mlp_int8_qformat"]:
         with tempfile.TemporaryDirectory() as tmp:
             exe = os.path.join(ROOT, "target", "release", "examples", name)
             subprocess.run([exe, tmp], check=True, stdout=subprocess.DEVNULL)

@@ -1,7 +1,7 @@
 ---
 title: Digits from TensorFlow Lite
 layout: default
-nav_order: 20
+nav_order: 21
 ---
 
 # Digits from TensorFlow Lite: TFLite Micro's outputs, bit for bit

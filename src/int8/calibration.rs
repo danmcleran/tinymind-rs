@@ -21,12 +21,14 @@
 //! the C++ ones on the same platform: `exp` and `tanh` come from the system math
 //! library in both.
 
-use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer, SsmCoefficients};
+use super::bridge::{AffineToQValueIntParams, QValueToAffineIntParams};
+use super::{LUT_SIZE, QAdd, QBatchNormChannelParams, QSoftmax, Requantizer, SsmCoefficients};
 #[cfg(doc)]
 use super::{
     QDiagGaussianAnomaly, QFft1D, QGaussianAnomaly, QGruCell, QLayerNorm1D, QLogMelSpectrogram,
     QLstmCell, QMfcc, QPositionalEncoding1D,
 };
+use crate::qformat::QFormat;
 
 /// C `frexp`: `x = mantissa * 2^exponent` with `|mantissa|` in `[0.5, 1)`.
 /// Zero, infinities and NaN come back unchanged with exponent 0.
@@ -1370,6 +1372,112 @@ pub fn build_softmax_exp_lut(input_scale: f32) -> [i32; super::SOFTMAX_EXP_LUT_S
 /// attention's score requantizer folds in for a projection width `n`.
 pub fn attention_inv_sqrt(n: usize) -> f64 {
     1.0 / (n as f64).sqrt()
+}
+
+/// One batch-norm channel's scale, `gamma / sqrt(variance + epsilon)`, in
+/// `f32` as the C++ builders compute it.
+fn batch_norm_scale(gamma: f32, variance: f32, epsilon: f32) -> f32 {
+    gamma / (variance + epsilon).sqrt()
+}
+
+/// A [`QBatchNorm1D`]'s or [`QBatchNorm2D`]'s per-channel parameters from
+/// the float batch-norm constants (C++ `buildQBatchNormChannelParams`):
+/// channel `c`'s scale `s = gamma / sqrt(variance + epsilon)` (in `f32`),
+/// [`quantize_multiplier`] of `s * input_scale / output_scale` (in `f64`),
+/// and `bias_addend = round((beta - s * mean) / output_scale)`.
+///
+/// [`QBatchNorm1D`]: super::QBatchNorm1D
+/// [`QBatchNorm2D`]: super::QBatchNorm2D
+pub fn build_batch_norm_params<const C: usize>(
+    gamma: &[f32; C],
+    beta: &[f32; C],
+    mean: &[f32; C],
+    variance: &[f32; C],
+    epsilon: f32,
+    input_scale: f32,
+    output_scale: f32,
+) -> [QBatchNormChannelParams; C] {
+    core::array::from_fn(|c| {
+        let scale = batch_norm_scale(gamma[c], variance[c], epsilon);
+        let ratio = f64::from(scale) * f64::from(input_scale) / f64::from(output_scale);
+        let (multiplier, shift) = quantize_multiplier(ratio);
+        let offset = beta[c] - scale * mean[c];
+        QBatchNormChannelParams {
+            multiplier,
+            shift,
+            bias_addend: lround_i32(f64::from(offset) / f64::from(output_scale)),
+        }
+    })
+}
+
+/// Fold a batch norm into the convolution before it, in place (C++
+/// `foldBatchNorm`): with `s = gamma / sqrt(variance + epsilon)` per
+/// filter, every weight of filter `f` becomes `w * s` and its bias `(b -
+/// mean) * s + beta`, all in `f32`. `weights` holds the `F` filters one
+/// after another (OHWI, the layout of the int8 convolutions), so its length
+/// must be a multiple of `F`; otherwise nothing changes and the result is
+/// `false`. Pass zero biases for a convolution without them. The folded
+/// float weights and biases are then quantized as any others.
+pub fn fold_batch_norm<const F: usize>(
+    weights: &mut [f32],
+    biases: &mut [f32; F],
+    gamma: &[f32; F],
+    beta: &[f32; F],
+    mean: &[f32; F],
+    variance: &[f32; F],
+    epsilon: f32,
+) -> bool {
+    let per_filter = match weights.len().checked_div(F) {
+        Some(n) if n * F == weights.len() => n,
+        _ => return false,
+    };
+    for f in 0..F {
+        let scale = batch_norm_scale(gamma[f], variance[f], epsilon);
+        if let Some(filter) = weights.get_mut(f * per_filter..(f + 1) * per_filter) {
+            for w in filter {
+                *w *= scale;
+            }
+        }
+        biases[f] = (biases[f] - mean[f]) * scale + beta[f];
+    }
+    true
+}
+
+/// Parameters of the integer bridge from the int8 grid `(scale,
+/// zero_point)` into the Q format `Q` (C++ `buildAffineToQValueIntParams`):
+/// [`quantize_multiplier`] of `scale * 2^FRAC` (in `f64`).
+pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
+    scale: f32,
+    zero_point: i32,
+) -> AffineToQValueIntParams {
+    let frac = (1u64 << Q::FRAC) as f64;
+    let (multiplier, shift) = quantize_multiplier(f64::from(scale) * frac);
+    AffineToQValueIntParams {
+        multiplier,
+        shift,
+        zero_point,
+    }
+}
+
+/// Parameters of the integer bridge from the Q format `Q` onto the int8
+/// grid `(scale, zero_point)` with outputs in `qmin..=qmax` (C++
+/// `buildQValueToAffineIntParams`): [`quantize_multiplier`] of `1 / (scale
+/// * 2^FRAC)` (in `f64`).
+pub fn build_qvalue_to_affine_int_params<Q: QFormat>(
+    scale: f32,
+    zero_point: i32,
+    qmin: i32,
+    qmax: i32,
+) -> QValueToAffineIntParams {
+    let frac = (1u64 << Q::FRAC) as f64;
+    let (multiplier, shift) = quantize_multiplier(1.0 / (f64::from(scale) * frac));
+    QValueToAffineIntParams {
+        multiplier,
+        shift,
+        zero_point,
+        qmin,
+        qmax,
+    }
 }
 
 #[cfg(test)]

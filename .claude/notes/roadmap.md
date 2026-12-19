@@ -25,7 +25,9 @@ what to port next, and update it when a step is done.
   softmax, causal, multi-head, KV cache) (done: int8.md "self-attention"); 2c. cross-attention (done: int8.md "cross-attention"); 2d. the
   transformer_encoder, encoder_stack, seq2seq and tiny_generate examples
   (done: int8.md "The six transformer examples");
-  3. `qbatchnorm.hpp` and `qbridge.hpp`.
+  3. `qbatchnorm.hpp` and `qbridge.hpp` + `mixed_precision_mlp_int8_qformat`
+  (done: int8.md "batch norm and the Q-format bridges"; fp16 bridges and
+  `mixed_precision_kws` left out: no f16 on stable Rust).
 - **v25.0 plan (2026-12-10; tinymind v25.0 = `8b13400`, #366-#373).** Dan
   approved the order A -> C -> B -> D, one PR each without per-step asks
   (release needs his go-ahead):

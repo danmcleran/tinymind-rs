@@ -628,10 +628,71 @@ macro_rules! impl_qvalue {
     };
 }
 
+/// A fixed-point Q format: [`QValue`] and [`QValueRoundUp`] with `i16` or
+/// `i32` storage, and [`Saturating`] over either. tinymind (C++)'s
+/// `QValue` template with any rounding and saturation policy.
+///
+/// The bound of the bridges between Q formats and the int8 affine grid
+/// ([`int8::bridge`](crate::int8::bridge)), which need a format's raw word,
+/// fractional bits and range. Sealed: it cannot be implemented outside the
+/// crate.
+pub trait QFormat: Scalar + sealed::QFormatRaw {}
+
+pub(crate) mod sealed {
+    /// The raw view of a Q format (C++ `getValue`, `NumberOfFractionalBits`,
+    /// `QFormatMinValue`, `QFormatMaxValue` and the raw constructor).
+    pub trait QFormatRaw: Copy {
+        /// Fractional bits.
+        const FRAC: u32;
+        /// The smallest raw word, widened.
+        const MIN_RAW: i32;
+        /// The largest raw word, widened.
+        const MAX_RAW: i32;
+        /// The raw word, widened.
+        fn raw_i32(self) -> i32;
+        /// From a raw word in `MIN_RAW..=MAX_RAW` (narrowed with `as`).
+        fn from_raw_i32(raw: i32) -> Self;
+    }
+}
+
+macro_rules! impl_qformat {
+    ($name:ident, $s:ty) => {
+        impl<const FRAC: u32> sealed::QFormatRaw for $name<$s, FRAC> {
+            const FRAC: u32 = FRAC;
+            const MIN_RAW: i32 = <$s>::MIN as i32;
+            const MAX_RAW: i32 = <$s>::MAX as i32;
+            fn raw_i32(self) -> i32 {
+                i32::from(self.raw())
+            }
+            fn from_raw_i32(raw: i32) -> Self {
+                Self::from_raw(raw as $s)
+            }
+        }
+        impl<const FRAC: u32> QFormat for $name<$s, FRAC> {}
+
+        impl<const FRAC: u32> sealed::QFormatRaw for Saturating<$name<$s, FRAC>> {
+            const FRAC: u32 = FRAC;
+            const MIN_RAW: i32 = <$s>::MIN as i32;
+            const MAX_RAW: i32 = <$s>::MAX as i32;
+            fn raw_i32(self) -> i32 {
+                i32::from(self.0.raw())
+            }
+            fn from_raw_i32(raw: i32) -> Self {
+                Saturating($name::<$s, FRAC>::from_raw(raw as $s))
+            }
+        }
+        impl<const FRAC: u32> QFormat for Saturating<$name<$s, FRAC>> {}
+    };
+}
+
 impl_qvalue!(QValue, false, i32, i64);
 impl_qvalue!(QValue, false, i16, i32);
 impl_qvalue!(QValueRoundUp, true, i32, i64);
 impl_qvalue!(QValueRoundUp, true, i16, i32);
+impl_qformat!(QValue, i32);
+impl_qformat!(QValue, i16);
+impl_qformat!(QValueRoundUp, i32);
+impl_qformat!(QValueRoundUp, i16);
 
 #[cfg(test)]
 mod tests {
