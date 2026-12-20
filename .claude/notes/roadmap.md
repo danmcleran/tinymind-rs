@@ -6,8 +6,8 @@ what to port next, and update it when a step is done.
 ## Next steps
 
 - **v28.0 plan (2026-12-19; tinymind v28.0 = `e341404`, #396-#397 since
-  d122c96).** Dan approved two PRs, merged when green (the 0.4.8 release
-  needs his go-ahead):
+  d122c96).** Dan approved two PRs, merged when green (released as
+  0.4.8):
   1. `QReconstructionError`, its builder and the importers'
      `reconstruction=`, pin (done: int8.md "Reconstruction error",
      importers.md "Reconstruction error");

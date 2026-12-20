@@ -372,7 +372,9 @@ Two results differ from ONNX Runtime's by design:
   16x8 helpers, its arena planner (`plan_memory`), its streaming planner
   (`plan_stream`), its weight-blob writer, its training planner
   (`plan_training`, `plan_deltas`), its adaptation planner
-  (`plan_adaptation`) and its overlap rule (`overlap_displacement`), verbatim (CI checks both ranges).
+  (`plan_adaptation`), its overlap rule (`overlap_displacement`) and its
+  reconstruction-error helpers (`reconstruction_multiplier`,
+  `reconstruction_scores`), verbatim (CI checks both ranges).
 - `tinymind_qat.py`: tinymind (C++)'s int4 quantization-aware training for
   PyTorch models, verbatim (CI checks it still is).
 - `example_digits.py`: writes `examples/common/onnx_digits_*_model.rs`, the
@@ -381,14 +383,14 @@ Two results differ from ONNX Runtime's by design:
   `arena=True`) from the `.onnx` files that example commits, the two weight
   blobs it binds (`data/digits_int8.bin`, `data/digits_qat_int8.bin`), and
   `onnx_digits_reference.rs` from its `reference.hpp`.
-- `models/*.onnx`: twenty small models, the first five the examples' (`cnn`: QDQ, per-channel
+- `models/*.onnx`: twenty-four small models, the first five the examples' (`cnn`: QDQ, per-channel
   weights, strided, pointwise and padded convolutions, tanh, sigmoid, softmax;
   `cnn_qop`: QOperator, per-tensor weights, sigmoid; `mlp`: a MatMul with a
   separate bias Add, tanh, softmax; `resnet` (QDQ, per-channel) and
   `resnet_qop` (QOperator, per-tensor, `QLinearSoftmax`): max pooling, a
   depthwise and a pointwise convolution added to the tanh of the block's
-  input, a sigmoid, average and global average pooling), the other fifteen
-  the test models of the records of tinymind (C++) v21.0 to v24.0: eight of
+  input, a sigmoid, average and global average pooling), the other nineteen
+  the test models of the records of tinymind (C++) v21.0 to v28.0: eight of
   v21.0's and v22.0's (`se`: hard-swish,
   a squeeze-and-excite gate, element-wise, broadcast and constant `Mul`, a
   three-way `Concat`; `dilgroup`: dilated, grouped and depth-multiplier
@@ -396,11 +398,13 @@ Two results differ from ONNX Runtime's by design:
   `ceil_mode` max and average pools; `bcadd`: broadcast and constant `Add`;
   `maxpools`: padded max pools between layers the 16x8 form covers;
   `gelu` (QDQ) and `gelu_qop` (QOperator): GELU, exact and tanh, opset 20),
-  and seven of v24.0's (`elt0`, `elt1`, `elt2`: `Sub`, `Max`, `Min`, `PRelu`,
+  seven of v24.0's (`elt0`, `elt1`, `elt2`: `Sub`, `Max`, `Min`, `PRelu`,
   `LeakyRelu` and tables, with maps, broadcast and constant operands;
   `layout` (QDQ) and `layout_qop` (QOperator): `Pad`, `Resize`, `Split`,
   `Slice`, `Transpose`; `attention` (QDQ) and `attention_qop` (QOperator):
-  `MatMul` of two activations, one broadcast, and `ReduceMax`), built by
+  `MatMul` of two activations, one broadcast, and `ReduceMax`), v25.0's FOMO
+  shape (`fomo`, QDQ; `fomo_qop`, QOperator) and v28.0's autoencoders (`ae`,
+  and `ae_flat`, which `reconstruction=True` must refuse), built by
   `make_models.py` (needs torch and onnxruntime).
 - `example_onnx.py`: writes `examples/common/imported_onnx_*_model.rs`
   (`--rust`), or tinymind (C++)'s header for a model plus a C++ forward pass
@@ -411,7 +415,8 @@ Two results differ from ONNX Runtime's by design:
 - `example_layers.py`: writes `tests/onnx_layers/*.rs`, the five test
   models of v21.0's records, `maxpools` with int16 activations
   (`maxpools_16x8`) and v22.0's GELU models (`gelu`, QDQ, and `gelu_qop`,
-  QOperator) and v25.0's FOMO models (`fomo`, `fomo_qop`), each in the
+  QOperator), v25.0's FOMO models (`fomo`, `fomo_qop`) and v28.0's autoencoder
+  with `reconstruction=True` (`ae`, and `ae_16x8` with int16 activations), each in the
   default and the arena form, v24.0's seven in the arena form only, four
   arena modules whose first layers run as a row-streamed stage (v26.0's
   `row_stream`: `pools_rows` and `cnn_rows` at the length the planner picks,
@@ -420,7 +425,8 @@ Two results differ from ONNX Runtime's by design:
   `pools_palette_blob` palettized too, `gelu_blob`, `elt1_blob`,
   `layout_blob`, `attention_blob`) (`--rust`), or tinymind (C++)'s code generator's
   `onnx_<model>.hpp` (and blob) for each (`--cpp`), which
-  `scripts/cpp/onnx_layers.cpp` runs.
+  `scripts/cpp/onnx_layers.cpp` runs; `--refusals` runs models that
+  `reconstruction=True` must refuse through both generators.
 - `example_training.py`: writes `examples/common/on_device_training_*_model.rs`,
   the twelve trainable models of tinymind (C++)'s `examples/int8_on_device_training`
   (six methods, `f32` and Q12.20 deltas), from its digits model.
@@ -462,13 +468,13 @@ Two results differ from ONNX Runtime's by design:
   placement, the in-place addition's operands swapped, 16x8 offsets in bytes
   instead of elements) fail `tests/onnx_digits_golden.rs`. `tests/imported_onnx_golden.rs` checks the example against the C++
   output in `cargo test`.
-- `scripts/compare-with-cpp.sh` runs the fifteen test models through
-  tinymind (C++)'s own code generator and traces every layer's output (its
+- `scripts/compare-with-cpp.sh` runs the test models (all but `ae_flat`, which
+  must be refused) through tinymind (C++)'s own code generator and traces every layer's output (its
   size, distinct values and hash) through the generated `forward()`'s hook,
   16 inputs per model; `tests/onnx_layers_golden.rs` runs the modules written
   here, requires the default and arena forms to agree, traces the arena form
   through its hook, and must print the same (`tests/golden/onnx_layers/`).
-  The 33 modules and ten blobs are regenerated and compared. Planted defects in the back
+  The 45 modules and ten blobs are regenerated and compared. Planted defects in the back
   end (dilation height and width swapped, a transposed convolution's top
   padding dropped, pool padding in the wrong order, a constant operand
   reversed, a `Mul`'s zero points swapped, a requantized concatenation slice
