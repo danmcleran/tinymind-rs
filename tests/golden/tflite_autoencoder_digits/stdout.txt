@@ -1,0 +1,15 @@
+test images:                4500 (901 normal)
+outputs equal to TFLM's:    4500 of 4500 images
+threshold:                  49.69 output steps, from 384 held-out normal digits (5% level)
+arena / weights:            112 / 6912 bytes
+
+AUROC               unseen digit   lost columns   inverted patch pixel noise    
+autoencoder, float  0.962          0.948          0.992          0.945          
+autoencoder, int8   0.962          0.948          0.992          0.946          
+full Gaussian       0.898          0.847          0.987          0.999          
+diagonal Gaussian   0.553          0.792          0.827          0.992          
+
+flagged             normal digit   unseen digit   lost columns   inverted patch pixel noise    
+autoencoder         8.0            86.6           85.5           98.8           79.2           %
+full Gaussian       4.3            33.8           24.2           91.6           100.0          %
+diagonal Gaussian   3.6            7.4            8.0            43.7           95.4           %

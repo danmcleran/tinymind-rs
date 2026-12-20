@@ -1,7 +1,7 @@
 ---
 title: Int8 inference
 layout: default
-nav_order: 28
+nav_order: 29
 ---
 
 # Int8 inference

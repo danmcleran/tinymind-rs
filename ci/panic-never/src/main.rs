@@ -610,8 +610,11 @@ mod onnx_layers_tconv_arena;
 /// tinymind (C++)'s TFLite examples' models, from the TFLite importer: the
 /// digits CNN, the MobileNetV3, the streaming fault detector
 /// whole-window and one frame per `step`, the FOMO digit detector with its
-/// decoder, and micro_speech's keyword model and audio front end (from the
+/// decoder, the digit autoencoder with its reconstruction error, and
+/// micro_speech's keyword model and audio front end (from the
 /// front end importer).
+#[path = "../../../examples/common/tflite_autoencoder_digits_model.rs"]
+mod tflite_autoencoder;
 #[path = "../../../examples/common/tflite_digits_model.rs"]
 mod tflite_digits;
 #[path = "../../../examples/common/tflite_fomo_digits_model.rs"]
@@ -3054,6 +3057,13 @@ pub extern "C" fn _start() -> ! {
         &mut fomo_workspace,
     ));
     black_box(&fomo_found);
+    let ae_input: tflite_autoencoder::Input = black_box([0; 64]);
+    let mut ae_arena: tflite_autoencoder::Arena = [0; tflite_autoencoder::ARENA_BYTES];
+    let ae_output = tflite_autoencoder::forward(&ae_input, black_box(&mut ae_arena));
+    black_box(tflite_autoencoder::model_reconstruction_error(
+        &ae_input,
+        &black_box(ae_output),
+    ));
     let mut speech_frontend =
         tflite_speech_frontend::Frontend::new(&tflite_speech_frontend::CONFIG);
     let mut speech_input = [[[0i8; 1]; tflite_speech_frontend::CHANNELS]; 49];

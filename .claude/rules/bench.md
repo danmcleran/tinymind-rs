@@ -688,3 +688,21 @@ match.
 2026-12-19: the whole `sweeps` image (a + b) no longer fits the H753 either
 (121 KB over its 2 MB); run `WORKLOADS="sweeps-a sweeps-b" bench/run.sh h753`
 (1,451,436 and 845,896 B of text; every report matched).
+
+2026-12-19, `autoencoder` (bench/src/autoencoder.rs; C++ tier1
+`IMG=autoencoder`, v28.0): every hash matching on the first run. One row per
+output: F411 54,144, L031 95,707, H753 22,968 against the C++'s 37,309 / 94,010
+/ 20,117. Four rows at a time (int8.md "Four rows at a time"): 38,171 / 95,502
+/ 15,585. Re-measured with it: MLP 14,257 / 35,577 / 5,665 (RAM by difference
+76 / 232 / 8 B: the H753 baseline's own stack, 564 B, is nearly the MLP's 572);
+digits, MobileNetV3, blob, TTA, training `forward` 1-6% fewer (tables).
+Thresholds of 8, 16 and 32 inputs: 16 best on the MLP and autoencoder, no
+difference on KWS, digits, MNV3, TTA. KWS, MLPerf, person, heads, xor, and
+every other L031 figure moved under 0.2% and keep their published values (the
+wake word's `step` on the H753, 143,914 -> 142,060, updated). Settings: F411
+the scheduler off is now 5% faster for the MLP (13,564) and 1% for the
+autoencoder (37,644); H753 `target-cpu=cortex-m7` still beats everything.
+Opt s/z rows re-run for MLP, digits, MNV3 (the H753 digits at s, 270,765 on
+2026-12-13, was 287,617 on 0.4.7's code and is 286,135 now: older drift, not
+this change). Raw: scratchpad `ae_final.txt`, `all_boards.txt`,
+`rest_boards.txt`, `l031_all.txt`, `opt_*.txt`, `set_*.txt`, `base_*.txt`.

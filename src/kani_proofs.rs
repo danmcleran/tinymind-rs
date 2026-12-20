@@ -334,9 +334,10 @@ fn relu_definition() {
 /// Int8 affine inference (`crate::int8`).
 mod int8 {
     use crate::int8::{
-        LUT_SIZE, QDense, QDensePerChannel, QSoftmax, Requantizer, apply_lut,
-        exp_on_negative_values, multiply_by_quantized_multiplier, one_over_one_plus_x,
-        rounding_divide_by_pot, rounding_high_mul_divide_by_pot, saturating_shl,
+        LUT_SIZE, QDense, QDensePerChannel, QSoftmax, Requantizer, apply_lut, dense_outputs,
+        dot_rows4, dot_with_zero_point, exp_on_negative_values, multiply_by_quantized_multiplier,
+        one_over_one_plus_x, rounding_divide_by_pot, rounding_high_mul_divide_by_pot,
+        saturating_shl,
     };
 
     /// gemmlowp's two roundings, written as tinymind (C++)'s unit test writes them:
@@ -845,6 +846,32 @@ mod int8 {
         };
         let input: [i8; 3] = kani::any();
         let _ = layer.forward(&input);
+    }
+
+    /// Four rows at a time give the four rows' dot products, each added to its
+    /// starting value.
+    #[kani::proof]
+    fn dot_rows4_is_four_dot_products() {
+        let x: [i8; 2] = kani::any();
+        let w: [[i8; 2]; 4] = kani::any();
+        let zero_point: i8 = kani::any();
+        let start: [i32; 4] = kani::any();
+        let sums = dot_rows4(&x, [&w[0], &w[1], &w[2], &w[3]], zero_point, start);
+        for (o, sum) in sums.iter().enumerate() {
+            assert!(*sum == start[o].wrapping_add(dot_with_zero_point(&x, &w[o], zero_point)));
+        }
+    }
+
+    /// The dense layers' output loop never panics with four rows at a time
+    /// and a remainder, for any weights, biases and inputs.
+    #[kani::proof]
+    fn dense_four_rows_never_panics() {
+        let weights: [[i8; 16]; 5] = kani::any();
+        let biases: [i32; 5] = kani::any();
+        let input: [i8; 16] = kani::any();
+        let biases = if kani::any() { Some(&biases) } else { None };
+        let _ =
+            dense_outputs::<true, 16, 5>(&input, &weights, biases, kani::any(), |_, acc| acc as i8);
     }
 
     /// The softmax's exponential and reciprocal never panic, for any input,

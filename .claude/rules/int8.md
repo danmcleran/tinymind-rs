@@ -158,6 +158,22 @@ unit test `dense_requantizer_forms` (all fast, mixed, all general; planted
 `any` for `all` fails). The `all` check is not folded for const layers (LLVM
 reads the requantizers at run time, ~8 instructions each per call).
 
+**Four rows at a time** (2026-12-19, the C++'s portable `DotRows4`, its #388):
+`dense_outputs::<FOUR_ROWS, ..>` (both dense types) takes four weight rows per
+pass from 16 inputs, so each input is read and loses its zero point once for
+four sums. `FOUR_ROWS` is `target_has_atomic = "32"`, as `TWO_ROWS` in
+`anomaly.rs`: ARMv6-M keeps one row (`tinymind_armv6m_paths` selects that form
+on the host). Found by the `autoencoder` bench (F411 54,144 against the C++'s
+37,309). Cycles and what was tried: `bench.md`, 2026-12-19. `#[inline(never)]`
+on `dot_rows4` lost all of the gain; adding the biases after the sums instead
+of starting from them cost 2%. `target_feature = "thumb2"` is not visible to
+stable `cfg` (always false), hence the atomics test. Unit test
+`dense_four_rows_match_one_row` (both forms, 15 to 64 inputs, every remainder);
+Kani `dot_rows4_is_four_dot_products` and `dense_four_rows_never_panics` (47 s,
+18 s). Plants that fail: a row's weights from another row, one bias for four
+rows, the remainder's rows from the start. Pointwise layers on one pixel have
+their own four-row loop (`pointwise_pixel`, from 32 channels).
+
 ## `src/int8/conv.rs`, `src/int8/pool.rs` (re-exported from `int8`)
 
 C++ source: `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpointwiseconv2d.hpp`, `cpp/qpool2d.hpp`

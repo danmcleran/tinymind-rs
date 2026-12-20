@@ -12,8 +12,10 @@ what to port next, and update it when a step is done.
      `reconstruction=`, pin (done: int8.md "Reconstruction error",
      importers.md "Reconstruction error");
   2. `examples/tflite_autoencoder_digits_int8` and the tier1
-     `IMG=autoencoder` bench. Left out: the C++ example's host timing mode
-     and the Keras training script.
+     `IMG=autoencoder` bench (done: importers.md "Example
+     `tflite_autoencoder_digits_int8`", bench.md 2026-12-19), which led to
+     four-row dense layers (int8.md "Four rows at a time"). Left out: the
+     C++ example's host timing mode and the Keras training script.
 - **v27.0 plan (2026-12-19; tinymind v27.0 = `d122c96`, #392-#394 since
   b082c67).** Dan approved three PRs, one after another, merged when green
   (released as 0.4.7):

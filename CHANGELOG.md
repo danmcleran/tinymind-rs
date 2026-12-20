@@ -26,6 +26,21 @@ break the API).
   A model whose output does not have its input's shape, that ends in a
   softmax, an arg-max or detections, or that is streamed or bound from a
   weight blob is refused with the C++ generator's message.
+- The `tflite_autoencoder_digits_int8` example, a port of tinymind (C++)'s: an
+  int8 autoencoder trained on the digits 0 to 4 finds unseen and damaged digits
+  by its reconstruction error, next to the full and the diagonal Gaussian
+  scores. Every output equals TensorFlow Lite Micro's and the output files are
+  byte-identical to the C++ example's. On the boards (workload `autoencoder`)
+  the model and its score hash as tinymind (C++)'s.
+
+### Changed
+
+- `int8::QDense` and `int8::QDensePerChannel` with 16 or more inputs compute
+  four outputs at a time on cores with 32-bit atomics (Cortex-M3 and up), so
+  each input is read once for four weight rows, as tinymind (C++) does. The
+  outputs are unchanged. The int8 digits MLP takes 14,257 cycles on the
+  Cortex-M4F instead of 19,149 and 5,665 on the Cortex-M7 instead of
+  7,837. The Cortex-M0+ keeps one row at a time.
 
 ## [0.4.7] - 2026-12-19
 

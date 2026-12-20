@@ -716,10 +716,86 @@ impl FastRequantizer {
 /// `sum_i w[i] * (x[i] - zero_point)` in `i32` (C++
 /// `dotProductWithZeroPoint`, scalar path). The sum wraps on overflow, which
 /// needs vectors far longer than any layer here.
-fn dot_with_zero_point<const N: usize>(x: &[i8; N], w: &[i8; N], zero_point: i8) -> i32 {
+pub(crate) fn dot_with_zero_point<const N: usize>(x: &[i8; N], w: &[i8; N], zero_point: i8) -> i32 {
     x.iter().zip(w).fold(0i32, |acc, (&x, &w)| {
         acc.wrapping_add(i32::from(w) * (i32::from(x) - i32::from(zero_point)))
     })
+}
+
+/// Whether the dense layers work through their weights four rows at a time
+/// ([`dense_outputs`]). Both forms give the same outputs. On a Cortex-M4F and
+/// a Cortex-M7 the four rows pay: the digits MLP went from 19,149 to 14,257
+/// and from 7,837 to 5,665 cycles. ARMv6-M, whose eight low registers cannot
+/// hold four sums and five pointers, keeps one row at a time. It is told
+/// apart by its lack of 32-bit atomic instructions, the closest sign stable
+/// Rust's `cfg` offers. `--cfg tinymind_armv6m_paths` selects the ARMv6-M
+/// form on any target, so the differential fuzzer can check it on the host
+/// (see `lib.rs`).
+const FOUR_ROWS: bool = cfg!(all(target_has_atomic = "32", not(tinymind_armv6m_paths)));
+
+/// Fewest inputs for which four rows at a time are used (as the C++'s
+/// `DotRows4`): with 8 inputs they made an autoencoder's 8 x 48 layer slower
+/// on both cores.
+const FOUR_ROWS_MIN_INPUTS: usize = 16;
+
+/// Every output of a dense layer: `requantize(o, sum)` of output `o`'s bias
+/// and dot product. With `FOUR`, the outputs are computed four at a time, so
+/// each input is read, and has the zero point subtracted, once for four rows.
+#[inline(always)]
+pub(crate) fn dense_outputs<const FOUR: bool, const IN: usize, const OUT: usize>(
+    input: &[i8; IN],
+    weights: &[[i8; IN]; OUT],
+    biases: Option<&[i32; OUT]>,
+    zero_point: i8,
+    requantize: impl Fn(usize, i32) -> i8,
+) -> [i8; OUT] {
+    let bias = |o: usize| biases.map_or(0, |b| b.get(o).copied().unwrap_or(0));
+    let mut output = [0i8; OUT];
+    let (mut outs, mut rows) = (&mut output[..], &weights[..]);
+    let mut o = 0;
+    if FOUR && IN >= FOUR_ROWS_MIN_INPUTS {
+        let mut outs4 = outs.chunks_exact_mut(4);
+        let mut rows4 = rows.chunks_exact(4);
+        for (out4, w) in (&mut outs4).zip(&mut rows4) {
+            if let [w0, w1, w2, w3] = w {
+                let biases4 = [bias(o), bias(o + 1), bias(o + 2), bias(o + 3)];
+                let sums = dot_rows4(input, [w0, w1, w2, w3], zero_point, biases4);
+                for (out, sum) in out4.iter_mut().zip(sums) {
+                    *out = requantize(o, sum);
+                    o += 1;
+                }
+            }
+        }
+        rows = rows4.remainder();
+        outs = outs4.into_remainder();
+    }
+    for (out, row) in outs.iter_mut().zip(rows) {
+        let sum = dot_with_zero_point(input, row, zero_point);
+        *out = requantize(o, bias(o).wrapping_add(sum));
+        o += 1;
+    }
+    output
+}
+
+/// `start` plus the [`dot_with_zero_point`] of `x` with each of four weight
+/// rows (C++ `DotRows4`).
+#[inline(always)]
+pub(crate) fn dot_rows4<const N: usize>(
+    x: &[i8; N],
+    w: [&[i8; N]; 4],
+    zero_point: i8,
+    start: [i32; 4],
+) -> [i32; 4] {
+    let [w0, w1, w2, w3] = w;
+    let [mut a0, mut a1, mut a2, mut a3] = start;
+    for ((((&x, &w0), &w1), &w2), &w3) in x.iter().zip(w0).zip(w1).zip(w2).zip(w3) {
+        let x = i32::from(x) - i32::from(zero_point);
+        a0 = a0.wrapping_add(i32::from(w0) * x);
+        a1 = a1.wrapping_add(i32::from(w1) * x);
+        a2 = a2.wrapping_add(i32::from(w2) * x);
+        a3 = a3.wrapping_add(i32::from(w3) * x);
+    }
+    [a0, a1, a2, a3]
 }
 
 /// A quantized fully connected layer with `IN` int8 inputs and `OUT` int8
@@ -755,13 +831,13 @@ impl<const IN: usize, const OUT: usize> QDense<'_, IN, OUT> {
     /// The output loop, with the requantizer's form chosen once by `forward`.
     #[inline(always)]
     fn forward_with(&self, input: &[i8; IN], requantize: impl Fn(i32) -> i8) -> [i8; OUT] {
-        let mut output = [0i8; OUT];
-        for (o, (out, row)) in output.iter_mut().zip(self.weights).enumerate() {
-            let bias = self.biases.map_or(0, |b| b.get(o).copied().unwrap_or(0));
-            let acc = bias.wrapping_add(dot_with_zero_point(input, row, self.input_zero_point));
-            *out = requantize(acc);
-        }
-        output
+        dense_outputs::<FOUR_ROWS, IN, OUT>(
+            input,
+            self.weights,
+            self.biases,
+            self.input_zero_point,
+            |_, acc| requantize(acc),
+        )
     }
 }
 
@@ -798,14 +874,13 @@ impl<const IN: usize, const OUT: usize> QDensePerChannel<'_, IN, OUT> {
         input: &[i8; IN],
         requantize: impl Fn(&Requantizer, i32) -> i8,
     ) -> [i8; OUT] {
-        let mut output = [0i8; OUT];
-        let rows = self.weights.iter().zip(self.requantizers);
-        for (o, (out, (row, rq))) in output.iter_mut().zip(rows).enumerate() {
-            let bias = self.biases.map_or(0, |b| b.get(o).copied().unwrap_or(0));
-            let acc = bias.wrapping_add(dot_with_zero_point(input, row, self.input_zero_point));
-            *out = requantize(rq, acc);
-        }
-        output
+        dense_outputs::<FOUR_ROWS, IN, OUT>(
+            input,
+            self.weights,
+            self.biases,
+            self.input_zero_point,
+            |o, acc| self.requantizers.get(o).map_or(0, |rq| requantize(rq, acc)),
+        )
     }
 }
 
@@ -1017,6 +1092,50 @@ impl QSoftmax {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Four rows at a time give each output the sum one row at a time does,
+    /// on both sides of the input count from which they are used and for every
+    /// remainder of the output count.
+    #[test]
+    fn dense_four_rows_match_one_row() {
+        fn check<const IN: usize, const OUT: usize>(state: &mut u32) {
+            let mut byte = || {
+                *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (*state >> 24) as i8
+            };
+            for _ in 0..8 {
+                let input: [i8; IN] = core::array::from_fn(|_| byte());
+                let weights: [[i8; IN]; OUT] =
+                    core::array::from_fn(|_| core::array::from_fn(|_| byte()));
+                let biases: [i32; OUT] = core::array::from_fn(|_| i32::from(byte()) << 20);
+                let zero_point = byte();
+                for biases in [None, Some(&biases)] {
+                    // Every bit of the sum, through the output and its index.
+                    for shift in [0, 8, 16, 24] {
+                        let take = |o: usize, acc: i32| (acc >> shift) as i8 ^ o as i8;
+                        let expect: [i8; OUT] = core::array::from_fn(|o| {
+                            let dot = dot_with_zero_point(&input, &weights[o], zero_point);
+                            take(o, biases.map_or(0, |b| b[o]).wrapping_add(dot))
+                        });
+                        let four =
+                            dense_outputs::<true, _, _>(&input, &weights, biases, zero_point, take);
+                        let one = dense_outputs::<false, _, _>(
+                            &input, &weights, biases, zero_point, take,
+                        );
+                        assert_eq!(four, expect, "{IN} x {OUT}, four rows");
+                        assert_eq!(one, expect, "{IN} x {OUT}, one row");
+                    }
+                }
+            }
+        }
+        let mut state = 7;
+        check::<15, 8>(&mut state);
+        check::<16, 3>(&mut state);
+        check::<16, 4>(&mut state);
+        check::<17, 5>(&mut state);
+        check::<33, 10>(&mut state);
+        check::<64, 7>(&mut state);
+    }
 
     /// The dense layers take the one-rounding loop only when every
     /// requantizer allows it; a layer with one general-path requantizer must

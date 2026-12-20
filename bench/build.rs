@@ -223,6 +223,8 @@ fn features_tables() -> String {
         "HASH_FAULT_STATS",
         "HASH_FAULT_BAND_CLS",
         "HASH_FAULT_MEL_CLS",
+        "HASH_AUTOENCODER",
+        "HASH_RECONSTRUCTION",
         "HASH_INT8",
         "HASH_INT4",
         "HASH_16X8",

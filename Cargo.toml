@@ -121,6 +121,14 @@ name = "vibration_faults_golden"
 required-features = ["std"]
 
 [[example]]
+name = "tflite_autoencoder_digits_int8"
+required-features = ["std"]
+
+[[test]]
+name = "tflite_autoencoder_digits_golden"
+required-features = ["std"]
+
+[[example]]
 name = "imported_cnn"
 required-features = ["std"]
 

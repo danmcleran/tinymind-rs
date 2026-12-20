@@ -2070,6 +2070,54 @@ for f in tflite_fomo_digits_model.rs tflite_fomo_digits_reference.rs; do
   fi
 done
 
+echo "== tflite_autoencoder_digits_int8 (TFLite importer: reconstruction error)"
+# tinymind's example runs the model.hpp its train.py generated (with
+# reconstruction=True) from the .tflite file it commits; ours runs the module
+# tools/import_tflite/example_autoencoder.py generates from the same file.
+# Flags from examples/tflite_autoencoder_digits_int8/Makefile's release
+# target. The C++ reads its digits from ../../optical_digits, relative to where
+# it runs, and exits with 1 if any output or score differs from TFLite Micro's.
+mkdir -p "$TMP/tflite_ae/optical_digits" "$TMP/tflite_ae/run/cpp" "$TMP/tflite_ae/rust"
+cp "$TINYMIND_DIR/examples/optical_digits/optdigits.tra" "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" \
+  "$TMP/tflite_ae/optical_digits/"
+g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/tflite_ae/tflite_autoencoder_digits_int8" \
+  "$TINYMIND_DIR/examples/tflite_autoencoder_digits_int8/tflite_autoencoder_digits_int8.cpp" \
+  -I"$TINYMIND_DIR/examples/tflite_autoencoder_digits_int8" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
+if ! (cd "$TMP/tflite_ae/run/cpp" && ../../tflite_autoencoder_digits_int8 > stdout.txt \
+      && ../../tflite_autoencoder_digits_int8 --golden > golden.txt); then
+  echo "DIFFERENT  tflite_autoencoder_digits_int8: the C++ example differs from TFLite Micro"
+  status=1
+fi
+ae_digits=("$TINYMIND_DIR/examples/optical_digits/optdigits.tra" "$TINYMIND_DIR/examples/optical_digits/optdigits.tes")
+if ! "$ROOT/target/release/examples/tflite_autoencoder_digits_int8" "$TMP/tflite_ae/rust" \
+  "${ae_digits[@]}" > "$TMP/tflite_ae/rust/stdout.txt" \
+  || ! "$ROOT/target/release/examples/tflite_autoencoder_digits_int8" --golden "$TMP/tflite_ae/rust" \
+  "${ae_digits[@]}" > "$TMP/tflite_ae/rust/golden.txt"; then
+  echo "DIFFERENT  tflite_autoencoder_digits_int8: the Rust example differs from TFLite Micro"
+  status=1
+fi
+for f in stdout.txt golden.txt tflite_autoencoder_digits_int8.csv tflite_autoencoder_digits_int8_scores.csv \
+         tflite_autoencoder_digits_int8_images.csv tflite_autoencoder_digits_int8_stream.csv; do
+  if cmp -s "$TMP/tflite_ae/run/cpp/$f" "$TMP/tflite_ae/rust/$f"; then
+    same "tflite_autoencoder_digits_int8 $f"
+  else
+    echo "DIFFERENT  tflite_autoencoder_digits_int8 $f"
+    status=1
+  fi
+done
+mkdir -p "$TMP/tflite_ae/gen"
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/example_autoencoder.py" "$TMP/tflite_ae/gen" >/dev/null
+for f in tflite_autoencoder_digits_model.rs tflite_autoencoder_digits_reference.rs; do
+  if cmp -s "$TMP/tflite_ae/gen/$f" "$ROOT/examples/common/$f"; then
+    same "tflite_autoencoder_digits_int8 examples/common/$f (regenerated)"
+  else
+    echo "DIFFERENT  tflite_autoencoder_digits_int8 examples/common/$f (regenerated)"
+    status=1
+  fi
+done
+
 echo "== tflite_micro_speech_int8 (audio front end importer, TFLite importer)"
 # tinymind's example runs the frontend.hpp and model.hpp its regenerate.py
 # generated from the two .tflite files it commits; ours runs the modules
