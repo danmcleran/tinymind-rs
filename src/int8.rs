@@ -1117,9 +1117,10 @@ mod tests {
                             let dot = dot_with_zero_point(&input, &weights[o], zero_point);
                             take(o, biases.map_or(0, |b| b[o]).wrapping_add(dot))
                         });
-                        let four =
-                            dense_outputs::<true, _, _>(&input, &weights, biases, zero_point, take);
-                        let one = dense_outputs::<false, _, _>(
+                        let four = dense_outputs::<true, IN, OUT>(
+                            &input, &weights, biases, zero_point, take,
+                        );
+                        let one = dense_outputs::<false, IN, OUT>(
                             &input, &weights, biases, zero_point, take,
                         );
                         assert_eq!(four, expect, "{IN} x {OUT}, four rows");
