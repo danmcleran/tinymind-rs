@@ -68,8 +68,9 @@ pub struct QTimeStatsResult {
 /// host checks can cover it (see `lib.rs`).
 const NARROW_PRODUCTS: bool = cfg!(any(not(target_has_atomic = "32"), tinymind_armv6m_paths));
 
-/// `floor(sqrt(x))`, digit by digit, and `x - floor(sqrt(x))^2`.
-fn isqrt32(mut x: u32) -> (u32, u32) {
+/// `floor(sqrt(x))`, digit by digit, and `x - floor(sqrt(x))^2` (C++
+/// `detail::isqrt32`, `cpp/include/tinymind_isqrt.hpp`).
+pub(crate) fn isqrt32(mut x: u32) -> (u32, u32) {
     let mut result = 0u32;
     let mut bit = 1u32 << 30;
     while bit > x {

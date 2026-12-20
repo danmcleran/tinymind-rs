@@ -279,6 +279,27 @@ fewer than two values are refused, as by the C++ generator. A threshold for
 the score comes from `QScoreHistogram` on clean data, and `tools/uncertainty`
 fits the temporal score's combiner.
 
+### Reconstruction error (`reconstruction=`)
+
+For an autoencoder, a model trained to copy its input, `reconstruction=True`
+adds `model_reconstruction_error(&input, &output) -> u16`, as
+tinymind (C++)'s generator writes `modelReconstructionError`: the root mean squared
+error between the two, in 1/256 of a step of the output grid (whole steps
+for 16x8), an anomaly score. `RECONSTRUCTION` is the
+`tinymind::int8::QReconstructionError` it uses.
+
+```rust
+let output = model::forward(&input, &mut arena);
+let score = model::model_reconstruction_error(&input, &output);
+```
+
+The graph's output must have its input's shape. A map of several channels
+against a vector is refused, since the module keeps the map in NHWC order
+and the vector in the graph's; so are a softmax or `ArgMax` output,
+streaming and weight blobs. `reconstruction_scores()` in
+`tinymind_model_codegen.py` (tinymind (C++)'s, unchanged) computes the same
+scores on the host, for choosing a threshold.
+
 ## What it supports
 
 Layers from the model's one input to its one output, where every layer reads

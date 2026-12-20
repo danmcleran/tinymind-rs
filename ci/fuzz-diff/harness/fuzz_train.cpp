@@ -69,6 +69,11 @@
  *          int8, variance floor or regularization byte / 64 or / 256), the
  *          builder's tables, then samples scored with them.
  *
+ *   reconstruction<T, N>: the multiplier (4 bytes, % 2^23 + 1), the two
+ *          zero points (T), the input and the output (N of T each), a sum
+ *          (8 bytes) and a count (4 bytes) for score(sum, count), and two
+ *          scales (4 raw bytes each) for the builder.
+ *
  * The contract the C++ needs, which the decoding enforces: float deltas,
  * scales and rates bounded as above, so that no product reaches infinity
  * and no NaN reaches the int32 conversion of QTrainValue<float>::round
@@ -759,6 +764,49 @@ void gaussianBuild(ByteReader& br)
     scoreSamples<F>(br, model);
 }
 
+void readValue(ByteReader& br, int8_t& v)
+{
+    v = br.i8();
+}
+
+void readValue(ByteReader& br, int16_t& v)
+{
+    v = br.i16();
+}
+
+template<typename T, std::size_t N>
+void reconstruction(ByteReader& br)
+{
+    const int32_t multiplier = static_cast<int32_t>(br.u32() % (1u << 23)) + 1;
+    T zx = 0;
+    T zy = 0;
+    readValue(br, zx);
+    readValue(br, zy);
+    T x[N];
+    T y[N];
+    for (T& v : x)
+    {
+        readValue(br, v);
+    }
+    for (T& v : y)
+    {
+        readValue(br, v);
+    }
+    const tinymind::QReconstructionError<T> model = {multiplier, zx, zy};
+    emitU64(model.squaredError(x, y, N));
+    emitU32(model.score(x, y, N));
+    const uint64_t low = br.u32();
+    const uint64_t high = br.u32();
+    const uint32_t count = br.u32();
+    emitU32(tinymind::QReconstructionError<T>::score((high << 32) | low, count));
+    const uint32_t words[2] = {br.u32(), br.u32()};
+    float scales[2];
+    std::memcpy(scales, words, sizeof(scales));
+    tinymind::QReconstructionError<T> built = {0, 0, 0};
+    const bool ok = tinymind::buildQReconstructionError<T>(scales[0], zx, scales[1], zy, built);
+    emitU32(ok ? static_cast<uint32_t>(built.multiplier) : 0u);
+}
+
 typedef void (*Config)(ByteReader&);
 
 #define OUT(N, PAD, K, S) (((N) + (PAD) - (K)) / (S) + 1)
@@ -829,6 +877,9 @@ const Config kConfigs[] = {
     &diagBuild<4, 2>,
     &gaussianBuild<3, 2>,
     &gaussianBuild<5, 1>,
+    //              T        N
+    &reconstruction<int8_t,  9>,
+    &reconstruction<int16_t, 6>,
 };
 
 } // namespace

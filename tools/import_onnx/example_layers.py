@@ -14,7 +14,8 @@ models with weights_blob (DIR/<model>_blob.rs, arena form only, and the blob
 it binds, DIR/<model>_blob.bin, which write_weights_blob writes);
 pools_palette_blob also has 3-bit palettized weights. The <model>_rows variants
 run their first layers as one row-streamed stage (row_stream; arena form
-only, DIR/<model>_rows*_arena.rs). tests/onnx_layers_golden.rs
+only, DIR/<model>_rows*_arena.rs). The ae models, an autoencoder, are written
+with reconstruction=True. tests/onnx_layers_golden.rs
 runs every form on 16 inputs per model, requires them to agree, and compares
 the arena form's per-layer output hashes (through its hook) and the outputs
 with tests/golden/onnx_layers/stdout.txt.
@@ -97,6 +98,11 @@ MODELS = {
             "(tools/import_onnx/models/fomo.onnx: QDQ format, per-tensor weights).",
     "fomo_qop": "The FOMO model in QOperator form\n"
                 "(tools/import_onnx/models/fomo_qop.onnx: per-tensor weights).",
+    "ae": "A convolutional autoencoder of 3-channel maps, with its reconstruction error\n"
+          "(tinymind (C++) v28.0's): Conv 3x3 + ReLU, Conv 3x3, on a 3 x 6 x 5 input\n"
+          "(tools/import_onnx/models/ae.onnx: QDQ format, per-channel weights).",
+    "ae_16x8": "The autoencoder with int16 activations (16x8), with its reconstruction error\n"
+               "(tools/import_onnx/models/ae.onnx: QDQ format, per-channel weights).",
 }
 
 # Models whose records only the arena form takes (tinymind (C++) v24.0's
@@ -109,6 +115,8 @@ ARENA_ONLY = ("elt0", "elt1", "elt2", "layout", "layout_qop", "attention", "atte
 # listed is its own file with no options.
 VARIANTS = {
     "maxpools_16x8": ("maxpools", dict(activation_bits=16), "int16x8"),
+    "ae": ("ae", dict(reconstruction=True), "recon"),
+    "ae_16x8": ("ae", dict(reconstruction=True, activation_bits=16), "recon"),
     **{f"{m}_blob": (m, dict(weights_blob=True), "blob") for m in ("se", "dilgroup", "tconv", "pools", "bcadd")},
     "pools_palette_blob": ("pools", dict(palette_bits=3, weights_blob=True), "blob"),
     "gelu_blob": ("gelu", dict(weights_blob=True), "blob"),
@@ -163,13 +171,60 @@ def write_cpp(model: str, out_dir: str) -> None:
     subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
 
 
+# reconstruction='s refusals on ONNX models (the TFLite importer's test has
+# the others): (model, options).
+REFUSALS = [
+    ("ae_flat", {}),  # a map of several channels against a vector of as many values
+    ("mlp", {}),  # a softmax
+    ("se", {}),  # a map of several channels against a shorter vector
+    ("ae", dict(weights_blob=True)),
+]
+
+
+def check_refusals(tmp: str) -> int:
+    """Run REFUSALS through both generators; print each message and return
+    the number that differ or are not refused."""
+    tm = os.environ.get("TINYMIND_DIR", os.path.join(ROOT, "..", "tinymind"))
+    differ = 0
+    for model, opts in REFUSALS:
+        opts = dict(opts, reconstruction=True)
+        try:
+            ti.import_onnx_model(model_path(model), os.path.join(tmp, "refused.rs"), "refused", arena=True, **opts)
+            ours = "not refused"
+        except ValueError as e:
+            ours = str(e)
+        script = (
+            "import sys\n"
+            f"sys.path.insert(0, {os.path.join(tm, 'apps', 'import_onnx')!r})\n"
+            "import tinymind_model_codegen as cg\n"
+            "try:\n"
+            f"    cg.import_onnx_model_with_code({model_path(model)!r}, {os.path.join(tmp, 'w.hpp')!r}, "
+            f"{os.path.join(tmp, 'm.hpp')!r}, 'refused', **{opts!r})\n"
+            "    print('not refused')\n"
+            "except ValueError as e:\n"
+            "    print(e)\n")
+        theirs = subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True, capture_output=True,
+                                text=True).stdout.strip()
+        same = ours == theirs and ours != "not refused"
+        differ += not same
+        print(f"{'same' if same else 'DIFFERENT'} {model} {opts}: {ours}"
+              + ("" if same else f" (tinymind (C++): {theirs})"))
+    return differ
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rust", help="write <model>.rs and <model>_arena.rs into this directory")
     ap.add_argument("--cpp", help="write tinymind (C++)'s onnx_<model>.hpp into this directory")
+    ap.add_argument("--refusals", metavar="TMP",
+                    help="check that both generators refuse the same bad reconstruction= models with the same "
+                         "message (scratch files in TMP); exits 1 if any differs")
     args = ap.parse_args()
+    if args.refusals:
+        os.makedirs(args.refusals, exist_ok=True)
+        sys.exit(1 if check_refusals(args.refusals) else 0)
     if not args.rust and not args.cpp:
-        ap.error("give --rust and/or --cpp")
+        ap.error("give --rust, --cpp or --refusals")
     for model, note in MODELS.items():
         if args.rust:
             os.makedirs(args.rust, exist_ok=True)

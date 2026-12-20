@@ -1,9 +1,11 @@
 // QKMeansAnomaly, QKMeansAnomalyTrainer, QDiagGaussianAnomaly,
-// QGaussianAnomaly and calibration::build_diag_gaussian_anomaly /
-// build_gaussian_anomaly against tinymind (C++)
+// QGaussianAnomaly, QReconstructionError and
+// calibration::build_diag_gaussian_anomaly / build_gaussian_anomaly /
+// build_reconstruction_error against tinymind (C++)
 // (cpp/qanomaly.hpp): scores on direct random tables, the trainer's state and
 // scores after clustered streams (step caps, weighting on and off, the edge
-// cases), and both Gaussian scores on random and on built tables.
+// cases), both Gaussian scores on random and on built tables, and int8 and
+// int16 reconstruction errors up to their saturation.
 // tests/golden/qanomaly/stdout.txt is the output of
 // scripts/cpp/anomaly_sweep.cpp (scripts/compare-with-cpp.sh rebuilds it and
 // checks the golden is current); this file computes the same lines.
@@ -13,7 +15,9 @@
 #[path = "sweeps/qanomaly.rs"]
 mod qanomaly;
 
-use tinymind::int8::calibration::{build_diag_gaussian_anomaly, build_gaussian_anomaly};
+use tinymind::int8::calibration::{
+    build_diag_gaussian_anomaly, build_gaussian_anomaly, build_reconstruction_error,
+};
 
 struct Host;
 
@@ -60,6 +64,12 @@ impl qanomaly::Calibrate for Host {
 fn anomaly_sweep_matches_cpp() {
     let mut out = String::new();
     qanomaly::run(&mut out, &mut Host);
+    qanomaly::reconstruction_builds(&mut out, |a, b| {
+        let narrow = build_reconstruction_error(a, i8::MIN, b, i8::MAX).map(|m| m.multiplier);
+        let wide = build_reconstruction_error(a, i16::MIN, b, i16::MAX).map(|m| m.multiplier);
+        assert_eq!(narrow, wide);
+        narrow
+    });
     let golden = include_str!("golden/qanomaly/stdout.txt");
     for (n, (got, want)) in out.lines().zip(golden.lines()).enumerate() {
         assert_eq!(got, want, "line {}", n + 1);

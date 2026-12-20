@@ -8,7 +8,8 @@
 //! `quantizeQLSTMBiases`, `quantizeQGRUBiases`, `buildQFFTTwiddles`,
 //! `buildQHannWindow`, `buildQMelFilterbank`, `buildQDctMatrix`,
 //! `buildQDiagGaussianAnomaly`, `buildQGaussianAnomaly`,
-//! `quantizeInt4PerChannel`, `buildQSSMParams`, `buildQSelectiveGateParams`,
+//! `buildQReconstructionError`, `quantizeInt4PerChannel`, `buildQSSMParams`,
+//! `buildQSelectiveGateParams`,
 //! `quantizeLayerNormGamma`, `quantizeLayerNormBeta`,
 //! `buildQLayerNormOutputParams`, `quantizeLayerNormEpsilon`,
 //! `sinusoidalPositionalTable`, `buildQBandEdgesFromHz`,
@@ -23,7 +24,10 @@
 //! library in both.
 
 use super::bridge::{AffineToQValueIntParams, QValueToAffineIntParams};
-use super::{LUT_SIZE, QAdd, QBatchNormChannelParams, QSoftmax, Requantizer, SsmCoefficients};
+use super::{
+    LUT_SIZE, QAdd, QBatchNormChannelParams, QReconstructionError, QSoftmax, ReconstructionValue,
+    Requantizer, SsmCoefficients,
+};
 #[cfg(doc)]
 use super::{
     QBandEnergies, QDiagGaussianAnomaly, QFft1D, QGaussianAnomaly, QGruCell, QLayerNorm1D,
@@ -1175,6 +1179,45 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
         bias_out[k] = (b * 256.0).round().clamp(-2_147_483_648.0, 2_147_483_647.0) as i32;
     }
     Some((whitening_out, offset_out, shift_out, bias_out))
+}
+
+/// Build a [`QReconstructionError`] from the grids of an autoencoder's input
+/// and output, `real = scale * (q - zero_point)` (C++
+/// `buildQReconstructionError`).
+///
+/// `None` when a scale is not a positive finite number, when the input's
+/// scale is more than 8 times the output's (the output cannot then cover the
+/// input's range, so the network cannot copy it), or when it is less than
+/// 2^-21 of it.
+///
+/// ```
+/// use tinymind::int8::calibration::build_reconstruction_error;
+///
+/// // Pixels on a 1/255 grid, and a sigmoid's 1/256 grid.
+/// let model = build_reconstruction_error(1.0 / 255.0, -128i8, 1.0 / 256.0, -128).unwrap();
+/// assert_eq!(model.multiplier, 1_052_688);
+/// // 254 / 255 is 254.996 output steps, which the sigmoid writes as 255.
+/// assert_eq!(model.score(&[-128, 126], &[-128, 127]), 0);
+/// assert!(build_reconstruction_error(1.0, 0i8, 0.1, 0).is_none()); // 10 to 1
+/// ```
+pub fn build_reconstruction_error<T: ReconstructionValue>(
+    input_scale: f32,
+    input_zero_point: T,
+    output_scale: f32,
+    output_zero_point: T,
+) -> Option<QReconstructionError<T>> {
+    let usable = |scale: f32| scale > 0.0 && scale.is_finite();
+    if !usable(input_scale) || !usable(output_scale) {
+        return None;
+    }
+    let m = (1_048_576.0 * f64::from(input_scale) / f64::from(output_scale) + 0.5).floor();
+    (1.0..=8_388_608.0)
+        .contains(&m)
+        .then_some(QReconstructionError {
+            multiplier: m as i32,
+            input_zero_point,
+            output_zero_point,
+        })
 }
 
 /// Symmetric per-channel int4 quantization of a `[C][N]` float matrix (C++

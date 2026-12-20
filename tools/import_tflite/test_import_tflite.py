@@ -1249,6 +1249,211 @@ def uncertainty_checks(tmp: str, got: dict) -> int:
     return bad
 
 
+def recon_dense():
+    """A dense autoencoder over 20 values."""
+    g = tb.Graph(81, (1, 20), 0.05, -7)
+    x = g.dense(g.input, 12, act="relu", gain=0.6)
+    x = g.dense(x, 4, act="relu", gain=0.6)
+    return g, g.dense(x, 20, per_channel=True, gain=0.6)
+
+
+def recon_maps():
+    """A convolutional autoencoder of 8 x 6 x 3 maps ending in LOGISTIC."""
+    g = tb.Graph(82, (1, 8, 6, 3), 0.004, -128)
+    x = g.conv(g.input, 6, 3, act="relu", stride=2)
+    x = g.resize(x, 8, 6)
+    return g, g.logistic(g.conv(x, 3, 3))
+
+
+def recon_s16():
+    """The dense autoencoder as a 16x8 model."""
+    g = tb.Graph(83, (1, 20), 0.0002, 0, sixteen=True)
+    x = g.dense(g.input, 12, act="relu", gain=0.6)
+    x = g.dense(x, 4, act="relu", gain=0.6)
+    return g, g.dense(x, 20, gain=0.6)
+
+
+def recon_turned():
+    """As many outputs as inputs, in another shape."""
+    g = tb.Graph(84, (1, 6, 4, 2), 0.05, 0)
+    return g, g.conv(g.max_pool(g.input, 2), 8, 1)
+
+
+def recon_range():
+    """An input scale 256 times the output's, which no score can cover."""
+    g = tb.Graph(85, (1, 6), 1.0, 0)
+    return g, g.logistic(g.dense(g.input, 6, gain=0.01))
+
+
+RECONSTRUCTION_MODELS = [("recon_dense", recon_dense), ("recon_maps", recon_maps), ("recon_s16", recon_s16)]
+
+
+def reconstruction_checks(tmp: str) -> int:
+    """RECONSTRUCTION_MODELS imported with reconstruction=True: every output
+    and model_reconstruction_error against tinymind (C++)'s importer's
+    model.hpp (modelReconstructionError), the scores also against its Python
+    mirror (reconstruction_scores) and against their definition in float
+    from the tensors' grids, the outputs against TFLite Micro's; and the
+    refusals, each with the C++ generator's message."""
+    bad = 0
+    main = []
+    cpp = ["#include <cstdio>", "#include <cstdint>"]
+    cpp_main = []
+    gen = os.path.join(tmp, "cpp_reconstruction")
+    runs = []
+    for name, build in RECONSTRUCTION_MODELS:
+        g, out = build()
+        blob = g.build(out)
+        path = os.path.join(tmp, f"{name}.tflite")
+        with open(path, "wb") as fh:
+            fh.write(blob)
+        rs = os.path.join(tmp, f"{name}.rs")
+        layers, info = tt.import_tflite_model(path, rs, name, reconstruction=True, return_generated=True)
+        subprocess.run([sys.executable, "-I", "-B", os.path.join(TINYMIND, "apps", "import_tflite",
+                                                                  "tinymind_import_tflite.py"),
+                        path, "--namespace", f"m_{name}", "--out-dir", gen, "--weights", f"{name}_weights.hpp",
+                        "--model-header", f"{name}_model.hpp", "--reconstruction"], check=True, capture_output=True)
+        # Without the option nothing changes but the two items.
+        plain = os.path.join(tmp, f"{name}_plain.rs")
+        tt.import_tflite_model(path, plain, name)
+        with_option, without = open(rs).read(), open(plain).read()
+        at = with_option.index("/// The grids `model_reconstruction_error`")
+        end = with_option.index("\n}\n", with_option.index("pub fn model_reconstruction_error")) + 3
+        same = "econstruction" not in without and with_option[:at] + with_option[end:] == without
+        bad += not same
+        if not same:
+            print(f"{name}: the option changes more than its two items")
+        # 48 inputs: the graph's 16 samples and 32 random ones near the zero point.
+        rng = np.random.default_rng(len(name))
+        zp, wide = layers[0].input_zp, g.sixteen
+        near = rng.integers(0, 90, (32,) + g.samples.shape[1:]) * (200 if wide else 1) + (0 if wide else zp)
+        xs = np.concatenate([g.samples, np.clip(near, g.qmin, g.qmax).astype(g.samples.dtype)])
+        runs.append((name, g, blob, layers, info, xs))
+        et, ct = ("i16", "int16_t") if wide else ("i8", "int8_t")
+        flat = ", ".join(str(int(v)) for v in xs.reshape(-1))
+        depth = ".as_flattened_mut()" * (len(xs.shape) - 2)
+        flat_out = ".as_flattened()" * (len(g.tensors[out].shape) - 2)
+        main += [f"#[path = {_rust_str(rs)}]\nmod {name};",
+                 f"fn run_{name}() {{",
+                 f"    let xs: [{et}; {xs.size}] = [{flat}];",
+                 f"    let mut arena: {name}::Arena = [0; _];",
+                 f"    for x in xs.chunks_exact({xs[0].size}) {{",
+                 f"        let mut input: {name}::Input = [Default::default(); _];",
+                 f"        input{depth}.copy_from_slice(x);",
+                 f"        let out = {name}::forward(&input, &mut arena);",
+                 f"        for v in out{flat_out} {{ print!(\"{{v}} \"); }}",
+                 f"        println!(\"{{}}\", {name}::model_reconstruction_error(&input, &out));",
+                 "    }",
+                 "}"]
+        cpp.append(f'#include "{name}_model.hpp"')
+        ns = f"m_{name}"
+        cpp_main += [f"    {{ static const {ct} xs[{xs.size}] = {{{flat}}};",
+                     f"      alignas({ns}::kModelArenaAlignment) static {ct} arena[{ns}::kModelArenaSize / sizeof({ct}) + 1];",
+                     f"      {ct} y[{ns}::kModelOutputSize];",
+                     f"      for (int s = 0; s < {len(xs)}; ++s)\n      {{",
+                     f"          {ns}::forward(xs + s * {xs[0].size}, y, arena);",
+                     "          for (int v : y) std::printf(\"%d \", v);",
+                     f"          std::printf(\"%d\\n\", {ns}::modelReconstructionError(xs + s * {xs[0].size}, y));",
+                     "      } }"]
+    main += ["fn main() {"] + [f"    run_{n}();" for n, _ in RECONSTRUCTION_MODELS] + ["}"]
+    proj = os.path.join(tmp, "rust_reconstruction")
+    os.makedirs(os.path.join(proj, "src"))
+    with open(os.path.join(proj, "Cargo.toml"), "w") as fh:
+        fh.write('[package]\nname = "verify_reconstruction"\nversion = "0.0.0"\nedition = "2024"\n\n'
+                 f'[dependencies]\ntinymind = {{ path = {_rust_str(ROOT)} }}\n\n[workspace]\n')
+    with open(os.path.join(proj, "src", "main.rs"), "w") as fh:
+        fh.write("\n".join(main) + "\n")
+    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, "target", "tflite-import-test"))
+    run = subprocess.run(["cargo", "run", "--release", "--quiet", "--offline"], cwd=proj, env=env,
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.exit("cargo failed:\n" + run.stderr)
+    with open(os.path.join(gen, "main.cpp"), "w") as fh:
+        fh.write("\n".join(cpp + ["int main()\n{"] + cpp_main + ["    return 0;\n}"]) + "\n")
+    exe = os.path.join(gen, "main")
+    subprocess.run(["g++", "-O1", "-Wall", "-Wextra", "-Werror", "-Wpedantic", "-DTINYMIND_ENABLE_QUANTIZATION=1",
+                    "-DTINYMIND_ENABLE_FLOAT=0", "-DTINYMIND_ENABLE_STD=0"]
+                   + [f"-I{os.path.join(TINYMIND, *d)}" for d in (("cpp",), ("cpp", "include"), ("include",))]
+                   + ["-o", exe, os.path.join(gen, "main.cpp")], check=True)
+    theirs = subprocess.run([exe], check=True, capture_output=True, text=True).stdout.split("\n")
+    ours = run.stdout.split("\n")
+    at = 0
+    for name, g, blob, layers, info, xs in runs:
+        got = np.array([[int(v) for v in line.split()] for line in ours[at:at + len(xs)]], dtype=np.int64)
+        same_cpp = ours[at:at + len(xs)] == theirs[at:at + len(xs)]
+        at += len(xs)
+        outputs, scores = got[:, :-1], got[:, -1]
+        wide = g.sixteen
+        flat = xs.reshape(len(xs), -1).astype(np.int64)
+        mirror, _ = tt.ti._codegen().reconstruction_scores(flat, outputs, *info.reconstruction,
+                                                           activation_bits=16 if wide else 8)
+        first, last = layers[0], layers[-1]
+        e = (flat - first.input_zp) * first.input_scale - (outputs - last.output_zp) * last.output_scale
+        want = np.minimum(65535.0, (1.0 if wide else 256.0) * np.sqrt((e ** 2).mean(axis=1)) / last.output_scale)
+        worst = float(np.abs(scores - want).max())
+        unsaturated = int((scores < 65535).sum())
+        ratio = first.input_scale / last.output_scale
+        notes = [f"{'IDENTICAL' if same_cpp else 'DIFFERENT'} to tinymind (C++)'s importer",
+                 f"scores {'IDENTICAL' if np.array_equal(mirror, scores) else 'DIFFERENT'} to its Python mirror",
+                 f"at most {worst:.2f} from their definition in float"]
+        ok = same_cpp and np.array_equal(mirror, scores) and worst <= (1.6 if wide else 9.1)
+        if tflm_runtime is not None:
+            ref = tflm(blob, xs, (first.input_scale, first.input_zp), (last.output_scale, last.output_zp),
+                       False, False, (g.qmin, g.qmax))
+            same = [list(r) for r in outputs] == [list(r) for r in ref]
+            ok = ok and same
+            notes.append(f"outputs {'IDENTICAL' if same else 'DIFFERENT'} to TFLite Micro")
+        if unsaturated < 30 or len(set(scores.tolist())) < 30 or abs(ratio - 1) < 0.001:
+            ok = False
+            notes.append("saturated or degenerate scores, or equal grids: the check proves little")
+        bad += not ok
+        print(f"{name}: {len(xs)} reconstruction errors, {unsaturated} below 65535, input scale {ratio:.3f} "
+              f"output steps: {'; '.join(notes)}")
+    return bad + reconstruction_refusals(tmp)
+
+
+def reconstruction_refusals(tmp: str) -> int:
+    """reconstruction='s refusals, each with the message tinymind (C++)'s
+    generator gives for the same options."""
+    bad = 0
+    for name, build in (("recon_turned", recon_turned), ("recon_range", recon_range)):
+        g, out = build()
+        with open(os.path.join(tmp, f"{name}.tflite"), "wb") as fh:
+            fh.write(g.build(out))
+    script = os.path.join(TINYMIND, "apps", "import_tflite")
+    for name, opts, pattern in (("cnn", {}, "ends in a Softmax"), ("fomo", {}, "ends in a Softmax"),
+                                ("constants", {}, "ends in a ArgMax"),
+                                ("det_fast", {}, "ends in a DetectionPostProcess"),
+                                ("mlp", {}, "not 4 for an input of 12"),
+                                ("recon_turned", {}, "for an input of (6, 4, 2)"),
+                                ("recon_range", {}, "times the output's"),
+                                ("recon_dense", dict(weights_blob=True), "excludes streaming and weights_blob"),
+                                ("stream_w", dict(streaming=True), "excludes streaming and weights_blob")):
+        model = os.path.join(tmp, f"{name}.tflite")
+        try:
+            tt.import_tflite_model(model, os.path.join(tmp, "recon_refused.rs"), "recon_refused",
+                                   reconstruction=True, **opts)
+            ours = "NOT refused"
+        except ValueError as e:
+            ours = str(e)
+        cpp_code = (
+            "import sys\n"
+            f"sys.path.insert(0, {script!r})\n"
+            "import tinymind_import_tflite as t\n"
+            "try:\n"
+            f"    t.import_tflite_model_with_code({model!r}, {os.path.join(tmp, 'recon_w.hpp')!r}, "
+            f"{os.path.join(tmp, 'recon_m.hpp')!r}, 'recon', reconstruction=True, **{opts!r})\n"
+            "    print('NOT refused')\n"
+            "except ValueError as e:\n"
+            "    print(e)\n")
+        cpp = subprocess.run([sys.executable, "-I", "-B", "-c", cpp_code], check=True, capture_output=True,
+                             text=True).stdout.strip()
+        same = ours == cpp and pattern in ours
+        bad += not same
+        print(f"reconstruction {name} {opts}: {ours}" + ("" if same else f"; DIFFERENT, tinymind (C++): {cpp}"))
+    return bad
+
+
 def _parse(text: str) -> dict:
     """Sections: a line with a name, then one line of integers per input."""
     out, name = {}, None
@@ -1398,6 +1603,7 @@ def main():
         bad += detection_checks(tmp)
         bad += fomo_checks(tmp, got["fomo"])
         bad += uncertainty_checks(tmp, got)
+        bad += reconstruction_checks(tmp)
         bad += row_stream_refusals(tmp)
         # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the
         # two tables differ in two reciprocal entries these models' rows do

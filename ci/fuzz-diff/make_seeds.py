@@ -32,7 +32,8 @@ inputs taking four SGD steps (each mask kind and channel lists among them),
 pools fed tied inputs, adapters calibrated on clean frames and then fed
 drifted ones (with the calibrator's targets and with targets given), and
 anomaly models with clustered tables, a trainer that learns, calibrates
-and reports, and float fits for the Gaussian builders.
+and reports, float fits for the Gaussian builders, and reconstruction
+errors of outputs close to their inputs, int8 and int16.
 The ops seeds (harness/fuzz_ops.cpp) are one input per configuration of
 its table (OPS below lists them in the same order), with parameters in the
 range calibration produces: TFLite's left shift of 20 and input multipliers
@@ -358,7 +359,7 @@ def postprocess_seeds():
 
 
 # The number of entries in kConfigs (fuzz_train.cpp) and CONFIGS (train.rs).
-TRAIN_CONFIGS = 37
+TRAIN_CONFIGS = 39
 
 # fuzz_train.cpp's value types: fractional bits of a QValue, or None for a
 # float. A value is 4 bytes; Q8.8 reads its low 16 bits.
@@ -413,6 +414,8 @@ TRAIN_ANOMALIES = [
     ("diag", (5, 2)), ("diag", (1, 1)), ("gaussian", (3, 2)), ("gaussian", (6, 1)), ("diag_build", (4, 2)),
     ("gaussian_build", (3, 2)), ("gaussian_build", (5, 1)),
 ]
+# (bits, values) of the reconstruction errors.
+TRAIN_RECONSTRUCTIONS = [(8, 9), (16, 6)]
 
 
 def i8b(values):
@@ -615,6 +618,26 @@ def train_anomaly_seed(config, kind, dims, rng, variant):
     return out + anomaly_samples(rng, centers, 10)
 
 
+def train_reconstruction_seed(config, bits, n, rng, variant):
+    """Variant 0: a copy within a few steps; 1: unrelated values and a sum on
+    the edge of the saturation."""
+    lo, hi = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+    code = "<b" if bits == 8 else "<h"
+    s_in, s_out = (1 / 255, 1 / 256) if variant == 0 else (0.05, 0.03)
+    m = int((1 << 20) * s_in / s_out + 0.5)
+    zx, zy = (lo, lo) if variant == 0 else (5, -7)
+    x = [rng.randint(lo, hi) for _ in range(n)]
+    if variant == 0:
+        y = [max(lo, min(hi, (((v - zx) * m) >> 20) + zy + rng.randint(-3, 3))) for v in x]
+    else:
+        y = [rng.randint(lo, hi) for _ in range(n)]
+    out = bytes([config]) + struct.pack("<I", m - 1)
+    out += b"".join(struct.pack(code, v) for v in [zx, zy] + x + y)
+    count = 64
+    total = (count << (24 if bits == 8 else 32)) - variant
+    return out + struct.pack("<QI", total // (1 if variant else 900), count) + struct.pack("<ff", s_in, s_out)
+
+
 def train_seeds():
     rng = random.Random(0x5EED0060)
     seeds = {}
@@ -640,6 +663,10 @@ def train_seeds():
     for kind, dims in TRAIN_ANOMALIES:
         for variant in (0, 1):
             seeds[f"{kind}_{dims[0]}x{dims[1]}_{variant}"] = train_anomaly_seed(config, kind, dims, rng, variant)
+        config += 1
+    for bits, n in TRAIN_RECONSTRUCTIONS:
+        for variant in (0, 1):
+            seeds[f"reconstruction_int{bits}_{n}_{variant}"] = train_reconstruction_seed(config, bits, n, rng, variant)
         config += 1
     assert config == TRAIN_CONFIGS
     return seeds

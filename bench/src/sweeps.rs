@@ -759,7 +759,8 @@ fn run_b(out: &mut Uart, laps: &mut Laps) {
         include_str!("../../tests/golden/qanomaly/stdout.txt"),
         |l| {
             !((l.starts_with("gaussian ") || l.starts_with("fullgaussian "))
-                && (l.contains(" trial=3 ") || l.contains(" trial=4 ") || l.contains(" trial=5 ")))
+                && (l.contains(" trial=3 ") || l.contains(" trial=4 ") || l.contains(" trial=5 "))
+                || l.starts_with("reconstruction build "))
         },
     );
     qanomaly::run(&mut e, &mut NoGaussian);

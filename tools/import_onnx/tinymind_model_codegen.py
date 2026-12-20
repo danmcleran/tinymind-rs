@@ -496,6 +496,58 @@ def fomo_decode(scores, grid_height: int, grid_width: int, classes: int, thresho
     return found[:max_detections]
 
 
+RECONSTRUCTION_MULTIPLIER_MAX = 1 << 23
+
+
+def reconstruction_multiplier(input_scale: float, output_scale: float) -> int:
+    """Mirror qanomaly.hpp::buildQReconstructionError: the input's scale in
+    output steps, Q20. Raises ValueError for a pair of scales it refuses."""
+    s_in, s_out = _f32(input_scale), _f32(output_scale)
+    if not (s_in > 0.0 and s_out > 0.0 and math.isfinite(s_in) and math.isfinite(s_out)):
+        raise ValueError(f"the input and output scales must be positive and finite, not {s_in} and {s_out}")
+    m = math.floor(1048576.0 * s_in / s_out + 0.5)
+    if not 1 <= m <= RECONSTRUCTION_MULTIPLIER_MAX:
+        raise ValueError(f"the input's scale is {s_in / s_out:g} times the output's; a reconstruction error "
+                         "needs at least 2^-21 and at most 8 (the output cannot cover a wider input)")
+    return int(m)
+
+
+def reconstruction_scores(inputs, outputs, multiplier: int, input_zp: int, output_zp: int,
+                          activation_bits: int = 8):
+    """Mirror qanomaly.hpp's QReconstructionError bit for bit, one row per
+    sample: (scores, squared errors). inputs and outputs are the quantized
+    values on the model's two grids."""
+    import numpy as np
+    x = np.atleast_2d(np.asarray(inputs, dtype=np.int64))
+    y = np.atleast_2d(np.asarray(outputs, dtype=np.int64))
+    fraction, score_shift = (4, 8) if activation_bits == 8 else (0, 0)
+    shift = 20 - fraction
+    e = (((x - input_zp) * multiplier + (1 << (shift - 1))) >> shift) - ((y - output_zp) << fraction)
+    sums = (e * e).sum(axis=1)
+    count = x.shape[1]
+    scores = [65535 if int(s) >= count << (32 - score_shift) else math.isqrt((int(s) << score_shift) // count)
+              for s in sums]
+    return np.array(scores, dtype=np.int64), sums
+
+
+def _reconstruction_maps(layers) -> tuple:
+    """The (height, width, channels) of the model's input and of its output,
+    None where the records do not say (a vector, or a layer without them)."""
+    first = next(l for l in layers if -1 in l.sources).geometry or {}
+    in_map = (first["InputHeight"], first["InputWidth"], first["InputChannels"]) if "InputHeight" in first else None
+    i = len(layers) - 1
+    while i >= 0 and layers[i].op_type in LUT_OPS + ("Relu",):
+        i = layers[i].sources[0]
+    if i < 0:
+        return in_map, in_map
+    g = layers[i].geometry or {}
+    if layers[i].op_type == "Pad":
+        return in_map, _pad_output_shape(g)
+    if "OutputHeight" in g:
+        return in_map, (g["OutputHeight"], g["OutputWidth"], g.get("NumFilters", g.get("InputChannels")))
+    return in_map, None
+
+
 def softmax_params(input_scale: float, beta: float = 1.0) -> tuple[int, int, int]:
     """Mirror qcalibration.hpp::buildQSoftmaxFixedPointParams for a float
     input scale; returns (input_multiplier, input_left_shift, diff_min)."""

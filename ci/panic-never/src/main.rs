@@ -22,11 +22,11 @@ use tinymind::int8::{
     QGlobalAvgPool2D, QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLayerNorm1D,
     QLogMelSpectrogram, QLstmCell, QLstmSequence, QMaxPool2D, QMelWorkspace, QMfcc,
     QMinMaxBroadcast, QMul, QMulBroadcast, QPRelu, QPad2D, QPointwiseConv2D,
-    QPointwiseConv2DPerChannel, QPositionalEncoding1D, QRFft1D, QReduceMax, QResizeBilinear2D,
-    QResizeNearest2D, QSelectiveStateSpace1D, QSlice, QSoftmax, QStateSpace1D, QSub, QSubBroadcast,
-    QSvdf, QTimeStats, QTranspose, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer,
-    SsmCoefficients, bands_from_edges, fomo_to_pixels, inv_sqrt_q30, pack_palette_indices,
-    palette_index,
+    QPointwiseConv2DPerChannel, QPositionalEncoding1D, QRFft1D, QReconstructionError, QReduceMax,
+    QResizeBilinear2D, QResizeNearest2D, QSelectiveStateSpace1D, QSlice, QSoftmax, QStateSpace1D,
+    QSub, QSubBroadcast, QSvdf, QTimeStats, QTranspose, QTtaAdapter, QTtaCalibrator, QTtaTargets,
+    Requantizer, SsmCoefficients, bands_from_edges, fomo_to_pixels, inv_sqrt_q30,
+    pack_palette_indices, palette_index,
 };
 use tinymind::int8::{
     QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
@@ -829,6 +829,28 @@ fn int8_full_gaussian<const F: usize, const K: usize, const W: usize>() {
         bias: &bias,
     });
     black_box(model.score(&black_box([black_box(-128i8); F])));
+}
+
+/// The reconstruction error of an autoencoder, int8 and int16, with every
+/// parameter, value and length opaque.
+fn int8_reconstruction() {
+    let model = black_box(QReconstructionError {
+        multiplier: black_box(i32::MIN),
+        input_zero_point: black_box(-128i8),
+        output_zero_point: black_box(127),
+    });
+    let (x, y) = (black_box([3i8; 65]), black_box([-4i8; 64]));
+    black_box(model.score(black_box(&x[..]), black_box(&y[..])));
+    let wide = black_box(QReconstructionError {
+        multiplier: black_box(i32::MAX),
+        input_zero_point: black_box(i16::MIN),
+        output_zero_point: black_box(i16::MAX),
+    });
+    let (x, y) = (black_box([3i16; 64]), black_box([-4i16; 65]));
+    black_box(wide.score(black_box(&x[..]), black_box(&y[..])));
+    let sum = black_box(u64::MAX);
+    black_box(QReconstructionError::<i8>::score_sum(sum, black_box(0)));
+    black_box(QReconstructionError::<i16>::score_sum(sum, black_box(0)));
 }
 
 /// The packed int4 layers, on both sides of the unpack threshold, with every
@@ -2745,6 +2767,7 @@ pub extern "C" fn _start() -> ! {
     int8_anomaly::<32, 8>();
     int8_full_gaussian::<1, 1, 1>();
     int8_full_gaussian::<32, 2, 528>();
+    int8_reconstruction();
     int8_int4();
     int16x8_layers();
     // The int8 recurrent cells: both cell-state types, an odd shape and a

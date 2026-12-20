@@ -2226,6 +2226,30 @@ def check_graph(model_path: str, layers: list[OnnxQuantizedLayer]) -> None:
             raise ValueError(f"{layer.name}: no layer reads its output, and it is not the model's output")
 
 
+def check_reconstruction_order(model_path: str) -> None:
+    """Refuse an ONNX autoencoder whose input and output values the generated
+    model keeps in different orders. A map of several channels and pixels is
+    NCHW in ONNX and NHWC in tinymind; a vector keeps the graph's order. So
+    a map of several channels against a vector (an encoder of images whose
+    last layer is dense) would compare unrelated values."""
+    import onnx
+    graph = onnx.load(model_path).graph
+    constants = {t.name for t in graph.initializer}
+
+    def shape(value) -> tuple:
+        return tuple(d.dim_value for d in value.type.tensor_type.shape.dim)[1:]
+
+    def reordered(dims: tuple) -> bool:
+        # 0 is a dimension the graph does not fix: assume it is above 1.
+        return len(dims) > 1 and dims[0] != 1 and any(d != 1 for d in dims[1:])
+    x = shape(next(v for v in graph.input if v.name not in constants))
+    y = shape(graph.output[0])
+    if x != y and (reordered(x) or reordered(y)):
+        raise ValueError(f"{graph.output[0].name}: reconstruction= needs an output of the input's shape; the graph "
+                         f"gives {y} for an input of {x} (without the batch), and the generated model keeps a map "
+                         "of several channels in NHWC order but a vector in the graph's order")
+
+
 def _rust_nested(a) -> str:
     if a.ndim == 1:
         return "[" + ", ".join(str(int(v)) for v in a.tolist()) + "]"
@@ -3790,6 +3814,51 @@ def _uncertainty_lines(last, shape, wide: bool) -> list:
             "}"]
 
 
+def _reconstruction_parameters(layers, in_shape, shape, grids: tuple, detection: bool, excluded: bool) -> tuple:
+    """The QReconstructionError of reconstruction=, (multiplier, input zero
+    point, output zero point), after the checks tinymind (C++)'s
+    emit_model_header makes. grids: (input scale, input zero point, output
+    scale, output zero point); excluded: streaming or weights_blob."""
+    import numpy as np
+    cg = _codegen()
+    out = layers[-1]
+    if detection or out.op_type in ("Softmax", "ArgMax"):
+        raise ValueError(f"{out.name}: reconstruction= needs an autoencoder, whose output copies its input, "
+                         f"not a model that ends in a {out.op_type}")
+    if excluded:
+        raise ValueError("reconstruction compares a whole input with a whole output on grids known when the "
+                         "code is generated; it excludes streaming and weights_blob")
+    in_map, out_map = cg._reconstruction_maps(layers)
+    in_size, out_size = int(np.prod(in_shape[1:])), int(np.prod(shape[1:]))
+    if out_size != in_size or (in_map and out_map and tuple(in_map) != tuple(out_map)):
+        raise ValueError(f"{out.name}: reconstruction= needs an output of the input's shape, not "
+                         f"{out_map or out_size} for an input of {in_map or in_size}")
+    in_scale, in_zp, out_scale, out_zp = grids
+    return cg.reconstruction_multiplier(in_scale, out_scale), int(in_zp), int(out_zp)
+
+
+def _reconstruction_lines(recon: tuple, in_shape, shape, wide: bool) -> list:
+    """`RECONSTRUCTION` and `model_reconstruction_error`, as tinymind
+    (C++)'s generator writes kModelReconstruction and
+    modelReconstructionError."""
+    multiplier, in_zp, out_zp = recon
+    ty = f"tinymind::int8::QReconstructionError<{'i16' if wide else 'i8'}>"
+    x, y = ("input" + ".as_flattened()" * (len(in_shape) - 2), "output" + ".as_flattened()" * (len(shape) - 2))
+    return ["/// The grids `model_reconstruction_error` compares this autoencoder's input and",
+            "/// output on.",
+            f"pub const RECONSTRUCTION: {ty} = {ty.replace('<', '::<')} {{",
+            f"    multiplier: {multiplier},",
+            f"    input_zero_point: {in_zp},",
+            f"    output_zero_point: {out_zp},",
+            "};",
+            "/// Reconstruction error of this autoencoder, larger is more anomalous: the root",
+            "/// mean squared difference between the input given to `forward` and the output it",
+            f"/// returned, in {'steps' if wide else '1/256 steps'} of the output grid (65535 at most).",
+            "pub fn model_reconstruction_error(input: &Input, output: &Output) -> u16 {",
+            f"    RECONSTRUCTION.score({x}, {y})",
+            "}"]
+
+
 def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
                      activation_bits: int = 8, arena: bool = False, source: str = "onnx",
@@ -3798,7 +3867,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      trainable: Optional[dict] = None, train_value_type: str = "float",
                      adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
                      overlap_band_rows: int = 1, lut_palettes: bool = True,
-                     fomo: Optional[int] = None, uncertainty: bool = False, row_stream=False):
+                     fomo: Optional[int] = None, uncertainty: bool = False, row_stream=False,
+                     reconstruction: bool = False):
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -3930,7 +4000,18 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     modelUncertainty: the largest probability turned around when the model
     ends in a softmax, the gap between the two largest outputs turned
     around otherwise. A model whose output is not at least two class scores
-    (detection post-processing, an argmax) is refused."""
+    (detection post-processing, an argmax) is refused.
+
+    reconstruction: the model is an autoencoder, whose output copies its
+    input; also write `model_reconstruction_error(&Input, &Output) -> u16`,
+    the root mean squared error between the two (larger is more anomalous),
+    and the `tinymind::int8::QReconstructionError` it uses, `RECONSTRUCTION`,
+    as tinymind (C++)'s generator writes modelReconstructionError and
+    kModelReconstruction (reconstruction_scores(), in
+    tinymind_model_codegen.py, computes the same scores on the host). The
+    output must have the input's size and, where the records give them, its
+    height, width and channels; a softmax, an argmax, detections, streaming
+    and weights_blob are refused."""
     import numpy as np
 
     if source not in ("onnx", "tflite"):
@@ -5157,6 +5238,10 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         in_scale, in_zp = cg.int16_grid(in_scale, in_zp).scale, 0
         if layers[-1].op_type != "Softmax":
             out_scale, out_zp = cg.int16_grid(out_scale, out_zp).scale, 0
+    recon = None
+    if reconstruction:
+        recon = _reconstruction_parameters(layers, in_shape, shape, (in_scale, in_zp, out_scale, out_zp),
+                                           detection is not None, streaming or weights_blob)
     if source == "tflite":
         lines = [f"//! `{name}`: generated by tinymind-rs tools/import_tflite/tinymind_import_tflite.py",
                  f"//! from {'a 16x8' if native else 'an int8'} TensorFlow Lite model. Do not edit; regenerate "
@@ -5241,6 +5326,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                       f"pub type FomoWorkspace = QFomoWorkspace<{gh}, {gw}>;"]
         if uncertainty:
             lines += _uncertainty_lines(layers[-1], shape, wide)
+        if recon is not None:
+            lines += _reconstruction_lines(recon, in_shape, shape, wide)
     softmax_note = (" The last layer is a softmax: its output is on TFLite's\n/// probability grid, "
                     "1/256, not on the 1/255 grid ONNX Runtime gives it."
                     if layers[-1].op_type == "Softmax" and source == "onnx" else "")
@@ -5521,9 +5608,10 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         print("tinymind_import_onnx: rustfmt not found; the module is valid but unformatted",
               file=sys.stderr)
     # What tinymind (C++)'s emit_model_header returns that a caller reads:
-    # the arena plan and the row-streamed stage.
+    # the arena plan, the row-streamed stage and the reconstruction error's
+    # parameters.
     return types.SimpleNamespace(
-        plan=plan if arena else None, row_stream=stage,
+        plan=plan if arena else None, row_stream=stage, reconstruction=recon,
         row_windows={j: _codegen().row_stream_window_rows(layers[j + 1]) for j in range(stage - 1)})
 
 
@@ -5535,11 +5623,16 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
                       trainable: Optional[dict] = None, train_value_type: str = "float",
                       adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
                       overlap_band_rows: int = 1, fomo: Optional[int] = None,
-                      uncertainty: bool = False, row_stream=False) -> list[OnnxQuantizedLayer]:
+                      uncertainty: bool = False, row_stream=False,
+                      reconstruction: bool = False) -> list[OnnxQuantizedLayer]:
     """Top level: parse the quantized ONNX model, check its graph, and write
     the Rust module (options as emit_rust_module). With weights_blob and a
     blob_path, also write the model's weight blob there (write_weights_blob).
+    With reconstruction, an autoencoder whose input and output the module
+    keeps in different orders is refused (check_reconstruction_order).
     Returns the parsed layers."""
+    if reconstruction:
+        check_reconstruction_order(model_path)
     layers = parse_onnx_model(model_path)
     check_graph(model_path, layers)
     emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
@@ -5547,7 +5640,8 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
                      palette_per_channel=palette_per_channel, weights_blob=weights_blob,
                      trainable=trainable, train_value_type=train_value_type, adapt=adapt,
                      adapt_pixel_step=adapt_pixel_step, overlap=overlap, overlap_band_rows=overlap_band_rows,
-                     fomo=fomo, uncertainty=uncertainty, row_stream=row_stream)
+                     fomo=fomo, uncertainty=uncertainty, row_stream=row_stream,
+                     reconstruction=reconstruction)
     if weights_blob and blob_path is not None:
         write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers

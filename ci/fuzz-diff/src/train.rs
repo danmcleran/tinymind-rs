@@ -11,12 +11,15 @@
 //! infinities included), masks over outputs shorter than the deltas,
 //! adaptation biases, targets and momentum shifts over their whole range,
 //! requantizer shifts at `i32::MIN` and `i32::MAX`, Gaussian offsets and
-//! shifts outside their documented range, and builders given raw doubles.
+//! shifts and reconstruction multipliers outside their documented range, and
+//! builders given raw doubles.
 //! The C++ is undefined there; the Rust must never panic.
 
 use crate::fuzz_harness::Digest;
 use crate::reader::{Mode, Reader};
-use tinymind::int8::calibration::{build_diag_gaussian_anomaly, build_gaussian_anomaly};
+use tinymind::int8::calibration::{
+    build_diag_gaussian_anomaly, build_gaussian_anomaly, build_reconstruction_error,
+};
 use tinymind::int8::train::{
     QTrainScales, TrainValue, mask_clamped_deltas, mask_saturated_deltas,
     mask_saturated_deltas_per_channel,
@@ -24,8 +27,8 @@ use tinymind::int8::train::{
 use tinymind::int8::{
     QAvgPool2D, QConv2D, QConv2DPerChannel, QDense, QDensePerChannel, QDepthwiseConv2D,
     QDiagGaussianAnomaly, QGaussianAnomaly, QGlobalAvgPool2D, QKMeansAnomaly,
-    QKMeansAnomalyTrainer, QMaxPool2D, QPointwiseConv2D, QPointwiseConv2DPerChannel, QTtaAdapter,
-    QTtaCalibrator, Requantizer, TtaLayer,
+    QKMeansAnomalyTrainer, QMaxPool2D, QPointwiseConv2D, QPointwiseConv2DPerChannel,
+    QReconstructionError, QTtaAdapter, QTtaCalibrator, ReconstructionValue, Requantizer, TtaLayer,
 };
 use tinymind::{Q8_8, Q16_16, QValueRoundUp, Scalar};
 
@@ -935,6 +938,34 @@ fn gaussian_build<const F: usize, const K: usize, const W: usize>(
     score_samples(r, d, |x| model.score(x));
 }
 
+fn reconstruction<T: ReconstructionValue, const N: usize>(
+    r: &mut Reader,
+    mode: Mode,
+    d: &mut Digest,
+    read: impl Fn(&mut Reader) -> T,
+) {
+    let word = r.u32();
+    let model = QReconstructionError {
+        multiplier: match mode {
+            Mode::Contract => (word % (1 << 23)) as i32 + 1,
+            Mode::Wide => word as i32,
+        },
+        input_zero_point: read(r),
+        output_zero_point: read(r),
+    };
+    let x: [T; N] = core::array::from_fn(|_| read(r));
+    let y: [T; N] = core::array::from_fn(|_| read(r));
+    emit_u64(d, model.squared_error(&x, &y));
+    emit_u32(d, u32::from(model.score(&x, &y)));
+    let sum = r.u64();
+    let count = r.u32();
+    let score = QReconstructionError::<T>::score_sum(sum, count);
+    emit_u32(d, u32::from(score));
+    let [a, b] = [r.u32(), r.u32()].map(f32::from_bits);
+    let built = build_reconstruction_error(a, model.input_zero_point, b, model.output_zero_point);
+    emit_u32(d, built.map_or(0, |m| m.multiplier as u32));
+}
+
 #[rustfmt::skip]
 const CONFIGS: &[Config] = &[
     //                       V   IN OUT
@@ -985,6 +1016,8 @@ const CONFIGS: &[Config] = &[
     diag_build::<4, 2>,
     gaussian_build::<3, 2,  6>,
     gaussian_build::<5, 1, 15>,
+    |r, mode, d| reconstruction::<i8,  9>(r, mode, d, |r| r.i8()),
+    |r, mode, d| reconstruction::<i16, 6>(r, mode, d, |r| r.i16()),
 ];
 
 /// `fuzz_train.cpp`'s digest of `data`.

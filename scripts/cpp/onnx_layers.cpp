@@ -13,7 +13,8 @@
 // attention_qop), three of them in blob form too, v25.0's softmax over each
 // cell's classes (fomo, fomo_qop: FOMO's per-cell class map) and v26.0's
 // row-streamed stage (pools_rows, pools_rows6, maxpools_rows5, cnn_rows:
-// the generator's row_stream). It prints each model's input grid, arena and weight
+// the generator's row_stream), and v28.0's reconstruction error of an
+// autoencoder (ae, ae_16x8: the generator's reconstruction). It prints each model's input grid, arena and weight
 // bytes (kModelArenaSize, kModelWeightBytes; for a blob model also its layout
 // hash and payload size) and, for 16 inputs per model, the output and,
 // through the generated forward()'s hook, the size, number of distinct values
@@ -59,6 +60,8 @@
 #include "onnx_pools_rows6.hpp"
 #include "onnx_maxpools_rows5.hpp"
 #include "onnx_cnn_rows.hpp"
+#include "onnx_ae.hpp"
+#include "onnx_ae_16x8.hpp"
 
 static const int kSamples = 16;
 
@@ -173,6 +176,29 @@ static void run(const char* name, int32_t zp, float scale, Forward forward, cons
             "onnx_" #model, m::kModelInputZeroPoint, m::kModelInputScale, m::forward<Trace<int8_t>>);                  \
     }
 
+// An autoencoder (the generator's reconstruction, nested namespace recon):
+// as run(), then each input's reconstruction error from the generated
+// modelReconstructionError(), on the model's line for that input.
+#define RUN_RECON(model, T)                                                                                            \
+    {                                                                                                                  \
+        namespace m = onnx_##model::recon;                                                                             \
+        char extra[64];                                                                                                \
+        std::snprintf(extra, sizeof(extra), " reconstruction=%d,%d,%d",                                                \
+                      static_cast<int>(m::kModelReconstruction.multiplier),                                            \
+                      static_cast<int>(m::kModelReconstruction.input_zero_point),                                      \
+                      static_cast<int>(m::kModelReconstruction.output_zero_point));                                    \
+        run<T, m::kModelInputSize, m::kModelOutputSize, m::kModelArenaSize, m::kModelWeightBytes>(                     \
+            "onnx_" #model, m::kModelInputZeroPoint, m::kModelInputScale,                                              \
+            [](const T* x, T* y, T* a, Trace<T>& t) {                                                                  \
+                m::forward(x, y, a, t);                                                                                \
+                char line[48];                                                                                         \
+                std::snprintf(line, sizeof(line), "  reconstruction error %u\n",                                       \
+                              static_cast<unsigned>(m::modelReconstructionError(x, y)));                               \
+                t.text += line;                                                                                        \
+            },                                                                                                         \
+            extra);                                                                                                    \
+    }
+
 // A weight-blob model's blob, read whole from path.
 template<std::size_t Size>
 static std::size_t readBlob(const std::string& path, uint8_t (&blob)[Size])
@@ -252,5 +278,8 @@ int main(int argc, char** argv)
     RUN_ROWS(pools_rows6);
     RUN_ROWS(maxpools_rows5);
     RUN_ROWS(cnn_rows);
+    // tinymind v28.0's reconstruction error, after the others.
+    RUN_RECON(ae, int8_t);
+    RUN_RECON(ae_16x8, int16_t);
     return 0;
 }
