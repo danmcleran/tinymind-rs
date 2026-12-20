@@ -55,6 +55,9 @@ features-anomaly = []
 faults = ["faults-mel", "faults-bands"]
 faults-mel = []
 faults-bands = []
+# tinymind (C++)'s tier1 autoencoder workload: the tflite_autoencoder_digits_int8
+# example's model and its reconstruction error, hash-matched to tinymind (C++).
+autoencoder = []
 # The imported scikit-learn tree models: results, both forms, flash vs SRAM.
 trees = []
 # The same models in their packed form alone (QTreeCompactEval): a separate

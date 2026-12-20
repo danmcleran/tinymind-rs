@@ -28,6 +28,10 @@ paths:
   - "examples/common/tflite_fomo_digits_*.rs"
   - "tests/tflite_fomo_digits_golden.rs"
   - "tools/import_tflite/example_fomo.py"
+  - "examples/tflite_autoencoder_digits_int8.rs"
+  - "examples/common/tflite_autoencoder_digits_*.rs"
+  - "tests/tflite_autoencoder_digits_golden.rs"
+  - "tools/import_tflite/example_autoencoder.py"
   - "examples/tflite_micro_speech_int8.rs"
   - "examples/common/tflite_micro_speech_*.rs"
   - "tests/tflite_micro_speech_golden.rs"
@@ -876,6 +880,25 @@ curve start; box end inclusive is equivalent on this data. Plot =
 the C++ plot.py (`tflite_fomo` in plot-examples.py); site page
 `docs/tflite-fomo-digits.md` (nav 18; later pages shifted). MSRV job skips
 the example and its golden (arena, 1.88).
+
+Example `tflite_autoencoder_digits_int8` (2026-12-19, v28.0 #397):
+`tools/import_tflite/example_autoencoder.py` writes the module
+(reconstruction=True, as train.py) and the reference (kPixelToInput,
+kSetSize, kDefectSeed, per-image output hashes, kScoreSum, kFloatAuroc);
+arena 112 / weights 6,912 = model.hpp. The driver ports the damage generator
+(the same LCG, one per kind, over a copy of the normal test digits), the
+hold-out (`i % 5 == 4` of the normal training digits), the f64 Gaussian fit in
+the C++'s operation order (needs feature `std`), the AUROC with ties half
+(`partition_point` for lower/upper_bound), the conformal level and the 600-frame
+stream; `--bench` (host timing) is not ported. All six files byte-identical
+on the first run; 4,500 of 4,500 outputs equal TFLM. Golden: stdout,
+golden.txt and the summary CSV committed; scores, images and stream pinned by
+length, lines and FNV. Plants that fail the golden: ties not half, hold-out
+phase, score shift, noise range 12, the diagonal's regularization, stream
+start, patch row/column swapped, gate window; `>=` at the alarm level is
+equivalent on this data. Plot = the C++ plot.py (`tflite_autoencoder` in
+plot-examples.py); site page `docs/tflite-autoencoder-digits.md` (nav 26).
+MSRV job skips the example and its golden (arena, 1.88).
 
 
 ## Audio front end importer and the micro_speech example (step B of the v25.0 plan, 2026-12-10, `8b13400`, tinymind #370/#371)

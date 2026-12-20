@@ -16,6 +16,8 @@ compile_error!("one person arena plan per image: enable person, person-all or pe
 
 #[cfg(feature = "anomaly")]
 mod anomaly;
+#[cfg(feature = "autoencoder")]
+mod autoencoder;
 mod board;
 #[cfg(feature = "detect")]
 mod detect;
@@ -40,6 +42,7 @@ mod kws;
     feature = "features-mel",
     feature = "faults-mel",
     feature = "faults-bands",
+    feature = "autoencoder",
     feature = "features-anomaly",
     feature = "head",
     feature = "trees",
@@ -107,6 +110,7 @@ fn main() -> ! {
         feature = "features-mel",
         feature = "faults-mel",
         feature = "faults-bands",
+        feature = "autoencoder",
         feature = "features-anomaly",
         feature = "head",
         feature = "trees",
@@ -158,6 +162,8 @@ fn main() -> ! {
     features::run(&mut out);
     #[cfg(any(feature = "faults-mel", feature = "faults-bands"))]
     faults::run(&mut out);
+    #[cfg(feature = "autoencoder")]
+    autoencoder::run(&mut out);
     #[cfg(feature = "xor-q16")]
     xor::run::<tinymind::Q16_16>(&mut out, "xor-q16.16", xor::Q16_EXPECT);
     #[cfg(feature = "xor-q8")]

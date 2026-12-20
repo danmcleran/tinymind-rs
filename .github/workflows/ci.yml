@@ -123,13 +123,14 @@ jobs:
         if: success() || failure()
         # Every target but the onnx_digits_int8, tflite_digits_int8,
         # tflite_mobilenet_v3_int8, tflite_streaming_int8,
-        # tflite_fomo_digits_int8 and tflite_micro_speech_int8 examples and
+        # tflite_fomo_digits_int8, tflite_autoencoder_digits_int8 and
+        # tflite_micro_speech_int8 examples and
         # golden tests, and the
         # onnx_layers, onnx_train and onnx_adapt golden tests: their generated models use the importers'
         # arena option, which needs Rust 1.88 (`as_chunks`). The library itself
         # builds on the MSRV.
         run: |
-          skip='^(onnx_digits_int8|onnx_digits_golden|tflite_digits_int8|tflite_digits_golden|tflite_mobilenet_v3_int8|tflite_mobilenet_v3_golden|tflite_streaming_int8|tflite_streaming_golden|tflite_fomo_digits_int8|tflite_fomo_digits_golden|tflite_micro_speech_int8|tflite_micro_speech_golden|onnx_layers_golden|onnx_train_golden|onnx_adapt_golden|tta_bench|int8_on_device_training|on_device_training_golden)$'
+          skip='^(onnx_digits_int8|onnx_digits_golden|tflite_digits_int8|tflite_digits_golden|tflite_mobilenet_v3_int8|tflite_mobilenet_v3_golden|tflite_streaming_int8|tflite_streaming_golden|tflite_fomo_digits_int8|tflite_fomo_digits_golden|tflite_autoencoder_digits_int8|tflite_autoencoder_digits_golden|tflite_micro_speech_int8|tflite_micro_speech_golden|onnx_layers_golden|onnx_train_golden|onnx_adapt_golden|tta_bench|int8_on_device_training|on_device_training_golden)$'
           targets=()
           for f in tests/*.rs; do
             t="$(basename "$f" .rs)"; [[ "$t" =~ $skip ]] || targets+=(--test "$t")
@@ -233,7 +234,7 @@ jobs:
             --out src/gen/person.rs --out-all src/gen/person_all.rs --out-rows src/gen/person_rows.rs \
             --data src/gen/person_data.rs --target-dir "$RUNNER_TEMP/tflite_target"
           for spec in f411:thumbv7em-none-eabihf l031:thumbv6m-none-eabi h753:thumbv7em-none-eabihf; do
-            for wl in "" ",mlp" ",profile" ",xor-q16" ",xor-q8" ",anomaly" ",fft" ",fft-runtime" ",features" ",features-mel" ",features-anomaly" ",faults" ",faults-mel" ",faults-bands" ",trees" ",trees-compact" ",kws" ",kws-profile" ",digits-int8" ",digits-int4" ",digits-palette" ",digits-16x8" ",digits-blob" ",mnv3" ",tta" ",tta-small" ",detect" ",detect-ssd" ",train" ",train-q" ",train,train-only-bias" ",train-q,train-only-bias" ",mlperf-kws" ",mlperf-ic" ",mlperf-sww" ",person" ",person-all" ",person-rows"; do
+            for wl in "" ",mlp" ",profile" ",xor-q16" ",xor-q8" ",anomaly" ",fft" ",fft-runtime" ",features" ",features-mel" ",features-anomaly" ",faults" ",faults-mel" ",faults-bands" ",autoencoder" ",trees" ",trees-compact" ",kws" ",kws-profile" ",digits-int8" ",digits-int4" ",digits-palette" ",digits-16x8" ",digits-blob" ",mnv3" ",tta" ",tta-small" ",detect" ",detect-ssd" ",train" ",train-q" ",train,train-only-bias" ",train-q,train-only-bias" ",mlperf-kws" ",mlperf-ic" ",mlperf-sww" ",person" ",person-all" ",person-rows"; do
               # The MLPerf and person models, the MobileNetV3 and the SSD detector do not
               # fit the L031, nor the whole features and faults workloads at opt-level 3
               # (run.sh runs their two halves there), nor a training image with

@@ -277,6 +277,12 @@ softmax covers more than one frame.
   scenes: every scene's outputs equal TFLite Micro's, the decoder's detections
   count as on TFLite Micro's outputs, and the output files are byte-identical
   to the C++ example's (`tests/tflite_fomo_digits_golden.rs`).
+- `examples/tflite_autoencoder_digits_int8.rs` runs tinymind (C++)'s digit
+  autoencoder from its committed `.tflite` file (imported with
+  `reconstruction=True`) on 4,500 normal, unseen and damaged digits: every
+  output equals TFLite Micro's, each set's reconstruction errors add up to the
+  reference's, and the output files are byte-identical to the C++ example's
+  (`tests/tflite_autoencoder_digits_golden.rs`).
 - `examples/tflite_streaming_int8.rs` runs tinymind (C++)'s streaming fault
   detector both ways from its committed `.tflite` file: all 1,536 outputs of
   `step` and of `forward` equal TFLite Micro's, and the output files are
@@ -359,7 +365,8 @@ softmax covers more than one frame.
   tinymind (C++)'s `TM_PERSON_HASH` (`0x9602DBF1`); the board benchmark's
   `person`, `person-all` and `person-rows` workloads time them.
 - `example_digits.py`, `example_mobilenet_v3.py`, `example_streaming.py`,
-  `example_fomo.py` and `example_micro_speech.py` write the examples' modules
+  `example_fomo.py`, `example_autoencoder.py` and `example_micro_speech.py`
+  write the examples' modules
   and reference tables; the compare script regenerates them and
   checks the committed ones are current.
 - `scripts/compare-with-cpp.sh` checks that `tflite_flatbuffer.py` and the
