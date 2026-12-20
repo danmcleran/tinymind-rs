@@ -923,6 +923,31 @@ front end's `process`/`reset` feeding the keyword model's forward; a planted
 assert in either model's forward fails the M0+ link at s.
 
 
+## Reconstruction error: `reconstruction=`
+
+C++ source: `reconstruction` in `apps/import_onnx/tinymind_model_codegen.py`
+and `apps/import_tflite/tinymind_import_tflite.py` (`--reconstruction`)
+(tinymind #396, v28.0)
+
+2026-12-19 at `e341404`. `reconstruction_multiplier`, `reconstruction_scores`
+and `_reconstruction_maps` are verbatim in our `tinymind_model_codegen.py`
+(inside the cg_range compare check); `check_reconstruction_order` is
+verbatim in `tinymind_import_onnx.py` (its own compare check), called by
+`import_onnx_model` before parsing, as the C++. `_reconstruction_parameters`
+makes emit_model_header's checks in its order and messages;
+`_reconstruction_lines` writes `RECONSTRUCTION` and
+`model_reconstruction_error(&Input, &Output) -> u16` after the `Output` type
+(nothing else in the module changes: the TFLite test requires it).
+`test_import_tflite.py` `reconstruction_checks`: recon_dense, recon_maps,
+recon_s16, 48 inputs each, against the C++ model.hpp, the Python mirror, the
+float definition (9.1 / 1.6 tolerance, upstream's) and TFLM's outputs; nine
+refusals with the C++ message. ONNX: `ae` (map autoencoder, int8 and
+`ae_16x8`) in `example_layers.py`, per-sample scores in the onnx_layers
+golden; `--refusals` runs four through both generators (`ae_flat`: the order
+check). Plants: zero points swapped (recon_dense differs), the map-shape
+check dropped (recon_turned not refused). A first `ae` with a sigmoid output
+saturated every int8 score, so it ends in a plain convolution.
+
 ## Uncertainty: `uncertainty=`, `tools/uncertainty`, the digits study
 
 C++ source: `uncertainty` in `apps/import_onnx/tinymind_model_codegen.py`

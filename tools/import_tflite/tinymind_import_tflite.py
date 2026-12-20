@@ -1881,7 +1881,7 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
                         adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
                         overlap_band_rows: int = 1, lut_palettes: bool = True,
                         fomo: Optional[int] = None, uncertainty: bool = False, row_stream=False,
-                        return_generated: bool = False):
+                        reconstruction: bool = False, return_generated: bool = False):
     """Parse a .tflite model and write its Rust module (options as
     tinymind_import_onnx.emit_rust_module; arena by default, as tinymind
     (C++)'s model.hpp). int4_dense / int4_conv requantize those layers'
@@ -1917,6 +1917,10 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     whose activations never exist in full (True picks the stage that gives
     the smallest arena, an integer N streams the first N layers; see
     emit_rust_module), as tinymind (C++)'s importer's option of that name.
+    reconstruction: the model is an autoencoder; also write
+    `model_reconstruction_error`, the root mean squared error between its
+    input and its output (`tinymind::int8::QReconstructionError`), as
+    tinymind (C++)'s importer's option of that name.
     Returns the records, or with return_generated (records, what
     emit_rust_module returns: the arena plan and the stage)."""
     layers = parse_tflite_model(model_path)
@@ -1929,7 +1933,7 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
                         activation_bits=bits, trainable=trainable, train_value_type=train_value_type,
                         adapt=adapt, adapt_pixel_step=adapt_pixel_step, overlap=overlap,
                         overlap_band_rows=overlap_band_rows, lut_palettes=lut_palettes, fomo=fomo,
-                        uncertainty=uncertainty, row_stream=row_stream)
+                        uncertainty=uncertainty, row_stream=row_stream, reconstruction=reconstruction)
     if weights_blob and blob_path is not None:
         ti.write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return (layers, generated) if return_generated else layers
@@ -1997,6 +2001,10 @@ def main(argv=None) -> int:
                     help="the output is a per-cell softmax over classes (FOMO; class 0 background): also write "
                          "FomoDecoder (tinymind::int8::QFomoDecoder), which turns it into at most N centroid "
                          "detections")
+    ap.add_argument("--reconstruction", action="store_true",
+                    help="the model is an autoencoder: also write model_reconstruction_error(input, output), the "
+                         "root mean squared error between its input and its output "
+                         "(tinymind::int8::QReconstructionError), as an anomaly score")
     args = ap.parse_args(argv)
     trainable = ti._codegen().parse_train_args(args.train) if args.train else None
     adapt = [n for item in args.adapt for n in item.split(",") if n] if args.adapt else None
@@ -2019,7 +2027,7 @@ def main(argv=None) -> int:
                                  adapt_pixel_step=args.adapt_pixel_step,
                                  overlap=False if args.no_overlap else ("all" if args.overlap_all else True),
                                  overlap_band_rows=args.overlap_band_rows, lut_palettes=not args.decode_luts,
-                                 fomo=args.fomo, uncertainty=args.uncertainty,
+                                 fomo=args.fomo, uncertainty=args.uncertainty, reconstruction=args.reconstruction,
                                  row_stream=(False if args.row_stream is None
                                              else (True if args.row_stream == "auto" else int(args.row_stream))),
                                  return_generated=True)

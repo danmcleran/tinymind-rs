@@ -14,7 +14,8 @@
 // per-cell class map), and since v26.0 four whose first layers run as one
 // row-streamed stage (pools_rows, pools_rows6, maxpools_rows5, cnn_rows;
 // arena form only, each required to give its plain model's outputs where
-// one is here, and forward_layer's): each in the
+// one is here, and forward_layer's), and since v28.0 an autoencoder with its
+// reconstruction error (ae, and ae_16x8 with int16 activations): each in the
 // importer's default form (`<model>.rs`, a buffer per shape on
 // the stack) and its arena form (`<model>_arena.rs`). For 16 inputs per model
 // the test runs both, requires the same output, and prints the output and,
@@ -83,6 +84,14 @@ mod pools_palette_blob;
 mod se_blob;
 
 // tinymind (C++) v24.0's records: arena form only, and three blob forms.
+#[path = "onnx_layers/ae.rs"]
+mod ae;
+#[path = "onnx_layers/ae_16x8.rs"]
+mod ae_16x8;
+#[path = "onnx_layers/ae_16x8_arena.rs"]
+mod ae_16x8_arena;
+#[path = "onnx_layers/ae_arena.rs"]
+mod ae_arena;
 #[path = "onnx_layers/attention_arena.rs"]
 mod attention_arena;
 #[path = "onnx_layers/attention_blob.rs"]
@@ -257,6 +266,7 @@ macro_rules! models {
             run_blobs_v24(&mut rng, &mut out);
             run_cells(&mut rng, &mut out);
             run_rows(&mut rng, &mut out);
+            run_reconstruction(&mut rng, &mut out);
             out
         }
 
@@ -461,6 +471,57 @@ macro_rules! cell_models {
 cell_models! {
     fomo, fomo_arena;
     fomo_qop, fomo_qop_arena;
+}
+
+/// Autoencoders (tinymind (C++) v28.0's reconstruction error), in both
+/// forms, after the others: as `run_model!`, the output printed flat (NHWC),
+/// then each input's `model_reconstruction_error`.
+macro_rules! autoencoders {
+    ($($m:ident, $arena:ident, $t:ty, $fill:expr;)*) => {
+        $(impl $arena::Hook for Trace {
+            fn after(&mut self, layer: usize, output: &[$t]) {
+                self.layer(layer, output, size_of::<$t>());
+            }
+        })*
+
+        fn run_reconstruction(rng: &mut Lcg, out: &mut String) {
+            $({
+                let name = concat!("onnx_", stringify!($m));
+                assert_eq!($m::RECONSTRUCTION, $arena::RECONSTRUCTION);
+                writeln!(
+                    out,
+                    "{name} input zero_point={} scale=0x{:08x} arena={} weights={} reconstruction={},{},{}",
+                    $m::INPUT_ZERO_POINT,
+                    $m::INPUT_SCALE.to_bits(),
+                    $arena::ARENA_BYTES,
+                    $arena::WEIGHT_BYTES,
+                    $m::RECONSTRUCTION.multiplier,
+                    $m::RECONSTRUCTION.input_zero_point,
+                    $m::RECONSTRUCTION.output_zero_point
+                )
+                .unwrap();
+                let mut arena: $arena::Arena = [0; _];
+                for s in 0..16 {
+                    let mut x = $m::Input::default();
+                    $fill(rng, s, $m::INPUT_ZERO_POINT, x.as_flattened_mut().as_flattened_mut());
+                    let mut trace = Trace(String::new());
+                    let y = $arena::forward_with_hook(&x, &mut arena, &mut trace);
+                    assert_eq!($m::forward(&x), y, "{name} {s}: the stack and arena forms differ");
+                    let score = $m::model_reconstruction_error(&x, &y);
+                    assert_eq!($arena::model_reconstruction_error(&x, &y), score);
+                    let v: Vec<String> = y.as_flattened().as_flattened().iter().map(<$t>::to_string).collect();
+                    writeln!(out, "{name} {s}: {}", v.join(" ")).unwrap();
+                    out.push_str(&trace.0);
+                    writeln!(out, "  reconstruction error {score}").unwrap();
+                }
+            })*
+        }
+    };
+}
+
+autoencoders! {
+    ae, ae_arena, i8, fill;
+    ae_16x8, ae_16x8_arena, i16, |rng: &mut Lcg, s, _, x: &mut [i16]| fill16(rng, s, x);
 }
 
 /// Row-streamed models (tinymind (C++) v26.0's row_stream), after the

@@ -9,6 +9,7 @@ use core::fmt::Write;
 
 use tinymind::int8::{
     QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer,
+    QReconstructionError, ReconstructionValue,
 };
 
 /// The means, precisions and biases of a built diagonal Gaussian.
@@ -446,7 +447,167 @@ fn full_gaussians<const F: usize, const K: usize, const W: usize, const TRIALS: 
     }
 }
 
-/// The whole sweep, in the golden's order.
+/// A value type of the reconstruction sweep.
+trait Value: ReconstructionValue + Into<i64> {
+    const LO: Self;
+    const HI: Self;
+    const SUM_SHIFT: u32;
+    fn draw(rng: &mut Rng) -> Self;
+    fn clamped(v: i64) -> Self;
+}
+
+impl Value for i8 {
+    const LO: i8 = i8::MIN;
+    const HI: i8 = i8::MAX;
+    const SUM_SHIFT: u32 = 8;
+    fn draw(rng: &mut Rng) -> i8 {
+        rng.i8()
+    }
+    fn clamped(v: i64) -> i8 {
+        v.clamp(-128, 127) as i8
+    }
+}
+
+impl Value for i16 {
+    const LO: i16 = i16::MIN;
+    const HI: i16 = i16::MAX;
+    const SUM_SHIFT: u32 = 0;
+    fn draw(rng: &mut Rng) -> i16 {
+        rng.u16() as i16
+    }
+    fn clamped(v: i64) -> i16 {
+        v.clamp(-32768, 32767) as i16
+    }
+}
+
+/// Reconstruction errors of `N` values: the extreme grids and multipliers,
+/// then random ones, each on the two extreme samples, a random one and three
+/// outputs within three steps of a perfect copy.
+fn reconstructions<T: Value, const N: usize>(out: &mut impl Write, rng: &mut Rng, name: &str) {
+    let mut x = [T::LO; N];
+    let mut y = [T::LO; N];
+    for trial in 0..8 {
+        let high = rng.next() >> 9;
+        let drawn = (high >> (rng.next() >> 29)) as i32 + 1;
+        let (zx, zy) = (T::draw(rng), T::draw(rng));
+        let model = QReconstructionError {
+            multiplier: match trial {
+                0 => 1 << 20,
+                1 => 1,
+                2 => 1 << 23,
+                _ => drawn,
+            },
+            input_zero_point: if trial == 2 { T::HI } else { zx },
+            output_zero_point: if trial == 2 { T::LO } else { zy },
+        };
+        let (zx, zy): (i64, i64) = (
+            model.input_zero_point.into(),
+            model.output_zero_point.into(),
+        );
+        let mut sums = [0u64; 6];
+        let mut scores = [0u16; 6];
+        for s in 0..6 {
+            for (xi, yi) in x.iter_mut().zip(y.iter_mut()) {
+                (*xi, *yi) = match s {
+                    0 => (T::LO, T::HI),
+                    1 => (T::HI, T::LO),
+                    _ => (T::draw(rng), T::draw(rng)),
+                };
+                if s > 2 {
+                    let v: i64 = (*xi).into();
+                    let copy = (((v - zx) * i64::from(model.multiplier)) >> 20)
+                        + zy
+                        + i64::from((rng.next() >> 16) % 7)
+                        - 3;
+                    *yi = T::clamped(copy);
+                }
+            }
+            sums[s] = model.squared_error(&x, &y);
+            scores[s] = model.score(&x, &y);
+        }
+        writeln!(
+            out,
+            "reconstruction {name} n={N} trial={trial} model={},{zx},{zy} sums={} scores={}",
+            model.multiplier,
+            join(sums),
+            join(scores)
+        )
+        .unwrap();
+    }
+}
+
+/// `score_sum`: around the saturation, around the smallest sum that gives a
+/// random root, and on random sums.
+fn reconstruction_sums<T: Value>(out: &mut impl Write, rng: &mut Rng, name: &str) {
+    let score = QReconstructionError::<T>::score_sum;
+    for count in [0u32, 1, 2, 3, 64, 784, 1 << 25, u32::MAX] {
+        let limit = u64::from(count) << (32 - T::SUM_SHIFT);
+        let mut scores = [0u16; 20];
+        scores[0] = score(0, count);
+        scores[1] = score(limit.wrapping_sub(1), count);
+        scores[2] = score(limit, count);
+        scores[3] = score(u64::MAX, count);
+        for i in 0..6 {
+            let root = u64::from((rng.next() >> 16) >> (2 * i));
+            let below = (root * root * u64::from(count)).wrapping_sub(u64::from(count != 0));
+            let smallest = (below >> T::SUM_SHIFT).wrapping_add(1);
+            scores[4 + 2 * i] = score(smallest.wrapping_sub(1), count);
+            scores[5 + 2 * i] = score(smallest, count);
+        }
+        for i in 0..4 {
+            let high = u64::from(rng.u32());
+            let sum = ((high << 32) | u64::from(rng.u32())) >> (8 * i);
+            scores[16 + i] = score(sum, count);
+        }
+        writeln!(
+            out,
+            "reconstruction {name} sums count={count} scores={}",
+            join(scores)
+        )
+        .unwrap();
+    }
+}
+
+/// The builder's lines, the last of the golden; `build` returns the
+/// multiplier for an input and an output scale, or `None`. Host only.
+#[allow(dead_code)]
+pub fn reconstruction_builds(out: &mut impl Write, mut build: impl FnMut(f32, f32) -> Option<i32>) {
+    let pow2 = |e: i32| f32::from_bits(((127 + e) as u32) << 23);
+    let (tiny, largest) = (f32::from_bits(1), f32::MAX);
+    let edges = [
+        (8.0, 1.0),
+        (f32::from_bits(8.0f32.to_bits() + 1), 1.0),
+        (pow2(-21), 1.0),
+        (f32::from_bits(pow2(-21).to_bits() - 1), 1.0),
+        (0.0, 1.0),
+        (1.0, 0.0),
+        (-1.0, 1.0),
+        (1.0, -1.0),
+        (f32::INFINITY, 1.0),
+        (1.0, f32::INFINITY),
+        (f32::NAN, 1.0),
+        (1.0, f32::NAN),
+        (tiny, tiny),
+        (largest, largest),
+        (tiny, largest),
+        (largest, tiny),
+    ];
+    let rng = &mut Rng(2);
+    for n in 0..edges.len() + 64 {
+        let (a, b) = edges.get(n).copied().unwrap_or_else(|| {
+            let a = (0.5 + rng.unit()) as f32;
+            let exponent = (rng.next() >> 27) as i32 - 26;
+            let b = (0.5 + rng.unit()) as f32;
+            (a * pow2(exponent), b)
+        });
+        match build(a, b) {
+            Some(m) => writeln!(out, "reconstruction build {n} multiplier={m}").unwrap(),
+            None => writeln!(out, "reconstruction build {n} refused").unwrap(),
+        }
+    }
+}
+
+/// The whole sweep, in the golden's order (then [`reconstruction_builds`]).
 pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
     let rng = &mut Rng(1);
     direct_kmeans::<1, 1>(out, rng, "1x1");
@@ -467,4 +628,14 @@ pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
     full_gaussians::<8, 3, 36, 6>(out, rng, cal, "8x3");
     full_gaussians::<32, 1, 528, 6>(out, rng, cal, "32x1");
     full_gaussians::<255, 1, 32640, 3>(out, rng, cal, "255x1");
+    reconstructions::<i8, 1>(out, rng, "int8");
+    reconstructions::<i8, 7>(out, rng, "int8");
+    reconstructions::<i8, 64>(out, rng, "int8");
+    reconstructions::<i8, 784>(out, rng, "int8");
+    reconstructions::<i16, 1>(out, rng, "int16");
+    reconstructions::<i16, 7>(out, rng, "int16");
+    reconstructions::<i16, 64>(out, rng, "int16");
+    reconstructions::<i16, 784>(out, rng, "int16");
+    reconstruction_sums::<i8>(out, rng, "int8");
+    reconstruction_sums::<i16>(out, rng, "int16");
 }

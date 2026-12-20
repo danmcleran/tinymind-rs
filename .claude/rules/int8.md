@@ -612,6 +612,24 @@ M0+ link at s). vibration_anomaly: fullcov detector (reg 0.01; the
 features sum to ~0) and the seed argument; compare-with-cpp runs seeds 11
 and 13 (byte-identical but the masked trainer line); CSV 477 KB now.
 
+**Reconstruction error** (2026-12-19, tinymind #396 at `e341404`, v28.0).
+`QReconstructionError<T = i8> { multiplier, input_zero_point,
+output_zero_point }`, T the sealed `ReconstructionValue` (i8, i16; C++
+`ReconstructionTraits`). C++ `score(x, y, n)` -> `score(&[T], &[T])` (common
+length), `score(sum, count)` -> `score_sum`, `squaredError` ->
+`squared_error`. i8: e in Q4, i32 product (wraps outside the documented
+multiplier range [1, 2^23]), score Q8 steps; i16: whole steps, i64 product.
+Root is `features::isqrt32` (C++ moved it to `tinymind_isqrt.hpp`). Builder
+`calibration::build_reconstruction_error -> Option` (f64, half up; ratio
+[2^-21, 8]; C++ returns bool and leaves the model alone). Sweep: int8/int16
+at n = 1, 7, 64, 784, `score(sum, count)` edges, builder lines (host only:
+the device sweep skips `reconstruction build `; float edge pairs through
+`from_bits`, since `next_up` is 1.86). Golden 186 -> 346 lines, old ones
+unchanged. Plants, all caught: i8 and i16 rounding dropped, SCORE_SHIFT 7,
+`>` for `>=` at saturation, zero points swapped, count 0 saturating, i16
+square in 32 bits, builder flooring, its upper bound exclusive, builder in
+f32. Kani 3, panic-never `int8_reconstruction`, fuzz `train` configs 37-38.
+
 ## `examples/logmel_vibration.rs`, `examples/vibration_anomaly.rs` (+ `examples/common/{logmel,vibration}_driver.rs`)
 
 C++ source: `examples/logmel_vibration`, `examples/vibration_anomaly` (tinymind #296, #297)

@@ -50,8 +50,9 @@
 //! TensorFlow Lite Micro's micro_speech audio front end (bit for bit),
 //! uncertainty gating (margin and probability scores, conformal and
 //! streaming thresholds, an abstention gate, and a temporal score over a
-//! stream with fitted integer weights), and anomaly scores, k-means with an on-device trainer or a
-//! Gaussian mixture with diagonal or full covariance matrices), TFLite's 16x8 scheme with int16 activations and int8
+//! stream with fitted integer weights), and anomaly scores (k-means with an on-device
+//! trainer, a Gaussian mixture with diagonal or full covariance matrices, or an
+//! autoencoder's reconstruction error)), TFLite's 16x8 scheme with int16 activations and int8
 //! weights ([`int16x8`]: dense, convolution, depthwise and pooling layers,
 //! addition, activation tables and softmax, TFLite Micro's int16 sigmoid, tanh
 //! and softmax), quantized decision trees and gradient-boosted

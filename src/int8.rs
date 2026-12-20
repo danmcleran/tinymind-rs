@@ -372,6 +372,11 @@
 //! [`QGaussianAnomaly`] under one with full covariance matrices, which also
 //! sees a sample that breaks the correlations between features.
 //!
+//! [`QReconstructionError`] scores a sample by how badly an int8 or 16x8
+//! autoencoder copies it: the root mean squared error between the network's
+//! input and its output, which sit on different grids. The importers write it
+//! into the module they generate for an autoencoder (`reconstruction=True`).
+//!
 //! # Equivalence with tinymind (C++)
 //!
 //! Results match tinymind (C++) bit for bit, and through it TFLite's reference
@@ -416,7 +421,10 @@ pub mod uncertainty;
 pub mod weight_blob;
 
 pub use add::{QAdd, QAddBroadcast, QSub, QSubBroadcast, Tensor};
-pub use anomaly::{QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer};
+pub use anomaly::{
+    QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer,
+    QReconstructionError, ReconstructionValue,
+};
 pub use attention::{
     QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
     QCausalAttention1D, QCausalAttentionSoftmax1D, QCausalSoftmaxScratch, QLinearKvState,

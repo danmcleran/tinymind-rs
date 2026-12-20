@@ -1,5 +1,6 @@
 // tinymind's QKMeansAnomaly, QKMeansAnomalyTrainer, QDiagGaussianAnomaly,
-// buildQDiagGaussianAnomaly, QGaussianAnomaly and buildQGaussianAnomaly
+// buildQDiagGaussianAnomaly, QGaussianAnomaly, buildQGaussianAnomaly,
+// QReconstructionError and buildQReconstructionError
 // (cpp/qanomaly.hpp) on random tables and sample
 // streams: scores on direct random tables (weighted, unweighted, unused
 // clusters, distances past 2^32); the trainer's state and scores after
@@ -9,13 +10,17 @@
 // Gaussian scores on random tables and on tables built from random float fits
 // (the full-covariance one also with squared rows past its 2^54 cap, a shift
 // of 0, a saturating bias, offsets clamped to +-2^30 and a singular
-// covariance).
+// covariance); reconstruction errors of int8 and int16 values, from perfect
+// copies to the largest difference the grids allow, around every edge of
+// score(sum, count), and the multipliers built from random and refused scales.
 // tests/golden/qanomaly/stdout.txt is this program's output, and
 // tests/qanomaly_sweep.rs computes the same in Rust.
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
+#include <limits>
 
 #define TINYMIND_ENABLE_FLOAT 1
 #define TINYMIND_ENABLE_STD 1
@@ -477,6 +482,154 @@ static void fullGaussians(const char* name)
     }
 }
 
+template<typename T>
+static T nextValue()
+{
+    const uint32_t r = next();
+    return (sizeof(T) == 1) ? static_cast<T>(static_cast<int8_t>(static_cast<uint8_t>(r >> 24)))
+                            : static_cast<T>(static_cast<int16_t>(static_cast<uint16_t>(r >> 16)));
+}
+
+// Reconstruction errors of N values: the extreme grids and multipliers, then
+// random ones, each on the two extreme samples, a random one and three
+// outputs within three steps of a perfect copy.
+template<typename T, std::size_t N>
+static void reconstructions(const char* name)
+{
+    static T x[N];
+    static T y[N];
+    const int32_t hi = std::numeric_limits<T>::max();
+    const int32_t lo = std::numeric_limits<T>::min();
+    for (int trial = 0; trial < 8; ++trial)
+    {
+        const uint32_t high = next() >> 9;
+        const int32_t drawn = static_cast<int32_t>(high >> (next() >> 29)) + 1;
+        tinymind::QReconstructionError<T> model;
+        model.multiplier = (trial == 0) ? (1 << 20) : ((trial == 1) ? 1 : ((trial == 2) ? (1 << 23) : drawn));
+        const int32_t zx = nextValue<T>();
+        const int32_t zy = nextValue<T>();
+        model.input_zero_point = (trial == 2) ? hi : zx;
+        model.output_zero_point = (trial == 2) ? lo : zy;
+        uint64_t sums[6];
+        unsigned scores[6];
+        for (int s = 0; s < 6; ++s)
+        {
+            for (std::size_t i = 0; i < N; ++i)
+            {
+                if (s < 2)
+                {
+                    x[i] = static_cast<T>((s == 0) ? lo : hi);
+                    y[i] = static_cast<T>((s == 0) ? hi : lo);
+                    continue;
+                }
+                x[i] = nextValue<T>();
+                y[i] = nextValue<T>();
+                if (s > 2)
+                {
+                    const int64_t copy = ((static_cast<int64_t>(x[i] - model.input_zero_point) * model.multiplier) >> 20) +
+                                         model.output_zero_point + static_cast<int32_t>(next() >> 16) % 7 - 3;
+                    y[i] = static_cast<T>((copy < lo) ? lo : ((copy > hi) ? hi : copy));
+                }
+            }
+            sums[s] = model.squaredError(x, y, N);
+            scores[s] = model.score(x, y, N);
+        }
+        std::printf("reconstruction %s n=%u trial=%d model=%d,%d,%d sums=", name, static_cast<unsigned>(N), trial,
+                    model.multiplier, model.input_zero_point, model.output_zero_point);
+        for (int s = 0; s < 6; ++s)
+        {
+            std::printf("%s%llu", (s == 0) ? "" : ",", static_cast<unsigned long long>(sums[s]));
+        }
+        std::printf(" scores=");
+        for (int s = 0; s < 6; ++s)
+        {
+            std::printf("%s%u", (s == 0) ? "" : ",", scores[s]);
+        }
+        std::printf("\n");
+    }
+}
+
+// score(sum, count): around the saturation, around the smallest sum that
+// gives a random root, and on random sums.
+template<typename T>
+static void reconstructionSums(const char* name)
+{
+    static const uint32_t counts[8] = {0u, 1u, 2u, 3u, 64u, 784u, 1u << 25, UINT32_MAX};
+    const int shift = (sizeof(T) == 1) ? 8 : 0;
+    for (const uint32_t count : counts)
+    {
+        const uint64_t limit = static_cast<uint64_t>(count) << (32 - shift);
+        std::printf("reconstruction %s sums count=%u scores=", name, count);
+        std::printf("%u,%u,%u,%u", static_cast<unsigned>(tinymind::QReconstructionError<T>::score(0u, count)),
+                    static_cast<unsigned>(tinymind::QReconstructionError<T>::score(limit - 1u, count)),
+                    static_cast<unsigned>(tinymind::QReconstructionError<T>::score(limit, count)),
+                    static_cast<unsigned>(tinymind::QReconstructionError<T>::score(UINT64_MAX, count)));
+        for (int i = 0; i < 6; ++i)
+        {
+            const uint64_t root = (next() >> 16) >> (2 * i);
+            // root * root * count stays below 2^64.
+            const uint64_t smallest = ((root * root * count - ((count != 0u) ? 1u : 0u)) >> shift) + 1u;
+            std::printf(",%u,%u", static_cast<unsigned>(tinymind::QReconstructionError<T>::score(smallest - 1u, count)),
+                        static_cast<unsigned>(tinymind::QReconstructionError<T>::score(smallest, count)));
+        }
+        for (int i = 0; i < 4; ++i)
+        {
+            const uint64_t high = nextU32();
+            const uint64_t sum = ((high << 32) | nextU32()) >> (8 * i);
+            std::printf(",%u", static_cast<unsigned>(tinymind::QReconstructionError<T>::score(sum, count)));
+        }
+        std::printf("\n");
+    }
+}
+
+static void buildReconstruction(int n, float a, float b)
+{
+    tinymind::QReconstructionError<int8_t> narrow = {0, 0, 0};
+    tinymind::QReconstructionError<int16_t> wide = {0, 0, 0};
+    const bool built = tinymind::buildQReconstructionError(a, -128, b, 127, narrow);
+    if (tinymind::buildQReconstructionError(a, -32768, b, 32767, wide) != built ||
+        wide.multiplier != narrow.multiplier)
+    {
+        std::printf("the int8 and int16 builders differ\n");
+    }
+    if (built)
+    {
+        std::printf("reconstruction build %d multiplier=%d\n", n, narrow.multiplier);
+    }
+    else
+    {
+        std::printf("reconstruction build %d refused\n", n);
+    }
+}
+
+static void reconstructionBuilds()
+{
+    const float inf = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float tiny = std::numeric_limits<float>::denorm_min();
+    const float largest = std::numeric_limits<float>::max();
+    const float above8 = std::nextafter(8.0f, 9.0f);
+    const float below = std::nextafter(std::ldexp(1.0f, -21), 0.0f);
+    const float edges[][2] = {{8.0f, 1.0f},  {above8, 1.0f}, {std::ldexp(1.0f, -21), 1.0f},
+                              {below, 1.0f}, {0.0f, 1.0f},   {1.0f, 0.0f},
+                              {-1.0f, 1.0f}, {1.0f, -1.0f},  {inf, 1.0f},
+                              {1.0f, inf},   {nan, 1.0f},    {1.0f, nan},
+                              {tiny, tiny},  {largest, largest}, {tiny, largest},
+                              {largest, tiny}};
+    int n = 0;
+    for (const auto& e : edges)
+    {
+        buildReconstruction(n++, e[0], e[1]);
+    }
+    for (int i = 0; i < 64; ++i)
+    {
+        const float a = static_cast<float>(0.5 + nextUnit());
+        const int exponent = static_cast<int>(next() >> 27) - 26;
+        const float b = static_cast<float>(0.5 + nextUnit());
+        buildReconstruction(n++, std::ldexp(a, exponent), b);
+    }
+}
+
 int main()
 {
     directKMeans<1, 1>("1x1");
@@ -497,5 +650,17 @@ int main()
     fullGaussians<8, 3>("8x3");
     fullGaussians<32, 1>("32x1");
     fullGaussians<255, 1, 3>("255x1");
+    reconstructions<int8_t, 1>("int8");
+    reconstructions<int8_t, 7>("int8");
+    reconstructions<int8_t, 64>("int8");
+    reconstructions<int8_t, 784>("int8");
+    reconstructions<int16_t, 1>("int16");
+    reconstructions<int16_t, 7>("int16");
+    reconstructions<int16_t, 64>("int16");
+    reconstructions<int16_t, 784>("int16");
+    reconstructionSums<int8_t>("int8");
+    reconstructionSums<int16_t>("int16");
+    gState = 2;
+    reconstructionBuilds();
     return 0;
 }

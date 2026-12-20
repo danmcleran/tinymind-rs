@@ -2,6 +2,7 @@
 """Build the ONNX importer's example models: tools/import_onnx/models/*.onnx.
 
   python3 -I tools/import_onnx/make_models.py      (needs torch, onnx, onnxruntime)
+  python3 -I tools/import_onnx/make_models.py DIR ae ae_flat      (only these, into DIR)
 
 Each model is a small PyTorch module with seeded random weights, exported to
 ONNX (opset 13) and quantized by ONNX Runtime's
@@ -372,6 +373,31 @@ class FomoNet(nn.Module):
         return torch.softmax(self.c(torch.relu(self.b(torch.relu(self.a(x))))), dim=1)
 
 
+class MapAutoencoder(nn.Module):
+    """A convolutional autoencoder of 3-channel maps (reconstruction=)."""
+
+    def __init__(self):
+        super().__init__()
+        self.a = nn.Conv2d(3, 5, 3, padding=1)
+        self.b = nn.Conv2d(5, 3, 3, padding=1)
+
+    def forward(self, x):
+        return self.b(torch.relu(self.a(x)))
+
+
+class FlatDecoder(nn.Module):
+    """As many outputs as inputs, but a vector for a map of 3 channels, which
+    the module keeps in another order: reconstruction= refuses it."""
+
+    def __init__(self):
+        super().__init__()
+        self.a = nn.Conv2d(3, 2, 3, stride=2, padding=1)
+        self.b = nn.Linear(2 * 3 * 3, 3 * 6 * 5)
+
+    def forward(self, x):
+        return self.b(torch.relu(self.a(x)).flatten(1))
+
+
 # name -> (module, input shape, ONNX Runtime format, per-channel weights,
 # gain, torch seed, opset). PyTorch's default initialization shrinks the
 # signal layer by layer, so the weights are scaled by the gain: otherwise the
@@ -402,6 +428,8 @@ MODELS = {
     "attention_qop": (AttentionReduce, (1, 3, 6, 5), QuantFormat.QOperator, True, 1.0, 20, 13),
     "fomo": (FomoNet, (1, 1, 16, 12), QuantFormat.QDQ, False, 1.0, 21, 13),
     "fomo_qop": (FomoNet, (1, 1, 16, 12), QuantFormat.QOperator, False, 1.0, 22, 13),
+    "ae": (MapAutoencoder, (1, 3, 6, 5), QuantFormat.QDQ, True, 2.0, 23, 13),
+    "ae_flat": (FlatDecoder, (1, 3, 6, 5), QuantFormat.QDQ, True, 2.0, 24, 13),
 }
 
 
@@ -438,7 +466,7 @@ def build(name: str, out_dir: str) -> str:
 def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "models")
     os.makedirs(out_dir, exist_ok=True)
-    for name in MODELS:
+    for name in sys.argv[2:] or MODELS:
         path = build(name, out_dir)
         print(f"wrote {os.path.relpath(path)} ({os.path.getsize(path)} B)")
 

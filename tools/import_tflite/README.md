@@ -83,6 +83,10 @@ stage and its window sizes.
 -> (score, class)`, the prediction's uncertainty score, as tinymind (C++)'s
 importer writes `modelUncertainty` (see the ONNX importer's README,
 "Uncertainty").
+`--reconstruction` (`reconstruction=True`) is for an autoencoder: it also
+writes `model_reconstruction_error(&input, &output)`, the root mean squared
+error between its input and its output, as an anomaly score (see the ONNX
+importer's README, "Reconstruction error").
 
 Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
 code, unchanged: TFLite Micro's integer arithmetic (requantizer multipliers

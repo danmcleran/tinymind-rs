@@ -1713,6 +1713,7 @@ mod anomaly {
     use crate::int8::anomaly::{normalize_distance, rounded_divide};
     use crate::int8::{
         QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomaly, QKMeansAnomalyTrainer,
+        QReconstructionError,
     };
 
     /// The normalized distance never overflows: below 2^32 it is
@@ -1855,6 +1856,65 @@ mod anomaly {
         };
         let spec = (quadratic + i128::from(b)).clamp(i128::from(i32::MIN), i128::from(i32::MAX));
         assert!(i128::from(model.score(&[x])) == spec);
+    }
+
+    /// The int8 reconstruction error's 32-bit arithmetic is exact: for every
+    /// documented multiplier and any grids and values, its square is that of
+    /// the difference computed in `i64`, and at most 36,720^2.
+    #[kani::proof]
+    #[kani::unwind(2)]
+    fn reconstruction_square_is_exact_int8() {
+        let (x, y): (i8, i8) = (kani::any(), kani::any());
+        let model = QReconstructionError {
+            multiplier: kani::any(),
+            input_zero_point: kani::any(),
+            output_zero_point: kani::any(),
+        };
+        kani::assume(model.multiplier >= 1 && model.multiplier <= 1 << 23);
+        let scaled =
+            (i64::from(x) - i64::from(model.input_zero_point)) * i64::from(model.multiplier);
+        let e =
+            ((scaled + (1 << 15)) >> 16) - 16 * (i64::from(y) - i64::from(model.output_zero_point));
+        assert!(e.abs() <= 36_720);
+        assert!(model.squared_error(&[x], &[y]) == (e * e) as u64);
+    }
+
+    /// The score never panics for any multiplier (out of its range too),
+    /// grids, values and lengths up to 2, int8 and int16.
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn reconstruction_score_never_panics() {
+        let x: [i8; 2] = kani::any();
+        let n: usize = kani::any();
+        kani::assume(n <= 2);
+        let narrow = QReconstructionError {
+            multiplier: kani::any(),
+            input_zero_point: kani::any(),
+            output_zero_point: kani::any(),
+        };
+        narrow.score(&x, &kani::any::<[i8; 2]>()[..n]);
+        let y: [i16; 2] = kani::any();
+        let wide = QReconstructionError {
+            multiplier: kani::any(),
+            input_zero_point: kani::any(),
+            output_zero_point: kani::any(),
+        };
+        wide.score(&kani::any::<[i16; 2]>()[..n], &y);
+    }
+
+    /// Any sum and count give a score without panicking; a mean past the
+    /// range saturates, and no values score 0.
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn reconstruction_score_sum_saturates() {
+        let (sum, count): (u64, u32) = (kani::any(), kani::any());
+        let score = QReconstructionError::<i8>::score_sum(sum, count);
+        if count == 0 {
+            assert!(score == 0);
+        } else if sum >> 24 >= u64::from(count) {
+            assert!(score == u16::MAX);
+        }
+        QReconstructionError::<i16>::score_sum(sum, count);
     }
 }
 

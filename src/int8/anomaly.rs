@@ -16,13 +16,21 @@
 //!   [`calibration::build_gaussian_anomaly`](super::calibration::build_gaussian_anomaly):
 //!   it also sees a sample that breaks the correlations between features
 //!   while each feature stays in its usual range.
+//! - [`QReconstructionError`]: how far an autoencoder's output is from its
+//!   input, the root mean squared error between the two, each on its own int8
+//!   or int16 grid. The importers write one into the module they generate
+//!   with `reconstruction=True`, and
+//!   [`calibration::build_reconstruction_error`](super::calibration::build_reconstruction_error)
+//!   makes one from two grids.
 //!
-//! The features are any int8 vector on a fixed affine grid: log-mel bands
+//! For the first four, the features are any int8 vector on a fixed affine grid: log-mel bands
 //! from [`QLogMelSpectrogram`](super::QLogMelSpectrogram) requantized to int8,
 //! an int8 network's embedding, or quantized sensor readings. A higher score
 //! is more anomalous; a deployment compares it with a threshold chosen on
 //! normal data (for example the largest score seen on held-out normal samples
 //! times a margin). Integer arithmetic only.
+
+use super::features::isqrt32;
 
 /// Checks the C++ `static_assert`s: at least one feature and one cluster, and
 /// few enough features that a weighted distance fits 64 bits.
@@ -709,6 +717,135 @@ impl<const F: usize, const K: usize, const W: usize> QGaussianAnomaly<'_, F, K, 
     }
 }
 
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for i8 {}
+    impl Sealed for i16 {}
+}
+
+/// The values a [`QReconstructionError`] compares: `i8`, or `i16` for a 16x8
+/// model (C++ `ReconstructionTraits`). Sealed.
+pub trait ReconstructionValue: Copy + sealed::Sealed {
+    /// The left shift that takes a mean of squared differences to one whose
+    /// root is the score.
+    #[doc(hidden)]
+    const SCORE_SHIFT: u32;
+    /// The squared difference of one input and one output value.
+    #[doc(hidden)]
+    fn squared_difference(self, output: Self, model: &QReconstructionError<Self>) -> u64;
+}
+
+impl ReconstructionValue for i8 {
+    /// From a mean in Q8 to one in Q16, whose root is in Q8.
+    const SCORE_SHIFT: u32 = 8;
+
+    /// Kept to 1/16 of an output step, at most 255 * 8 * 16 + 255 * 16 =
+    /// 36,720, so its square fits 32 bits. The product is at most 255 * 2^23,
+    /// and 2^15 more for the rounding still fits `i32`; a multiplier outside
+    /// its documented range wraps.
+    #[inline(always)]
+    fn squared_difference(self, output: i8, model: &QReconstructionError<i8>) -> u64 {
+        let x = i32::from(self) - i32::from(model.input_zero_point);
+        let y = (i32::from(output) - i32::from(model.output_zero_point)) * 16;
+        let e = (x.wrapping_mul(model.multiplier).wrapping_add(1 << 15) >> 16) - y;
+        u64::from((e * e) as u32)
+    }
+}
+
+impl ReconstructionValue for i16 {
+    const SCORE_SHIFT: u32 = 0;
+
+    /// In whole output steps, at most 65,535 * 9, so a square is below 2^39
+    /// and the product needs 64 bits (any `i32` multiplier fits them).
+    #[inline(always)]
+    fn squared_difference(self, output: i16, model: &QReconstructionError<i16>) -> u64 {
+        let x = i64::from(i32::from(self) - i32::from(model.input_zero_point));
+        let y = i32::from(output) - i32::from(model.output_zero_point);
+        let e = ((x * i64::from(model.multiplier) + (1 << 19)) >> 20) as i32 - y;
+        (i64::from(e) * i64::from(e)) as u64
+    }
+}
+
+/// Reconstruction error of an autoencoder (C++ `QReconstructionError`). A
+/// network trained to copy normal data through a narrow layer copies an
+/// anomaly badly, so the distance between its input and its output is an
+/// anomaly score:
+///
+/// ```text
+/// score = floor(sqrt(mean over i of e_i^2))
+/// e_i   = (input_scale / output_scale) (x_i - zx) - (y_i - zy)
+/// ```
+///
+/// the root mean squared error in steps of the output's grid: in 1/256 of a
+/// step for `T = i8`, in whole steps for `T = i16`, and 65,535 when it is
+/// larger. The input and the output are quantized on different grids, so the
+/// raw values cannot be subtracted: `multiplier` brings the input onto the
+/// output's grid first.
+///
+/// The score is a monotone function of the mean squared error, so it ranks
+/// samples as the mean squared error does, up to rounding. It fits
+/// [`QScoreHistogram`](super::uncertainty::QScoreHistogram), after a right
+/// shift that leaves as many bins as the device can hold, and
+/// [`QAbstentionGate`](super::uncertainty::QAbstentionGate).
+///
+/// [`calibration::build_reconstruction_error`](super::calibration::build_reconstruction_error)
+/// makes one from the two grids, and the importers write it into the
+/// generated module with `reconstruction=True`.
+///
+/// ```
+/// use tinymind::int8::QReconstructionError;
+///
+/// // The input's step is twice the output's: the multiplier is 2 in Q20.
+/// let model = QReconstructionError { multiplier: 2 << 20, input_zero_point: -10i8, output_zero_point: 7 };
+/// let input = [-10, 0, -30]; // 0, 20 and -40 output steps
+/// assert_eq!(model.score(&input, &[7, 27, -33]), 0); // a perfect copy
+/// assert_eq!(model.score(&input, &[10, 30, -36]), 3 * 256); // off by 3 steps
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QReconstructionError<T: ReconstructionValue = i8> {
+    /// `round(2^20 input_scale / output_scale)`, in `[1, 2^23]`.
+    pub multiplier: i32,
+    /// The input grid's zero point.
+    pub input_zero_point: T,
+    /// The output grid's zero point.
+    pub output_zero_point: T,
+}
+
+impl<T: ReconstructionValue> QReconstructionError<T> {
+    /// The sum of `e_i^2` over the values of `input` and `output`, in 1/256
+    /// of a squared output step (`i8`) or squared output steps (`i16`). If
+    /// the slices differ in length, the longer one's extra values are
+    /// ignored.
+    ///
+    /// To score a clip of several windows by its mean squared error, add up
+    /// this sum over the windows and pass it with the number of values to
+    /// [`score_sum`](Self::score_sum); 2^25 values never overflow it.
+    pub fn squared_error(&self, input: &[T], output: &[T]) -> u64 {
+        let pairs = input.iter().zip(output);
+        pairs.fold(0, |sum: u64, (&x, &y)| {
+            sum.wrapping_add(x.squared_difference(y, self))
+        })
+    }
+
+    /// The score of `count` values whose [`squared_error`](Self::squared_error)
+    /// adds up to `sum` (C++ `score(sum, count)`); 0 when `count` is 0.
+    pub fn score_sum(sum: u64, count: u32) -> u16 {
+        if sum >= u64::from(count) << (32 - T::SCORE_SHIFT) {
+            return if count == 0 { 0 } else { u16::MAX };
+        }
+        // The mean is below 2^32, so its root fits 16 bits.
+        let mean = (sum << T::SCORE_SHIFT).checked_div(u64::from(count));
+        isqrt32(mean.unwrap_or(0) as u32).0 as u16
+    }
+
+    /// The score of one input and the output the network gave for it (see the
+    /// type's documentation); 0 for empty slices.
+    pub fn score(&self, input: &[T], output: &[T]) -> u16 {
+        let count = input.len().min(output.len()) as u32;
+        Self::score_sum(self.squared_error(input, output), count)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -813,6 +950,56 @@ mod tests {
         check::<5, 15>(&mut state);
         check::<32, 528>(&mut state);
         check::<33, 561>(&mut state);
+    }
+
+    /// The C++ unit test's hand-computed values.
+    #[test]
+    fn reconstruction_error_exact_values() {
+        type Int8 = QReconstructionError<i8>;
+        let same = Int8 {
+            multiplier: 1 << 20,
+            input_zero_point: 3,
+            output_zero_point: 3,
+        };
+        // Errors 3, 0, 4, 0: mean square 25 / 4.
+        let (x, y) = ([10, -20, 30, 127], [13, -20, 26, 127]);
+        assert_eq!(same.squared_error(&x, &y), 25 * 256);
+        assert_eq!(same.score(&x, &y), 640);
+        assert_eq!(same.score(&x, &x), 0);
+        // Only the common length counts.
+        assert_eq!(same.score(&x, &y[..1]), 3 * 256);
+        assert_eq!(same.score(&x, &[]), 0);
+        assert_eq!(same.score(&[], &[]), 0);
+
+        // The largest int8 error, and the saturation around 256 steps.
+        let widest = Int8 {
+            multiplier: 1 << 23,
+            input_zero_point: 127,
+            output_zero_point: -128,
+        };
+        assert_eq!(widest.squared_error(&[-128], &[127]), 36_720 * 36_720);
+        assert_eq!(widest.score(&[-128], &[127]), u16::MAX);
+        assert_eq!(Int8::score_sum((3 << 24) - 1, 3), u16::MAX);
+        assert_eq!(Int8::score_sum(3 * 65_535 * 65_535 / 256, 3), 65_534);
+        assert_eq!(Int8::score_sum(u64::MAX, u32::MAX), u16::MAX);
+        assert_eq!(Int8::score_sum(u64::MAX, 0), 0);
+
+        let wide = QReconstructionError {
+            multiplier: 1 << 23,
+            input_zero_point: i16::MAX,
+            output_zero_point: i16::MIN,
+        };
+        let largest = 65_535u64 * 9;
+        assert_eq!(
+            wide.squared_error(&[i16::MIN], &[i16::MAX]),
+            largest * largest
+        );
+        assert_eq!(QReconstructionError::<i16>::score_sum(1 << 32, 1), u16::MAX);
+        assert_eq!(
+            QReconstructionError::<i16>::score_sum((1 << 32) - 1, 1),
+            u16::MAX
+        );
+        assert_eq!(QReconstructionError::<i16>::score_sum(99, 1), 9);
     }
 
     #[test]

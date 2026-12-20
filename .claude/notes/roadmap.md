@@ -5,6 +5,15 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **v28.0 plan (2026-12-19; tinymind v28.0 = `e341404`, #396-#397 since
+  d122c96).** Dan approved two PRs, merged when green (the 0.4.8 release
+  needs his go-ahead):
+  1. `QReconstructionError`, its builder and the importers'
+     `reconstruction=`, pin (done: int8.md "Reconstruction error",
+     importers.md "Reconstruction error");
+  2. `examples/tflite_autoencoder_digits_int8` and the tier1
+     `IMG=autoencoder` bench. Left out: the C++ example's host timing mode
+     and the Keras training script.
 - **v27.0 plan (2026-12-19; tinymind v27.0 = `d122c96`, #392-#394 since
   b082c67).** Dan approved three PRs, one after another, merged when green
   (released as 0.4.7):

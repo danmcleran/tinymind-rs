@@ -1033,9 +1033,9 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test features_
   || { echo "DIFFERENT  features Rust tables and hashes vs tests/golden/features"; status=1; }
 
 echo "== qanomaly"
-# tinymind's QKMeansAnomaly, QKMeansAnomalyTrainer, QDiagGaussianAnomaly and
-# buildQDiagGaussianAnomaly on random tables and streams; tests/qanomaly_sweep.rs
-# checks the Rust side against the committed golden.
+# tinymind's QKMeansAnomaly, QKMeansAnomalyTrainer, QDiagGaussianAnomaly,
+# QGaussianAnomaly and QReconstructionError, with their builders, on random
+# tables and streams; tests/qanomaly_sweep.rs checks the Rust side against the committed golden.
 mkdir -p "$TMP/qanomaly"
 g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/qanomaly/anomaly_sweep" "$ROOT/scripts/cpp/anomaly_sweep.cpp" \
   -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include"
@@ -1652,7 +1652,8 @@ for f in se se_arena dilgroup dilgroup_arena tconv tconv_arena pools pools_arena
          gelu gelu_arena gelu_qop gelu_qop_arena gelu_blob \
          elt0_arena elt1_arena elt2_arena layout_arena layout_qop_arena attention_arena attention_qop_arena elt1_blob layout_blob attention_blob \
          fomo fomo_arena fomo_qop fomo_qop_arena \
-         pools_rows_arena pools_rows6_arena maxpools_rows5_arena cnn_rows_arena; do
+         pools_rows_arena pools_rows6_arena maxpools_rows5_arena cnn_rows_arena \
+         ae ae_arena ae_16x8 ae_16x8_arena; do
   if cmp -s "$TMP/onnx_layers/rs/$f.rs" "$ROOT/tests/onnx_layers/$f.rs"; then
     same "onnx_layers tests/onnx_layers/$f.rs (regenerated)"
   else
@@ -1660,6 +1661,24 @@ for f in se se_arena dilgroup dilgroup_arena tconv tconv_arena pools pools_arena
     status=1
   fi
 done
+if TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_layers.py" \
+     --refusals "$TMP/onnx_layers/refusals" > "$TMP/onnx_layers/refusals.txt"; then
+  same "onnx_layers refusals ($(wc -l < "$TMP/onnx_layers/refusals.txt") models reconstruction= refuses, same message)"
+else
+  echo "DIFFERENT  onnx_layers refusals:"
+  grep DIFFERENT "$TMP/onnx_layers/refusals.txt"
+  status=1
+fi
+# The order check of reconstruction= is tinymind's, verbatim.
+order_check() { sed -n '/^def check_reconstruction_order/,/^                         "of several channels in NHWC/p' "$1"; }
+if [ -n "$(order_check "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py")" ] && \
+   cmp -s <(order_check "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py") \
+          <(order_check "$ROOT/tools/import_onnx/tinymind_import_onnx.py"); then
+  same "import_onnx reconstruction order check (tinymind's check_reconstruction_order, verbatim)"
+else
+  echo "DIFFERENT  import_onnx reconstruction order check vs tinymind's apps/import_onnx/tinymind_model_codegen.py"
+  status=1
+fi
 # The weight blobs: tinymind's generator's (which onnx_layers.cpp bound), ours
 # regenerated, and the committed ones the Rust test binds, byte for byte.
 for f in se_blob dilgroup_blob tconv_blob pools_blob bcadd_blob pools_palette_blob gelu_blob \

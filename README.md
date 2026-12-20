@@ -68,7 +68,7 @@ break it. What it covers:
   convolutions to a drifting input (integer only), head-only fine-tuning (a
   trainable dense head and a nearest-class-mean head), and int8 anomaly scores
   (k-means with an on-device trainer, Gaussian mixtures with diagonal or full
-  covariance matrices).
+  covariance matrices, an autoencoder's reconstruction error).
 - **Other models:** quantized decision trees and gradient-boosted ensembles
   (over a node pool, or packed as tinymind (C++)'s compact policy packs them),
   Q-learning (tabular or with a deep Q-network), and recurrent networks: LSTM,
@@ -509,7 +509,7 @@ set.
 | `src/int8/int4.rs` | `cpp/qint4.hpp`: dense, convolution and depthwise layers over int4 weights packed two per byte (TFLite and ONNX nibble order), with the same results as the int8 layers on the same weights; packing helpers, and per-channel int4 quantization (feature `std`) |
 | `src/int8/mel.rs` | `cpp/qmel.hpp`: log-mel spectrogram of int16 frames (pre-emphasis, window, per-frame block scaling, the real FFT, mel filters, natural log) and MFCCs (`QLogMelSpectrogram`, `QMfcc`), with host-side builders for the Hann window, the mel filters and the DCT |
 | `src/int8/features.rs` | `cpp/qfeatures.hpp`: integer features of sensor windows: time-domain statistics (`QTimeStats`: mean, RMS, standard deviation, peak, peak-to-peak, crest factor, skewness, excess kurtosis, zero crossings) and log energies in rectangular bands of FFT bins with the broadband energy, spectral centroid and peak bin (`QBandEnergies`), the band tables from bin edges (`bands_from_edges`), and host-side builders for edges from frequencies or log-spaced |
-| `src/int8/anomaly.rs` | `cpp/qanomaly.hpp`: anomaly scores for int8 feature vectors, k-means distance in units of each cluster's radius (`QKMeansAnomaly`), a trainer that learns the centroids, feature weights and radii on the device one sample at a time (`QKMeansAnomalyTrainer`), a diagonal Gaussian mixture (`QDiagGaussianAnomaly`) and one with full covariance matrices (`QGaussianAnomaly`), both built from a float fit on the host |
+| `src/int8/anomaly.rs` | `cpp/qanomaly.hpp`: anomaly scores for int8 feature vectors, k-means distance in units of each cluster's radius (`QKMeansAnomaly`), a trainer that learns the centroids, feature weights and radii on the device one sample at a time (`QKMeansAnomalyTrainer`), a diagonal Gaussian mixture (`QDiagGaussianAnomaly`) and one with full covariance matrices (`QGaussianAnomaly`), both built from a float fit on the host, and an autoencoder's root mean squared reconstruction error, int8 or 16x8 (`QReconstructionError`) |
 | `src/int8/compose.rs` | `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`: int8 elementwise multiplication (TFLite MUL; also in place, and with a broadcast scalar or per-channel operand, `QMulBroadcast`, for squeeze-and-excite gates), explicit padding (PAD and PADV2, along the channels too) and channel concatenation (CONCATENATION) of two inputs (`QConcat`) or of any number, one slice per input (`QConcatSlice`, `QConcatSliceRequantized`) |
 | `src/int8/recurrent.rs` | `cpp/qlstm.hpp`, `cpp/qgru.hpp`: int8 LSTM cell (int8 or int16 cell state) and GRU cell, one time step at a time |
 | `src/int8/layernorm.rs`, `src/int8/embedding.rs` | `cpp/qlayernorm.hpp`, `cpp/qembedding.hpp`, `cpp/qpositional.hpp`: layer normalization over each row (`QLayerNorm1D`, with its integer inverse square root `inv_sqrt_q30`), a token embedding table, optionally requantized (`QEmbedding`), and a positional encoding added through a `QAdd` (`QPositionalEncoding1D`); the host builders (`quantizeLayerNormGamma`, `quantizeLayerNormBeta`, `buildQLayerNormOutputParams`, `quantizeLayerNormEpsilon`, `buildSinusoidalPositionalTable`) as `calibration::quantize_layer_norm_gamma`, `quantize_layer_norm_beta`, `build_layer_norm_output_params`, `quantize_layer_norm_epsilon` and `sinusoidal_positional_table` |
@@ -535,7 +535,7 @@ set.
 | `examples/int8_xor.rs` | `examples/pytorch_quant/xor/xor_quant.cpp` |
 | `examples/kws_cortex_m_int8.rs` | `examples/kws_cortex_m_int8/kws_cortex_m_int8.cpp` |
 | `tools/import_pytorch/` | `apps/import_pytorch/tinymind_import.py`: the PyTorch importer, emitting Rust |
-| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`, including the general, transposed and grouped convolutions, padded pools, broadcast and constant additions and multiplications, concatenations and hard-swish of tinymind (C++) v21.0, GELU of v22.0, and v24.0's `Sub`, `Max`, `Min`, `PRelu`, `LeakyRelu`, `Pad`, `Resize`, `Split`, `Slice`, `Transpose`, `MatMul` of two activations, `ReduceMax` and `ArgMax` (arena form); with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; with `weights_blob`, a module that binds its trained values at run time from a weight blob, and the blob (tinymind (C++)'s format, written by its code generator's writer, unchanged); with `trainable=`, a module that trains chosen layers on the device (`backward`, through `int8::train`, planned by its code generator's training planner, unchanged); with `adapt=`, a module that adapts chosen convolutions to a drifting input at test time (`calibrate`, `forward_adapted`, through `int8::QTtaAdapter`, checked by its code generator's `plan_adaptation`, unchanged); with `overlap=` (on by default) and `overlap_band_rows=`, an arena where a convolution or pool writes its output over an input that dies with it, run in bands of output rows (its code generator's `overlap_displacement`, unchanged); with `row_stream=` (v26.0), the first convolutions and pools run as one row-streamed stage whose inner activations live only in windows of rows (its code generator's `plan_row_stream`, unchanged); FOMO models, whose last softmax runs over each grid cell's classes, and with `fomo=N` the module's `FomoDecoder` for the grid; with `uncertainty=`, a `model_uncertainty` scoring each output (`int8::uncertainty`, v25.0); `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
+| `tools/import_onnx/` | `apps/import_onnx/tinymind_import_onnx.py`: the ONNX Runtime int8 importer (its parser unchanged), emitting Rust with a `forward`, including the general, transposed and grouped convolutions, padded pools, broadcast and constant additions and multiplications, concatenations and hard-swish of tinymind (C++) v21.0, GELU of v22.0, and v24.0's `Sub`, `Max`, `Min`, `PRelu`, `LeakyRelu`, `Pad`, `Resize`, `Split`, `Slice`, `Transpose`, `MatMul` of two activations, `ReduceMax` and `ArgMax` (arena form); with `apps/import_onnx/tinymind_model_codegen.py`'s int4, 16x8 and palette helpers and its arena and streaming planners (unchanged), the same model with int4 or palettized weights or int16 activations, in a planned arena; with `weights_blob`, a module that binds its trained values at run time from a weight blob, and the blob (tinymind (C++)'s format, written by its code generator's writer, unchanged); with `trainable=`, a module that trains chosen layers on the device (`backward`, through `int8::train`, planned by its code generator's training planner, unchanged); with `adapt=`, a module that adapts chosen convolutions to a drifting input at test time (`calibrate`, `forward_adapted`, through `int8::QTtaAdapter`, checked by its code generator's `plan_adaptation`, unchanged); with `overlap=` (on by default) and `overlap_band_rows=`, an arena where a convolution or pool writes its output over an input that dies with it, run in bands of output rows (its code generator's `overlap_displacement`, unchanged); with `row_stream=` (v26.0), the first convolutions and pools run as one row-streamed stage whose inner activations live only in windows of rows (its code generator's `plan_row_stream`, unchanged); FOMO models, whose last softmax runs over each grid cell's classes, and with `fomo=N` the module's `FomoDecoder` for the grid; with `uncertainty=`, a `model_uncertainty` scoring each output (`int8::uncertainty`, v25.0); with `reconstruction=`, an autoencoder's `model_reconstruction_error` (`int8::QReconstructionError`, v28.0); `apps/import_onnx/tinymind_qat.py` (unchanged), int4 quantization-aware training |
 | `tools/import_tflite/` | `apps/import_tflite/tinymind_import_tflite.py`, `tinymind_import_frontend.py` and `tflite_flatbuffer.py`: the int8 and 16x8 TFLite importer (its flatbuffer reader and parser unchanged), emitting Rust in a planned arena or, with `--streaming`, a `step` that takes one frame per call, dilated, grouped, depth-multiplier and transposed convolutions, broadcast and constant additions and multiplications, concatenations, hard-swish and padded pools as tinymind (C++) v21.0's importer takes them, GELU (v22.0), and of v24.0 Keras LSTMs (UNIDIRECTIONAL_SEQUENCE_LSTM with its STRIDED_SLICE and SLICE ops), SVDF (a stateful module: `State`, `reset`), SUB, MAXIMUM, MINIMUM, LEAKY_RELU, PRELU, PAD and PADV2 (height, width and channels), REDUCE_MAX, ARG_MAX, RESIZE_NEAREST_NEIGHBOR, RESIZE_BILINEAR, SPLIT, SPLIT_V, TRANSPOSE and BATCH_MATMUL, of v25.0 models compressed by TFLite Micro's tool (TFLM_DECODE, LUT method; the compressed layers palettized, or decoded with `--decode-luts`) and FOMO models, whose softmax runs over each cell's classes (with `--fomo N` also a `FomoDecoder` for the grid), with `--uncertainty` a `model_uncertainty` scoring each output (`int8::uncertainty`), with `--palette-bits` palettized weights, with `--weights-blob` a module bound at run time from the weight blob it also writes, with `--train` a module that trains chosen layers on the device, with `--adapt` one that adapts chosen convolutions at test time, with `--no-overlap`, `--overlap-all` and `--overlap-band-rows` the arena's overlap options, with `--row-stream [N]` a row-streamed stage (v26.0), and SSD detectors ending in TFLite's detection post-processing; the audio front end importer (`tinymind_import_frontend.py`, its parser unchanged), which writes a TFLite Micro audio preprocessor model's tables and configuration as a Rust module for `QMicroFrontend`; and `benchmarks/framework_comparison_f411/gen/make_mlperf.py`: the TFLite translator (`tflite_translator.py`) the board benchmark's MLPerf keyword-spotting and ResNet-8 models come from (its streaming wake word model comes from the importer) |
 | `tools/uncertainty/` | `apps/uncertainty/tinymind_uncertainty.py`: the combiner fitter of the temporal uncertainty score (its integer mirror of the tracker and its logistic fit unchanged), writing the weights as a Rust module; `examples/onnx_digits_int8/fit_uncertainty.py` as `example_digits.py` |
 | `tools/features/` | `apps/features/tinymind_features.py`: the bit-exact Python mirror of the sensor features and their table builders (unchanged), writing a `QBandEnergies` and its tables as a Rust module in place of the C++ header |
@@ -586,7 +586,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   `tests/imported_onnx_golden.rs` for the ONNX importer's,
   `tests/onnx_layers_golden.rs` for its modules of the layers of
   tinymind (C++) v21.0, v22.0, v24.0 and v25.0 (seventeen models, every layer's output, the int8 ones also
-  bound from their weight blobs, and four modules with v26.0's row-streamed stage, against
+  bound from their weight blobs, four modules with v26.0's row-streamed stage, and an
+  autoencoder with v28.0's reconstruction error, int8 and 16x8, against
   `tests/golden/onnx_layers/`),
   `tests/onnx_train_golden.rs` for its trainable modules (six cases, four
   training steps each, against `tests/golden/onnx_train/`),
@@ -863,13 +864,16 @@ the int8 quantization tiers, SIMD backends, and so on.
   tables, and the edges built from frequencies and log-spaced.
 - `tests/qanomaly_sweep.rs` checks the anomaly scores against tinymind (C++)'s
   `QKMeansAnomaly`, `QKMeansAnomalyTrainer`, `QDiagGaussianAnomaly`,
-  `QGaussianAnomaly`, `buildQDiagGaussianAnomaly` and `buildQGaussianAnomaly`:
+  `QGaussianAnomaly`, `QReconstructionError`, `buildQDiagGaussianAnomaly`,
+  `buildQGaussianAnomaly` and `buildQReconstructionError`:
   scores on random tables (the full Gaussian's cap and saturation included),
   the tables built from random fits (and the fits the builder refuses), and the trainer's
   centroids, counts, feature weights, radii and scores after clustered sample
   streams with different step caps, with feature weighting on and off, and in
   the edge cases (calibrating before learning, fewer samples than clusters, a
-  stream where every distance ties, 600 features).
+  stream where every distance ties, 600 features), and reconstruction errors
+  of 1 to 784 int8 and int16 values, of sums and counts on both sides of
+  saturation, and the scale pairs the builder takes and refuses.
 - `tests/features_bench.rs` runs tinymind (C++)'s on-board features benchmark
   (log-mel frame, MFCCs, k-means and both Gaussian scores, k-means learning)
   and its faults benchmark (log-mel frames with 32 and 8 bands,
@@ -981,7 +985,10 @@ the int8 quantization tiers, SIMD backends, and so on.
   give the detections of tinymind (C++)'s Python mirror of it at five
   settings; four models are also imported with `uncertainty=`, whose
   `model_uncertainty` must be the score tinymind (C++)'s importer writes
-  and give each score's definition on every output) and imports each with this importer and
+  and give each score's definition on every output, and three autoencoders
+  with `reconstruction=`, whose `model_reconstruction_error` must equal the
+  C++ module's, its Python mirror's and, to the rounding, the error computed
+  in float) and imports each with this importer and
   with tinymind (C++)'s, whose `model.hpp` it builds; every output byte must
   be equal, every layer's output too (through the hooks), `forward_layer`
   must give `forward`'s output, `step` must give tinymind (C++)'s `step`
@@ -1044,7 +1051,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, vibration_faults, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (391 checks today, including
+  example does, runs both sides, and compares every output file (397 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
@@ -1076,7 +1083,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   addition, the log-mel spectrogram, the band energies (and the time-domain statistics
   of small samples), the anomaly scores and the k-means
   trainer never panic, that the full-covariance Gaussian score caps each
-  squared row and rounds as specified, that the weight-blob checks and field decoders never
+  squared row and rounds as specified, that an int8 reconstruction error's squares
+  are exact and its score saturates where specified, that the weight-blob checks and field decoders never
   panic on any bytes, that its CRC-32 equals the bitwise one, that
   `Saturating` clamps the exact (or exactly rounded) result of every
   operation, `QValueRoundUp`'s multiply rounds half up, `mul_int` wraps the exact product

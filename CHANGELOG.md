@@ -7,6 +7,26 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- `int8::QReconstructionError`, tinymind (C++) v28.0's anomaly score for an
+  autoencoder: the root mean squared error between a network's quantized
+  input and output, which sit on different grids, as a `u16` in 1/256 of an
+  output step for int8 models and in whole steps for 16x8 ones (the sealed
+  trait `int8::ReconstructionValue` covers `i8` and `i16`). Integer only;
+  `squared_error` and `score_sum` score a clip of several windows as one.
+  `int8::calibration::build_reconstruction_error` (feature `std`) makes it
+  from the two grids. Checked against the C++ by the anomaly sweep, which
+  also runs on Cortex-M4 and Cortex-M0 under QEMU, and by differential
+  fuzzing.
+- `reconstruction=True` in the ONNX and TFLite importers (`--reconstruction`
+  for the latter): for an autoencoder, the module also has
+  `model_reconstruction_error(&input, &output)` and the `RECONSTRUCTION` it
+  uses, as tinymind (C++)'s code generator writes `modelReconstructionError`.
+  A model whose output does not have its input's shape, that ends in a
+  softmax, an arg-max or detections, or that is streamed or bound from a
+  weight blob is refused with the C++ generator's message.
+
 ## [0.4.7] - 2026-12-19
 
 ### Added
