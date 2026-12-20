@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-20
+
 ### Added
 
 - `int8::QReconstructionError`, tinymind (C++) v28.0's anomaly score for an
@@ -1662,7 +1664,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.7...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.8...HEAD
+[0.4.8]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.4...v0.4.5

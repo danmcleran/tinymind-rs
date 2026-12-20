@@ -16,7 +16,7 @@ The crate has been run on three microcontroller boards, with the same boards, cl
 
 Each workload section below gives the figures of all three boards, with tinymind (C++)'s on the same board beside them wherever its benchmark measures the workload. [Cortex-M7 (NUCLEO-H753ZI)](#cortex-m7-nucleo-h753zi), right after the exactness table, summarizes the H753's.
 
-The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2026-11-14, the real-input FFT's on 2026-11-15, the log-mel and anomaly-score figures on 2026-11-25, the streaming wake word figures on 2026-11-28, and the digits and MobileNetV3 figures on 2026-12-01, with the same compiler. On 2026-12-12 every default workload ran again on the F411 and the L031, and the MLPerf models on the F411, with the same compiler: all but a few figures were unchanged to the cycle, and those few (on the F411 the features, the blob-bound digits, the MobileNetV3 and the training `forward`; the FFT on both boards) moved by under 2% and carry that day's figure. Every H753 figure was measured on 2026-12-13, in one run with the same compiler, every hash matching, except the sensor-feature and fault-classifier figures: those were measured on all three boards on 2026-12-19, as was the M0+'s full-covariance Gaussian score.
+The Rust figures on this page were measured with Rust 1.100.0 (LLVM 23.1.5) on 2026-11-14, the real-input FFT's on 2026-11-15, the log-mel and anomaly-score figures on 2026-11-25, the streaming wake word figures on 2026-11-28, and the digits and MobileNetV3 figures on 2026-12-01, with the same compiler. On 2026-12-12 every default workload ran again on the F411 and the L031, and the MLPerf models on the F411, with the same compiler: all but a few figures were unchanged to the cycle, and those few (on the F411 the features, the blob-bound digits, the MobileNetV3 and the training `forward`; the FFT on both boards) moved by under 2% and carry that day's figure. Every H753 figure was measured on 2026-12-13, in one run with the same compiler, every hash matching, except the sensor-feature and fault-classifier figures: those were measured on all three boards on 2026-12-19, as was the M0+'s full-covariance Gaussian score. The autoencoder was measured on all three boards on 2026-12-19, and the figures that the dense layers' four-row loop changes were measured again that day on the F411 and the H753: the MLP, the int8 and the blob-bound digits CNN, the MobileNetV3, test-time adaptation, the training `forward` and, on the H753, the wake word's `step`.
 
 ## Exactness
 
@@ -103,7 +103,7 @@ Cycles are the median of 33 warm inferences; code + weights excludes the harness
 | TFLM int8 (CMSIS-NN) | 7,677 | 19.2 µs | 38,196 B | 2,600 B |
 | TFLM int8 (reference kernels) | 16,114 | 40.3 µs | 27,092 B | 2,124 B |
 
-The same Rust code measured 36,813 cycles in a second image whose extra code moves it in flash; with one flash wait state the M0+ is sensitive to code placement, which tinymind (C++) also observed.
+The same Rust code measured 36,620 cycles in a second image whose extra code moves it in flash; with one flash wait state the M0+ is sensitive to code placement, which tinymind (C++) also observed.
 
 ## int8 convolutions: a KWS-shaped CNN
 
@@ -242,7 +242,7 @@ tinymind (C++)'s on-board autoencoder benchmark: the model of the [autoencoder e
 | Autoencoder, 64-48-8-48-64 | 38,171 | **37,309** | 95,502 | **94,010** | **15,585** | 20,117 |
 | Reconstruction error, 64 values | **1,014** | 1,203 | 2,244 | **2,209** | **530** | 1,026 |
 
-Scoring an image costs 2% to 4% of running the model. tinymind (C++)'s Arm DSP build runs the model in 25,271 cycles on the M4F and 12,923 on the M7. This model is nearly all dense layers, and its first run here took 54,144 cycles on the M4F and 22,968 on the M7. The dense layers now compute four outputs at a time on those cores, as tinymind (C++)'s do, so each input is read once for four weight rows; every model with a dense layer of 16 or more inputs gains.
+Scoring an image costs 2% to 4% of running the model. tinymind (C++)'s Arm DSP build runs the model in 25,271 cycles on the M4F and 12,923 on the M7. This model is nearly all dense layers, and its first run here took 54,144 cycles on the M4F and 22,968 on the M7. The dense layers now compute four outputs at a time on those cores, as tinymind (C++)'s do, so each input is read once for four weight rows; the models whose dense layers are a real share of the work gain most: the MLP, the digits CNN and the MobileNetV3.
 
 ## Digits model from ONNX, MobileNetV3 from TFLite
 
@@ -268,7 +268,7 @@ The int8 model's code bound at run time from its weight blob in flash (tinymind 
 
 Bound from the blob the model takes 19% more cycles than its int8 module on the M4F, 8% more on the M0+ and 19% more on the M7 (the C++: 5%, 8% and 4% more): its weights and requantizers are run-time data, which the compiler can no longer fold into the code. That also grows the code: the L031 image is 42.6 KB at `opt-level = 3`, more than its 32 KB, so it is built at 2 (28.5 KB), against tinymind (C++)'s `-O2` figures, and the int8 row beside it is built the same way.
 
-Test-time adaptation (`int8::QTtaAdapter`, the importers' `adapt=`): the int8 model with its four convolutions adapted to a drifting sensor, as tinymind (C++)'s on-board benchmark runs it. The F411 calibrates on 8 clean digits and gets the host's targets; both boards then adapt to a drifted copy of the digits and give tinymind (C++)'s outputs. The L031 holds `forward_adapted` alone, as the C++'s, and only at `opt-level = 2` (32,736 bytes), so it is compared with tinymind (C++)'s `-O2` figures. Measured 2026-12-06.
+Test-time adaptation (`int8::QTtaAdapter`, the importers' `adapt=`): the int8 model with its four convolutions adapted to a drifting sensor, as tinymind (C++)'s on-board benchmark runs it. The F411 calibrates on 8 clean digits and gets the host's targets; both boards then adapt to a drifted copy of the digits and give tinymind (C++)'s outputs. The L031 holds `forward_adapted` alone, as the C++'s, and only at `opt-level = 2` (32,736 bytes), so it is compared with tinymind (C++)'s `-O2` figures. Measured 2026-12-06, the F411 and H753 figures again 2026-12-19.
 
 | Median cycles | F411 Rust, opt 3 | F411 C++ `-O3` | L031 Rust, opt 2 | L031 C++ `-O2` | H753 Rust, opt 3 | H753 C++ `-O3` |
 |---|---:|---:|---:|---:|---:|---:|

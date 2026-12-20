@@ -41,7 +41,7 @@ How the port is checked against the C++ build, and where Rust's safety guarantee
 
 ## Status
 
-tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. It covers what thirty-four of tinymind (C++)'s examples use:
+tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. It covers what thirty-five of tinymind (C++)'s examples use:
 
 - **Classic networks:** XOR, iris, handwritten digits, energy efficiency.
 - **Reinforcement learning:** the Q-learning maze and its deep Q-network version.
@@ -121,11 +121,11 @@ To use the library from another project:
 
 ```toml
 [dependencies]
-tinymind = "0.4.7"
+tinymind = "0.4.8"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.4.7", features = ["std"] }
+# tinymind = { version = "0.4.8", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.4.7", features = ["libm"] }
+# tinymind = { version = "0.4.8", features = ["libm"] }
 ```
 
 The [API reference]({{ site.baseurl }}/api/tinymind/) starts with a complete example that trains XOR; it runs as a test on every build.
