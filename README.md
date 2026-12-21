@@ -1105,8 +1105,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   squared row and rounds as specified, that an int8 reconstruction error's squares
   are exact and its score saturates where specified, that the weight-blob checks and field decoders never
   panic on any bytes, that its CRC-32 equals the bitwise one, that
-  `Saturating` clamps the exact (or exactly rounded) result of every
-  operation, `QValueRoundUp`'s multiply rounds half up, `mul_int` wraps the exact product
+  `Saturating` clamps the exact (or exactly rounded) result of addition,
+  subtraction, every multiply and, on `i16` storage, division by a whole number
+  (its other divisions: that they never panic), `QValueRoundUp`'s multiply rounds half up, `mul_int` wraps the exact product
   and a training step rounds the exact product of its raw words half away from
   zero, that the training passes of every int8 layer and pool never panic,
   that the sequence LSTM, the SVDF, the state-space layers, layer normalization, the embedding
@@ -1151,6 +1152,14 @@ the int8 quantization tiers, SIMD backends, and so on.
   branch protection blocks merging unless they pass. The differential fuzzer is
   the exception: it runs nightly, and on a pull request only for a minute when
   the library or the fuzzer change, without blocking the merge.
+
+Separately from these checks, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle),
+builds a rewritten and annotated copy of version 0.4.8 with
+[Rattle](https://github.com/anthropics/rattle), a research-preview verified
+language from Anthropic, and proves some of the fixed-point operations correct
+for any number of fractional bits. The proofs cover that copy on x86-64 Linux,
+not this crate as rustc compiles it, and nothing here depends on them; see
+[the equivalence page](https://danmcleran.github.io/tinymind-rs/equivalence).
 
 ## License
 
