@@ -291,6 +291,47 @@ format_proofs!(q1_31, i32, 31);
 format_proofs!(q15_1, i16, 1);
 format_proofs!(q1_15, i16, 15);
 
+/// `Saturating::div_int` on `i16` storage: the exact quotient rounded toward
+/// zero, then clamped; by zero, the bound for the dividend's sign (0 for 0).
+/// One format stands for all, since the function does not use `FRAC`. On `i32`
+/// storage the solver runs out of time on the division, so there only
+/// `saturating_sums_clamp`'s "never panics" is proved.
+macro_rules! saturating_div_int_proof {
+    ($name:ident, $q:ident) => {
+        #[kani::proof]
+        fn $name() {
+            use crate::qformat::{Saturating, $q};
+            let x: i16 = kani::any();
+            let n: i32 = kani::any();
+            let r = Saturating($q::<i16, 8>::from_raw(x)).div_int(n).0.raw();
+            if n == 0 {
+                let bound = match x {
+                    1.. => i16::MAX,
+                    0 => 0,
+                    _ => i16::MIN,
+                };
+                assert!(r == bound);
+            } else if x == i16::MIN && n == -1 {
+                // The only quotient that does not fit.
+                assert!(r == i16::MAX);
+            } else if n.unsigned_abs() > 1 << 15 {
+                // Larger than any dividend.
+                assert!(r == 0);
+            } else {
+                // r is x / n rounded toward zero: the only integer whose
+                // remainder is smaller than n and has x's sign (or is 0).
+                let x = i32::from(x);
+                let rem = x - i32::from(r) * n;
+                assert!(rem.abs() < n.abs());
+                assert!(rem == 0 || (rem < 0) == (x < 0));
+            }
+        }
+    };
+}
+
+saturating_div_int_proof!(saturating_div_int_i16, QValue);
+saturating_div_int_proof!(saturating_div_int_round_up_i16, QValueRoundUp);
+
 /// For every input, a table activation returns a value between its first and
 /// last table entries (interpolation never overshoots), and the derivative
 /// formula does not panic.

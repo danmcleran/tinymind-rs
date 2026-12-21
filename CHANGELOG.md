@@ -7,6 +7,17 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- A Kani proof that `Saturating::div_int` on `i16` storage returns the exact
+  quotient, rounded toward zero and clamped, for every input. The README and
+  the site had said that the proofs covered the result of every saturating
+  operation; for division they only showed that it never panics, which is
+  still so for `i32` storage and for `/`. No library code changed.
+- The README and the site's equivalence page mention tinymind-rattle, an
+  experiment that proves some fixed-point operations with Rattle on a copy of
+  this crate.
+
 ## [0.4.8] - 2026-12-20
 
 ### Added
