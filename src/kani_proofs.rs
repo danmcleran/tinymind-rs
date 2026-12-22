@@ -2902,7 +2902,7 @@ mod ssm {
 }
 
 mod tta {
-    use crate::int8::tta::{adapt_channel, scale_q16, shift_round};
+    use crate::int8::tta::{adapt_channel, div_round, scale_q16, shift_round};
     use crate::int8::{
         QPointwiseConv2DPerChannel, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer,
     };
@@ -2928,6 +2928,26 @@ mod tta {
         let rounded = if k == 0 { m } else { (m + (1 << (k - 1))) >> k } as i128;
         let spec = if x < 0 { -rounded } else { rounded };
         assert_eq!(i128::from(shift_round(x, k)), spec);
+    }
+
+    /// `div_round` is `n / d` rounded half away from zero, for every `i32` `n`
+    /// and every `u16` `d` above 0. The calibrator can pass wider values, which
+    /// this doesn't cover. The specification bounds the remainder, so it needs
+    /// no division.
+    #[kani::proof]
+    fn div_round_rounds_half_away() {
+        let (n, d): (i32, u16) = (kani::any(), kani::any());
+        let Some(divisor) = core::num::NonZeroU64::new(u64::from(d)) else {
+            return;
+        };
+        let r = div_round(i64::from(n), divisor);
+        let (n, d) = (i64::from(n), i64::from(d));
+        assert!(r.abs() <= 1 << 32); // so that the products below fit
+        let error = r * d - n;
+        assert!(2 * error.abs() <= d);
+        if 2 * error.abs() == d {
+            assert!((r * d).abs() > n.abs());
+        }
     }
 
     /// The adapted scale is 0 exactly for a non-positive target variance and

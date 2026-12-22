@@ -14,6 +14,9 @@ break the API).
   the site had said that the proofs covered the result of every saturating
   operation; for division they only showed that it never panics, which is
   still so for `i32` storage and for `/`. No library code changed.
+- A Kani proof that the division behind the test-time adaptation calibrator's
+  running averages rounds half away from zero, for every 32-bit dividend and
+  16-bit divisor. No library code changed.
 - The README and the site's equivalence page mention tinymind-rattle, an
   experiment that proves what some functions return, with Rattle on a copy of
   this crate.
