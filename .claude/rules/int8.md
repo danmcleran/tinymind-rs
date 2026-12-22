@@ -8,6 +8,8 @@ paths:
   - "src/int8/**"
   - "tests/weight_blob_sweep.rs"
   - "tests/elementwise_sweep.rs"
+  - "tests/pool_wide_sweep.rs"
+  - "scripts/cpp/pool_wide_sweep.cpp"
   - "scripts/cpp/elementwise_sweep.cpp"
   - "src/int8/resize.rs"
   - "src/int8/matmul.rs"
@@ -940,22 +942,24 @@ global area + 1 (98). Kani `avg_pool16_never_panics`,
 The bench `sweeps-b` image runs the shared sweep, so these lines run on the
 M0/M4 under QEMU too.
 
-**Average pool size check** (2026-12-22, found by the tinymind-rattle proofs):
-the pools sum in `i32`, and nothing bounded the tap count, so large pools
-wrapped (int16 512x512 of 10000 -> -6384; int8 4097x4096 of -128 -> -127).
-`taps_fit` in the inline `const` asserts now refuses more than 16,711,935 taps
-(int8, `n * 128 + n / 2 <= i32::MAX`) or 65,535 (int16, `n * 32768 + n / 2`);
-both bounds are exact. The limits are `u32` and the product `u64`: 16,711,935
-as a `usize` literal does not compile where `usize` is 16 bits. Each of the four
-asserts has a doctest pair (the limit runs, one tap more is `compile_fail`);
-deleting any one assert fails its doctest. No code generated for valid sizes
-changes. The C++
-(`qpool2d.hpp` at `e341404`) has the same bug and a wider `AccumulatorType`
-does not help: all three average loops cast the sum to `int32_t` for
-`detail::roundedDivide` (512x512 int16 of 10000 gives -6384 with `int32_t` and
-with `int64_t`). Written up for a tinymind session (2026-12-22). If the C++ fix
-divides in the accumulator's type, the limit here still stays, as these pools
-always add in `i32`.
+**Average pools past 32 bits** (2026-12-22, found by the tinymind-rattle
+proofs; tinymind #399, `86708c4`): the pools summed in `i32` with nothing
+bounding the tap count, so large pools wrapped (int16 512x512 of 10000 ->
+-6384; int8 4097x4096 of -128 -> -127). PR #235 first refused such sizes at
+compile time; that never shipped. Now `averages_in_32_bits` picks the path in
+an inline `const`: up to 16,711,935 taps (int8, `n * 128 + n / 2 <= i32::MAX`)
+or 65,535 (int16, `n * 32768 + n / 2`), both exact, the old `i32` code, and
+past that `wide_mean` (i64 sum, `tta::div_round`). These are the C++'s
+`PoolSum::DivideFits32` limits, on the window clipped to the input as there. The
+C++ also needs an `AccumType` that holds the sum (`int64_t` past 65,536 int16
+or 16,777,216 int8); Rust has no such parameter. The limits are `u32` and the
+product `u64`, as 16,711,935 does not fit a 16-bit `usize`. Checked by
+`tests/pool_wide_sweep.rs` (golden from `scripts/cpp/pool_wide_sweep.cpp`,
+216 lines, ~12 s in debug; int8 shapes seeded apart so they run in parallel).
+Plants that fail it: either limit one too high, no wide path, a doubled tap
+count, the unpadded clamp order in the padded wide path. Average pools of
+ordinary size compile to the same assembly as 0.4.8 on thumbv6m and thumbv7em
+at opt 3 and s, so the boards were not re-timed.
 
 ## `src/int8/detection.rs` (`int8::detection`, a public module)
 

@@ -1299,6 +1299,26 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test sequence_sweep >/dev/nul
   && same "sequence Rust vs tests/golden/sequence" \
   || { echo "DIFFERENT  sequence Rust vs tests/golden/sequence"; status=1; }
 
+echo "== pool_wide"
+# tinymind's average pools at and past the sizes whose sum fits 32 bits
+# (#399), with an int64_t accumulator; tests/pool_wide_sweep.rs checks the Rust
+# layers against the committed golden.
+mkdir -p "$TMP/pool_wide"
+g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/pool_wide/pool_wide_sweep" \
+  "$ROOT/scripts/cpp/pool_wide_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/pool_wide/pool_wide_sweep" > "$TMP/pool_wide/stdout.txt"
+if cmp -s "$TMP/pool_wide/stdout.txt" "$ROOT/tests/golden/pool_wide/stdout.txt"; then
+  same "pool_wide stdout.txt (C++ vs tests/golden/pool_wide)"
+else
+  echo "DIFFERENT  pool_wide stdout.txt (C++ vs tests/golden/pool_wide)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test pool_wide_sweep >/dev/null 2>&1 \
+  && same "pool_wide Rust vs tests/golden/pool_wide" \
+  || { echo "DIFFERENT  pool_wide Rust vs tests/golden/pool_wide"; status=1; }
+
 echo "== elementwise"
 # tinymind's QSub[Broadcast] (with buildQAddParams), QMinMaxBroadcast,
 # QReduceMax, QArgMax, QPRelu and channel-padding QPad2D (v24.0);

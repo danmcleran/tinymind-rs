@@ -512,7 +512,7 @@ set.
 | `src/int8.rs` | `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qpointwiseconv2d.hpp`, `cpp/qactivations.hpp`, `cpp/qsoftmax_fixedpoint.hpp`: requantizer, int8 dense layer (per-tensor and per-channel), quantized ReLU, activation tables, softmax |
 | `src/int8/conv.rs` | `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpointwiseconv2d.hpp`: int8 2D convolution (per-tensor and per-channel), depthwise and pointwise convolution, with zero-point padding |
 | `src/int8/conv_general.rs` | `cpp/qconvgeneral.hpp`, `cpp/qconvtranspose2d.hpp`: the general int8 convolution with dilation and groups (`QConv2DGeneral`: dilated, grouped, and depthwise with a depth multiplier) and the transposed convolution (`QConvTranspose2D`, TFLite TRANSPOSE_CONV, ONNX ConvTranspose) |
-| `src/int8/pool.rs` | `cpp/qpool2d.hpp`: int8 max, average and global average pooling, max and average optionally padded (TFLite SAME pooling, ONNX padded pools) |
+| `src/int8/pool.rs` | `cpp/qpool2d.hpp`: int8 max, average and global average pooling, max and average optionally padded (TFLite SAME pooling, ONNX padded pools); an average over a map too large for a 32-bit sum is taken in 64 bits |
 | `src/int8/add.rs` | `cpp/qadd.hpp`: int8 elementwise addition (TFLite ADD), for residual connections, also in place over either input, and with a broadcast scalar or per-channel operand (`QAddBroadcast`); subtraction likewise (`QSub`, `QSubBroadcast`, TFLite SUB, the broadcast operand on either side) |
 | `src/int8/fft.rs` | `cpp/qfft1d.hpp`, `buildQFFTTwiddles` in `cpp/include/qcalibration.hpp`: radix-2 FFT on int16 samples with Q1.15 twiddle tables (forward scaled by 1/N, inverse, bin magnitudes), the real-input FFT `QRFft1D` (`QRFFT1D`: N real samples to N/2 + 1 bins with an N/2-point inner transform, from the same tables), and the twiddle-table builder |
 | `src/int8/train.rs` | `cpp/qtrain.hpp`: on-device training of a frozen int8 network: backward passes of the dense, pointwise, convolution and depthwise layers and the max, average and global average pools, SGD steps written back into the int8 weights and `i32` biases (biases only, every weight, or chosen output channels), and the masks that zero the deltas of clamped outputs; deltas in `f32`, `f64` or a Q format |
@@ -854,6 +854,11 @@ the int8 quantization tiers, SIMD backends, and so on.
   shorter than 2^bits, rows that start mid-byte, and both of the C++'s paths
   (the whole tensor decoded, or read one weight at a time above its
   1,024-weight limit).
+- `tests/pool_wide_sweep.rs` checks the int8 and int16 average pools against
+  tinymind (C++)'s over windows at and past the size whose sum always fits
+  32 bits (65,535 int16 or 16,711,935 int8 values): global, windowed and
+  padded, on inputs at the type's limits, near them, random, and with a mean
+  halfway between two integers.
 - `tests/int16x8_sweep.rs` checks the 16x8 layers against tinymind (C++)'s
   int16 paths: the 64-bit requantizer on 20,000 accumulators and parameters
   inside and outside TFLite's contract, dense, convolution, depthwise
@@ -1070,7 +1075,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, vibration_faults, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_autoencoder_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (405 checks today, including
+  example does, runs both sides, and compares every output file (407 checks today, including
   that `data/iris.data`, `data/optdigits.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

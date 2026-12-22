@@ -32,7 +32,9 @@
 //! scales.
 
 use crate::int8::conv::{tap, window_fits};
-use crate::int8::pool::{padding_fits, pool_window, rounded_divide, taps_fit};
+use crate::int8::pool::{
+    averages_in_32_bits, padding_fits, pool_window, rounded_divide, wide_mean,
+};
 use crate::int8::{
     multiply_by_quantized_multiplier, rounding_high_mul_divide_by_pot, saturating_shl,
 };
@@ -860,6 +862,19 @@ fn saturate_pool(v: i32, qmin: i16, qmax: i16) -> i16 {
 /// always fits an `i32`: `n * 32768 + n / 2 <= i32::MAX`.
 const MAX_POOL_TAPS: u32 = 65_535;
 
+/// The clamp of a padded average pool, which tests `qmin` first and stops
+/// there, as the C++ does: with `qmin > qmax` a value below `qmin` gives
+/// `qmin`, where [`saturate_pool`] gives `qmax`.
+fn saturate_pool_low_first(v: i32, qmin: i16, qmax: i16) -> i16 {
+    if v < i32::from(qmin) {
+        qmin
+    } else if v > i32::from(qmax) {
+        qmax
+    } else {
+        v as i16
+    }
+}
+
 /// 16x8 average pooling over `PH` x `PW` windows (C++ `QAvgPool2D<int16_t,
 /// int32_t>`): the int8 [`QAvgPool2D`](crate::int8::QAvgPool2D)'s shapes,
 /// padding and rounding (the sum of the window's input taps, in `i32`,
@@ -870,8 +885,11 @@ const MAX_POOL_TAPS: u32 = 65_535;
 /// but `qmin` for a padded layer's averages below `qmin`, as the two C++
 /// paths clamp in different orders.
 ///
-/// A window has at most 65,535 taps, or the call does not compile: more could
-/// overflow the `i32` sum.
+/// Any size gives the right average: a window of more than 65,535 taps, whose
+/// sum could overflow an `i32`, is added up and divided in an `i64`, which is
+/// slower on a 32-bit core. The size decides it at compile time, so smaller
+/// windows pay nothing. tinymind (C++) does the
+/// same with an `int64_t` accumulator.
 ///
 /// ```
 /// use tinymind::int16x8::QAvgPool2D;
@@ -880,27 +898,6 @@ const MAX_POOL_TAPS: u32 = 65_535;
 /// let mut output = [[[0i16; 1]; 1]; 1];
 /// QAvgPool2D::<2, 2> { qmin: -32768, qmax: 32767 }.forward(&input, &mut output);
 /// assert_eq!(output, [[[0]]]); // 1 / 4 rounds to 0
-/// ```
-///
-/// The largest window compiles, and one more tap does not:
-///
-/// ```
-/// use tinymind::int16x8::QAvgPool2D;
-///
-/// static INPUT: [[[i16; 1]; 257]; 255] = [[[i16::MIN; 1]; 257]; 255];
-/// let mut output = [[[0i16; 1]; 1]; 1];
-/// let pool = QAvgPool2D::<255, 257> { qmin: i16::MIN, qmax: i16::MAX };
-/// pool.forward(&INPUT, &mut output);
-/// assert_eq!(output, [[[i16::MIN]]]);
-/// ```
-///
-/// ```compile_fail
-/// use tinymind::int16x8::QAvgPool2D;
-///
-/// static INPUT: [[[i16; 1]; 256]; 256] = [[[i16::MIN; 1]; 256]; 256];
-/// let mut output = [[[0i16; 1]; 1]; 1];
-/// let pool = QAvgPool2D::<256, 256> { qmin: i16::MIN, qmax: i16::MAX };
-/// pool.forward(&INPUT, &mut output);
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QAvgPool2D<
@@ -951,19 +948,27 @@ impl<
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
                 "QAvgPool2D: the output size does not match the input, window, strides and padding, or the layer is invalid"
-            );
-            assert!(
-                taps_fit(PH, PW, MAX_POOL_TAPS),
-                "QAvgPool2D: the sum of a window this large could overflow an i32"
             )
         };
         let padded = PT | PB | PL | PR != 0;
+        let wide = const { !averages_in_32_bits(PH, H, PW, W, MAX_POOL_TAPS) };
         for (oh, out_row) in output.iter_mut().enumerate() {
             // Unpadded, the window lies inside the input (window_fits).
             let (ih0, ih1) = pool_window(oh, SH, PT, PH, H);
             let rows = input.get(ih0..ih1).unwrap_or(&[]);
             for (ow, out_pixel) in out_row.iter_mut().enumerate() {
                 let (iw0, iw1) = pool_window(ow, SW, PL, PW, W);
+                if wide {
+                    for (c, out) in out_pixel.iter_mut().enumerate() {
+                        let avg = wide_mean(rows, (iw0, iw1), c);
+                        *out = if padded {
+                            saturate_pool_low_first(avg, self.qmin, self.qmax)
+                        } else {
+                            saturate_pool(avg, self.qmin, self.qmax)
+                        };
+                    }
+                    continue;
+                }
                 // Unpadded, the C++ divides by the window's area cast to
                 // int32_t; padded, by the clipped window's tap count.
                 let count = if padded {
@@ -981,14 +986,10 @@ impl<
                 }
                 for (out, &sum) in out_pixel.iter_mut().zip(&sums) {
                     let avg = rounded_divide(sum, count);
-                    *out = if !padded {
-                        saturate_pool(avg, self.qmin, self.qmax)
-                    } else if avg < i32::from(self.qmin) {
-                        self.qmin
-                    } else if avg > i32::from(self.qmax) {
-                        self.qmax
+                    *out = if padded {
+                        saturate_pool_low_first(avg, self.qmin, self.qmax)
                     } else {
-                        avg as i16
+                        saturate_pool(avg, self.qmin, self.qmax)
                     };
                 }
             }
@@ -998,24 +999,8 @@ impl<
 
 /// 16x8 global average pooling: one value per channel, the mean over every
 /// pixel, rounded and clamped as in [`QAvgPool2D`] (C++
-/// `QGlobalAvgPool2D<int16_t, int32_t>`). The input has at most 65,535 pixels,
-/// or the call does not compile: more could overflow the `i32` sum.
-///
-/// ```
-/// use tinymind::int16x8::QGlobalAvgPool2D;
-///
-/// static INPUT: [[[i16; 1]; 257]; 255] = [[[i16::MIN; 1]; 257]; 255];
-/// let pool = QGlobalAvgPool2D { qmin: -32768, qmax: 32767 };
-/// assert_eq!(pool.forward(&INPUT), [i16::MIN]);
-/// ```
-///
-/// ```compile_fail
-/// use tinymind::int16x8::QGlobalAvgPool2D;
-///
-/// static INPUT: [[[i16; 1]; 256]; 256] = [[[i16::MIN; 1]; 256]; 256];
-/// let pool = QGlobalAvgPool2D { qmin: -32768, qmax: 32767 };
-/// pool.forward(&INPUT);
-/// ```
+/// `QGlobalAvgPool2D<int16_t, int32_t>`). Any size gives the right average, as
+/// there.
 #[derive(Clone, Copy, Debug)]
 pub struct QGlobalAvgPool2D {
     /// Lowest output value.
@@ -1034,12 +1019,15 @@ impl QGlobalAvgPool2D {
             assert!(
                 H > 0 && W > 0 && C > 0,
                 "QGlobalAvgPool2D: every size must be above zero"
-            );
-            assert!(
-                taps_fit(H, W, MAX_POOL_TAPS),
-                "QGlobalAvgPool2D: the sum of an input this large could overflow an i32"
             )
         };
+        if const { !averages_in_32_bits(H, H, W, W, MAX_POOL_TAPS) } {
+            let mut output = [0i16; C];
+            for (c, out) in output.iter_mut().enumerate() {
+                *out = saturate_pool(wide_mean(input, (0, W), c), self.qmin, self.qmax);
+            }
+            return output;
+        }
         let area = const { H.wrapping_mul(W) as i32 };
         let mut sums = [0i32; C];
         for pixel in input.iter().flatten() {
