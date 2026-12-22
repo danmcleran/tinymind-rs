@@ -110,7 +110,9 @@ pub(crate) fn normalize_distance(d2: u64, inv: u32) -> u64 {
 }
 
 /// `round(a / b)` for `b > 0`, ties away from zero. A divisor that is not
-/// positive (never passed) gives 0 instead of panicking.
+/// positive (never passed) gives 0 instead of panicking. Exact while
+/// `|a| + b / 2` fits an `i32`; past that (never passed) the sum saturates,
+/// and the result can be one or more too close to zero.
 pub(crate) fn rounded_divide(a: i32, b: i32) -> i32 {
     if b <= 0 {
         return 0;

@@ -32,7 +32,7 @@
 //! scales.
 
 use crate::int8::conv::{tap, window_fits};
-use crate::int8::pool::{padding_fits, pool_window, rounded_divide};
+use crate::int8::pool::{padding_fits, pool_window, rounded_divide, taps_fit};
 use crate::int8::{
     multiply_by_quantized_multiplier, rounding_high_mul_divide_by_pot, saturating_shl,
 };
@@ -856,6 +856,10 @@ fn saturate_pool(v: i32, qmin: i16, qmax: i16) -> i16 {
     v as i16
 }
 
+/// The most taps whose int16 sum, with half of their count added to round it,
+/// always fits an `i32`: `n * 32768 + n / 2 <= i32::MAX`.
+const MAX_POOL_TAPS: u32 = 65_535;
+
 /// 16x8 average pooling over `PH` x `PW` windows (C++ `QAvgPool2D<int16_t,
 /// int32_t>`): the int8 [`QAvgPool2D`](crate::int8::QAvgPool2D)'s shapes,
 /// padding and rounding (the sum of the window's input taps, in `i32`,
@@ -866,6 +870,9 @@ fn saturate_pool(v: i32, qmin: i16, qmax: i16) -> i16 {
 /// but `qmin` for a padded layer's averages below `qmin`, as the two C++
 /// paths clamp in different orders.
 ///
+/// A window has at most 65,535 taps, or the call does not compile: more could
+/// overflow the `i32` sum.
+///
 /// ```
 /// use tinymind::int16x8::QAvgPool2D;
 ///
@@ -873,6 +880,27 @@ fn saturate_pool(v: i32, qmin: i16, qmax: i16) -> i16 {
 /// let mut output = [[[0i16; 1]; 1]; 1];
 /// QAvgPool2D::<2, 2> { qmin: -32768, qmax: 32767 }.forward(&input, &mut output);
 /// assert_eq!(output, [[[0]]]); // 1 / 4 rounds to 0
+/// ```
+///
+/// The largest window compiles, and one more tap does not:
+///
+/// ```
+/// use tinymind::int16x8::QAvgPool2D;
+///
+/// static INPUT: [[[i16; 1]; 257]; 255] = [[[i16::MIN; 1]; 257]; 255];
+/// let mut output = [[[0i16; 1]; 1]; 1];
+/// let pool = QAvgPool2D::<255, 257> { qmin: i16::MIN, qmax: i16::MAX };
+/// pool.forward(&INPUT, &mut output);
+/// assert_eq!(output, [[[i16::MIN]]]);
+/// ```
+///
+/// ```compile_fail
+/// use tinymind::int16x8::QAvgPool2D;
+///
+/// static INPUT: [[[i16; 1]; 256]; 256] = [[[i16::MIN; 1]; 256]; 256];
+/// let mut output = [[[0i16; 1]; 1]; 1];
+/// let pool = QAvgPool2D::<256, 256> { qmin: i16::MIN, qmax: i16::MAX };
+/// pool.forward(&INPUT, &mut output);
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QAvgPool2D<
@@ -923,6 +951,10 @@ impl<
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
                 "QAvgPool2D: the output size does not match the input, window, strides and padding, or the layer is invalid"
+            );
+            assert!(
+                taps_fit(PH, PW, MAX_POOL_TAPS),
+                "QAvgPool2D: the sum of a window this large could overflow an i32"
             )
         };
         let padded = PT | PB | PL | PR != 0;
@@ -966,7 +998,24 @@ impl<
 
 /// 16x8 global average pooling: one value per channel, the mean over every
 /// pixel, rounded and clamped as in [`QAvgPool2D`] (C++
-/// `QGlobalAvgPool2D<int16_t, int32_t>`).
+/// `QGlobalAvgPool2D<int16_t, int32_t>`). The input has at most 65,535 pixels,
+/// or the call does not compile: more could overflow the `i32` sum.
+///
+/// ```
+/// use tinymind::int16x8::QGlobalAvgPool2D;
+///
+/// static INPUT: [[[i16; 1]; 257]; 255] = [[[i16::MIN; 1]; 257]; 255];
+/// let pool = QGlobalAvgPool2D { qmin: -32768, qmax: 32767 };
+/// assert_eq!(pool.forward(&INPUT), [i16::MIN]);
+/// ```
+///
+/// ```compile_fail
+/// use tinymind::int16x8::QGlobalAvgPool2D;
+///
+/// static INPUT: [[[i16; 1]; 256]; 256] = [[[i16::MIN; 1]; 256]; 256];
+/// let pool = QGlobalAvgPool2D { qmin: -32768, qmax: 32767 };
+/// pool.forward(&INPUT);
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QGlobalAvgPool2D {
     /// Lowest output value.
@@ -985,6 +1034,10 @@ impl QGlobalAvgPool2D {
             assert!(
                 H > 0 && W > 0 && C > 0,
                 "QGlobalAvgPool2D: every size must be above zero"
+            );
+            assert!(
+                taps_fit(H, W, MAX_POOL_TAPS),
+                "QGlobalAvgPool2D: the sum of an input this large could overflow an i32"
             )
         };
         let area = const { H.wrapping_mul(W) as i32 };
