@@ -114,10 +114,12 @@ Fixed-point arithmetic makes this demanding. A multiply truncates, so `(a * b) *
 
 ## An experiment with Rattle
 
-Separately from the checks above, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a rewritten and annotated copy of version 0.4.8 with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. It proves that fixed-point addition and subtraction, and `Saturating`'s `mul_int` and `div_int`, never panic and return the exact result, wrapped or clamped, for any number of fractional bits.
+Separately from the checks above, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a rewritten and annotated copy of version 0.4.8 with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. It proves what about a fifth of the functions return, for every input that their contracts allow. Among them are the fixed-point arithmetic and square root, for any number of fractional bits; the int8 and int16 requantizers; most int8 layers (dense, convolution, pooling, normalization, addition and others) and the 16x8 ones, for any size; the 4-bit and palettized layers; decision trees; glibc's `rand`; and that `InferencePerceptron` gives the outputs of the network it was made from, if its activations always give the same output for the same input. [What is proved](https://danmcleran.github.io/tinymind-rattle/what-is-proved) states each contract and what it leaves out.
+
+The proofs of the average pools found a bug here: the sum of a very large window or map could overflow its `i32` and give a wrong average. Such sizes no longer compile.
 
 Know what that does and does not say:
 
-- The proofs cover that copy, compiled by Rattle for x86-64 Linux, not the crate as rustc compiles it for your target.
+- The proofs cover that copy, compiled by Rattle for x86-64 Linux, not the crate as rustc compiles it for your target. Some loops there were rewritten by hand, and nothing proves that the rewrites keep the behaviour; the same unit tests pass on both.
 - For the rest of the crate, "proved" there means memory safe, not that the results are right. This crate forbids `unsafe` code, so rustc already checks most of that.
 - Rattle is unmaintained and lists known holes of its own. The proofs are not part of this crate's CI, and nothing here depends on them.

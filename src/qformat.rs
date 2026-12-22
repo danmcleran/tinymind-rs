@@ -741,8 +741,8 @@ mod tests {
         }
         assert_eq!(Q16_16::from_int(9).sqrt(), Q16_16::from_int(3));
         assert_eq!(Q16_16::from_int(-9).sqrt(), Q16_16::ZERO);
-        // Formats with one integer bit: the root of a value near 1 is near 1 and
-        // does not fit; it wraps as the C++ static_cast does, without panicking.
+        // Formats with one integer bit: the root of a value near 1 is near 1, and
+        // rounded down it still fits, so the narrowing never truncates.
         let _ = QValue::<i32, 31>::from_raw(i32::MAX).sqrt();
         let _ = QValue::<i16, 15>::from_raw(i16::MAX).sqrt();
     }

@@ -15,8 +15,20 @@ break the API).
   operation; for division they only showed that it never panics, which is
   still so for `i32` storage and for `/`. No library code changed.
 - The README and the site's equivalence page mention tinymind-rattle, an
-  experiment that proves some fixed-point operations with Rattle on a copy of
+  experiment that proves what some functions return, with Rattle on a copy of
   this crate.
+- The documentation of a private function, `rounded_divide` in the anomaly
+  scores, says where its result is not exact. No result of the crate changes.
+
+### Fixed
+
+- The average pools (`QAvgPool2D` and `QGlobalAvgPool2D`, in `int8` and in
+  `int16x8`) no longer compile for a window or a map whose sum could overflow
+  the `i32` it is added up in: more than 16,711,935 values for int8 or 65,535
+  for int16. Until now they compiled, and could silently return a wrong
+  average: `int16x8::QGlobalAvgPool2D` over 512 x 512 values of 10000 gave
+  -6384. Smaller pools are unchanged. A larger pool stops compiling even where
+  its values were small enough to add up. Found by the tinymind-rattle proofs.
 
 ## [0.4.8] - 2026-12-20
 

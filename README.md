@@ -1156,9 +1156,10 @@ the int8 quantization tiers, SIMD backends, and so on.
 Separately from these checks, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle),
 builds a rewritten and annotated copy of version 0.4.8 with
 [Rattle](https://github.com/anthropics/rattle), a research-preview verified
-language from Anthropic, and proves some of the fixed-point operations correct
-for any number of fractional bits. The proofs cover that copy on x86-64 Linux,
-not this crate as rustc compiles it, and nothing here depends on them; see
+language from Anthropic, and proves what about a fifth of its functions return,
+among them the fixed-point arithmetic and most of the integer layers. The
+proofs cover that copy on x86-64 Linux, not this crate as rustc compiles it,
+and nothing here depends on them; see
 [the equivalence page](https://danmcleran.github.io/tinymind-rs/equivalence).
 
 ## License

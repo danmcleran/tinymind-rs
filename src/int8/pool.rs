@@ -191,6 +191,18 @@ impl<
     }
 }
 
+/// The most taps whose int8 sum, with half of their count added to round it,
+/// always fits an `i32`: `n * 128 + n / 2 <= i32::MAX`.
+const MAX_TAPS: usize = 16_711_935;
+
+/// Whether `h * w` is at most `max`.
+pub(crate) const fn taps_fit(h: usize, w: usize, max: usize) -> bool {
+    match h.checked_mul(w) {
+        Some(taps) => taps <= max,
+        None => false,
+    }
+}
+
 /// Average pooling over `PH` x `PW` windows at strides `SH`, `SW` (default: the
 /// window size), with `PT`, `PB`, `PL` and `PR` rows and columns of padding
 /// (default none): the sum of the window's input taps divided by their
@@ -204,6 +216,9 @@ impl<
 /// With `qmin > qmax` (an empty range) the result is `qmax` without
 /// padding but `qmin` for a padded layer's averages below `qmin`, as the two
 /// C++ paths clamp in different orders.
+///
+/// A window has at most 16,711,935 taps, or the call does not compile: more
+/// could overflow the `i32` sum.
 #[derive(Clone, Copy, Debug)]
 pub struct QAvgPool2D<
     const PH: usize,
@@ -251,6 +266,10 @@ impl<
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
                 "QAvgPool2D: the output size does not match the input, window, strides and padding, or the layer is invalid"
+            );
+            assert!(
+                taps_fit(PH, PW, MAX_TAPS),
+                "QAvgPool2D: the sum of a window this large could overflow an i32"
             )
         };
         if PT | PB | PL | PR != 0 {
@@ -316,6 +335,7 @@ impl<
 /// Global average pooling: one value per channel, the mean over every pixel,
 /// rounded and clamped as in [`QAvgPool2D`] (C++ `QGlobalAvgPool2D`). Its
 /// output can feed a dense head in place of a large flatten-to-dense layer.
+/// The input has at most 16,711,935 pixels, or the call does not compile.
 #[derive(Clone, Copy, Debug)]
 pub struct QGlobalAvgPool2D {
     /// Lowest output value.
@@ -334,6 +354,10 @@ impl QGlobalAvgPool2D {
             assert!(
                 H > 0 && W > 0 && C > 0,
                 "QGlobalAvgPool2D: every size must be above zero"
+            );
+            assert!(
+                taps_fit(H, W, MAX_TAPS),
+                "QGlobalAvgPool2D: the sum of an input this large could overflow an i32"
             )
         };
         let area = const { H.wrapping_mul(W) as i32 };

@@ -940,6 +940,15 @@ global area + 1 (98). Kani `avg_pool16_never_panics`,
 The bench `sweeps-b` image runs the shared sweep, so these lines run on the
 M0/M4 under QEMU too.
 
+**Average pool size check** (2026-12-22, found by the tinymind-rattle proofs):
+the pools sum in `i32`, and nothing bounded the tap count, so large pools
+wrapped (int16 512x512 of 10000 -> -6384; int8 4097x4096 of -128 -> -127).
+`taps_fit` in the inline `const` asserts now refuses more than 16,711,935 taps
+(int8, `n * 128 + n / 2 <= i32::MAX`) or 65,535 (int16, `n * 32768 + n / 2`);
+both bounds are exact. No code generated for valid sizes changes. The C++
+leaves this to the caller (`qpool2d.hpp`: pick an `AccumulatorType` wide
+enough), so there the same sizes with an `int32_t` accumulator are not caught.
+
 ## `src/int8/detection.rs` (`int8::detection`, a public module)
 
 C++ source: `cpp/qdetection.hpp` (tinymind #331, #333; v22.0)
