@@ -858,7 +858,7 @@ fn saturate_pool(v: i32, qmin: i16, qmax: i16) -> i16 {
 
 /// The most taps whose int16 sum, with half of their count added to round it,
 /// always fits an `i32`: `n * 32768 + n / 2 <= i32::MAX`.
-const MAX_POOL_TAPS: usize = 65_535;
+const MAX_POOL_TAPS: u32 = 65_535;
 
 /// 16x8 average pooling over `PH` x `PW` windows (C++ `QAvgPool2D<int16_t,
 /// int32_t>`): the int8 [`QAvgPool2D`](crate::int8::QAvgPool2D)'s shapes,
@@ -880,6 +880,27 @@ const MAX_POOL_TAPS: usize = 65_535;
 /// let mut output = [[[0i16; 1]; 1]; 1];
 /// QAvgPool2D::<2, 2> { qmin: -32768, qmax: 32767 }.forward(&input, &mut output);
 /// assert_eq!(output, [[[0]]]); // 1 / 4 rounds to 0
+/// ```
+///
+/// The largest window compiles, and one more tap does not:
+///
+/// ```
+/// use tinymind::int16x8::QAvgPool2D;
+///
+/// static INPUT: [[[i16; 1]; 257]; 255] = [[[i16::MIN; 1]; 257]; 255];
+/// let mut output = [[[0i16; 1]; 1]; 1];
+/// let pool = QAvgPool2D::<255, 257> { qmin: i16::MIN, qmax: i16::MAX };
+/// pool.forward(&INPUT, &mut output);
+/// assert_eq!(output, [[[i16::MIN]]]);
+/// ```
+///
+/// ```compile_fail
+/// use tinymind::int16x8::QAvgPool2D;
+///
+/// static INPUT: [[[i16; 1]; 256]; 256] = [[[i16::MIN; 1]; 256]; 256];
+/// let mut output = [[[0i16; 1]; 1]; 1];
+/// let pool = QAvgPool2D::<256, 256> { qmin: i16::MIN, qmax: i16::MAX };
+/// pool.forward(&INPUT, &mut output);
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QAvgPool2D<

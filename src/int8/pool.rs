@@ -193,12 +193,13 @@ impl<
 
 /// The most taps whose int8 sum, with half of their count added to round it,
 /// always fits an `i32`: `n * 128 + n / 2 <= i32::MAX`.
-const MAX_TAPS: usize = 16_711_935;
+const MAX_TAPS: u32 = 16_711_935;
 
-/// Whether `h * w` is at most `max`.
-pub(crate) const fn taps_fit(h: usize, w: usize, max: usize) -> bool {
-    match h.checked_mul(w) {
-        Some(taps) => taps <= max,
+/// Whether `h * w` is at most `max`. The limit is a `u32` and the product a
+/// `u64`, as the int8 limit does not fit a 16-bit `usize`.
+pub(crate) const fn taps_fit(h: usize, w: usize, max: u32) -> bool {
+    match (h as u64).checked_mul(w as u64) {
+        Some(taps) => taps <= max as u64,
         None => false,
     }
 }
@@ -219,6 +220,27 @@ pub(crate) const fn taps_fit(h: usize, w: usize, max: usize) -> bool {
 ///
 /// A window has at most 16,711,935 taps, or the call does not compile: more
 /// could overflow the `i32` sum.
+///
+/// The largest window compiles, and one more tap does not:
+///
+/// ```
+/// use tinymind::int8::QAvgPool2D;
+///
+/// static INPUT: [[[i8; 1]; 65537]; 255] = [[[i8::MIN; 1]; 65537]; 255];
+/// let mut output = [[[0i8; 1]; 1]; 1];
+/// let pool = QAvgPool2D::<255, 65537> { qmin: i8::MIN, qmax: i8::MAX };
+/// pool.forward(&INPUT, &mut output);
+/// assert_eq!(output, [[[i8::MIN]]]);
+/// ```
+///
+/// ```compile_fail
+/// use tinymind::int8::QAvgPool2D;
+///
+/// static INPUT: [[[i8; 1]; 65281]; 256] = [[[i8::MIN; 1]; 65281]; 256];
+/// let mut output = [[[0i8; 1]; 1]; 1];
+/// let pool = QAvgPool2D::<256, 65281> { qmin: i8::MIN, qmax: i8::MAX };
+/// pool.forward(&INPUT, &mut output);
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QAvgPool2D<
     const PH: usize,
@@ -336,6 +358,22 @@ impl<
 /// rounded and clamped as in [`QAvgPool2D`] (C++ `QGlobalAvgPool2D`). Its
 /// output can feed a dense head in place of a large flatten-to-dense layer.
 /// The input has at most 16,711,935 pixels, or the call does not compile.
+///
+/// ```
+/// use tinymind::int8::QGlobalAvgPool2D;
+///
+/// static INPUT: [[[i8; 1]; 65537]; 255] = [[[i8::MIN; 1]; 65537]; 255];
+/// let pool = QGlobalAvgPool2D { qmin: -128, qmax: 127 };
+/// assert_eq!(pool.forward(&INPUT), [i8::MIN]);
+/// ```
+///
+/// ```compile_fail
+/// use tinymind::int8::QGlobalAvgPool2D;
+///
+/// static INPUT: [[[i8; 1]; 65281]; 256] = [[[i8::MIN; 1]; 65281]; 256];
+/// let pool = QGlobalAvgPool2D { qmin: -128, qmax: 127 };
+/// pool.forward(&INPUT);
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QGlobalAvgPool2D {
     /// Lowest output value.
