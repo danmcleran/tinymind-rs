@@ -32,7 +32,7 @@ It writes the same files the C++ example writes, byte for byte, and exits with s
 
 ![Band energies of the test recording, the fault probability from step() against the fault's severity, and the RAM of forward() and step()]({{ site.baseurl }}/assets/plots/tflite_streaming_int8.png)
 
-All 1,536 outputs of `step` and of `forward` (768 windows, two outputs each) equal TFLite Micro's. The model raises no alarm on the 269 healthy windows and flags 415 of the 499 faulty ones; the first alarm comes at 6.04 s (severity 1%), and the first alarm that holds for half a second at 8.16 s (severity 27%). `forward` needs a 512-byte window and an 896-byte arena; `step` a 16-byte frame, a 24-byte arena and 560 bytes of state. Both read the same 1,936 bytes of weights.
+All 1,536 outputs of `step` and of `forward` (768 windows, two outputs each) equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)). The model raises no alarm on the 269 healthy windows and flags 415 of the 499 faulty ones; the first alarm comes at 6.04 s (severity 1%), and the first alarm that holds for half a second at 8.16 s (severity 27%). `forward` needs a 512-byte window and an 896-byte arena; `step` a 16-byte frame, a 24-byte arena and 560 bytes of state. Both read the same 1,936 bytes of weights.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 

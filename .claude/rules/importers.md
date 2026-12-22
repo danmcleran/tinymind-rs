@@ -151,7 +151,11 @@ depthwise, dense (gain, no-bias, per-channel), add, pools, mean, softmax
 beta, logistic, tanh, relu, reshape, strides, RELU6 / RELU_N1_TO_1, float
 I/O); Rust arena + one local form vs the C++ importer's model.hpp (run from
 ../tinymind with -I -B, so no __pycache__ there) built with g++; TFLM when
-`tflite_micro` imports. The pip wheel `tflite-micro` (0.dev20261124174608)
+`tflite_micro` imports. **Pin `tflite-micro==0.dev20261214014540`:** TFLM
+rounds its rescaling once by default since 2026-12-16 (tflite-micro #3933;
+tinymind #400), we and the C++ round twice. With 0.dev20261217182104, 19 of
+the 33 models differ (all = C++), the front end test still passes; with the
+pin both tests pass (2026-12-22). The wheel
 is cp312 only; the scratch venv is 3.12, CI's is not (the C++ CI does not
 run its TFLM tests either). LiteRT BUILTIN_REF is not a reference: its
 per-channel FULLY_CONNECTED rounds 1 of 64 outputs differently from TFLM

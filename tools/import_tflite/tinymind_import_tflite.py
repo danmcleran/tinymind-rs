@@ -29,7 +29,8 @@ produces (tools/import_onnx), and that importer's Rust back end writes a
 an activation arena planned by tinymind (C++)'s planner, and
 `forward(&Input, &mut Arena) -> Output`. The module computes what tinymind
 (C++)'s generated model.hpp computes for the same file, which is what TensorFlow
-Lite for Microcontrollers computes, bit for bit.
+Lite for Microcontrollers computes, bit for bit, when it is built with double
+rounding (README.md, "Rounding").
 
 Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
 code, unchanged (scripts/compare-with-cpp.sh checks it): the TFLite Micro

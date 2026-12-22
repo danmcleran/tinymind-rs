@@ -34,7 +34,7 @@ It writes the same files the C++ example writes, byte for byte, and exits with s
 
 ![Test confusion matrix and the two squeeze-excite gates per digit]({{ site.baseurl }}/assets/plots/tflite_mobilenet_v3_int8.png)
 
-All 17,970 outputs equal TFLite Micro's. The model reads 98.39% of the test digits correctly, as TFLite Micro does (the float Keras model: 98.27%), and gives the Keras model's class on 1,795 of 1,797 digits.
+All 17,970 outputs equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)). The model reads 98.39% of the test digits correctly, as TFLite Micro does (the float Keras model: 98.27%), and gives the Keras model's class on 1,795 of 1,797 digits.
 
 On the right are the two squeeze-excite gates: for each digit, the mean value each channel's gate takes (0 shuts the channel, 1 passes it), minus that channel's mean over all digits. The first gate, after the stride-2 depthwise layer, barely depends on the digit: its per-digit means stay between 0.41 and 0.56. The second, after the 5x5 depthwise layer, does: its means run from 0.22 to 0.81, and single channels open or close by up to 0.25 for one digit.
 

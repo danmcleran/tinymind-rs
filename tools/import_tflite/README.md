@@ -6,8 +6,9 @@ Two tools that turn an int8 (or, the importer, a 16x8) TensorFlow Lite model int
 - `tinymind_import_tflite.py`, the **TFLite importer**: a port of
   tinymind (C++)'s [`apps/import_tflite`](https://github.com/danmcleran/tinymind/tree/master/apps/import_tflite).
   It writes the model into one activation arena planned by tinymind (C++)'s
-  planner, and computes what TensorFlow Lite for Microcontrollers computes,
-  bit for bit. Use this one.
+  planner, and computes what TensorFlow Lite for Microcontrollers (TFLite
+  Micro) computes, bit for bit, when TFLite Micro is built with double
+  rounding (see [Rounding](#rounding)). Use this one.
 - `tflite_translator.py`, the **TFLite translator**: a port of tinymind (C++)'s
   MLPerf benchmark translator. The board benchmark's MLPerf Tiny
   keyword-spotting and ResNet-8 models come from it.
@@ -216,6 +217,32 @@ time layers or trace activations, and `forward_layer(i, &input, &mut arena,
 ticks of a scheduler. `forward` passes `NoHook`, which compiles away. These
 come from the ONNX importer's back end, so its arena modules have them too.
 
+### Rounding
+
+TFLite Micro rescales an `i32` accumulator by a multiplier and a shift. Until
+2026-12-16 it rounded twice by default, once after the multiplication and once
+after the shift. [tflite-micro #3933](https://github.com/tensorflow/tflite-micro/pull/3933)
+made it round once. This crate, like tinymind (C++), rounds twice, so "equal to
+TFLite Micro's" in this repository means a TFLite Micro built that way:
+
+- the pip package up to `tflite-micro==0.dev20261214014540`;
+- its source before that change, or later source built with
+  `TFLITE_SINGLE_ROUNDING=0` (Makefile), `-DTFLM_SINGLE_ROUNDING=OFF` (CMake)
+  or `--//tensorflow/lite/micro:with_single_rounding=False` (Bazel).
+
+Some int8 outputs differ from those of a TFLite Micro that rounds once: with
+`tflite-micro==0.dev20261217182104`, 19 of the 33 models that
+`test_import_tflite.py` compares give at least one different output, so the
+test fails. The audio front end is not affected: `test_import_frontend.py`
+passes with both packages.
+
+To compare with TFLite Micro, install the last package that rounds twice, in a
+virtual environment with Python 3.12:
+
+```bash
+pip install numpy tflite==2.18.0 flatbuffers==25.12.19 tflite-micro==0.dev20261214014540
+```
+
 ### Streaming
 
 With `--streaming`, a model whose layers slide along one axis (time) with
@@ -257,7 +284,8 @@ softmax covers more than one frame.
   cut), imports each with this importer (arena and local-buffer forms) and
   with tinymind (C++)'s, whose `model.hpp` it builds with g++, and requires
   every output byte to be equal. With the `tflite-micro` package installed
-  (TFLite Micro's Python interpreter; its wheels need Python 3.12) it also
+  (TFLite Micro's Python interpreter; its wheels need Python 3.12, and it must
+  be a build that rounds twice, see [Rounding](#rounding)) it also
   requires TFLite Micro's outputs, as tinymind (C++)'s own test does (locally:
   CI has no Python 3.12). TensorFlow Lite's reference kernels (LiteRT) are not
   the reference: on these models its per-channel `FULLY_CONNECTED` rounds one
@@ -426,7 +454,8 @@ the Rust back end replaces the C++ one.
 which translates the MLPerf Tiny reference models into tinymind (C++)'s layers,
 with a Rust back end. The arithmetic is tinymind (C++)'s, unchanged: requantizer
 multipliers are derived from the model's float scales as TFLite Micro derives
-them, so the module computes the same integers as tinymind (C++) and TFLM.
+them, so the module computes the same integers as tinymind (C++) and TFLite
+Micro (built with double rounding, see [Rounding](#rounding)).
 
 Needs Python 3.10+, numpy and the `tflite` package (flatbuffer bindings of the
 TFLite schema; no TensorFlow):

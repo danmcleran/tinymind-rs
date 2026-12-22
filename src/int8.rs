@@ -381,9 +381,13 @@
 //!
 //! Results match tinymind (C++) bit for bit, and through it TFLite's reference
 //! kernels for the layers TFLite has (the recurrent cells' table-based gates
-//! are tinymind (C++)'s own, not TFLite's integer LSTM kernel). Where the C++ would hit undefined behaviour
-//! (an `i32` accumulator overflow, a shift out of its documented range), this
-//! port wraps or clamps instead, so every function is total and none panics.
+//! are tinymind (C++)'s own, not TFLite's integer LSTM kernel). TFLite Micro
+//! rounded twice when rescaling by a multiplier and a shift, as this module
+//! does, until 2026-12-16; it now rounds once by default, so some outputs
+//! differ from it unless it is built with `TFLITE_SINGLE_ROUNDING=0`. Where the
+//! C++ would hit undefined behaviour (an `i32` accumulator overflow, a shift
+//! out of its documented range), this port wraps or clamps instead, so every
+//! function is total and none panics.
 
 pub(crate) mod add;
 pub(crate) mod anomaly;

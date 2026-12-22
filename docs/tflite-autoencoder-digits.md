@@ -46,7 +46,7 @@ It writes the same files the C++ example writes, byte for byte, and exits with s
 
 ![Three images of each set beside the model's copies, the score distributions with the alarm threshold, the AUROC of the three detectors, and the alarm rate over a stream]({{ site.baseurl }}/assets/plots/tflite_autoencoder_digits_int8.png)
 
-The outputs of all 4,500 images equal TFLite Micro's. AUROC is the chance that an anomaly scores above a normal image:
+The outputs of all 4,500 images equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)). AUROC is the chance that an anomaly scores above a normal image:
 
 | AUROC | unseen digit | lost columns | inverted patch | pixel noise |
 |---|---:|---:|---:|---:|
