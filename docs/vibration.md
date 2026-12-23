@@ -1,7 +1,7 @@
 ---
 title: Vibration anomaly detection
 layout: default
-nav_order: 16
+nav_order: 17
 ---
 
 # Vibration anomaly detection example

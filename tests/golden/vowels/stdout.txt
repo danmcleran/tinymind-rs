@@ -1,0 +1,20 @@
+Loaded 270 train / 370 test utterances.
+Training Elman network offline (double, 60 epochs)...
+  epoch  0  train MSE 0.0869751
+  epoch  5  train MSE 0.0222823
+  epoch 10  train MSE 0.0134154
+  epoch 15  train MSE 0.0104032
+  epoch 20  train MSE 0.00823411
+  epoch 25  train MSE 0.0087344
+  epoch 30  train MSE 0.00721958
+  epoch 35  train MSE 0.00613825
+  epoch 40  train MSE 0.00530859
+  epoch 45  train MSE 0.00399207
+  epoch 50  train MSE 0.00475023
+  epoch 55  train MSE 0.00388873
+  epoch 59  train MSE 0.00428259
+Test accuracy (370 utterances, 9 speakers):
+  float64  accuracy 92.97%  weights 4936 bytes
+  Q16.16   accuracy 92.97%  weights 2468 bytes  clipped 0/617
+  Q8.8     accuracy 92.97%  weights 1234 bytes  clipped 0/617
+Results written to vowels_loss.csv, vowels_accuracy.csv, vowels_confusion.csv

@@ -14,6 +14,13 @@
   which the `optical_digits` example reads; `scripts/compare-with-cpp.sh`
   checks that the copies still match. They are left out of the published
   crate (`exclude` in `Cargo.toml`): 828 KB, too large to ship to every user.
+- `ae.train`, `ae.test`: the [Japanese Vowels dataset](https://archive.ics.uci.edu/dataset/128/japanese+vowels)
+  (M. Kudo, J. Toyama and M. Shimbo, 1999; UCI Machine Learning Repository,
+  [doi:10.24432/C5NS47](https://doi.org/10.24432/C5NS47)), licensed
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Byte-for-byte
+  copies of tinymind (C++)'s `examples/elman_vowels/ae.train` and `.test`,
+  which the `elman_vowels` example reads; `scripts/compare-with-cpp.sh` checks
+  that the copies still match. Left out of the published crate: 1.1 MB.
 - `ENB2012_data.csv`: the [Energy Efficiency dataset](https://archive.ics.uci.edu/dataset/242/energy+efficiency)
   (A. Tsanas and A. Xifara, 2012; UCI Machine Learning Repository,
   [doi:10.24432/C51307](https://doi.org/10.24432/C51307)), licensed

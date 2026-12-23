@@ -1,0 +1,4 @@
+format,bits,accuracy,weight_bytes,clipped_weights
+float64,64,92.973,4936,0
+Q16.16,32,92.973,2468,0
+Q8.8,16,92.973,1234,0

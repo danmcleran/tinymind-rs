@@ -1,7 +1,7 @@
 ---
 title: Transformers (int8)
 layout: default
-nav_order: 20
+nav_order: 21
 ---
 
 # Int8 transformers

@@ -51,6 +51,7 @@ PORTED=(
   examples/har_activity
   examples/air_quality
   examples/elman_temporal_xor
+  examples/elman_vowels
   examples/gru_xor
   examples/lstm_sinusoid
   examples/lstm_sinusoid_float

@@ -41,11 +41,11 @@ How the port is checked against the C++ build, and where Rust's safety guarantee
 
 ## Status
 
-tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. It covers what thirty-five of tinymind (C++)'s examples use:
+tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit for bit against it. It covers what thirty-six of tinymind (C++)'s examples use:
 
 - **Classic networks:** XOR, iris, handwritten digits, energy efficiency.
 - **Reinforcement learning:** the Q-learning maze and its deep Q-network version.
-- **Recurrent networks:** LSTM activity recognition and air-quality forecasting, sinusoid prediction, an Elman network that learns a task needing memory, and XOR with a GRU.
+- **Recurrent networks:** LSTM activity recognition and air-quality forecasting, sinusoid prediction, an Elman network that learns a task needing memory, one that recognises nine speakers from a vowel, and XOR with a GRU.
 - **Learning on the device:** gas sensor drift with head-only fine-tuning, vibration anomaly detection, and the int8 digit classifier trained after its input shifts.
 - **Int8 and imported models:** an int8 XOR, int8 gradient-boosted trees, int8 state-space layers streaming a signal, an MLP mixing int8 and Q8.8 layers through integer bridges, int8 transformers (encoder stacks, encoder-decoder models and a nano language model generating tokens), a keyword-spotting shaped int8 CNN, a residual digit classifier generated from ONNX in int8, int4, palettized and 16x8 (with its sensor-drift and uncertainty studies), and from TensorFlow Lite the same kind of classifier, a 30-layer MobileNetV3, a streaming vibration fault detector run one frame per call, a FOMO digit detector, an autoencoder that finds anomalies by its reconstruction error, and TensorFlow Lite Micro's micro_speech keyword spotter with its audio front end.
 - **Front ends and sensor features:** a log-mel spectrogram for vibration, and classifying which fault a machine has, on machines the classifier was not trained on.
@@ -59,7 +59,7 @@ Tools write Rust modules from PyTorch, ONNX, TFLite and tree models, a host fitt
 | Trainable networks with up to seven hidden layers (SGD with momentum, Adam or RMSprop; optional gradient clipping, L2 weight decay and a step-decay learning-rate schedule; early stopping; scheduled sampling for recurrent networks; the class from the output logits, `predicted_class`); inference-only networks of the same depths (weights only, can live in flash) | The rest of the int8 family (closed-form and liquid-time-constant cells, mixture of experts, fp16 and bf16 bridges, ...), SIMD |
 | Floating-point (`f32`, `f64`) networks, trained with SGD or tinymind (C++)'s floating-point Adam and RMSprop | |
 | Q-learning (`QLearner`) over a Q table or a deep Q-network (`QNetwork`), with tinymind (C++)'s maze and deep Q-network maze examples | |
-| LSTM, GRU and Elman networks with one hidden layer (`LstmNetwork`, `GruNetwork`, `ElmanNetwork`, in fixed or floating point), with tinymind (C++)'s activity-recognition, air-quality forecasting, sinusoid, GRU XOR and temporal XOR examples | Recurrent networks with more than one hidden layer |
+| LSTM, GRU and Elman networks with one hidden layer (`LstmNetwork`, `GruNetwork`, `ElmanNetwork`, in fixed or floating point), with tinymind (C++)'s activity-recognition, air-quality forecasting, sinusoid, GRU XOR, temporal XOR and speaker recognition examples; an Elman network's weights alone, to deploy (`InferenceElman`) | Recurrent networks with more than one hidden layer |
 | Head-only fine-tuning on the device: a trainable dense head (`DenseHead`) and a nearest-class-mean head (`PrototypeHead`) on top of a frozen model, with tinymind (C++)'s gas sensor drift example | |
 | On-device training of int8 networks (`int8::train`: backward passes, sparse SGD in `f32`, `f64` or Q12.20), with trainable models from the ONNX and TFLite importers and tinymind (C++)'s int8 on-device training example | |
 
@@ -107,6 +107,7 @@ cargo run --release --example dqn_maze -- output             # the same maze, le
 cargo run --release --example har_activity -- output         # LSTM: classify accelerometer windows into four activities
 cargo run --release --example air_quality -- output          # LSTM: forecast the next hour of a pollutant series
 cargo run --release --example elman_temporal_xor -- output   # Elman vs feed-forward on a task that needs memory
+cargo run --release --features std --example elman_vowels -- output   # which of nine speakers said a vowel: trained in f64, deployed in Q8.8
 cargo run --release --example gru_xor -- output              # a GRU network learns XOR, its state cleared per sample
 cargo run --release --example lstm_sinusoid -- output        # an LSTM network predicts a sine wave, then free-runs
 cargo run --release --features std --example lstm_sinusoid_float -- output   # the same LSTM in Q16.16 and f64

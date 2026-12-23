@@ -1,7 +1,7 @@
 ---
 title: Log-mel front end
 layout: default
-nav_order: 15
+nav_order: 16
 ---
 
 # Log-mel front end example

@@ -644,6 +644,45 @@ for f in stdout.txt elman_temporal_xor.csv; do
   fi
 done
 
+echo "== elman_vowels"
+# Flags from examples/elman_vowels/Makefile's release target, with
+# -ffp-contract=off as for lstm_sinusoid_float. The C++ reads the data from,
+# and writes to, the working directory. Its Q4.4 network has no Rust
+# counterpart (no 8-bit Q storage), so its line is left out of the C++ files.
+for f in ae.train ae.test; do
+  if cmp -s "$ROOT/data/$f" "$TINYMIND_DIR/examples/elman_vowels/$f"; then
+    same "data/$f (vs tinymind's copy)"
+  else
+    echo "DIFFERENT  data/$f (vs tinymind's copy)"
+    status=1
+  fi
+done
+mkdir -p "$TMP/vowels/run" "$TMP/vowels/cpp" "$TMP/vowels/rust"
+g++ -g -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/vowels/elman_vowels" \
+  "$TINYMIND_DIR/examples/elman_vowels/elman_vowels.cpp" "$TINYMIND_DIR/cpp/lookupTables.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_HOSTED_RAND=1 \
+  -DTINYMIND_USE_SIGMOID_16_16=1 -DTINYMIND_USE_TANH_16_16=1 -DTINYMIND_USE_SIGMOID_8_8=1 \
+  -DTINYMIND_USE_TANH_8_8=1 -DTINYMIND_USE_SIGMOID_4_4=1 -DTINYMIND_USE_TANH_4_4=1
+cp "$TINYMIND_DIR/examples/elman_vowels/ae.train" "$TINYMIND_DIR/examples/elman_vowels/ae.test" "$TMP/vowels/run/"
+(cd "$TMP/vowels/run" && ../elman_vowels > stdout.txt)
+"$ROOT/target/release/examples/elman_vowels" "$TMP/vowels/rust" > "$TMP/vowels/rust/stdout.txt"
+for f in stdout.txt vowels_loss.csv vowels_accuracy.csv vowels_confusion.csv; do
+  sed '/^ *Q4\.4/d' "$TMP/vowels/run/$f" > "$TMP/vowels/cpp/$f"
+  if cmp -s "$TMP/vowels/cpp/$f" "$TMP/vowels/rust/$f"; then
+    same "elman_vowels $f"
+  else
+    echo "DIFFERENT  elman_vowels $f"
+    status=1
+  fi
+  if cmp -s "$TMP/vowels/cpp/$f" "$ROOT/tests/golden/vowels/$f"; then
+    same "elman_vowels $f (C++ vs tests/golden/vowels)"
+  else
+    echo "DIFFERENT  elman_vowels $f (C++ vs tests/golden/vowels)"
+    status=1
+  fi
+done
+
 echo "== gru_xor"
 # Flags from examples/gru_xor/Makefile's release target. The C++ writes its
 # CSVs to the working directory.
@@ -2518,6 +2557,7 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp -r "$TMP/gas/cpp" "$KEEP_CPP_OUTPUT/gas"
   cp -r "$TMP/airq/cpp" "$KEEP_CPP_OUTPUT/airq"
   cp -r "$TMP/elman/cpp" "$KEEP_CPP_OUTPUT/elman"
+  cp -r "$TMP/vowels/cpp" "$KEEP_CPP_OUTPUT/vowels"
   cp -r "$TMP/gru_xor/cpp" "$KEEP_CPP_OUTPUT/gru_xor"
   mkdir -p "$KEEP_CPP_OUTPUT/sinusoid"
   cp "$TMP/lstm_sinusoid/cpp/"{stdout.txt,lstm_sinusoid.csv} "$KEEP_CPP_OUTPUT/sinusoid/"

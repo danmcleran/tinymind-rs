@@ -133,6 +133,7 @@ cargo run --release --example iris      # args: [out_dir] [data file, default da
 cargo run --release --example optical_digits   # args: [out_dir] [data dir, default data/]
 cargo run --release --example air_quality      # args: [out_dir] [epoch limit, default 15000; stops after 28] [learning rate]
 cargo run --release --example elman_temporal_xor   # args: [out_dir]
+cargo run --release --features std --example elman_vowels   # args: [out_dir] [data dir, default data/]
 cargo run --release --example gru_xor          # args: [out_dir] [learning rate, default 0.5] [momentum, default 0.9]
 cargo run --release --example lstm_sinusoid    # args: [out_dir]
 cargo run --release --features std --example lstm_sinusoid_float   # args: [out_dir]
@@ -193,6 +194,7 @@ The third column is the notes file in `.claude/rules/`.
 | `examples/air_quality.rs`, `examples/common/airq_driver.rs`, `tests/airq_golden.rs` | `examples/air_quality/air_quality.cpp` | `recurrent.md` |
 | `examples/lstm_sinusoid.rs`, `examples/lstm_sinusoid_float.rs`, `examples/common/sinusoid_driver.rs`, `tests/sinusoid_golden.rs` | `examples/lstm_sinusoid/lstm_sinusoid.cpp`, `examples/lstm_sinusoid_float/lstm_sinusoid_float.cpp` | `recurrent.md` |
 | (same, `ElmanNetwork`), `examples/elman_temporal_xor.rs`, `examples/common/elman_driver.rs`, `tests/elman_golden.rs`, `tests/rnn_sweep.rs`, `tests/sweeps/rnn.rs`, `scripts/cpp/rnn_sweep.cpp`; `Tanh`/`Sigmoid` for `QValueRoundUp` | `cpp/neuralnet.hpp` (`ElmanNeuralNetwork`, `RecurrentHiddenLayerConfig`), `examples/elman_temporal_xor` | `recurrent.md` |
+| (same, `InferenceElman`), `examples/elman_vowels.rs`, `examples/common/vowels_driver.rs`, `tests/vowels_golden.rs`, `data/ae.{train,test}` | `cpp/neuralnet.hpp` (`ElmanNeuralNetwork<..., false>`), `examples/elman_vowels` (without Q4.4) | `recurrent.md` |
 | (same, `GruNetwork`), `examples/gru_xor.rs`, `examples/common/gru_xor_driver.rs`, `tests/gru_xor_golden.rs` | `cpp/neuralnet.hpp` (`GruNeuralNetwork`, `GruHiddenLayer`, `TrainableGruHiddenLayerNeuron`), `examples/gru_xor` | `recurrent.md` |
 | `src/head.rs`, `examples/gas_sensor_drift.rs`, `examples/common/gas_driver.rs`, `tests/head_sweep.rs`, `scripts/cpp/head_sweep.cpp` | `cpp/densehead.hpp`, `cpp/prototypehead.hpp`, `examples/gas_sensor_drift` | `core.md` |
 | `src/training.rs`, `tests/scheduled_sampling.rs`, `scripts/cpp/scheduled_sampling.cpp` | `cpp/weightDecay.hpp`, `cpp/learningRateSchedule.hpp`, `cpp/earlyStopping.hpp`, `cpp/teacherForcing.hpp` | `core.md` |

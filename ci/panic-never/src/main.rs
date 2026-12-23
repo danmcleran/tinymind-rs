@@ -38,7 +38,7 @@ use tinymind::int8::{QBatchNorm1D, QBatchNorm2D, QBatchNormChannelParams};
 use tinymind::int16x8;
 use tinymind::qlearn;
 use tinymind::rand::GlibcRand;
-use tinymind::recurrent::{ElmanNetwork, GruNetwork, LstmNetwork};
+use tinymind::recurrent::{ElmanNetwork, GruNetwork, InferenceElman, LstmNetwork};
 use tinymind::training::{EarlyStopping, Scheduled, ScheduledSampling, StepDecay, WeightDecay};
 use tinymind::tree::{self, QCompactTree, QCompactTreeNode, QDecisionTree, QGbdt, QTreeNode};
 
@@ -452,6 +452,25 @@ fn elman<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>(
     black_box(nn.learned_values());
 }
 
+/// An inference-only Elman network: two sequences.
+fn inference_elman<V, H, O, const IN: usize, const HID: usize, const OUT: usize>(raw: fn(i32) -> V)
+where
+    V: Scalar,
+    H: Activation<V>,
+    O: Activation<V>,
+{
+    let mut rng = GlibcRand::new(black_box(1));
+    let nn = black_box(
+        ElmanNetwork::<V, H, O, IN, HID, OUT>::new(|| raw(rng.next_i32())).to_inference(),
+    );
+    for _ in 0..2 {
+        let mut state = [V::ZERO; HID];
+        for _ in 0..black_box(5) {
+            black_box(nn.feed_forward(&black_box([raw(1); IN]), &mut state));
+        }
+    }
+}
+
 fn gru<V, O, const IN: usize, const HID: usize, const OUT: usize, Opt>(raw: fn(i32) -> V, opt: Opt)
 where
     V: Scalar,
@@ -501,6 +520,7 @@ where
 // target as on the host (the sizes in docs/xor.md).
 const _: () = assert!(size_of::<InferencePerceptron<Q16_16, Tanh, Sigmoid, 2, 4, 1>>() == 68);
 const _: () = assert!(size_of::<InferencePerceptron<Q8_8, Tanh, Sigmoid, 2, 3, 1>>() == 26);
+const _: () = assert!(size_of::<InferenceElman<Q8_8, Tanh, Sigmoid, 12, 16, 9>>() == 1234);
 const _: () = assert!(size_of::<MultilayerPerceptron<Q16_16, Tanh, Sigmoid, 2, 4, 1>>() == 384);
 const _: () = assert!(size_of::<MultilayerPerceptron<Q8_8, Tanh, Sigmoid, 2, 3, 1>>() == 156);
 
@@ -3192,6 +3212,11 @@ pub extern "C" fn _start() -> ! {
         ),
     );
     elman::<f32, Tanh, Sigmoid, 2, 3, 1, _>(|r| r as f32 / 65536.0, Sgd);
+    inference_elman::<QValueRoundUp<i16, 8>, Tanh, Sigmoid, 12, 16, 9>(|r| {
+        QValueRoundUp::<i16, 8>::from_raw(r as i16)
+    });
+    inference_elman::<Q16_16, Relu, Linear, 2, 4, 3>(Q16_16::from_raw);
+    inference_elman::<f32, Tanh, Sigmoid, 2, 3, 1>(|r| r as f32 / 65536.0);
     // GRU networks: gru_xor's, Q8.8 with a linear output, round-up Q8.8,
     // Adam under a schedule, floating point.
     gru::<QValueRoundUp<i32, 16>, Sigmoid, 2, 8, 1, _>(QValueRoundUp::<i32, 16>::from_raw, Sgd);
