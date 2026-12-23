@@ -313,7 +313,7 @@ connection too):
 | `Conv` / `QLinearConv`, dilated or grouped (other groupings, a depthwise convolution with a depth multiplier) | `QConv2DGeneral` |
 | `ConvTranspose` (QDQ; ONNX Runtime's QOperator form leaves it in float, which is refused) | `QConvTranspose2D` |
 | `MaxPool` (same grid in and out; padded or `ceil_mode` too) | `QMaxPool2D`, with padding where a window runs past the input |
-| `AveragePool` / `GlobalAveragePool` / `QLinearAveragePool` / `QLinearGlobalAveragePool` | `QDepthwiseConv2D` with every tap weighing 64, as tinymind (C++)'s importer records it: its requantizer divides by the window and moves to the output's grid in one rounding; a padded or `ceil_mode` pool with `count_include_pad = 0` becomes a padded `QAvgPool2D` |
+| `AveragePool` / `GlobalAveragePool` / `QLinearAveragePool` / `QLinearGlobalAveragePool` | `QDepthwiseConv2D` with every tap weighing 64 (less for a window past 131,586 taps, so its sum fits an `i32`; past 8,421,504 taps the pool is refused), as tinymind (C++)'s importer records it: its requantizer divides by the window and moves to the output's grid in one rounding; a padded or `ceil_mode` pool with `count_include_pad = 0` becomes a padded `QAvgPool2D` |
 | `Add` / `QLinearAdd` of two activations of the same shape | `QAdd`, parameters as tinymind (C++)'s `buildQAddParams` builds them |
 | `Add` / `QLinearAdd` of a scalar or per-channel operand, a constant or an activation | `QAddBroadcast`, the operand repeated over the other |
 | `Mul` / `QLinearMul` (element-wise, of a broadcast scalar or per-channel operand, or of a constant: a squeeze-and-excite gate) | `QMul` or `QMulBroadcast` |
