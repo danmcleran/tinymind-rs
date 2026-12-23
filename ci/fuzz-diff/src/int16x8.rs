@@ -674,26 +674,15 @@ fn svdf<
     mode: Mode,
     d: &mut Digest,
 ) {
-    let max_diff: i32 = if S::WIDE { 65535 } else { 255 };
-    let sum: i32 = (1 << 30) - 1;
-    let time_limit = (sum / (M * R) as i32 / max_diff).min(if S::WIDE { 32767 } else { 127 });
     let mut wf = [[0i8; I]; F];
     r.fill(wf.as_flattened_mut());
     let mut wt = [[S::default(); M]; F];
     for w in wt.as_flattened_mut() {
-        let v = S::read(r);
-        *w = S::narrow(match mode {
-            Mode::Contract => v.clamp(-time_limit, time_limit),
-            Mode::Wide => v,
-        });
+        *w = S::narrow(S::read(r));
     }
     let mut b = [0i32; U];
     for v in &mut b {
-        let raw = r.u32() as i32;
-        *v = match mode {
-            Mode::Contract => raw.clamp(-sum, sum),
-            Mode::Wide => raw,
-        };
+        *v = r.u32() as i32;
     }
     let input_zero_point = r.i8();
     let szp = r.u32();
@@ -717,10 +706,7 @@ fn svdf<
         feature_multiplier: pair_multiplier(fm, fs, mode),
         feature_shift: pair_shift(fs, mode),
         output_multiplier: pair_multiplier(om, os, mode),
-        output_shift: match mode {
-            Mode::Contract => i32::from((os & 0x7F) % 31) + 1,
-            Mode::Wide => wide_shift(os),
-        },
+        output_shift: pair_shift(os, mode),
     };
     let from_input = r.u8() & 1 != 0;
     let frames = usize::from(r.u8()) % MAX_FRAMES + 1;

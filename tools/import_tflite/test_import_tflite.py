@@ -1619,8 +1619,9 @@ def wide_mean_checks(tmp: str) -> int:
 
 def weighted_sum_checks() -> int:
     """Layers whose i32 sum some input overflows (tinymind (C++) #405): refused,
-    or for a 16x8 layer with i32 biases a warning; and the tap weight of an
-    ONNX average pool, which keeps its sum inside an i32 (#401). Returns the
+    or for a 16x8 layer with i32 biases a warning; an SVDF whose sum over its
+    history can pass an i32, a warning (#404); and the tap weight of an ONNX
+    average pool, which keeps its sum inside an i32 (#401). Returns the
     failures."""
     import warnings
     bad = 0
@@ -1672,6 +1673,40 @@ def weighted_sum_checks() -> int:
         if got != want:
             print(f"weighted sums: {what}: {got}, not {want}")
             bad += 1
+    # An SVDF whose sum over its history can pass an i32 warns (tinymind (C++)
+    # #404): 32767 * 32768 twice, plus a bias, is the most it holds. Every
+    # feature product here saturates the state at both ends.
+    def svdf(bits, memory, time, bias=0):
+        return tt.ti.OnnxQuantizedLayer(
+            op_type="SVDF", name="svdf", input_name="x", input_scale=1.0, input_zp=0, output_name="y",
+            output_scale=1.0, output_zp=0, weight=full(1, 4), weight_scale=1.0, weight_scales=[1.0],
+            bias=np.array([bias], dtype=np.int32), multipliers=[1 << 30], shifts=[20],
+            time_weight=np.full((1, memory), time, dtype=np.int16 if bits == 16 else np.int8),
+            geometry={"NumInputs": 4, "NumUnits": 1, "Rank": 1, "MemorySize": memory, "StateBits": bits,
+                      "StateZeroPoint": 0, "FeatureMultiplier": 1 << 30, "FeatureShift": -1}, sources=[-1])
+
+    def warnings_of(call):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            call()
+        return sum("svdf: an SVDF whose 32-bit sum" in str(w.message) for w in caught)
+
+    room = 0x7FFFFFFF - 2 * 32767 * 32768
+    for bits, memory, time, bias, want in ((16, 2, 32767, 0, 0), (16, 2, 32767, -room, 0), (16, 2, 32767, -room - 1, 1),
+                                           (16, 3, 32767, 0, 1), (16, 32, 1000, 0, 0), (8, 32, 127, 0, 0)):
+        layer = svdf(bits, memory, time, bias)
+        got = warnings_of(lambda: tt.cg.check_weighted_sums([layer, layer]))
+        if got != want:
+            print(f"weighted sums: an SVDF of state {bits}, memory {memory}, bias {bias}: {got} warnings, not {want}")
+            bad += 1
+    got = tt.cg.svdf_time_sum_bound(svdf(16, 3, 32767))
+    if got != 3 * 32767 * 32768:
+        print(f"weighted sums: svdf_time_sum_bound: {got}, not {3 * 32767 * 32768}")
+        bad += 1
+    got = warnings_of(lambda: tt.ti.emit_rust_module(os.devnull, "m", [svdf(16, 3, 32767)], arena=True))
+    if got != 1:
+        print(f"weighted sums: emit_rust_module: {got} SVDF warnings, not 1")
+        bad += 1
     # Writing a module runs the check.
     got = verdict_of(lambda: tt.ti.emit_rust_module(os.devnull, "m", [record("Dense", full(1, limit + 1))]))
     if got != "refused":

@@ -1080,7 +1080,7 @@ push fails the link. Plants that fail the golden: window CAP - 1 (compile
 error), band start without PT, window dropping a row early, a band run one
 input row early; plan without live_until trips the emitter's own check.
 
-## Sums past 32 bits (tinymind #401, #405)
+## Sums past 32 bits (tinymind #401, #404, #405)
 
 2026-12-22 at `f956a2b`. The C++ generator's `_mean_arith`,
 `check_weighted_sums` (in the ranges the compare script checks) and the ONNX
@@ -1090,7 +1090,9 @@ ordinary requantizer type and builds an `int16x8::Requantizer` (the C++'s
 `Requantizer<int64_t, ...>`) from its fields, so the weight-blob form needs
 nothing special (the C++ converts there too). Its multiplier is doubled up to
 2^30 first, since that requantizer keeps 16 bits of it. No crate code changed.
-`check_weighted_sums` runs at the top of `emit_rust_module`.
+`check_weighted_sums` runs at the top of `emit_rust_module`. Since #404
+(2026-12-23) it also warns, once per model, about an SVDF whose time sum can
+pass `i32` (`svdf_time_sum_bound`, verbatim).
 Not covered: `tools/import_pytorch`, whose back end is its own.
 
 Checks in `test_import_tflite.py`: `wide_mean_checks` (7 shapes at and past the

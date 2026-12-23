@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use tinymind::int8::{QLstmSequence, QSvdf, SvdfState};
+use tinymind::int8::{QLstmSequence, QSvdf, SvdfState, multiply_by_quantized_multiplier};
 
 struct Rng(u32);
 
@@ -284,6 +284,121 @@ fn svdf_case<
     out.push('\n');
 }
 
+/// How often the extreme cases reached what they are for.
+#[derive(Default)]
+struct Reached {
+    /// Units whose sum left the `i32` range.
+    wraps: u32,
+    /// Units whose rescaled sum plus the output zero point left it.
+    rails: u32,
+}
+
+/// Full-scale weights, states and biases: sums that wrap, and with `rail`
+/// outputs rescaled up to the ends of the `i32` range.
+fn svdf_extreme_case<
+    S: State,
+    const I: usize,
+    const U: usize,
+    const R: usize,
+    const M: usize,
+    const F: usize,
+>(
+    rng: &mut Rng,
+    out: &mut String,
+    reached: &mut Reached,
+    label: &str,
+    trial: i32,
+    rail: bool,
+) {
+    let top = if S::WIDE { 32767 } else { 127 };
+    let mut wf = [[0i8; I]; F];
+    let mut wt = [[S::default(); M]; F];
+    let mut b = [0i32; U];
+    for (wf, wt) in wf.iter_mut().zip(&mut wt) {
+        let sign = if rng.draw(2) == 0 { 1 } else { -1 };
+        for w in wf {
+            *w = rng.range(-127, 127) as i8;
+        }
+        for w in wt {
+            *w = S::from_i32(sign * rng.range(top / 2, top));
+        }
+    }
+    for v in &mut b {
+        let off = rng.range(0, 50000);
+        *v = if rng.draw(2) == 0 {
+            i32::MAX - off
+        } else {
+            i32::MIN + off
+        };
+    }
+    let input_zero_point = rng.range(-128, 127) as i8;
+    let state_zero_point = if S::WIDE { 0 } else { rng.range(-128, 127) };
+    let output_zero_point = rng.range(-128, 127) as i8;
+    let feature_multiplier = rng.multiplier();
+    let feature_shift = rng.range(-8, 4);
+    let output_multiplier = if rail { i32::MAX } else { rng.multiplier() };
+    let output_shift = if rail {
+        rng.range(-31, 0)
+    } else {
+        rng.range(20, 25)
+    };
+    let layer = QSvdf::<S, I, U, R, M, F> {
+        feature_weights: &wf,
+        time_weights: &wt,
+        biases: &b,
+        input_zero_point,
+        state_zero_point,
+        output_zero_point,
+        feature_multiplier,
+        feature_shift,
+        output_multiplier,
+        output_shift,
+    };
+    let mut state = [[S::default(); M]; F];
+    for s in state.as_flattened_mut() {
+        let v = rng.range(top / 2, top);
+        *s = S::from_i32(if rng.draw(2) == 0 { v } else { -v - 1 });
+    }
+    write!(
+        out,
+        "svdf-{} {label} trial={trial} state={} in={I} units={U} rank={R} memory={M} xzp={input_zero_point} \
+         szp={state_zero_point} yzp={output_zero_point} feature={feature_multiplier}/{feature_shift} \
+         out={output_multiplier}/{output_shift}",
+        if rail { "rail" } else { "wrap" },
+        if S::WIDE { 16 } else { 8 }
+    )
+    .unwrap();
+    let mut x = [0i8; I];
+    let mut y = [0i8; U];
+    for f in 0..20 {
+        let v = rng.range(-128, 127) as i8;
+        for x in &mut x {
+            *x = if f % 10 < 6 {
+                v
+            } else {
+                rng.range(-128, 127) as i8
+            };
+        }
+        layer.forward(&x, &mut state, &mut y);
+        write!(out, " {:08x}", S::hash(fnv8(FNV, &y), state.as_flattened())).unwrap();
+        for (u, &bias) in b.iter().enumerate() {
+            let mut sum = i64::from(bias);
+            for (s, w) in state.iter().zip(&wt).skip(u * R).take(R) {
+                for (&s, &w) in s.iter().zip(w) {
+                    let (s, w): (i32, i32) = (s.into(), w.into());
+                    sum += i64::from(w) * i64::from(s - state_zero_point);
+                }
+            }
+            reached.wraps += u32::from(i32::try_from(sum).is_err());
+            let scaled =
+                multiply_by_quantized_multiplier(sum as i32, output_multiplier, output_shift);
+            let past = scaled.checked_add(i32::from(output_zero_point)).is_none();
+            reached.rails += u32::from(past);
+        }
+    }
+    out.push('\n');
+}
+
 #[test]
 fn sequence_layers_match_the_cpp_sweep() {
     let mut rng = Rng(0x5EED_0024);
@@ -305,6 +420,24 @@ fn sequence_layers_match_the_cpp_sweep() {
         svdf_case::<i8, 12, 5, 2, 6, 10>(&mut rng, &mut out, &mut svdf, "12x5x2x6", trial);
         svdf_case::<i8, 40, 8, 1, 8, 8>(&mut rng, &mut out, &mut svdf, "40x8x1x8", trial);
         svdf_case::<i8, 7, 3, 3, 4, 9>(&mut rng, &mut out, &mut svdf, "7x3x3x4", trial);
+    }
+    let (mut wide, mut narrow) = (Reached::default(), Reached::default());
+    for trial in 0..6 {
+        let rail = trial % 2 == 1;
+        let (r, o) = (&mut rng, &mut out);
+        svdf_extreme_case::<i16, 1, 1, 1, 1, 1>(r, o, &mut wide, "1x1x1x1", trial, rail);
+        svdf_extreme_case::<i16, 12, 5, 2, 6, 10>(r, o, &mut wide, "12x5x2x6", trial, rail);
+        svdf_extreme_case::<i16, 7, 3, 3, 4, 9>(r, o, &mut wide, "7x3x3x4", trial, rail);
+        svdf_extreme_case::<i8, 1, 1, 1, 1, 1>(r, o, &mut narrow, "1x1x1x1", trial, rail);
+        svdf_extreme_case::<i8, 12, 5, 2, 6, 10>(r, o, &mut narrow, "12x5x2x6", trial, rail);
+    }
+    for (state, reached) in [("int16", wide), ("int8", narrow)] {
+        assert!(
+            reached.wraps > 100 && reached.rails > 100,
+            "{state} state: {} sums wrap, {} outputs pass an end of i32",
+            reached.wraps,
+            reached.rails
+        );
     }
     // Outputs that barely move would prove little.
     assert!(

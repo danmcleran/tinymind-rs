@@ -12,6 +12,12 @@
 // that push some values past the state's range and a nonzero state zero
 // point, so the wrap TFLite Micro's kernel does is reached.
 //
+// The svdf-wrap and svdf-rail lines leave that contract where QSVDF defines
+// the result: full-scale time weights, states and biases, so that an int16
+// state's sum wraps in 32 bits as TFLite Micro's does; and for svdf-rail an
+// output rescale that shifts left, up to the ends of int32, where the zero
+// point is added.
+//
 // LSTM lines: the parameters, then the hash (FNV-1a) of forward()'s whole
 // output, then per step the hash of step()'s hidden and cell state from a
 // random starting state. SVDF lines: the parameters, then per frame the hash
@@ -204,6 +210,65 @@ static void svdfCase(const char* label, const int trial)
     std::printf("\n");
 }
 
+template<typename S, std::size_t I, std::size_t U, std::size_t R, std::size_t M>
+static void svdfExtremeCase(const char* label, const int trial, const bool rail)
+{
+    typedef tinymind::QSVDF<int8_t, S, I, U, R, M> Layer;
+    const bool wide = sizeof(S) == 2;
+    const int32_t top = wide ? 32767 : 127;
+    static int8_t wf[U * R * I];
+    static S wt[U * R * M];
+    static int32_t b[U];
+    // Large weights of one sign per filter, so sums do not cancel.
+    for (std::size_t f = 0; f < U * R; ++f)
+    {
+        const int32_t sign = (draw(2) == 0) ? 1 : -1;
+        for (std::size_t i = 0; i < I; ++i) wf[f * I + i] = static_cast<int8_t>(range(-127, 127));
+        for (std::size_t m = 0; m < M; ++m) wt[f * M + m] = static_cast<S>(sign * range(top / 2, top));
+    }
+    for (std::size_t u = 0; u < U; ++u)
+    {
+        const int32_t v = range(0, 50000);
+        b[u] = (draw(2) == 0) ? (INT32_MAX - v) : (INT32_MIN + v);
+    }
+
+    Layer layer;
+    layer.feature_weights = wf;
+    layer.time_weights = wt;
+    layer.biases = b;
+    layer.input_zero_point = range(-128, 127);
+    layer.state_zero_point = wide ? 0 : range(-128, 127);
+    layer.output_zero_point = range(-128, 127);
+    layer.feature_multiplier = randMultiplier();
+    layer.feature_shift = range(-8, 4);
+    layer.output_multiplier = rail ? INT32_MAX : randMultiplier();
+    layer.output_shift = rail ? range(-31, 0) : range(20, 25);
+
+    S state[U * R * M];
+    for (std::size_t k = 0; k < U * R * M; ++k)
+    {
+        const int32_t v = range(top / 2, top);
+        state[k] = static_cast<S>((draw(2) == 0) ? v : -v - 1);
+    }
+    std::printf("svdf-%s %s trial=%d state=%d in=%zu units=%zu rank=%zu memory=%zu xzp=%d szp=%d yzp=%d "
+                "feature=%d/%d out=%d/%d", rail ? "rail" : "wrap", label, trial, wide ? 16 : 8, I, U, R, M,
+                static_cast<int>(layer.input_zero_point), static_cast<int>(layer.state_zero_point),
+                static_cast<int>(layer.output_zero_point), static_cast<int>(layer.feature_multiplier),
+                static_cast<int>(layer.feature_shift), static_cast<int>(layer.output_multiplier),
+                static_cast<int>(layer.output_shift));
+    int8_t x[I];
+    int8_t y[U];
+    for (int f = 0; f < 20; ++f)
+    {
+        // Constant frames for a while, so a history fills with one sign.
+        const int32_t v = range(-128, 127);
+        for (std::size_t k = 0; k < I; ++k) x[k] = static_cast<int8_t>((f % 10 < 6) ? v : range(-128, 127));
+        layer.forward(x, state, y);
+        std::printf(" %08x", static_cast<unsigned>(fnv(fnv(kFnv, y, U), state, U * R * M)));
+    }
+    std::printf("\n");
+}
+
 int main()
 {
     for (int trial = 0; trial < 3; ++trial)
@@ -223,6 +288,15 @@ int main()
         svdfCase<int8_t, 12, 5, 2, 6>("12x5x2x6", trial);
         svdfCase<int8_t, 40, 8, 1, 8>("40x8x1x8", trial);
         svdfCase<int8_t, 7, 3, 3, 4>("7x3x3x4", trial);
+    }
+    for (int trial = 0; trial < 6; ++trial)
+    {
+        const bool rail = trial % 2 == 1;
+        svdfExtremeCase<int16_t, 1, 1, 1, 1>("1x1x1x1", trial, rail);
+        svdfExtremeCase<int16_t, 12, 5, 2, 6>("12x5x2x6", trial, rail);
+        svdfExtremeCase<int16_t, 7, 3, 3, 4>("7x3x3x4", trial, rail);
+        svdfExtremeCase<int8_t, 1, 1, 1, 1>("1x1x1x1", trial, rail);
+        svdfExtremeCase<int8_t, 12, 5, 2, 6>("12x5x2x6", trial, rail);
     }
     return 0;
 }

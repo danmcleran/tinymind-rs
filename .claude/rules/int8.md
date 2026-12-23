@@ -1120,8 +1120,16 @@ STRIDED_SLICE, SPLIT pieces), generic over T. LSTM `step` written as zips
 -O1 = -O3): LSTM 1x1..16x16 x 3 trials (trial 1 clipped), forward + step from
 a random state; SVDF i16 and i8 state, ranks 1-3, from reset and a random
 state, 20 frames, output and state hashed per frame; > 150 distinct outputs
-each asserted. Matched on the first run. Kani `mod sequence`: LSTM step and
-two SVDF harnesses (unwind 6), `slice_copies_its_window`. panic-never:
+each asserted. Matched on the first run. **#404 (2026-12-23, `6ff7a3d`, v28.1):**
+the output's zero point was added before the clamp, so an output rescaled to an
+end of `i32` flipped sign; now `add_zero_point` clamps first. The time sum
+always wrapped here; the C++ defines it now, so the sweep has 30 more lines
+(`svdf-wrap`, `svdf-rail`: full-scale weights, states and biases; the test
+asserts > 100 wrapped sums and > 100 outputs past an end of `i32` per state
+type). The per-filter scratch is gone, as in the C++. Plants: the old order, a
+saturating sum, a clamp bound off by one. Kani `mod sequence`: LSTM step and
+two SVDF harnesses (unwind 6), `svdf_output_saturates`,
+`slice_copies_its_window`. panic-never:
 `int8_sequence::<6,10,12>` and `<1,1,1>` (LSTM forward/step/reset, both SVDF
 states, three slices), 3/s/z both cores. `weight_blob::read_i16s` /
 `i16_array` (C++ `readInt16s`, #349, for SVDF int16 time weights): 40 `i16s`

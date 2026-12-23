@@ -767,7 +767,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   to 16 by 16, with and without a cell clip, over whole sequences and step by
   step from a random state; SVDFs with int16 and int8 state (the int8 one
   wrapping) and ranks 1 to 3, from `reset` and from a random state, the
-  output and state hashed after every frame.
+  output and state hashed after every frame; and SVDFs with full-scale weights,
+  whose sums wrap in 32 bits or whose outputs reach the ends of the `i32` range.
 - `tests/ssm_sweep.rs` checks the state-space layers against
   tinymind (C++)'s `QStateSpace1D` and `QSelectiveStateSpace1D`: 84 random layers,
   both forms with and without the skip, over 1 to 16 channels and 1 to 40
@@ -1137,7 +1138,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   output stays in range and their Q-format clamp saturates), that a slice copies its
   window, a transpose moves every element to its place, the reductions and
   MAXIMUM / MINIMUM pick the right values and bilinear resizing keeps a
-  constant map constant, and that the adapter's rounding shift is exact, its
+  constant map constant, that an SVDF's output saturates for every rescaled
+  sum, and that the adapter's rounding shift is exact, its
   scales stay in range and its requantizers are normalized.
 - `ci/panic-never` is a Cortex-M firmware image that calls every public function
   (the training passes of `int8::train` included) and every generated
