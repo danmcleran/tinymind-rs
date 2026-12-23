@@ -120,8 +120,7 @@ class OnnxQuantizedLayer:
     op_type      : "Conv" / "DepthwiseConv" / "Dense" for weight layers;
                    "AveragePool" for an average pool, weighted like a
                    depthwise convolution (every weight AVG_POOL_WEIGHT,
-                   less for a window past 131,586 taps; weight scale
-                   1 / (weight * window area));
+                   weight scale 1 / (AVG_POOL_WEIGHT * window area));
                    "MaxPool" and "Add" (two inputs);
                    "Relu" / "Sigmoid" / "Tanh" / "Softmax" / "HardSigmoid" /
                    "HardSwish" / "Gelu" for activation-only records.
