@@ -55,10 +55,9 @@
  *   - LSTM: biases +-2^30; gate, cell and output shifts -31 to 31 with the
  *     output's 0 to 31 (o * tanh(c) rescaled plus the zero point fits);
  *     the cell's tanh rescale as the sigmoid's.
- *   - SVDF: state zero point an int8 (int8 state) or int16; time weights
- *     within +-(2^30 - 1) / (memory * rank * largest |state - zp|) and biases
- *     within +-(2^30 - 1), so a unit's sum fits int32; output shift 1 to 31
- *     (the rescaled sum plus the zero point fits).
+ *   - SVDF: state zero point an int8 (int8 state) or int16, so a product of
+ *     the time step fits int32; the sum may wrap and the output shift is any
+ *     from -31 to 31 (defined since tinymind (C++) #404).
  *
  * Reads past the end return 0, so a short input gives zero tensors.
  *
@@ -570,23 +569,17 @@ void svdf(ByteReader& br)
     typedef tinymind::QSVDF<int8_t, S, I, U, R, M> Layer;
     constexpr bool wide = sizeof(S) == 2;
     constexpr std::size_t F = U * R;
-    constexpr int32_t maxDiff = wide ? 65535 : 255;
-    constexpr int32_t sum = (static_cast<int32_t>(1) << 30) - 1;
-    constexpr int32_t fit = sum / static_cast<int32_t>(M * R * maxDiff);
-    constexpr int32_t timeLimit = (fit < (wide ? 32767 : 127)) ? fit : (wide ? 32767 : 127);
     static int8_t wf[F * I];
     static S wt[F * M];
     static int32_t b[U];
     br.i8s(wf, F * I);
     for (S& w : wt)
     {
-        const int32_t v = wide ? static_cast<int32_t>(br.i16()) : static_cast<int32_t>(br.i8());
-        w = static_cast<S>((v > timeLimit) ? timeLimit : ((v < -timeLimit) ? -timeLimit : v));
+        w = wide ? static_cast<S>(br.i16()) : static_cast<S>(br.i8());
     }
     for (int32_t& v : b)
     {
-        const int32_t raw = static_cast<int32_t>(br.u32());
-        v = (raw > sum) ? sum : ((raw < -sum) ? -sum : raw);
+        v = static_cast<int32_t>(br.u32());
     }
     Layer layer;
     layer.feature_weights = wf;
@@ -609,7 +602,7 @@ void svdf(ByteReader& br)
         const uint32_t m = br.u32();
         const uint8_t s = br.u8();
         layer.output_multiplier = pairMultiplier(m, s);
-        layer.output_shift = static_cast<int32_t>((s & 0x7Fu) % 31u) + 1;
+        layer.output_shift = pairShift(s);
     }
     const bool fromInput = (br.u8() & 1u) != 0u;
     const std::size_t frames = br.u8() % kMaxFrames + 1u;

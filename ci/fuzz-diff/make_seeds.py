@@ -924,7 +924,7 @@ def _svdf_seed(rng, config, wide, n_in, units, rank, memory, from_input):
     data += struct.pack("<I", 0 if wide else rng.randrange(-40, 41) & 0xFFFFFFFF)
     data += _i8s(rng, 1)
     data += struct.pack("<IB", rng.randrange(1 << 32), 31 + (rng.randrange(-1, 5) if wide else rng.randrange(5, 11)))
-    data += struct.pack("<IB", rng.randrange(1 << 32), (rng.randrange(16, 22) if wide else rng.randrange(4, 10)) - 1)
+    data += struct.pack("<IB", rng.randrange(1 << 32), 31 + (rng.randrange(16, 22) if wide else rng.randrange(4, 10)))
     data += bytes([from_input, 7])
     data += _i16s(rng, filters * memory) if wide else _i8s(rng, filters * memory)
     data += _i8s(rng, 8 * n_in)

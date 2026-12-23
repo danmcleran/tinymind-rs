@@ -224,7 +224,10 @@ that sum from the layer's own weights, zero point and bias, and refuses a layer
 whose sum some input could overflow (about 66,000 inputs of full-scale
 weights). A 16x8 layer with `i32` biases reaches the limit much sooner, from
 517 inputs of full-scale weights; it gets a warning, since ordinary inputs stay
-within it. The ONNX importer does the same.
+within it. An `SVDF` with an int16 state multiplies it by int16 time weights, so
+three full-scale frames of history can pass an `i32`. The sum then wraps and the
+output is wrong, exactly as in TFLite Micro; the importer warns once per model.
+The ONNX importer does the same for its layers.
 
 ### Rounding
 

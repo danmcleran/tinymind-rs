@@ -7,6 +7,21 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- The TFLite importer warns about an `SVDF` layer with an int16 state whose
+  weights allow its 32-bit sum over the history to pass the `i32` range. The
+  sum then wraps and the output is wrong, exactly as in TFLite Micro. This is
+  tinymind (C++) #404.
+
+### Fixed
+
+- `int8::QSvdf` saturates its output for every parameter. Where the output's
+  scale took a unit's sum to an end of the `i32` range, adding the zero point
+  wrapped, and the output was -128 instead of 127 or the reverse. That needs a
+  scale that enlarges the sum to about 2^31, which no ordinary model has; other
+  results are unchanged. tinymind (C++) fixed the same in #404 (v28.1).
+
 ## [0.4.9] - 2026-12-23
 
 ### Changed

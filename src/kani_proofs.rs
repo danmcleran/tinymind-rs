@@ -2774,6 +2774,7 @@ mod train {
 
 /// TFLite's int8 sequence layers (`int8::sequence`).
 mod sequence {
+    use crate::int8::sequence::add_zero_point;
     use crate::int8::{QLstmSequence, QSlice, QSvdf, SvdfState};
 
     /// A slice copies exactly its window: every output value is the input's
@@ -2862,6 +2863,15 @@ mod sequence {
     #[kani::unwind(6)]
     fn svdf_int16_state_never_panics() {
         svdf_frame::<i16>();
+    }
+
+    /// An SVDF's output is its rescaled sum plus the zero point, saturated to
+    /// `i8`, for every rescaled sum, the ends of the `i32` range included.
+    #[kani::proof]
+    fn svdf_output_saturates() {
+        let (scaled, zero_point): (i32, i8) = (kani::any(), kani::any());
+        let exact = i64::from(scaled) + i64::from(zero_point);
+        assert!(i64::from(add_zero_point(scaled, zero_point)) == exact.clamp(-128, 127));
     }
 }
 

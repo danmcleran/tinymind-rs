@@ -265,6 +265,13 @@ impl<const IN: usize, const HID: usize> QLstmSequence<'_, IN, HID> {
     }
 }
 
+/// `scaled + zero_point`, saturated to `i8`. Clamped before the addition, as a
+/// rescaled sum can lie at the ends of the `i32` range.
+pub(crate) fn add_zero_point(scaled: i32, zero_point: i8) -> i8 {
+    let zero_point = i32::from(zero_point);
+    (scaled.max(-128 - zero_point).min(127 - zero_point) + zero_point) as i8
+}
+
 /// TensorFlow Lite's int8 SVDF (singular value decomposition filter; C++
 /// `QSVDF`): a rank-`RANK` factorization of a fully connected layer over the
 /// last `MEMORY` input frames, as in the keyword-spotting models TFLite Micro
@@ -285,6 +292,12 @@ impl<const IN: usize, const HID: usize> QLstmSequence<'_, IN, HID> {
 /// 3. for each filter f, `t[f] = sum_m Wt[f][m] * (state[f][m] - state_zp)`;
 /// 4. for each unit u, `y[u] = clamp8(MBQM(bias[u] + sum_r t[u * RANK + r],
 ///    output_*) + y_zp)`.
+///
+/// Steps 3 and 4 sum in 32 bits, as TFLite Micro does. With an `i16` state,
+/// three full-scale entries of history can pass that, and the sum then wraps:
+/// the output is TFLite Micro's, but not the right one. The TFLite importer
+/// warns about a model whose weights allow it. A larger scale for the time
+/// weights or the state at conversion keeps the sum in range.
 ///
 /// TFLite Micro applies no fused activation in its int8 kernel, so neither
 /// does this one. MBQM is [`multiply_by_quantized_multiplier`].
@@ -391,28 +404,20 @@ impl<
             history[MEMORY - 1] = S::wrap(state_zero_point.wrapping_add(v));
         }
 
-        let mut filtered = [0i32; FILTERS];
-        for ((t, history), weights) in filtered.iter_mut().zip(state.iter()).zip(self.time_weights)
-        {
-            *t = history.iter().zip(weights).fold(0i32, |acc, (&s, &w)| {
-                acc.wrapping_add(
-                    w.into()
-                        .wrapping_mul(s.into().wrapping_sub(state_zero_point)),
-                )
-            });
-        }
-
-        let output_zero_point = i32::from(self.output_zero_point);
-        for (u, (out, &bias)) in output.iter_mut().zip(self.biases).enumerate() {
-            let acc = filtered
-                .iter()
-                .skip(u * RANK)
-                .take(RANK)
-                .fold(bias, |acc, &t| acc.wrapping_add(t));
-            let y =
-                multiply_by_quantized_multiplier(acc, self.output_multiplier, self.output_shift)
-                    .wrapping_add(output_zero_point);
-            *out = y.clamp(-128, 127) as i8;
+        let mut filters = state.iter().zip(self.time_weights);
+        for (out, &bias) in output.iter_mut().zip(self.biases) {
+            let mut acc = bias;
+            for (history, weights) in filters.by_ref().take(RANK) {
+                for (&s, &w) in history.iter().zip(weights) {
+                    acc = acc.wrapping_add(
+                        w.into()
+                            .wrapping_mul(s.into().wrapping_sub(state_zero_point)),
+                    );
+                }
+            }
+            let scaled =
+                multiply_by_quantized_multiplier(acc, self.output_multiplier, self.output_shift);
+            *out = add_zero_point(scaled, self.output_zero_point);
         }
     }
 }
