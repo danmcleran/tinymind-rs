@@ -11,7 +11,8 @@ what to port next, and update it when a step is done.
   TFLM build we equal (importers.md, "Pin `tflite-micro`"); #401 and #405
   (`f956a2b`), the importers' wide mean, pool weight and weighted-sum check
   (importers.md, "Sums past 32 bits"); #402 (fixed-point pools, ternary layer,
-  batch statistics) not needed: none of that is ported. For 0.4.9.
+  batch statistics) not needed: none of that is ported; #403 (`98064fd`), the
+  linear attention's running sum (int8.md). For 0.4.9.
 - **v28.0 plan (2026-12-19; tinymind v28.0 = `e341404`, #396-#397 since
   d122c96).** Dan approved two PRs, merged when green (released as
   0.4.8):

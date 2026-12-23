@@ -6,9 +6,10 @@
 //! Every layer projects an `[[i8; E]; S]` sequence through three weight
 //! matrices (`[W_q, W_k, W_v]`, each `[[i8; P]; E]`: input feature outer,
 //! projection feature inner, as the C++ lays them out) into query, key and
-//! value rows on their own grids. Sums are `i32` and wrap where the C++
-//! would overflow (undefined behaviour there); within the C++ contract the
-//! results are identical.
+//! value rows on their own grids. Sums are `i32`. The `K^T V` sum of the
+//! linear layers, which grows with the sequence, is held at the ends of `i32`;
+//! the others wrap where the C++ would overflow (undefined behaviour there).
+//! Within the C++ contract the results are identical.
 
 use super::Requantizer;
 
@@ -96,6 +97,27 @@ pub(super) fn dot_centered<'x>(
         let y = i32::from(y).wrapping_sub(b_zp);
         acc.wrapping_add(x.wrapping_mul(y))
     })
+}
+
+/// One entry of `K^T V` over `N` rows: [`dot_centered`] of two columns. A
+/// term is at most 255 * 255 in size, so 33,025 of them always fit an `i32`;
+/// past that the sum is an `i64`, clamped to `i32` at the end. The C++ refuses
+/// that length for an `int32_t` accumulator.
+pub(super) fn kv_sum<'x, const N: usize>(
+    k: impl IntoIterator<Item = &'x i8>,
+    k_zp: i32,
+    v: impl IntoIterator<Item = &'x i8>,
+    v_zp: i32,
+) -> i32 {
+    if N <= 33_025 {
+        return dot_centered(k, k_zp, v, v_zp);
+    }
+    let sum = k.into_iter().zip(v).fold(0i64, |acc, (&x, &y)| {
+        let x = i32::from(x).wrapping_sub(k_zp);
+        let y = i32::from(y).wrapping_sub(v_zp);
+        acc.wrapping_add(i64::from(x.wrapping_mul(y)))
+    });
+    sum.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 /// The softmax of one score row through an exp table (the C++ loop shared
@@ -250,7 +272,7 @@ impl<const S: usize, const E: usize, const P: usize> QAttention1D<'_, S, E, P> {
         let v_zp = i32::from(self.v_zero_point);
         for (i, kv_row) in scratch.kv.iter_mut().enumerate() {
             for (j, kv) in kv_row.iter_mut().enumerate() {
-                let acc = dot_centered(column(&scratch.k, i), k_zp, column(&scratch.v, j), v_zp);
+                let acc = kv_sum::<S>(column(&scratch.k, i), k_zp, column(&scratch.v, j), v_zp);
                 *kv = self.kv_requantizer.apply(acc);
             }
         }
@@ -447,9 +469,15 @@ impl<const S: usize, const E: usize, const P: usize> QAttentionSoftmax1D<'_, S, 
 }
 
 /// The running `K'^T V` sum of [`QCausalAttention1D`] (C++
-/// `QLinearKVState<int32_t, P>`): `kv[i][j]` is the wrapping sum over the
+/// `QLinearKVState<int32_t, P>`): `kv[i][j]` is the sum over the
 /// positions seen so far of `(K'[s][i] - k_zp) * (V[s][j] - v_zp)`. Its size
 /// does not grow with the sequence.
+///
+/// The sum itself has no bound, as a sequence has no fixed end: projections
+/// at their extremes fill an `i32` after 33,025 tokens. Each token's term is
+/// therefore added with saturation, so an entry stays at the end of its range
+/// instead of changing sign, and a stream can run for any number of tokens
+/// without a [`reset`](Self::reset).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QLinearKvState<const P: usize> {
     /// The accumulator.
@@ -538,7 +566,7 @@ impl<const S: usize, const E: usize, const P: usize> QCausalAttention1D<'_, S, E
             let ki = i32::from(ki).wrapping_sub(k_zp);
             for ((acc, r), &vj) in acc_row.iter_mut().zip(kv_row.iter_mut()).zip(v.iter()) {
                 let vj = i32::from(vj).wrapping_sub(v_zp);
-                *acc = acc.wrapping_add(ki.wrapping_mul(vj));
+                *acc = acc.saturating_add(ki.wrapping_mul(vj));
                 *r = self.kv_requantizer.apply(*acc);
             }
         }
@@ -551,7 +579,8 @@ impl<const S: usize, const E: usize, const P: usize> QCausalAttention1D<'_, S, E
     }
 
     /// Fold one token `x` into `state` and write its output row. Call
-    /// `state.reset()` before the first token of a sequence.
+    /// `state.reset()` before the first token of a sequence, which may have any
+    /// number of tokens (see [`QLinearKvState`]).
     pub fn step(
         &self,
         x: &[i8; E],

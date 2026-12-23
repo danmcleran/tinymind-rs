@@ -18,6 +18,105 @@ use tinymind::int8::{
     QMultiHeadLinearAttention1D, QSoftmaxKvCache, Requantizer, SOFTMAX_EXP_LUT_SIZE,
 };
 
+fn fixed_requantizer(shift: i32, qmin: i8, qmax: i8) -> Requantizer {
+    Requantizer {
+        multiplier: i32::MAX,
+        shift,
+        zero_point: 0,
+        qmin,
+        qmax,
+    }
+}
+
+/// 40,000 tokens with the projections at their ends (see the C++ program).
+fn causal_long(up: bool, out: &mut String) {
+    let (high, low) = if up { (127, -128) } else { (-128, 127) };
+    let mut a = QCausalAttention1D::<1, 1, 1> {
+        weights: &[[[1]]; 3],
+        biases: None,
+        input_zero_point: 0,
+        q_zero_point: 0,
+        k_zero_point: -128,
+        v_zero_point: low,
+        kv_zero_point: 0,
+        q_requantizer: fixed_requantizer(0, 1, 1),
+        k_requantizer: fixed_requantizer(0, 127, 127),
+        v_requantizer: fixed_requantizer(0, high, high),
+        kv_requantizer: fixed_requantizer(24, -128, 127),
+        output_requantizer: fixed_requantizer(0, -128, 127),
+    };
+    let mut state = QLinearKvState::new();
+    let mut scratch = QAttentionScratch::new();
+    let mut y = [0i8; 1];
+    let mut h = Hash::new();
+    let up = i32::from(up);
+    for t in 1..=40_000 {
+        if t == 39_999 {
+            a.v_zero_point = high;
+            a.v_requantizer = fixed_requantizer(0, low, low);
+        }
+        a.step(&[0], &mut state, &mut scratch, &mut y);
+        h.bytes(&y);
+        h.words(&state.kv[0]);
+        if t == 1 || (33_024..=33_027).contains(&t) || t >= 39_998 {
+            let (kv, y) = (state.kv[0][0], y[0]);
+            writeln!(out, "causal_long up={up} t={t} state={kv} out={y}").unwrap();
+        }
+    }
+    writeln!(out, "causal_long up={up} hash={:016x}", h.0).unwrap();
+}
+
+/// The `K^T V` sum of a sequence too long for an `i32` (the C++ refuses the
+/// length): held at the end of the range, and exact below it.
+#[test]
+fn long_sequences_hold_the_kv_sum_in_range() {
+    const N: usize = 33_026;
+    fn kv(input: &[[i8; 1]; N], v_zero_point: i8, shift: i32) -> [i8; 2] {
+        let any = |shift| fixed_requantizer(shift, -128, 127);
+        let a = QAttention1D::<N, 1, 1> {
+            weights: &[[[1]]; 3],
+            biases: None,
+            input_zero_point: 0,
+            q_zero_point: 0,
+            k_zero_point: -128,
+            v_zero_point,
+            kv_zero_point: 0,
+            q_requantizer: any(0),
+            k_requantizer: fixed_requantizer(0, 127, 127),
+            v_requantizer: any(0),
+            kv_requantizer: any(shift),
+            output_requantizer: any(0),
+        };
+        let mut scratch = QAttentionScratch::new();
+        a.forward(input, &mut scratch, &mut [[0; 1]; N]);
+        let c = QCrossAttention1D::<1, N, 1, 1> {
+            weights: a.weights,
+            biases: None,
+            q_input_zero_point: 0,
+            kv_input_zero_point: 0,
+            q_zero_point: 0,
+            k_zero_point: a.k_zero_point,
+            v_zero_point,
+            kv_zero_point: 0,
+            q_requantizer: a.q_requantizer,
+            k_requantizer: a.k_requantizer,
+            v_requantizer: a.v_requantizer,
+            kv_requantizer: a.kv_requantizer,
+            output_requantizer: a.output_requantizer,
+        };
+        let (mut k, mut v, mut cross) = ([[0; 1]; N], [[0; 1]; N], [[0; 1]; 1]);
+        c.prefill(input, &mut k, &mut v, &mut cross);
+        [scratch.kv[0][0], cross[0][0]]
+    }
+    // 33,026 * 255 * 255 = 2,147,515,650, past i32::MAX by 32,003.
+    assert_eq!(kv(&[[127]; N], -128, 24), [127, 127]);
+    assert_eq!(kv(&[[-128]; N], 127, 24), [-128, -128]);
+    // Half the rows cancel the other half but for two: 2 * 255 * 127 / 2^11 is 31.6.
+    let mut mixed = [[127i8]; N];
+    mixed[..N / 2 - 1].fill([-127]);
+    assert_eq!(kv(&mixed, 0, 11), [32, 32]);
+}
+
 struct Rng(u32);
 
 impl Rng {
@@ -731,6 +830,8 @@ fn attention_matches_cpp() {
     cross_softmax::<8, 3, 3, 2>(r, o);
     cross_softmax::<5, 16, 8, 8>(r, o);
     cross_softmax::<2, 7, 7, 3>(r, o);
+    causal_long(true, o);
+    causal_long(false, o);
 
     let golden = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
