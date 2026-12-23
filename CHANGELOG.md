@@ -30,6 +30,13 @@ break the API).
 
 ### Fixed
 
+- `int8::QCausalAttention1D` can decode a stream of any length. Its running
+  `K^T V` sum (`QLinearKvState`) wrapped around at the ends of `i32`, which
+  projections at their extremes reach after 33,025 tokens, and the output then
+  changed sign. The sum is now held at the end of the range, as in
+  tinymind (C++) #403. `QAttention1D` and `QCrossAttention1D` hold it too over more than
+  33,025 rows, a length tinymind (C++) refuses. Results below the limit are
+  unchanged.
 - The average pools (`QAvgPool2D` and `QGlobalAvgPool2D`, in `int8` and in
   `int16x8`) give the right average for a window or a map of any size. Past
   16,711,935 values for int8, or 65,535 for int16, the sum could overflow the

@@ -11,7 +11,7 @@ Six examples port tinymind (C++)'s int8 transformer examples: an encoder block, 
 ## The layers
 
 - **Layer norm, embedding, positions.** `int8::QLayerNorm1D` normalizes each row in integers (an integer inverse square root, a Q1.14 `gamma`); `int8::QEmbedding` looks token ids up in an int8 table; a sinusoidal positional table (`calibration::sinusoidal_positional_table`) is added through a `QAdd`.
-- **Linear attention.** `int8::QAttention1D` computes `Q (K^T V)` with ReLU-kernel queries and keys and no softmax, so its cost grows linearly with the sequence. Its causal form, `int8::QCausalAttention1D`, folds each token into a running `K^T V` state (`QLinearKvState`) with `step`: the state is the same size after a hundred tokens as after one.
+- **Linear attention.** `int8::QAttention1D` computes `Q (K^T V)` with ReLU-kernel queries and keys and no softmax, so its cost grows linearly with the sequence. Its causal form, `int8::QCausalAttention1D`, folds each token into a running `K^T V` state (`QLinearKvState`) with `step`: the state is the same size after a hundred tokens as after one, and its sums saturate, so a stream can run for any number of tokens.
 - **Softmax attention.** `int8::QAttentionSoftmax1D` computes `softmax(Q K^T / sqrt(E)) V` through a 256-entry exp table; its causal form, `int8::QCausalAttentionSoftmax1D`, appends each token's key and value to a cache (`QSoftmaxKvCache`).
 - **Cross-attention.** `int8::QCrossAttention1D` (linear) and `int8::QCrossAttentionSoftmax1D` attend a decoder row to an encoder memory whose keys and values are computed once by `prefill`.
 

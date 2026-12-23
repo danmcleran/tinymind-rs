@@ -189,3 +189,21 @@ cross_softmax dec=2 enc=7 e=7 p=3 trial=1 attn0=127 out0=-46 rails=3 hash=714121
 cross_softmax dec=2 enc=7 e=7 p=3 trial=2 attn0=119 out0=-51 rails=0 hash=8327f6e33c1ca96d scratch=43c7d389c0a23774 cache=97b851dd0a88a022 len=7 part=1 extra=74ac1be5c838a037
 cross_softmax dec=2 enc=7 e=7 p=3 trial=3 attn0=-28 out0=-2 rails=0 hash=996a1ead1d82babd scratch=b7e5e67e92768337 cache=e9f6032d8e2b9e6b len=7 part=0 extra=150a78b8d21d6081
 cross_softmax dec=2 enc=7 e=7 p=3 trial=4 attn0=10 out0=-94 rails=0 hash=f26c407c0f7c1a95 scratch=dc745a1bd83adea3 cache=28bd44babf09cca1 len=7 part=7 extra=80e08fa70124aac5
+causal_long up=1 t=1 state=65025 out=0
+causal_long up=1 t=33024 state=2147385600 out=127
+causal_long up=1 t=33025 state=2147450625 out=127
+causal_long up=1 t=33026 state=2147483647 out=127
+causal_long up=1 t=33027 state=2147483647 out=127
+causal_long up=1 t=39998 state=2147483647 out=127
+causal_long up=1 t=39999 state=2147418622 out=127
+causal_long up=1 t=40000 state=2147353597 out=127
+causal_long up=1 hash=50b33608be84ec00
+causal_long up=0 t=1 state=-65025 out=0
+causal_long up=0 t=33024 state=-2147385600 out=-128
+causal_long up=0 t=33025 state=-2147450625 out=-128
+causal_long up=0 t=33026 state=-2147483648 out=-128
+causal_long up=0 t=33027 state=-2147483648 out=-128
+causal_long up=0 t=39998 state=-2147483648 out=-128
+causal_long up=0 t=39999 state=-2147418623 out=-128
+causal_long up=0 t=40000 state=-2147353598 out=-128
+causal_long up=0 hash=cff5f58eb971b00b

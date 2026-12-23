@@ -9,7 +9,7 @@
 
 use super::Requantizer;
 use super::attention::{
-    QSoftmaxKvCache, SOFTMAX_EXP_LUT_SIZE, column, dot_centered, lut_softmax, project,
+    QSoftmaxKvCache, SOFTMAX_EXP_LUT_SIZE, column, dot_centered, kv_sum, lut_softmax, project,
 };
 
 /// Linear (ReLU-kernel) cross-attention (C++ `QCrossAttention1D`): the
@@ -144,7 +144,7 @@ impl<const DEC: usize, const ENC: usize, const E: usize, const P: usize>
         let v_zp = i32::from(self.v_zero_point);
         for (i, kv_row) in kv.iter_mut().enumerate() {
             for (j, out) in kv_row.iter_mut().enumerate() {
-                let acc = dot_centered(column(k.iter(), i), k_zp, column(v.iter(), j), v_zp);
+                let acc = kv_sum::<ENC>(column(k.iter(), i), k_zp, column(v.iter(), j), v_zp);
                 *out = self.kv_requantizer.apply(acc);
             }
         }

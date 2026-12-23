@@ -942,6 +942,17 @@ global area + 1 (98). Kani `avg_pool16_never_panics`,
 The bench `sweeps-b` image runs the shared sweep, so these lines run on the
 M0/M4 under QEMU too.
 
+**The linear attention's `K^T V` sum past 32 bits** (2026-12-22, tinymind
+#403, `98064fd`): `QLinearKvState` wrapped after 33,025 tokens with projections
+at their extremes and the output flipped sign. Now `saturating_add` per token,
+as the C++ `QLinearKVState::add`. `QAttention1D` and `QCrossAttention1D` sum
+over a const length, which the C++ refuses past 33,025 with an `int32_t`
+accumulator; a new compile error is not a patch release here, so `kv_sum::<N>`
+sums in `i64` past it and clamps once (`N` decides at compile time). Checked by
+`causal_long` in `attention_sweep` (last 20 golden lines), the test
+`long_sequences_hold_the_kv_sum_in_range`, and the Kani causal harness, which
+now states the sum.
+
 **Average pools past 32 bits** (2026-12-22, found by the tinymind-rattle
 proofs; tinymind #399, `86708c4`): the pools summed in `i32` with nothing
 bounding the tap count, so large pools wrapped (int16 512x512 of 10000 ->
@@ -1602,7 +1613,7 @@ apply(0); the C++ reads `score_scratch[0]` uninitialized there, unused).
 attention.rs's `project` (one projection of one row, now shared by
 `Projection::row`), `column`, `dot_centered`, `lut_softmax` and
 `QSoftmaxKvCache::rows` are `pub(super)`. Sweep: appended to
-`attention_sweep` after the builders (first 141 lines unchanged, 191 now,
+`attention_sweep` after the builders (first 141 lines unchanged, 191 then, 209 with `causal_long`,
 ASan+UBSan identical): cross linear 5 shapes x 3 trials (draws as a
 self-attention layer over the memory: `linear_layer::<ENC, ..>`), cross
 softmax 7 shapes x 5 trials (`softmax_parts`), DEC + 1 decoder rows (the

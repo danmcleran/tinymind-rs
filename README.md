@@ -805,7 +805,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   scratch buffer is hashed, and `buildQSoftmaxExpLUT` and
   `qAttentionInvSqrt` are compared on 40 scales and 300 lengths. The same
   sweep runs both cross-attention layers at five and seven shapes, with
-  one more decoder token queried after `forward`; the softmax form
+  one more decoder token queried after `forward`, and the causal linear
+  layer over 40,000 tokens, past the end of its `i32` sum; the softmax form
   prefills a cache holding stale rows and queries a cache holding only
   part of the memory, none included.
 - `tests/elementwise_sweep.rs` checks v24.0's elementwise layers against

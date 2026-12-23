@@ -28,8 +28,12 @@
 //   rows and queries that extra row against only its first `part` rows (0
 //   included).
 //
-// Accumulators stay far inside int32 (|x - zp| <= 255, at most 16 terms
-// per sum, biases within 2^15), so no C++ sum overflows.
+// - Last, and without a draw, a causal linear layer decoding 40,000 tokens
+//   with the projections at their ends, up and down: the running K^T V sum
+//   reaches the end of int32 after 33,025 and is held there (tinymind #403).
+//
+// Every other accumulator stays far inside int32 (|x - zp| <= 255, at most 16
+// terms per sum, biases within 2^15), so no C++ sum overflows.
 //
 // Everything is drawn from one LCG; tests/attention_sweep.rs draws the same
 // values in the same order. tests/golden/attention/stdout.txt is this
@@ -717,6 +721,60 @@ static void crossSoftmax()
     }
 }
 
+static Rq fixedRequantizer(int32_t shift, int8_t qmin, int8_t qmax)
+{
+    Rq r;
+    r.multiplier = 0x7FFFFFFF;
+    r.shift = shift;
+    r.zero_point = 0;
+    r.qmin = qmin;
+    r.qmax = qmax;
+    return r;
+}
+
+static void causalLong(bool up)
+{
+    typedef QCausalAttention1D<int8_t, int8_t, int32_t, int8_t, int8_t, int8_t, 1, 1, 1> Att;
+    const int8_t weights[3] = {1, 1, 1};
+    const int8_t high = up ? 127 : -128;
+    const int8_t low = up ? -128 : 127;
+    Att a;
+    a.weights = weights;
+    a.biases = nullptr;
+    a.input_zero_point = 0;
+    a.q_zero_point = 0;
+    a.k_zero_point = -128;
+    a.v_zero_point = low;
+    a.kv_zero_point = 0;
+    a.q_requantizer = fixedRequantizer(0, 1, 1);
+    a.k_requantizer = fixedRequantizer(0, 127, 127);
+    a.v_requantizer = fixedRequantizer(0, high, high);
+    a.kv_requantizer = fixedRequantizer(24, -128, 127);
+    a.output_requantizer = fixedRequantizer(0, -128, 127);
+    Att::KVState state;
+    state.reset();
+    const int8_t x = 0;
+    int8_t q = 0, k = 0, v = 0, kv = 0, y = 0;
+    Hash h;
+    for (int t = 1; t <= 40000; ++t)
+    {
+        if (t == 39999)
+        {
+            // The last two tokens move the sum back from the end.
+            a.v_zero_point = high;
+            a.v_requantizer = fixedRequantizer(0, low, low);
+        }
+        a.step(&x, state, &q, &k, &v, &kv, &y);
+        h.bytes(&y, 1);
+        h.words(state.kv, 1);
+        if (t == 1 || (t >= 33024 && t <= 33027) || t >= 39998)
+        {
+            std::printf("causal_long up=%d t=%d state=%d out=%d\n", up ? 1 : 0, t, state.kv[0], y);
+        }
+    }
+    std::printf("causal_long up=%d hash=%016llx\n", up ? 1 : 0, static_cast<unsigned long long>(h.h));
+}
+
 int main()
 {
     linear<1, 1, 1>();
@@ -758,5 +816,7 @@ int main()
     crossSoftmax<8, 3, 3, 2>();
     crossSoftmax<5, 16, 8, 8>();
     crossSoftmax<2, 7, 7, 3>();
+    causalLong(true);
+    causalLong(false);
     return 0;
 }

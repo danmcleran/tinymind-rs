@@ -3407,7 +3407,8 @@ mod attention {
         in_range(y[0][0], &a.output_requantizer);
     }
 
-    /// One causal step from any state.
+    /// One causal step from any state; the running sum is the exact one, held
+    /// at the ends of `i32`.
     #[kani::proof]
     #[kani::unwind(4)]
     fn causal_attention_never_panics() {
@@ -3429,9 +3430,14 @@ mod attention {
             output_requantizer: l.output_requantizer,
         };
         let mut state = QLinearKvState::<1> { kv: kani::any() };
+        let before = i64::from(state.kv[0][0]);
         let mut one = QAttentionScratch::<1, 1>::new();
         let mut o = [0i8; 1];
         c.step(&kani::any(), &mut state, &mut one, &mut o);
+        let k = i64::from(one.k[0][0]) - i64::from(c.k_zero_point);
+        let v = i64::from(one.v[0][0]) - i64::from(c.v_zero_point);
+        let sum = (before + k * v).clamp(i64::from(i32::MIN), i64::from(i32::MAX));
+        assert!(i64::from(state.kv[0][0]) == sum);
         in_range(o[0], &c.output_requantizer);
     }
 
