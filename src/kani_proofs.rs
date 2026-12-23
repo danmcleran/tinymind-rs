@@ -1096,7 +1096,7 @@ mod qlearn {
 /// zero points and requantizers, with windows reaching into padding on every
 /// side; the pooling divide rounds half away from zero.
 mod conv {
-    use crate::int8::pool::rounded_divide;
+    use crate::int8::pool::{rounded_divide, wide_mean};
     use crate::int8::{
         FastRequantizer, QAvgPool2D, QConv2D, QConv2DGeneral, QConv2DPerChannel, QConvTranspose2D,
         QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D, QPointwiseConv2D,
@@ -1355,6 +1355,33 @@ mod conv {
     }
 
     /// Total for every numerator and denominator.
+    /// `wide_mean` over any columns of a small map, in range or not: the mean
+    /// of the taps rounded half away from zero, 0 without taps.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn wide_mean_rounds_half_away() {
+        let rows: [[[i16; 1]; 3]; 1] = kani::any();
+        let (first, last): (usize, usize) = (kani::any(), kani::any());
+        let r = i64::from(wide_mean(&rows, (first, last), 0));
+        let (mut sum, mut taps) = (0i64, 0i64);
+        if first <= last && last <= 3 {
+            for (w, pixel) in rows[0].iter().enumerate() {
+                if first <= w && w < last {
+                    sum += i64::from(pixel[0]);
+                    taps += 1;
+                }
+            }
+        }
+        let error = r * taps - sum;
+        assert!(2 * error.abs() <= taps);
+        if taps == 0 {
+            assert_eq!(r, 0);
+        } else if 2 * error.abs() == taps {
+            assert!((r * taps).abs() > sum.abs());
+        }
+        assert_eq!(wide_mean(&rows, (0, 3), 1), 0); // no such channel
+    }
+
     #[kani::proof]
     fn rounded_divide_never_panics() {
         let _ = rounded_divide(kani::any(), kani::any());

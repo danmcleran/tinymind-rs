@@ -5,6 +5,9 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **After v28.0 (2026-12-22):** tinymind #399 (`86708c4`), average pools past
+  32 bits, ported (int8.md "Average pools past 32 bits"), and Kani harnesses
+  for `tta::div_round` and `wide_mean`; for the release after 0.4.8.
 - **v28.0 plan (2026-12-19; tinymind v28.0 = `e341404`, #396-#397 since
   d122c96).** Dan approved two PRs, merged when green (released as
   0.4.8):

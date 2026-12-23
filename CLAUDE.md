@@ -180,7 +180,7 @@ The third column is the notes file in `.claude/rules/`.
 | (same, `QSoftmax`) | `cpp/qsoftmax_fixedpoint.hpp` | `int8.md` |
 | `src/int8/calibration.rs` | `cpp/include/qcalibration.hpp`, `cpp/qactivations.hpp` | `int8.md` |
 | (same, `QDensePerChannel`) | `cpp/qpointwiseconv2d.hpp` (1x1, per channel) | `int8.md` |
-| `src/int8/conv.rs`, `src/int8/pool.rs` (re-exported from `int8`) | `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpointwiseconv2d.hpp`, `cpp/qpool2d.hpp` | `int8.md` |
+| `src/int8/conv.rs`, `src/int8/pool.rs` (re-exported from `int8`), `tests/pool_wide_sweep.rs`, `scripts/cpp/pool_wide_sweep.cpp` | `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpointwiseconv2d.hpp`, `cpp/qpool2d.hpp` | `int8.md` |
 | `src/int8/conv_general.rs` (re-exported from `int8`), `tests/sweeps/conv_general.rs`, `scripts/cpp/conv_general_sweep.cpp` | `cpp/qconvgeneral.hpp` (`QConv2DGeneral`), `cpp/qconvtranspose2d.hpp` (`QConvTranspose2D`); padded pools in `cpp/qpool2d.hpp` | `int8.md` |
 | `src/int8/add.rs` (re-exported from `int8`) | `cpp/qadd.hpp` (`QAdd`, `QAddBroadcast`, `QSub`, `QSubBroadcast`), `buildQAddParams` in `cpp/include/qcalibration.hpp` | `int8.md` |
 | `src/int8/minmax.rs`, `src/int8/prelu.rs` (re-exported from `int8`), `tests/elementwise_sweep.rs`, `scripts/cpp/elementwise_sweep.cpp` | `cpp/qminmax.hpp` (`QMinMaxBroadcast`, `QReduceMax`, `QArgMax`), `cpp/qprelu.hpp` (`QPRelu`); `QSub[Broadcast]` and channel `QPad2D` (v24.0) | `int8.md` |

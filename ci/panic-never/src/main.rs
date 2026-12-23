@@ -1072,6 +1072,28 @@ fn int16x8_layers() {
     int16x8::QAvgPool2D::<3, 3, 2, 2, 1, 1, 1, 1> { qmin: lo, qmax: hi }.forward(&map, &mut padded);
     black_box((&pooled, &padded));
     black_box(int16x8::QGlobalAvgPool2D { qmin: lo, qmax: hi }.forward(&map));
+    // Maps too large to average in 32 bits.
+    static WIDE16: [[[i16; 1]; 256]; 256] = [[[0; 1]; 256]; 256];
+    static WIDE8: [[[i8; 1]; 4096]; 4097] = [[[0; 1]; 4096]; 4097];
+    let (wide16, wide8) = (black_box(&WIDE16), black_box(&WIDE8));
+    let (lo8, hi8) = (black_box(-128i8), black_box(127i8));
+    let mut one16 = black_box([[[0i16; 1]; 1]; 2]);
+    int16x8::QAvgPool2D::<256, 256, 1, 1, 1> { qmin: lo, qmax: hi }.forward(wide16, &mut one16);
+    let mut one8 = black_box([[[0i8; 1]; 1]; 2]);
+    QAvgPool2D::<4097, 4096, 1, 1, 1> {
+        qmin: lo8,
+        qmax: hi8,
+    }
+    .forward(wide8, &mut one8);
+    black_box((&one16, &one8));
+    black_box(int16x8::QGlobalAvgPool2D { qmin: lo, qmax: hi }.forward(wide16));
+    black_box(
+        QGlobalAvgPool2D {
+            qmin: lo8,
+            qmax: hi8,
+        }
+        .forward(wide8),
+    );
     let rq32 = black_box(int16x8::Requantizer32 {
         multiplier: black_box(1 << 30),
         shift: black_box(4),

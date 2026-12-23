@@ -26,12 +26,13 @@ break the API).
 ### Fixed
 
 - The average pools (`QAvgPool2D` and `QGlobalAvgPool2D`, in `int8` and in
-  `int16x8`) no longer compile for a window or a map whose sum could overflow
-  the `i32` it is added up in: more than 16,711,935 values for int8 or 65,535
-  for int16. Until now they compiled, and could silently return a wrong
-  average: `int16x8::QGlobalAvgPool2D` over 512 x 512 values of 10000 gave
-  -6384. Smaller pools are unchanged. A larger pool stops compiling even where
-  its values were small enough to add up. Found by the tinymind-rattle proofs.
+  `int16x8`) give the right average for a window or a map of any size. Past
+  16,711,935 values for int8, or 65,535 for int16, the sum could overflow the
+  `i32` it was added up in, with no warning: `int16x8::QGlobalAvgPool2D` over
+  512 x 512 values of 10000 gave -6384. Such pools now add up and divide in an
+  `i64`, as tinymind (C++) does since its #399. The size decides it at compile
+  time, so smaller pools are unchanged, down to the generated Arm code. Found
+  by the tinymind-rattle proofs.
 
 ## [0.4.8] - 2026-12-20
 
