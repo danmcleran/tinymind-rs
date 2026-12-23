@@ -9,6 +9,16 @@ break the API).
 
 ### Changed
 
+- The PyTorch importer refuses a model with a layer whose `i32` sum some input
+  could overflow, as the ONNX and TFLite importers do since 0.4.9: a dense
+  layer or a convolution, with its bias, and an LSTM gate's input and recurrent
+  sums. That takes about 66,000 inputs of full-scale weights; the bound comes
+  from the layer's own weights.
+- The PyTorch and ONNX importers refuse a bias that does not fit `i32` in its
+  layer's grid, which they used to clamp: next to weights that are all almost
+  zero, a bias could lose most of its value. A layer requantized to int4 is
+  refused too when its larger bias, or the sum it starts, no longer fits. This
+  is tinymind (C++) #410.
 - The TFLite importer warns about an `SVDF` layer with an int16 state whose
   weights allow its 32-bit sum over the history to pass the `i32` range. The
   sum then wraps and the output is wrong, exactly as in TFLite Micro. This is

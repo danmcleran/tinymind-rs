@@ -15,7 +15,8 @@ what to port next, and update it when a step is done.
   linear attention's running sum (int8.md). Released as 0.4.9.
 - **v28.1 (2026-12-23; `c85771b`):** #404, the SVDF's output clamp and the
   importers' warning about its time sum, ported (int8.md "#404",
-  importers.md). Nothing else upstream touches ported code. Unreleased.
+  importers.md). After it, #410 (`54d9ed8`), the importers' refusal of a bias
+  past int32, which we reported (#409), ported (importers.md).
 - **v28.0 plan (2026-12-19; tinymind v28.0 = `e341404`, #396-#397 since
   d122c96).** Dan approved two PRs, merged when green (released as
   0.4.8):

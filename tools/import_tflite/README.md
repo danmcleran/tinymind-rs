@@ -227,7 +227,9 @@ weights). A 16x8 layer with `i32` biases reaches the limit much sooner, from
 within it. An `SVDF` with an int16 state multiplies it by int16 time weights, so
 three full-scale frames of history can pass an `i32`. The sum then wraps and the
 output is wrong, exactly as in TFLite Micro; the importer warns once per model.
-The ONNX importer does the same for its layers.
+The ONNX importer does the same for its layers. It also refuses a bias that does
+not fit an `i32` in its layer's grid. Both refuse an int4 layer whose bias,
+larger in the int4 grid, or sum no longer fits; keep that layer int8.
 
 ### Rounding
 

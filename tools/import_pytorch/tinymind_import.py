@@ -114,9 +114,14 @@ def quantize_symmetric_weights(w: np.ndarray, scale: float) -> np.ndarray:
 
 
 def quantize_bias_int32(b: np.ndarray, bias_scale: float) -> np.ndarray:
-    qmin = -(1 << 31)
-    qmax = (1 << 31) - 1
-    q = [max(qmin, min(qmax, lround(v / bias_scale))) for v in b.tolist()]
+    """The bias in the accumulator's grid. Raises when a value does not fit
+    int32: clamped, a layer whose weights are tiny next to its bias would lose
+    most of that bias."""
+    q = [lround(v / bias_scale) for v in b.tolist()]
+    for v, n in zip(b.tolist(), q):
+        if not -(1 << 31) <= n < 1 << 31:
+            raise ValueError(f"a bias of {v} does not fit int32 at scale {bias_scale}: the layer's weights are too "
+                             "small next to it")
     return np.array(q, dtype=np.int32)
 
 
@@ -971,12 +976,58 @@ def _plan(layers: Sequence[Layer], input_name: str,
     return steps, in_shape
 
 
+def check_weighted_sums(layers: Sequence[Layer], ranges: dict[str, tuple[float, int]]) -> None:
+    """Refuse a layer whose int32 accumulator some input overflows, as the ONNX
+    and TFLite importers do.
+
+    The largest magnitude an output's sum can reach is the sum of its |weights|
+    times the farthest an int8 input lies from its zero point, plus the |bias|.
+    That takes about 66,000 inputs of full-scale weights. The bound comes from
+    the layer's own weights, so a larger layer whose weights are small passes.
+    An LSTM's gates sum the input and the hidden state (zero point 0) apart,
+    rescale each to the activation tables' grid and add the bias there, which
+    is a third sum to bound."""
+    for layer in layers:
+        if isinstance(layer, (Dense, Conv2D)):
+            sums = [("output", layer.q_weight, ranges[layer.input_name][1], layer.q_bias)]
+        elif isinstance(layer, LSTM):
+            by_unit = lambda w: w.reshape(-1, w.shape[-1])  # noqa: E731
+            sums = [("input sum of gate unit", by_unit(layer.q_weight_ih), ranges[layer.input_name][1], None),
+                    ("recurrent sum of gate unit", by_unit(layer.q_weight_hh), 0, None)]
+        else:
+            continue
+        for what, weight, zero_point, bias in sums:
+            weight = np.asarray(weight, dtype=np.int64)
+            largest = np.abs(weight).reshape(weight.shape[0], -1).sum(axis=1)
+            largest = largest * max(127 - zero_point, 128 + zero_point)
+            if bias is not None:
+                largest = largest + np.abs(np.asarray(bias, dtype=np.int64).reshape(-1))
+            if int(largest.max()) > 0x7FFFFFFF:
+                raise ValueError(f"{layer.name}: {what} {int(largest.argmax())} can reach {int(largest.max())}, "
+                                 "past the int32 accumulator; split the layer or shrink its weights")
+        if isinstance(layer, LSTM):
+            for g in range(4):
+                reach = np.abs(np.asarray(layer.q_bias[g], dtype=np.int64)).astype(np.float64)
+                for weight, zero_point, scale in (
+                        (layer.q_weight_ih[g], ranges[layer.input_name][1],
+                         ranges[layer.input_name][0] * layer.input_weight_scales[g]),
+                        (layer.q_weight_hh[g], 0, ranges[layer.name][0] * layer.recurrent_weight_scales[g])):
+                    part = np.abs(np.asarray(weight, dtype=np.int64)).sum(axis=1) * max(127 - zero_point, 128 + zero_point)
+                    # One more than the exact ratio covers the rescaling's rounding.
+                    reach += np.minimum(np.ceil(part * (scale / LSTM_LUT_INPUT_SCALE)) + 1, 2.0 ** 31)
+                if reach.max() > 0x7FFFFFFF:
+                    raise ValueError(f"{layer.name}: gate {'ifgo'[g]}'s sum of unit {int(reach.argmax())} can reach "
+                                     f"{int(reach.max())} with its bias, past the int32 accumulator; shrink its weights "
+                                     "or its bias")
+
+
 def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
                      ranges: dict[str, tuple[float, int]], input_name: str,
                      input_shape: Optional[tuple] = None) -> None:
     """Write a Rust module for the `tinymind` crate: constants, layers and
     `forward`."""
     steps, in_shape = _plan(layers, input_name, input_shape)
+    check_weighted_sums(layers, ranges)
     tensors: list[str] = [input_name]
     for st in steps:
         tensors.append(st["relu"].name if st["relu"] is not None else st["layer"].name)
