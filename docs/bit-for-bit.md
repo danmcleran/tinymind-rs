@@ -57,7 +57,7 @@ One thing Kani could not do: prove that 64-bit fixed-point division truncates to
 
 Every new test or gate in the repository has been shown to fail on a planted defect before it was trusted: a rounding multiply instead of a flooring one, a table lookup without its index clamp, two Newton-Raphson steps instead of three in the softmax.
 
-Separately, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle), proves what about a fifth of the functions return, on a rewritten copy of version 0.4.8. It found a bug that none of the checks above had: the sum of an average pool over a very large map could overflow and give a wrong average, which is now fixed. The [equivalence page]({{ site.baseurl }}/equivalence#an-experiment-with-rattle) says what those proofs cover and what they don't.
+Separately, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle), proves what about a fifth of the functions return, on a rewritten copy of version 0.4.9. It found a bug that none of the checks above had: the sum of an average pool over a very large map could overflow and give a wrong average, which 0.4.9 fixes. The [equivalence page]({{ site.baseurl }}/equivalence#an-experiment-with-rattle) says what those proofs cover and what they don't.
 
 ## What Rust bought, and what it did not
 
