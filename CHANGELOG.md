@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-23
+
 ### Changed
 
 - A Kani proof that `Saturating::div_int` on `i16` storage returns the exact
@@ -23,7 +25,7 @@ break the API).
 - The documentation says which TFLite Micro the results equal: one built with
   double rounding, its default until 2026-12-16. TFLite Micro now rounds once
   by default when it rescales, so some int8 outputs differ from its newer
-  builds. The TFLite importer's README names the last pip package that rounds
+  builds, and those of 16x8 additions and layers with `i32` biases can too. The TFLite importer's README names the last pip package that rounds
   twice and the build options. No result of the crate changes.
 - The documentation of a private function, `rounded_divide` in the anomaly
   scores, says where its result is not exact. No result of the crate changes.
@@ -1711,7 +1713,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.9...HEAD
+[0.4.9]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.5...v0.4.6

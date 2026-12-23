@@ -117,15 +117,17 @@ cargo run --release --features std --example vibration_faults -- output   # tell
 cargo test --all-features                                # unit, doc and golden tests
 ```
 
+TFLite Micro's outputs here are those of a build that [rounds twice]({{ site.baseurl }}/int8#which-tflite-micro-build) when it rescales, its default until 2026-12-16.
+
 To use the library from another project:
 
 ```toml
 [dependencies]
-tinymind = "0.4.8"
+tinymind = "0.4.9"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.4.8", features = ["std"] }
+# tinymind = { version = "0.4.9", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.4.8", features = ["libm"] }
+# tinymind = { version = "0.4.9", features = ["libm"] }
 ```
 
 The [API reference]({{ site.baseurl }}/api/tinymind/) starts with a complete example that trains XOR; it runs as a test on every build.

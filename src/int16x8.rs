@@ -11,7 +11,9 @@
 //! `i64`, then a 64-bit [`Requantizer`] rescales it to the output's `i16`
 //! grid exactly as TFLite's 64-bit `MultiplyByQuantizedMultiplier` does.
 //! TFLite requires int16 tensors to have zero point 0; these layers accept
-//! any.
+//! any. [`QAdd`] and the layers of [`acc32`] rescale in 32 bits and round
+//! twice, as TFLite Micro did by default until 2026-12-16 (see the
+//! [`int8`](crate::int8#equivalence-with-tinymind-c) module).
 //!
 //! The dense, convolution, depthwise, pooling and addition layers have
 //! the [`int8`](crate::int8) layers' names, shapes and conventions (NHWC
@@ -877,8 +879,8 @@ fn saturate_pool_low_first(v: i32, qmin: i16, qmax: i16) -> i16 {
 
 /// 16x8 average pooling over `PH` x `PW` windows (C++ `QAvgPool2D<int16_t,
 /// int32_t>`): the int8 [`QAvgPool2D`](crate::int8::QAvgPool2D)'s shapes,
-/// padding and rounding (the sum of the window's input taps, in `i32`,
-/// divided by their count, rounded half away from zero, clamped to `[qmin,
+/// padding and rounding (the sum of the window's input taps divided by
+/// their count, rounded half away from zero, clamped to `[qmin,
 /// qmax]`), in the input's scale. TFLite Micro's int16 AVERAGE_POOL_2D.
 ///
 /// With `qmin > qmax` (an empty range) the result is `qmax` without padding
