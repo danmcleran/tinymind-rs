@@ -2,12 +2,12 @@
 """Render the example plots for the docs site: xor in both formats, iris,
 the handwritten digits, energy efficiency, anomaly detection, the int8 GBDT, the int8 state space, the six int8 transformer examples, the Q-learning and deep
 Q-network mazes, the LSTM activity classifier, the air-quality forecaster, the
-Elman temporal XOR, the GRU XOR, the two LSTM sinusoid and
+Elman temporal XOR, the Elman speaker recognition, the GRU XOR, the two LSTM sinusoid and
 the gas sensor drift example, the log-mel front end, the vibration anomaly
 detector and the vibration fault classifier.
 
 Runs the Rust `xor`, `iris`, `optical_digits`, `energy_efficiency`, `anomaly`, `gbdt_tabular_int8`, `state_space_int8`, `mixed_precision_mlp_int8_qformat`, the six int8 transformer examples, `maze`,
-`dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `gru_xor`, `lstm_sinusoid`, `lstm_sinusoid_float`, `gas_sensor_drift`, `logmel_vibration`,
+`dqn_maze`, `har_activity`, `air_quality`, `elman_temporal_xor`, `elman_vowels`, `gru_xor`, `lstm_sinusoid`, `lstm_sinusoid_float`, `gas_sensor_drift`, `logmel_vibration`,
 `vibration_anomaly` and `vibration_faults` examples (which, except anomaly, write byte-identical output to the C++ examples), then draws the learning curve and decision surface with tinymind's
 own plotting style (`examples/plotting/tinymind_plot.py`, imported read-only
 from TINYMIND_DIR, default ../tinymind). Writes PNGs to docs/assets/plots/.
@@ -41,6 +41,7 @@ GBDT = os.path.join(ROOT, "target", "release", "examples", "gbdt_tabular_int8")
 STATE_SPACE = os.path.join(ROOT, "target", "release", "examples", "state_space_int8")
 MIXED_PRECISION = os.path.join(ROOT, "target", "release", "examples", "mixed_precision_mlp_int8_qformat")
 ELMAN = os.path.join(ROOT, "target", "release", "examples", "elman_temporal_xor")
+ELMAN_VOWELS = os.path.join(ROOT, "target", "release", "examples", "elman_vowels")
 GRU_XOR = os.path.join(ROOT, "target", "release", "examples", "gru_xor")
 SINUSOID = os.path.join(ROOT, "target", "release", "examples", "lstm_sinusoid")
 SINUSOID_FLOAT = os.path.join(ROOT, "target", "release", "examples", "lstm_sinusoid_float")
@@ -422,6 +423,42 @@ def elman(out_dir, png):
              "MLP (no memory)": [float(r["mlp"]) for r in rows]},
             xlabel="timestep", ylabel="output / target", markers=True)
     ax.axhline(0.5, color="#999999", linewidth=0.8, linestyle="--", zorder=0)
+    tp.finish(fig, png, show=False)
+
+
+def vowels(out_dir, png):
+    """Two of the figures tinymind's examples/elman_vowels/plot.py draws: the
+    training loss and the Q8.8 confusion matrix."""
+    loss, _ = tp.read_csv(os.path.join(out_dir, "vowels_loss.csv"))
+    accuracy, _ = tp.read_csv(os.path.join(out_dir, "vowels_accuracy.csv"))
+    cells, _ = tp.read_csv(os.path.join(out_dir, "vowels_confusion.csv"))
+    matrix = [[0] * 9 for _ in range(9)]
+    for actual, predicted, count in zip(cells["true_speaker"], cells["predicted_speaker"], cells["count"]):
+        matrix[int(actual)][int(predicted)] = int(count)
+    q8 = accuracy["accuracy"][accuracy["format"].index("Q8.8")]
+
+    tp.apply_style()
+    fig, (ax1, ax2) = tp.plt.subplots(1, 2, figsize=(12, 4.8))
+    fig.suptitle("tinymind-rs: nine speakers, one vowel (Elman 12-16-9, trained in f64, deployed in Q8.8)",
+                 fontsize=14, fontweight="bold")
+    tp.line(ax1, loss["epoch"], {"train MSE": loss["mse"]}, xlabel="epoch", ylabel="MSE", logy=True)
+    ax1.set_title("training loss (f64)", fontsize=10, color=tp.MUTED)
+    im = ax2.imshow(matrix, cmap="Blues", aspect="auto")
+    speakers = [str(s + 1) for s in range(9)]
+    ax2.set_xticks(range(9), speakers)
+    ax2.set_yticks(range(9), speakers)
+    ax2.set_xlabel("predicted speaker")
+    ax2.set_ylabel("true speaker")
+    ax2.set_title("Q8.8 test confusion  (acc=%.2f%%)" % q8, fontsize=10, color=tp.MUTED)
+    ax2.grid(False)
+    peak = max(map(max, matrix))
+    for r, row in enumerate(matrix):
+        for c, n in enumerate(row):
+            if n:
+                ax2.text(c, r, str(n), ha="center", va="center", fontsize=8,
+                         color="white" if n > peak / 2 else "#333333")
+    fig.colorbar(im, ax=ax2, fraction=0.046, pad=0.04, label="utterances")
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
     tp.finish(fig, png, show=False)
 
 
@@ -1747,6 +1784,11 @@ def main():
         subprocess.run([ELMAN, tmp], check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "elman_temporal_xor.png")
         elman(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([ELMAN_VOWELS, tmp], check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "elman_vowels.png")
+        vowels(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([GRU_XOR, tmp], check=True, stdout=subprocess.DEVNULL)

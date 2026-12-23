@@ -7,6 +7,16 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- `recurrent::InferenceElman`, an Elman network that holds nothing but its
+  weights (tinymind (C++)'s `IsTrainable = false`), and
+  `ElmanNetwork::to_inference`. `new` is a `const fn`, so a trained network can
+  be a `static` in flash; the caller keeps the hidden state.
+- The `elman_vowels` example, a port of tinymind (C++)'s: an Elman network
+  trained in `f64` to recognise nine speakers, deployed in Q16.16 and Q8.8 with
+  the same accuracy. Its Q4.4 network is not ported.
+
 ### Changed
 
 - The PyTorch importer refuses a model with a layer whose `i32` sum some input

@@ -252,9 +252,84 @@ static void runAll(const char* kind)
 #undef NAME
 }
 
+// The inference-only Elman network (IsTrainable = false), loaded with random
+// weights through its setters: weights and inputs in [-spanOnes, spanOnes),
+// sequences of 1 to 12 steps, every output hashed.
+template<typename ValueType, template<typename> class Hidden, template<typename> class Output,
+         size_t IN, size_t HID, size_t OUT>
+static void runInference(const char* name, const uint32_t seed, const int spanOnes)
+{
+    typedef typename ValueType::FullWidthValueType Raw;
+    typedef tinymind::FixedPointTransferFunctions<ValueType, QuarterWeights<ValueType>, Hidden<ValueType>,
+                                                  Output<ValueType>, OUT> TF;
+    typedef tinymind::ElmanNeuralNetwork<ValueType, IN, HID, OUT, TF, false> NN;
+
+    const int one = static_cast<int>(tinymind::Constants<ValueType>::one().getValue());
+    const int span = spanOnes * one;
+    static NN nn;
+    gState = seed;
+    uint32_t hash = 0x811C9DC5u;
+    auto value = [&]() {
+        return ValueType(static_cast<Raw>(static_cast<int>((nextU32() >> 8) % static_cast<uint32_t>(2 * span)) - span));
+    };
+    for (int trial = 0; trial < 4; ++trial)
+    {
+        for (size_t i = 0; i < IN; ++i)
+            for (size_t h = 0; h < HID; ++h)
+                nn.setInputLayerWeightForNeuronAndConnection(i, h, value());
+        for (size_t h = 0; h < HID; ++h)
+            nn.setInputLayerBiasWeightForConnection(h, value());
+        for (size_t j = 0; j < HID; ++j)
+            for (size_t h = 0; h < HID; ++h)
+                nn.getRecurrentLayer().setWeightForNeuronAndConnection(j, h, value());
+        for (size_t h = 0; h < HID; ++h)
+            for (size_t o = 0; o < OUT; ++o)
+                nn.setHiddenLayerWeightForNeuronAndConnection(0, h, o, value());
+        for (size_t o = 0; o < OUT; ++o)
+            nn.setHiddenLayerBiasNeuronWeightForConnection(0, o, value());
+        for (int sequence = 0; sequence < 40; ++sequence)
+        {
+            const int length = 1 + static_cast<int>((nextU32() >> 8) % 12u);
+            nn.resetState();
+            for (int k = 0; k < length; ++k)
+            {
+                ValueType x[IN];
+                ValueType y[OUT];
+                for (size_t i = 0; i < IN; ++i)
+                    x[i] = value();
+                nn.feedForward(x);
+                nn.getLearnedValues(y);
+                for (size_t o = 0; o < OUT; ++o)
+                    absorb(hash, y[o]);
+            }
+        }
+        std::printf("inference elman %s trial=%d hash=0x%08X\n", name, trial, hash);
+    }
+}
+
+static void runAllInference()
+{
+    typedef tinymind::QValue<16, 16, true> Q16;
+    typedef tinymind::QValue<16, 16, true, tinymind::RoundUpPolicy> Q16r;
+    typedef tinymind::QValue<8, 8, true> Q8;
+    typedef tinymind::QValue<8, 8, true, tinymind::RoundUpPolicy> Q8r;
+
+    // elman_vowels' two networks, then other shapes, activations and policies.
+    runInference<Q8r, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 12, 16, 9>(
+        "q8.8r 12-16-9 tanh/sigmoid", 1, 1);
+    runInference<Q16r, tinymind::TanhActivationPolicy, tinymind::SigmoidActivationPolicy, 12, 16, 9>(
+        "q16.16r 12-16-9 tanh/sigmoid", 2, 1);
+    runInference<Q16, tinymind::TanhActivationPolicy, tinymind::LinearActivationPolicy, 2, 5, 3>(
+        "q16.16 2-5-3 tanh/linear", 3, 2);
+    // Q8.8 sums that wrap.
+    runInference<Q8, tinymind::ReluActivationPolicy, tinymind::LinearActivationPolicy, 3, 6, 2>(
+        "q8.8 3-6-2 relu/linear", 4, 8);
+}
+
 int main()
 {
     runAll<Elman>("elman");
     runAll<Gru>("gru");
+    runAllInference();
     return 0;
 }

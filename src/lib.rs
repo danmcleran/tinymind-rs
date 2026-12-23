@@ -60,7 +60,8 @@
 //! policy packs them), Q-learning, tabular or with a deep Q-network
 //! ([`qlearn`]), recurrent networks
 //! ([`recurrent::LstmNetwork`], [`recurrent::GruNetwork`],
-//! [`recurrent::ElmanNetwork`]), and head-only fine-tuning ([`head`]:
+//! [`recurrent::ElmanNetwork`], and an Elman network's weights alone,
+//! [`recurrent::InferenceElman`]), and head-only fine-tuning ([`head`]:
 //! a trainable dense head and a nearest-class-mean head that adapt a frozen
 //! model on the device from a few labelled samples). Every part produces the same bits as
 //! tinymind (C++) (floating point: with `std` on a glibc host). [`rand`] re-implements glibc's `rand()`, which tinymind (C++)'s

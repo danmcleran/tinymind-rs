@@ -1,7 +1,7 @@
 ---
 title: XOR with a GRU
 layout: default
-nav_order: 12
+nav_order: 13
 ---
 
 # XOR with a GRU

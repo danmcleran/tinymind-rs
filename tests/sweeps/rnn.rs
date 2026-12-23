@@ -7,7 +7,7 @@ use core::fmt::Write;
 
 use tinymind::optimizer::Optimizer;
 use tinymind::rand::GlibcRand;
-use tinymind::recurrent::{ElmanNetwork, GruNetwork};
+use tinymind::recurrent::{ElmanNetwork, GruNetwork, InferenceElman};
 use tinymind::training::{Scheduled, StepDecay, WeightDecay};
 use tinymind::{
     Activation, Adam, Linear, Q8_8, Q16_16, QValueRoundUp, Relu, Scalar, Sgd, Sigmoid, Tanh,
@@ -383,8 +383,77 @@ macro_rules! gru_net {
 runs!(elman, "elman", elman_net);
 runs!(gru, "gru", gru_net);
 
+/// The C++ `runInference`: an [`InferenceElman`] with random weights and
+/// inputs in `[-span_ones, span_ones)`, sequences of 1 to 12 steps, every
+/// output hashed. A trainable network with the same weights runs beside it and
+/// must give the same outputs.
+fn run_inference<V: Raw, H, O, const IN: usize, const HID: usize, const OUT: usize>(
+    out: &mut impl Write,
+    name: &str,
+    seed: u32,
+    span_ones: i32,
+) where
+    H: Activation<V>,
+    O: Activation<V>,
+{
+    let span = span_ones * V::ONE_RAW;
+    let mut lcg = Lcg(seed);
+    let mut hash = 0x811C_9DC5u32;
+    fn value<V: Raw>(lcg: &mut Lcg, span: i32) -> V {
+        V::from_raw_i32(((lcg.next() >> 8) % (2 * span) as u32) as i32 - span)
+    }
+    fn row<V: Raw, const N: usize>(lcg: &mut Lcg, span: i32) -> [V; N] {
+        core::array::from_fn(|_| value(lcg, span))
+    }
+    for trial in 0..4 {
+        let nn = InferenceElman::<V, H, O, IN, HID, OUT>::new(
+            core::array::from_fn(|_| row(&mut lcg, span)),
+            row(&mut lcg, span),
+            core::array::from_fn(|_| row(&mut lcg, span)),
+            core::array::from_fn(|_| row(&mut lcg, span)),
+            row(&mut lcg, span),
+        );
+        let mut trainable = ElmanNetwork::<V, H, O, IN, HID, OUT>::new(|| V::ZERO);
+        trainable.set_input_weights(&nn.input_weights);
+        trainable.set_input_bias_weights(&nn.input_bias_weights);
+        trainable.set_recurrent_weights(&nn.recurrent_weights);
+        trainable.set_hidden_weights(&nn.hidden_weights);
+        trainable.set_hidden_bias_weights(&nn.hidden_bias_weights);
+        assert!(trainable.to_inference() == nn, "{name}: to_inference");
+        for _ in 0..40 {
+            let length = 1 + (lcg.next() >> 8) % 12;
+            let mut state = [V::ZERO; HID];
+            trainable.reset_state();
+            for _ in 0..length {
+                let x = row(&mut lcg, span);
+                let y = nn.feed_forward(&x, &mut state);
+                trainable.feed_forward(&x);
+                assert!(y == trainable.learned_values(), "{name}: trainable outputs");
+                assert!(state == trainable.hidden_outputs(), "{name}: state");
+                for v in y {
+                    absorb(&mut hash, v.to_raw_i32());
+                }
+            }
+        }
+        writeln!(
+            out,
+            "inference elman {name} trial={trial} hash=0x{hash:08X}"
+        )
+        .unwrap();
+    }
+}
+
+fn inference(out: &mut impl Write) {
+    run_inference::<Q8r, Tanh, Sigmoid, 12, 16, 9>(out, "q8.8r 12-16-9 tanh/sigmoid", 1, 1);
+    run_inference::<Q16r, Tanh, Sigmoid, 12, 16, 9>(out, "q16.16r 12-16-9 tanh/sigmoid", 2, 1);
+    run_inference::<Q16_16, Tanh, Linear, 2, 5, 3>(out, "q16.16 2-5-3 tanh/linear", 3, 2);
+    // Q8.8 sums that wrap.
+    run_inference::<Q8_8, Relu, Linear, 3, 6, 2>(out, "q8.8 3-6-2 relu/linear", 4, 8);
+}
+
 /// Write the sweep's report (tests/golden/rnn/stdout.txt).
 pub fn report(out: &mut impl Write) {
     elman(out);
     gru(out);
+    inference(out);
 }

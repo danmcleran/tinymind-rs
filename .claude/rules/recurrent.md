@@ -15,6 +15,9 @@ paths:
   - "tests/rnn_sweep.rs"
   - "tests/sweeps/rnn.rs"
   - "scripts/cpp/rnn_sweep.cpp"
+  - "examples/elman_vowels.rs"
+  - "examples/common/vowels_driver.rs"
+  - "tests/vowels_golden.rs"
   - "examples/gru_xor.rs"
   - "examples/common/gru_xor_driver.rs"
   - "tests/gru_xor_golden.rs"
@@ -59,6 +62,12 @@ Checks: `tests/rnn_sweep.rs` + `tests/sweeps/rnn.rs` (golden from `scripts/cpp/r
 C++ source: `cpp/neuralnet.hpp` (`GruNeuralNetwork`, `GruHiddenLayer` ~2348, `TrainableGruHiddenLayerNeuron` ~1410), `examples/gru_xor`
 
 Ported 2026-12-18 at `b082c67` (item 1b). `GruNetwork<V, O, IN, HID, OUT, Opt = Sgd>`: no `H` parameter, because the C++ GRU layer uses `SigmoidActivationPolicy` for both gates and `TanhActivationPolicy` for the candidate whatever the bundle's hidden activation (the sweep's "relu" runs train the same GRU). `GatedNeuron` is now generic over the gate count `G` (LSTM 4, GRU 3), `set_gradients` takes an iterator of per-cell delta arrays (no copy). Gate order update (z), reset (r), candidate (n) = C++ `n*3 + g`. Forward, per cell after the latch: `prev = cell.output`; z and r sums = bias + inputs + recurrent; candidate sum = bias + inputs, then `+= r * U_n h` after r is computed; `h = prev + z * (n - prev)` (C++ writes it without a literal 1, R3). Deltas (`computeGateDeltas`, products left to right): `dn = dLdh * z * tanh'(n)`; z: `dLdh * (n - prev) * sig'(z)`; r: `dn * recurrentSum * sig'(r)`; n: `dn`. Recurrent gradients use `getRecurrentGateDeltaForNeuron`: the candidate's is `dn * r`, the others the gate delta (precomputed once per cell as `recurrent_deltas`; the C++ recomputes the same product per source neuron). `reset_state` zeroes h, the saved h[t-1] and the latched recurrent outputs. Checks: rnn_sweep's `Gru` Kind (C++ `GruNeuralNetwork<V, IN, HiddenLayers<HID>, OUT, TF>`, Gates 3), same ten configs as Elman, golden 152 lines (Elman lines unchanged), ASan+UBSan clean, matched first run; the Rust sweep's runs come from one `runs!` macro over a type macro per network. Plants failing it (all at line 77, the first GRU line): candidate recurrent delta without r, r applied to the whole candidate sum, z and 1-z swapped, update delta with h[t] for h[t-1], reset delta regrouped, candidate delta regrouped, reset keeping h. Float: 4 GRU runs in float_mlp (f64/f32, SGD, Adam, RMSprop), first run. `gru_xor`: 2-8-1, round-up Q16.16, lr 0.5, momentum 0.9, acceleration 0, `GradientClipByValue` [-1, 1], weights [-0.5, 0.5] (seed 1), samples seed 7, `toQ` = lround, inputs `ValueType(x, 0)` = `from_int`; stdout and both CSVs byte-identical first run. Its error curve is flat at 0.065815 from the first report (iteration 500): every case's squared error is under the zero tolerance (1/128; worst 0.0836^2 = 0.0070), so no later sample trains; same in the C++. Kani `gru_never_panics` 82 s, `gru_round_up_never_panics` 85 s; panic-never five GRU configurations; a planted reachable assert fails both. Not ported: multi-layer GRU, PyTorch GRU import for the float network (conventions differ: PyTorch z = 1 - z here, and its b_hn sits inside r).
+
+## `InferenceElman`, `examples/elman_vowels.rs`, `tests/vowels_golden.rs`
+
+C++ source: `ElmanNeuralNetwork<..., false>` in `cpp/neuralnet.hpp`, `examples/elman_vowels/elman_vowels.cpp`
+
+Ported 2026-12-23 at `c85771b`. `InferenceElman` follows `InferencePerceptron` (public weight fields, `const fn new`, hand-written derives), but the state is an argument (`feed_forward(&self, x, &mut state)`), so the network can sit in flash; the C++ keeps it in the network (`resetState` = a state of zeros). Swept in `rnn_sweep` (`runInference`: 4 configurations x 4 weight sets x 40 sequences, the last with Q8.8 sums that wrap), beside a trainable network with the same weights. Example: one `GlibcRand(2)` for the weights then the shuffles; rates 0.01, 0.5, 0.1 from the example's own float bundle, not the defaults; the class is the arg-max of the outputs summed in `f64`. The C++ Q4.4 network needs 8-bit Q storage: its lines (`/^ *Q4\.4/`) are cut from the C++ files in `compare-with-cpp.sh` and from the goldens. All files matched on the first run. Plants: no recurrent sum, no output bias, the output activation in the hidden layer fail the sweep (only the first and last also fail the example: its accuracies are coarse); no `reset_state` in training fails the example; truncated conversions pass every golden, so the driver has its own unit test for them.
 
 ## LSTM sinusoid: `examples/lstm_sinusoid.rs`, `examples/lstm_sinusoid_float.rs`, `tests/sinusoid_golden.rs`
 

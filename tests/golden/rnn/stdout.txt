@@ -150,3 +150,19 @@ gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1250 trained=1064 error=
 gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1500 trained=1278 error=13717 hash=0xC01EEFAA
 gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1750 trained=1492 error=15229 hash=0xF2E4404B
 gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=2000 trained=1707 error=11087 hash=0x60365696
+inference elman q8.8r 12-16-9 tanh/sigmoid trial=0 hash=0xA24FC384
+inference elman q8.8r 12-16-9 tanh/sigmoid trial=1 hash=0x463E3567
+inference elman q8.8r 12-16-9 tanh/sigmoid trial=2 hash=0x608FD8DA
+inference elman q8.8r 12-16-9 tanh/sigmoid trial=3 hash=0x5AD2C10A
+inference elman q16.16r 12-16-9 tanh/sigmoid trial=0 hash=0x06FBCBE4
+inference elman q16.16r 12-16-9 tanh/sigmoid trial=1 hash=0xBD2F920F
+inference elman q16.16r 12-16-9 tanh/sigmoid trial=2 hash=0x93533D4B
+inference elman q16.16r 12-16-9 tanh/sigmoid trial=3 hash=0xAFACD297
+inference elman q16.16 2-5-3 tanh/linear trial=0 hash=0x17D860E3
+inference elman q16.16 2-5-3 tanh/linear trial=1 hash=0x6D2FE50C
+inference elman q16.16 2-5-3 tanh/linear trial=2 hash=0xACC56791
+inference elman q16.16 2-5-3 tanh/linear trial=3 hash=0x20979431
+inference elman q8.8 3-6-2 relu/linear trial=0 hash=0x63C7E169
+inference elman q8.8 3-6-2 relu/linear trial=1 hash=0x6847819E
+inference elman q8.8 3-6-2 relu/linear trial=2 hash=0xA932E971
+inference elman q8.8 3-6-2 relu/linear trial=3 hash=0x0E543F79

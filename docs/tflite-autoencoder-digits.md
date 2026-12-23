@@ -1,7 +1,7 @@
 ---
 title: Autoencoder from TensorFlow Lite
 layout: default
-nav_order: 26
+nav_order: 27
 ---
 
 # Autoencoder from TensorFlow Lite: what it cannot copy is an anomaly
