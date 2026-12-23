@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.10] - 2026-12-23
+
 ### Added
 
 - `starter/nucleo-f411re` (in the repository, not the crate): a firmware
@@ -1751,7 +1753,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.9...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.10...HEAD
+[0.4.10]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.6...v0.4.7
