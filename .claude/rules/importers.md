@@ -1079,3 +1079,24 @@ forward_layer 0 / usize::MAX), 3/s/z both cores; a planted assert in
 push fails the link. Plants that fail the golden: window CAP - 1 (compile
 error), band start without PT, window dropping a row early, a band run one
 input row early; plan without live_until trips the emitter's own check.
+
+## Sums past 32 bits (tinymind #401, #405)
+
+2026-12-22 at `f956a2b`. The C++ generator's `_mean_arith`,
+`check_weighted_sums` (in the ranges the compare script checks) and the ONNX
+parser's `avg_pool_weight` are verbatim. Rust side, `emit_rust_module` only:
+`_mean_arith` picks `mean` (the old code, `i32`) or `mean_wide`, which takes the
+ordinary requantizer type and builds an `int16x8::Requantizer` (the C++'s
+`Requantizer<int64_t, ...>`) from its fields, so the weight-blob form needs
+nothing special (the C++ converts there too). Its multiplier is doubled up to
+2^30 first, since that requantizer keeps 16 bits of it. No crate code changed.
+`check_weighted_sums` runs at the top of `emit_rust_module`.
+Not covered: `tools/import_pytorch`, whose back end is its own.
+
+Checks in `test_import_tflite.py`: `wide_mean_checks` (7 shapes at and past the
+limits x 2 output scales, int8, int16 and blob: = C++ and = the exact average;
+TFLM has no result there) and `weighted_sum_checks`. A blob model needs one
+weight (`Params<'a>` would not use its lifetime), so those add a dense copy
+layer. Plants that fail them: always `i32`, no doubling, a wrapping `i32` sum
+inside `mean_wide`, the check not called, its limit one input too high, a pool
+weight of 64 at any size.

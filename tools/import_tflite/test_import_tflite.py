@@ -1456,6 +1456,240 @@ def reconstruction_refusals(tmp: str) -> int:
     return bad
 
 
+# Means over maps at and past the size whose i32 sum always fits (tinymind
+# (C++) #401's MeanAccumulator test): (bits, H, W, channels, input zero point,
+# output zero point, weight blob, whether the sum must be an i64).
+WIDE_MEANS = [
+    (16, 256, 256, 2, 0, 0, False, False), (16, 1, 65537, 1, 0, 0, False, True), (16, 512, 511, 2, 0, 0, False, True),
+    (8, 8421504, 1, 1, -128, -128, False, False), (8, 8421505, 1, 1, -128, -128, False, True),
+    (8, 8421504, 1, 1, 127, 127, True, False), (8, 4096, 4095, 1, 127, 127, True, True)]
+WIDE_MEAN_SCALES = (1.0, 1.5)   # 1.5 leaves a multiplier the division by the area takes below 2^30
+WIDE_MEAN_INPUTS = 4            # all lowest, all highest, a third of it, and one lowest in every four
+
+
+def _mean_layers(ti, mean_requantizer, blob, bits, h, w, c, zp, z_out, s_out):
+    """A Mean record for either importer's modules. blob: a dense layer that
+    copies its one input follows, since a weight blob needs some weight."""
+    mult, shift = mean_requantizer(1.0, s_out, h * w)
+    top = 1 << (bits - 1)
+    mean = ti.OnnxQuantizedLayer(
+        op_type="Mean", name="mean", input_name="x", input_scale=1.0, input_zp=zp, output_name="y",
+        output_scale=s_out, output_zp=z_out, multipliers=[mult], shifts=[shift],
+        geometry={"InputHeight": h, "InputWidth": w, "InputChannels": c}, sources=[-1],
+        act_min=-top, act_max=top - 1, activation_bits=bits)
+    if not blob:
+        return [mean]
+    mult, shift = ti.quantize_multiplier(1.0)
+    return [mean, ti.OnnxQuantizedLayer(
+        op_type="Dense", name="copy", input_name="y", input_scale=s_out, input_zp=z_out, output_name="z",
+        output_scale=s_out, output_zp=z_out, weight=np.ones((1, 1), dtype=np.int8), weight_scale=1.0,
+        weight_scales=[1.0], bias_scale=s_out, multipliers=[mult], shifts=[shift],
+        geometry={"NumInputs": 1, "NumOutputs": 1}, sources=[0], act_min=-top, act_max=top - 1)]
+
+
+# Run in its own interpreter: tinymind (C++)'s modules have our modules' names.
+WIDE_MEAN_CPP = """
+import json, os, sys
+import numpy as np
+sys.path.insert(0, sys.argv[1])
+import tinymind_import_tflite as tt
+%s
+gen = sys.argv[2]
+for name, spec in json.load(sys.stdin):
+    blob = name.endswith("_blob")
+    layers = _mean_layers(tt.ti, tt.mean_requantizer, blob, *spec)
+    tt.ti.emit_weights_header(os.path.join(gen, name + "_w.hpp"), "m_" + name, layers)
+    out = tt.cg.emit_model_header(os.path.join(gen, name + ".hpp"), "m_" + name, layers, name + "_w.hpp",
+                                  activation_bits=spec[0], weights_blob=blob)
+    if blob:
+        with open(os.path.join(gen, name + ".bin"), "wb") as f:
+            f.write(bytes(out.blob.data))
+"""
+
+
+def wide_mean_checks(tmp: str) -> int:
+    """Means whose sum can pass an i32: the generated module's outputs must be
+    tinymind (C++)'s and the exact average, rounded. TFLite Micro's own sum
+    overflows there. Returns the failures."""
+    import inspect
+    import json
+    gen = os.path.join(tmp, "cpp_wide_mean")
+    proj = os.path.join(tmp, "rust_wide_mean")
+    os.makedirs(gen)
+    os.makedirs(os.path.join(proj, "src"))
+    specs, bad = [], 0
+    rs = ["fn value(k: usize, i: usize, lo: i32, hi: i32) -> i32 {",
+          "    match k { 0 => lo, 1 => hi, 2 => hi / 3, _ => if i % 4 != 0 { hi } else { lo } }", "}"]
+    body = []
+    cpp = ["#include <cstdio>", "#include <cstdint>", "#include <vector>"]
+    cpp_body = ["static long value(int k, long i, long lo, long hi)",
+                "{ return (k == 0) ? lo : ((k == 1) ? hi : ((k == 2) ? hi / 3 : ((i % 4) ? hi : lo))); }", "int main()\n{"]
+    for bits, h, w, c, zp, z_out, blob, wide in WIDE_MEANS:
+        for s_out in WIDE_MEAN_SCALES:
+            name = f"mean{bits}_{h}x{w}x{c}_s{round(10 * s_out)}" + ("_blob" if blob else "")
+            spec = (bits, h, w, c, zp, z_out, s_out)
+            specs.append((name, spec, wide))
+            layers = _mean_layers(tt.ti, tt.mean_requantizer, blob, *spec)
+            path = os.path.join(proj, "src", f"{name}.rs")
+            tt.ti.emit_rust_module(path, name, layers, activation_bits=bits, arena=True, weights_blob=blob,
+                                   source="tflite")
+            text = open(path).read()
+            if ("fn mean_wide<" in text) != wide or ("fn mean<" in text) == wide:
+                print(f"{name}: the sum is not {'an i64' if wide else 'an i32'}")
+                bad += 1
+            params = "&params, " if blob else ""
+            if blob:
+                tt.ti.write_weights_blob(os.path.join(proj, f"{name}.bin"), layers)
+            rs.append(f"mod {name};")
+            body += ["    {"] + ([
+                f"        let blob: Vec<i8> = std::fs::read({_rust_str(os.path.join(proj, name + '.bin'))}).unwrap()"
+                ".into_iter().map(|b| b as i8).collect();",
+                f"        let params = {name}::bind_weights(&blob).unwrap();"] if blob else []) + [
+                f"        println!(\"{name}\");",
+                f"        let mut x: Box<{name}::Input> = vec![[[0i{bits}; {c}]; {w}]; {h}].into_boxed_slice()"
+                ".try_into().unwrap();",
+                f"        for k in 0..{WIDE_MEAN_INPUTS} {{",
+                f"            for (i, v) in x.as_flattened_mut().as_flattened_mut().iter_mut().enumerate() {{",
+                f"                *v = value(k, i / {c} + i % {c}, i{bits}::MIN.into(), i{bits}::MAX.into()) as i{bits};",
+                "            }",
+                f"            let mut arena: {name}::Arena = [0; {name}::ARENA_BYTES / {bits // 8}];",
+                f"            let y = {name}::forward({params}&x, &mut arena);",
+                f"            for v in y{'' if blob else '.as_flattened().as_flattened()'} {{ print!(\"{{v}} \"); }}",
+                "            println!();", "        }", "    }"]
+            t = f"int{bits}_t"
+            cpp.append(f'#include "{name}.hpp"')
+            cpp_body += [f"    {{ std::vector<{t}> x({h * w * c}L);"]
+            if blob:
+                cpp_body += [f"      static uint8_t blob[m_{name}::kModelBlobSize]; static m_{name}::ModelParams params;",
+                             f"      std::FILE* f = std::fopen(\"{os.path.join(gen, name + '.bin')}\", \"rb\");",
+                             "      const std::size_t n = f ? std::fread(blob, 1, sizeof(blob), f) : 0;",
+                             "      if (f) std::fclose(f);",
+                             f"      if (m_{name}::bindWeights(blob, n, params) != tinymind::WeightBlobStatus::Ok) return 1;"]
+            cpp_body += [f"      std::printf(\"{name}\\n\");",
+                         f"      for (int k = 0; k < {WIDE_MEAN_INPUTS}; ++k)",
+                         f"      {{ for (long i = 0; i < {h * w * c}L; ++i) x[i] = static_cast<{t}>("
+                         f"value(k, i / {c} + i % {c}, {-(1 << (bits - 1))}, {(1 << (bits - 1)) - 1}));",
+                         f"        {t} y[{c}] = {{}};",
+                         f"        alignas(16) static {t} arena[m_{name}::kModelArenaSize / sizeof({t}) + 1];",
+                         f"        m_{name}::forward({'params, ' if blob else ''}x.data(), y, arena);",
+                         f"        for (int c = 0; c < {c}; ++c) std::printf(\"%d \", static_cast<int>(y[c]));",
+                         "        std::printf(\"\\n\"); } }"]
+    script = WIDE_MEAN_CPP % inspect.getsource(_mean_layers)
+    subprocess.run([sys.executable, "-I", "-B", "-c", script, os.path.join(TINYMIND, "apps", "import_tflite"), gen],
+                   input=json.dumps([s[:2] for s in specs]), check=True, text=True, stdout=subprocess.DEVNULL)
+    src, exe = os.path.join(gen, "main.cpp"), os.path.join(gen, "main")
+    with open(src, "w") as f:
+        f.write("\n".join(cpp + cpp_body + ["    return 0;\n}"]) + "\n")
+    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-o", exe, src, f"-I{gen}",
+                    f"-I{TINYMIND}/cpp", f"-I{TINYMIND}/cpp/include", f"-I{TINYMIND}/include",
+                    "-DTINYMIND_ENABLE_QUANTIZATION=1", "-DTINYMIND_ENABLE_FLOAT=0", "-DTINYMIND_ENABLE_STD=0"],
+                   check=True)
+    want = _parse(subprocess.run([exe], check=True, capture_output=True, text=True).stdout)
+    with open(os.path.join(proj, "Cargo.toml"), "w") as f:
+        f.write('[package]\nname = "widemean"\nversion = "0.0.0"\nedition = "2024"\n\n'
+                f'[dependencies]\ntinymind = {{ path = {_rust_str(ROOT)} }}\n\n[workspace]\n')
+    with open(os.path.join(proj, "src", "main.rs"), "w") as f:
+        f.write("\n".join(["#![allow(dead_code)]"] + rs + ["fn main() {"] + body + ["}"]) + "\n")
+    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, "target", "tflite-import-test"))
+    run = subprocess.run(["cargo", "run", "--release", "--quiet", "--offline"], cwd=proj, env=env,
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.exit("cargo failed:\n" + run.stderr)
+    got = _parse(run.stdout)
+    for name, (bits, h, w, c, zp, z_out, s_out), wide in specs:
+        lo, hi = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+        area = h * w
+        # Rounded to nearest, plus what a multiplier cut to 16 bits is off by
+        # at int16's full scale.
+        bound = 1.01 if wide and bits == 16 else 0.51
+        exact = []
+        for k in range(WIDE_MEAN_INPUTS):
+            for ch in range(c):
+                low = (area + ch + 3) // 4 - (ch + 3) // 4   # pixels p with (p + ch) % 4 == 0
+                m = (lo, hi, hi // 3, (low * lo + (area - low) * hi) / area)[k]
+                exact.append(min(max((m - zp) / s_out + z_out, lo), hi))
+        flat = [v for row in got[name] for v in row]
+        near = len(flat) == len(exact) and all(abs(y - e) <= bound for y, e in zip(flat, exact))
+        same = got[name] == want[name]
+        bad += not (same and near)
+        print(f"{name}: {'i64' if wide else 'i32'} sum, {len(flat)} outputs: {'IDENTICAL' if same else 'DIFFERENT'} to "
+              f"tinymind (C++)'s importer; {'the exact average, rounded' if near else f'NOT the average: {flat}, {exact}'}")
+    return bad
+
+
+def weighted_sum_checks() -> int:
+    """Layers whose i32 sum some input overflows (tinymind (C++) #405): refused,
+    or for a 16x8 layer with i32 biases a warning; and the tap weight of an
+    ONNX average pool, which keeps its sum inside an i32 (#401). Returns the
+    failures."""
+    import warnings
+    bad = 0
+
+    def record(op, weight, zp=-128, bias=None, bits=8):
+        mult, shift = tt.ti.quantize_multiplier(1.0 / (1 << 24))
+        n = int(np.prod(weight.shape[1:]))
+        return tt.ti.OnnxQuantizedLayer(
+            op_type=op, name="layer", input_name="x", input_scale=1.0, input_zp=zp, output_name="y",
+            output_scale=float(1 << 24), output_zp=0, weight=weight, weight_scale=1.0, weight_scales=[1.0],
+            bias=bias, bias_scale=1.0, multipliers=[mult], shifts=[shift],
+            geometry={"NumInputs": n, "NumOutputs": weight.shape[0]}, sources=[-1],
+            act_min=-(1 << (bits - 1)), act_max=(1 << (bits - 1)) - 1, activation_bits=bits)
+
+    def full(*shape, v=127):
+        return np.full(shape, v, dtype=np.int8)
+
+    limit = 0x7FFFFFFF // (127 * 255)
+    spare = 0x7FFFFFFF - limit * 127 * 255
+    centred = 0x7FFFFFFF // (127 * 128)
+    cases = [("a dense layer at the limit", record("Dense", full(1, limit)), "ok"),
+             ("one input more", record("Dense", full(1, limit + 1)), "refused"),
+             ("small weights", record("Dense", full(1, 1000000, v=8)), "ok"),
+             ("a centred input at its limit", record("Dense", full(1, centred), zp=0), "ok"),
+             ("a centred input past it", record("Dense", full(1, centred + 1), zp=0), "refused"),
+             ("a convolution", record("Conv", full(1, 67, 33, 32, v=-127)), "refused"),
+             ("a transposed convolution", record("ConvTranspose", full(1, 67, 33, 32, v=-127)), "refused"),
+             ("a depthwise convolution", record("DepthwiseConv", full(1, 266, 266, v=-127)), "refused"),
+             ("an SVDF", record("SVDF", full(1, 70000, v=-127)), "refused")]
+    for sign in (-1, 1):
+        for more, verdict in ((0, "ok"), (1, "refused")):
+            cases.append((f"a bias of {sign * (spare + more)}", record(
+                "Dense", full(1, limit), bias=np.array([sign * (spare + more)], dtype=np.int32)), verdict))
+    for n, dtype, verdict in ((516, np.int32, "ok"), (517, np.int32, "warned"), (5000, np.int64, "ok")):
+        cases.append((f"16x8, {n} inputs, {dtype.__name__} bias", record(
+            "Dense", full(1, n), zp=0, bits=16, bias=np.zeros(1, dtype=dtype)), verdict))
+
+    def verdict_of(call):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                call()
+            except ValueError as e:
+                return "refused" if "past the int32 accumulator" in str(e) else f"refused for another reason: {e}"
+        return "warned" if any("past the int32 accumulator" in str(w.message) for w in caught) else "ok"
+
+    for what, layer, want in cases:
+        got = verdict_of(lambda: tt.cg.check_weighted_sums([layer]))
+        if got != want:
+            print(f"weighted sums: {what}: {got}, not {want}")
+            bad += 1
+    # Writing a module runs the check.
+    got = verdict_of(lambda: tt.ti.emit_rust_module(os.devnull, "m", [record("Dense", full(1, limit + 1))]))
+    if got != "refused":
+        print(f"weighted sums: emit_rust_module: {got}, not refused")
+        bad += 1
+    for area, want in ((1, 64), (131586, 64), (131587, 32), (263172, 32), (263173, 16), (8421504, 1), (8421505, None)):
+        try:
+            got = tt.ti.avg_pool_weight(area)
+        except ValueError:
+            got = None
+        if got != want:
+            print(f"avg_pool_weight({area}): {got}, not {want}")
+            bad += 1
+    print(f"weighted sums: {len(cases) + 1} layers and 7 pool sizes at and past the i32 limits, "
+          f"{'as expected' if not bad else f'{bad} WRONG'}")
+    return bad
+
+
 def _parse(text: str) -> dict:
     """Sections: a line with a name, then one line of integers per input."""
     out, name = {}, None
@@ -1607,6 +1841,8 @@ def main():
         bad += uncertainty_checks(tmp, got)
         bad += reconstruction_checks(tmp)
         bad += row_stream_refusals(tmp)
+        bad += wide_mean_checks(tmp)
+        bad += weighted_sum_checks()
         # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the
         # two tables differ in two reciprocal entries these models' rows do
         # not reach, so the outputs alone would not tell them apart.

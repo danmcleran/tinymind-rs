@@ -38,6 +38,14 @@ break the API).
   `i64`, as tinymind (C++) does since its #399. The size decides it at compile
   time, so smaller pools are unchanged, down to the generated Arm code. Found
   by the tinymind-rattle proofs.
+- The ONNX and TFLite importers write a mean over a very large map (more than
+  65,536 int16 or 8,421,504 int8 positions) that adds up in an `i64`, where the
+  `i32` sum could overflow and give a wrong output. The ONNX importer's average
+  pool, a depthwise layer, takes a smaller tap weight past 131,586 taps for the
+  same reason. Both importers now refuse a weight layer whose `i32` sum some
+  input could overflow, and warn about a 16x8 one with `i32` biases. These are
+  tinymind (C++) #401 and #405. Smaller models generate the same code as
+  before.
 
 ## [0.4.8] - 2026-12-20
 

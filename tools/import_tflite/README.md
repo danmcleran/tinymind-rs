@@ -113,7 +113,7 @@ of tinymind (C++)'s code generator.
 | `HARD_SWISH` | a 256-entry table of TFLite Micro's int16 fixed-point results |
 | `GELU` (exact or `approximate`; int8 only) | a 256-entry table as TensorFlow Lite's int8 GELU kernel builds it (TFLite Micro has no GELU kernel) |
 | `MAX_POOL_2D`, `AVERAGE_POOL_2D` (VALID or SAME) | `QMaxPool2D`; `QAvgPool2D`, or `QGlobalAvgPool2D` over the whole map; a padded window covers its input taps only, and an average divides by their count, as TFLite Micro's do |
-| `MEAN` over height and width | TFLite Micro's integer mean: the window sum through one requantizer |
+| `MEAN` over height and width | TFLite Micro's integer mean: the window sum through one requantizer; past 8,421,504 positions (65,536 at 16x8), where TFLite Micro's 32-bit sum can overflow, the sum and the requantizer are 64-bit |
 | `SOFTMAX` (the model's output) | `QSoftmax`, with the model's beta |
 | `LOGISTIC`, `TANH` | a 256-entry table of TFLite Micro's results |
 | `RELU` | `qrelu` |
@@ -216,6 +216,15 @@ time layers or trace activations, and `forward_layer(i, &input, &mut arena,
 &mut output)`, which runs one layer, so inference can be spread across the
 ticks of a scheduler. `forward` passes `NoHook`, which compiles away. These
 come from the ONNX importer's back end, so its arena modules have them too.
+
+### Limits of a weight layer's sum
+
+A weight layer adds up in an `i32`, as TFLite Micro's does. The importer bounds
+that sum from the layer's own weights, zero point and bias, and refuses a layer
+whose sum some input could overflow (about 66,000 inputs of full-scale
+weights). A 16x8 layer with `i32` biases reaches the limit much sooner, from
+517 inputs of full-scale weights; it gets a warning, since ordinary inputs stay
+within it. The ONNX importer does the same.
 
 ### Rounding
 

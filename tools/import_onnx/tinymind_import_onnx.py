@@ -120,7 +120,8 @@ class OnnxQuantizedLayer:
     op_type      : "Conv" / "DepthwiseConv" / "Dense" for weight layers;
                    "AveragePool" for an average pool, weighted like a
                    depthwise convolution (every weight AVG_POOL_WEIGHT,
-                   weight scale 1 / (AVG_POOL_WEIGHT * window area));
+                   less for a window past 131,586 taps; weight scale
+                   1 / (weight * window area));
                    "MaxPool" and "Add" (two inputs);
                    "Relu" / "Sigmoid" / "Tanh" / "Softmax" / "HardSigmoid" /
                    "HardSwish" / "Gelu" for activation-only records.
@@ -209,9 +210,23 @@ class OnnxQuantizedLayer:
 # result to half a step before the shift rounds it again (round(round(x / 2)
 # / 2) is not round(x / 4)). A weight of 64 puts the ratio below 1/4, where
 # the multiply is exact for power-of-two areas and rounds at 2^-31 for the
-# others, so the average rounds once. The window sum, at most
-# area * 255 * 64, fits int32 for any window up to 131,000 taps.
+# others, so the average rounds once. The window sum is at most
+# area * 255 * weight, which with 64 fits int32 up to 131,586 taps; a larger
+# window takes a smaller weight (avg_pool_weight).
 AVG_POOL_WEIGHT = 64
+
+
+def avg_pool_weight(area: int) -> int:
+    """The tap weight of an average pool over area taps: AVG_POOL_WEIGHT, or
+    the largest power of two whose window sum fits int32 for any input. The
+    ratio of a window that large is far below 1/4 with any weight. Past
+    8,421,504 taps not even weight 1 fits, which raises."""
+    weight = AVG_POOL_WEIGHT
+    while weight and area * 255 * weight >= 1 << 31:
+        weight //= 2
+    if not weight:
+        raise ValueError(f"an average pool over {area} values is not supported: its sum can overflow int32")
+    return weight
 
 
 def sanitize(name: str) -> str:
@@ -872,12 +887,16 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             return
         # count_include_pad = 1: padding counts as zero (the zero point), as
         # the depthwise layer pads.
-        # The window sum of (x - x_zp) * AVG_POOL_WEIGHT, rescaled by
-        # x_scale / (AVG_POOL_WEIGHT * area * y_scale): the average, in the
-        # output's grid.
+        # The window sum of (x - x_zp) * weight, rescaled by
+        # x_scale / (weight * area * y_scale): the average, in the output's
+        # grid.
+        try:
+            weight = avg_pool_weight(kh * kw)
+        except ValueError as e:
+            raise ValueError(f"{label}: {e}") from None
         layers.append(_finish_weight_layer("AveragePool", label, x, x_scale, x_zp, y_name, y_scale, y_zp,
-                                           np.full((c, kh, kw), AVG_POOL_WEIGHT, dtype=np.int8),
-                                           [1.0 / (AVG_POOL_WEIGHT * kh * kw)], None, geometry))
+                                           np.full((c, kh, kw), weight, dtype=np.int8),
+                                           [1.0 / (weight * kh * kw)], None, geometry))
 
     def binary_record(kind, label, a, a_scale, a_zp, b, b_scale, b_zp, b_const, y_name, y_scale, y_zp):
         """An Add or Mul of activation a and b (an activation, or b_const:
@@ -2451,6 +2470,48 @@ MEAN16_FN = [
     "}",
     "",
 ]
+
+
+# The mean of a map whose i32 sum could overflow (tinymind (C++)'s _mean_arith),
+# where TFLite Micro has no result to match. The static keeps the ordinary
+# requantizer type, so the weight-blob form binds it as it does the other one.
+_MEAN_WIDE_BODY = [
+    "    let requantizer = tinymind::int16x8::Requantizer {",
+    "        multiplier: requantizer.multiplier,",
+    "        shift: requantizer.shift,",
+    "        zero_point: requantizer.zero_point@INTO@,",
+    "        qmin: requantizer.qmin@INTO@,",
+    "        qmax: requantizer.qmax@INTO@,",
+    "    };",
+    "    let mut sums = [0i64; C];",
+    "    for pixel in input.as_flattened() {",
+    "        for (sum, &x) in sums.iter_mut().zip(pixel) {",
+    "            *sum = sum.wrapping_add(i64::from(i32::from(x) - zero_point));",
+    "        }",
+    "    }",
+    "    sums.map(|sum| requantizer.apply(sum)@NARROW@)",
+    "}",
+    "",
+]
+_MEAN_WIDE_DOC = [
+    "/// The integer mean over height and width of a map so large that an `i32` sum could",
+    "/// overflow, as TFLite Micro's does: per channel, the `i64` sum of `x - zero_point`",
+    "/// over every pixel through one 64-bit requantizer whose multiplier folds in",
+    "/// 1 / (H * W).",
+    "fn mean_wide<const H: usize, const W: usize, const C: usize>(",
+]
+MEAN_WIDE_FN = _MEAN_WIDE_DOC + [
+    "    input: &[[[i8; C]; W]; H],",
+    "    zero_point: i32,",
+    "    requantizer: &Requantizer,",
+    ") -> [i8; C] {",
+] + [line.replace("@INTO@", ".into()").replace("@NARROW@", " as i8") for line in _MEAN_WIDE_BODY]
+MEAN16_WIDE_FN = _MEAN_WIDE_DOC + [
+    "    input: &[[[i16; C]; W]; H],",
+    "    zero_point: i32,",
+    "    requantizer: &Requantizer32,",
+    ") -> [i16; C] {",
+] + [line.replace("@INTO@", "").replace("@NARROW@", "") for line in _MEAN_WIDE_BODY]
 
 
 # Map-reading records: the window of their first input they read, as
@@ -4033,6 +4094,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             if layer.op_type not in ("Conv", "DepthwiseConv", "Dense", "MaxPool", "AvgPool2D", "Mean", "Add",
                                      "Softmax", "Sigmoid", "Tanh", "Relu"):
                 raise ValueError(f"{layer.name}: no 16x8 code generation for {layer.op_type}")
+    _codegen().check_weighted_sums(layers)
     wide = activation_bits == 16
     if wide and (int4_dense or int4_conv):
         raise ValueError("int4 layers take int8 activations; int4_dense and int4_conv need activation_bits=8")
@@ -4137,7 +4199,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 raise ValueError(f"{layer.name}: activation_bits=16 does not cover this record "
                                  "(a TFLite pool, mean, fixed-point activation table, softmax beta or "
                                  "fused-activation clamp)")
-    uses_mean = False
+    uses_mean = set()  # the mean helpers the module calls: "mean", "mean_wide"
     softmax_cells_fn = None  # the per-cell softmax helper, when a softmax runs over a map
     stateful: list = []  # (State field, layer static, Rust type, zeros) per SVDF
     detection = None  # (anchors, max detections, box stride, class columns) of a final detection step
@@ -4273,7 +4335,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                 else:
                     tag = f"AVGPOOL{i}"
                     decls.append(f"/// {what}: {kh}x{kw} average pool, {geometry}. A depthwise "
-                                 f"convolution\n/// whose taps all weigh {AVG_POOL_WEIGHT}: its "
+                                 f"convolution\n/// whose taps all weigh {int(layer.weight.flat[0])}: its "
                                  "requantizer divides by the window and moves to\n/// the output's "
                                  "grid in one rounding (tinymind (C++)'s importer does the same).")
                 decls.append(f"static {tag}_WEIGHTS: {_rust_type((c, kh, kw))} = {_rust_nested(layer.weight)};")
@@ -4349,20 +4411,24 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
             h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
             reads(layer, x, ("map", h, w, c), "an average" if layer.op_type == "Mean" else "an average pool")
             if layer.op_type == "Mean":
-                uses_mean = True
+                acc, mult, shift = _codegen()._mean_arith(layer, 16 if native else 8)
+                mean = "mean" if acc == "int32_t" else "mean_wide"
+                uses_mean.add(mean)
                 tag = f"MEAN{i}"
                 decls.append(f"/// {what}: TFLite's integer MEAN over height and width, {h}x{w}x{c} -> "
                              f"1x1x{c}: per channel the sum of x - ({layer.input_zp}) through one requantizer "
-                             f"whose multiplier folds in 1/{h * w}.")
+                             f"whose multiplier folds in 1/{h * w}."
+                             + (" The sum could pass an i32, as TFLite Micro's does, so it is an i64."
+                                if mean == "mean_wide" else ""))
                 if native:
                     # TFLite Micro's int16 MEAN: the int32 sum through a
                     # 32-bit requantizer (zero points 0).
                     decls.append(f"static {tag}_REQUANTIZER: Requantizer32 = "
-                                 f"{_rq_literal(layer.multipliers[0], layer.shifts[0], 0, layer.act_min, layer.act_max, 'Requantizer32')};\n")
+                                 f"{_rq_literal(mult, shift, 0, layer.act_min, layer.act_max, 'Requantizer32')};\n")
                 else:
                     decls.append(f"static {tag}_REQUANTIZER: Requantizer = "
-                                 f"{_rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min, layer.act_max)};\n")
-                call = f"[[mean({{x0}}, {layer.input_zp}, &{tag}_REQUANTIZER)]]"
+                                 f"{_rq_literal(mult, shift, layer.output_zp, layer.act_min, layer.act_max)};\n")
+                call = f"[[{mean}({{x0}}, {layer.input_zp}, &{tag}_REQUANTIZER)]]"
                 shapes[i] = ("map", 1, 1, c)
             else:
                 kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
@@ -5402,8 +5468,10 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         lines += blob["params"]
     if train is not None:
         lines += trn["scales"] + trn["lines"]
-    if uses_mean:
+    if "mean" in uses_mean:
         lines += MEAN16_FN if native else MEAN_FN
+    if "mean_wide" in uses_mean:
+        lines += MEAN16_WIDE_FN if native else MEAN_WIDE_FN
     if softmax_cells_fn is not None:
         lines += softmax_cells_fn.split("\n")
     if arena:

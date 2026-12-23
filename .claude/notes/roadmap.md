@@ -8,8 +8,10 @@ what to port next, and update it when a step is done.
 - **After v28.0 (2026-12-22):** tinymind #399 (`86708c4`), average pools past
   32 bits, ported (int8.md "Average pools past 32 bits"), and Kani harnesses
   for `tta::div_round` and `wide_mean`; #400 (`992785e`), docs only: which
-  TFLM build we equal (importers.md, "Pin `tflite-micro`"); for the release
-  after 0.4.8.
+  TFLM build we equal (importers.md, "Pin `tflite-micro`"); #401 and #405
+  (`f956a2b`), the importers' wide mean, pool weight and weighted-sum check
+  (importers.md, "Sums past 32 bits"); #402 (fixed-point pools, ternary layer,
+  batch statistics) not needed: none of that is ported. For 0.4.9.
 - **v28.0 plan (2026-12-19; tinymind v28.0 = `e341404`, #396-#397 since
   d122c96).** Dan approved two PRs, merged when green (released as
   0.4.8):
