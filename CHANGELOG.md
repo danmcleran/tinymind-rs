@@ -20,6 +20,11 @@ break the API).
 - The README and the site's equivalence page mention tinymind-rattle, an
   experiment that proves what some functions return, with Rattle on a copy of
   this crate.
+- The documentation says which TFLite Micro the results equal: one built with
+  double rounding, its default until 2026-12-16. TFLite Micro now rounds once
+  by default when it rescales, so some int8 outputs differ from its newer
+  builds. The TFLite importer's README names the last pip package that rounds
+  twice and the build options. No result of the crate changes.
 - The documentation of a private function, `rounded_divide` in the anomaly
   scores, says where its result is not exact. No result of the crate changes.
 

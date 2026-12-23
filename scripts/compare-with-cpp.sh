@@ -2329,8 +2329,9 @@ echo "== import_tflite (TFLite importer)"
 # The port of tinymind's apps/import_tflite on every operator it supports:
 # small models from tools/import_tflite/tflite_build.py, imported by ours
 # (arena and local-buffer forms) and by tinymind's importer (model.hpp, built
-# here), every output byte equal; with tflite-micro in PYTHON (Python 3.12)
-# also equal to TFLite Micro's. Then the MLPerf models through our importer,
+# here), every output byte equal; with tflite-micro in PYTHON (Python 3.12;
+# a build that rounds twice, see tools/import_tflite/README.md) also equal to
+# TFLite Micro's. Then the MLPerf models through our importer,
 # against tinymind's hashes.
 if TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_import_tflite.py" \
      > "$TMP/tflite_import.txt" 2>&1; then

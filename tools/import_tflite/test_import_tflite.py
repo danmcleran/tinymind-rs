@@ -3,7 +3,7 @@
 supports, against tinymind (C++)'s importer and against TFLite.
 
   python3 -I -B tools/import_tflite/test_import_tflite.py   (needs numpy, tflite, flatbuffers, cargo, g++;
-                                                            tflite-micro optional)
+                                                            tflite-micro==0.dev20261214014540 optional)
 
 Small int8 models are built with tflite_build.py (deterministic weights,
 scales calibrated from a float pass, fused activations calibrated before the
@@ -22,6 +22,8 @@ each model and 16 random int8 inputs:
     with g++;
   * with the tflite-micro package installed (TFLite Micro's Python
     interpreter; its wheels need Python 3.12), TFLite Micro runs the model.
+    It must be a build that rounds twice: against a later one some models
+    differ and this test fails (README.md, "Rounding").
 
 Every Rust output byte must equal the C++ one and, when TFLite Micro runs, its
 output too. tinymind (C++) checks its importer against TFLite Micro the same

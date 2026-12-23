@@ -31,7 +31,7 @@ It reads the recordings from this repository's `data/` (they are not in the publ
 
 ![The int8 features of the four recordings, and the four scores along the five-second stream]({{ site.baseurl }}/assets/plots/tflite_micro_speech_int8.png)
 
-Every feature and every score equals TFLite Micro's: the four recordings (the features hashed, the scores compared) and all 101 windows of the stream. "yes" scores 0.996 for yes, "no" 0.945 for no, and the noise recording 0.969 for silence; the silent recording is the closest call, 0.336 for silence. Along the stream, "yes" takes over once the word is inside the scored second and "no" likewise, with "unknown" between them while the noise passes.
+Every feature and every score equals TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)): the four recordings (the features hashed, the scores compared) and all 101 windows of the stream. "yes" scores 0.996 for yes, "no" 0.945 for no, and the noise recording 0.969 for silence; the silent recording is the closest call, 0.336 for silence. Along the stream, "yes" takes over once the word is inside the scored second and "no" likewise, with "unknown" between them while the noise passes.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 

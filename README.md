@@ -186,7 +186,10 @@ models, through ONNX), and `tools/import_tflite` for int8 TensorFlow Lite
 models: a port of tinymind (C++)'s TFLite importer that reads the `.tflite`
 file with numpy alone, derives every constant as TensorFlow Lite for
 Microcontrollers does, and writes a module in one planned activation arena
-that computes TFLite Micro's outputs bit for bit, or, for a model over a
+that computes TFLite Micro's outputs bit for bit (TFLite Micro built with
+double rounding, its default until 2026-12-16; see
+[Rounding](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite#rounding)),
+or, for a model over a
 window of frames, a `step` function that takes one new frame per call.
 `tools/import_tflite/tinymind_import_frontend.py` turns a TensorFlow Lite
 Micro audio preprocessor model (micro_speech's) into a
@@ -465,8 +468,9 @@ all of the tree importer's, `onnx` for the ONNX importer's, and
 `tflite==2.18.0`, `flatbuffers==25.12.19` and
 `ai-edge-litert==2.3.0` for the TFLite translator's and importer's; those
 download the MLPerf Tiny models, so they need network access once; with
-`tflite-micro`, which needs Python 3.12, the importer's models are also
-compared with TFLite Micro) (set `PYTHON`, for
+`tflite-micro==0.dev20261214014540`, which needs Python 3.12, the
+importer's models are also compared with TFLite Micro; later builds round
+once where this crate rounds twice, and differ) (set `PYTHON`, for
 example to a virtual environment's interpreter). It looks in `../tinymind` unless `TINYMIND_DIR` is
 set.
 
@@ -1017,7 +1021,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   be equal, every layer's output too (through the hooks), `forward_layer`
   must give `forward`'s output, `step` must give tinymind (C++)'s `step`
   outputs frame by frame and `forward`'s over each window, and, with the
-  `tflite-micro` package installed (Python 3.12), the outputs must equal
+  `tflite-micro` package installed (Python 3.12, a build that rounds twice),
+  the outputs must equal
   TFLite Micro's. Every arena module's `ARENA_BYTES` must equal
   tinymind (C++)'s `kModelArenaSize`, and four models are also imported with
   `--overlap-all` at band heights 1 and 2. Six models whose first layers can

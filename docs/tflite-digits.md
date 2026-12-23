@@ -33,7 +33,7 @@ It writes the same files the C++ example writes, byte for byte, and exits with s
 
 ![Arena plan and test confusion matrix of the model generated from the .tflite file]({{ site.baseurl }}/assets/plots/tflite_digits_int8.png)
 
-All 17,970 outputs equal TFLite Micro's. The model reads 96.10% of the test digits correctly, as TFLite Micro and the float Keras model do, and gives the Keras model's class on 1,788 of 1,797 digits.
+All 17,970 outputs equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)). The model reads 96.10% of the test digits correctly, as TFLite Micro and the float Keras model do, and gives the Keras model's class on 1,788 of 1,797 digits.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 
