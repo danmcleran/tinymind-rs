@@ -239,7 +239,8 @@ TFLite Micro's" in this repository means a TFLite Micro built that way:
   `TFLITE_SINGLE_ROUNDING=0` (Makefile), `-DTFLM_SINGLE_ROUNDING=OFF` (CMake)
   or `--//tensorflow/lite/micro:with_single_rounding=False` (Bazel).
 
-Some int8 outputs differ from those of a TFLite Micro that rounds once: with
+Some int8 outputs differ from those of a TFLite Micro that rounds once, and
+those of 16x8 additions and layers with `i32` biases can too. With
 `tflite-micro==0.dev20261217182104`, 19 of the 33 models that
 `test_import_tflite.py` compares give at least one different output, so the
 test fails. The audio front end is not affected: `test_import_frontend.py`

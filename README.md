@@ -167,11 +167,11 @@ the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and 
 
 ```toml
 [dependencies]
-tinymind = "0.4.8"
+tinymind = "0.4.9"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.4.8", features = ["std"] }
+# tinymind = { version = "0.4.9", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.4.8", features = ["libm"] }
+# tinymind = { version = "0.4.9", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
@@ -202,6 +202,10 @@ Python, bit for bit, to train a model on the numbers the device will compute,
 and writes the band tables as a Rust module.
 
 ## Quick start
+
+Here and below, "TFLite Micro's outputs" are those of TFLite Micro built with
+double rounding, its default until 2026-12-16 (see
+[Rounding](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite#rounding)).
 
 ```bash
 cargo run --release --example xor -- output                  # Q16.16, output files in ./output
@@ -1104,7 +1108,10 @@ the int8 quantization tiers, SIMD backends, and so on.
   Elman and GRU networks never panic, that a packed tree that passes its validity check
   always ends at one of its leaves, that small Q8.8 fine-tuning heads never panic and keep every
   class count within its cap, that the softmax's exp stays in [0, 1] and is 0
-  at or below -6, that pooling's divide rounds half away from zero, that the FFT's
+  at or below -6, that pooling's divide rounds half away from zero,
+  that the 64-bit average of a large pool (on a small map)
+  and the test-time calibrator's division (32-bit dividends,
+  16-bit divisors) round half away from zero, that the FFT's
   Q1.15 multiply floors and its magnitudes saturate only where they must,
   that the learning-rate schedule, early stopping and scheduled sampling never panic and weight
   decay with lambda 0 changes no weight, that the FFT's saturation skip on
@@ -1121,6 +1128,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   (its other divisions: that they never panic), `QValueRoundUp`'s multiply rounds half up, `mul_int` wraps the exact product
   and a training step rounds the exact product of its raw words half away from
   zero, that the training passes of every int8 layer and pool never panic,
+  that the FOMO decoder, the micro_speech front end's steps and the uncertainty
+  scores and gates never panic and those scores follow their definitions,
   that the sequence LSTM, the SVDF, the state-space layers, layer normalization, the embedding
   and positional encoding, the attention layers, batch normalization and the
   bridges to and from the Q formats, subtraction, PReLU, resizing, batched

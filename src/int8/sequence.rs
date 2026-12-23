@@ -64,8 +64,9 @@ fn clamp16(v: i32) -> i32 {
 /// UNIDIRECTIONAL_SEQUENCE_LSTM (C++ `QLSTMSequence`): what TFLiteConverter
 /// writes for a Keras LSTM layer. Int8 input, hidden state and output, int8
 /// weights, `i32` biases, `i16` gates and cell state. It is TFLite Micro's
-/// integer kernel bit for bit, not the table arithmetic of
-/// [`QLstmCell`](super::QLstmCell).
+/// integer kernel bit for bit (TFLite Micro built with double rounding, see the
+/// [`int8`](crate::int8#equivalence-with-tinymind-c) module), not the table
+/// arithmetic of [`QLstmCell`](super::QLstmCell).
 ///
 /// One time step, for each gate G in (i, f, g, o) and hidden unit h:
 ///
@@ -270,7 +271,8 @@ impl<const IN: usize, const HID: usize> QLstmSequence<'_, IN, HID> {
 /// benchmarks. Each call consumes one input frame and keeps a history of
 /// `MEMORY` values per filter in a caller-owned state, as TFLite Micro keeps
 /// its variable activation-state tensor between `Invoke()` calls. It is TFLite
-/// Micro's integer reference kernel bit for bit.
+/// Micro's integer reference kernel bit for bit (TFLite Micro built with double
+/// rounding, see the [`int8`](crate::int8#equivalence-with-tinymind-c) module).
 ///
 /// `FILTERS` must be `UNITS * RANK` (a compile error otherwise). One call:
 ///

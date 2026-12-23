@@ -11,7 +11,8 @@ use super::{Requantizer, Tensor};
 /// alpha_zero_point))`: `positive` encodes `scale_in / scale_out`,
 /// `negative` `scale_in * scale_alpha / scale_out`, both with the output
 /// zero point and range. That is TensorFlow Lite Micro's reference kernel,
-/// bit for bit.
+/// bit for bit (TensorFlow Lite Micro built with double rounding, see the
+/// [`int8`](crate::int8#equivalence-with-tinymind-c) module).
 ///
 /// `alpha` holds `NB` values, `NB` dividing the input's `N`, and `input[i]`
 /// meets `alpha[i % NB]`: one slope per channel of an NHWC map, one per

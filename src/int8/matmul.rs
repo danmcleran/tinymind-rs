@@ -9,7 +9,8 @@ use super::Requantizer;
 /// (rhs[b][k][j] - rhs_zero_point))` (C++ `QBatchMatMul`, TFLite
 /// BATCH_MATMUL), one requantizer for `scale_lhs * scale_rhs / scale_out`
 /// with the output zero point and range: TensorFlow Lite Micro's reference
-/// kernel, bit for bit.
+/// kernel, bit for bit (TensorFlow Lite Micro built with double rounding, see the
+/// [`int8`](crate::int8#equivalence-with-tinymind-c) module).
 ///
 /// `ADJ_X`: `lhs` is stored transposed, `[b][k][i]`; `ADJ_Y`: `rhs` is
 /// stored transposed, `[b][j][k]`. The sizes come from the arrays: `lhs` is

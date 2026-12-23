@@ -1354,7 +1354,6 @@ mod conv {
         }
     }
 
-    /// Total for every numerator and denominator.
     /// `wide_mean` over any columns of a small map, in range or not: the mean
     /// of the taps rounded half away from zero, 0 without taps.
     #[kani::proof]
@@ -1382,6 +1381,7 @@ mod conv {
         assert_eq!(wide_mean(&rows, (0, 3), 1), 0); // no such channel
     }
 
+    /// Total for every numerator and denominator.
     #[kani::proof]
     fn rounded_divide_never_panics() {
         let _ = rounded_divide(kani::any(), kani::any());
