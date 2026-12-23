@@ -359,6 +359,16 @@ and re-measure both boards. CI runs the same images under QEMU
 still needed for timings. Probe serials, workloads, loop alignment and
 everything measured: `.claude/rules/bench.md`.
 
+## Starter firmware (`starter/nucleo-f411re`)
+
+A project users copy, so it depends on the published crate and nothing outside
+its directory. `src/model.rs` and `src/samples.rs` are generated
+(`scripts/starter-files.py --write`; `check-docs.sh` checks them). CI builds it
+on the published crate and on this tree. After a release that breaks the API
+(a minor bump before 1.0), move its `tinymind` version and lockfile. To run it on Dan's board:
+`STLINK=0667FF3833584B3043112826 cargo run --release` there; its README and
+docs/starter.md quote the output, times included.
+
 ## Verification beyond the goldens
 
 The goldens only prove the paths the examples execute. Details, setup and the

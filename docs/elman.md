@@ -1,7 +1,7 @@
 ---
 title: Temporal XOR (Elman)
 layout: default
-nav_order: 11
+nav_order: 12
 ---
 
 # Temporal XOR example (Elman network)

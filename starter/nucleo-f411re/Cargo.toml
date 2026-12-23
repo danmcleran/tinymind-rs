@@ -1,0 +1,26 @@
+# A complete firmware project that runs a neural network on a NUCLEO-F411RE.
+# Copy this directory anywhere and build on it; see README.md.
+[package]
+name = "tinymind-starter"
+version = "0.1.0"
+edition = "2024"
+# The generated model needs 1.88; tinymind itself 1.85.
+rust-version = "1.88"
+license = "MIT"
+publish = false
+
+[dependencies]
+tinymind = "0.4.9"
+stm32f4xx-hal = { version = "0.23", features = ["stm32f411"] }
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7"
+panic-halt = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+debug = true
+
+# Its own workspace, so it also builds inside a clone of tinymind-rs.
+[workspace]

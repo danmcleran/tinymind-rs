@@ -107,6 +107,22 @@ jobs:
               CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build --release --target "$target"
             done
           done
+      # The starter firmware people copy (starter/): as it stands, on the
+      # published crate, then on this tree, so a change that would break it
+      # shows here before a release does.
+      - name: Starter firmware (published crate, then this tree)
+        if: success() || failure()
+        working-directory: starter/nucleo-f411re
+        run: |
+          cargo fmt --check
+          cargo clippy --release --locked -- -D warnings
+          cargo build --release --locked
+          # A copy whose dependency is this tree, whatever version it has.
+          cp -r . "$RUNNER_TEMP/starter"
+          cd "$RUNNER_TEMP/starter"
+          sed -i "s|^tinymind = .*|tinymind = { path = \"$GITHUB_WORKSPACE\" }|" Cargo.toml
+          cargo build --release
+          cargo tree --depth 1 | grep "tinymind v.*($GITHUB_WORKSPACE)"
       # What crates.io gets:
       # build the package, reject maintainer-only paths, and run the tests from
       # the unpacked package source.
@@ -114,7 +130,7 @@ jobs:
         if: success() || failure()
         run: |
           cargo package
-          if cargo package --list | grep -E '^(\.github|\.claude|ci|bench|docs|scripts|tools)/|^CLAUDE\.md$'; then
+          if cargo package --list | grep -E '^(\.github|\.claude|ci|bench|docs|scripts|starter|tools)/|^CLAUDE\.md$'; then
             echo "maintainer-only files would be published" >&2
             exit 1
           fi

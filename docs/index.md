@@ -15,7 +15,8 @@ nav_exclude: true
 **tinymind-rs** (crate `tinymind`) is a Rust port of [tinymind (C++)](https://danmcleran.github.io/tinymind/), a C++ library for neural networks on microcontrollers. Every ported path produces the same bits as the C++ build (floating point: with `std` on a glibc host).
 {: .fs-6 .fw-300 }
 
-[XOR example]({{ site.baseurl }}/xor){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
+[Start on a board]({{ site.baseurl }}/starter){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
+[XOR example]({{ site.baseurl }}/xor){: .btn .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [Iris example]({{ site.baseurl }}/iris){: .btn .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [Energy example]({{ site.baseurl }}/energy){: .btn .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [Anomaly detection]({{ site.baseurl }}/anomaly){: .btn .fs-5 .mb-4 .mb-md-0 .mr-2 }

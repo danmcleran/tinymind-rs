@@ -1,7 +1,7 @@
 ---
 title: Decision trees
 layout: default
-nav_order: 7
+nav_order: 8
 ---
 
 # Decision trees and gradient boosting

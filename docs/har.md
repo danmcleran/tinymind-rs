@@ -1,7 +1,7 @@
 ---
 title: Activity recognition (LSTM)
 layout: default
-nav_order: 9
+nav_order: 10
 ---
 
 # Activity recognition (LSTM)

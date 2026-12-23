@@ -1,7 +1,7 @@
 ---
 title: Vibration fault classification
 layout: default
-nav_order: 18
+nav_order: 19
 ---
 
 # Vibration fault classification example

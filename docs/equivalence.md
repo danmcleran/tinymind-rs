@@ -1,7 +1,7 @@
 ---
 title: Equivalence with tinymind (C++)
 layout: default
-nav_order: 33
+nav_order: 34
 ---
 
 # Equivalence with tinymind (C++)
