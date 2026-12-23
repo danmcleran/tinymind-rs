@@ -1093,7 +1093,22 @@ nothing special (the C++ converts there too). Its multiplier is doubled up to
 `check_weighted_sums` runs at the top of `emit_rust_module`. Since #404
 (2026-12-23) it also warns, once per model, about an SVDF whose time sum can
 pass `i32` (`svdf_time_sum_bound`, verbatim).
-Not covered: `tools/import_pytorch`, whose back end is its own.
+`tools/import_pytorch` has its own back end, so its own `check_weighted_sums`
+(2026-12-23, same bound; also an LSTM gate's input and recurrent sums, whose bias
+is added after rescaling), called by its `emit_rust_module` and tested by
+`weighted_sums_checked` in its `test_parity.py` (0.3 s). In tinymind's,
+`import_pytorch_model` has had the same check since #410. Plants that fail the test: not called,
+limit one input too high, bias ignored, zero point ignored, signed sum, no
+convolutions, no LSTM, no recurrent sum. `quantize_bias_int32` raises where
+tinymind's clamps: beside a row of zero weights the sum check cannot see a
+clamped bias, and a bias of 1.0 came out as 0.067 (found 2026-12-23; the old
+clamp fails the test). Reported as tinymind #409 and fixed there in #410
+(`54d9ed8`), whose rest is ported: `bias_to_int32` (ONNX, with 2^9 of slack for
+QDQ's float32 scales) and `requantize_int4`'s two refusals, verbatim, and the
+bound on an LSTM gate's third sum (both rescaled products and the bias). Its
+MoE checks and header-only paths have no counterpart here. Tested in
+`weighted_sum_checks` and `weighted_sums_checked`; the old clamp, no slack, no
+int4 bias or sum check and no LSTM total each fail.
 
 Checks in `test_import_tflite.py`: `wide_mean_checks` (7 shapes at and past the
 limits x 2 output scales, int8, int16 and blob: = C++ and = the exact average;

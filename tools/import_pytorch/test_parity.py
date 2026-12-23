@@ -9,7 +9,8 @@ next layer's float forward, as example_cnn.py --cpp does), and the LSTM
 models of example_lstm.py (hidden and cell scales, per-gate weight scales,
 int8 weights and int32 gate biases too). Also: the softmax
 parameters it bakes equal tinymind's C++ buildQSoftmaxFixedPointParams on the
-504 calibrations of tests/golden/softmax/stdout.txt.
+504 calibrations of tests/golden/softmax/stdout.txt. And: layers whose i32 sum
+some input could overflow are refused, layers at the limit are not.
 
   python3 -I -B tools/import_pytorch/test_parity.py      (needs numpy)
 """
@@ -17,6 +18,7 @@ parameters it bakes equal tinymind's C++ buildQSoftmaxFixedPointParams on the
 import importlib.util
 import os
 import sys
+import tempfile
 
 import numpy as np
 
@@ -102,6 +104,7 @@ def main():
     failures += not conv_models_match(ours, theirs)
     failures += not lstm_models_match(ours, theirs)
     failures += not softmax_params_match(ours)
+    failures += not weighted_sums_checked(ours)
     sys.exit(1 if failures else 0)
 
 
@@ -199,6 +202,122 @@ def softmax_params_match(mod):
             n += 1
             bad += got != want
     print(f"softmax params: {n - bad} of {n} IDENTICAL")
+    return bad == 0
+
+
+def weighted_sums_checked(mod):
+    """Layers whose i32 sum some input overflows are refused before anything is
+    written, and layers just inside the limit are not."""
+    limit = 0x7FFFFFFF // (127 * 255)      # inputs of weight 127, zero point -128 or 127
+    spare = 0x7FFFFFFF - limit * 127 * 255
+    centred = 0x7FFFFFFF // (127 * 128)    # zero point 0
+    full = lambda *shape, v=127: np.full(shape, v, dtype=np.int8)
+    ranges = {"low": (1.0, -128), "mid": (1.0, 0), "high": (1.0, 127), "out": (1.0, 0)}
+
+    def dense(weight, source="low", bias=None):
+        return mod.Dense(name="out", input_name=source, weight=weight, weight_scale=1.0, q_weight=weight,
+                         q_bias=None if bias is None else np.array(bias, dtype=np.int32))
+
+    def conv(weight, **options):
+        return mod.Conv2D(name="out", input_name="low", weight=weight, weight_scale=1.0, q_weight=weight, **options)
+
+    def lstm(n_in, hid, source="low", v_in=127, v_rec=127):
+        return mod.LSTM(name="out", input_name=source, sequence_length=1, q_weight_ih=full(4, hid, n_in, v=v_in),
+                        q_weight_hh=np.broadcast_to(np.int8(v_rec), (4, hid, hid)),
+                        input_weight_scales=[0.0] * 4, recurrent_weight_scales=[0.0] * 4,
+                        q_bias=np.zeros((4, hid), dtype=np.int32))
+
+    two = full(2, limit + 1, v=1)
+    two[1] = -127
+    cases = [
+        ("a dense layer at the limit", dense(full(1, limit)), None),
+        ("one input more", dense(full(1, limit + 1)), "output 0 "),
+        ("the second output's negative weights", dense(two), "output 1 "),
+        ("zero point 127", dense(full(1, limit + 1), "high"), "output 0 "),
+        ("small weights", dense(full(1, 1000000, v=8)), None),
+        ("a centred input at its limit", dense(full(1, centred), "mid"), None),
+        ("a centred input past it", dense(full(1, centred + 1), "mid"), "output 0 "),
+        ("a bias that just fits", dense(full(1, limit), bias=[-spare]), None),
+        ("a negative bias past it", dense(full(1, limit), bias=[-spare - 1]), "output 0 "),
+        ("a positive bias past it", dense(full(1, limit), bias=[spare + 1]), "output 0 "),
+        ("a convolution", conv(full(1, 67, 33, 32, v=-127)), "output 0 "),
+        ("a depthwise convolution", conv(full(3, 266, 266, 1), depthwise=True), "output 0 "),
+        ("a small convolution", conv(full(8, 3, 3, 64)), None),
+        ("an LSTM's input at the limit", lstm(limit, 1), None),
+        ("an LSTM's input past it", lstm(limit + 1, 1), "input sum of gate unit 0 "),
+        ("a pooling layer", mod.MaxPool2D(name="out", input_name="low"), None),
+    ]
+    bad = 0
+    for what, layer, want in cases:
+        try:
+            mod.check_weighted_sums([layer], ranges)
+            got = None
+        except ValueError as e:
+            got = str(e)
+        if (got is None) != (want is None) or (want and (want not in got or "past the int32 accumulator" not in got)):
+            print(f"weighted sums: {what}: {got}")
+            bad += 1
+    # A bias past int32 is refused, not clamped, even beside a row of zero
+    # weights, whose sum stays in range.
+    for value, fits in ((2147483647.0, True), (2147483648.0, False), (-2147483648.0, True), (-2147483649.0, False)):
+        try:
+            got = mod.quantize_bias_int32(np.array([0.0, value]), 1.0).tolist()
+        except ValueError:
+            got = None
+        if got != ([0, int(value)] if fits else None):
+            print(f"weighted sums: a bias of {value}: {'refused' if got is None else got}")
+            bad += 1
+    # An LSTM's recurrent sum: a hidden state of 132,105 units would take 70 GB
+    # of weights, so the check sees one row of them.
+    layer = lstm(1, 1)
+    for hid, refused in ((centred, False), (centred + 1, True)):
+        layer.q_weight_hh = full(4, 1, hid, v=-127)
+        try:
+            mod.check_weighted_sums([layer], ranges)
+            got = False
+        except ValueError as e:
+            got = "recurrent sum of gate unit 0 " in str(e)
+        if got != refused:
+            print(f"weighted sums: an LSTM of {hid} units: refused {got}, not {refused}")
+            bad += 1
+    # Importing a model runs the check, and leaves no file behind.
+    with tempfile.TemporaryDirectory() as tmp:
+        for n, refused in ((limit, False), (limit + 1, True)):
+            path = os.path.join(tmp, f"{n}.rs")
+            weight = np.ones((1, n), dtype=np.float32)
+            layer = mod.Dense(name="out", input_name="input", weight=weight,
+                              forward=lambda x, w=weight: x @ w.T)
+            try:
+                mod.import_pytorch_model([layer], "input", mod.MinMaxObserver(),
+                                         [np.ones(n, dtype=np.float32)], path, "m")
+                got = False
+            except ValueError as e:
+                got = "past the int32 accumulator" in str(e)
+            if got != refused or os.path.exists(path) == refused:
+                print(f"weighted sums: importing {n} inputs: refused {got}, file {os.path.exists(path)}")
+                bad += 1
+    # An LSTM bias near the limit fits alone, and overflows once the gate's
+    # rescaled input sum is added.
+    bias = np.zeros(4, dtype=np.float32)
+    bias[2] = np.nextafter(np.float32(0x7FFFFFFF * mod.LSTM_LUT_INPUT_SCALE), np.float32(0))
+    for n, refused in ((1, False), (1000, True)):
+        weight = np.zeros((4, n), dtype=np.float32)
+        weight[2] = 1.0
+        layer = mod.LSTM(name="out", input_name="input", sequence_length=1, weight_ih=weight,
+                         weight_hh=np.zeros((4, 1), dtype=np.float32), bias=bias)
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                mod.import_pytorch_model([layer], "input", mod.MinMaxObserver(),
+                                         [np.zeros((1, n), np.float32), np.ones((1, n), np.float32)],
+                                         os.path.join(tmp, "m.rs"), "m")
+                got = "accepted"
+            except ValueError as e:
+                got = str(e)
+        if (got == "accepted") == refused or (refused and "gate g's sum of unit 0" not in got):
+            print(f"weighted sums: an LSTM of {n} inputs with a large bias: {got}")
+            bad += 1
+    print(f"weighted sums: {len(cases) + 10} layers at and past the i32 limit, "
+          f"{'as expected' if not bad else f'{bad} WRONG'}")
     return bad == 0
 
 

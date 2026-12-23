@@ -133,6 +133,14 @@ naming the layer, including a batch norm that does not follow a convolution.
 tinymind (C++)'s importer covers more (branches, mixture of experts); those
 layers will come as the crate gains them.
 
+A layer adds up in an `i32`. The importer bounds that sum from the layer's own
+weights, zero point and bias, and refuses a layer whose sum some input could
+overflow, as the ONNX and TFLite importers do. That takes about 66,000 inputs of
+full-scale weights. An LSTM's gates sum the input and the hidden state apart, so
+each sum has its own bound. A bias that does not fit an `i32` in its layer's
+grid (input scale times weight scale) is refused too: it needs weights that are
+all almost zero next to it.
+
 ## How it is checked
 
 - `test_parity.py`: on five dense models (layer sizes, observers, activations
@@ -140,7 +148,8 @@ layers will come as the crate gains them.
   LSTM examples, every scale, zero point, weight and bias equals what
   tinymind (C++)'s importer computes. tinymind (C++)'s importer has no pooling or flatten layers, so for it
   each one runs inside the next layer's float forward; since they keep their
-  input's grid here, the calibrated ranges are the same.
+  input's grid here, the calibrated ranges are the same. It also checks that
+  layers at the limit of their `i32` sum are accepted and layers past it refused.
 - `example_mlp.py` defines two models: a 3-8-4-2 MLP that uses all three
   observers and ends in sigmoid, and a 4-10-3 classifier that ends in softmax.
   CI imports both with both importers; the C++ build runs tinymind (C++)'s output on

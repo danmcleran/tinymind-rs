@@ -1673,6 +1673,37 @@ def weighted_sum_checks() -> int:
         if got != want:
             print(f"weighted sums: {what}: {got}, not {want}")
             bad += 1
+    # A bias that does not fit an i32 is refused, not clamped (tinymind (C++)
+    # #409), except just past the limit, where a QDQ model's float32 scale can
+    # put a bias it stores at the limit. An int4 layer's finer scale enlarges
+    # the bias, here seven times.
+    def finish(weight, bias, scales):
+        weight = np.asarray(weight, dtype=np.int8)
+        return tt.ti._finish_weight_layer("Dense", "fc", "x", 1.0, -128, "y", 1.0, 0, weight, scales, bias,
+                                          {"NumInputs": weight.shape[1], "NumOutputs": weight.shape[0]})
+
+    def outcome(call):
+        try:
+            return call()
+        except ValueError as e:
+            return next((k for k in ("does not fit int32", "past the int32 accumulator") if k in str(e)), str(e))
+
+    low, high = -(1 << 31), (1 << 31) - 1
+    fits = (high - 7 * 255) // 7
+    int4 = lambda b: tt.cg.requantize_int4(finish([[1]], [float(b)], [1.0])).biases.tolist()
+    biases = [("at the limits", lambda: finish([[0], [0]], [low, high], [1.0]).bias.tolist(), [low, high]),
+              ("just past them", lambda: finish([[0], [0]], [low - 512, high + 512], [1.0]).bias.tolist(), [low, high]),
+              ("past the allowance", lambda: finish([[0], [0]], [0, high + 514], [1.0]), "does not fit int32"),
+              ("beside a row of zero weights", lambda: finish([[127], [0]], [0.0, 1.0], [1e-10]), "does not fit int32"),
+              ("per channel", lambda: finish([[127], [127]], [1.0, 1.0], [1.0, 1e-10]), "does not fit int32"),
+              ("of an int4 layer", lambda: int4(fits), [7 * fits]),
+              ("whose int4 sum overflows", lambda: int4(fits + 1), "past the int32 accumulator"),
+              ("too large in int4", lambda: int4(high // 7 + 100), "does not fit int32")]
+    for what, call, want in biases:
+        got = outcome(call)
+        if got != want:
+            print(f"weighted sums: a bias {what}: {got}, not {want}")
+            bad += 1
     # An SVDF whose sum over its history can pass an i32 warns (tinymind (C++)
     # #404): 32767 * 32768 twice, plus a bias, is the most it holds. Every
     # feature product here saturates the state at both ends.
@@ -1720,7 +1751,7 @@ def weighted_sum_checks() -> int:
         if got != want:
             print(f"avg_pool_weight({area}): {got}, not {want}")
             bad += 1
-    print(f"weighted sums: {len(cases) + 1} layers and 7 pool sizes at and past the i32 limits, "
+    print(f"weighted sums: {len(cases) + 1} layers, {len(biases)} biases and 7 pool sizes at and past the i32 limits, "
           f"{'as expected' if not bad else f'{bad} WRONG'}")
     return bad
 
