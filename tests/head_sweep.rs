@@ -203,7 +203,7 @@ fn softmax_run<V: Vt + tinymind::head::SoftmaxExp, const N: usize>(
 }
 
 /// Logits over the format's whole range: `raw_step` times a whole number in
-/// [-32767, 32767]. Most sets hold a difference that does not fit the format.
+/// [-32767, 32767]. About half the sets hold a difference that does not fit.
 fn softmax_far_run<V: Vt + tinymind::head::SoftmaxExp, const N: usize>(
     out: &mut String,
     seed: u32,

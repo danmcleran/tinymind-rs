@@ -221,7 +221,7 @@ static void softmaxRun(const uint32_t seed, const int32_t units)
 }
 
 // Logits over the format's whole range: rawStep times a whole number in
-// [-32767, 32767]. Most sets hold a difference that does not fit the format.
+// [-32767, 32767]. About half the sets hold a difference that does not fit.
 template<typename V, size_t N>
 static void softmaxFarRun(const uint32_t seed, const int32_t rawStep)
 {
