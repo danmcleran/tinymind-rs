@@ -62,6 +62,9 @@
 #include "onnx_cnn_rows.hpp"
 #include "onnx_ae.hpp"
 #include "onnx_ae_16x8.hpp"
+#include "onnx_elu.hpp"
+#include "onnx_elu_qop.hpp"
+#include "onnx_elu_blob.hpp"
 
 static const int kSamples = 16;
 
@@ -281,5 +284,9 @@ int main(int argc, char** argv)
     // tinymind v28.0's reconstruction error, after the others.
     RUN_RECON(ae, int8_t);
     RUN_RECON(ae_16x8, int16_t);
+    // tinymind #412's ELU tables, after the others.
+    RUN_BLOB(elu_blob);
+    RUN(elu);
+    RUN(elu_qop);
     return 0;
 }

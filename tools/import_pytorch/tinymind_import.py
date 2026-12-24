@@ -36,9 +36,9 @@ only the output differs:
     `forward` function, so the generated module is no_std and float-free.
 
 Supported layers (what the crate can run today), in a single chain: Dense,
-ReLU, Sigmoid, Tanh and Softmax (over the last axis) on vectors; Conv2D
+ReLU, Sigmoid, Tanh, ELU and Softmax (over the last axis) on vectors; Conv2D
 (tinymind's descriptor, plus the stride, padding and depthwise flag the
-generated Rust needs), MaxPool2D, AvgPool2D, GlobalAvgPool2D and Flatten on
+generated Rust needs), ELU, MaxPool2D, AvgPool2D, GlobalAvgPool2D and Flatten on
 NHWC feature maps, and BatchNorm2D directly after a Conv2D (folded into it, as
 tinymind's importer does). A ReLU follows a Dense or Conv2D directly. An LSTM
 (one layer, PyTorch's nn.LSTM) may come first: it reads a sequence and hands
@@ -301,6 +301,14 @@ class Tanh(Layer):
 
 
 @dataclass
+class ELU(Layer):
+    """torch.nn.ELU: x above zero, alpha * (exp(x) - 1) below. The output
+    grid is calibrated."""
+    input_name: str = ""
+    alpha: float = 1.0
+
+
+@dataclass
 class Softmax(Layer):
     input_name: str = ""
     axis: int = -1
@@ -447,7 +455,7 @@ def _symmetric_scale(observer, qmax: int) -> float:
     return m / qmax if m > 0 else 1.0 / qmax
 
 
-SUPPORTED = (Dense, ReLU, Sigmoid, Tanh, Softmax, Conv2D, MaxPool2D, AvgPool2D,
+SUPPORTED = (Dense, ReLU, Sigmoid, Tanh, ELU, Softmax, Conv2D, MaxPool2D, AvgPool2D,
              GlobalAvgPool2D, Flatten, LSTM)
 PASS_THROUGH = (MaxPool2D, AvgPool2D, GlobalAvgPool2D, Flatten)
 
@@ -591,6 +599,8 @@ def _float_step(layer: Layer, parent: np.ndarray) -> np.ndarray:
         return 1.0 / (1.0 + np.exp(-parent))
     if isinstance(layer, Tanh):
         return np.tanh(parent)
+    if isinstance(layer, ELU):
+        return np.where(parent > 0.0, parent, layer.alpha * np.expm1(np.minimum(parent, 0.0)))
     if isinstance(layer, Softmax):
         shifted = parent - np.max(parent, axis=layer.axis, keepdims=True)
         ex = np.exp(shifted)
@@ -801,6 +811,20 @@ def build_lut(kind: str, input_scale: float, input_zero_point: int,
     return lut
 
 
+def build_elu_lut(input_scale: float, input_zero_point: int,
+                  output_scale: float, output_zero_point: int, alpha: float) -> list[int]:
+    """tinymind buildQEluLUT, step for step: in float32 but for expm1, taken in
+    double. The sum with the zero point comes after the rounding, so ties go
+    away from zero on the real axis, as in TFLite Micro."""
+    in_s, out_s, a = np.float32(input_scale), np.float32(output_scale), np.float32(alpha)
+    lut = []
+    for idx in range(256):
+        x_f = in_s * np.float32((idx - 128) - input_zero_point)
+        y_f = a * np.float32(math.expm1(float(x_f))) if x_f < 0 else x_f
+        lut.append(max(-128, min(127, lround(float(y_f / out_s)) + int(output_zero_point))))
+    return lut
+
+
 # ----------------------------------------------------------------------------
 # Rust emitter.
 # ----------------------------------------------------------------------------
@@ -881,7 +905,7 @@ def _plan(layers: Sequence[Layer], input_name: str,
         if not isinstance(layer, SUPPORTED):
             raise NotImplementedError(
                 f"{type(layer).__name__} is not supported by the tinymind crate yet "
-                f"(supported: Dense, Conv2D, ReLU, Sigmoid, Tanh, Softmax, MaxPool2D, "
+                f"(supported: Dense, Conv2D, ReLU, Sigmoid, Tanh, ELU, Softmax, MaxPool2D, "
                 f"AvgPool2D, GlobalAvgPool2D, Flatten, and LSTM as the first layer)")
         if layer.input_name != current:
             raise ValueError(f"layer {layer.name!r} reads {layer.input_name!r}, but the "
@@ -961,6 +985,10 @@ def _plan(layers: Sequence[Layer], input_name: str,
                                           f"vectors (after a Dense layer)")
             step.update(kind="lut", lut="sigmoid" if isinstance(layer, Sigmoid) else "tanh",
                         out=shape)
+        elif isinstance(layer, ELU):
+            if shape[0] not in ("vec", "map"):
+                raise NotImplementedError(f"ELU {layer.name!r}: only on vectors and feature maps")
+            step.update(kind="lut", lut="elu", out=shape)
         elif isinstance(layer, Softmax):
             if layer.axis not in (-1, 1):
                 raise NotImplementedError(f"Softmax {layer.name!r}: only the last axis is supported")
@@ -1329,11 +1357,17 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
         else:
             in_scale, in_zp = ranges[current]
             o_scale, o_zp = ranges[layer.name]
-            lut = build_lut(st["lut"], in_scale, in_zp, o_scale, o_zp)
+            if st["lut"] == "elu":
+                lut = build_elu_lut(in_scale, in_zp, o_scale, o_zp, layer.alpha)
+            else:
+                lut = build_lut(st["lut"], in_scale, in_zp, o_scale, o_zp)
             out.append(f"/// `{layer.name}`: {st['lut']} table from the `{current}` grid to the `{layer.name}` grid.")
             out.append(f"pub static {ident}_LUT: [i8; LUT_SIZE] = {_rust_array(lut)};")
             out.append("")
-            body.append(f"    let {nvar} = {var}.map(|v| apply_lut(v, &{ident}_LUT));")
+            if st["in"][0] == "map":
+                body.append(f"    let {nvar} = {var}.map(|row| row.map(|px| px.map(|v| apply_lut(v, &{ident}_LUT))));")
+            else:
+                body.append(f"    let {nvar} = {var}.map(|v| apply_lut(v, &{ident}_LUT));")
             current = layer.name
         var = nvar
 
@@ -1413,10 +1447,11 @@ def from_torch(model, input_name: str = "input", observers: Optional[dict] = Non
     relu1, ...). `observers` maps a name to an observer; the default is
     MinMaxObserver.
 
-    Vectors: Linear, ReLU, Sigmoid, Tanh, Softmax. Feature maps (pass
+    Vectors: Linear, ReLU, Sigmoid, Tanh, ELU, Softmax. Feature maps (pass
     `input_shape=(channels, height, width)`, PyTorch's order): Conv2d (groups 1,
     or depthwise with groups = in = out channels; no dilation; zero padding),
-    MaxPool2d and AvgPool2d (no padding), AdaptiveAvgPool2d(1) and Flatten.
+    ReLU, ELU, MaxPool2d and AvgPool2d (no padding), AdaptiveAvgPool2d(1) and
+    Flatten.
     PyTorch's NCHW tensors and OIHW weights become NHWC and OHWI, and a Linear
     after a Flatten has its columns reordered to match, so the descriptors and
     the generated module take NHWC inputs: calibrate with
@@ -1574,6 +1609,9 @@ def from_torch(model, input_name: str = "input", observers: Optional[dict] = Non
         elif isinstance(module, torch.nn.Tanh):
             name = name_for("tanh")
             layers.append(Tanh(name=name, input_name=current))
+        elif isinstance(module, torch.nn.ELU):
+            name = name_for("elu")
+            layers.append(ELU(name=name, input_name=current, observer=observer(name), alpha=float(module.alpha)))
         elif isinstance(module, torch.nn.Softmax):
             # The chain carries one sample at a time, so dim 1 of a batch is its
             # last axis.

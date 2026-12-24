@@ -39,3 +39,26 @@ cnn_flat s=12 layers=0x4ABF50BA out=9,-51
 cnn_flat s=13 layers=0x55A87623 out=-1,-53
 cnn_flat s=14 layers=0xF83447AA out=-4,-64
 cnn_flat s=15 layers=0xB046F1A9 out=-10,-75
+cnn_elu conv1 rq=1214032892,8,6
+cnn_elu conv2 rq=1114946120,6,7
+cnn_elu fc1 rq=1232815844,9,-21
+cnn_elu fc2 rq=1283288651,6,-21
+cnn_elu elu1 lut fnv=0xD8FDFC42
+cnn_elu elu2 lut fnv=0x009047BD
+cnn_elu elu3 lut fnv=0xED91EFDF
+cnn_elu s=0 layers=0x4119C28E out=33,-28,-41
+cnn_elu s=1 layers=0xB6DF1BEA out=74,-18,10
+cnn_elu s=2 layers=0x0AFB5E8C out=-106,61,-89
+cnn_elu s=3 layers=0x317DAF64 out=-60,115,-128
+cnn_elu s=4 layers=0x11BECFF7 out=-31,-26,-23
+cnn_elu s=5 layers=0x47652902 out=-6,4,-47
+cnn_elu s=6 layers=0x47637350 out=-101,127,-128
+cnn_elu s=7 layers=0x215E0657 out=-128,45,-128
+cnn_elu s=8 layers=0x43B77320 out=-26,49,-78
+cnn_elu s=9 layers=0x351288B7 out=11,5,-51
+cnn_elu s=10 layers=0x179F16FF out=-11,58,-65
+cnn_elu s=11 layers=0xB635109B out=-35,63,-77
+cnn_elu s=12 layers=0xE2409D31 out=-128,127,-128
+cnn_elu s=13 layers=0x4B55DE80 out=-42,-25,-70
+cnn_elu s=14 layers=0x5D0BC3ED out=-57,43,-29
+cnn_elu s=15 layers=0x3FFB5B75 out=26,43,-34

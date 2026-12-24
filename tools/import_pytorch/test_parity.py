@@ -10,13 +10,17 @@ models of example_lstm.py (hidden and cell scales, per-gate weight scales,
 int8 weights and int32 gate biases too). Also: the softmax
 parameters it bakes equal tinymind's C++ buildQSoftmaxFixedPointParams on the
 504 calibrations of tests/golden/softmax/stdout.txt. And: layers whose i32 sum
-some input could overflow are refused, layers at the limit are not.
+some input could overflow are refused, layers at the limit are not. And: the ELU
+table equals the ten tables tinymind (C++) took from TFLite Micro
+(unit_test/quantization/qelu_golden.hpp), and its importer's at 200 random
+grids and alphas.
 
   python3 -I -B tools/import_pytorch/test_parity.py      (needs numpy)
 """
 
 import importlib.util
 import os
+import re
 import sys
 import tempfile
 
@@ -105,6 +109,7 @@ def main():
     failures += not lstm_models_match(ours, theirs)
     failures += not softmax_params_match(ours)
     failures += not weighted_sums_checked(ours)
+    failures += not elu_tables_match(ours, tm)
     sys.exit(1 if failures else 0)
 
 
@@ -203,6 +208,32 @@ def softmax_params_match(mod):
             bad += got != want
     print(f"softmax params: {n - bad} of {n} IDENTICAL")
     return bad == 0
+
+
+def elu_tables_match(mod, tm):
+    text = open(os.path.join(tm, "unit_test", "quantization", "qelu_golden.hpp")).read()
+    cases = re.findall(r"\{0x([0-9A-F]{8})u, (-?\d+), 0x([0-9A-F]{8})u, (-?\d+), \{([^}]*)\}\}", text)
+    wrong = 0
+    for s_in, z_in, s_out, z_out, table in cases:
+        s_in, s_out = (float(np.array(int(v, 16), np.uint32).view(np.float32)) for v in (s_in, s_out))
+        want = [int(v) for v in table.split(",") if v.strip()]
+        assert len(want) == 256
+        wrong += mod.build_elu_lut(s_in, int(z_in), s_out, int(z_out), 1.0) != want
+    ok = wrong == 0 and len(cases) == 10
+    print(f"elu: {len(cases) - wrong} of {len(cases)} tables IDENTICAL to TFLite Micro's (tinymind (C++)'s golden)")
+    sys.path.insert(0, os.path.join(tm, "apps", "import_onnx"))
+    theirs = load(os.path.join(tm, "apps", "import_onnx", "tinymind_import_onnx.py"), "tm_import_onnx_cpp")
+    rng = np.random.default_rng(44)
+    wrong = 0
+    for _ in range(200):
+        s_in = float(np.float32(10 ** rng.uniform(-3, 0)))
+        s_out = float(np.float32(s_in * 10 ** rng.uniform(-1.0, 0.4)))
+        z_in, z_out = int(rng.integers(-128, 128)), int(rng.integers(-128, 128))
+        alpha = float(np.float32(rng.uniform(0.1, 3.0)))
+        wrong += (mod.build_elu_lut(s_in, z_in, s_out, z_out, alpha)
+                  != theirs.elu_lut_tflite(s_in, z_in, s_out, z_out, alpha))
+    print(f"elu: {200 - wrong} of 200 random tables IDENTICAL to tinymind (C++)'s importer's")
+    return ok and wrong == 0
 
 
 def weighted_sums_checked(mod):

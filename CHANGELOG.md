@@ -7,6 +7,16 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- The PyTorch, ONNX and TFLite importers take ELU, which they refused: one
+  256-entry int8 table, holding ONNX Runtime's results for an ONNX model and
+  TFLite Micro's for a TFLite or PyTorch one. TFLiteConverter and ONNX Runtime
+  keep ELU in float between a dequantize and a quantize; the importers fold the
+  three into the table. A 16x8 ELU is refused. This is tinymind (C++) #412.
+- The PyTorch importer's third convolutional example, `cnn_elu`, run by the
+  `imported_cnn` example.
+
 ## [0.4.10] - 2026-12-23
 
 ### Added

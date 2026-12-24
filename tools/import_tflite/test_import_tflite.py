@@ -125,6 +125,25 @@ def gelu():
     return g, g.dense(x, 5), {}
 
 
+def elu():
+    """An EEGNet's shape with ELU, which TFLiteConverter keeps in float
+    between a DEQUANTIZE and a QUANTIZE (tinymind (C++) #412): a convolution,
+    a depthwise one, ELU, an average pool, depthwise and pointwise
+    convolutions, ELU, an average pool, dense, ELU on a vector, dense."""
+    g = tb.Graph(41, (1, 8, 12, 1), 0.02, -7)
+    x = g.conv(g.input, 4, 3)
+    x = g.depthwise(x, 3)
+    x = g.elu(x)
+    x = g.avg_pool(x, 2)
+    x = g.depthwise(x, 3)
+    x = g.conv(x, 8, 1)
+    x = g.elu(x)
+    x = g.avg_pool(x, 2)
+    x = g.reshape(x, [1, 48])
+    x = g.elu(g.dense(x, 10, gain=0.05))
+    return g, g.dense(x, 4), {}
+
+
 def onechan():
     """A depth multiplier over a one-channel input, as TFLite Micro's
     person_detect starts (tinymind (C++) v24.0 #361 imports it as the plain
@@ -249,6 +268,7 @@ def fomo():
 
 
 MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu),
+          ("elu", elu),
           ("onechan", onechan), ("elementwise", elementwise), ("constants", constants),
           ("resizes", resizes), ("layout", layout), ("overlap", overlap), ("fomo", fomo)]
 
@@ -1756,6 +1776,62 @@ def weighted_sum_checks() -> int:
     return bad
 
 
+def elu_checks() -> int:
+    """The ELU table against TFLite Micro at grids the models do not have:
+    150 random scale pairs, one (2^-4 and 2^-3) that puts half of the
+    positive outputs exactly between two steps, and the ten of tinymind
+    (C++)'s qelu_golden.hpp, some of which tell a division by the output scale
+    from a product with its reciprocal. And the ELUs that are not one
+    int8 table are refused: another reader of the float input, a float
+    output, and 16x8."""
+    bad = 0
+    if tflm_runtime is None:
+        print("elu tables: tflite-micro not installed, not checked")
+    else:
+        rng = np.random.default_rng(43)
+        q = np.arange(-128, 128, dtype=np.int8).reshape(1, 256)
+        wrong, distinct = 0, []
+        golden = open(os.path.join(TINYMIND, "unit_test", "quantization", "qelu_golden.hpp")).read()
+        golden = re.findall(r"\{0x([0-9A-F]{8})u, (-?\d+), 0x([0-9A-F]{8})u, (-?\d+), \{", golden)
+        assert len(golden) == 10
+        grids = [(float(np.array(int(a, 16), np.uint32).view(np.float32)), int(za),
+                  float(np.array(int(b, 16), np.uint32).view(np.float32)), int(zb)) for a, za, b, zb in golden]
+        grids.append((0.0625, 0, 0.125, 0))
+        for _ in range(150):
+            s = np.float32(10 ** rng.uniform(-3.5, 0))
+            grids.append((float(s), int(rng.integers(-128, 128)),
+                          float(np.float32(s * 10 ** rng.uniform(-1.0, 0.4))), int(rng.integers(-128, 128))))
+        for k, (s_in, z_in, s_out, z_out) in enumerate(grids):
+            g = tb.Graph(k, (1, 256), s_in, z_in)
+            out = g.elu(g.input)
+            g.tensors[out].scales, g.tensors[out].zps = [s_out], [z_out]
+            blob = g.build(out)
+            layers = tt.parse_tflite_model(blob)
+            assert [l.op_type for l in layers] == ["Elu"]
+            r = tflm_runtime.Interpreter.from_bytes(blob)
+            r.set_input(q, 0)
+            r.invoke()
+            want = r.get_output(0).reshape(-1).astype(int).tolist()
+            wrong += list(layers[0].lut) != want
+            distinct.append(len(set(want)))
+        bad += wrong > 0
+        print(f"elu tables: {len(grids) - wrong} of {len(grids)} IDENTICAL to TFLite Micro's (median {int(np.median(distinct))} "
+              "distinct values)")
+    for what, sixteen, options, why in (
+            ("another reader of its float input", False, dict(extra_reader=True), "a DEQUANTIZE inside the graph"),
+            ("a float output", False, dict(keep_float=True), "output is float"),
+            ("16x8", True, {}, "not supported in a 16x8 model")):
+        g = tb.Graph(42, (1, 16), 0.0002 if sixteen else 0.02, 0, sixteen=sixteen)
+        try:
+            tt.parse_tflite_model(g.build(g.elu(g.dense(g.input, 8), **options)))
+            print(f"elu with {what}: NOT refused")
+            bad += 1
+        except ValueError as e:
+            bad += why not in str(e)
+            print(f"elu with {what}: refused{'' if why in str(e) else ' for ANOTHER reason'} ({e})")
+    return bad
+
+
 def _parse(text: str) -> dict:
     """Sections: a line with a name, then one line of integers per input."""
     out, name = {}, None
@@ -1909,6 +1985,7 @@ def main():
         bad += row_stream_refusals(tmp)
         bad += wide_mean_checks(tmp)
         bad += weighted_sum_checks()
+        bad += elu_checks()
         # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the
         # two tables differ in two reciprocal entries these models' rows do
         # not reach, so the outputs alone would not tell them apart.

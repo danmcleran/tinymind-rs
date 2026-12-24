@@ -123,6 +123,7 @@ of tinymind (C++)'s code generator.
 | `SUB` (same shapes, or a constant or broadcast operand on either side) | `QSub` / `QSubBroadcast` |
 | `MAXIMUM`, `MINIMUM` (same grid on both sides) | `QMinMaxBroadcast` |
 | `LEAKY_RELU` | a 256-entry table of TFLite Micro's results |
+| `DEQUANTIZE` -> `ELU` -> `QUANTIZE` (how TFLiteConverter writes an ELU, which has no int8 form; int8 only) | one 256-entry table of TFLite Micro's results; refused if another operator reads either float tensor |
 | `PRELU` (one slope per channel, per element or for the whole tensor) | `QPRelu` |
 | `PAD`, `PADV2` (height, width and channels; PADV2's constant value) | `QPad2D` (`forward_channels` for a channel pad) |
 | `REDUCE_MAX`, `ARG_MAX` along one axis | `QReduceMax`, `QArgMax` (the model's output as int8 indices) |
@@ -178,7 +179,7 @@ grids, clamps, biases and requantizers (`CONV_2D`, `DEPTHWISE_CONV_2D` and
 `RELU`), TFLite Micro's int16 `LOGISTIC` and `TANH` (`sigmoid_int16`,
 `tanh_int16`) and its int16 `SOFTMAX` (`QSoftmax::forward_micro`). `Input`
 and the arena hold `i16`. A depthwise convolution with int32 biases is
-refused (TFLite Micro reads them as int64), and so are GELU, hard-swish,
+refused (TFLite Micro reads them as int64), and so are GELU, ELU, hard-swish,
 `MUL`, `CONCATENATION`, broadcast or constant `ADD`, palettes, weight blobs
 and streaming in a 16x8 model.
 
