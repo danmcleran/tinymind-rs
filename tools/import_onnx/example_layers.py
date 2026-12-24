@@ -67,6 +67,12 @@ MODELS = {
             "(tools/import_onnx/models/gelu.onnx: QDQ format, per-channel weights, opset 20).",
     "gelu_qop": "The GELU model in QOperator form\n"
                 "(tools/import_onnx/models/gelu_qop.onnx: per-tensor weights, opset 20).",
+    "elu": "ELU with alpha 1 and 0.5 (tinymind (C++)'s Elu record, a 256-entry table of ONNX\n"
+           "Runtime's float results): Conv 3x3 + ELU, Conv 3x3 + ELU (alpha 0.5), pointwise\n"
+           "Conv, Linear, on a 2 x 8 x 8 input\n"
+           "(tools/import_onnx/models/elu.onnx: QDQ format, per-channel weights).",
+    "elu_qop": "The ELU model in QOperator form\n"
+               "(tools/import_onnx/models/elu_qop.onnx: per-tensor weights).",
     "maxpools_16x8": "Padded max pools with int16 activations (16x8): Conv 3x3, a padded 3x3 max pool,\n"
                      "a 3x3 / 2 max pool whose last window runs past the input, pointwise Conv, global\n"
                      "average pool, Linear, on a 2 x 9 x 14 input\n"
@@ -120,6 +126,7 @@ VARIANTS = {
     **{f"{m}_blob": (m, dict(weights_blob=True), "blob") for m in ("se", "dilgroup", "tconv", "pools", "bcadd")},
     "pools_palette_blob": ("pools", dict(palette_bits=3, weights_blob=True), "blob"),
     "gelu_blob": ("gelu", dict(weights_blob=True), "blob"),
+    "elu_blob": ("elu", dict(weights_blob=True), "blob"),
     **{f"{m}_blob": (m, dict(weights_blob=True), "blob") for m in ("elt1", "layout", "attention")},
 }
 # tinymind (C++) v26.0's row-streamed stage (row_stream), arena form only.

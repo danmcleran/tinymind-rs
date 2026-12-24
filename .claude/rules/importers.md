@@ -432,6 +432,26 @@ table shifted one entry) fails onnx_layers at line 1839 and the TFLite test
 writer's blob, so they are not affected by a back-end table bug).
 panic-never: gelu and gelu_arena forwards.
 
+## ELU (2026-12-23, `b75df3a`, tinymind #412)
+
+Neither TFLiteConverter nor ONNX Runtime quantizes ELU: DQ -> Elu -> Q in the
+file, one int8 table in the record's `lut`. Parser parts verbatim: `elu_lut`
+(ORT: f32 `exp(x) - 1`, ties to even), `elu_lut_tflite` (TFLM: `expm1` in f64
+rounded to f32, divided by the output scale, ties away; `buildQEluLUT`), the
+TFLite front end's DEQUANTIZE/ELU/QUANTIZE folding. Back end: `Elu` joins the
+lut records, 16x8 refused. The PyTorch importer (standalone, so its own
+`build_elu_lut`) takes `ELU` on vectors AND maps, unlike Sigmoid/Tanh.
+`buildQEluLUT` is not in `int8::calibration` (as `buildQGeluLUT`), and the
+Q-format/float `EluActivationPolicy` is not ported.
+Checks: onnx fixtures `elu`, `elu_qop` (opset 13, seeds 25/26), run after the
+autoencoders so the first 5105 golden lines are unchanged; `cnn_elu` in
+imported_cnn (ELU on a map twice, alpha 0.5, and on a vector);
+`test_parity.py` `elu_tables_match` (tinymind's ten TFLM tables, 200 random
+against its importer); `test_import_tflite.py` model `elu` and `elu_checks`
+(161 grids against TFLM, three refusals; needs tflite-micro).
+A depth multiplier in that model would make a QConv2DGeneral, which the
+palette variant refuses. Regenerating the ONNX fixtures needs torch.
+
 ## Native 16x8 TFLite import (phase D of the v23.0 plan, 2026-12-02, `aeb687c`, tinymind #329)
 
 `emit_rust_module` writes records with `activation_bits == 16` (a 16x8

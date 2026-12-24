@@ -23,7 +23,7 @@ the `from_torch` helper.
 import numpy as np
 import tinymind_import as ti   # tools/import_pytorch/tinymind_import.py
 
-# A trained torch.nn.Sequential of Linear / ReLU / Sigmoid / Tanh / Softmax:
+# A trained torch.nn.Sequential of Linear / ReLU / ELU / Sigmoid / Tanh / Softmax:
 layers = ti.from_torch(net)    # names: fc1, relu1, fc2, ..., sigmoid1
 
 calibration = [x.numpy() for x in representative_inputs]   # float32 arrays
@@ -86,7 +86,7 @@ inputs.
 
 `torch_xor.py` is the whole flow on a real model: train XOR in PyTorch, import,
 write the module. Without `from_torch`, describe the layers by hand with
-`Dense` / `ReLU` / `Sigmoid` / `Tanh` and numpy arrays from `state_dict()`, as
+`Dense` / `ReLU` / `ELU` / `Sigmoid` / `Tanh` and numpy arrays from `state_dict()`, as
 `example_mlp.py` does.
 
 ## Observers
@@ -118,6 +118,7 @@ today.
 | `GlobalAvgPool2D` | `nn.AdaptiveAvgPool2d(1)` | `QGlobalAvgPool2D`, in the input's grid |
 | `Flatten` | `nn.Flatten` | a copy of the feature map in NHWC order |
 | `Sigmoid`, `Tanh` (on vectors) | `nn.Sigmoid`, `nn.Tanh` | a 256-entry table |
+| `ELU` (any `alpha`; on vectors and feature maps) | `nn.ELU` | a 256-entry table (TFLite Micro's results when `alpha` is 1); its output grid is calibrated |
 | `Softmax` (last axis, on vectors) | `nn.Softmax` | `QSoftmax`, bit-exact with TFLite's int8 softmax; output on the probability grid (scale 1/256, zero point -128) |
 | `LSTM` (first layer only; its last hidden state is the next layer's input) | `nn.LSTM`: one layer, one direction, no projection; `bias_ih + bias_hh` summed | `QLstmCell`, gates i, f, g, o; per-gate symmetric weights; int16 cell state (`cell_bits=16`, default) or int8 |
 

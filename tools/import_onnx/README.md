@@ -324,6 +324,7 @@ connection too):
 | `Sigmoid` / `QLinearSigmoid`, `Tanh` | a 256-entry table (`apply_lut`), built as tinymind (C++)'s `buildQSigmoidLUT` / `buildQTanhLUT` build it |
 | `HardSwish`, `HardSigmoid` (opset 13 exports hard-swish as `x * HardSigmoid(x)`: a table and a `Mul`) | the 256-entry table tinymind (C++)'s parser computes |
 | `Gelu` (opset 20; exact or `approximate="tanh"`; below opset 20 torch writes `Erf` / `Tanh` arithmetic, refused) | the 256-entry table tinymind (C++)'s parser computes, as TensorFlow Lite's int8 GELU kernel builds it |
+| `Elu` (any `alpha`) | a 256-entry table of ONNX Runtime's float results, rounded half to even: ONNX Runtime has no quantized Elu and leaves it in float between a `DequantizeLinear` and a `QuantizeLinear` |
 | `Sub` (with a broadcast or constant operand on either side), `Max`, `Min` (operands on one grid), `PRelu`, `LeakyRelu` (tinymind (C++) v24.0; arena form only, as for every row from here) | `QSub` / `QSubBroadcast`, `QMinMaxBroadcast`, `QPRelu`, a table |
 | `Pad` (H, W and the channels; a constant value) | `QPad2D` |
 | `Resize` (nearest or bilinear, H and W) | `QResizeNearest2D` with ONNX Runtime's own index tables, `QResizeBilinear2D` |
@@ -353,7 +354,7 @@ in). As tinymind (C++)'s code generator does, a dilated or grouped
 convolution refuses `activation_bits=16`, `int4_conv`, `palette_bits` and
 streaming, a transposed one `activation_bits=16` and streaming, and with
 `activation_bits=16` a broadcast or constant `Add`, a `Mul`, a `Concat` and
-the hard-swish, hard-sigmoid and GELU tables are refused.
+the hard-swish, hard-sigmoid, GELU and ELU tables are refused.
 
 Two results differ from ONNX Runtime's by design:
 
@@ -404,7 +405,8 @@ Two results differ from ONNX Runtime's by design:
   `Slice`, `Transpose`; `attention` (QDQ) and `attention_qop` (QOperator):
   `MatMul` of two activations, one broadcast, and `ReduceMax`), v25.0's FOMO
   shape (`fomo`, QDQ; `fomo_qop`, QOperator) and v28.0's autoencoders (`ae`,
-  and `ae_flat`, which `reconstruction=True` must refuse), built by
+  and `ae_flat`, which `reconstruction=True` must refuse), and two with ELU
+  (`elu`, QDQ; `elu_qop`, QOperator: alpha 1 and 0.5), built by
   `make_models.py` (needs torch and onnxruntime).
 - `example_onnx.py`: writes `examples/common/imported_onnx_*_model.rs`
   (`--rust`), or tinymind (C++)'s header for a model plus a C++ forward pass
@@ -416,14 +418,15 @@ Two results differ from ONNX Runtime's by design:
   models of v21.0's records, `maxpools` with int16 activations
   (`maxpools_16x8`) and v22.0's GELU models (`gelu`, QDQ, and `gelu_qop`,
   QOperator), v25.0's FOMO models (`fomo`, `fomo_qop`) and v28.0's autoencoder
-  with `reconstruction=True` (`ae`, and `ae_16x8` with int16 activations), each in the
+  with `reconstruction=True` (`ae`, and `ae_16x8` with int16 activations) and the
+  ELU models (`elu`, `elu_qop`), each in the
   default and the arena form, v24.0's seven in the arena form only, four
   arena modules whose first layers run as a row-streamed stage (v26.0's
   `row_stream`: `pools_rows` and `cnn_rows` at the length the planner picks,
-  `pools_rows6` and `maxpools_rows5` at six and five layers), and nine int8 models in
+  `pools_rows6` and `maxpools_rows5` at six and five layers), and ten int8 models in
   weight-blob form with their blobs (`<model>_blob.rs`, `.bin`;
   `pools_palette_blob` palettized too, `gelu_blob`, `elt1_blob`,
-  `layout_blob`, `attention_blob`) (`--rust`), or tinymind (C++)'s code generator's
+  `layout_blob`, `attention_blob`, `elu_blob`) (`--rust`), or tinymind (C++)'s code generator's
   `onnx_<model>.hpp` (and blob) for each (`--cpp`), which
   `scripts/cpp/onnx_layers.cpp` runs; `--refusals` runs models that
   `reconstruction=True` must refuse through both generators.

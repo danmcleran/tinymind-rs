@@ -2,8 +2,8 @@
 // whose batch norms both importers fold into the convolutions: the fused layers
 // take the batch norms' names, bn1 and bn2)
 // on tinymind's C++ int8 runtime, from the headers tinymind's own importer
-// writes (cnn.hpp, cnn_flat.hpp). It builds the requantizers, the softmax
-// parameters and the tanh table at startup, runs 16 inputs through each model,
+// writes (cnn.hpp, cnn_flat.hpp, cnn_elu.hpp). It builds the requantizers, the
+// softmax parameters and the tanh and ELU tables at startup, runs 16 inputs through each model,
 // and prints what examples/imported_cnn.rs prints, so scripts/compare-with-cpp.sh
 // can byte-compare the two.
 //
@@ -24,6 +24,7 @@
 #include "qsoftmax_fixedpoint.hpp"
 #include "cnn.hpp"
 #include "cnn_flat.hpp"
+#include "cnn_elu.hpp"
 
 typedef tinymind::Requantizer<int32_t, int8_t> Rq;
 
@@ -200,9 +201,77 @@ static void runCnnFlat()
     }
 }
 
+// buildQEluLUT's table, printed as a hash.
+static void eluLut(const char* name, float in, int32_t inZp, float out, int32_t outZp, float alpha,
+                   int8_t (&lut)[tinymind::kQActivationLUTSize])
+{
+    tinymind::buildQEluLUT(in, inZp, out, outZp, alpha, lut);
+    std::printf("cnn_elu %s lut fnv=0x%08X\n", name, static_cast<unsigned>(fnv(0x811C9DC5u, lut)));
+}
+
+static void runCnnElu()
+{
+    namespace m = example_cnn_elu;
+    tinymind::QConv2D<int8_t, int8_t, int32_t, int8_t, 8, 10, 2, 3, 3, 1, 1, 4, 1, 1, 1, 1> conv1;
+    conv1.weights = m::kconv1_Weights;
+    conv1.biases = m::kconv1_Biases;
+    conv1.input_zero_point = static_cast<int8_t>(m::kinput_ZeroPoint);
+    conv1.requantizer = rq(m::kinput_Scale, m::kconv1_WeightScale, m::kconv1_Scale, m::kconv1_ZeroPoint);
+    tinymind::QAvgPool2D<int8_t, int32_t, 8, 10, 4, 2, 2, 2, 2> pool1;
+    pool1.qmin = -128;
+    pool1.qmax = 127;
+    tinymind::QPointwiseConv2D<int8_t, int8_t, int32_t, int8_t, 4, 5, 4, 6> conv2;
+    conv2.weights = m::kconv2_Weights;
+    conv2.biases = m::kconv2_Biases;
+    conv2.input_zero_point = static_cast<int8_t>(m::kelu1_ZeroPoint);
+    conv2.requantizer = rq(m::kelu1_Scale, m::kconv2_WeightScale, m::kconv2_Scale, m::kconv2_ZeroPoint);
+    tinymind::QDense<int8_t, int8_t, int32_t, int8_t, 120, 5> fc1;
+    fc1.weights = m::kfc1_Weights;
+    fc1.biases = m::kfc1_Biases;
+    fc1.input_zero_point = static_cast<int8_t>(m::kelu2_ZeroPoint);
+    fc1.requantizer = rq(m::kelu2_Scale, m::kfc1_WeightScale, m::kfc1_Scale, m::kfc1_ZeroPoint);
+    tinymind::QDense<int8_t, int8_t, int32_t, int8_t, 5, 3> fc2;
+    fc2.weights = m::kfc2_Weights;
+    fc2.biases = m::kfc2_Biases;
+    fc2.input_zero_point = static_cast<int8_t>(m::kelu3_ZeroPoint);
+    fc2.requantizer = rq(m::kelu3_Scale, m::kfc2_WeightScale, m::kfc2_Scale, m::kfc2_ZeroPoint);
+
+    printRq("cnn_elu", "conv1", conv1.requantizer);
+    printRq("cnn_elu", "conv2", conv2.requantizer);
+    printRq("cnn_elu", "fc1", fc1.requantizer);
+    printRq("cnn_elu", "fc2", fc2.requantizer);
+    int8_t lut1[tinymind::kQActivationLUTSize];
+    int8_t lut2[tinymind::kQActivationLUTSize];
+    int8_t lut3[tinymind::kQActivationLUTSize];
+    eluLut("elu1", m::kconv1_Scale, m::kconv1_ZeroPoint, m::kelu1_Scale, m::kelu1_ZeroPoint, 1.0f, lut1);
+    eluLut("elu2", m::kconv2_Scale, m::kconv2_ZeroPoint, m::kelu2_Scale, m::kelu2_ZeroPoint, 0.5f, lut2);
+    eluLut("elu3", m::kfc1_Scale, m::kfc1_ZeroPoint, m::kelu3_Scale, m::kelu3_ZeroPoint, 1.0f, lut3);
+    for (int s = 0; s < 16; ++s)
+    {
+        int8_t x[160];
+        input(s, x, m::kinput_Scale, m::kinput_ZeroPoint);
+        int8_t a1[320];
+        int8_t p1[80];
+        int8_t a2[120];
+        int8_t h1[5];
+        int8_t y[3];
+        conv1.forward(x, a1);
+        for (int8_t& v : a1) { v = tinymind::qApplyLUT(v, lut1); }
+        pool1.forward(a1, p1);
+        conv2.forward(p1, a2);
+        for (int8_t& v : a2) { v = tinymind::qApplyLUT(v, lut2); }
+        fc1.forward(a2, h1);
+        for (int8_t& v : h1) { v = tinymind::qApplyLUT(v, lut3); }
+        fc2.forward(h1, y);
+        const uint32_t h = fnv(fnv(fnv(fnv(0x811C9DC5u, a1), p1), a2), h1);
+        std::printf("cnn_elu s=%d layers=0x%08X out=%d,%d,%d\n", s, static_cast<unsigned>(h), y[0], y[1], y[2]);
+    }
+}
+
 int main()
 {
     runCnn();
     runCnnFlat();
+    runCnnElu();
     return 0;
 }

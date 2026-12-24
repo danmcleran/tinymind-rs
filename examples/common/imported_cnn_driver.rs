@@ -5,7 +5,7 @@
 use std::io::{self, Write};
 
 use tinymind::int8::calibration::quantize;
-use tinymind::int8::{Requantizer, qrelu};
+use tinymind::int8::{Requantizer, apply_lut, qrelu};
 
 #[path = "imported_cnn_model.rs"]
 mod cnn;
@@ -13,14 +13,18 @@ mod cnn;
 #[path = "imported_cnn_flat_model.rs"]
 mod cnn_flat;
 
+#[path = "imported_cnn_elu_model.rs"]
+mod cnn_elu;
+
 /// What the C++ check prints, model by model: each layer's integer
 /// requantizer (multiplier, shift, zero point: a ReLU is folded into the
 /// requantizer's lower bound here and applied after it in the C++, so the
-/// bounds differ), the softmax parameters or a hash of the tanh table, then for
+/// bounds differ), the softmax parameters or a hash of each activation table, then for
 /// 16 test inputs a hash of every intermediate tensor and the outputs.
 pub fn run(out: &mut dyn Write) -> io::Result<()> {
     run_cnn(out)?;
-    run_cnn_flat(out)
+    run_cnn_flat(out)?;
+    run_cnn_elu(out)
 }
 
 fn print_rq(out: &mut dyn Write, model: &str, name: &str, rq: &Requantizer) -> io::Result<()> {
@@ -128,6 +132,55 @@ fn run_cnn_flat(out: &mut dyn Write) -> io::Result<()> {
         h = fnv(h, &lg);
         let y = cnn_flat::forward(&x);
         writeln!(out, "cnn_flat s={s} layers=0x{h:08X} out={},{}", y[0], y[1])?;
+    }
+    Ok(())
+}
+
+fn run_cnn_elu(out: &mut dyn Write) -> io::Result<()> {
+    print_rq(out, "cnn_elu", "conv1", &cnn_elu::CONV1.requantizer)?;
+    print_rq(out, "cnn_elu", "conv2", &cnn_elu::CONV2.requantizer)?;
+    print_rq(out, "cnn_elu", "fc1", &cnn_elu::FC1.requantizer)?;
+    print_rq(out, "cnn_elu", "fc2", &cnn_elu::FC2.requantizer)?;
+    for (name, lut) in [
+        ("elu1", &cnn_elu::ELU1_LUT),
+        ("elu2", &cnn_elu::ELU2_LUT),
+        ("elu3", &cnn_elu::ELU3_LUT),
+    ] {
+        writeln!(
+            out,
+            "cnn_elu {name} lut fnv=0x{:08X}",
+            fnv(0x811C_9DC5, lut)
+        )?;
+    }
+    for s in 0..16 {
+        let x: cnn_elu::Input = input(s, cnn_elu::INPUT_SCALE, cnn_elu::INPUT_ZERO_POINT);
+        let mut a1 = [[[0i8; 4]; 10]; 8];
+        cnn_elu::CONV1.forward(&x, &mut a1);
+        for v in a1.iter_mut().flatten().flatten() {
+            *v = apply_lut(*v, &cnn_elu::ELU1_LUT);
+        }
+        let mut p1 = [[[0i8; 4]; 5]; 4];
+        cnn_elu::POOL1.forward(&a1, &mut p1);
+        let mut a2 = [[[0i8; 6]; 5]; 4];
+        cnn_elu::CONV2.forward(&p1, &mut a2);
+        let mut flat = [0i8; 120];
+        for (o, &v) in flat.iter_mut().zip(a2.iter().flatten().flatten()) {
+            *o = apply_lut(v, &cnn_elu::ELU2_LUT);
+        }
+        let h1 = cnn_elu::FC1
+            .forward(&flat)
+            .map(|v| apply_lut(v, &cnn_elu::ELU3_LUT));
+        let mut h = 0x811C_9DC5;
+        h = fnv(h, a1.iter().flatten().flatten());
+        h = fnv(h, p1.iter().flatten().flatten());
+        h = fnv(h, &flat);
+        h = fnv(h, &h1);
+        let y = cnn_elu::forward(&x);
+        writeln!(
+            out,
+            "cnn_elu s={s} layers=0x{h:08X} out={},{},{}",
+            y[0], y[1], y[2]
+        )?;
     }
     Ok(())
 }

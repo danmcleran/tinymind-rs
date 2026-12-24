@@ -274,6 +274,24 @@ class Gelu(nn.Module):
         return self.fc(torch.flatten(self.c(y), 1))
 
 
+class Elu(nn.Module):
+    """ELU with alpha 1 and 0.5 (tinymind (C++)'s test model): ONNX Runtime
+    has no quantized Elu and leaves each in float, between a
+    DequantizeLinear and the QuantizeLinear of the convolution after it."""
+
+    def __init__(self):
+        super().__init__()
+        self.a = nn.Conv2d(2, 6, 3)
+        self.b = nn.Conv2d(6, 4, 3)
+        self.c = nn.Conv2d(4, 4, 1)
+        self.fc = nn.Linear(4 * 4 * 4, 5)
+
+    def forward(self, x):
+        y = nn.functional.elu(self.a(x))
+        y = nn.functional.elu(self.b(y), alpha=0.5)
+        return self.fc(torch.flatten(self.c(y), 1))
+
+
 class ElementwiseOps(nn.Module):
     """tinymind (C++) v24.0's ElementwiseOps test model: the element-wise ops
     ONNX Runtime leaves in float (Sub, Max, Min, PRelu), each between
@@ -430,6 +448,8 @@ MODELS = {
     "fomo_qop": (FomoNet, (1, 1, 16, 12), QuantFormat.QOperator, False, 1.0, 22, 13),
     "ae": (MapAutoencoder, (1, 3, 6, 5), QuantFormat.QDQ, True, 2.0, 23, 13),
     "ae_flat": (FlatDecoder, (1, 3, 6, 5), QuantFormat.QDQ, True, 2.0, 24, 13),
+    "elu": (Elu, (1, 2, 8, 8), QuantFormat.QDQ, True, 1.0, 25, 13),
+    "elu_qop": (Elu, (1, 2, 8, 8), QuantFormat.QOperator, False, 1.0, 26, 13),
 }
 
 

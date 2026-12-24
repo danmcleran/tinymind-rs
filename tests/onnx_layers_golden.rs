@@ -15,7 +15,8 @@
 // row-streamed stage (pools_rows, pools_rows6, maxpools_rows5, cnn_rows;
 // arena form only, each required to give its plain model's outputs where
 // one is here, and forward_layer's), and since v28.0 an autoencoder with its
-// reconstruction error (ae, and ae_16x8 with int16 activations): each in the
+// reconstruction error (ae, and ae_16x8 with int16 activations), and two with
+// ELU (elu, elu_qop: alpha 1 and 0.5; tinymind (C++) #412): each in the
 // importer's default form (`<model>.rs`, a buffer per shape on
 // the stack) and its arena form (`<model>_arena.rs`). For 16 inputs per model
 // the test runs both, requires the same output, and prints the output and,
@@ -110,6 +111,16 @@ mod elt1_arena;
 mod elt1_blob;
 #[path = "onnx_layers/elt2_arena.rs"]
 mod elt2_arena;
+#[path = "onnx_layers/elu.rs"]
+mod elu;
+#[path = "onnx_layers/elu_arena.rs"]
+mod elu_arena;
+#[path = "onnx_layers/elu_blob.rs"]
+mod elu_blob;
+#[path = "onnx_layers/elu_qop.rs"]
+mod elu_qop;
+#[path = "onnx_layers/elu_qop_arena.rs"]
+mod elu_qop_arena;
 #[path = "onnx_layers/fomo.rs"]
 mod fomo;
 #[path = "onnx_layers/fomo_arena.rs"]
@@ -244,7 +255,7 @@ macro_rules! run_model {
 }
 
 macro_rules! models {
-    ($($m:ident, $arena:ident;)* ; $($m2:ident, $arena2:ident;)*) => {
+    ($($m:ident, $arena:ident;)* ; $($m2:ident, $arena2:ident;)* ; $($m3:ident, $arena3:ident;)*) => {
         $(impl $arena::Hook for Trace {
             fn after(&mut self, layer: usize, output: &[i8]) {
                 self.layer(layer, output, 1);
@@ -252,6 +263,12 @@ macro_rules! models {
         })*
 
         $(impl $arena2::Hook for Trace {
+            fn after(&mut self, layer: usize, output: &[i8]) {
+                self.layer(layer, output, 1);
+            }
+        })*
+
+        $(impl $arena3::Hook for Trace {
             fn after(&mut self, layer: usize, output: &[i8]) {
                 self.layer(layer, output, 1);
             }
@@ -267,6 +284,8 @@ macro_rules! models {
             run_cells(&mut rng, &mut out);
             run_rows(&mut rng, &mut out);
             run_reconstruction(&mut rng, &mut out);
+            run_blobs_elu(&mut rng, &mut out);
+            run_last(&mut rng, &mut out);
             out
         }
 
@@ -274,6 +293,11 @@ macro_rules! models {
         /// GELU), so the earlier lines of the golden stay as they were.
         fn run_after(rng: &mut Lcg, out: &mut String) {
             $(run_model!(rng, out, $m2, $arena2);)*
+        }
+
+        /// tinymind (C++) #412's ELU models, last for the same reason.
+        fn run_last(rng: &mut Lcg, out: &mut String) {
+            $(run_model!(rng, out, $m3, $arena3);)*
         }
 
         fn run_plain(rng: &mut Lcg) -> String {
@@ -407,6 +431,11 @@ blobs! {
     attention_blob, "attention_blob.bin";
 }
 
+blobs! {
+    run_blobs_elu;
+    elu_blob, "elu_blob.bin";
+}
+
 arena_models! {
     elt0_arena;
     elt1_arena;
@@ -426,6 +455,9 @@ models! {
     ;
     gelu, gelu_arena;
     gelu_qop, gelu_qop_arena;
+    ;
+    elu, elu_arena;
+    elu_qop, elu_qop_arena;
 }
 
 /// Models whose output is a map (tinymind (C++) v25.0's per-cell softmax,

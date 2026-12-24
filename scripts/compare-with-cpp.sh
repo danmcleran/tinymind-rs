@@ -1573,7 +1573,7 @@ fi
 echo "== imported_cnn (PyTorch importer, convolutional models)"
 mkdir -p "$TMP/cnn"
 # The same models through tinymind's importer -> headers -> tinymind's C++ runtime.
-for model in cnn cnn_flat; do
+for model in cnn cnn_flat cnn_elu; do
   "$PYTHON" -I -B "$ROOT/tools/import_pytorch/example_cnn.py" --model "$model" --cpp "$TMP/cnn/$model.hpp" >/dev/null
 done
 g++ -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/cnn/imported_cnn" "$ROOT/scripts/cpp/imported_cnn.cpp" \
@@ -1588,7 +1588,7 @@ else
   status=1
 fi
 # The committed generated modules are exactly what this repo's importer writes.
-for model in cnn cnn_flat; do
+for model in cnn cnn_flat cnn_elu; do
   "$PYTHON" -I -B "$ROOT/tools/import_pytorch/example_cnn.py" --model "$model" --rust "$TMP/cnn/$model.rs" >/dev/null
   if cmp -s "$TMP/cnn/$model.rs" "$ROOT/examples/common/imported_${model}_model.rs"; then
     same "imported_cnn examples/common/imported_${model}_model.rs (regenerated)"
@@ -1712,7 +1712,8 @@ for f in se se_arena dilgroup dilgroup_arena tconv tconv_arena pools pools_arena
          elt0_arena elt1_arena elt2_arena layout_arena layout_qop_arena attention_arena attention_qop_arena elt1_blob layout_blob attention_blob \
          fomo fomo_arena fomo_qop fomo_qop_arena \
          pools_rows_arena pools_rows6_arena maxpools_rows5_arena cnn_rows_arena \
-         ae ae_arena ae_16x8 ae_16x8_arena; do
+         ae ae_arena ae_16x8 ae_16x8_arena \
+         elu elu_arena elu_qop elu_qop_arena elu_blob; do
   if cmp -s "$TMP/onnx_layers/rs/$f.rs" "$ROOT/tests/onnx_layers/$f.rs"; then
     same "onnx_layers tests/onnx_layers/$f.rs (regenerated)"
   else
@@ -1741,7 +1742,7 @@ fi
 # The weight blobs: tinymind's generator's (which onnx_layers.cpp bound), ours
 # regenerated, and the committed ones the Rust test binds, byte for byte.
 for f in se_blob dilgroup_blob tconv_blob pools_blob bcadd_blob pools_palette_blob gelu_blob \
-         elt1_blob layout_blob attention_blob; do
+         elt1_blob layout_blob attention_blob elu_blob; do
   if cmp -s "$TMP/onnx_layers/onnx_$f.bin" "$TMP/onnx_layers/rs/$f.bin" \
      && cmp -s "$TMP/onnx_layers/rs/$f.bin" "$ROOT/tests/onnx_layers/$f.bin"; then
     same "onnx_layers tests/onnx_layers/$f.bin (= tinymind's weight blob)"

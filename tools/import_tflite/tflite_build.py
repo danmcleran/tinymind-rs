@@ -285,6 +285,28 @@ class Graph:
                  {"approximate": approximate})
         return out
 
+    def elu(self, x: int, extra_reader: bool = False, keep_float: bool = False) -> int:
+        """ELU as TFLiteConverter writes it, which has no quantized form of
+        it: DEQUANTIZE -> ELU -> QUANTIZE, the output grid calibrated over the
+        samples. For the refusal tests, extra_reader gives the DEQUANTIZE's
+        output a second reader (a float LOGISTIC), and keep_float returns ELU's float output."""
+        xr = self._real(x)
+        shape = self.tensors[x].shape
+        real = self._add(_Tensor(shape, _FLOAT32, name="elu_in"))
+        self._op(tflite.BuiltinOperator.DEQUANTIZE, [x], [real], 0, {})
+        y = self._add(_Tensor(shape, _FLOAT32, name="elu_out"))
+        self._op(tflite.BuiltinOperator.ELU, [real], [y], 0, {})
+        if keep_float:
+            return y
+        out = self._activation(np.where(xr > 0, xr, np.expm1(np.minimum(xr, 0))), "elu")
+        self._op(tflite.BuiltinOperator.QUANTIZE, [y], [out], 0, {})
+        if extra_reader:
+            sigmoid = self._add(_Tensor(shape, _FLOAT32, name="sigmoid"))
+            self._op(tflite.BuiltinOperator.LOGISTIC, [real], [sigmoid], 0, {})
+            again = self._add(_Tensor(shape, self.act, [1.0 / 256.0], [-128], name="again"))
+            self._op(tflite.BuiltinOperator.QUANTIZE, [sigmoid], [again], 0, {})
+        return out
+
     def relu(self, x: int) -> int:
         s, z = self._q(x)
         return self._fixed(x, tflite.BuiltinOperator.RELU, np.maximum(self._real(x), 0), float(s), z, "relu")

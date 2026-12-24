@@ -5,11 +5,14 @@
             1x1 conv 4 -> 8 + ReLU -> global average pool -> dense 8 -> 3 ->
             softmax (each batch norm folded into its convolution);
   cnn_flat  9x11x2 -> 3x2 conv (5 filters, stride 2x1) + ReLU -> 2x2 average pool
-            -> flatten -> dense 50 -> 6 + ReLU -> dense 6 -> 2 -> tanh.
+            -> flatten -> dense 50 -> 6 + ReLU -> dense 6 -> 2 -> tanh;
+  cnn_elu   8x10x2 -> 3x3 conv (4 filters, padding 1) + ELU -> 2x2 average pool ->
+            1x1 conv 4 -> 6 + ELU (alpha 0.5) -> flatten -> dense 120 -> 5 + ELU ->
+            dense 5 -> 3.
 
   python3 -I tools/import_pytorch/example_cnn.py --rust examples/common/imported_cnn_model.rs
   python3 -I tools/import_pytorch/example_cnn.py --model cnn_flat \\
-      --rust examples/common/imported_cnn_flat_model.rs
+      --rust examples/common/imported_cnn_flat_model.rs      # cnn_elu likewise
   python3 -I tools/import_pytorch/example_cnn.py --cpp cnn.hpp      # tinymind's importer
 
 The weights and the calibration set are integer formulas, so they are exact
@@ -163,6 +166,44 @@ def cnn_flat(mod, tinymind_cpp: bool) -> list:
     ]
 
 
+def cnn_elu(mod, tinymind_cpp: bool) -> list:
+    conv, pool, _ = mod_ops(mod)
+    w1, b1 = formula((4, 3, 3, 2), 8, 0.5), bias(4, 8)
+    w2, b2 = formula((6, 1, 1, 4), 9, 0.5), bias(6, 9)
+    w3, b3 = formula((5, 120), 10, 0.125), bias(5, 10)
+    w4, b4 = formula((3, 5), 11), bias(3, 11)
+    f1 = lambda x: conv(x, w1, b1, (1, 1), (1, 1, 1, 1), False)  # noqa: E731
+    f2 = lambda x: conv(x, w2, b2, (1, 1), (0, 0, 0, 0), False)  # noqa: E731
+    f3 = lambda x: dense(x, w3, b3)  # noqa: E731
+    f4 = lambda x: dense(x, w4, b4)  # noqa: E731
+    obs = mod.MinMaxObserver
+    head = [
+        mod.Conv2D(name="conv1", weight=w1, bias=b1, input_name="input", forward=f1, observer=obs(),
+                   **({} if tinymind_cpp else dict(padding=(1, 1, 1, 1)))),
+        mod.ELU(name="elu1", input_name="conv1", observer=obs()),
+    ]
+    tail = [
+        mod.ELU(name="elu3", input_name="fc1", observer=obs()),
+        mod.Dense(name="fc2", weight=w4, bias=b4, input_name="elu3", forward=f4, observer=obs()),
+    ]
+    if tinymind_cpp:
+        ap = lambda x: pool(x, (2, 2), (2, 2), np.mean)  # noqa: E731
+        return head + [
+            mod.Conv2D(name="conv2", weight=w2, bias=b2, input_name="elu1",
+                       forward=lambda x: f2(ap(x)), observer=obs()),
+            mod.ELU(name="elu2", input_name="conv2", observer=obs(), alpha=0.5),
+            mod.Dense(name="fc1", weight=w3, bias=b3, input_name="elu2",
+                      forward=lambda x: f3(x.reshape(-1)), observer=obs()),
+        ] + tail
+    return head + [
+        mod.AvgPool2D(name="pool1", input_name="elu1", kernel=(2, 2)),
+        mod.Conv2D(name="conv2", weight=w2, bias=b2, input_name="pool1", forward=f2, observer=obs()),
+        mod.ELU(name="elu2", input_name="conv2", observer=obs(), alpha=0.5),
+        mod.Flatten(name="flat", input_name="elu2"),
+        mod.Dense(name="fc1", weight=w3, bias=b3, input_name="flat", forward=f3, observer=obs()),
+    ] + tail
+
+
 _RS = None
 
 
@@ -183,6 +224,7 @@ def mod_ops(_mod):
 MODELS = {
     "cnn": (cnn, (12, 12, 1), 3),
     "cnn_flat": (cnn_flat, (9, 11, 2), 2),
+    "cnn_elu": (cnn_elu, (8, 10, 2), 3),
 }
 
 

@@ -95,10 +95,10 @@ def _align(n: int, alignment: int) -> int:
 # Records whose kernel reads element j before it writes element j and touches
 # no other element, so the output may overwrite an input of the same size.
 IN_PLACE_OPS = ("Relu", "Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Gelu", "Add", "Mul", "Sub", "Maximum",
-                "Minimum", "LeakyRelu", "PRelu", "Lookup")
+                "Minimum", "LeakyRelu", "Elu", "PRelu", "Lookup")
 
 # Element-wise activations a 256-entry int8 table computes (layer.lut).
-LUT_OPS = ("Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Gelu", "LeakyRelu", "Lookup")
+LUT_OPS = ("Sigmoid", "Tanh", "HardSwish", "HardSigmoid", "Gelu", "LeakyRelu", "Elu", "Lookup")
 
 
 def _place_first_fit(buffers) -> None:
@@ -1336,7 +1336,7 @@ def pack_palette_indices(indices, bits: int) -> list:
 # Records that slide a window over their input; along the time axis the
 # window is what a streaming model keeps a history for.
 WINDOWED_OPS = ("Conv", "DepthwiseConv", "AveragePool", "MaxPool", "AvgPool2D")
-PER_FRAME_OPS = ("Relu", "Sigmoid", "Tanh", "Add", "LeakyRelu", "Lookup")
+PER_FRAME_OPS = ("Relu", "Sigmoid", "Tanh", "Add", "LeakyRelu", "Elu", "Lookup")
 
 
 @dataclass
