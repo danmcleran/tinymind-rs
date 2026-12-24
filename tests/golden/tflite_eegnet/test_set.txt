@@ -1,0 +1,5 @@
+test trials:                    20
+outputs differing from TFLM:    0 of 160
+accuracy, published order:      55.00%
+accuracy, electrodes first:     55.00%
+wrote tflite_eegnet_int8_test_set.csv

@@ -82,7 +82,7 @@ floating-point activations, optimizers and fine-tuning head's softmax; the optio
 that math without `std`, from the `libm` crate (not bit-identical to glibc).
 
 The minimum supported Rust version is 1.85; the `onnx_digits_int8`,
-`tflite_digits_int8`, `tflite_mobilenet_v3_int8`, `tflite_streaming_int8`, `tflite_fomo_digits_int8`, `tflite_autoencoder_digits_int8`, `tflite_micro_speech_int8` and `int8_on_device_training` examples need 1.88 (their generated modules use the
+`tflite_digits_int8`, `tflite_mobilenet_v3_int8`, `tflite_streaming_int8`, `tflite_fomo_digits_int8`, `tflite_autoencoder_digits_int8`, `tflite_eegnet_int8`, `tflite_micro_speech_int8` and `int8_on_device_training` examples need 1.88 (their generated modules use the
 importers' activation arena). CI builds the library for Cortex-M4F
 (`thumbv7em-none-eabihf`) and Cortex-M0+ (`thumbv6m-none-eabi`).
 
@@ -235,6 +235,7 @@ cargo run --release --example tflite_mobilenet_v3_int8 -- output # a 30-layer Mo
 cargo run --release --example tflite_streaming_int8 -- output # a fault detector run one 20 ms frame per step(), and over whole windows: TFLite Micro's outputs
 cargo run --release --example tflite_fomo_digits_int8 -- output # FOMO: find the digits in 32x32 scenes as centroids, from a .tflite file: TFLite Micro's outputs
 cargo run --release --features std --example tflite_autoencoder_digits_int8 -- output # anomalies as what an int8 autoencoder cannot copy, from a .tflite file: TFLite Micro's outputs
+cargo run --release --example tflite_eegnet_int8 -- output # EEGNet with ELU: which movement a person imagined, from 2 s of EEG, in two layer orders from .tflite files: TFLite Micro's outputs
 cargo run --release --example tflite_micro_speech_int8 -- output # micro_speech: "yes"/"no" from 16 kHz audio, front end and model from .tflite files: TFLite Micro's features and scores
 cargo run --release --example int8_on_device_training -- output # the int8 digit classifier adapted on the device to a new sensor, six ways (minutes)
 cargo run --release --features std --example gbdt_tabular_int8 -- output   # int8 gradient-boosted trees
@@ -424,7 +425,18 @@ while the Gaussian is better at pixel noise (0.999 against 0.946); its alarm
 threshold comes from held-out digits through `QScoreHistogram`. It writes
 `tflite_autoencoder_digits_int8.csv` and, with the suffixes `_scores`,
 `_images` and `_stream`, three more files (arguments `[output_dir]
-[training_set] [test_set]`, feature `std`, Rust 1.88). The `tflite_micro_speech_int8` example runs TensorFlow Lite
+[training_set] [test_set]`, feature `std`, Rust 1.88). The `tflite_eegnet_int8`
+example runs tinymind (C++)'s EEGNet, a small network for brain signals with
+the ELU activation, which says from 2 seconds of EEG whether a person imagined
+moving the left fist, the right fist or both feet, or rested. It runs the
+network in its published layer order (a 34,240-byte arena) and with the
+electrodes combined first (3,424 bytes), both imported from that example's
+`.tflite` files. Every output on the 20 committed trials equals TensorFlow
+Lite Micro's; it writes `tflite_eegnet_int8.csv` and
+`tflite_eegnet_int8_summary.csv` (arguments `[output_dir] [trials]`, Rust
+1.88). About two answers in five are wrong on people the network was not trained on:
+it is a research benchmark, not a usable brain-computer interface or a medical
+device. The `tflite_micro_speech_int8` example runs TensorFlow Lite
 Micro's micro_speech keyword spotter as tinymind (C++)'s example does: the
 audio front end (`int8::microfrontend::QMicroFrontend`, its tables written
 by `tools/import_tflite/tinymind_import_frontend.py` from TFLite Micro's
@@ -530,6 +542,7 @@ set.
 | `examples/tflite_mobilenet_v3_int8.rs` | `examples/tflite_mobilenet_v3_int8/tflite_mobilenet_v3_int8.cpp`, its `model.hpp` (regenerated here from its `models/mobilenet_v3_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
 | `examples/tflite_fomo_digits_int8.rs` | `examples/tflite_fomo_digits_int8/tflite_fomo_digits_int8.cpp`, its `model.hpp` (regenerated here from its `models/fomo_digits_int8.tflite` by `tools/import_tflite` with `fomo=10`) and `reference.hpp` |
 | `examples/tflite_autoencoder_digits_int8.rs` | `examples/tflite_autoencoder_digits_int8/tflite_autoencoder_digits_int8.cpp` (without its host timing mode), its `model.hpp` (regenerated here from its `models/autoencoder_digits_int8.tflite` by `tools/import_tflite` with `reconstruction=True`) and `reference.hpp` |
+| `examples/tflite_eegnet_int8.rs` | `examples/tflite_eegnet_int8/tflite_eegnet_int8.cpp` (without its host timing mode), its `published_model.hpp` and `swapped_model.hpp` (regenerated here from its `models/*.tflite` by `tools/import_tflite`) and `reference.hpp` (20 trials and TFLite Micro's outputs) |
 | `examples/tflite_micro_speech_int8.rs` | `examples/tflite_micro_speech_int8/tflite_micro_speech_int8.cpp`, its `frontend.hpp` and `model.hpp` (regenerated here from its `models/audio_preprocessor_int8.tflite` and `models/micro_speech_quantized.tflite` by `tools/import_tflite`) and `reference.hpp` (TFLite Micro's features and scores) |
 | `examples/tflite_streaming_int8.rs` | `examples/tflite_streaming_int8/tflite_streaming_int8.cpp`, its `model.hpp` and `model_stream.hpp` (regenerated here from its `models/streaming_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
 | `examples/int8_on_device_training.rs` | `examples/int8_on_device_training/int8_on_device_training.cpp` and its `model_<method>.hpp` and `model_<method>_q.hpp` (regenerated here from `examples/onnx_digits_int8/models/digits_int8.onnx` by `tools/import_onnx` with `trainable=`) |
@@ -647,6 +660,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   `tests/tflite_autoencoder_digits_golden.rs` for
   tflite_autoencoder_digits_int8 against
   `tests/golden/tflite_autoencoder_digits/`,
+  `tests/tflite_eegnet_golden.rs` for tflite_eegnet_int8 against
+  `tests/golden/tflite_eegnet/`,
   `tests/tflite_micro_speech_golden.rs` for tflite_micro_speech_int8 against
   `tests/golden/tflite_micro_speech/`, and
   `tests/on_device_training_golden.rs`
@@ -1105,9 +1120,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++)'s on 504 and 48 calibrations; `test_ops.py` checks PAD, MUL and
   CONCATENATION on generated models against TFLite's reference kernels (LiteRT).
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
-  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, elman_vowels, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, vibration_faults, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_autoencoder_digits_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
+  (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, elman_vowels, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, vibration_faults, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_autoencoder_digits_int8, tflite_eegnet_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (424 checks today, including
+  example does, runs both sides, and compares every output file (434 checks today, including
   that `data/iris.data`, `data/optdigits.*`, `data/ae.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

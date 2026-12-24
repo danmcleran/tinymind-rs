@@ -24,7 +24,9 @@ what to port next, and update it when a step is done.
   importers.md). After it, #410 (`54d9ed8`), the importers' refusal of a bias
   past int32, which we reported (#409), ported (importers.md).
 - **After v28.2 (2026-12-23; `3874475`, versions and docs only):** #412
-  (`b75df3a`), ELU through the importers, ported (importers.md "ELU").
+  (`b75df3a`), ELU through the importers, ported (importers.md "ELU"); #413
+  (`d19555c`), the EEGNet example, ported (importers.md "Example
+  `tflite_eegnet_int8`") without its framework benchmark (`SUITE=eeg`).
 - **v28.0 plan (2026-12-19; tinymind v28.0 = `e341404`, #396-#397 since
   d122c96).** Dan approved two PRs, merged when green (released as
   0.4.8):

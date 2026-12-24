@@ -16,6 +16,12 @@ break the API).
   three into the table. A 16x8 ELU is refused. This is tinymind (C++) #412.
 - The PyTorch importer's third convolutional example, `cnn_elu`, run by the
   `imported_cnn` example.
+- The `tflite_eegnet_int8` example, a port of tinymind (C++)'s: EEGNet with
+  ELU, imported from TFLite, tells which of four movements a person imagined
+  from 2 seconds of EEG. It runs the network in its published layer order and
+  with the electrodes combined first, which needs a tenth of the arena. Every
+  output equals TFLite Micro's. The trials are extracts of the EEG Motor
+  Movement/Imagery Dataset (ODC Attribution License; see `NOTICE`).
 
 ## [0.4.10] - 2026-12-23
 

@@ -65,6 +65,7 @@ PORTED=(
   examples/tflite_streaming_int8
   examples/tflite_fomo_digits_int8
   examples/tflite_autoencoder_digits_int8
+  examples/tflite_eegnet_int8
   examples/tflite_micro_speech_int8
   benchmarks/tier1_onboard
   examples/pytorch_quant/xor

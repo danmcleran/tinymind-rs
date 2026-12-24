@@ -1,0 +1,5 @@
+true_class,left_fist,right_fist,rest,feet
+left fist,4,0,0,1
+right fist,1,2,1,1
+rest,1,1,2,1
+feet,0,1,1,3

@@ -46,5 +46,15 @@
   `examples/tflite_micro_speech_int8/testdata`, which the
   `tflite_micro_speech_int8` example reads; `scripts/compare-with-cpp.sh`
   checks that the copies still match. Left out of the published crate.
+- `eeg_trials.bin`: 20 two-second trials (107 samples of 38 electrodes, one
+  int8 per byte) of the [EEG Motor Movement/Imagery Dataset](https://doi.org/10.13026/C28G6P)
+  v1.0.0 (G. Schalk, 2009; PhysioNet), made available, as the dataset is, under
+  the [Open Data Commons Attribution License v1.0](https://opendatacommons.org/licenses/by/1-0/)
+  (see `NOTICE`, also for the papers to cite). They are the trials of tinymind
+  (C++)'s `examples/tflite_eegnet_int8/reference.hpp`, which the
+  `tflite_eegnet_int8` example reads: filtered, reduced to 38 of 64 electrodes
+  and rounded there. `tools/import_tflite/example_eegnet.py` writes the file,
+  and `scripts/compare-with-cpp.sh` checks that it is current. Left out of the
+  published crate.
 - `LICENSE-APACHE-2.0`: the Apache License 2.0, under which the four
   recordings above are distributed.
