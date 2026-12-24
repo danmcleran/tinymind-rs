@@ -1,7 +1,8 @@
 // DenseHead and PrototypeHead against tinymind's C++ (DenseHead,
 // PrototypeHead): nine dense heads (Q16.16, Q8.8, f64 and f32; softmax
 // cross-entropy and squared error; one with logits far beyond the exp table,
-// one wrapping in Q8.8), the softmax on its own, and seven prototype heads
+// one wrapping in Q8.8), the softmax on its own (also with logits further apart
+// than half the format's range), and seven prototype heads
 // (squared Euclidean and Manhattan; one whose squared distances wrap), every
 // parameter and output hashed after every step.
 // tests/golden/head/stdout.txt is the output of scripts/cpp/head_sweep.cpp
@@ -201,6 +202,27 @@ fn softmax_run<V: Vt + tinymind::head::SoftmaxExp, const N: usize>(
     }
 }
 
+/// Logits over the format's whole range: `raw_step` times a whole number in
+/// [-32767, 32767]. Most sets hold a difference that does not fit the format.
+fn softmax_far_run<V: Vt + tinymind::head::SoftmaxExp, const N: usize>(
+    out: &mut String,
+    seed: u32,
+    raw_step: i32,
+) {
+    let mut rng = Lcg(seed);
+    for k in 0..64 {
+        let logits: [V; N] = core::array::from_fn(|_| V::make(rng.draw(32767) * raw_step));
+        let p = SoftmaxCrossEntropyLoss::probabilities(&logits);
+        writeln!(
+            out,
+            "softmax far {} {N} #{k} {:08x}",
+            V::NAME,
+            hash_values(&p)
+        )
+        .unwrap();
+    }
+}
+
 fn prototype_run<V: Vt, const IN: usize, const C: usize, D: Distance<V>>(
     out: &mut String,
     distance: &str,
@@ -287,6 +309,8 @@ fn head_sweep_matches_cpp() {
     softmax_run::<Q16_16, 5>(&mut out, 10, 10);
     softmax_run::<Q8_8, 5>(&mut out, 11, 10);
     softmax_run::<f64, 5>(&mut out, 12, 10);
+    softmax_far_run::<Q16_16, 3>(&mut out, 13, 1 << 16);
+    softmax_far_run::<Q8_8, 3>(&mut out, 14, 1);
 
     prototype_run::<Q16_16, 8, 4, Euclid>(&mut out, "euclid", 20, 3);
     prototype_run::<Q16_16, 8, 4, Manhattan>(&mut out, "manhattan", 21, 50);

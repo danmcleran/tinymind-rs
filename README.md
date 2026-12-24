@@ -961,7 +961,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   `f32`; both losses; logits far beyond the exp table; sums that wrap in Q8.8)
   and seven prototype heads (both distances; squared distances that wrap;
   count caps, loaded and forgotten classes, ties), hashing every parameter and
-  output after every step, plus the softmax on its own.
+  output after every step, plus the softmax on its own, also with logits
+  further apart than half the format's range.
 - `tests/kws_int8_golden.rs` checks every tensor of the `kws_cortex_m_int8`
   example (quantized input, weights, requantizers and each layer's output) and
   its logits report against `tests/golden/kws_int8/`, printed by tinymind (C++)'s

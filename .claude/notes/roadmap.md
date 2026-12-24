@@ -27,6 +27,10 @@ what to port next, and update it when a step is done.
   (`b75df3a`), ELU through the importers, ported (importers.md "ELU"); #413
   (`d19555c`), the EEGNet example, ported (importers.md "Example
   `tflite_eegnet_int8`") without its framework benchmark (`SUITE=eeg`).
+- **After v28.3 (2026-12-24; `70a6aa5`):** #414, the EEGNet example's
+  cross-validation results, a CSV file only; #416 (`5d95bf2`), the head's
+  softmax with logits too far apart, ported (core.md), for 0.4.12. Its ANFIS
+  fix is not needed: ANFIS is not ported.
 - **v28.0 plan (2026-12-19; tinymind v28.0 = `e341404`, #396-#397 since
   d122c96).** Dan approved two PRs, merged when green (released as
   0.4.8):

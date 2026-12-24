@@ -220,6 +220,25 @@ static void softmaxRun(const uint32_t seed, const int32_t units)
     }
 }
 
+// Logits over the format's whole range: rawStep times a whole number in
+// [-32767, 32767]. Most sets hold a difference that does not fit the format.
+template<typename V, size_t N>
+static void softmaxFarRun(const uint32_t seed, const int32_t rawStep)
+{
+    gState = seed;
+    for (int k = 0; k < 64; ++k)
+    {
+        V logits[N];
+        V p[N];
+        for (size_t o = 0; o < N; ++o)
+        {
+            logits[o] = VT<V>::make(draw(32767) * rawStep);
+        }
+        tinymind::SoftmaxCrossEntropyHeadLoss<V>::probabilities(logits, p, N);
+        std::printf("softmax far %s %zu #%d %08x\n", VT<V>::name(), N, k, hashValues(p, N, FNV_OFFSET));
+    }
+}
+
 template<typename V, size_t IN, size_t C, typename Distance>
 static void prototypeRun(const char* const distance, const uint32_t seed, const int32_t inputUnits)
 {
@@ -420,6 +439,8 @@ int main()
     softmaxRun<Q16, 5>(10u, 10);
     softmaxRun<Q8, 5>(11u, 10);
     softmaxRun<double, 5>(12u, 10);
+    softmaxFarRun<Q16, 3>(13u, 1 << 16);
+    softmaxFarRun<Q8, 3>(14u, 1);
 
     prototypeRun<Q16, 8, 4, SquaredEuclideanDistance<Q16> >("euclid", 20u, 3);
     prototypeRun<Q16, 8, 4, ManhattanDistance<Q16> >("manhattan", 21u, 50);
