@@ -1212,7 +1212,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   the library or the fuzzer change, without blocking the merge.
 
 Separately from these checks, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle),
-builds a rewritten and annotated copy of version 0.4.9 with
+builds a rewritten and annotated copy of version 0.4.10 with
 [Rattle](https://github.com/anthropics/rattle), a research-preview verified
 language from Anthropic, and proves what about a fifth of its functions return,
 among them the fixed-point arithmetic and most of the integer layers. The
