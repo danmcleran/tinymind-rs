@@ -130,7 +130,10 @@ tinymind's examples/tflite_eegnet_int8/reference.hpp extracts them: low-pass
 filtered, reduced to 38 of 64 electrodes and to 53.3 samples per second, and
 rounded to int8. The dataset is made available under the Open Data Commons
 Attribution License v1.0 (https://opendatacommons.org/licenses/by/1-0/), and
-so are these trials; they are not under this crate's MIT license.
+so are these trials; they are not under this crate's MIT license. The same goes
+for what examples/common/tflite_eegnet_reference.rs and the files in
+tests/golden/tflite_eegnet/ take from the dataset: each trial's class and the
+number of the person it was recorded from.
 
 The generated modules examples/common/tflite_eegnet_published_model.rs and
 examples/common/tflite_eegnet_swapped_model.rs were trained on the same
@@ -147,3 +150,5 @@ PhysioNet. RRID:SCR_007345. https://doi.org/10.13026/C28G6P
 G. Schalk, D. J. McFarland, T. Hinterberger, N. Birbaumer and J. R. Wolpaw.
 BCI2000: A General-Purpose Brain-Computer Interface (BCI) System. IEEE
 Transactions on Biomedical Engineering 51(6):1034-1043, 2004.
+
+and PhysioNet itself, as https://physionet.org/content/eegmmidb/1.0.0/ asks.

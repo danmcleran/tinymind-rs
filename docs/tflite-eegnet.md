@@ -8,7 +8,7 @@ nav_order: 29
 
 The `tflite_eegnet_int8` example is a port of tinymind (C++)'s [EEGNet example](https://github.com/danmcleran/tinymind/tree/master/examples/tflite_eegnet_int8). EEGNet is a small convolutional network for EEG, the electrical activity of the brain measured on the scalp. This one reads 2 seconds of it from 38 electrodes and says which of four things the person was doing: imagining moving the left fist, the right fist or both feet, or resting. That is a standard benchmark for brain-computer interfaces (BCI).
 
-The network was trained offline in Keras on recordings of 105 people, converted to int8 TensorFlow Lite models by TFLiteConverter, and runs from Rust modules that the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) generated from those `.tflite` files (`tools/import_tflite/example_eegnet.py`).
+The network was trained offline in Keras on recordings of 84 of the dataset's people (21 others were kept for testing), converted to int8 TensorFlow Lite models by TFLiteConverter, and runs from Rust modules that the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) generated from those `.tflite` files (`tools/import_tflite/example_eegnet.py`).
 
 This is a benchmark task from the research literature. It is not a usable brain-computer interface, and it is not a medical device: it is wrong on about two trials in five from people it was not trained on.
 

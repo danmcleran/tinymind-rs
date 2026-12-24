@@ -532,9 +532,11 @@ mod imported;
 mod imported_classifier;
 
 /// Convolutional models written by the PyTorch importer: padded, depthwise and
-/// pointwise convolutions, max, average and global pooling, flatten.
+/// pointwise convolutions, max, average and global pooling, flatten, ELU.
 #[path = "../../../examples/common/imported_cnn_model.rs"]
 mod imported_cnn;
+#[path = "../../../examples/common/imported_cnn_elu_model.rs"]
+mod imported_cnn_elu;
 #[path = "../../../examples/common/imported_cnn_flat_model.rs"]
 mod imported_cnn_flat;
 /// The voting form (one `QDecisionTree` per tree), on `i16` inputs.
@@ -2862,6 +2864,7 @@ pub extern "C" fn _start() -> ! {
         imported_trees::predict_compact(&q),
     ));
     black_box(imported_cnn::forward(&black_box([[[0i8; 1]; 12]; 12])));
+    black_box(imported_cnn_elu::forward(&black_box([[[0i8; 2]; 10]; 8])));
     black_box(imported_cnn_flat::forward(&black_box([[[0i8; 2]; 11]; 9])));
     black_box(imported_lstm::forward(&black_box(
         [[0i8; imported_lstm::NUM_FEATURES]; imported_lstm::SEQUENCE_LENGTH],
