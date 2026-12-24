@@ -327,6 +327,11 @@ softmax covers more than one frame.
   output equals TFLite Micro's, each set's reconstruction errors add up to the
   reference's, and the output files are byte-identical to the C++ example's
   (`tests/tflite_autoencoder_digits_golden.rs`).
+- `examples/tflite_eegnet_int8.rs` runs tinymind (C++)'s EEGNet (ELU, average
+  pools, depthwise convolutions of 43 and 16 samples) in two layer orders from
+  its committed `.tflite` files: every output of both equals TFLite Micro's on
+  the 20 committed trials, and the output files are byte-identical to the C++
+  example's (`tests/tflite_eegnet_golden.rs`).
 - `examples/tflite_streaming_int8.rs` runs tinymind (C++)'s streaming fault
   detector both ways from its committed `.tflite` file: all 1,536 outputs of
   `step` and of `forward` equal TFLite Micro's, and the output files are

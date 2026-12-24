@@ -59,6 +59,7 @@ TFLITE_STREAMING = os.path.join(ROOT, "target", "release", "examples", "tflite_s
 TFLITE_MNV3 = os.path.join(ROOT, "target", "release", "examples", "tflite_mobilenet_v3_int8")
 TFLITE_FOMO = os.path.join(ROOT, "target", "release", "examples", "tflite_fomo_digits_int8")
 TFLITE_AUTOENCODER = os.path.join(ROOT, "target", "release", "examples", "tflite_autoencoder_digits_int8")
+TFLITE_EEGNET = os.path.join(ROOT, "target", "release", "examples", "tflite_eegnet_int8")
 TFLITE_MICRO_SPEECH = os.path.join(ROOT, "target", "release", "examples", "tflite_micro_speech_int8")
 ON_DEVICE_TRAINING = os.path.join(ROOT, "target", "release", "examples", "int8_on_device_training")
 TRANSFORMERS = ["transformer_encoder_int8", "transformer_encoder_stack_int8",
@@ -1667,6 +1668,75 @@ def tflite_autoencoder(out_dir, png, shown=3):
     tp.finish(fig, png, show=False)
 
 
+def tflite_eegnet(out_dir, png, shown=0):
+    """One trial's EEG, the scores of the 20 trials with the electrodes
+    combined first, and the memory the two layer orders need. (tinymind's
+    plot.py draws the accuracy of its cross-validation, which this port does
+    not run.)"""
+    samples, electrodes, step_uv = 107, 38, 50 * 10 / 255
+    name = "tflite_eegnet_int8"
+    classes = ("left fist", "right fist", "rest", "feet")
+    with open(os.path.join(out_dir, name + ".csv"), newline="") as f:
+        trials = list(csv.DictReader(f))
+    with open(os.path.join(out_dir, name + "_summary.csv"), newline="") as f:
+        summary = {r["metric"]: int(r["value"]) for r in csv.DictReader(f)}
+    with open(os.path.join(ROOT, "data", "eeg_trials.bin"), "rb") as f:
+        data = f.read()[shown * samples * electrodes:(shown + 1) * samples * electrodes]
+    eeg = [[(v - 256 if v > 127 else v) for v in data[t * electrodes:(t + 1) * electrodes]] for t in range(samples)]
+
+    tp.apply_style()
+    fig, (ax1, ax2, ax3) = tp.plt.subplots(1, 3, figsize=(15, 6.6), gridspec_kw={"width_ratios": [1.35, 1.15, 0.8]})
+    fig.suptitle("EEGNet with tinymind-rs: which movement was imagined, every int8 output equal to TFLite Micro's",
+                 fontsize=14, fontweight="bold")
+
+    # The input grid is 10/255 per step around -1, and the model's input is the
+    # signal in units of 50 microvolts.
+    seconds = [t * 3 / 160 for t in range(samples)]
+    gap = 60
+    for e in range(electrodes):
+        ax1.plot(seconds, [(eeg[t][e] + 1) * step_uv - gap * e for t in range(samples)],
+                 color=tp.PALETTE[0], linewidth=0.8)
+    ax1.set_yticks([-gap * e for e in range(0, electrodes, 5)], [str(e + 1) for e in range(0, electrodes, 5)])
+    ax1.set_xlim(0, seconds[-1])
+    ax1.set_ylim(-gap * (electrodes + 0.5), 2.5 * gap)
+    ax1.set_xlabel("seconds after the cue")
+    ax1.set_ylabel("electrode (%d uV apart)" % gap)
+    ax1.set_title("trial %d: person %s, %s" % (shown, trials[shown]["subject"], trials[shown]["true_class"]),
+                  fontsize=10, color=tp.MUTED)
+    ax1.grid(False)
+
+    scores = [[int(r[c]) / 256 for c in ("left_per256", "right_per256", "rest_per256", "feet_per256")] for r in trials]
+    image = ax2.imshow(scores, cmap="Blues", vmin=0, vmax=1, aspect="auto")
+    for t, r in enumerate(trials):
+        true = classes.index(r["true_class"])
+        ax2.add_patch(tp.plt.Rectangle((true - 0.5, t - 0.5), 1, 1, fill=False, edgecolor=tp.PALETTE[1], linewidth=1.8))
+        for c in range(4):
+            ax2.text(c, t, "%.2f" % scores[t][c], ha="center", va="center", fontsize=8,
+                     color="white" if scores[t][c] > 0.5 else "black")
+    ax2.set_xticks(range(4), classes)
+    ax2.set_yticks(range(len(trials)), ["%d" % t for t in range(len(trials))], fontsize=8)
+    ax2.set_ylabel("trial")
+    ax2.set_title("scores, electrodes first (box: the true class)", fontsize=10, color=tp.MUTED)
+    ax2.grid(False)
+    fig.colorbar(image, ax=ax2, fraction=0.04, pad=0.02)
+
+    arenas = [summary["published_arena_bytes"], summary["swapped_arena_bytes"]]
+    given = summary["input_bytes"]
+    labels = ["published\norder", "electrodes\nfirst"]
+    ax3.bar(labels, [given, given], color=tp.PALETTE[1], label="input (one trial)")
+    ax3.bar(labels, arenas, bottom=[given, given], color=tp.PALETTE[0], label="arena")
+    for x, arena in enumerate(arenas):
+        ax3.text(x, given + arena + 400, "{:,} B".format(given + arena), ha="center", va="bottom", fontsize=10,
+                 fontweight="bold", color=tp.FG)
+    ax3.set_ylim(0, 1.25 * (given + arenas[0]))
+    ax3.set_ylabel("RAM (bytes)")
+    ax3.set_title("one network, two layer orders", fontsize=10, color=tp.MUTED)
+    ax3.legend(fontsize=9, loc="upper right")
+    ax3.grid(axis="x", visible=False)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    tp.finish(fig, png, show=False)
+
+
 def tflite_micro_speech(out_dir, png):
     """The figure tinymind's examples/tflite_micro_speech_int8/plot.py draws:
     the front end's int8 features for TFLite Micro's four recordings, and the
@@ -1882,6 +1952,11 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "tflite_autoencoder_digits_int8.png")
         tflite_autoencoder(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([TFLITE_EEGNET, tmp], check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "tflite_eegnet_int8.png")
+        tflite_eegnet(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([TFLITE_MICRO_SPEECH, tmp, os.path.join(ROOT, "data")],

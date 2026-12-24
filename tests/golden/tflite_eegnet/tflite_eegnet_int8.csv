@@ -1,0 +1,21 @@
+trial,subject,true_class,published_class,swapped_class,left_per256,right_per256,rest_per256,feet_per256
+0,85,left fist,left fist,left fist,191,15,15,35
+1,85,right fist,right fist,right fist,18,104,91,43
+2,85,rest,right fist,right fist,63,83,37,73
+3,85,feet,rest,rest,25,33,109,89
+4,86,left fist,left fist,left fist,255,0,0,0
+5,86,right fist,rest,rest,25,70,128,33
+6,86,rest,left fist,left fist,101,30,63,63
+7,86,feet,right fist,right fist,10,137,12,98
+8,87,left fist,left fist,left fist,122,34,12,87
+9,87,right fist,left fist,left fist,163,32,13,48
+10,87,rest,rest,rest,32,83,101,40
+11,87,feet,feet,feet,102,10,1,143
+12,89,left fist,left fist,left fist,119,50,13,74
+13,89,right fist,right fist,feet,40,96,9,110
+14,89,rest,feet,rest,56,37,95,68
+15,89,feet,feet,feet,44,61,4,147
+16,90,left fist,feet,feet,109,19,3,125
+17,90,right fist,right fist,right fist,10,211,8,26
+18,90,rest,feet,feet,14,12,2,229
+19,90,feet,feet,feet,15,26,63,151

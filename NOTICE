@@ -121,3 +121,29 @@ data/LICENSE-APACHE-2.0), not under this crate's MIT license. The keyword
 model was trained by the TensorFlow authors on the Speech Commands dataset
 (Pete Warden, Google), released under the Creative Commons Attribution 4.0
 license.
+
+---
+
+data/eeg_trials.bin holds 20 trials of the EEG Motor Movement/Imagery Dataset,
+version 1.0.0, published on PhysioNet (https://doi.org/10.13026/C28G6P), as
+tinymind's examples/tflite_eegnet_int8/reference.hpp extracts them: low-pass
+filtered, reduced to 38 of 64 electrodes and to 53.3 samples per second, and
+rounded to int8. The dataset is made available under the Open Data Commons
+Attribution License v1.0 (https://opendatacommons.org/licenses/by/1-0/), and
+so are these trials; they are not under this crate's MIT license.
+
+The generated modules examples/common/tflite_eegnet_published_model.rs and
+examples/common/tflite_eegnet_swapped_model.rs were trained on the same
+dataset:
+
+Contains information from the EEG Motor Movement/Imagery Dataset v1.0.0, which
+is made available under the ODC Attribution License.
+
+The dataset asks to be cited as:
+
+G. Schalk. EEG Motor Movement/Imagery Dataset (version 1.0.0). 2009.
+PhysioNet. RRID:SCR_007345. https://doi.org/10.13026/C28G6P
+
+G. Schalk, D. J. McFarland, T. Hinterberger, N. Birbaumer and J. R. Wolpaw.
+BCI2000: A General-Purpose Brain-Computer Interface (BCI) System. IEEE
+Transactions on Biomedical Engineering 51(6):1034-1043, 2004.

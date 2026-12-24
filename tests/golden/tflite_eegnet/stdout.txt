@@ -1,0 +1,9 @@
+trials:                                  20
+published order, differing from TFLM:    0 of 80 outputs
+electrodes first, differing from TFLM:   0 of 80 outputs
+both orders name the same class:         18 of 20
+electrodes first, correct class:         11 of 20 (see --test-set for the accuracy)
+memory, published order:                 4066 B input + 34240 B arena
+memory, electrodes first:                4066 B input + 3424 B arena
+weights:                                 1720 B and 2064 B
+wrote tflite_eegnet_int8.csv and tflite_eegnet_int8_summary.csv

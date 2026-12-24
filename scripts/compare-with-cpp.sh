@@ -2178,6 +2178,72 @@ for f in tflite_autoencoder_digits_model.rs tflite_autoencoder_digits_reference.
   fi
 done
 
+echo "== tflite_eegnet_int8 (TFLite importer: ELU, two layer orders)"
+# tinymind's example runs the two models its train.py generated from the .tflite
+# files it commits; ours runs the modules tools/import_tflite/example_eegnet.py
+# generates from the same files. Flags from examples/tflite_eegnet_int8/Makefile's
+# release target. The C++ exits with 1 if any output differs from TFLite
+# Micro's. Its --test-set file (every test trial, 7 MB) is in neither
+# repository, so both sides get one built from the 20 committed trials.
+mkdir -p "$TMP/tflite_eegnet/cpp" "$TMP/tflite_eegnet/rust" "$TMP/tflite_eegnet/gen"
+TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/example_eegnet.py" \
+  "$TMP/tflite_eegnet/gen" "$TMP/tflite_eegnet/gen" >/dev/null
+"$PYTHON" -I -B - "$TINYMIND_DIR/examples/tflite_eegnet_int8/reference.hpp" "$TMP/tflite_eegnet/test_set.bin" <<'EOF'
+import re
+import sys
+
+text = open(sys.argv[1]).read()
+
+
+def table(name):
+    body = re.search(r"\b" + name + r"\[\d+\]\s*=\s*\{(.*?)\};", text, re.S).group(1)
+    return bytes(int(v) & 0xFF for v in body.split(",") if v.strip())
+
+
+inputs, labels, published, swapped = (table(n) for n in ("kInput", "kLabel", "kTflmPublished", "kTflmSwapped"))
+size = len(inputs) // len(labels)
+with open(sys.argv[2], "wb") as f:
+    for t, label in enumerate(labels):
+        f.write(inputs[t * size:(t + 1) * size] + bytes([label]) + published[4 * t:4 * t + 4] + swapped[4 * t:4 * t + 4])
+EOF
+g++ -g -O3 -Wall -Wextra -Werror -Wpedantic -o "$TMP/tflite_eegnet/tflite_eegnet_int8" \
+  "$TINYMIND_DIR/examples/tflite_eegnet_int8/tflite_eegnet_int8.cpp" \
+  -I"$TINYMIND_DIR/examples/tflite_eegnet_int8" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=0 -DTINYMIND_ENABLE_STD=0
+if ! (cd "$TMP/tflite_eegnet/cpp" && ../tflite_eegnet_int8 > stdout.txt \
+      && ../tflite_eegnet_int8 --golden > golden.txt \
+      && ../tflite_eegnet_int8 --test-set ../test_set.bin > test_set.txt); then
+  echo "DIFFERENT  tflite_eegnet_int8: the C++ example differs from TFLite Micro"
+  status=1
+fi
+eegnet="$ROOT/target/release/examples/tflite_eegnet_int8"
+if ! "$eegnet" "$TMP/tflite_eegnet/rust" > "$TMP/tflite_eegnet/rust/stdout.txt" \
+  || ! "$eegnet" --golden > "$TMP/tflite_eegnet/rust/golden.txt" \
+  || ! "$eegnet" --test-set "$TMP/tflite_eegnet/test_set.bin" "$TMP/tflite_eegnet/rust" \
+  > "$TMP/tflite_eegnet/rust/test_set.txt"; then
+  echo "DIFFERENT  tflite_eegnet_int8: the Rust example differs from TFLite Micro"
+  status=1
+fi
+for f in stdout.txt golden.txt test_set.txt tflite_eegnet_int8.csv tflite_eegnet_int8_summary.csv \
+         tflite_eegnet_int8_test_set.csv; do
+  if cmp -s "$TMP/tflite_eegnet/cpp/$f" "$TMP/tflite_eegnet/rust/$f"; then
+    same "tflite_eegnet_int8 $f"
+  else
+    echo "DIFFERENT  tflite_eegnet_int8 $f"
+    status=1
+  fi
+done
+for f in examples/common/tflite_eegnet_published_model.rs examples/common/tflite_eegnet_swapped_model.rs \
+         examples/common/tflite_eegnet_reference.rs data/eeg_trials.bin; do
+  if cmp -s "$TMP/tflite_eegnet/gen/$(basename "$f")" "$ROOT/$f"; then
+    same "tflite_eegnet_int8 $f (regenerated)"
+  else
+    echo "DIFFERENT  tflite_eegnet_int8 $f (regenerated)"
+    status=1
+  fi
+done
+
 echo "== tflite_micro_speech_int8 (audio front end importer, TFLite importer)"
 # tinymind's example runs the frontend.hpp and model.hpp its regenerate.py
 # generated from the two .tflite files it commits; ours runs the modules

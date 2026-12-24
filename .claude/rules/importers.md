@@ -29,6 +29,9 @@ paths:
   - "tests/tflite_fomo_digits_golden.rs"
   - "tools/import_tflite/example_fomo.py"
   - "examples/tflite_autoencoder_digits_int8.rs"
+  - "examples/tflite_eegnet_int8.rs"
+  - "examples/common/tflite_eegnet_*.rs"
+  - "tests/tflite_eegnet_golden.rs"
   - "examples/common/tflite_autoencoder_digits_*.rs"
   - "tests/tflite_autoencoder_digits_golden.rs"
   - "tools/import_tflite/example_autoencoder.py"
@@ -923,6 +926,24 @@ start, patch row/column swapped, gate window; `>=` at the alarm level is
 equivalent on this data. Plot = the C++ plot.py (`tflite_autoencoder` in
 plot-examples.py); site page `docs/tflite-autoencoder-digits.md` (nav 26).
 MSRV job skips the example and its golden (arena, 1.88).
+
+Example `tflite_eegnet_int8` (2026-12-23, `d19555c`, tinymind #413):
+`tools/import_tflite/example_eegnet.py` writes both modules (EEGNet with ELU
+in the published layer order, arena 34,240, weights 1,720; electrodes first,
+3,424 / 2,064: both = the C++ headers), the reference tables and
+`data/eeg_trials.bin` (kInput, one int8 per byte: 350 KB as Rust source, and
+ODC-By 1.0, so out of the crate). All files byte-identical on the first run;
+160 of 160 outputs equal TFLM, and with `--test-set` on the C++ train.py's
+`test_set.bin` (7 MB, gitignored in tinymind, needs the 1.7 GB recordings to
+regenerate) 14,112 of 14,112, accuracy 60.77% / 60.88% as the C++. The
+compare script and the golden test build a `--test-set` file from the 20
+trials instead. Plants that fail the golden: electrode order, confusion
+transposed, `--test-set` references swapped, zero point dropped, subject
+column, either model's ELU table, 400 shifted sample values; argmax ties last
+is equivalent on these trials. `--bench` (host timing) and the training scripts are not
+ported; the plot is our own (the C++'s draws its cross-validation). Site page
+`docs/tflite-eegnet.md` (nav 29). MSRV job skips the example and its golden
+(arena, 1.88).
 
 
 ## Audio front end importer and the micro_speech example (step B of the v25.0 plan, 2026-12-10, `8b13400`, tinymind #370/#371)

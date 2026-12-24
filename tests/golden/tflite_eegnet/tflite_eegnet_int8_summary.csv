@@ -1,0 +1,11 @@
+metric,value
+trials,20
+published_differing,0
+swapped_differing,0
+same_class,18
+swapped_correct,11
+input_bytes,4066
+published_arena_bytes,34240
+swapped_arena_bytes,3424
+published_weight_bytes,1720
+swapped_weight_bytes,2064
