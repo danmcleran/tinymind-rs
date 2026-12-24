@@ -1638,11 +1638,15 @@ mod fft {
 }
 
 /// The fine-tuning heads: the softmax's exp stays in [0, 1] for every
-/// non-positive argument and is 0 at or below -6; the dense head (both losses)
+/// non-positive argument and is 0 at or below -6; the softmax's probabilities
+/// stay in [0, 1] for any two logits; the dense head (both losses)
 /// and the prototype head never panic for any parameters, inputs, classes
 /// (out of range too), rates and caps, and no class count exceeds the cap.
 mod head {
-    use crate::head::{DenseHead, ManhattanDistance, PrototypeHead, SoftmaxExp, SquaredErrorLoss};
+    use crate::head::{
+        DenseHead, ManhattanDistance, PrototypeHead, SoftmaxCrossEntropyLoss, SoftmaxExp,
+        SquaredErrorLoss,
+    };
     use crate::qformat::{Q8_8, Q16_16, Scalar};
 
     fn any_q8_8() -> Q8_8 {
@@ -1664,6 +1668,21 @@ mod head {
         assert!(y >= Q8_8::ZERO && y <= Q8_8::ONE);
         if x <= Q8_8::from_int(-6) {
             assert!(y == Q8_8::ZERO);
+        }
+    }
+
+    /// The softmax of any two logits, however far apart: probabilities in
+    /// [0, 1], and the larger logit's is not the smaller one.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn softmax_probabilities_in_unit_range() {
+        let z = [any_q8_8(), any_q8_8()];
+        let p = SoftmaxCrossEntropyLoss::probabilities(&z);
+        for v in p {
+            assert!(v >= Q8_8::ZERO && v <= Q8_8::ONE);
+        }
+        if z[0] > z[1] {
+            assert!(p[0] >= p[1]);
         }
     }
 

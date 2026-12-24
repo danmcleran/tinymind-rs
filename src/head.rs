@@ -139,6 +139,13 @@ pub trait HeadLoss<V> {
 /// The largest logit is subtracted before `exp`, so every argument is `<= 0`
 /// and every `exp` lies in `[0, 1]`: no format overflows however large the
 /// logits grow. See [`SoftmaxExp`] for the classes 6 or more behind.
+///
+/// # Limit on the number of classes
+///
+/// The `exp`s are added up in the format itself, up to 1 per class. Use at most
+/// 127 classes in Q8.8 and 32,767 in Q16.16: with more, the sum can wrap when
+/// many logits are close to the largest, and the probabilities are then wrong.
+/// Nothing checks this. `f32` and `f64` have no such limit.
 pub struct SoftmaxCrossEntropyLoss;
 
 impl SoftmaxCrossEntropyLoss {
@@ -158,7 +165,15 @@ impl SoftmaxCrossEntropyLoss {
         let mut probabilities = [V::ZERO; N];
         let mut sum = V::ZERO;
         for (p, &z) in probabilities.iter_mut().zip(logits) {
-            *p = (z - largest).softmax_exp();
+            let behind = z - largest;
+            // `z <= largest`, so this is above 0 only when the difference is too
+            // large for the format and wrapped. The class is then far more than
+            // 6 behind.
+            *p = if behind > V::ZERO {
+                V::ZERO
+            } else {
+                behind.softmax_exp()
+            };
             sum += *p;
         }
 
@@ -576,6 +591,44 @@ impl<V: Scalar, const IN: usize, const CLASSES: usize, D: Distance<V>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two logits at every distance Q8.8 can hold, and at some in Q16.16. From
+    /// half the format's range on, `z - largest` wraps to a value above 0,
+    /// which must not reach `exp`.
+    #[test]
+    fn softmax_at_every_distance() {
+        let largest = Q8_8::from_raw(i16::MAX);
+        let mut before = [Q8_8::ZERO, Q8_8::ONE];
+        for distance in 0..=i32::from(u16::MAX) {
+            let z = Q8_8::from_raw((i32::from(i16::MAX) - distance) as i16);
+            let [p, q] = SoftmaxCrossEntropyLoss::probabilities(&[largest, z]);
+            // The further behind, the less probable; nothing from 6 on.
+            assert!(p >= before[0] && q <= before[1], "{distance}");
+            assert!(p <= Q8_8::ONE && q >= Q8_8::ZERO, "{distance}");
+            if distance >= 6 * 256 {
+                assert_eq!([p, q], [Q8_8::ONE, Q8_8::ZERO], "{distance}");
+            }
+            before = [p, q];
+        }
+
+        for (high, low) in [(3, -3), (16384, -16384), (16384, -16385), (20000, -20000)] {
+            let logits = [Q16_16::from_int(low), Q16_16::from_int(high)];
+            assert_eq!(
+                SoftmaxCrossEntropyLoss::probabilities(&logits),
+                [Q16_16::ZERO, Q16_16::ONE],
+                "{high} {low}"
+            );
+        }
+    }
+
+    /// The documented limit: equal logits give the largest sum, 1 per class,
+    /// and 127 is the largest whole number Q8.8 holds.
+    #[test]
+    fn softmax_sum_fits_with_127_classes_in_q8_8() {
+        let p = SoftmaxCrossEntropyLoss::probabilities(&[Q8_8::ONE; 127]);
+        // 1/127 is 2.02 steps of 1/256.
+        assert_eq!(p, [Q8_8::from_raw(2); 127]);
+    }
 
     #[test]
     fn softmax_exp_is_zero_beyond_the_table() {

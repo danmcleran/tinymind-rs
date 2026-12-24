@@ -7,6 +7,21 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation of `head::SoftmaxCrossEntropyLoss` states its limit on the
+  number of classes: 127 in Q8.8 and 32,767 in Q16.16. With more, the sum in the
+  softmax can wrap and give wrong probabilities. The code is unchanged.
+
+### Fixed
+
+- `head::SoftmaxCrossEntropyLoss` gives the right probabilities in the Q formats
+  however far apart the logits are. When two were more than half the format's
+  range apart (128 in Q8.8, 32,768 in Q16.16), their difference wrapped, and
+  training a `DenseHead` moved its weights the wrong way. Every other result is
+  unchanged, and so are predictions, `f32` and `f64`. tinymind (C++) has the
+  same fix since its #416. Found by the tinymind-rattle proofs.
+
 ## [0.4.11] - 2026-12-24
 
 ### Added
