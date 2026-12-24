@@ -384,13 +384,13 @@ Two results differ from ONNX Runtime's by design:
   `arena=True`) from the `.onnx` files that example commits, the two weight
   blobs it binds (`data/digits_int8.bin`, `data/digits_qat_int8.bin`), and
   `onnx_digits_reference.rs` from its `reference.hpp`.
-- `models/*.onnx`: twenty-four small models, the first five the examples' (`cnn`: QDQ, per-channel
+- `models/*.onnx`: twenty-six small models, the first five the examples' (`cnn`: QDQ, per-channel
   weights, strided, pointwise and padded convolutions, tanh, sigmoid, softmax;
   `cnn_qop`: QOperator, per-tensor weights, sigmoid; `mlp`: a MatMul with a
   separate bias Add, tanh, softmax; `resnet` (QDQ, per-channel) and
   `resnet_qop` (QOperator, per-tensor, `QLinearSoftmax`): max pooling, a
   depthwise and a pointwise convolution added to the tanh of the block's
-  input, a sigmoid, average and global average pooling), the other nineteen
+  input, a sigmoid, average and global average pooling), the other twenty-one
   the test models of the records of tinymind (C++) v21.0 to v28.0: eight of
   v21.0's and v22.0's (`se`: hard-swish,
   a squeeze-and-excite gate, element-wise, broadcast and constant `Mul`, a

@@ -7,11 +7,14 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-24
+
 ### Added
 
 - The PyTorch, ONNX and TFLite importers take ELU, which they refused: one
   256-entry int8 table, holding ONNX Runtime's results for an ONNX model and
-  TFLite Micro's for a TFLite or PyTorch one. TFLiteConverter and ONNX Runtime
+  TFLite Micro's for a TFLite one and for a PyTorch one with alpha 1, the only
+  alpha TFLite has. TFLiteConverter and ONNX Runtime
   keep ELU in float between a dequantize and a quantize; the importers fold the
   three into the table. A 16x8 ELU is refused. This is tinymind (C++) #412.
 - The PyTorch importer's third convolutional example, `cnn_elu`, run by the
@@ -1769,7 +1772,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.10...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.11...HEAD
+[0.4.11]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.10...v0.4.11
 [0.4.10]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.7...v0.4.8

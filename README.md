@@ -168,11 +168,11 @@ the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and 
 
 ```toml
 [dependencies]
-tinymind = "0.4.10"
+tinymind = "0.4.11"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.4.10", features = ["std"] }
+# tinymind = { version = "0.4.11", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.4.10", features = ["libm"] }
+# tinymind = { version = "0.4.11", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
@@ -434,7 +434,9 @@ electrodes combined first (3,424 bytes), both imported from that example's
 `.tflite` files. Every output on the 20 committed trials equals TensorFlow
 Lite Micro's; it writes `tflite_eegnet_int8.csv` and
 `tflite_eegnet_int8_summary.csv` (arguments `[output_dir] [trials]`, Rust
-1.88). About two answers in five are wrong on people the network was not trained on:
+1.88). The trials, `data/eeg_trials.bin`, are extracts of the EEG Motor
+Movement/Imagery Dataset under the ODC Attribution License; they are in the
+repository, not in the published crate. About two answers in five are wrong on people the network was not trained on:
 it is a research benchmark, not a usable brain-computer interface or a medical
 device. The `tflite_micro_speech_int8` example runs TensorFlow Lite
 Micro's micro_speech keyword spotter as tinymind (C++)'s example does: the
@@ -642,7 +644,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   `tests/onnx_layers_golden.rs` for its modules of the layers of
   tinymind (C++) v21.0, v22.0, v24.0 and v25.0 (seventeen models, every layer's output, the int8 ones also
   bound from their weight blobs, four modules with v26.0's row-streamed stage, and an
-  autoencoder with v28.0's reconstruction error, int8 and 16x8, against
+  autoencoder with v28.0's reconstruction error, int8 and 16x8, and two models
+  with ELU, against
   `tests/golden/onnx_layers/`),
   `tests/onnx_train_golden.rs` for its trainable modules (six cases, four
   training steps each, against `tests/golden/onnx_train/`),
@@ -668,7 +671,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   for int8_on_device_training against `tests/golden/on_device_training/`
   (its memory table, the shipped model and six adaptation runs; the whole
   experiment takes minutes, and `scripts/compare-with-cpp.sh` runs it)
-  (these eleven tests' models need Rust 1.88; CI's MSRV job skips them). `TINYMIND_REF`
+  (these twelve tests' models need Rust 1.88; CI's MSRV job skips them). `TINYMIND_REF`
   records the tinymind (C++) commit they were last verified against. The int8, GBDT and
   PyTorch-importer tests need the `std` feature: run `cargo test --all-features`.
 - `tests/deep_mlp.rs` checks networks with one, two and three hidden layers
@@ -1067,7 +1070,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   the outputs must equal
   TFLite Micro's. Every arena module's `ARENA_BYTES` must equal
   tinymind (C++)'s `kModelArenaSize`, and four models are also imported with
-  `--overlap-all` at band heights 1 and 2. Six models whose first layers can
+  `--overlap-all` at band heights 1 and 2. Seven models whose first layers can
   stream are imported with `--row-stream` at every stage length and at the
   planner's pick, and must give tinymind (C++)'s outputs, hook traces and
   arena with the same option; nine bad `row_stream=` options must be refused

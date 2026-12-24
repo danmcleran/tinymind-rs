@@ -248,7 +248,7 @@ TFLite Micro's" in this repository means a TFLite Micro built that way:
 Some int8 outputs differ from those of a TFLite Micro that rounds once, and
 those of 16x8 additions and layers with `i32` biases can too. With
 `tflite-micro==0.dev20261217182104`, 19 of the 33 models that
-`test_import_tflite.py` compares give at least one different output, so the
+`test_import_tflite.py` compared at version 0.4.10 give at least one different output, so the
 test fails. The audio front end is not affected: `test_import_frontend.py`
 passes with both packages.
 
@@ -342,7 +342,7 @@ softmax covers more than one frame.
   against tinymind (C++)'s `step` and against `forward` over each window.
   Planted mistakes (a history slid one value short, the state reset to 0
   instead of the zero point, a hook given the previous layer's output,
-  `forward_layer` skipping a layer) each fail it. Each of the eleven
+  `forward_layer` skipping a layer) each fail it. Each of the thirteen
   non-streaming int8 models is also imported with 2-bit palettized weights (per
   tensor for the MLP) and compared, layer by layer, with tinymind (C++)'s
   importer given the same options; ignoring `--palette-per-tensor` fails it.
@@ -359,7 +359,7 @@ softmax covers more than one frame.
   `ARENA_BYTES` must equal tinymind (C++)'s `kModelArenaSize`, and four models
   are also imported with `--overlap-all` at band heights 1 and 2. Every int8
   model whose first layers can stream (`pools`, `strided`, `onechan`,
-  `constants`, `overlap`, `fomo`) is also imported with `--row-stream` at
+  `constants`, `overlap`, `fomo`, `elu`) is also imported with `--row-stream` at
   each stage length and at the planner's pick, and must give the outputs and
   arena of tinymind (C++)'s importer given the same option and the plain
   model's outputs; nine bad `row_stream=` options must be refused with

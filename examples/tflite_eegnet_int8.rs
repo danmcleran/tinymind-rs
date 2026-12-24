@@ -3,7 +3,7 @@
 //! brain signals. This one reads 2 seconds of EEG from 38 electrodes and says
 //! which of four things the person was doing: imagining moving the left fist,
 //! the right fist or both feet, or resting. It was trained in Keras on
-//! recordings of 105 people, converted to int8 TensorFlow Lite models by
+//! recordings of 84 people, converted to int8 TensorFlow Lite models by
 //! TFLiteConverter, and the modules it runs from were generated from those
 //! `.tflite` files by `tools/import_tflite/tinymind_import_tflite.py`
 //! (`tools/import_tflite/example_eegnet.py`).

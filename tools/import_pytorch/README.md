@@ -145,7 +145,7 @@ all almost zero next to it.
 ## How it is checked
 
 - `test_parity.py`: on five dense models (layer sizes, observers, activations
-  including softmax, input ranges), the two convolutional examples and the two
+  including softmax, input ranges), the three convolutional examples and the two
   LSTM examples, every scale, zero point, weight and bias equals what
   tinymind (C++)'s importer computes. tinymind (C++)'s importer has no pooling or flatten layers, so for it
   each one runs inside the next layer's float forward; since they keep their
@@ -159,16 +159,17 @@ all almost zero next to it.
   importer's output. The two print the same requantizers, table hash, softmax
   parameters and outputs, byte for byte (`scripts/compare-with-cpp.sh`). CI also
   regenerates the committed modules and checks they have not changed.
-- `example_cnn.py` defines two convolutional models: a 12x12x1 network with a
+- `example_cnn.py` defines three convolutional models: a 12x12x1 network with a
   padded convolution, max pooling, depthwise and pointwise convolutions, global
-  average pooling and softmax, and a 9x11x2 network with a strided convolution,
-  average pooling, flatten, two dense layers and tanh. As for the MLPs, CI runs
+  average pooling and softmax, a 9x11x2 network with a strided convolution,
+  average pooling, flatten, two dense layers and tanh, and an 8x10x2 network with
+  ELU after each convolution (alpha 1 and 0.5) and after the first dense layer. As for the MLPs, CI runs
   tinymind (C++)'s import on its runtime (`scripts/cpp/imported_cnn.cpp`) and
   this importer's in the Rust example (`examples/imported_cnn.rs`); they print
   the same requantizers, a hash of every intermediate tensor and the outputs for
   16 inputs, byte for byte.
 - `torch_cnn.py` (needs PyTorch; not run in CI) checks `from_torch` against
-  PyTorch itself: on four models covering every supported module, including
+  PyTorch itself: on four models covering every supported module but ELU, including
   batch norms with non-trivial statistics after a convolution and after a
   depthwise one, the float model built from the descriptors on NHWC inputs, and
   the same chain run from each convolution's folded weights, equal the PyTorch
@@ -215,7 +216,7 @@ all almost zero next to it.
   library through `ctypes`, as tinymind (C++)'s `buildQSigmoidLUT` and the crate's
   `int8::calibration` builders do, so the three agree (checked on 400 tables);
   without a C library the importer falls back to numpy and warns.
-- The generated modules (one dense, two convolutional, two LSTM) are part of
+- The generated modules (two dense, three convolutional, two LSTM) are part of
   the crate's Cortex-M panic check: they link with no reachable panic.
 
 If `rustfmt` is installed, the module is formatted as `cargo fmt` would.
