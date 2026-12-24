@@ -73,11 +73,19 @@ use crate::qformat::{Q8_8, Q16_16, Scalar};
 /// taken as 0. For `f32` and `f64` it is the math library's `exp` (feature
 /// `std` or `libm`).
 pub trait SoftmaxExp: Scalar {
+    /// The most classes whose `exp`s, up to 1 each, always add up without
+    /// leaving the format: its largest whole number, 127 in Q8.8 and 32,767 in
+    /// Q16.16. [`SoftmaxCrossEntropyLoss`] does not compile with more. The
+    /// default is no limit, right for floating point.
+    const MAX_CLASSES: usize = usize::MAX;
+
     /// `exp(self)` for `self <= 0`.
     fn softmax_exp(self) -> Self;
 }
 
 impl SoftmaxExp for Q16_16 {
+    const MAX_CLASSES: usize = (i32::MAX >> 16) as usize;
+
     fn softmax_exp(self) -> Self {
         if self <= Q16_16::from_int(-6) {
             Q16_16::ZERO
@@ -88,6 +96,8 @@ impl SoftmaxExp for Q16_16 {
 }
 
 impl SoftmaxExp for Q8_8 {
+    const MAX_CLASSES: usize = (i16::MAX >> 8) as usize;
+
     fn softmax_exp(self) -> Self {
         if self <= Q8_8::from_int(-6) {
             Q8_8::ZERO
@@ -142,16 +152,43 @@ pub trait HeadLoss<V> {
 ///
 /// # Limit on the number of classes
 ///
-/// The `exp`s are added up in the format itself, up to 1 per class. Use at most
-/// 127 classes in Q8.8 and 32,767 in Q16.16: with more, the sum can wrap when
-/// many logits are close to the largest, and the probabilities are then wrong.
-/// Nothing checks this. `f32` and `f64` have no such limit.
+/// The `exp`s are added up in the format itself, up to 1 per class, so there
+/// may be at most [`SoftmaxExp::MAX_CLASSES`] classes: 127 in Q8.8 and 32,767
+/// in Q16.16. With more, the sum could wrap when many logits are close to the
+/// largest, and the probabilities would be wrong. Computing the probabilities
+/// of more classes, or training a [`DenseHead`] on them with this loss, does
+/// not compile (`cargo build` says so, `cargo check` does not). A head that
+/// only predicts may have any number, and so may `f32` and `f64`.
+///
+/// ```
+/// use tinymind::head::SoftmaxCrossEntropyLoss;
+/// use tinymind::qformat::Q8_8;
+///
+/// let p = SoftmaxCrossEntropyLoss::probabilities(&[Q8_8::ZERO; 127]);
+/// # assert_eq!(p[0].raw(), 2);
+/// ```
+///
+/// ```compile_fail
+/// use tinymind::head::SoftmaxCrossEntropyLoss;
+/// use tinymind::qformat::Q8_8;
+///
+/// let p = SoftmaxCrossEntropyLoss::probabilities(&[Q8_8::ZERO; 128]);
+/// # assert_eq!(p[0].raw(), -2);
+/// ```
 pub struct SoftmaxCrossEntropyLoss;
 
 impl SoftmaxCrossEntropyLoss {
     /// The softmax of `logits`. In the Q formats the probabilities are
     /// rounded by the format, so they need not sum to exactly 1.
+    ///
+    /// Does not compile for more than [`SoftmaxExp::MAX_CLASSES`] logits.
     pub fn probabilities<V: SoftmaxExp, const N: usize>(logits: &[V; N]) -> [V; N] {
+        const {
+            assert!(
+                N <= V::MAX_CLASSES,
+                "too many classes for this Q format's softmax: the sum of the exps could wrap (at most 127 in Q8.8, 32,767 in Q16.16)"
+            );
+        }
         let mut largest = match logits.first() {
             Some(&first) => first,
             None => return *logits,
@@ -621,8 +658,29 @@ mod tests {
         }
     }
 
-    /// The documented limit: equal logits give the largest sum, 1 per class,
-    /// and 127 is the largest whole number Q8.8 holds.
+    /// The limits are the formats' largest whole numbers.
+    #[test]
+    fn softmax_class_limits() {
+        assert_eq!(<Q8_8 as SoftmaxExp>::MAX_CLASSES, 127);
+        assert_eq!(<Q16_16 as SoftmaxExp>::MAX_CLASSES, 32_767);
+    }
+
+    /// Past the softmax's limit a head still builds, loads and predicts, and
+    /// trains with the other loss.
+    #[test]
+    fn more_classes_than_the_softmax_allows() {
+        let mut head = DenseHead::<Q8_8, 1, 200>::new();
+        head.biases[150] = Q8_8::ONE;
+        assert_eq!(head.predict(&[Q8_8::ZERO]), 150);
+        let mut regression = DenseHead::<Q8_8, 1, 200, SquaredErrorLoss>::new();
+        for _ in 0..4 {
+            regression.train_class(&[Q8_8::ONE], 199, Q8_8::from_raw(64), None);
+        }
+        assert_eq!(regression.predict(&[Q8_8::ONE]), 199);
+    }
+
+    /// The largest number of classes: equal logits give the largest sum, 1 per
+    /// class.
     #[test]
     fn softmax_sum_fits_with_127_classes_in_q8_8() {
         let p = SoftmaxCrossEntropyLoss::probabilities(&[Q8_8::ONE; 127]);

@@ -9,9 +9,13 @@ break the API).
 
 ### Changed
 
-- The documentation of `head::SoftmaxCrossEntropyLoss` states its limit on the
-  number of classes: 127 in Q8.8 and 32,767 in Q16.16. With more, the sum in the
-  softmax can wrap and give wrong probabilities. The code is unchanged.
+- **Can break a build:** `head::SoftmaxCrossEntropyLoss` no longer compiles with
+  more than 127 classes in Q8.8 or 32,767 in Q16.16. The sum in the softmax
+  could wrap there, silently, and training then used wrong probabilities. Only
+  calls of `probabilities` and training a `DenseHead` with this loss are
+  affected; a head that only predicts still builds at any size, and no result
+  changes. For more classes use Q16.16, `f32` or `f64`, or `SquaredErrorLoss`.
+  The limit is a new constant with a default, `head::SoftmaxExp::MAX_CLASSES`.
 
 ### Fixed
 
