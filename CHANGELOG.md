@@ -9,6 +9,9 @@ break the API).
 
 ### Added
 
+- `starter/nucleo-f411re` (in the repository, not the crate): a firmware
+  project to copy, which runs an imported int8 TFLite model on a NUCLEO-F411RE
+  and prints its results over the USB serial port.
 - `recurrent::InferenceElman`, an Elman network that holds nothing but its
   weights (tinymind (C++)'s `IsTrainable = false`), and
   `ElmanNetwork::to_inference`. `new` is a `const fn`, so a trained network can

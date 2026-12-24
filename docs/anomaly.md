@@ -1,7 +1,7 @@
 ---
 title: Anomaly detection
 layout: default
-nav_order: 6
+nav_order: 7
 ---
 
 # Anomaly detection, trained on the device

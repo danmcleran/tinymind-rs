@@ -202,6 +202,13 @@ frames and writes it as a Rust module.
 Python, bit for bit, to train a model on the numbers the device will compute,
 and writes the band tables as a Rust module.
 
+## Start on a board
+
+[`starter/nucleo-f411re`](https://github.com/danmcleran/tinymind-rs/tree/master/starter/nucleo-f411re)
+is a complete firmware project for ST's NUCLEO-F411RE: it runs an int8 network
+imported from a TensorFlow Lite file and prints the results over USB. Copy it
+and put your own network in it. It needs only the board and a USB cable.
+
 ## Quick start
 
 Here and below, "TFLite Micro's outputs" are those of TFLite Micro built with

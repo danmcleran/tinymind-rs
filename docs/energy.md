@@ -1,7 +1,7 @@
 ---
 title: Energy example
 layout: default
-nav_order: 5
+nav_order: 6
 ---
 
 # Energy example

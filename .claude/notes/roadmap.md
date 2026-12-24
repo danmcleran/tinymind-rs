@@ -13,6 +13,12 @@ what to port next, and update it when a step is done.
   (importers.md, "Sums past 32 bits"); #402 (fixed-point pools, ternary layer,
   batch statistics) not needed: none of that is ported; #403 (`98064fd`), the
   linear attention's running sum (int8.md). Released as 0.4.9.
+- **0.4.10 plan (Dan, 2026-12-23), in this order:** tinymind #404 (SVDF output
+  clamp), the PyTorch importer's `i32` sum check, `elman_vowels` with
+  `InferenceElman` (recurrent.md), the F411RE starter firmware
+  (`starter/nucleo-f411re`, CLAUDE.md). Left until asked: int8 mixture of
+  experts, CfC, recurrent networks with two or more hidden layers;
+  `predictive_maintenance` needs its dataset, which is not in the C++ repo.
 - **v28.1 (2026-12-23; `c85771b`):** #404, the SVDF's output clamp and the
   importers' warning about its time sum, ported (int8.md "#404",
   importers.md). After it, #410 (`54d9ed8`), the importers' refusal of a bias

@@ -2,6 +2,7 @@
 /ci/panic-never/target
 /ci/fuzz-diff/target
 /bench/target
+/starter/*/target
 /bench/src/gen
 /bench/results
 /output

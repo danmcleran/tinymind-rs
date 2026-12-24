@@ -109,7 +109,7 @@ done
 # 11. The C++ library is "tinymind (C++)" in user-facing prose, never a bare
 #     "tinymind", which readers confuse with this crate (see scripts/cpp-name.py).
 python3 -I scripts/cpp-name.py --check README.md CHANGELOG.md SECURITY.md docs/*.md docs/_config.yml tools/*/README.md \
-  bench/README.md src/*.rs src/*/*.rs examples/*.rs examples/common/*.rs >&2 \
+  bench/README.md starter/*/README.md starter/*/src/*.rs src/*.rs src/*/*.rs examples/*.rs examples/common/*.rs >&2 \
   || fail "bare 'tinymind' in prose: run python3 -I scripts/cpp-name.py --fix on those files"
 
 # 12. The dependency lines readers copy (README.md, the site's quick start) ask
@@ -123,6 +123,9 @@ for doc in README.md docs/index.md; do
     [ "$v" = "$version" ] || fail "$doc asks for tinymind \"$v\", not \"$version\" (Cargo.toml)"
   done
 done
+
+# 13. The starter firmware's model and samples are the generated ones.
+python3 -I scripts/starter-files.py || fail "starter/nucleo-f411re/src is stale"
 
 # Release mode: the release PR must leave nothing pointing at the old version.
 if [ -n "$release" ]; then

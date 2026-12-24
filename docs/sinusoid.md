@@ -1,7 +1,7 @@
 ---
 title: Sinusoid prediction (LSTM)
 layout: default
-nav_order: 14
+nav_order: 15
 ---
 
 # Sinusoid prediction (LSTM)

@@ -1,7 +1,7 @@
 ---
 title: Speaker recognition (Elman)
 layout: default
-nav_order: 12
+nav_order: 13
 ---
 
 # Speaker recognition example (Elman network)
