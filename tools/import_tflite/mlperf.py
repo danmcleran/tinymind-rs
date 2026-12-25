@@ -24,16 +24,20 @@ and row_stream=True. All three must give tinymind (C++)'s TM_PERSON_HASH.
 
 The models are Apache-2.0 (MLCommons; the person model the TensorFlow
 Authors); neither they nor the modules generated from them are committed here.
-Downloads are cached in target/tflite-models.
+Downloads are cached in target/tflite-models. One that fails is retried for about
+two minutes; if it still fails, the exit status is 3 (1: a check failed).
 """
 
 import argparse
 import hashlib
+import http.client
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -73,6 +77,27 @@ NOTE = ("Derived from an MLPerf Tiny reference model (github.com/mlcommons/tiny,
         "Not committed: regenerate with tools/import_tflite/mlperf.py.")
 
 
+# Seconds to wait before each new attempt, and the exit status if all fail.
+DOWNLOAD_WAITS = (5, 15, 30, 60)
+DOWNLOAD_FAILED = 3
+
+
+def download(url: str) -> bytes:
+    """The file at `url`. Retries what can pass on its own (no connection, a
+    broken transfer, a busy or failing server), but not, say, a 404."""
+    for wait in (*DOWNLOAD_WAITS, None):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                return r.read()
+        except (OSError, http.client.HTTPException) as e:
+            busy = not isinstance(e, urllib.error.HTTPError) or e.code in (408, 429) or e.code >= 500
+            if wait is None or not busy:
+                print(f"download failed: {url}: {e}", file=sys.stderr)
+                sys.exit(DOWNLOAD_FAILED)
+            print(f"download failed ({e}), trying again in {wait} s", file=sys.stderr, flush=True)
+            time.sleep(wait)
+
+
 def fetch(name: str, local: str = None) -> str:
     path, sha = MODELS[name]
     if local is None:
@@ -84,8 +109,7 @@ def fetch(name: str, local: str = None) -> str:
                    if name == "person" else
                    f"https://raw.githubusercontent.com/mlcommons/tiny/{MLPERF_TINY_COMMIT}/{path}")
             print("fetching", url)
-            with urllib.request.urlopen(url, timeout=60) as r:
-                data = r.read()
+            data = download(url)
             with open(local + ".part", "wb") as f:
                 f.write(data)
             os.replace(local + ".part", local)
