@@ -84,6 +84,9 @@ use core::fmt::Write;
 
 use board::Uart;
 use cortex_m_rt::entry;
+// The baseline image runs no workload; without this, cargo warns that the crate
+// is unused there.
+use tinymind as _;
 
 /// Writes `s` as it is, out of line: `write_str` is long once inlined.
 #[inline(never)]

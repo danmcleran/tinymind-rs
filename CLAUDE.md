@@ -383,7 +383,7 @@ What every change must respect:
 - **No reachable panics** (`ci/panic-never`): add new public API and new
   configurations to it. Prefer total functions (`get(..).map_or`, `checked_div`)
   over panicking ones; panic-freedom must not depend on inlining.
-- **Kani proofs** (`src/kani_proofs.rs`, CI job `kani`): new arithmetic and new
+- **Kani proofs** (`src/kani_proofs.rs`, `scripts/kani.sh`, CI job `kani`): new arithmetic and new
   int8 layers get a harness; loops usually need `#[kani::unwind(n)]`.
 - Sanitizers and Miri are not needed while the library is `#![forbid(unsafe_code)]`.
 - A new test or gate is trusted only after it fails on a planted, reachable defect.
@@ -483,14 +483,15 @@ release. That is why the audit gates the release, not just each PR.
 - **"Commit and push" means the PR flow, the same as tinymind:** branch -> PR -> green
   CI -> squash-merge -> delete the branch (GitHub deletes the remote branch on merge;
   delete the local one). Never push straight to `master`.
-- CI (`.github/workflows/ci.yml`) runs three jobs on every PR and on pushes to `master`:
-  `rust` (fmt, clippy, test, rustdoc with `-D warnings`, library builds for
+- CI (`.github/workflows/ci.yml`) runs four checks on every PR and on pushes to `master`:
+  `rust` (the result of the parallel jobs `rust-test`, `rust-msrv`, `rust-package` and `rust-release`: fmt, clippy, test, rustdoc with `-D warnings`, library builds for
   `thumbv7em-none-eabihf` and `thumbv6m-none-eabi`, and the tests again on the MSRV), `kani`
-  (the proofs) and `cpp-equivalence` (checks out tinymind at
-  `TINYMIND_REF` inside the workspace and runs `scripts/compare-with-cpp.sh`). Branch
-  protection is meant to require `rust` and `cpp-equivalence` by job name, so do not rename them, and do not
+  (the result of the parallel `scripts/kani.sh` parts), `cpp-equivalence` (checks out tinymind at
+  `TINYMIND_REF` inside the workspace and runs `scripts/compare-with-cpp.sh`) and
+  `bench-qemu` (builds every bench/ image, runs them under QEMU). Branch
+  protection requires `rust`, `kani`, `cpp-equivalence` and `bench-qemu` by job name, so do not rename them, and do not
   skip them with `paths-ignore` or a job-level `if:`: a required check that never
-  reports blocks the PR forever. Those two jobs were shown to fail on planted defects
+  reports blocks the PR forever. The first two were shown to fail on planted defects
   (a fmt error; multiply rounding instead of flooring) before the workflow landed.
 - CI uses floating `stable` Rust, so a new clippy lint can turn `master` red without a
   code change. Fix the lint in its own PR.
