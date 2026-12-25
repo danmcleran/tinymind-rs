@@ -17,7 +17,7 @@ env:
   CARGO_TERM_COLOR: always
 
 # Branch protection requires these jobs by their `name:` values ("rust",
-# "cpp-equivalence"). Renaming a job, or skipping it with `paths-ignore` or a
+# "cpp-equivalence", "bench-qemu"). Renaming a job, or skipping it with `paths-ignore` or a
 # job-level `if:`, leaves the required check unreported and blocks every PR.
 jobs:
   rust:
@@ -160,9 +160,15 @@ jobs:
   # Kani proofs (src/kani_proofs.rs): properties checked for every input.
   # Installed directly (pinned version) rather than through the Kani action,
   # which pulls in a tag-pinned third-party action.
-  kani:
-    name: kani
+  # The proofs, in two parts that run at the same time (scripts/kani.sh): the few
+  # that need much memory one by one, and all others four at a time.
+  kani-part:
+    name: kani ${{ matrix.part }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [large, rest]
     env:
       KANI_VERSION: "0.68.0"
     steps:
@@ -175,13 +181,24 @@ jobs:
           rustup default stable
           cargo install --locked kani-verifier --version "$KANI_VERSION"
           cargo kani setup
-      # The docs quote the harness count; it must be the number that ran.
-      - name: cargo kani
+      # Also checks that the docs quote the right number of proofs.
+      - name: scripts/kani.sh ${{ matrix.part }}
+        run: scripts/kani.sh ${{ matrix.part }}
+
+  # One result for both parts. It runs even when a part failed, because a
+  # skipped job would count as passed.
+  kani:
+    name: kani
+    needs: kani-part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both parts succeeded
+        env:
+          RESULT: ${{ needs.kani-part.result }}
         run: |
-          set -o pipefail
-          cargo kani --output-format terse 2>&1 | tee "$RUNNER_TEMP/kani.log"
-          n=$(sed -nE 's/^Complete - ([0-9]+) successfully verified harnesses, 0 failures.*/\1/p' "$RUNNER_TEMP/kani.log")
-          scripts/check-counts.sh harnesses "$n"
+          echo "$RESULT"
+          [ "$RESULT" = success ]
 
   cpp-equivalence:
     name: cpp-equivalence
@@ -238,17 +255,67 @@ jobs:
           TINYMIND_DIR: ${{ github.workspace }}/tinymind
           PYTHON: ${{ runner.temp }}/venv/bin/python
         run: tinymind-rs/scripts/compare-with-cpp.sh
+      - name: Save the downloaded models
+        if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tinymind-rs/target/tflite-models
+          key: ${{ steps.models.outputs.cache-primary-key }}
+      - name: Check src/lut.rs and the int16 softmax tables match TINYMIND_REF
+        if: success() || failure()
+        env:
+          TINYMIND_DIR: ${{ github.workspace }}/tinymind
+        run: |
+          python3 -I tinymind-rs/scripts/extract-luts.py
+          git -C tinymind-rs diff --exit-code -- src/lut.rs src/int16x8/softmax_tables.rs
+
+  # The on-board benchmark images: all of them build, and their results are right
+  # on an emulated Cortex-M4 and Cortex-M0.
+  bench-qemu:
+    name: bench-qemu
+    runs-on: ubuntu-latest
+    steps:
+      # Side by side, as in the cpp-equivalence job.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: tinymind-rs
+          persist-credentials: false
+      - name: Read TINYMIND_REF
+        id: ref
+        run: echo "sha=$(tr -d '[:space:]' < tinymind-rs/TINYMIND_REF)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: danmcleran/tinymind
+          ref: ${{ steps.ref.outputs.sha }}
+          path: tinymind
+          persist-credentials: false
+      - name: Install Rust (stable, rustfmt for the generated modules)
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup default stable
+          rustc --version
+      # What tools/import_tflite/mlperf.py needs, at the cpp-equivalence job's versions.
+      - name: Python with numpy and tflite
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q numpy==2.5.4 tflite==2.18.0 flatbuffers==25.12.19
+      # Saved by the cpp-equivalence job, which says more about them.
+      - name: Restore the downloaded models
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tinymind-rs/target/tflite-models
+          key: tflite-models-${{ hashFiles('tinymind-rs/tools/import_tflite/mlperf.py') }}
+          restore-keys: tflite-models-
       # The on-board benchmark (bench/) runs by hand on real boards; CI only
       # keeps every image building. Its MLP is generated from tinymind's sources.
       - name: Build the on-board benchmark images
-        if: success() || failure()
         working-directory: tinymind-rs/bench
         env:
           TINYMIND_DIR: ${{ github.workspace }}/tinymind
         run: |
           rustup target add thumbv7em-none-eabihf thumbv6m-none-eabi
           python3 -I gen.py 32
-          # The MLPerf images' models: compare-with-cpp.sh has fetched them.
+          # The MLPerf images' models, from the cache or downloaded here.
           for m in kws ic; do
             "$RUNNER_TEMP/venv/bin/python" -I -B ../tools/import_tflite/mlperf.py $m \
               --out src/gen/mlperf_$m.rs --data src/gen/mlperf_${m}_data.rs --target-dir "$RUNNER_TEMP/tflite_target"
@@ -288,12 +355,6 @@ jobs:
               if grep -q '^warning' build.log; then exit 1; fi
             done
           done
-      - name: Save the downloaded models
-        if: steps.models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: tinymind-rs/target/tflite-models
-          key: ${{ steps.models.outputs.cache-primary-key }}
       # The same images on QEMU's Cortex-M4 and Cortex-M0 (the boards'
       # instruction sets), at opt-level 3, s and z: every workload's hash must
       # match, as on the boards. Correctness only; QEMU does not model cycles.
@@ -312,10 +373,3 @@ jobs:
         env:
           TINYMIND_DIR: ${{ github.workspace }}/tinymind
         run: scripts/qemu-bench.sh
-      - name: Check src/lut.rs and the int16 softmax tables match TINYMIND_REF
-        if: success() || failure()
-        env:
-          TINYMIND_DIR: ${{ github.workspace }}/tinymind
-        run: |
-          python3 -I tinymind-rs/scripts/extract-luts.py
-          git -C tinymind-rs diff --exit-code -- src/lut.rs src/int16x8/softmax_tables.rs

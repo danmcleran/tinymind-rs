@@ -132,7 +132,7 @@ cargo test --all-features
 PYTHON=<venv python> scripts/compare-with-cpp.sh
 ```
 
-Open the PR, wait for every check (`rust`, `kani`, `cpp-equivalence`, `build
+Open the PR, wait for every check (`rust`, `kani`, `cpp-equivalence`, `bench-qemu`, `build
 site`), squash-merge, delete the branch, and wait for CI and Pages to pass on
 `master`.
 

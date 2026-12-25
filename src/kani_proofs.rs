@@ -1,5 +1,5 @@
 //! Kani proofs: properties checked for *every* input, not a sample. Run with
-//! `cargo kani` (see CLAUDE.md for setup). Compiled only under `cfg(kani)`.
+//! `scripts/kani.sh` (see CLAUDE.md for setup). Compiled only under `cfg(kani)`.
 //!
 //! Every harness also gets Kani's built-in checks for free: no panic, no
 //! arithmetic overflow, no out-of-range shift, no out-of-bounds index.
