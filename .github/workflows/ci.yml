@@ -11,17 +11,22 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # On master too: a merged commit was tested in its pull request, on the same
+  # tree, and the newer run covers it again.
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
 
-# Branch protection requires these jobs by their `name:` values ("rust",
-# "cpp-equivalence"). Renaming a job, or skipping it with `paths-ignore` or a
-# job-level `if:`, leaves the required check unreported and blocks every PR.
+# Branch protection requires four jobs by their `name:` values ("rust", "kani",
+# "cpp-equivalence", "bench-qemu"). Renaming one, or skipping it with
+# `paths-ignore` or a job-level `if:`, leaves the required check unreported and
+# blocks every PR.
 jobs:
-  rust:
-    name: rust
+  # The Rust gates, in four jobs that run at the same time; the job `rust` below is
+  # their result.
+  rust-test:
+    name: rust-test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -29,18 +34,12 @@ jobs:
           persist-credentials: false
           # The docs check compares new public items with the last release tag.
           fetch-depth: 0
-      - name: Install Rust (stable, MSRV, embedded targets)
-        id: toolchain
+      - name: Install Rust (stable)
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy \
             --target thumbv7em-none-eabihf,thumbv6m-none-eabi
           rustup default stable
-          msrv="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
-          test -n "$msrv"
-          rustup toolchain install "$msrv" --profile minimal
-          echo "msrv=$msrv" >> "$GITHUB_OUTPUT"
           rustc --version
-          rustc "+$msrv" --version
       # Later steps run even when an earlier one fails, so a single run reports
       # every broken gate instead of stopping at the first.
       - name: cargo fmt --check
@@ -58,85 +57,39 @@ jobs:
       - name: cargo test
         if: success() || failure()
         run: cargo test --all-features
-      # Every Q8.8 operand pair through every operation, against an exact
-      # reference (tests/qformat_oracle.rs). Overflow checks stay on in release:
-      # without them an unintended plain `+` wraps to the right answer and
-      # passes.
-      - name: qformat oracle, exhaustive Q8.8 (release, overflow checks on)
-        if: success() || failure()
-        env:
-          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
-        run: cargo test --release --test qformat_oracle -- --ignored --nocapture
-      # The onnx_digits_int8 drift study (test-time adaptation under 20
-      # simulated sensor drifts): 8 minutes in debug, seconds in release.
-      - name: onnx_digits_int8 drift study (release)
-        if: success() || failure()
-        run: cargo test --release --test onnx_digits_golden -- --ignored
-      # The vibration_faults example's default run, five fleets (one runs in
-      # the debug tests above).
-      - name: vibration_faults, five fleets (release)
-        if: success() || failure()
-        run: cargo test --release --features std --test vibration_faults_golden -- --ignored
       - name: cargo doc (warnings are errors)
         if: success() || failure()
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --no-deps --all-features
-      # The library claims no_std for microcontrollers; build it for two of them.
       # Examples in the quick starts, site links, nav order, CHANGELOG entry for
       # the version, data attribution. Prose is checked by review (CLAUDE.md).
       - name: Docs are current (mechanical checks)
         if: success() || failure()
         run: scripts/check-docs.sh
+      # The library claims no_std for microcontrollers; build it for two of them.
       - name: Build library for Cortex-M4F and Cortex-M0+
         if: success() || failure()
         run: |
           cargo build --lib --release --target thumbv7em-none-eabihf
           cargo build --lib --release --target thumbv6m-none-eabi
-      # Link-time proof that no panic is reachable from the public API: a
-      # firmware image whose panic handler is an undefined symbol
-      # (ci/panic-never), at the optimisation levels firmware uses.
-      - name: No reachable panic (Cortex-M0+ and M4F, opt-level 3, s, z)
-        if: success() || failure()
-        working-directory: ci/panic-never
+
+  rust-msrv:
+    name: rust-msrv
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Install Rust (MSRV)
+        id: toolchain
         run: |
-          cargo fmt --check
-          for target in thumbv6m-none-eabi thumbv7em-none-eabihf; do
-            for opt in 3 s z; do
-              echo "== $target opt-level=$opt"
-              CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build --release --target "$target"
-            done
-          done
-      # The starter firmware people copy (starter/): as it stands, on the
-      # published crate, then on this tree, so a change that would break it
-      # shows here before a release does.
-      - name: Starter firmware (published crate, then this tree)
-        if: success() || failure()
-        working-directory: starter/nucleo-f411re
-        run: |
-          cargo fmt --check
-          cargo clippy --release --locked -- -D warnings
-          cargo build --release --locked
-          # A copy whose dependency is this tree, whatever version it has.
-          cp -r . "$RUNNER_TEMP/starter"
-          cd "$RUNNER_TEMP/starter"
-          sed -i "s|^tinymind = .*|tinymind = { path = \"$GITHUB_WORKSPACE\" }|" Cargo.toml
-          cargo build --release
-          cargo tree --depth 1 | grep "tinymind v.*($GITHUB_WORKSPACE)"
-      # What crates.io gets:
-      # build the package, reject maintainer-only paths, and run the tests from
-      # the unpacked package source.
-      - name: cargo package (contents and tests)
-        if: success() || failure()
-        run: |
-          cargo package
-          if cargo package --list | grep -E '^(\.github|\.claude|ci|bench|docs|scripts|starter|tools)/|^CLAUDE\.md$'; then
-            echo "maintainer-only files would be published" >&2
-            exit 1
-          fi
-          cargo test --all-features --manifest-path "$(ls -d target/package/tinymind-*/ | head -1)Cargo.toml"
+          msrv="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          test -n "$msrv"
+          rustup toolchain install "$msrv" --profile minimal
+          echo "msrv=$msrv" >> "$GITHUB_OUTPUT"
+          rustc "+$msrv" --version
       - name: cargo test on MSRV (${{ steps.toolchain.outputs.msrv }})
-        if: success() || failure()
         # Every target but the onnx_digits_int8, tflite_digits_int8,
         # tflite_mobilenet_v3_int8, tflite_streaming_int8,
         # tflite_fomo_digits_int8, tflite_autoencoder_digits_int8,
@@ -157,12 +110,129 @@ jobs:
           cargo "+${{ steps.toolchain.outputs.msrv }}" test --all-features --lib "${targets[@]}"
           cargo "+${{ steps.toolchain.outputs.msrv }}" test --all-features --doc
 
+  rust-package:
+    name: rust-package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Install Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      # What crates.io gets:
+      # build the package, reject maintainer-only paths, and run the tests from
+      # the unpacked package source.
+      - name: cargo package (contents and tests)
+        run: |
+          cargo package
+          if cargo package --list | grep -E '^(\.github|\.claude|ci|bench|docs|scripts|starter|tools)/|^CLAUDE\.md$'; then
+            echo "maintainer-only files would be published" >&2
+            exit 1
+          fi
+          cargo test --all-features --manifest-path "$(ls -d target/package/tinymind-*/ | head -1)Cargo.toml"
+
+  rust-release:
+    name: rust-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Install Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy \
+            --target thumbv7em-none-eabihf,thumbv6m-none-eabi
+          rustup default stable
+          rustc --version
+      # Every Q8.8 operand pair through every operation, against an exact
+      # reference (tests/qformat_oracle.rs). Overflow checks stay on in release:
+      # without them an unintended plain `+` wraps to the right answer and
+      # passes.
+      - name: qformat oracle, exhaustive Q8.8 (release, overflow checks on)
+        env:
+          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+        run: cargo test --release --test qformat_oracle -- --ignored --nocapture
+      # The onnx_digits_int8 drift study (test-time adaptation under 20
+      # simulated sensor drifts): 8 minutes in debug, seconds in release.
+      - name: onnx_digits_int8 drift study (release)
+        if: success() || failure()
+        run: cargo test --release --test onnx_digits_golden -- --ignored
+      # The vibration_faults example's default run, five fleets (one runs in
+      # the debug tests above).
+      - name: vibration_faults, five fleets (release)
+        if: success() || failure()
+        run: cargo test --release --features std --test vibration_faults_golden -- --ignored
+      # Link-time proof that no panic is reachable from the public API: a
+      # firmware image whose panic handler is an undefined symbol
+      # (ci/panic-never), at the optimisation levels firmware uses.
+      - name: No reachable panic (Cortex-M0+ and M4F, opt-level 3, s, z)
+        if: success() || failure()
+        working-directory: ci/panic-never
+        run: |
+          cargo fmt --check
+          # Each target has its own target directory, so that both build at once.
+          pids=()
+          for target in thumbv6m-none-eabi thumbv7em-none-eabihf; do
+            (
+              for opt in 3 s z; do
+                echo "== $target opt-level=$opt"
+                CARGO_TARGET_DIR="target/$target" CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt \
+                  cargo build --release --target "$target"
+              done
+            ) > "$RUNNER_TEMP/$target.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+          cat "$RUNNER_TEMP"/thumbv*.log
+          exit "$status"
+      # The starter firmware people copy (starter/): as it stands, on the
+      # published crate, then on this tree, so a change that would break it
+      # shows here before a release does.
+      - name: Starter firmware (published crate, then this tree)
+        if: success() || failure()
+        working-directory: starter/nucleo-f411re
+        run: |
+          cargo fmt --check
+          cargo clippy --release --locked -- -D warnings
+          cargo build --release --locked
+          # A copy whose dependency is this tree, whatever version it has.
+          cp -r . "$RUNNER_TEMP/starter"
+          cd "$RUNNER_TEMP/starter"
+          sed -i "s|^tinymind = .*|tinymind = { path = \"$GITHUB_WORKSPACE\" }|" Cargo.toml
+          cargo build --release
+          cargo tree --depth 1 | grep "tinymind v.*($GITHUB_WORKSPACE)"
+
+  # Required by branch protection. It runs even when a job it needs failed,
+  # because a skipped job would count as passed.
+  rust:
+    name: rust
+    needs: [rust-test, rust-msrv, rust-package, rust-release]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every Rust job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success success" ]
+
   # Kani proofs (src/kani_proofs.rs): properties checked for every input.
   # Installed directly (pinned version) rather than through the Kani action,
   # which pulls in a tag-pinned third-party action.
-  kani:
-    name: kani
+  # The proofs, in parts that run at the same time (scripts/kani.sh): the few that
+  # need much memory two at a time, all others four at a time.
+  kani-part:
+    name: kani ${{ matrix.part }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [large-1, large-2, rest-1, rest-2, rest-3, rest-4]
     env:
       KANI_VERSION: "0.68.0"
     steps:
@@ -175,13 +245,24 @@ jobs:
           rustup default stable
           cargo install --locked kani-verifier --version "$KANI_VERSION"
           cargo kani setup
-      # The docs quote the harness count; it must be the number that ran.
-      - name: cargo kani
+      # Also checks that the docs quote the right number of proofs.
+      - name: scripts/kani.sh ${{ matrix.part }}
+        run: scripts/kani.sh ${{ matrix.part }} ${{ strategy.job-index }} ${{ strategy.job-total }}
+
+  # One result for all parts, required by branch protection. It runs even when a
+  # part failed, because a skipped job would count as passed.
+  kani:
+    name: kani
+    needs: kani-part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part succeeded
+        env:
+          RESULT: ${{ needs.kani-part.result }}
         run: |
-          set -o pipefail
-          cargo kani --output-format terse 2>&1 | tee "$RUNNER_TEMP/kani.log"
-          n=$(sed -nE 's/^Complete - ([0-9]+) successfully verified harnesses, 0 failures.*/\1/p' "$RUNNER_TEMP/kani.log")
-          scripts/check-counts.sh harnesses "$n"
+          echo "$RESULT"
+          [ "$RESULT" = success ]
 
   cpp-equivalence:
     name: cpp-equivalence
@@ -223,22 +304,82 @@ jobs:
             joblib==1.6.0 threadpoolctl==3.8.0 xgboost-cpu==3.4.1 lightgbm==4.7.0 \
             tflite==2.18.0 flatbuffers==25.12.19 ai-edge-litert==2.3.0 \
             onnx==1.23.2 protobuf==7.36.2 ml_dtypes==0.6.0
+      # The models that mlperf.py downloads, so that a run seldom depends on the
+      # server that has them. mlperf.py checks their SHA-256 on every use and
+      # replaces a file that is not the pinned one, so an older set is fine too.
+      - name: Restore the downloaded models
+        id: models
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tinymind-rs/target/tflite-models
+          key: tflite-models-${{ hashFiles('tinymind-rs/tools/import_tflite/mlperf.py') }}
+          restore-keys: tflite-models-
       - name: Byte-compare the C++ and Rust outputs
         env:
           TINYMIND_DIR: ${{ github.workspace }}/tinymind
           PYTHON: ${{ runner.temp }}/venv/bin/python
         run: tinymind-rs/scripts/compare-with-cpp.sh
+      - name: Save the downloaded models
+        if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tinymind-rs/target/tflite-models
+          key: ${{ steps.models.outputs.cache-primary-key }}
+      - name: Check src/lut.rs and the int16 softmax tables match TINYMIND_REF
+        if: success() || failure()
+        env:
+          TINYMIND_DIR: ${{ github.workspace }}/tinymind
+        run: |
+          python3 -I tinymind-rs/scripts/extract-luts.py
+          git -C tinymind-rs diff --exit-code -- src/lut.rs src/int16x8/softmax_tables.rs
+
+  # The on-board benchmark images: all of them build, and their results are right
+  # on an emulated Cortex-M4 and Cortex-M0.
+  bench-qemu:
+    name: bench-qemu
+    runs-on: ubuntu-latest
+    steps:
+      # Side by side, as in the cpp-equivalence job.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: tinymind-rs
+          persist-credentials: false
+      - name: Read TINYMIND_REF
+        id: ref
+        run: echo "sha=$(tr -d '[:space:]' < tinymind-rs/TINYMIND_REF)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: danmcleran/tinymind
+          ref: ${{ steps.ref.outputs.sha }}
+          path: tinymind
+          persist-credentials: false
+      - name: Install Rust (stable, rustfmt for the generated modules)
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup default stable
+          rustc --version
+      # What tools/import_tflite/mlperf.py needs, at the cpp-equivalence job's versions.
+      - name: Python with numpy and tflite
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q numpy==2.5.4 tflite==2.18.0 flatbuffers==25.12.19
+      # Saved by the cpp-equivalence job, which says more about them.
+      - name: Restore the downloaded models
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tinymind-rs/target/tflite-models
+          key: tflite-models-${{ hashFiles('tinymind-rs/tools/import_tflite/mlperf.py') }}
+          restore-keys: tflite-models-
       # The on-board benchmark (bench/) runs by hand on real boards; CI only
       # keeps every image building. Its MLP is generated from tinymind's sources.
       - name: Build the on-board benchmark images
-        if: success() || failure()
         working-directory: tinymind-rs/bench
         env:
           TINYMIND_DIR: ${{ github.workspace }}/tinymind
         run: |
           rustup target add thumbv7em-none-eabihf thumbv6m-none-eabi
           python3 -I gen.py 32
-          # The MLPerf images' models: compare-with-cpp.sh has fetched them.
+          # The MLPerf images' models, from the cache or downloaded here.
           for m in kws ic; do
             "$RUNNER_TEMP/venv/bin/python" -I -B ../tools/import_tflite/mlperf.py $m \
               --out src/gen/mlperf_$m.rs --data src/gen/mlperf_${m}_data.rs --target-dir "$RUNNER_TEMP/tflite_target"
@@ -249,35 +390,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -I -B ../tools/import_tflite/mlperf.py person \
             --out src/gen/person.rs --out-all src/gen/person_all.rs --out-rows src/gen/person_rows.rs \
             --data src/gen/person_data.rs --target-dir "$RUNNER_TEMP/tflite_target"
-          for spec in f411:thumbv7em-none-eabihf l031:thumbv6m-none-eabi h753:thumbv7em-none-eabihf; do
-            for wl in "" ",mlp" ",profile" ",xor-q16" ",xor-q8" ",anomaly" ",fft" ",fft-runtime" ",features" ",features-mel" ",features-anomaly" ",faults" ",faults-mel" ",faults-bands" ",autoencoder" ",trees" ",trees-compact" ",kws" ",kws-profile" ",digits-int8" ",digits-int4" ",digits-palette" ",digits-16x8" ",digits-blob" ",mnv3" ",tta" ",tta-small" ",detect" ",detect-ssd" ",train" ",train-q" ",train,train-only-bias" ",train-q,train-only-bias" ",mlperf-kws" ",mlperf-ic" ",mlperf-sww" ",person" ",person-all" ",person-rows"; do
-              # The MLPerf and person models, the MobileNetV3 and the SSD detector do not
-              # fit the L031, nor the whole features and faults workloads at opt-level 3
-              # (run.sh runs their two halves there), nor a training image with
-              # every method (one per method there; only bias fits its RAM),
-              # nor the whole test-time adaptation image (tta-small there).
-              case "${spec%%:*}$wl" in l031,mlperf-*|l031,person*|l031,mnv3|l031,features|l031,faults|l031,detect-ssd|l031,train|l031,train-q|l031,tta) continue ;; esac
-              echo "== ${spec%%:*}$wl"
-              # As run.sh: the L031 trees image fits 32 KB only at opt-level s,
-              # the weight-blob digits and test-time adaptation images at 2.
-              opt=3; [ "${spec%%:*}$wl" = "l031,trees" ] && opt=s
-              [ "${spec%%:*}$wl" = "l031,digits-blob" ] && opt=2
-              [ "${spec%%:*}$wl" = "l031,tta-small" ] && opt=2
-              [ "${spec%%:*}$wl" = "l031,train,train-only-bias" ] && opt=2
-              # Not RUSTFLAGS="-D warnings": it would replace bench/.cargo's -Tlink.x.
-              # The H753 is built as run.sh builds it: for the Cortex-M7, in
-              # its own target directory, its flags set whole through
-              # RUSTFLAGS (cargo would join them with the config's).
-              if [ "${spec%%:*}" = h753 ]; then
-                export CARGO_TARGET_DIR=target/h753
-                export RUSTFLAGS="-C link-arg=-Tlink.x -C target-cpu=cortex-m7 -C llvm-args=-align-loops=16"
-              else
-                unset CARGO_TARGET_DIR RUSTFLAGS
-              fi
-              CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build --release --target "${spec##*:}" --features "${spec%%:*}$wl" 2>&1 | tee build.log
-              if grep -q '^warning' build.log; then exit 1; fi
-            done
-          done
+          ../scripts/bench-images.sh
       # The same images on QEMU's Cortex-M4 and Cortex-M0 (the boards'
       # instruction sets), at opt-level 3, s and z: every workload's hash must
       # match, as on the boards. Correctness only; QEMU does not model cycles.
@@ -296,10 +409,3 @@ jobs:
         env:
           TINYMIND_DIR: ${{ github.workspace }}/tinymind
         run: scripts/qemu-bench.sh
-      - name: Check src/lut.rs and the int16 softmax tables match TINYMIND_REF
-        if: success() || failure()
-        env:
-          TINYMIND_DIR: ${{ github.workspace }}/tinymind
-        run: |
-          python3 -I tinymind-rs/scripts/extract-luts.py
-          git -C tinymind-rs diff --exit-code -- src/lut.rs src/int16x8/softmax_tables.rs
