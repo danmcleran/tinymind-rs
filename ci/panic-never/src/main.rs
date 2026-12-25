@@ -881,6 +881,11 @@ fn int8_reconstruction() {
     let sum = black_box(u64::MAX);
     black_box(QReconstructionError::<i8>::score_sum(sum, black_box(0)));
     black_box(QReconstructionError::<i16>::score_sum(sum, black_box(0)));
+    let total = wide.add_squared_error(sum, black_box(&x[..]), black_box(&y[..]));
+    black_box(QReconstructionError::<i16>::score_total(
+        total,
+        black_box(0),
+    ));
 }
 
 /// The packed int4 layers, on both sides of the unpack threshold, with every

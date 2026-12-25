@@ -732,6 +732,9 @@ pub trait ReconstructionValue: Copy + sealed::Sealed {
     /// root is the score.
     #[doc(hidden)]
     const SCORE_SHIFT: u32;
+    /// How many squared differences always add up within a `u64`.
+    #[doc(hidden)]
+    const SAFE_COUNT: u64;
     /// The squared difference of one input and one output value.
     #[doc(hidden)]
     fn squared_difference(self, output: Self, model: &QReconstructionError<Self>) -> u64;
@@ -740,6 +743,7 @@ pub trait ReconstructionValue: Copy + sealed::Sealed {
 impl ReconstructionValue for i8 {
     /// From a mean in Q8 to one in Q16, whose root is in Q8.
     const SCORE_SHIFT: u32 = 8;
+    const SAFE_COUNT: u64 = 1 << 33;
 
     /// Kept to 1/16 of an output step, at most 255 * 8 * 16 + 255 * 16 =
     /// 36,720, so its square fits 32 bits. The product is at most 255 * 2^23
@@ -756,6 +760,7 @@ impl ReconstructionValue for i8 {
 
 impl ReconstructionValue for i16 {
     const SCORE_SHIFT: u32 = 0;
+    const SAFE_COUNT: u64 = 1 << 25;
 
     /// In whole output steps, at most 65,535 * 9, so a square is below 2^39
     /// and the product needs 64 bits.
@@ -818,12 +823,63 @@ impl<T: ReconstructionValue> QReconstructionError<T> {
     /// The sum of `e_i^2` over the values of `input` and `output`, in 1/256
     /// of a squared output step (`i8`) or squared output steps (`i16`). If
     /// the slices differ in length, the longer one's extra values are
-    /// ignored.
-    ///
-    /// To score a clip of several windows by its mean squared error, add up
-    /// this sum over the windows and pass it with the number of values to
-    /// [`score_sum`](Self::score_sum); 2^25 values never overflow it.
+    /// ignored. `u64::MAX` if the sum does not fit, which only a slice of more
+    /// than 2^25 `i16` or 2^33 `i8` values can reach.
     pub fn squared_error(&self, input: &[T], output: &[T]) -> u64 {
+        self.add_squared_error(0, input, output)
+    }
+
+    /// `total` plus the [`squared_error`](Self::squared_error) of `input` and
+    /// `output`, or `u64::MAX` if that does not fit.
+    ///
+    /// To score a clip of several windows by its mean squared error, start
+    /// from 0, pass each window's total on to the next call, and the last one
+    /// with the number of values to [`score_total`](Self::score_total). A total
+    /// of `u64::MAX` scores 65535, so a clip has no length limit.
+    ///
+    /// ```
+    /// use tinymind::int8::QReconstructionError;
+    ///
+    /// type Error = QReconstructionError<i8>;
+    /// let model = Error { multiplier: 1 << 20, input_zero_point: 0, output_zero_point: 0 };
+    /// let windows = [([1, 2], [4, 2]), ([5, 0], [5, 3])]; // off by 3, 0, 0 and 3
+    /// let mut total = 0;
+    /// for (input, output) in &windows {
+    ///     total = model.add_squared_error(total, input, output);
+    /// }
+    /// assert_eq!(Error::score_total(total, 4), 543); // the root of 18 / 4, in 1/256
+    /// ```
+    pub fn add_squared_error(&self, total: u64, input: &[T], output: &[T]) -> u64 {
+        // One comparison per call instead of one per value. With a 32-bit
+        // `usize` it is always true for `i8`, and the other path is not built.
+        let safe = T::SAFE_COUNT.min(usize::MAX as u64) as usize;
+        if input.len().min(output.len()) <= safe {
+            total.saturating_add(self.sum_of_squares(input, output))
+        } else {
+            self.add_squared_error_in_blocks(total, input, output, safe)
+        }
+    }
+
+    /// [`add_squared_error`](Self::add_squared_error) of any number of values,
+    /// checking the total after every `block` of them (at most
+    /// `T::SAFE_COUNT`).
+    #[inline(never)]
+    fn add_squared_error_in_blocks(
+        &self,
+        total: u64,
+        input: &[T],
+        output: &[T],
+        block: usize,
+    ) -> u64 {
+        let block = block.max(1);
+        let blocks = input.chunks(block).zip(output.chunks(block));
+        blocks.fold(total, |total, (x, y)| {
+            total.saturating_add(self.sum_of_squares(x, y))
+        })
+    }
+
+    /// The sum of `e_i^2` of at most `T::SAFE_COUNT` values.
+    fn sum_of_squares(&self, input: &[T], output: &[T]) -> u64 {
         let model = Self {
             multiplier: self.multiplier.clamp(1, 1 << 23),
             ..*self
@@ -834,22 +890,39 @@ impl<T: ReconstructionValue> QReconstructionError<T> {
         })
     }
 
-    /// The score of `count` values whose [`squared_error`](Self::squared_error)
-    /// adds up to `sum` (C++ `score(sum, count)`); 0 when `count` is 0.
+    /// [`score_total`](Self::score_total) for up to `u32::MAX` values.
     pub fn score_sum(sum: u64, count: u32) -> u16 {
-        if sum >= u64::from(count) << (32 - T::SCORE_SHIFT) {
+        Self::score_total(sum, u64::from(count))
+    }
+
+    /// The score of `count` values whose
+    /// [`add_squared_error`](Self::add_squared_error) adds up to `total` (C++
+    /// `score(sum, count)`); 0 when `count` is 0.
+    #[inline]
+    pub fn score_total(total: u64, count: u64) -> u16 {
+        let (mut sum, mut count) = (total, count);
+        if count > u64::from(u32::MAX) {
+            if sum == u64::MAX {
+                return u16::MAX;
+            }
+            // Halving both until the count fits 32 bits keeps their quotient.
+            let halvings = 32 - count.leading_zeros();
+            sum >>= halvings;
+            count >>= halvings;
+        }
+        if sum >= count << (32 - T::SCORE_SHIFT) {
             return if count == 0 { 0 } else { u16::MAX };
         }
         // The mean is below 2^32, so its root fits 16 bits.
-        let mean = (sum << T::SCORE_SHIFT).checked_div(u64::from(count));
+        let mean = (sum << T::SCORE_SHIFT).checked_div(count);
         isqrt32(mean.unwrap_or(0) as u32).0 as u16
     }
 
     /// The score of one input and the output the network gave for it (see the
     /// type's documentation); 0 for empty slices.
     pub fn score(&self, input: &[T], output: &[T]) -> u16 {
-        let count = input.len().min(output.len()) as u32;
-        Self::score_sum(self.squared_error(input, output), count)
+        let count = input.len().min(output.len()) as u64;
+        Self::score_total(self.squared_error(input, output), count)
     }
 }
 
@@ -960,6 +1033,47 @@ mod tests {
     }
 
     /// The C++ unit test's hand-computed values.
+    #[test]
+    fn reconstruction_total_in_blocks() {
+        let model = QReconstructionError {
+            multiplier: 1 << 23,
+            input_zero_point: i16::MAX,
+            output_zero_point: i16::MIN,
+        };
+        let x: std::vec::Vec<i16> = (0..100).map(|i| (i - 50) * 600).collect();
+        let y: std::vec::Vec<i16> = x.iter().rev().map(|v| v / 3).collect();
+        let whole = model.squared_error(&x, &y);
+        assert!(whole > 1 << 40);
+        for block in [0, 1, 7, 99, 100, 101, usize::MAX] {
+            for total in [0, 12_345, u64::MAX - whole] {
+                let blocks = model.add_squared_error_in_blocks(total, &x, &y, block);
+                assert_eq!(blocks, total + whole, "block {block}");
+                assert_eq!(model.add_squared_error(total, &x, &y), total + whole);
+            }
+            for total in [u64::MAX - whole + 1, u64::MAX] {
+                let blocks = model.add_squared_error_in_blocks(total, &x, &y, block);
+                assert_eq!(blocks, u64::MAX, "block {block}");
+                assert_eq!(model.add_squared_error(total, &x, &y), u64::MAX);
+            }
+        }
+        // The largest square, times the count that is said to be safe.
+        let largest = model.squared_error(&[i16::MIN], &[i16::MAX]);
+        assert!(largest.checked_mul(i16::SAFE_COUNT).is_some());
+        let model = QReconstructionError {
+            multiplier: 1 << 23,
+            input_zero_point: 127i8,
+            output_zero_point: -128,
+        };
+        let largest = model.squared_error(&[-128], &[127]);
+        assert!(largest.checked_mul(i8::SAFE_COUNT).is_some());
+        // Counts beyond 32 bits: the mean, not the count, sets the score.
+        type Int16 = QReconstructionError<i16>;
+        assert_eq!(Int16::score_total(9 << 33, 1 << 33), 3);
+        assert_eq!(Int16::score_total(u64::MAX - 1, u64::MAX), 1);
+        assert_eq!(Int16::score_total(u64::MAX, u64::MAX), u16::MAX);
+        assert_eq!(Int16::score_total(u64::MAX, 0), 0);
+    }
+
     #[test]
     fn reconstruction_error_exact_values() {
         type Int8 = QReconstructionError<i8>;

@@ -1,7 +1,8 @@
 // DenseHead and PrototypeHead against tinymind's C++ (DenseHead,
-// PrototypeHead): nine dense heads (Q16.16, Q8.8, f64 and f32; softmax
-// cross-entropy and squared error; one with logits far beyond the exp table,
-// one wrapping in Q8.8), the softmax on its own (also with logits further apart
+// PrototypeHead): twenty-one dense heads (softmax cross-entropy and squared error;
+// Q16.16, Q8.8, f64 and f32, one with logits far beyond the exp table; ten with
+// weights, inputs and targets anywhere in their format, among them formats
+// that round up or saturate, Q31.1, Q1.15 and 600 inputs), the softmax on its own (also with logits further apart
 // than half the format's range), and sixteen prototype heads (squared
 // Euclidean and Manhattan; nine in formats that round up or saturate or with
 // inputs anywhere in the format), every parameter and output hashed after every
@@ -25,7 +26,7 @@ mod head_bench;
 
 struct Lcg(u32);
 
-/// Inputs anywhere in the format, for the prototype heads.
+/// Values anywhere in the format.
 const ANY: i32 = 0;
 
 impl Lcg {
@@ -126,6 +127,28 @@ impl Vt for Saturating<Q8_8> {
     }
 }
 
+impl Vt for QValue<i32, 1> {
+    const ONE_RAW: i32 = 1 << 1;
+    const NAME: &'static str = "q31.1";
+    fn make(raw: i32) -> Self {
+        Self::from_raw(raw)
+    }
+    fn bits(self) -> u64 {
+        i64::from(self.raw()) as u64
+    }
+}
+
+impl Vt for QValue<i16, 15> {
+    const ONE_RAW: i32 = 1 << 15;
+    const NAME: &'static str = "q1.15";
+    fn make(raw: i32) -> Self {
+        Self::from_raw(raw as i16)
+    }
+    fn bits(self) -> u64 {
+        i64::from(self.raw()) as u64
+    }
+}
+
 impl Vt for f64 {
     const ONE_RAW: i32 = 1 << 16;
     const NAME: &'static str = "f64";
@@ -165,6 +188,7 @@ fn dense_run<V: Vt, const IN: usize, const OUT: usize, L: HeadLoss<V>>(
     seed: u32,
     input_units: i32,
     lr_raw: i32,
+    weight_units: i32,
 ) {
     let mut rng = Lcg(seed);
     let mut head = DenseHead::<V, IN, OUT, L>::new();
@@ -175,7 +199,7 @@ fn dense_run<V: Vt, const IN: usize, const OUT: usize, L: HeadLoss<V>>(
         hash_head(&head)
     )
     .unwrap();
-    head.initialize_weights(|| rng.value(1));
+    head.initialize_weights(|| rng.value(weight_units));
     writeln!(out, "dense init {:08x}", hash_head(&head)).unwrap();
 
     let rate = V::make(lr_raw);
@@ -185,7 +209,7 @@ fn dense_run<V: Vt, const IN: usize, const OUT: usize, L: HeadLoss<V>>(
         let kind = rng.next() % 4;
         let result;
         if kind == 3 {
-            let targets: [V; OUT] = core::array::from_fn(|_| rng.value(1));
+            let targets: [V; OUT] = core::array::from_fn(|_| rng.value(weight_units));
             let logits = head.forward(&input);
             let deltas = head.output_deltas(&logits, &targets);
             input_deltas = head.backward(&deltas);
@@ -339,15 +363,51 @@ fn head_sweep_matches_cpp() {
     type Manhattan = ManhattanDistance;
 
     let mut out = String::new();
-    dense_run::<Q16_16, 8, 4, Sce>(&mut out, "sce", 1, 3, 1 << 13);
-    dense_run::<Q16_16, 8, 4, Se>(&mut out, "se", 2, 3, 1 << 11);
-    dense_run::<Q16_16, 3, 5, Sce>(&mut out, "sce", 3, 40, 1 << 14);
-    dense_run::<Q8_8, 4, 3, Sce>(&mut out, "sce", 4, 2, 1 << 5);
-    dense_run::<Q8_8, 4, 3, Se>(&mut out, "se", 5, 8, 1 << 6);
-    dense_run::<Q8_8, 1, 1, Sce>(&mut out, "sce", 6, 2, 1 << 5);
-    dense_run::<f64, 8, 4, Sce>(&mut out, "sce", 7, 3, 1 << 13);
-    dense_run::<f64, 8, 4, Se>(&mut out, "se", 8, 3, 1 << 11);
-    dense_run::<f32, 8, 4, Se>(&mut out, "se", 9, 3, 1 << 11);
+    dense_run::<Q16_16, 8, 4, Sce>(&mut out, "sce", 1, 3, 1 << 13, 1);
+    dense_run::<Q16_16, 8, 4, Se>(&mut out, "se", 2, 3, 1 << 11, 1);
+    dense_run::<Q16_16, 3, 5, Sce>(&mut out, "sce", 3, 40, 1 << 14, 1);
+    dense_run::<Q8_8, 4, 3, Sce>(&mut out, "sce", 4, 2, 1 << 5, 1);
+    dense_run::<Q8_8, 4, 3, Se>(&mut out, "se", 5, 8, 1 << 6, 1);
+    dense_run::<Q8_8, 1, 1, Sce>(&mut out, "sce", 6, 2, 1 << 5, 1);
+    dense_run::<f64, 8, 4, Sce>(&mut out, "sce", 7, 3, 1 << 13, 1);
+    dense_run::<f64, 8, 4, Se>(&mut out, "se", 8, 3, 1 << 11, 1);
+    dense_run::<f32, 8, 4, Se>(&mut out, "se", 9, 3, 1 << 11, 1);
+
+    // Weights, inputs and targets anywhere in the format: most logits, steps and
+    // weights do not fit it.
+    type Q16Up = QValueRoundUp<i32, 16>;
+    type Q8Up = QValueRoundUp<i16, 8>;
+    type Q8Sat = Saturating<Q8_8>;
+    type Q31 = QValue<i32, 1>;
+    type Q1 = QValue<i16, 15>;
+    dense_run::<Q16_16, 8, 4, Sce>(&mut out, "sce any", 36, ANY, 1 << 13, ANY);
+    dense_run::<Q16_16, 8, 4, Se>(&mut out, "se any", 37, ANY, 1 << 4, ANY);
+    dense_run::<Q8_8, 4, 3, Sce>(&mut out, "sce any", 38, ANY, 1 << 5, ANY);
+    dense_run::<Q8_8, 4, 3, Se>(&mut out, "se any", 39, ANY, 1 << 2, ANY);
+    dense_run::<Q16Up, 4, 3, Se>(&mut out, "se any", 40, ANY, 1 << 4, ANY);
+    dense_run::<Q8Up, 4, 3, Se>(&mut out, "se any", 41, ANY, 1 << 2, ANY);
+    dense_run::<Q8Sat, 4, 3, Se>(&mut out, "se any", 42, ANY, 1 << 2, ANY);
+    dense_run::<Q8Sat, 4, 3, Se>(&mut out, "se", 43, 8, 1 << 6, 1);
+    dense_run::<Q31, 8, 3, Se>(&mut out, "se any", 44, ANY, 1, ANY);
+    // Q1.15 has no 1.0: the class's target is its largest value.
+    dense_run::<Q1, 4, 3, Se>(&mut out, "se any", 45, ANY, 1 << 12, ANY);
+    // More products than 32 bits are sure to hold.
+    dense_run::<Q8_8, 600, 2, Se>(&mut out, "se any", 46, ANY, 1 << 2, ANY);
+    // A rate at which the rounding of each gradient shows.
+    dense_run::<Q8Up, 4, 3, Se>(&mut out, "se", 47, 8, 1 << 6, 1);
+    // The largest products of Q31.1 leave even 64 bits: class 0's sum stops at
+    // the end and then comes back below class 1's, although the exact one is
+    // larger.
+    let [l, h, z] = [i32::MIN, i32::MAX, 0].map(Q31::from_raw);
+    let weights = [[l, l, l, l, l, h], [l, l, l, Q31::from_raw(-2), z, z]];
+    let head = DenseHead::<Q31, 6, 2, Se>::from_weights(weights, [z; 2]);
+    writeln!(
+        out,
+        "dense sum limit pred {} logits {:08x}",
+        head.predict(&[l; 6]),
+        hash_values(&head.forward(&[l; 6]))
+    )
+    .unwrap();
 
     softmax_run::<Q16_16, 5>(&mut out, 10, 10);
     softmax_run::<Q8_8, 5>(&mut out, 11, 10);

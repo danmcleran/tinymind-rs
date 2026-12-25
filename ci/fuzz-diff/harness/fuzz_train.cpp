@@ -72,7 +72,8 @@
  *   reconstruction<T, N>: the multiplier (4 bytes, % 2^23 + 1), the two
  *          zero points (T), the input and the output (N of T each), a sum
  *          (8 bytes) and a count (4 bytes) for score(sum, count), and two
- *          scales (4 raw bytes each) for the builder.
+ *          scales (4 raw bytes each) for the builder, then a wide count
+ *          (8 bytes) for the score of the sum continued over the values.
  *
  * The contract the C++ needs, which the decoding enforces: float deltas,
  * scales and rates bounded as above, so that no product reaches infinity
@@ -805,6 +806,11 @@ void reconstruction(ByteReader& br)
     tinymind::QReconstructionError<T> built = {0, 0, 0};
     const bool ok = tinymind::buildQReconstructionError<T>(scales[0], zx, scales[1], zy, built);
     emitU32(ok ? static_cast<uint32_t>(built.multiplier) : 0u);
+    const uint64_t wideLow = br.u32();
+    const uint64_t wideHigh = br.u32();
+    const uint64_t total = model.squaredError(x, y, N, (high << 32) | low);
+    emitU64(total);
+    emitU32(tinymind::QReconstructionError<T>::score(total, (wideHigh << 32) | wideLow));
 }
 
 typedef void (*Config)(ByteReader&);

@@ -5,8 +5,8 @@
 // what the head returned and FNV-1a hashes of every parameter and every output
 // (raw bits for the Q formats, IEEE bits for the floats). The ranges are
 // chosen to reach the softmax's zero below -6, the exp table's interpolation,
-// wrapping sums in Q8.8 and prototype differences and distances beyond the
-// format. No float softmax: glibc
+// logits, steps, weights and sums beyond the format (DenseHead limits them)
+// and prototype differences and distances beyond it. No float softmax: glibc
 // changed expf between 2.39 and 2.41, and the Rust side calls the same expf.
 // tests/golden/head/stdout.txt is this program's output, and
 // tests/head_sweep.rs computes the same in Rust.
@@ -55,6 +55,7 @@ static Q31_1 q31(const int32_t raw)
     v.setValue(raw);
     return v;
 }
+typedef tinymind::QValue<1, 15, true> Q1_15;
 typedef tinymind::QValue<16, 16, true, tinymind::RoundUpPolicy> Q16RoundUp;
 typedef tinymind::QValue<8, 8, true, tinymind::RoundUpPolicy> Q8RoundUp;
 typedef tinymind::QValue<8, 8, true, tinymind::TruncatePolicy, tinymind::MinMaxSaturatePolicy> Q8Saturating;
@@ -109,6 +110,24 @@ struct VT<Q8Saturating>
 };
 
 template<>
+struct VT<Q31_1>
+{
+    static const int32_t ONE = 1 << 1;
+    static Q31_1 make(const int32_t raw) { return q31(raw); }
+    static uint64_t bits(const Q31_1& v) { return static_cast<uint64_t>(static_cast<int64_t>(v.getValue())); }
+    static const char* name() { return "q31.1"; }
+};
+
+template<>
+struct VT<Q1_15>
+{
+    static const int32_t ONE = 1 << 15;
+    static Q1_15 make(const int32_t raw) { Q1_15 v; v.setValue(static_cast<int16_t>(raw)); return v; }
+    static uint64_t bits(const Q1_15& v) { return static_cast<uint64_t>(static_cast<int64_t>(v.getValue())); }
+    static const char* name() { return "q1.15"; }
+};
+
+template<>
 struct VT<double>
 {
     static const int32_t ONE = 1 << 16;
@@ -126,7 +145,7 @@ struct VT<float>
     static const char* name() { return "f32"; }
 };
 
-// Inputs anywhere in the format, for the prototype heads.
+// Values anywhere in the format.
 static const int32_t ANY = 0;
 
 // A value in [-units, units], in raw steps, or any value of the format for ANY.
@@ -175,15 +194,16 @@ static uint32_t hashHead(const HeadType& head)
     return hash;
 }
 
-// lr is in raw steps; inputUnits bounds the embedding.
-template<typename V, size_t IN, size_t OUT, typename Loss>
+// lr is in raw steps; inputUnits bounds the embedding, WeightUnits the initial
+// weights and the targets that are not one-hot.
+template<typename V, size_t IN, size_t OUT, typename Loss, int WeightUnits = 1>
 static void denseRun(const char* const loss, const uint32_t seed, const int32_t inputUnits, const int32_t lrRaw)
 {
     typedef tinymind::DenseHead<V, IN, OUT, Loss> HeadType;
     gState = seed;
     HeadType head;
     std::printf("dense %s %s %zux%zu zero %08x\n", VT<V>::name(), loss, IN, OUT, hashHead<HeadType, IN, OUT, V>(head));
-    head.template initializeWeights<WeightDraw<V, 1> >();
+    head.template initializeWeights<WeightDraw<V, WeightUnits> >();
     std::printf("dense init %08x\n", hashHead<HeadType, IN, OUT, V>(head));
 
     const V rate = VT<V>::make(lrRaw);
@@ -207,7 +227,7 @@ static void denseRun(const char* const loss, const uint32_t seed, const int32_t 
             V targets[OUT];
             for (size_t o = 0; o < OUT; ++o)
             {
-                targets[o] = value<V>(1);
+                targets[o] = value<V>(WeightUnits);
             }
             V logits[OUT];
             V deltas[OUT];
@@ -482,6 +502,40 @@ int main()
     denseRun<double, 8, 4, SoftmaxCrossEntropyHeadLoss<double> >("sce", 7u, 3, 1 << 13);
     denseRun<double, 8, 4, SquaredErrorHeadLoss<double> >("se", 8u, 3, 1 << 11);
     denseRun<float, 8, 4, SquaredErrorHeadLoss<float> >("se", 9u, 3, 1 << 11);
+
+    // Weights, inputs and targets anywhere in the format: most logits, steps and
+    // weights do not fit it.
+    denseRun<Q16, 8, 4, SoftmaxCrossEntropyHeadLoss<Q16>, ANY>("sce any", 36u, ANY, 1 << 13);
+    denseRun<Q16, 8, 4, SquaredErrorHeadLoss<Q16>, ANY>("se any", 37u, ANY, 1 << 4);
+    denseRun<Q8, 4, 3, SoftmaxCrossEntropyHeadLoss<Q8>, ANY>("sce any", 38u, ANY, 1 << 5);
+    denseRun<Q8, 4, 3, SquaredErrorHeadLoss<Q8>, ANY>("se any", 39u, ANY, 1 << 2);
+    denseRun<Q16RoundUp, 4, 3, SquaredErrorHeadLoss<Q16RoundUp>, ANY>("se any", 40u, ANY, 1 << 4);
+    denseRun<Q8RoundUp, 4, 3, SquaredErrorHeadLoss<Q8RoundUp>, ANY>("se any", 41u, ANY, 1 << 2);
+    denseRun<Q8Saturating, 4, 3, SquaredErrorHeadLoss<Q8Saturating>, ANY>("se any", 42u, ANY, 1 << 2);
+    denseRun<Q8Saturating, 4, 3, SquaredErrorHeadLoss<Q8Saturating> >("se", 43u, 8, 1 << 6);
+    denseRun<Q31_1, 8, 3, SquaredErrorHeadLoss<Q31_1>, ANY>("se any", 44u, ANY, 1);
+    // Q1.15 has no 1.0: the class's target is its largest value.
+    denseRun<Q1_15, 4, 3, SquaredErrorHeadLoss<Q1_15>, ANY>("se any", 45u, ANY, 1 << 12);
+    // More products than 32 bits are sure to hold.
+    denseRun<Q8, 600, 2, SquaredErrorHeadLoss<Q8>, ANY>("se any", 46u, ANY, 1 << 2);
+    // A rate at which the rounding of each gradient shows.
+    denseRun<Q8RoundUp, 4, 3, SquaredErrorHeadLoss<Q8RoundUp> >("se", 47u, 8, 1 << 6);
+    // The largest products of Q31.1 leave even 64 bits: class 0's sum stops at
+    // the end and then comes back below class 1's, although the exact one is
+    // larger.
+    {
+        const Q31_1 l = q31(INT32_MIN);
+        const Q31_1 h = q31(INT32_MAX);
+        const Q31_1 z = q31(0);
+        const Q31_1 weights[12] = {l, l, l, l, l, h, l, l, l, q31(-2), z, z};
+        const Q31_1 biases[2] = {z, z};
+        const Q31_1 input[6] = {l, l, l, l, l, l};
+        Q31_1 logits[2];
+        tinymind::DenseHead<Q31_1, 6, 2, SquaredErrorHeadLoss<Q31_1> > head;
+        head.loadWeights(weights, biases);
+        head.forward(input, logits);
+        std::printf("dense sum limit pred %zu logits %08x\n", head.predict(input), hashValues(logits, 2, FNV_OFFSET));
+    }
 
     softmaxRun<Q16, 5>(10u, 10);
     softmaxRun<Q8, 5>(11u, 10);

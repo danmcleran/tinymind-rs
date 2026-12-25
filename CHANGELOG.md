@@ -7,6 +7,12 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- `int8::QReconstructionError::add_squared_error` and `score_total` score a clip
+  of any number of windows by its mean squared error: a running total that stops
+  at the end of 64 bits, and a score that takes a 64-bit count.
+
 ### Changed
 
 - `int8::QFft1D` no longer compiles for more than 2<sup>31</sup> values, nor
@@ -78,6 +84,27 @@ break the API).
   wider than 33,025. The sum behind a score could wrap, and the best match then
   got the lowest score. It is now held at the ends of the 32-bit range, as the
   linear layers' sums are. Smaller layers give the same results as before.
+- `head::DenseHead` works for inputs and parameters anywhere in a Q format's
+  range.
+  - `predict` finds the largest logit also when it does not fit the format. It
+    used to wrap: in Q8.8 a logit of 200 became -56, and another class won.
+  - `forward` and `backward` return the end of the format's range for a value
+    beyond it, also when only a part of the sum is.
+  - A training step limits each product and each new weight and bias to the
+    range. One that wrapped moved the parameter away from the target.
+  - `train_class` in a format without a 1.0, such as Q1.15, has the largest
+    value as its target. It was -1.0.
+
+  Results that fitted the format are unchanged, and so are `f32` and `f64`.
+  In Q16.16 with 32 inputs and 6 classes, a training step takes 22% more cycles
+  on a Cortex-M4F, 16% more on a Cortex-M0+ and 33% more on a Cortex-M7, and a
+  prediction 27%, 13% and 37% more; the image is 1 to 2 KB smaller.
+  tinymind (C++) has the same fix since its #428.
+- `int8::QReconstructionError` for inputs whose squared error does not fit 64
+  bits, which takes more than 2<sup>25</sup> `i16` or 2<sup>33</sup> `i8` values.
+  The sum wrapped, so an anomaly could get a low score; it now stops at the end.
+  `score` also counted no more than 2<sup>32</sup> values. tinymind (C++) has the
+  same fix since its #425.
 - `head::PrototypeHead` works for inputs anywhere in a Q format's range.
   - `predict` finds the nearest class however large the distances are. They were
     summed in the format itself, where a large one wrapped, could come out

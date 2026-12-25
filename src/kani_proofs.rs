@@ -1794,6 +1794,46 @@ mod head {
         assert!(i64::from(error.raw()) == (squares / 2).min(i64::from(i16::MAX)));
     }
 
+    /// A logit's sum is exact, so two of them compare as the true logits do,
+    /// and the logit is that sum or the nearest end of Q8.8.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn limited_dot_is_exact_or_the_nearest_end_q8_8() {
+        let start = any_q8_8();
+        let (a, b) = ([any_q8_8(), any_q8_8()], [any_q8_8(), any_q8_8()]);
+        let product = |i: usize| (i32::from(a[i].raw()) * i32::from(b[i].raw())) >> 8;
+        // Three values below 2^23 each.
+        let exact = i64::from(i32::from(start.raw()) + product(0) + product(1));
+        let pairs = a.iter().copied().zip(b.iter().copied());
+        let dot = Q8_8::dot_sum::<2>(start, pairs);
+        assert!(dot.0 == exact && dot.1.raw() == 0);
+        let expected = exact.clamp(i64::from(i16::MIN), i64::from(i16::MAX));
+        assert!(i64::from(Q8_8::from_dot_sum(dot).raw()) == expected);
+    }
+
+    /// `delta * input` of an SGD step is the floored product, or the nearest
+    /// end of Q8.8.
+    #[kani::proof]
+    fn limited_product_is_exact_or_the_nearest_end_q8_8() {
+        let (a, b) = (any_q8_8(), any_q8_8());
+        let exact = (i64::from(a.raw()) * i64::from(b.raw())) >> 8;
+        let expected = exact.clamp(i64::from(i16::MIN), i64::from(i16::MAX));
+        assert!(i64::from(a.limited_product(b).raw()) == expected);
+    }
+
+    /// A parameter moves by `rate * gradient` rounded to nearest, ties away
+    /// from zero, and stops at the ends of Q8.8.
+    #[kani::proof]
+    fn limited_step_is_exact_or_the_nearest_end_q8_8() {
+        let (parameter, rate, gradient) = (any_q8_8(), any_q8_8(), any_q8_8());
+        let product = i64::from(rate.raw()) * i64::from(gradient.raw());
+        let magnitude = (product.abs() + 128) >> 8;
+        let change = if product < 0 { -magnitude } else { magnitude };
+        let expected =
+            (i64::from(parameter.raw()) + change).clamp(i64::from(i16::MIN), i64::from(i16::MAX));
+        assert!(i64::from(parameter.limited_step(rate, gradient).raw()) == expected);
+    }
+
     /// Both distances are exact, or Q8.8's largest value when they do not fit.
     #[kani::proof]
     #[kani::unwind(3)]

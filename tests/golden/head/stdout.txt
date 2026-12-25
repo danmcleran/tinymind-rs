@@ -269,70 +269,70 @@ dense loaded 5d4f5b51 cleared d9ab7825 pred 0
 dense q8.8 se 4x3 zero d9ab7825
 dense init 23fccc9c
 step 0 class 0 pred 1 head e2617193 in 9f000c12
-step 1 class 3 pred 1 head 7a34ee3a in 0b2ae445
-step 2 class 3 pred 2 head cb2f1efd in 0b2ae445
-step 3 class 2 pred 1 head 51235f6d in cf02941e
-step 4 class 0 pred 2 head 78cf1739 in 730fc8bf
-step 5 parts logits 265040bd deltas 118088cf pred 1 head 49d72614 in e546df14
-step 6 class 2 pred 1 head 0c912c4c in 0b2ae445
-step 7 class 1 pred 1 head 4ea7ae63 in 602b0708
-step 8 parts logits cce48ba3 deltas a9cde886 pred 0 head 3dacb552 in 985b5c4d
-step 9 class 0 pred 2 head 3a37625e in 0b2ae445
-step 10 parts logits 48d3c8af deltas 2038142c pred 2 head a3d07c46 in 11f71442
-step 11 class 2 pred 1 head b270b42c in 0b2ae445
-step 12 class 1 pred 1 head f10975f7 in 9ed858b9
-step 13 class 2 pred 0 head 686a9c01 in d690fe6e
-step 14 class 1 pred 2 head 07f78f8a in 022cb8b7
-step 15 parts logits 49a425fe deltas 0e9bbfce pred 1 head 92a30ba7 in 6941c0e1
-step 16 class 2 pred 0 head 1956ecc2 in 0b6f7233
-step 17 class 0 pred 0 head 585a51de in 10d421f0
-step 18 class 0 pred 2 head d9af5f53 in 4a702762
-step 19 class 2 pred 1 head 44216ee9 in 0b2ae445
-step 20 class 1 pred 2 head 4734aa96 in 0b2ae445
-step 21 parts logits 89760596 deltas 9def8e6f pred 1 head 52777c84 in 0de84364
-step 22 class 3 pred 1 head fd7657f8 in c47095e4
-step 23 parts logits ef358147 deltas feeb250c pred 1 head 839f3969 in 4463a4be
-step 24 class 2 pred 1 head 8026d905 in 3340f471
-step 25 class 1 pred 0 head 1c795b72 in 0b2ae445
-step 26 class 2 pred 1 head 6d4ad213 in 00751105
-step 27 class 2 pred 0 head b7654b1e in aef544f0
-step 28 class 0 pred 0 head 3d10af5e in 05fb0999
-step 29 parts logits 8c98005f deltas b2c691b4 pred 1 head 6303f4f2 in a1ad4a18
-step 30 class 2 pred 1 head 46d7a578 in 34a0fbbe
-step 31 parts logits 3bd4b211 deltas c5e5d435 pred 2 head 48142312 in c43b7b5b
-step 32 class 1 pred 1 head ace30de5 in 0ddfc578
-step 33 class 2 pred 1 head e5b03414 in 0b2ae445
-step 34 parts logits 6b1013a1 deltas b214e3fb pred 1 head eb006e26 in 0d5944bb
-step 35 class 0 pred 0 head 9a3270c1 in 4ef605e0
-step 36 parts logits 44ddb4e5 deltas 63b7c418 pred 1 head 4d2a6af3 in dd7e1161
-step 37 class 2 pred 2 head 266bc532 in 0b2ae445
-step 38 class 1 pred 2 head 005fca1e in aee4e1ba
-step 39 class 2 pred 0 head 1e371afe in 0b2ae445
-step 40 class 2 pred 0 head b6ad46ee in 029d5170
-step 41 class 3 pred 2 head 21f8bf7f in 68113eb2
-step 42 parts logits e9526938 deltas a8421990 pred 2 head 5c3f7ae5 in 46e0ba7e
-step 43 class 1 pred 0 head cbc41092 in 823a055c
-step 44 class 1 pred 0 head 6d1e9834 in 0b2ae445
-step 45 parts logits 76f00c91 deltas 16edf30e pred 2 head 1a627cfc in e68b65cb
-step 46 parts logits e977c9e4 deltas 2310a579 pred 2 head 85bbaa62 in 45f856b9
-step 47 class 1 pred 2 head e4e9d420 in c2d5a4e6
-step 48 class 1 pred 2 head 6a0ddee1 in 856b43ad
-step 49 class 1 pred 1 head e9c3c191 in 0b2ae445
-step 50 class 3 pred 0 head d5ff8f85 in d8a92016
-step 51 class 0 pred 2 head a9dfccaf in a5b2d543
-step 52 class 1 pred 2 head 502ce69a in d0dc3535
-step 53 class 1 pred 1 head e30c596b in 0b2ae445
-step 54 parts logits 8fd2f3b2 deltas 50673872 pred 1 head c96b6ce9 in 37eb658f
-step 55 class 2 pred 0 head fae288b6 in 0b2ae445
-step 56 class 2 pred 1 head 4e8138e0 in 6142b9a5
-step 57 parts logits 35c01fbb deltas bc49fbcc pred 0 head 76b6134d in 998a3a69
-step 58 class 3 pred 0 head 5a48a458 in 2d5c9387
-step 59 class 2 pred 2 head e438d4fe in cb3644b3
-step 60 class 1 pred 0 head 39b67ddd in 0b2ae445
-step 61 parts logits f6427d7e deltas 19db9d7c pred 0 head 2e51f9a8 in 35be0cbe
-step 62 class 3 pred 2 head 9371fce9 in 0b2ae445
-step 63 class 0 pred 2 head 93591597 in 4005ccb2
-dense loaded 93591597 cleared d9ab7825 pred 0
+step 1 class 3 pred 1 head 0d85e761 in 0b2ae445
+step 2 class 3 pred 1 head 3a1f1509 in 0b2ae445
+step 3 class 2 pred 2 head 01a95519 in c34e7409
+step 4 class 0 pred 2 head 20836943 in 6a0b2735
+step 5 parts logits 45742d7d deltas 8639f7ec pred 2 head 2c47f15d in ce089989
+step 6 class 2 pred 0 head ba4cca09 in 0b2ae445
+step 7 class 1 pred 0 head e3648afb in c34e7409
+step 8 parts logits 23dc0bbf deltas 34292452 pred 2 head aa04129f in 32a40a35
+step 9 class 0 pred 1 head a61c750b in 0b2ae445
+step 10 parts logits 7e2506fc deltas 53f7f3d5 pred 0 head f14fc1ca in 6a0b2735
+step 11 class 2 pred 2 head 1db5da79 in 0b2ae445
+step 12 class 1 pred 2 head ac1c31af in c34e7409
+step 13 class 2 pred 1 head 9baf11ef in dc6c43b5
+step 14 class 1 pred 0 head 4524d8f5 in 62e12c09
+step 15 parts logits 0ac79bf2 deltas 3cb68554 pred 0 head 592d2d12 in 001e575d
+step 16 class 2 pred 0 head b6190ba7 in 22542789
+step 17 class 0 pred 1 head a68d05df in 89295cb5
+step 18 class 0 pred 0 head 43c481bb in 75d133e1
+step 19 class 2 pred 0 head 1df81683 in 0b2ae445
+step 20 class 1 pred 1 head 54a8fce1 in 0b2ae445
+step 21 parts logits 6b982f15 deltas 97bd2599 pred 2 head 6a59dda5 in 75d133e1
+step 22 class 3 pred 2 head 2afc7209 in 62e12c09
+step 23 parts logits 4d7d875a deltas 2cf44644 pred 2 head b6623524 in 76dbf40d
+step 24 class 2 pred 2 head b5be5af7 in 62e12c09
+step 25 class 1 pred 0 head d6e54c70 in 0b2ae445
+step 26 class 2 pred 2 head 5880eec0 in 62e12c09
+step 27 class 2 pred 1 head a68392a6 in c34e7409
+step 28 class 0 pred 1 head 4f9693cd in eac50661
+step 29 parts logits b4bbad2f deltas 2b683cf5 pred 0 head 7a1fa442 in 3ffc9d61
+step 30 class 2 pred 2 head 02c3ba45 in 001e575d
+step 31 parts logits 4ff34b15 deltas ce93319e pred 2 head d6faed43 in 3e6a16e1
+step 32 class 1 pred 2 head 9e0a2c9d in 001e575d
+step 33 class 2 pred 2 head 0c4c6b85 in 0b2ae445
+step 34 parts logits 1d8b44c3 deltas d2ca4072 pred 1 head 0bade596 in 001e575d
+step 35 class 0 pred 2 head 6baf1ae1 in b154a935
+step 36 parts logits 927b7683 deltas ae2599eb pred 0 head ed5b6c94 in 32a40a35
+step 37 class 2 pred 1 head 07f30004 in 0b2ae445
+step 38 class 1 pred 0 head 3701448e in 30505d68
+step 39 class 2 pred 0 head 047046ef in 0b2ae445
+step 40 class 2 pred 0 head 882c19af in 22542789
+step 41 class 3 pred 2 head 127759b4 in b154a935
+step 42 parts logits 0987a109 deltas a5b5c294 pred 2 head 33f54848 in 3e6a16e1
+step 43 class 1 pred 1 head 86e5f67b in 62e12c09
+step 44 class 1 pred 2 head 28df2fea in 0b2ae445
+step 45 parts logits 12ce978c deltas 6166918c pred 2 head 6c8cbcc7 in ce089989
+step 46 parts logits 29dde5d7 deltas 5035cf5f pred 2 head 104f9ea9 in ce089989
+step 47 class 1 pred 1 head 305f0aeb in 5d091b35
+step 48 class 1 pred 1 head 69942abd in 89295cb5
+step 49 class 1 pred 2 head 113016a6 in 0b2ae445
+step 50 class 3 pred 2 head 3c8a000e in 22542789
+step 51 class 0 pred 0 head b3b4abb0 in 32a40a35
+step 52 class 1 pred 0 head 03c54d7a in 76dbf40d
+step 53 class 1 pred 1 head 8b8255e7 in 0b2ae445
+step 54 parts logits 62c13ba7 deltas 5b6ebf80 pred 1 head a6b26573 in 3e6a16e1
+step 55 class 2 pred 1 head ba280a8b in 0b2ae445
+step 56 class 2 pred 0 head 5ec421b9 in 22542789
+step 57 parts logits b4bbad2f deltas 152bf8c6 pred 0 head ff7db935 in 6a0b2735
+step 58 class 3 pred 0 head 3f2014cb in 22542789
+step 59 class 2 pred 0 head d1d2c60f in 76dbf40d
+step 60 class 1 pred 0 head 2d659940 in 0b2ae445
+step 61 parts logits e444cb83 deltas 2f142baf pred 2 head b4f857d4 in b154a935
+step 62 class 3 pred 2 head 1b6ff51e in 0b2ae445
+step 63 class 0 pred 0 head 0ab4e485 in c34e7409
+dense loaded 0ab4e485 cleared d9ab7825 pred 0
 dense q8.8 sce 1x1 zero 69691905
 dense init 35f86011
 step 0 class 0 pred 0 head 35f86011 in 9be17165
@@ -601,6 +601,811 @@ step 61 class 4 pred 3 head f730469e in c61a3378
 step 62 class 2 pred 3 head 5884d16c in fde5a970
 step 63 class 4 pred 3 head 17ac3884 in 6b604fb2
 dense loaded 17ac3884 cleared cb5a1845 pred 0
+dense q16.16 sce any 8x4 zero cb5a1845
+dense init 6a9aa717
+step 0 class 0 pred 0 head 3232ae61 in e40ece54
+step 1 class 1 pred 3 head d3c9bd07 in 21a96149
+step 2 class 3 pred 3 head 0888c4f3 in dfde6ac5
+step 3 class 0 pred 2 head 1862c504 in 08b0cbd1
+step 4 class 3 pred 0 head cd508c3d in 53474a3a
+step 5 class 4 pred 0 head ec85312d in 2706757c
+step 6 class 1 pred 3 head fb7e10ec in ff06a423
+step 7 class 2 pred 1 head de17d0fe in dfde6ac5
+step 8 class 1 pred 2 head bc2f33b6 in dfde6ac5
+step 9 class 0 pred 3 head ad5fd3e7 in 32ebe45b
+step 10 parts logits 2a9e29b5 deltas 9a19db91 pred 3 head d9545472 in 3e01cca5
+step 11 parts logits ee2c97b5 deltas f237ead6 pred 0 head 0058fe62 in 7a8051e5
+step 12 class 0 pred 0 head 356f98e3 in 4fcfdb8a
+step 13 class 1 pred 3 head a5c09c33 in dfde6ac5
+step 14 parts logits 4dc93d75 deltas 1832eeb4 pred 0 head b3d3343f in 9a907b25
+step 15 class 4 pred 3 head ea7a6209 in dfde6ac5
+step 16 class 3 pred 1 head 35351900 in dfde6ac5
+step 17 parts logits 51460535 deltas cc85b2d4 pred 1 head da892d0d in 0234a525
+step 18 class 2 pred 3 head 39888861 in 19d40183
+step 19 parts logits 8d0b46f5 deltas ab237032 pred 2 head 0470a2f3 in 29cdc5e5
+step 20 parts logits ee2c97b5 deltas c321413e pred 0 head 53a7721b in dc057325
+step 21 class 2 pred 3 head 42588d20 in 3b2c2a26
+step 22 class 4 pred 1 head ee8c698b in dfde6ac5
+step 23 class 3 pred 0 head f026c1f7 in dfde6ac5
+step 24 class 2 pred 1 head d4219be7 in dfde6ac5
+step 25 class 1 pred 0 head f5b771f3 in 0439920d
+step 26 class 1 pred 1 head 88cd0905 in 332e6eb8
+step 27 class 2 pred 3 head 78de0800 in e5d2d0a1
+step 28 class 0 pred 2 head 99b8d982 in 97266015
+step 29 class 0 pred 1 head 358eb126 in dfde6ac5
+step 30 class 3 pred 1 head bb6e03e4 in 07ece7dc
+step 31 parts logits 75198035 deltas 9af09e75 pred 0 head 19d6a398 in c0f37825
+step 32 class 3 pred 1 head 527f776b in dfde6ac5
+step 33 parts logits e81f2a35 deltas 627ed345 pred 2 head 59717c28 in f7157025
+step 34 parts logits b6fe7375 deltas 2c75da26 pred 2 head 199f482e in 3b0da865
+step 35 parts logits 8d0b46f5 deltas 8f2d2c51 pred 2 head 9cc59cc9 in 3e01cca5
+step 36 parts logits bdb44f35 deltas 5773432d pred 3 head 06674454 in 870282e5
+step 37 class 4 pred 0 head 2e86bdfb in 5a92252f
+step 38 class 2 pred 1 head 9496e4a6 in 172809f4
+step 39 class 3 pred 3 head b575c575 in c78afbac
+step 40 class 2 pred 1 head 672fc438 in 0bb57801
+step 41 class 4 pred 0 head acdfc5dc in b547bb15
+step 42 class 3 pred 1 head 10d172d8 in dfde6ac5
+step 43 class 4 pred 2 head a1a43a2e in 9d9664f4
+step 44 class 2 pred 3 head a9a8c6bb in 63310bec
+step 45 parts logits 30b9f935 deltas 7f58571a pred 1 head 225d91c1 in b3603ea5
+step 46 parts logits fdb2da75 deltas 2499e42e pred 3 head cc7fd719 in 9cb28d65
+step 47 parts logits b6fe7375 deltas e6b4994d pred 2 head 42f7c875 in c0f37825
+step 48 parts logits ee2c97b5 deltas fd1fa8de pred 1 head 0b8d63e2 in 058aa6a5
+step 49 class 3 pred 0 head c8bf978f in 1b493478
+step 50 parts logits 30b9f935 deltas 01b533e6 pred 1 head de80c355 in 0fbb71a5
+step 51 class 1 pred 0 head 6adef30c in 8f0b9ba0
+step 52 class 3 pred 2 head ee581444 in 36c71c83
+step 53 class 0 pred 2 head a1ab8f1d in 3f500f7b
+step 54 class 4 pred 1 head 8612829b in 29fc28e4
+step 55 class 1 pred 2 head 7fa498bc in 74f697dd
+step 56 class 1 pred 0 head d76c0963 in dfde6ac5
+step 57 class 2 pred 2 head a2ac6328 in e6859233
+step 58 class 3 pred 1 head 64d6115e in dfde6ac5
+step 59 class 3 pred 0 head 7885da89 in 27c64de2
+step 60 class 2 pred 2 head 7885da89 in dfde6ac5
+step 61 class 1 pred 0 head e2674814 in dfde6ac5
+step 62 class 1 pred 3 head 706e8f9f in b478baf2
+step 63 class 0 pred 1 head 31c44112 in dfde6ac5
+dense loaded 31c44112 cleared cb5a1845 pred 0
+dense q16.16 se any 8x4 zero cb5a1845
+dense init 01d7f91b
+step 0 class 0 pred 1 head 45c26510 in dfde6ac5
+step 1 parts logits 96640c75 deltas ba069a37 pred 1 head 239684fb in 2f398525
+step 2 parts logits f00b1ef5 deltas 2d52c0a2 pred 3 head 063347f7 in 8834b4e5
+step 3 class 1 pred 3 head b8e82958 in e7c5b3e5
+step 4 class 0 pred 2 head da5884b6 in b977e065
+step 5 class 4 pred 2 head feb31aa6 in dfde6ac5
+step 6 class 4 pred 1 head 6d98a0c6 in 2d3f33a5
+step 7 parts logits de4eb635 deltas 8ad4704e pred 3 head de6e153b in c0f37825
+step 8 parts logits bdb44f35 deltas f8a78dc7 pred 3 head d5fc7e6e in 40575a65
+step 9 class 3 pred 0 head 0e477113 in 8e1991a5
+step 10 class 3 pred 2 head eff500ee in dfde6ac5
+step 11 class 2 pred 1 head bf2f4fd2 in 870282e5
+step 12 class 4 pred 0 head f9145b5b in dfde6ac5
+step 13 class 1 pred 2 head ec588a4e in f71e0365
+step 14 class 0 pred 3 head bc7a8efb in 8e1991a5
+step 15 class 1 pred 0 head 5f20bfd3 in a10de5a5
+step 16 class 1 pred 1 head 788f8041 in dfde6ac5
+step 17 parts logits 5931f9f5 deltas b7de25c2 pred 3 head 7b102af2 in 4a618a65
+step 18 class 3 pred 1 head 6704cdec in dfde6ac5
+step 19 class 3 pred 0 head 2265be32 in 3d1e2be5
+step 20 class 0 pred 2 head 91fc9558 in dfde6ac5
+step 21 parts logits b6fe7375 deltas 2a6deab9 pred 2 head 4d26f71a in b977e065
+step 22 class 2 pred 2 head 0514f49f in a937a4a5
+step 23 parts logits 8d0b46f5 deltas 15d3c0da pred 0 head db2e8364 in f71e0365
+step 24 parts logits 51460535 deltas b6d3902d pred 0 head f8db46d5 in 870282e5
+step 25 class 3 pred 3 head 1d44fa65 in e7c5b3e5
+step 26 parts logits b6fe7375 deltas eef3e3db pred 2 head 3c9478f9 in b977e065
+step 27 class 1 pred 2 head a32adf1c in dfde6ac5
+step 28 class 4 pred 0 head 242e6e5d in 8e1991a5
+step 29 class 3 pred 2 head 9b797d0c in b977e065
+step 30 parts logits 4dc93d75 deltas 7fb7eed0 pred 0 head c0d0f98b in 68dd1625
+step 31 class 3 pred 2 head ce997bcb in dfde6ac5
+step 32 class 4 pred 3 head e88d075b in 47b03a65
+step 33 class 4 pred 2 head e581986b in b977e065
+step 34 class 4 pred 1 head 478a10a0 in dfde6ac5
+step 35 parts logits ee2c97b5 deltas d0ecbb53 pred 1 head b3e96fb9 in 47b03a65
+step 36 class 2 pred 0 head 04258908 in dfde6ac5
+step 37 class 0 pred 0 head 0e4a6285 in f71e0365
+step 38 class 0 pred 1 head 466f5825 in dfde6ac5
+step 39 class 0 pred 2 head f9955695 in 47b03a65
+step 40 class 0 pred 2 head e7e97976 in dfde6ac5
+step 41 parts logits 2a9e29b5 deltas 631d91f2 pred 3 head 3d51ba4f in 8e1991a5
+step 42 class 2 pred 0 head 924dbf4a in 870282e5
+step 43 parts logits 2a9e29b5 deltas adb75b82 pred 0 head ec95b80a in 8e1991a5
+step 44 class 0 pred 1 head 63099af2 in dfde6ac5
+step 45 class 1 pred 1 head 20f13f3d in dfde6ac5
+step 46 class 2 pred 0 head 5b13d2ab in 870282e5
+step 47 parts logits 2a9e29b5 deltas ee2c97b5 pred 1 head 7bbcac71 in 8e1991a5
+step 48 parts logits 4dc93d75 deltas 54c8988b pred 0 head ab7bac95 in 4f2cbb25
+step 49 class 4 pred 2 head d7131fa6 in b977e065
+step 50 class 1 pred 1 head 9af656d9 in dfde6ac5
+step 51 parts logits 2a9e29b5 deltas d42e3ea1 pred 2 head 10499c39 in f7d569e5
+step 52 class 1 pred 0 head 899b4730 in dfde6ac5
+step 53 class 2 pred 3 head 57575b3e in dfde6ac5
+step 54 parts logits b6fe7375 deltas ea7cf3b5 pred 2 head 682a02d7 in a937a4a5
+step 55 class 0 pred 2 head cd154140 in b977e065
+step 56 parts logits ee2c97b5 deltas 14bb6d4f pred 1 head 378091cd in 2d3f33a5
+step 57 parts logits 5931f9f5 deltas b6fe7375 pred 0 head 89f8129d in ea0e9be5
+step 58 class 2 pred 0 head bedfcffc in a10de5a5
+step 59 class 3 pred 0 head 0ff9be2d in dfde6ac5
+step 60 class 3 pred 0 head 00ff5cbe in dfde6ac5
+step 61 class 0 pred 2 head 3694fcad in dfde6ac5
+step 62 class 3 pred 2 head 76f5c09f in 8e1991a5
+step 63 class 0 pred 3 head c2cee04a in ea0e9be5
+dense loaded c2cee04a cleared cb5a1845 pred 0
+dense q8.8 sce any 4x3 zero d9ab7825
+dense init 32742292
+step 0 class 2 pred 0 head 4f01f5e0 in 0b2ae445
+step 1 class 3 pred 2 head 4a7d8448 in dcd5d060
+step 2 class 3 pred 2 head a37ec894 in 0b2ae445
+step 3 class 3 pred 1 head 10b57d24 in c196aff3
+step 4 class 0 pred 2 head 7516b6a4 in 0b2ae445
+step 5 parts logits e444cb83 deltas c4249ddd pred 1 head d55930d8 in 22542789
+step 6 class 1 pred 1 head ee516d92 in 0b2ae445
+step 7 class 3 pred 1 head 54fc4ebc in f81602f3
+step 8 class 2 pred 2 head 8149a716 in e77894dd
+step 9 class 1 pred 2 head ffd15860 in 2279a386
+step 10 class 2 pred 0 head 3ae07e19 in 75930bce
+step 11 class 3 pred 2 head 5dd318ee in 0b2ae445
+step 12 class 3 pred 1 head c2285f9b in 0b2ae445
+step 13 class 2 pred 2 head 7b0abc06 in 7e552941
+step 14 parts logits e444cb83 deltas 0d40d3a5 pred 0 head 22101013 in dc6c43b5
+step 15 class 2 pred 1 head 8c8633a4 in 0b2ae445
+step 16 class 3 pred 0 head 3300a274 in 93ee3575
+step 17 class 1 pred 2 head a8bf0520 in 79db006f
+step 18 class 1 pred 1 head a8bf0520 in 0b2ae445
+step 19 class 3 pred 0 head 63b36a5d in 0b2ae445
+step 20 parts logits fa43d503 deltas be53ce86 pred 2 head f0a732a3 in c34e7409
+step 21 parts logits 2f142baf deltas 4e3fa564 pred 2 head 5df6750b in 6a0b2735
+step 22 class 1 pred 1 head 8ef0e733 in bb3f1aa9
+step 23 class 3 pred 2 head c6658728 in 0b92d06f
+step 24 class 1 pred 0 head ba1dd930 in 0b2ae445
+step 25 class 2 pred 0 head aabac60a in 1ad07048
+step 26 class 0 pred 0 head 92d588b8 in 0b2ae445
+step 27 class 2 pred 1 head 33256e06 in d2ff78c5
+step 28 parts logits 553c8b5b deltas 8570b1e9 pred 0 head a096d408 in c34e7409
+step 29 class 2 pred 1 head e53cae94 in 0deae04b
+step 30 class 0 pred 2 head ad742c55 in f69af186
+step 31 class 3 pred 0 head a8f5a840 in 1c417312
+step 32 class 2 pred 0 head c940c59e in 3113773c
+step 33 class 0 pred 0 head 06578601 in f9c74381
+step 34 class 3 pred 0 head 50b11c68 in 0b2ae445
+step 35 parts logits fa43d503 deltas 4ed80060 pred 0 head a4bf9f2d in 001e575d
+step 36 class 3 pred 0 head 5812cb52 in 0b2ae445
+step 37 class 0 pred 0 head b3a6d1a9 in 9afe3f7c
+step 38 parts logits fa43d503 deltas d95a0792 pred 0 head 7e775f8f in 89295cb5
+step 39 parts logits 29dde5d7 deltas 0871ba28 pred 1 head afc0b299 in ce089989
+step 40 parts logits 81249983 deltas 43c388ea pred 1 head 1094cd59 in 001e575d
+step 41 class 1 pred 0 head 2479f652 in 9e8bce9c
+step 42 class 0 pred 1 head b9169f6a in cc295506
+step 43 class 0 pred 0 head b9169f6a in 0b2ae445
+step 44 parts logits 81249983 deltas 0eeff866 pred 1 head 861de424 in c34e7409
+step 45 class 3 pred 0 head 758b406c in 94e18feb
+step 46 class 1 pred 0 head f8698b20 in 74df4668
+step 47 parts logits 81249983 deltas f470f6a0 pred 1 head 9cf00a44 in 5d091b35
+step 48 class 1 pred 0 head 26f36623 in 2a74dfdc
+step 49 class 3 pred 1 head 24f15325 in 6db20c93
+step 50 class 0 pred 1 head 82f420f5 in 4670a577
+step 51 class 2 pred 1 head 69be87b2 in 0b2ae445
+step 52 class 0 pred 1 head 95f1adfd in c625d1b0
+step 53 class 3 pred 1 head 333ba08b in 925bb3fa
+step 54 class 0 pred 1 head 5af28934 in 0b2ae445
+step 55 class 3 pred 1 head 773fbf43 in 0b2ae445
+step 56 class 1 pred 1 head ce13c85c in 7312b09f
+step 57 class 1 pred 0 head ced57bdb in ff466713
+step 58 class 1 pred 0 head 910295e2 in d66bd8ea
+step 59 class 1 pred 0 head 0ac997ef in 0139d2e0
+step 60 class 2 pred 1 head 7a9fb9b0 in 2f72208f
+step 61 class 0 pred 1 head bc0e64e6 in 0b2ae445
+step 62 class 3 pred 2 head f08f846d in 4ffa5b89
+step 63 class 0 pred 0 head 0b640f52 in 21187d2d
+dense loaded 0b640f52 cleared d9ab7825 pred 0
+dense q8.8 se any 4x3 zero d9ab7825
+dense init b513e45f
+step 0 class 0 pred 2 head 96214405 in 0b2ae445
+step 1 class 1 pred 1 head 8e637f4b in 3ffc9d61
+step 2 class 1 pred 0 head 032fddd3 in c34e7409
+step 3 parts logits 81249983 deltas d2567623 pred 1 head dd6e585b in 76dbf40d
+step 4 class 1 pred 0 head 546e7f6b in c34e7409
+step 5 class 2 pred 1 head 50c3ed05 in 0b2ae445
+step 6 class 3 pred 2 head ccf454bb in 75d133e1
+step 7 class 3 pred 2 head 43251add in 75d133e1
+step 8 parts logits e444cb83 deltas d31221a4 pred 0 head bfc19f15 in 5d091b35
+step 9 class 1 pred 0 head b58a2d9b in c34e7409
+step 10 class 2 pred 2 head 2cb5694f in 32a40a35
+step 11 class 3 pred 0 head 233511fd in 6a0b2735
+step 12 class 0 pred 2 head b1b32e44 in 0b2ae445
+step 13 class 2 pred 0 head f43789ca in 74026b16
+step 14 class 1 pred 1 head 958a3510 in 22542789
+step 15 class 1 pred 0 head 1837be2f in 6a0b2735
+step 16 class 0 pred 0 head 9b313781 in 6a0b2735
+step 17 class 1 pred 2 head 3a05d864 in 0b2ae445
+step 18 class 1 pred 1 head 0933d91a in 22542789
+step 19 class 0 pred 1 head 162dfe30 in 22542789
+step 20 class 0 pred 0 head aac761e2 in 75d133e1
+step 21 parts logits 29dde5d7 deltas e2e521fa pred 1 head bf58669c in 75d133e1
+step 22 class 1 pred 1 head 53746a20 in 0b2ae445
+step 23 parts logits b4bbad2f deltas e49b721c pred 1 head 83f8e005 in 22542789
+step 24 parts logits 81249983 deltas 86973d66 pred 1 head 5ca3606d in c6fa3998
+step 25 class 3 pred 2 head 4741b00b in 0b2ae445
+step 26 class 0 pred 0 head 87cba715 in 6a0b2735
+step 27 class 2 pred 1 head 894cc110 in 22542789
+step 28 class 1 pred 1 head 53ea449c in 3ffc9d61
+step 29 class 2 pred 0 head bce580e2 in 3e6a16e1
+step 30 parts logits fce4646a deltas 90fa6310 pred 0 head fb2cd312 in 75d133e1
+step 31 class 0 pred 0 head bb2badb0 in 75d133e1
+step 32 class 1 pred 1 head e8a0c7f2 in 22542789
+step 33 class 2 pred 1 head 07210834 in b154a935
+step 34 class 2 pred 2 head bc544d32 in 76dbf40d
+step 35 class 0 pred 2 head eba9c9c8 in b154a935
+step 36 class 2 pred 1 head f8f2549c in 22542789
+step 37 parts logits 29dde5d7 deltas 5815887b pred 2 head 514e0d4f in 75d133e1
+step 38 class 2 pred 1 head 030717c3 in 22542789
+step 39 class 3 pred 0 head fdf86851 in 0b2ae445
+step 40 parts logits b4bbad2f deltas 776b4387 pred 1 head 7ec71e53 in b154a935
+step 41 class 2 pred 1 head 13838239 in 22542789
+step 42 class 1 pred 1 head 16391b53 in 22542789
+step 43 class 2 pred 2 head 12d6edc9 in 0b2ae445
+step 44 class 0 pred 1 head dcb4467f in 22542789
+step 45 class 1 pred 1 head 46ecf337 in 0b2ae445
+step 46 class 0 pred 2 head bcb4afd1 in 0b2ae445
+step 47 class 2 pred 2 head 74596d53 in 0b2ae445
+step 48 class 3 pred 1 head 176fba75 in 22542789
+step 49 parts logits b4bbad2f deltas a31205d0 pred 1 head d051f8ab in b154a935
+step 50 parts logits 2f142baf deltas e444cb83 pred 2 head caadad9d in 75d133e1
+step 51 parts logits 2f142baf deltas 0aa1681b pred 2 head 0279afb7 in 75d133e1
+step 52 class 2 pred 2 head 862f640f in 75d133e1
+step 53 class 0 pred 1 head dd57af0f in 3e6a16e1
+step 54 class 3 pred 1 head cab326ed in 22542789
+step 55 class 2 pred 1 head 253d136d in 22542789
+step 56 parts logits b4bbad2f deltas e37070b9 pred 1 head fefae969 in 22542789
+step 57 parts logits 81249983 deltas 8aa12779 pred 1 head cd8e281a in 36593247
+step 58 class 3 pred 0 head 648e1174 in ce089989
+step 59 class 0 pred 1 head 6fc01e62 in 0b2ae445
+step 60 class 3 pred 2 head 9e69abc0 in 3e6a16e1
+step 61 class 2 pred 2 head 25743ce6 in 3e6a16e1
+step 62 parts logits ade04522 deltas b7179e87 pred 1 head fc377407 in 001e575d
+step 63 class 3 pred 1 head 29c645a5 in 3e6a16e1
+dense loaded 29c645a5 cleared d9ab7825 pred 0
+dense q16.16 round-up se any 4x3 zero d9ab7825
+dense init f0a85350
+step 0 class 1 pred 1 head 12234f1d in 8d0b46f5
+step 1 class 3 pred 0 head d64790b0 in bdb44f35
+step 2 class 2 pred 0 head a51b4b41 in 0b2ae445
+step 3 class 1 pred 2 head f5dafc50 in 0b2ae445
+step 4 class 1 pred 0 head 2162fbc1 in fdb2da75
+step 5 class 2 pred 1 head 16726060 in 96640c75
+step 6 class 1 pred 2 head 75732488 in 4dc93d75
+step 7 class 2 pred 0 head d12896e0 in bdb44f35
+step 8 parts logits 27626439 deltas 7c1f8d4e pred 0 head 0c749464 in fdb2da75
+step 9 class 1 pred 0 head fdce608c in fdb2da75
+step 10 class 0 pred 2 head c92f12e4 in fdb2da75
+step 11 parts logits 27626439 deltas c1744314 pred 0 head 4a6bc02e in fdb2da75
+step 12 parts logits 57b132f9 deltas 7dcb8de3 pred 0 head dd06f0b2 in fdb2da75
+step 13 class 0 pred 0 head be4835ed in f00b1ef5
+step 14 parts logits 27626439 deltas 415e1509 pred 0 head f07d9ddb in bdb44f35
+step 15 class 0 pred 0 head 92a975b6 in bdb44f35
+step 16 parts logits e3e3adf9 deltas 17d056e0 pred 0 head 08273284 in de4eb635
+step 17 class 2 pred 0 head e31c9f4a in 0b2ae445
+step 18 class 0 pred 2 head 936db154 in e81f2a35
+step 19 class 2 pred 2 head cde92aca in 4dc93d75
+step 20 class 3 pred 0 head cdef14ca in 0b2ae445
+step 21 class 1 pred 2 head 68ebbda2 in e81f2a35
+step 22 class 2 pred 2 head 242f105a in 0b2ae445
+step 23 class 2 pred 2 head af32dd02 in 4dc93d75
+step 24 class 2 pred 1 head 22d213ba in f00b1ef5
+step 25 class 1 pred 0 head 33e209e3 in 0b2ae445
+step 26 parts logits 57b132f9 deltas 6b9f05fa pred 2 head d4811f19 in fdb2da75
+step 27 class 1 pred 0 head e6814a01 in bdb44f35
+step 28 class 3 pred 0 head 788c3a27 in 0b2ae445
+step 29 class 1 pred 0 head 6858443f in bdb44f35
+step 30 class 1 pred 0 head 7abe91fe in 0b2ae445
+step 31 class 3 pred 2 head c82e2abf in fdb2da75
+step 32 class 3 pred 1 head 91d5e587 in 0b2ae445
+step 33 parts logits 361d21f9 deltas 296ec998 pred 2 head 1e3ba077 in 8d0b46f5
+step 34 class 3 pred 0 head b766d986 in 0b2ae445
+step 35 class 0 pred 0 head 9a949db7 in 0b2ae445
+step 36 parts logits e3e3adf9 deltas 64d5a1f1 pred 1 head 4b648a71 in 38a5edf5
+step 37 class 0 pred 0 head 692353b9 in fdb2da75
+step 38 class 2 pred 2 head d728c851 in 4dc93d75
+step 39 class 3 pred 1 head 0c843cf9 in 8d0b46f5
+step 40 parts logits 57b132f9 deltas 7ef335a5 pred 0 head 951298e9 in fdb2da75
+step 41 class 3 pred 2 head b0616710 in 4dc93d75
+step 42 class 3 pred 1 head 17f18119 in e81f2a35
+step 43 class 1 pred 2 head 26aa6c70 in 4dc93d75
+step 44 class 1 pred 0 head 792a1d49 in fdb2da75
+step 45 class 1 pred 0 head 1d999290 in 0b2ae445
+step 46 class 0 pred 1 head 9af4d6c9 in f00b1ef5
+step 47 class 3 pred 2 head ef53a3a1 in fdb2da75
+step 48 class 3 pred 2 head fa17e719 in 4dc93d75
+step 49 parts logits b7894ab9 deltas 47de12bd pred 2 head 3c6be2c2 in e81f2a35
+step 50 class 0 pred 1 head 1006c9e4 in 0b2ae445
+step 51 class 3 pred 2 head 8bf6ea0c in 96640c75
+step 52 class 1 pred 2 head 6b46d214 in fdb2da75
+step 53 parts logits 361d21f9 deltas e1c17633 pred 2 head 1fd0e660 in e81f2a35
+step 54 parts logits 05ce5339 deltas 2c784d6a pred 1 head 89d0658d in 8d0b46f5
+step 55 class 2 pred 0 head 22570e39 in 0b2ae445
+step 56 parts logits 57b132f9 deltas eb88f8e8 pred 2 head 43b6d6a0 in 4dc93d75
+step 57 class 0 pred 0 head e41daed8 in 38a5edf5
+step 58 parts logits 361d21f9 deltas 54bf6515 pred 2 head f6c3c5bb in 4dc93d75
+step 59 parts logits 27626439 deltas ac47b1f8 pred 0 head 4d4ca56a in bdb44f35
+step 60 parts logits 57b132f9 deltas 6a8e4487 pred 0 head 779caebb in fdb2da75
+step 61 parts logits 57b132f9 deltas c145ff0b pred 2 head d1c1e496 in fdb2da75
+step 62 class 0 pred 0 head e8e10a2e in 0b2ae445
+step 63 class 1 pred 1 head 03a32cf6 in e81f2a35
+dense loaded 03a32cf6 cleared d9ab7825 pred 0
+dense q8.8 round-up se any 4x3 zero d9ab7825
+dense init eadd8fde
+step 0 class 2 pred 2 head 3e9d40e2 in 6a0b2735
+step 1 class 1 pred 1 head f0b009d8 in 0b2ae445
+step 2 class 0 pred 1 head 7efd0f7e in b154a935
+step 3 class 2 pred 2 head 6189f274 in 6a0b2735
+step 4 class 0 pred 2 head d8aba172 in 6a0b2735
+step 5 class 3 pred 2 head a6a973c0 in ce089989
+step 6 class 2 pred 1 head ca9f6f74 in ce089989
+step 7 class 0 pred 0 head f0ecee3e in b154a935
+step 8 class 3 pred 0 head f0327b58 in 0b2ae445
+step 9 parts logits 81249983 deltas a088a8af pred 1 head 9812b5d6 in ce089989
+step 10 class 3 pred 1 head aaf49c10 in 0b2ae445
+step 11 class 0 pred 1 head edcd9ff2 in b154a935
+step 12 parts logits 553c8b5b deltas d7083fbf pred 2 head 4d187f2c in 6a0b2735
+step 13 parts logits 29dde5d7 deltas 4f9045ec pred 0 head a5866550 in 5d091b35
+step 14 parts logits e444cb83 deltas fa569dcb pred 1 head d77cea45 in b154a935
+step 15 class 1 pred 0 head 8337c0c5 in b154a935
+step 16 class 0 pred 0 head 091d4321 in 3e6a16e1
+step 17 class 0 pred 0 head ed028921 in b154a935
+step 18 parts logits 81249983 deltas bc3516c6 pred 2 head 2cbd287e in 6a0b2735
+step 19 class 3 pred 0 head 369dcfd4 in b154a935
+step 20 class 1 pred 1 head c791d462 in ce089989
+step 21 parts logits 2f142baf deltas e37b189f pred 1 head 2897b758 in 6a0b2735
+step 22 class 1 pred 1 head 219b8325 in ce089989
+step 23 class 3 pred 1 head 8140e235 in 187612eb
+step 24 class 0 pred 0 head c8110007 in b154a935
+step 25 class 2 pred 0 head a3cd6131 in 0b2ae445
+step 26 class 0 pred 2 head 79a935a8 in 6a0b2735
+step 27 class 3 pred 0 head 72273826 in 3e6a16e1
+step 28 class 0 pred 2 head 883601ee in 0b2ae445
+step 29 class 3 pred 0 head 7138ca6d in 0b2ae445
+step 30 class 1 pred 0 head e95780f9 in b154a935
+step 31 class 1 pred 0 head 8f92a4c8 in 3e6a16e1
+step 32 class 1 pred 1 head 77024412 in ce089989
+step 33 class 1 pred 2 head 43b9b322 in ce089989
+step 34 class 2 pred 1 head 7769a532 in ce089989
+step 35 class 0 pred 1 head 34c7ffbe in 0b2ae445
+step 36 class 3 pred 2 head 9c542d0d in 6a0b2735
+step 37 class 0 pred 0 head 915fea15 in 32a40a35
+step 38 class 0 pred 2 head 70585495 in 0b2ae445
+step 39 class 3 pred 2 head 2cfb4f7d in 0b2ae445
+step 40 parts logits e444cb83 deltas c0f1164d pred 1 head 8bd43fbc in b154a935
+step 41 class 3 pred 0 head 587f752a in 0b2ae445
+step 42 class 0 pred 0 head 3d18fe9c in 3e6a16e1
+step 43 class 0 pred 1 head 96b026a8 in ce089989
+step 44 parts logits b4bbad2f deltas 4825d71e pred 1 head 4d6d8721 in ce089989
+step 45 parts logits 553c8b5b deltas e5ad0a34 pred 2 head e98390e7 in eac50661
+step 46 class 2 pred 1 head 1db33189 in 62e12c09
+step 47 class 2 pred 0 head a9bbec8f in 62e12c09
+step 48 class 3 pred 2 head 14b6dcd6 in 0b2ae445
+step 49 class 1 pred 0 head d23d6e43 in 0b2ae445
+step 50 class 2 pred 0 head 7b57d68b in 3e6a16e1
+step 51 class 3 pred 1 head 16f785ac in f1bb7299
+step 52 class 1 pred 1 head 283a8b3e in b154a935
+step 53 class 1 pred 0 head 63120696 in b154a935
+step 54 class 2 pred 0 head 3d619a40 in 0b2ae445
+step 55 class 2 pred 0 head 36961fac in 0b2ae445
+step 56 class 3 pred 2 head d2f8ba0c in 6a0b2735
+step 57 parts logits 8619de01 deltas 55c2a844 pred 2 head 8b572489 in 6a0b2735
+step 58 class 0 pred 1 head e350e867 in 0b2ae445
+step 59 class 0 pred 0 head 27b82063 in b154a935
+step 60 class 0 pred 0 head 17676cb3 in b154a935
+step 61 parts logits 2f142baf deltas 15bbfa2a pred 2 head 242a9b5b in 6a0b2735
+step 62 class 1 pred 1 head ea013b5d in 6a0b2735
+step 63 class 0 pred 1 head 34b4b064 in a929c054
+dense loaded 34b4b064 cleared d9ab7825 pred 0
+dense q8.8 saturating se any 4x3 zero d9ab7825
+dense init cedc1360
+step 0 class 3 pred 0 head 38895e72 in b154a935
+step 1 class 0 pred 1 head 72ff3de8 in 0b2ae445
+step 2 class 1 pred 0 head 07aad93c in 0b2ae445
+step 3 class 3 pred 1 head 2c156924 in 0b2ae445
+step 4 parts logits fa43d503 deltas bb175f5a pred 2 head f554c5d0 in 76dbf40d
+step 5 class 2 pred 0 head a4251592 in 76dbf40d
+step 6 class 1 pred 1 head 2067c6d4 in 0b2ae445
+step 7 parts logits 553c8b5b deltas 339db072 pred 2 head d8a7e08a in eac50661
+step 8 class 1 pred 2 head beda144a in ce089989
+step 9 class 3 pred 0 head 8d0d2802 in 0b2ae445
+step 10 class 1 pred 0 head 3af38860 in 76dbf40d
+step 11 class 1 pred 0 head ce77e180 in 0b2ae445
+step 12 class 3 pred 1 head 1f47018e in 001e575d
+step 13 class 3 pred 0 head 60215eda in 0b2ae445
+step 14 parts logits e444cb83 deltas 732449e7 pred 1 head 87d1bb6f in b154a935
+step 15 class 3 pred 0 head b315bddb in 0b2ae445
+step 16 class 0 pred 2 head c16d28e1 in 0b2ae445
+step 17 parts logits b4bbad2f deltas 68fd1f6a pred 1 head 473c02f7 in 001e575d
+step 18 class 0 pred 1 head 4c4df9bf in 001e575d
+step 19 class 2 pred 2 head cb5ab693 in 76dbf40d
+step 20 class 3 pred 2 head a4c28515 in ce089989
+step 21 parts logits fa43d503 deltas 6c2dd677 pred 2 head d1ac805c in 76dbf40d
+step 22 class 3 pred 1 head 3f019efa in b154a935
+step 23 class 3 pred 0 head d7ce09d7 in 76dbf40d
+step 24 class 1 pred 2 head 4e66f155 in 76dbf40d
+step 25 class 1 pred 1 head cb082713 in 001e575d
+step 26 class 1 pred 2 head 10d72da1 in 0b2ae445
+step 27 class 0 pred 0 head e799603b in 76dbf40d
+step 28 class 3 pred 0 head 45a48c87 in 4cb6d8fc
+step 29 class 3 pred 0 head 16731711 in 76dbf40d
+step 30 parts logits abe4e95f deltas 9cf5787f pred 1 head ad788753 in 50ba86ac
+step 31 class 0 pred 2 head 199f2fff in 0b2ae445
+step 32 class 3 pred 2 head 3ee7d06d in 6a0b2735
+step 33 class 1 pred 0 head c8db4457 in 76dbf40d
+step 34 parts logits 6fd06f42 deltas 439ab3e6 pred 0 head 1b78f0e3 in b154a935
+step 35 parts logits e444cb83 deltas b10de08b pred 1 head c2969f26 in b154a935
+step 36 class 2 pred 0 head 6e717606 in 0b2ae445
+step 37 parts logits 81b826ca deltas 859a5f44 pred 1 head f8dbe7ce in 3e6a16e1
+step 38 class 0 pred 1 head e63dc63f in b154a935
+step 39 parts logits 2f142baf deltas ef20021f pred 2 head 4497bcdc in ce089989
+step 40 parts logits b4bbad2f deltas fa43d503 pred 1 head e02fd6fe in 001e575d
+step 41 parts logits fa43d503 deltas a1249b81 pred 0 head 86faa9d3 in 76dbf40d
+step 42 parts logits a088a8af deltas 3e90825c pred 0 head 49bb5992 in eac50661
+step 43 class 0 pred 1 head d8bac67c in 0b2ae445
+step 44 class 1 pred 2 head 6d78c760 in 001e575d
+step 45 class 1 pred 0 head 6aef3bfa in 76dbf40d
+step 46 parts logits fa43d503 deltas 9c8664c7 pred 0 head e7eb2326 in 76dbf40d
+step 47 class 1 pred 0 head 9fa00cd0 in 76dbf40d
+step 48 class 2 pred 2 head 1682ee22 in 0b2ae445
+step 49 class 3 pred 1 head 0fe65bbd in 001e575d
+step 50 class 3 pred 1 head 039b07ab in 001e575d
+step 51 parts logits fa43d503 deltas 6b0e36f6 pred 0 head 31696d71 in 76dbf40d
+step 52 class 1 pred 0 head ad0e74e7 in dc6c43b5
+step 53 class 2 pred 1 head 7cc4488d in 62e12c09
+step 54 class 3 pred 0 head 9c065c21 in 76dbf40d
+step 55 class 0 pred 0 head 1669c4ab in 0b2ae445
+step 56 class 2 pred 0 head fe6a1901 in 76dbf40d
+step 57 class 1 pred 1 head 5bb1c1f5 in 62e12c09
+step 58 class 1 pred 2 head ec6c3c07 in 76dbf40d
+step 59 class 0 pred 2 head 3e2e6ad4 in ce089989
+step 60 class 1 pred 1 head bceeae0c in 0b2ae445
+step 61 class 1 pred 0 head bd146064 in 76dbf40d
+step 62 class 0 pred 0 head de349d94 in 76dbf40d
+step 63 class 0 pred 2 head f54266ec in 6a0b2735
+dense loaded f54266ec cleared d9ab7825 pred 0
+dense q8.8 saturating se 4x3 zero d9ab7825
+dense init 967f2da3
+step 0 parts logits 8c7f292e deltas ebfd632d pred 1 head a09223f7 in e153f989
+step 1 class 3 pred 1 head d470bc99 in 3b3bd209
+step 2 parts logits 2e6c4746 deltas 07898003 pred 1 head 633d433b in c34e7409
+step 3 class 3 pred 2 head 2c3e8b02 in eac50661
+step 4 class 3 pred 0 head f6212266 in 76dbf40d
+step 5 class 0 pred 2 head e379dfd8 in 32a40a35
+step 6 class 2 pred 1 head d3a8b9c2 in 370714bc
+step 7 class 0 pred 1 head efb1975d in 6a0b2735
+step 8 parts logits 2f142baf deltas c395d3f0 pred 1 head 9cbf5716 in 22542789
+step 9 parts logits f6b69377 deltas f16c16af pred 0 head f3a77b40 in dc6c43b5
+step 10 class 0 pred 0 head bf4c78a7 in 0b2ae445
+step 11 parts logits 2f142baf deltas e444cb83 pred 1 head da785d47 in 32a40a35
+step 12 parts logits 135e5188 deltas 722bbb4a pred 2 head a108bc15 in 5d091b35
+step 13 class 2 pred 2 head 1bc82ddf in 76dbf40d
+step 14 class 0 pred 2 head f52e9c4f in 89295cb5
+step 15 class 0 pred 1 head b5566286 in 001e575d
+step 16 class 2 pred 1 head 97a8812f in 0b2ae445
+step 17 class 1 pred 0 head a90d2585 in 0b2ae445
+step 18 parts logits 2f142baf deltas 58d26db8 pred 0 head e02b1a53 in 5d091b35
+step 19 class 3 pred 0 head 3f73c7de in 32a40a35
+step 20 parts logits e444cb83 deltas 31dfe724 pred 0 head 4feab64d in 3e6a16e1
+step 21 class 2 pred 1 head 801c9d4a in b154a935
+step 22 class 1 pred 2 head df7fe0fe in 0b2ae445
+step 23 class 2 pred 1 head 22c34f65 in 3e6a16e1
+step 24 class 2 pred 0 head df3bc9ef in 3e6a16e1
+step 25 class 0 pred 2 head 1266bbd1 in 89295cb5
+step 26 parts logits e444cb83 deltas 6ef984bc pred 2 head 10ea0489 in b154a935
+step 27 class 2 pred 2 head ae33ad46 in eac50661
+step 28 parts logits 2f142baf deltas 89cb03fa pred 2 head e62bc9ab in 75d133e1
+step 29 class 1 pred 2 head 6a6a7e02 in 89295cb5
+step 30 class 2 pred 2 head 58aab336 in 0b2ae445
+step 31 parts logits 2f142baf deltas e444cb83 pred 2 head 98ee5006 in 001e575d
+step 32 class 0 pred 0 head c7007b98 in df7c715e
+step 33 parts logits 65f3299e deltas 3a14c366 pred 2 head 6e47bf83 in 3e6a16e1
+step 34 class 2 pred 0 head 6ec7be44 in 0b2ae445
+step 35 class 1 pred 1 head 897b7bad in d2529ba2
+step 36 class 2 pred 1 head 765326f8 in 0b2ae445
+step 37 class 2 pred 0 head 5073539f in 3ffc9d61
+step 38 class 3 pred 2 head 431eab4a in d4e7949b
+step 39 parts logits 2c587889 deltas 2272c13f pred 0 head 394d5f2c in 6a0b2735
+step 40 class 1 pred 0 head fb74990a in 6a0b2735
+step 41 class 1 pred 1 head da042959 in 0b2ae445
+step 42 parts logits fa43d503 deltas b4bbad2f pred 0 head 06087ee7 in 75d133e1
+step 43 parts logits c98896b5 deltas c5218ce8 pred 1 head 8c03daa4 in 5d091b35
+step 44 class 1 pred 0 head b7531238 in 3ffc9d61
+step 45 class 1 pred 2 head 8b79ed54 in 62e12c09
+step 46 class 1 pred 2 head 90bc21f3 in 0b2ae445
+step 47 class 3 pred 0 head 086befb1 in 89295cb5
+step 48 class 0 pred 0 head 8d6b8e81 in 3ffc9d61
+step 49 class 1 pred 2 head 863bc585 in 75d133e1
+step 50 class 1 pred 2 head e46dfe8c in 0b2ae445
+step 51 parts logits 2f142baf deltas e444cb83 pred 0 head 0068a612 in 3ffc9d61
+step 52 class 2 pred 0 head 16d097f0 in 0b2ae445
+step 53 class 2 pred 0 head 9e815eda in 3e6a16e1
+step 54 parts logits e444cb83 deltas 66bfa47a pred 2 head cd008920 in c34e7409
+step 55 class 3 pred 1 head 35819837 in c34e7409
+step 56 class 2 pred 2 head 163cca66 in 3ffc9d61
+step 57 class 1 pred 0 head e6ab5a5d in 0b2ae445
+step 58 parts logits ab0d0812 deltas a0c46e76 pred 0 head f989db04 in 89295cb5
+step 59 class 3 pred 2 head 70a21571 in 0b2ae445
+step 60 class 0 pred 2 head 54ac868c in 3e6a16e1
+step 61 class 2 pred 0 head c8bddee9 in dc6c43b5
+step 62 class 0 pred 0 head 622597af in 0b2ae445
+step 63 class 2 pred 1 head 2ce465db in 5d091b35
+dense loaded 2ce465db cleared d9ab7825 pred 0
+dense q31.1 se any 8x3 zero 18a41ba5
+dense init 1bde42c8
+step 0 class 1 pred 1 head 5e019b61 in e01539a5
+step 1 class 1 pred 2 head d44b9224 in dfde6ac5
+step 2 class 3 pred 1 head 2778ccd4 in 362ec065
+step 3 parts logits 8ba9bf79 deltas 057babe6 pred 2 head 64bbab7b in 9d711a65
+step 4 class 2 pred 2 head d8e28cdf in c6804fe5
+step 5 class 0 pred 1 head e8cb5b76 in 68e5a965
+step 6 class 1 pred 0 head 63394eab in dfde6ac5
+step 7 parts logits e3e3adf9 deltas 02257647 pred 2 head b9fdf836 in 306bb725
+step 8 parts logits 361d21f9 deltas 5c94f57a pred 0 head 9d57236a in e521cee5
+step 9 parts logits 27626439 deltas fb168f9d pred 2 head c4c76c00 in 32ed9f25
+step 10 class 2 pred 2 head c07a6ad1 in ecb280e5
+step 11 class 3 pred 2 head 12c367f5 in 2692daa4
+step 12 class 2 pred 0 head a000d3a4 in 870282e5
+step 13 class 2 pred 1 head 6ad7d7ca in 7a026981
+step 14 class 2 pred 1 head 0b56b520 in ccade9a5
+step 15 class 3 pred 0 head 2eea464f in e8a80525
+step 16 class 1 pred 2 head 414968c3 in cb7bb7a5
+step 17 parts logits 361d21f9 deltas 672a4885 pred 0 head cbc74b91 in c1374aa5
+step 18 class 0 pred 1 head d2e9e0b9 in cdf5d79d
+step 19 class 0 pred 0 head eb6574e8 in 20c31d00
+step 20 class 0 pred 0 head f8312e90 in dfde6ac5
+step 21 class 2 pred 2 head 3ad42d5c in e87f1025
+step 22 class 2 pred 2 head 17a84027 in e8a5ed40
+step 23 class 1 pred 0 head a688d2d9 in 729aef84
+step 24 parts logits 361d21f9 deltas 54bddeb4 pred 0 head fa797de9 in d0eed165
+step 25 class 3 pred 1 head 309e4b99 in d3111ba5
+step 26 parts logits 57b132f9 deltas a844f578 pred 1 head 5898a3ca in 340cae25
+step 27 class 1 pred 2 head 3f580282 in 478a5725
+step 28 class 0 pred 2 head 3306549e in 48924865
+step 29 parts logits 361d21f9 deltas 27626439 pred 0 head 3042b231 in 0391e6a9
+step 30 parts logits 57b132f9 deltas 428aad34 pred 1 head 75611f6b in 1b37fa65
+step 31 class 1 pred 2 head 038b86cc in c87cb125
+step 32 class 1 pred 0 head 864604f4 in 3a863049
+step 33 class 0 pred 0 head 35d85268 in d49895a0
+step 34 class 2 pred 0 head 6eba0afc in a3e0d0a5
+step 35 class 3 pred 2 head f37051bd in 8aad8325
+step 36 class 1 pred 0 head a66ca619 in dfde6ac5
+step 37 class 3 pred 0 head ff28c9fd in dfde6ac5
+step 38 class 3 pred 1 head d4924f99 in 3e01cca5
+step 39 parts logits 05ce5339 deltas 7fddd6fb pred 2 head be808490 in 5c16fad8
+step 40 class 0 pred 0 head 8e74219c in e5eb8965
+step 41 class 1 pred 2 head 5d813f9b in dfde6ac5
+step 42 parts logits e3e3adf9 deltas ed7d03d5 pred 2 head 2893c98e in 7a752de5
+step 43 class 1 pred 2 head faee76f7 in 537ae104
+step 44 class 0 pred 2 head 71ee1337 in dfde6ac5
+step 45 parts logits e3e3adf9 deltas 8a911271 pred 0 head 8c05bcec in 0ed73725
+step 46 parts logits 8ba9bf79 deltas b7894ab9 pred 0 head 24e69a28 in 26fec3e5
+step 47 class 0 pred 1 head 2f61c8cc in 799ba220
+step 48 class 1 pred 1 head ad0158ef in fa5fa780
+step 49 parts logits b7894ab9 deltas 0ba63a9b pred 2 head 9ccd3da7 in e8a80525
+step 50 class 3 pred 0 head dfa9c35f in dfde6ac5
+step 51 class 3 pred 2 head 80b4768f in 5872d365
+step 52 parts logits 8ba9bf79 deltas f72dd4be pred 1 head ba8e3565 in 1c537a65
+step 53 class 3 pred 0 head b5f4852f in 01c35f09
+step 54 parts logits 27626439 deltas 87ad3ce0 pred 1 head 3e920137 in 5872d365
+step 55 class 3 pred 0 head c9d05aed in 698482dd
+step 56 class 0 pred 0 head 5680fc2d in 50bda3e5
+step 57 class 2 pred 0 head e302dce1 in 72d871a4
+step 58 class 2 pred 1 head e186bf01 in 4cca1428
+step 59 class 3 pred 0 head d08934c5 in 44755f01
+step 60 class 3 pred 1 head e7e6296d in 3fc210e5
+step 61 parts logits 0f3eda39 deltas 30508db7 pred 1 head e79fd4a1 in 40bf5025
+step 62 parts logits 361d21f9 deltas 3cad22db pred 0 head af720216 in 809edd25
+step 63 class 2 pred 2 head 8b8946de in 11c9a525
+dense loaded 8b8946de cleared 18a41ba5 pred 0
+dense q1.15 se any 4x3 zero d9ab7825
+dense init e3b02b47
+step 0 class 3 pred 0 head 5e1ff432 in 0b2ae445
+step 1 parts logits d91c7e02 deltas 2903f198 pred 2 head f5633750 in 2e1d4dc0
+step 2 parts logits e008a27a deltas bc87d4d3 pred 1 head 4b131a87 in 6a18a3b8
+step 3 class 3 pred 0 head 5ad34de0 in 9f6ef4f9
+step 4 class 2 pred 0 head f3a1365e in 18f51c4f
+step 5 parts logits bc805210 deltas 944e4e0c pred 1 head 089979c3 in cace2ca6
+step 6 class 0 pred 1 head fee2d7fe in 0b2ae445
+step 7 class 1 pred 0 head 0b44e0ae in 738505ef
+step 8 class 2 pred 1 head 6bb0d738 in 0b2ae445
+step 9 parts logits 6186d92a deltas fc61c42a pred 2 head b44c6ce4 in 78cd0098
+step 10 parts logits c2559011 deltas 5360d51c pred 1 head 78f8b880 in 1892c247
+step 11 class 3 pred 0 head 6fe8f6f8 in 549ea15d
+step 12 class 2 pred 2 head a2513595 in e6ac43f9
+step 13 class 2 pred 1 head 7a69cf9b in 3b566d80
+step 14 class 0 pred 2 head 1e76de70 in 24d1006c
+step 15 class 1 pred 2 head 42e1a6c7 in a91b737d
+step 16 class 0 pred 0 head 427a9343 in 0b2ae445
+step 17 parts logits e0c9e741 deltas 63b64040 pred 2 head bd88a66e in 9d94ac0a
+step 18 class 0 pred 0 head 1f35a14d in eb5a71db
+step 19 class 2 pred 0 head 6fde4ed9 in 0b2ae445
+step 20 parts logits b81120c3 deltas 19375082 pred 1 head f47b8903 in 78c19b04
+step 21 class 3 pred 0 head 2b0345ac in 0cec7635
+step 22 class 1 pred 1 head 6b2af5a1 in 0b2ae445
+step 23 class 0 pred 0 head a7aa4e93 in 0b2ae445
+step 24 class 0 pred 0 head 49ab82e0 in e34fcb1f
+step 25 class 2 pred 0 head 3e90d0c9 in 01e58506
+step 26 class 2 pred 0 head 0b60917a in 0b2ae445
+step 27 class 2 pred 0 head a0ea3607 in caa0937b
+step 28 parts logits 1666271c deltas f19e6f31 pred 2 head 2aafe7bc in 133c4d8f
+step 29 parts logits 36a70352 deltas e4a0a327 pred 1 head 1f20e495 in 2d258984
+step 30 class 0 pred 1 head 3fb1a587 in 0b2ae445
+step 31 class 0 pred 2 head 804e8238 in 0b5463bc
+step 32 parts logits fe1dc08c deltas 70baa59f pred 0 head 424f1919 in e8e43397
+step 33 class 0 pred 1 head 8161729f in 907bd61d
+step 34 class 2 pred 0 head 790007e3 in 4d38789e
+step 35 class 2 pred 2 head dea1f6cd in 912001a4
+step 36 parts logits 1e9da8be deltas 871c7a00 pred 2 head 15c0a7cb in 6fccf84e
+step 37 class 0 pred 1 head e9ebbccc in 0282a032
+step 38 class 1 pred 0 head c42076b7 in 0b2ae445
+step 39 class 0 pred 0 head 96cd1681 in 0b2ae445
+step 40 class 1 pred 0 head 73fa0483 in 0b2ae445
+step 41 class 2 pred 0 head 446d34a6 in 3ff78965
+step 42 class 1 pred 2 head e3ff8d03 in 0b2ae445
+step 43 parts logits 761c8eac deltas 326ae5e9 pred 1 head 13803eef in 2019a29c
+step 44 class 2 pred 0 head 0efe58af in ef3898b2
+step 45 class 1 pred 1 head 8f5decf1 in 0b2ae445
+step 46 class 1 pred 2 head 1b68db36 in edd73b01
+step 47 class 3 pred 1 head c2557320 in c5487701
+step 48 class 3 pred 1 head 2448b335 in 35fc99da
+step 49 class 1 pred 0 head b02c1560 in 0b2ae445
+step 50 class 3 pred 1 head 19209cc8 in 5837ac97
+step 51 class 0 pred 1 head 9d27f66b in 0b2ae445
+step 52 parts logits ccfa61b6 deltas 808a8ed5 pred 0 head f23ff9c1 in 22671ca9
+step 53 class 2 pred 1 head 4b656630 in dffdc2d0
+step 54 parts logits 65f02e3b deltas 6d3808c0 pred 2 head 4db3102e in 6041b3f0
+step 55 class 0 pred 0 head b3b7c6b2 in 8561646b
+step 56 parts logits 8dd09ddf deltas 3868e235 pred 1 head 353450a8 in 8439635c
+step 57 class 3 pred 2 head 3f100e39 in 759b8b9c
+step 58 class 3 pred 2 head 4147667e in c5bc4a41
+step 59 class 0 pred 2 head 7d68c787 in d0229a83
+step 60 class 3 pred 0 head e5a9a751 in 0b2ae445
+step 61 class 0 pred 0 head f1a5d783 in 0b2ae445
+step 62 parts logits 0f9604cf deltas 66af50b0 pred 0 head 81dcd0b3 in 33fc6d25
+step 63 class 1 pred 0 head 253c5bb0 in 296f23dc
+dense loaded 253c5bb0 cleared d9ab7825 pred 0
+dense q8.8 se any 600x2 zero 022db705
+dense init 32cf2118
+step 0 class 1 pred 0 head 9499aea5 in 6c289ac5
+step 1 class 2 pred 0 head 4dfa89c0 in 2786acc5
+step 2 class 1 pred 1 head 84e84522 in 0e726599
+step 3 class 2 pred 1 head 69abb54d in 6e097e59
+step 4 class 0 pred 1 head 238bd08e in 98991a6b
+step 5 class 0 pred 1 head 3985dec6 in 2786acc5
+step 6 class 0 pred 1 head 949b0577 in 2786acc5
+step 7 parts logits 1e3a3a3d deltas 6a51d2dd pred 1 head 255e1992 in 9df88260
+step 8 class 0 pred 0 head e9da61f9 in 0cac35e3
+step 9 class 2 pred 1 head 58a5ff5b in 6832d641
+step 10 class 1 pred 1 head 90ff4e31 in 0bc67dc0
+step 11 parts logits 188c71e9 deltas df3fa5ca pred 0 head af1f3524 in 218a4ea0
+step 12 class 2 pred 1 head 38b8541a in 21430ece
+step 13 parts logits e2ab86bd deltas f9149d3e pred 0 head ff893eef in f7ee0924
+step 14 parts logits e2ab86bd deltas adae632b pred 1 head 2a2af4b4 in 317b1c96
+step 15 parts logits 1e3a3a3d deltas 11f77693 pred 1 head 845025c6 in 6a9956a5
+step 16 class 0 pred 1 head 9a4a2915 in 2786acc5
+step 17 class 1 pred 0 head c7ea7ad6 in 8f1941ca
+step 18 class 2 pred 0 head 3b54128a in 0135130b
+step 19 class 2 pred 0 head c584abea in e69bf755
+step 20 class 1 pred 0 head 7a949c63 in d6a9cd13
+step 21 class 0 pred 0 head ccd575be in 9905cce3
+step 22 class 0 pred 1 head 0e943b66 in 3b892031
+step 23 class 0 pred 0 head 0b435764 in 71b6a28a
+step 24 parts logits e2ab86bd deltas 79a8ede4 pred 0 head a4874683 in 7cb26e2a
+step 25 class 1 pred 1 head 289c374c in a76b1f8d
+step 26 parts logits 2d38f711 deltas 12146310 pred 1 head 4da1faa6 in 6a52e3e4
+step 27 class 0 pred 0 head 5b7da010 in c3f9e22e
+step 28 class 1 pred 0 head 2ea055d7 in 63bee9ad
+step 29 class 1 pred 0 head cf898575 in 8bfeb382
+step 30 class 1 pred 0 head 91895625 in 296fb50a
+step 31 parts logits e2ab86bd deltas 1e3a3a3d pred 0 head 1ee828d0 in 4f24c07e
+step 32 class 2 pred 0 head 6e8ac4af in 9f514617
+step 33 class 1 pred 0 head b4ce4860 in 6dec27ac
+step 34 class 0 pred 0 head e2e02538 in 2786acc5
+step 35 class 0 pred 0 head 20d26b12 in a2385d09
+step 36 class 0 pred 0 head 93188562 in 64cc0fee
+step 37 class 1 pred 0 head a32555f7 in 235e5387
+step 38 class 2 pred 1 head b7854971 in 2786acc5
+step 39 class 1 pred 0 head fed742f2 in ec12b561
+step 40 class 2 pred 0 head bea68e85 in be2f0d0f
+step 41 class 0 pred 1 head 16802bec in 50d93c9d
+step 42 class 0 pred 0 head 84e65c6c in f6f82c76
+step 43 class 1 pred 0 head 6e6af859 in ce61b755
+step 44 class 2 pred 1 head 2e3e238b in 2786acc5
+step 45 parts logits e2ab86bd deltas 9e592651 pred 1 head 93ed9815 in e8936cb5
+step 46 parts logits 1e3a3a3d deltas 44481285 pred 1 head b2b14c20 in 132aef8f
+step 47 class 2 pred 1 head 8e3dd196 in 92915af7
+step 48 class 1 pred 1 head ac0e440e in 238a9376
+step 49 parts logits 188c71e9 deltas f0810019 pred 1 head 614508c7 in d5456269
+step 50 parts logits e2ab86bd deltas 6d54d51b pred 0 head 00bf84f5 in b681cd31
+step 51 class 0 pred 1 head f0b0c047 in 2786acc5
+step 52 class 1 pred 1 head 09e8ddbd in d528527e
+step 53 class 1 pred 1 head d0b826df in 2eb39182
+step 54 parts logits 188c71e9 deltas 31082550 pred 0 head 8c6f0ee6 in 78c799b9
+step 55 class 1 pred 1 head 11eec8a8 in 2786acc5
+step 56 class 0 pred 0 head b1c4fa1d in 7206776c
+step 57 class 1 pred 0 head 21dd91c7 in 2786acc5
+step 58 parts logits e2ab86bd deltas a446d8ac pred 0 head e53bd047 in 4d02571a
+step 59 class 0 pred 1 head 0c049056 in 1486cfc9
+step 60 class 1 pred 1 head 6ba1a6c5 in 9efbd203
+step 61 parts logits 188c71e9 deltas 2d38f711 pred 1 head 11d61349 in 1cecdc95
+step 62 class 0 pred 1 head 7cb9340c in 693acbee
+step 63 class 1 pred 0 head 02db7b4b in dcaf5a96
+dense loaded 02db7b4b cleared 022db705 pred 0
+dense q8.8 round-up se 4x3 zero d9ab7825
+dense init ee7cdf4f
+step 0 class 2 pred 1 head ab4f3175 in 0b2ae445
+step 1 class 3 pred 1 head d62df186 in 0b2ae445
+step 2 class 3 pred 2 head fab72812 in 0b2ae445
+step 3 class 0 pred 2 head c03b8cc5 in 5d091b35
+step 4 class 0 pred 1 head 29a5a6aa in 62e12c09
+step 5 class 0 pred 2 head 23301f6d in 3ffc9d61
+step 6 parts logits f6577032 deltas 9ab2a10e pred 1 head 8ad94199 in eac50661
+step 7 parts logits b4bbad2f deltas e13fb940 pred 2 head e74d21e5 in 22542789
+step 8 class 0 pred 1 head 777d97b1 in b154a935
+step 9 class 1 pred 2 head 26552267 in 45d305df
+step 10 parts logits 0080bf6d deltas df9a8251 pred 2 head a12f5d91 in b65993f2
+step 11 class 1 pred 1 head 039f03f2 in b154a935
+step 12 class 0 pred 2 head 1363cfde in 6a0b2735
+step 13 class 3 pred 0 head 60eac173 in 0b2ae445
+step 14 class 3 pred 0 head 1aa0b50c in 0b2ae445
+step 15 class 2 pred 1 head f9ab1a8d in 3e6a16e1
+step 16 class 0 pred 2 head 7fd3e0da in 001e575d
+step 17 parts logits 210a8af7 deltas cc4e0aed pred 2 head a5b83c50 in 22542789
+step 18 class 2 pred 1 head e82d20bb in 0b2ae445
+step 19 class 1 pred 2 head 41a674d1 in 89295cb5
+step 20 parts logits f41a8bba deltas 38046a7e pred 2 head 9375a440 in 22542789
+step 21 class 0 pred 1 head 49dbdf2a in 0b2ae445
+step 22 parts logits b4bbad2f deltas ee03e3db pred 2 head 5e9c24e3 in 32a40a35
+step 23 class 2 pred 1 head 9a7f8de3 in 0b2ae445
+step 24 class 1 pred 1 head 71af2f61 in 76dbf40d
+step 25 class 2 pred 0 head 8f9f4207 in 3ffc9d61
+step 26 class 1 pred 0 head 152c309b in 62e12c09
+step 27 parts logits c9383aba deltas e5b2b378 pred 2 head e8ca1174 in 6a0b2735
+step 28 class 2 pred 2 head c61a0174 in 62e12c09
+step 29 class 0 pred 0 head 3dde057d in dc6c43b5
+step 30 class 0 pred 1 head 1188943d in 32a40a35
+step 31 class 2 pred 0 head 6610de27 in 0b2ae445
+step 32 class 1 pred 2 head f2d9479b in 0b2ae445
+step 33 parts logits e444cb83 deltas 2f142baf pred 2 head 109d084f in b154a935
+step 34 class 3 pred 0 head 7876f5e1 in 89295cb5
+step 35 parts logits fa43d503 deltas 64fce747 pred 2 head 0ec92580 in 76dbf40d
+step 36 class 2 pred 2 head fff574dc in 32a40a35
+step 37 class 1 pred 1 head 5dd1d680 in 0b2ae445
+step 38 class 2 pred 0 head b7cb2494 in b154a935
+step 39 class 2 pred 0 head 6a20d1cc in 76dbf40d
+step 40 class 0 pred 2 head cba14b50 in 85cfeea1
+step 41 parts logits e7df5cc9 deltas ccbb5796 pred 2 head c585303d in 5d091b35
+step 42 class 2 pred 2 head 088da955 in 22542789
+step 43 parts logits eacaf378 deltas 723c6d5b pred 0 head bda86bd1 in 76dbf40d
+step 44 class 1 pred 2 head 9d62d40c in b154a935
+step 45 class 2 pred 2 head dd084cab in 0b2ae445
+step 46 parts logits 42d616b4 deltas 57fd9eca pred 0 head 8598ffd1 in 75d133e1
+step 47 class 0 pred 2 head ca2f02a7 in 3e6a16e1
+step 48 parts logits 631ad992 deltas bac8e0c3 pred 1 head d017e521 in 75d133e1
+step 49 class 2 pred 1 head ed3a8899 in 0b2ae445
+step 50 class 1 pred 2 head 38b93218 in 75d133e1
+step 51 class 2 pred 1 head dcc28c4e in 0b2ae445
+step 52 class 2 pred 1 head 8998c1df in db9dbd9d
+step 53 class 3 pred 0 head b174f5bb in 001e575d
+step 54 parts logits 81249983 deltas d79b8f87 pred 2 head 8f969b4b in 3e6a16e1
+step 55 class 1 pred 2 head b5294c30 in 89295cb5
+step 56 class 1 pred 1 head 5f107c1e in 0b2ae445
+step 57 parts logits 6a7cde0d deltas 50f33728 pred 2 head cb892400 in b154a935
+step 58 parts logits a6138b02 deltas 556045cc pred 1 head 5fc8cf28 in eac50661
+step 59 class 1 pred 0 head ee644104 in ce089989
+step 60 class 1 pred 1 head 9c774962 in 3ffc9d61
+step 61 class 1 pred 2 head 2a6f6d96 in 0b2ae445
+step 62 class 3 pred 1 head 428e089d in 3e6a16e1
+step 63 class 0 pred 2 head 811f5922 in dc6c43b5
+dense loaded 811f5922 cleared d9ab7825 pred 0
+dense sum limit pred 1 logits 41bfc23d
 softmax q16.16 5 #0 80edeaff
 softmax q16.16 5 #1 9076cf43
 softmax q16.16 5 #2 ca187973
