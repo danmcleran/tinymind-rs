@@ -7,12 +7,15 @@ break the API).
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-12-24
+
 ### Changed
 
 - **Can break a build:** `head::SoftmaxCrossEntropyLoss` no longer compiles with
   more than 127 classes in Q8.8 or 32,767 in Q16.16. The sum in the softmax
-  could wrap there, silently, and training then used wrong probabilities. Only
-  calls of `probabilities` and training a `DenseHead` with this loss are
+  could wrap there, silently, and training then used wrong probabilities. That
+  is why this is in a patch release, a deliberate exception. Only its
+  `probabilities` and `output_deltas`, and training a `DenseHead` with it, are
   affected; a head that only predicts still builds at any size, and no result
   changes. For more classes use Q16.16, `f32` or `f64`, or `SquaredErrorLoss`.
   The limit is a new constant with a default, `head::SoftmaxExp::MAX_CLASSES`.
@@ -21,10 +24,11 @@ break the API).
 
 - `head::SoftmaxCrossEntropyLoss` gives the right probabilities in the Q formats
   however far apart the logits are. When two were more than half the format's
-  range apart (128 in Q8.8, 32,768 in Q16.16), their difference wrapped, and
-  training a `DenseHead` moved its weights the wrong way. Every other result is
-  unchanged, and so are predictions, `f32` and `f64`. tinymind (C++) has the
-  same fix since its #416. Found by the tinymind-rattle proofs.
+  range apart (128 in Q8.8, 32,768 in Q16.16), their difference wrapped, the
+  probabilities were wrong (in Q8.8 even negative), and training a `DenseHead`
+  moved its weights by wrong amounts. Every other result is unchanged, and so
+  are predictions, `f32` and `f64`. tinymind (C++) has the same fix since its
+  #416. Found by the tinymind-rattle proofs.
 
 ## [0.4.11] - 2026-12-24
 
@@ -1791,7 +1795,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.11...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.12...HEAD
+[0.4.12]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.11...v0.4.12
 [0.4.11]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.10...v0.4.11
 [0.4.10]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.8...v0.4.9

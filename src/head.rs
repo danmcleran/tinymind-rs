@@ -75,8 +75,9 @@ use crate::qformat::{Q8_8, Q16_16, Scalar};
 pub trait SoftmaxExp: Scalar {
     /// The most classes whose `exp`s, up to 1 each, always add up without
     /// leaving the format: its largest whole number, 127 in Q8.8 and 32,767 in
-    /// Q16.16. [`SoftmaxCrossEntropyLoss`] does not compile with more. The
-    /// default is no limit, right for floating point.
+    /// Q16.16. Computing [`SoftmaxCrossEntropyLoss`]'s probabilities, and so
+    /// training with it, does not compile with more. The default is no limit,
+    /// right for floating point.
     const MAX_CLASSES: usize = usize::MAX;
 
     /// `exp(self)` for `self <= 0`.
@@ -146,9 +147,10 @@ pub trait HeadLoss<V> {
 /// Softmax over the logits with cross-entropy loss, the usual classifier head
 /// (C++ `SoftmaxCrossEntropyHeadLoss`): `delta = t - softmax(z)`.
 ///
-/// The largest logit is subtracted before `exp`, so every argument is `<= 0`
-/// and every `exp` lies in `[0, 1]`: no format overflows however large the
-/// logits grow. See [`SoftmaxExp`] for the classes 6 or more behind.
+/// The largest logit is subtracted before `exp`, so every `exp` lies in
+/// `[0, 1]` however large the logits grow. In the Q formats a class 6 or more
+/// behind the largest gets probability 0 (see [`SoftmaxExp`]), also one so far
+/// behind that the difference does not fit the format.
 ///
 /// # Limit on the number of classes
 ///
@@ -156,9 +158,10 @@ pub trait HeadLoss<V> {
 /// may be at most [`SoftmaxExp::MAX_CLASSES`] classes: 127 in Q8.8 and 32,767
 /// in Q16.16. With more, the sum could wrap when many logits are close to the
 /// largest, and the probabilities would be wrong. Computing the probabilities
-/// of more classes, or training a [`DenseHead`] on them with this loss, does
-/// not compile (`cargo build` says so, `cargo check` does not). A head that
-/// only predicts may have any number, and so may `f32` and `f64`.
+/// or the output deltas of more classes, or training a [`DenseHead`] on them
+/// with this loss, does not compile (`cargo build` says so, `cargo check` does
+/// not). A head that only predicts may have any number, and so may `f32` and
+/// `f64`.
 ///
 /// ```
 /// use tinymind::head::SoftmaxCrossEntropyLoss;
@@ -264,6 +267,9 @@ impl<V: Scalar> HeadLoss<V> for SquaredErrorLoss {
 /// There is no momentum. The Q formats wrap on overflow, so keep the
 /// embedding and the logits well inside the format: z-scored inputs and a
 /// Q16.16 head are the working recipe, and Q8.8 is too narrow for a wide head.
+///
+/// Training with the default loss takes at most [`SoftmaxExp::MAX_CLASSES`]
+/// outputs: 127 in Q8.8, 32,767 in Q16.16.
 ///
 /// To undo an adaptation, reload the shipped parameters with
 /// [`load_weights`](Self::load_weights), keeping them in flash rather than
@@ -629,8 +635,8 @@ impl<V: Scalar, const IN: usize, const CLASSES: usize, D: Distance<V>>
 mod tests {
     use super::*;
 
-    /// Two logits at every distance Q8.8 can hold, and at some in Q16.16. From
-    /// half the format's range on, `z - largest` wraps to a value above 0,
+    /// Two logits at every distance Q8.8 can hold, and at some in Q16.16. Past
+    /// half the format's range, `z - largest` wraps to a value above 0,
     /// which must not reach `exp`.
     #[test]
     fn softmax_at_every_distance() {

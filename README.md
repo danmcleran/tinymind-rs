@@ -168,11 +168,11 @@ the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and 
 
 ```toml
 [dependencies]
-tinymind = "0.4.11"
+tinymind = "0.4.12"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.4.11", features = ["std"] }
+# tinymind = { version = "0.4.12", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.4.11", features = ["libm"] }
+# tinymind = { version = "0.4.12", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
@@ -1149,7 +1149,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   Elman and GRU networks never panic, that a packed tree that passes its validity check
   always ends at one of its leaves, that small Q8.8 fine-tuning heads never panic and keep every
   class count within its cap, that the softmax's exp stays in [0, 1] and is 0
-  at or below -6, that pooling's divide rounds half away from zero,
+  at or below -6, that its probabilities of any two Q8.8 logits stay in [0, 1], that pooling's divide rounds half away from zero,
   that the 64-bit average of a large pool (on a small map)
   and the test-time calibrator's division (32-bit dividends,
   16-bit divisors) round half away from zero, that the FFT's
