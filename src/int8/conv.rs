@@ -114,10 +114,7 @@ fn conv2d_gather<
             .copied();
         folded_bias(bias_of(biases, f), zero_point, taps)
     });
-    let requantize = |f: usize, acc: i32| {
-        let acc = held_total(acc, bias_of(biases, f));
-        rqs.clone().nth(f).map_or(0, |rq| rq.apply(acc))
-    };
+    let requantize = |f: usize, acc: i32| rqs.clone().nth(f).map_or(0, |rq| rq.apply(acc));
     let mut win = [[[zero_point; C]; KW]; KH];
     for (oh, out_row) in output.iter_mut().enumerate() {
         let top = oh * window.stride_h;
@@ -155,6 +152,60 @@ fn conv2d_gather<
                 let wf = wf.as_flattened().as_flattened();
                 let (a, _) = dot2(x, wf, wf);
                 *out = requantize(f, b.wrapping_add(a));
+            }
+        }
+    }
+    // Checked after the loops, once per filter: one more instruction per output
+    // there kept LLVM from unrolling a constant layer (the int4 digits model
+    // took 13% longer on a Cortex-M7).
+    for (f, (filter, rq)) in weights.iter().zip(rqs).enumerate() {
+        let bias = bias_of(biases, f);
+        if !bias_never_overflows(bias, KH * KW * C) {
+            conv2d_large_bias(input, output, f, filter, bias, zero_point, rq, window);
+        }
+    }
+}
+
+/// Filter `f`'s outputs again, tap by tap, for a bias that can take a sum out
+/// of `i32`: the output is held at the end of the range on its side. Rare, so
+/// kept out of line and cold.
+#[cold]
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn conv2d_large_bias<
+    const H: usize,
+    const W: usize,
+    const C: usize,
+    const KH: usize,
+    const KW: usize,
+    const F: usize,
+    const OH: usize,
+    const OW: usize,
+>(
+    input: &[[[i8; C]; W]; H],
+    output: &mut [[[i8; F]; OW]; OH],
+    f: usize,
+    filter: &[[[i8; C]; KW]; KH],
+    bias: i32,
+    zero_point: i8,
+    rq: &Requantizer,
+    window: Window,
+) {
+    for (oh, out_row) in output.iter_mut().enumerate() {
+        for (ow, out_pixel) in out_row.iter_mut().enumerate() {
+            let (top, left) = (oh * window.stride_h, ow * window.stride_w);
+            let mut sum = 0i32;
+            for (kh, taps) in filter.iter().enumerate() {
+                for (kw, w) in taps.iter().enumerate() {
+                    if let Some(x) =
+                        tap(input, top + kh, left + kw, window.pad_top, window.pad_left)
+                    {
+                        sum = sum.wrapping_add(dot_with_zero_point(x, w, zero_point));
+                    }
+                }
+            }
+            if let Some(out) = out_pixel.get_mut(f) {
+                *out = rq.apply(bias.saturating_add(sum));
             }
         }
     }

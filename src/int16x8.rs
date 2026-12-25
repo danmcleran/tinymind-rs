@@ -362,6 +362,33 @@ fn bias_of<const N: usize>(biases: Option<&[i64; N]>, i: usize) -> i64 {
     biases.and_then(|b| b.get(i)).copied().unwrap_or(0)
 }
 
+/// The outputs of every channel whose bias is beyond 2^62, from the bias
+/// alone. The loops add in wrapping `i64`: a weight sum is far below 2^62 (a
+/// product is below 2^23), so only such a bias can overflow, and beside it the
+/// sum does not count. Done after the loops, once per bias, because one more
+/// instruction per output there kept LLVM from unrolling a constant layer (the
+/// digits model took 9% longer on a Cortex-M7).
+#[inline]
+fn settle_far_biases<const F: usize, const OW: usize, const OH: usize>(
+    output: &mut [[[i16; F]; OW]; OH],
+    biases: Option<&[i64; F]>,
+    requantize: impl Fn(usize, i64) -> i16,
+) {
+    for (f, &bias) in biases.into_iter().flatten().enumerate() {
+        // The top two bits differ only beyond 2^62.
+        if bias ^ (bias << 1) < 0 {
+            let y = requantize(f, bias);
+            for out in output
+                .as_flattened_mut()
+                .iter_mut()
+                .filter_map(|p| p.get_mut(f))
+            {
+                *out = y;
+            }
+        }
+    }
+}
+
 /// 16x8 dense layer, one requantizer for every output (C++ `QDense` with
 /// int16 input and output, int8 weights and an int64 accumulator).
 ///
@@ -394,8 +421,10 @@ impl<const IN: usize, const OUT: usize> QDense<'_, IN, OUT> {
         for (o, (y, w)) in out.iter_mut().zip(self.weights).enumerate() {
             *y = self
                 .requantizer
-                .apply(bias_of(self.biases, o).saturating_add(dot(input, w, zp)));
+                .apply(bias_of(self.biases, o).wrapping_add(dot(input, w, zp)));
         }
+        let pixel = core::array::from_mut(core::array::from_mut(&mut out));
+        settle_far_biases(pixel, self.biases, |_, bias| self.requantizer.apply(bias));
         out
     }
 }
@@ -425,8 +454,12 @@ impl<const IN: usize, const OUT: usize> QDensePerChannel<'_, IN, OUT> {
             .zip(self.requantizers)
             .enumerate()
         {
-            *y = rq.apply(bias_of(self.biases, o).saturating_add(dot(input, w, zp)));
+            *y = rq.apply(bias_of(self.biases, o).wrapping_add(dot(input, w, zp)));
         }
+        let pixel = core::array::from_mut(core::array::from_mut(&mut out));
+        settle_far_biases(pixel, self.biases, |o, bias| {
+            self.requantizers.get(o).map_or(0, |rq| rq.apply(bias))
+        });
         out
     }
 }
@@ -506,12 +539,12 @@ fn conv2d<
                     let [a00, a01, a10, a11] = dot2x2_zp0(x0, x1, w0, w1);
                     let (b0, b1) = (bias_of(biases, f0), bias_of(biases, f1));
                     if let Some([y00, y01]) = pixel0.get_mut(f0..f0 + 2) {
-                        *y00 = requantize(f0, b0.saturating_add(i64::from(a00)));
-                        *y01 = requantize(f1, b1.saturating_add(i64::from(a10)));
+                        *y00 = requantize(f0, b0.wrapping_add(i64::from(a00)));
+                        *y01 = requantize(f1, b1.wrapping_add(i64::from(a10)));
                     }
                     if let Some([y10, y11]) = pixel1.get_mut(f0..f0 + 2) {
-                        *y10 = requantize(f0, b0.saturating_add(i64::from(a01)));
-                        *y11 = requantize(f1, b1.saturating_add(i64::from(a11)));
+                        *y10 = requantize(f0, b0.wrapping_add(i64::from(a01)));
+                        *y11 = requantize(f1, b1.wrapping_add(i64::from(a11)));
                     }
                 }
                 // An odd last filter, one pixel at a time.
@@ -522,8 +555,8 @@ fn conv2d<
                     {
                         let w = w.as_flattened().as_flattened();
                         let b = bias_of(biases, f);
-                        *y0 = requantize(f, b.saturating_add(i64::from(dot32_zp0(x0, w))));
-                        *y1 = requantize(f, b.saturating_add(i64::from(dot32_zp0(x1, w))));
+                        *y0 = requantize(f, b.wrapping_add(i64::from(dot32_zp0(x0, w))));
+                        *y1 = requantize(f, b.wrapping_add(i64::from(dot32_zp0(x1, w))));
                     }
                 }
             }
@@ -538,7 +571,7 @@ fn conv2d<
                     } else {
                         dot32(window, w, zp)
                     };
-                    *y = requantize(f, bias_of(biases, f).saturating_add(i64::from(sum)));
+                    *y = requantize(f, bias_of(biases, f).wrapping_add(i64::from(sum)));
                 }
             }
         }
@@ -548,7 +581,7 @@ fn conv2d<
     for (oh, row) in output.iter_mut().enumerate() {
         for (ow, pixel) in row.iter_mut().enumerate() {
             for (f, (y, filter)) in pixel.iter_mut().zip(weights).enumerate() {
-                let mut acc = 0i64;
+                let mut acc = bias_of(biases, f);
                 for (kh, taps) in filter.iter().enumerate() {
                     for (kw, w) in taps.iter().enumerate() {
                         if let Some(x) =
@@ -558,7 +591,7 @@ fn conv2d<
                         }
                     }
                 }
-                *y = requantize(f, bias_of(biases, f).saturating_add(acc));
+                *y = requantize(f, acc);
             }
         }
     }
@@ -622,6 +655,8 @@ macro_rules! conv_layer {
                     )
                 };
                 let $s = self;
+                let requantize =
+                    |$f: usize, acc| $rq.map_or(0, |rq: &Requantizer| rq.apply(acc));
                 conv2d(
                     input,
                     output,
@@ -630,8 +665,9 @@ macro_rules! conv_layer {
                     self.input_zero_point,
                     (SH, SW),
                     (PT, PL),
-                    |$f, acc| $rq.map_or(0, |rq: &Requantizer| rq.apply(acc)),
+                    requantize,
                 );
+                settle_far_biases(output, self.biases, requantize);
             }
         }
     };
@@ -710,6 +746,19 @@ impl<
                 "QDepthwiseConv2D: the output size does not match the input, kernel, strides and padding, or the layer is invalid"
             )
         };
+        self.run(input, output);
+        settle_far_biases(output, self.biases, |c, bias| {
+            self.requantizers.get(c).map_or(0, |rq| rq.apply(bias))
+        });
+    }
+
+    /// The pass itself, in wrapping `i64`.
+    #[inline]
+    fn run<const H: usize, const W: usize, const OH: usize, const OW: usize>(
+        &self,
+        input: &[[[i16; C]; W]; H],
+        output: &mut [[[i16; C]; OW]; OH],
+    ) {
         let zp = i32::from(self.input_zero_point);
         if KH * KW <= SUM32_TERMS {
             // Each tap looked up once per pixel, every channel summed in i32
@@ -737,7 +786,7 @@ impl<
                         .zip(self.requantizers)
                         .enumerate()
                     {
-                        *y = rq.apply(bias_of(self.biases, c).saturating_add(i64::from(sum)));
+                        *y = rq.apply(bias_of(self.biases, c).wrapping_add(i64::from(sum)));
                     }
                 }
             }
@@ -751,7 +800,7 @@ impl<
                     .zip(self.requantizers)
                     .enumerate()
                 {
-                    let mut acc = 0i64;
+                    let mut acc = bias_of(self.biases, c);
                     // A window of at most SUM32_TERMS taps sums in i32
                     // (exactly); a larger one adds each tap to the i64.
                     let mut window = 0i32;
@@ -768,8 +817,7 @@ impl<
                             }
                         }
                     }
-                    let sum = acc.wrapping_add(i64::from(window));
-                    *y = rq.apply(bias_of(self.biases, c).saturating_add(sum));
+                    *y = rq.apply(acc.wrapping_add(i64::from(window)));
                 }
             }
         }

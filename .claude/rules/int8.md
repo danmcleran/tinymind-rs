@@ -1771,12 +1771,22 @@ never allowed to wrap a sum. The weight sum alone always fits (above), so:
   gets the weight sum back as `total.wrapping_sub(bias)`;
 - in the band, depthwise and pointwise convolutions, `prepared` tests the bias
   once per filter (`bias_never_overflows`) and sends the rare filter to the cold
-  general form, which calls `held_total`; the hot loops are untouched.
+  general form, which calls `held_total`; the hot loops are untouched;
+- in `conv2d_gather` (one input channel) and the 16x8 layers, the loops still
+  wrap, and the outputs of a channel whose bias is too large are computed again
+  afterwards (`conv2d_large_bias`, cold; `settle_far_biases`, beyond 2^62, from
+  the bias alone). Do not move this into the loops: with constant weights LLVM
+  unrolls the stem completely, and one more instruction per output stops it.
+  Three forms were timed on the H753 (int4 / 16x8 digits): `held_total` per
+  output +13% / +9%, a saturating add of the bias last +13% / +9%, this one
+  +1.4% / +0.5%. Everything else moved by at most 3% (dense layers one `QADD`
+  per output).
 
 Three terms that can each reach a rail (`gate_preactivations`) add up in `i64`: a
 chain of saturating additions is wrong when the signs differ. Chains ending in
 an `i8` zero point are fine, because the result is clamped to 8 bits.
 Test-time adaptation samples the same sums (`accumulate`), so it holds them too.
 `tests/parameter_limits.rs` compares every layer with an `i64` reference on such
-parameters; each of the 64 saturations was put back to wrapping and failed it
+parameters; each saturation, and each call and test of the large-bias paths, was
+put back to wrapping and failed it
 (`dequantize_score` fails its unit test).

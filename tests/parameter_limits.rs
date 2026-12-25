@@ -1140,16 +1140,18 @@ fn int16_layers() {
         qmax: 32767,
     };
     for (bias, x, want) in [(i64::MAX, 32767, 32767), (i64::MIN, -32768, -32768)] {
+        let biases = [bias];
         let dense = int16x8::QDense {
             weights: &[[127i8; 4]; 1],
-            biases: Some(&[bias]),
+            biases: Some(&biases),
             input_zero_point: 0,
             requantizer: RQ,
         };
         assert_eq!(dense.forward(&[x; 4]), [want]);
+        let biases = [bias];
         let dense = int16x8::QDensePerChannel {
             weights: &[[127i8; 4]; 1],
-            biases: Some(&[bias]),
+            biases: Some(&biases),
             input_zero_point: 0,
             requantizers: &[RQ],
         };
@@ -1157,9 +1159,10 @@ fn int16_layers() {
         // Two filters over two pixels, an odd third, with and without a zero
         // point (the two kernels), and a window too large for an i32.
         for zp in [0i16, 5] {
+            let biases = [bias; 3];
             let conv = int16x8::QConv2DPerChannel::<2, 1, 1, 3> {
                 weights: &[[[[127i8; 2]; 1]; 1]; 3],
-                biases: Some(&[bias; 3]),
+                biases: Some(&biases),
                 input_zero_point: zp,
                 requantizers: &[RQ; 3],
             };
@@ -1167,27 +1170,30 @@ fn int16_layers() {
             conv.forward(&[[[x; 2]; 3]; 1], &mut y);
             assert_eq!(y, [[[want; 3]; 3]; 1]);
         }
+        let biases = [bias];
         let conv = int16x8::QConv2D::<300, 1, 1, 1> {
             weights: &[[[[127i8; 300]; 1]; 1]; 1],
-            biases: Some(&[bias]),
+            biases: Some(&biases),
             input_zero_point: 0,
             requantizer: RQ,
         };
         let mut y = [[[0i16; 1]; 1]; 1];
         conv.forward(&[[[x; 300]; 1]; 1], &mut y);
         assert_eq!(y, [[[want]]]);
+        let biases = [bias; 2];
         let depthwise = int16x8::QDepthwiseConv2D::<2, 2, 2> {
             weights: &[[[127i8; 2]; 2]; 2],
-            biases: Some(&[bias; 2]),
+            biases: Some(&biases),
             input_zero_point: 0,
             requantizers: &[RQ; 2],
         };
         let mut y = [[[0i16; 2]; 1]; 1];
         depthwise.forward(&[[[x; 2]; 2]; 2], &mut y);
         assert_eq!(y, [[[want; 2]]]);
+        let biases = [bias; 1];
         let depthwise = int16x8::QDepthwiseConv2D::<1, 17, 17> {
             weights: &[[[127i8; 17]; 17]; 1],
-            biases: Some(&[bias; 1]),
+            biases: Some(&biases),
             input_zero_point: 0,
             requantizers: &[RQ; 1],
         };
