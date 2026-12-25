@@ -59,7 +59,7 @@ An inference-only network plus a head adapts in about a quarter of the RAM that 
 
 ## On the boards
 
-The heads run on an STM32F411 (Cortex-M4F, 100 MHz) and an STM32L031 (Cortex-M0+, 32 MHz) with the same results as tinymind (C++) on the same data. A `DenseHead<Q16_16, 32, 6>` training step takes 94 µs on the M4F and 1.60 ms on the M0+; a whole adaptation, 30 epochs over 30 labelled samples, 82 ms and 1.41 s. A `PrototypeHead` learns a sample in 5 µs and 243 µs. On the M0+ the Rust is level with tinymind (C++) or up to 3% ahead, and a prototype update takes 61% fewer cycles; on the M4F its dense step takes 27% more cycles and its prototype update 87% fewer. Details: [On-board results]({{ site.baseurl }}/benchmarks#fine-tuning-heads).
+The heads run on an STM32F411 (Cortex-M4F, 100 MHz) and an STM32L031 (Cortex-M0+, 32 MHz) with the same results as tinymind (C++) on the same data. A `DenseHead<Q16_16, 32, 6>` training step takes 94 µs on the M4F and 1.60 ms on the M0+; a whole adaptation, 30 epochs over 30 labelled samples, 82 ms and 1.41 s. A `PrototypeHead` learns a sample in 8 µs and 237 µs. On the M0+ the Rust's dense head is level with tinymind (C++)'s or up to 3% ahead; on the M4F its dense step takes 27% more cycles. Details: [On-board results]({{ site.baseurl }}/benchmarks#fine-tuning-heads).
 
 ## Run it
 
@@ -82,8 +82,8 @@ The figures are drawn from this port's output with tinymind (C++)'s plotting sty
 ## How it is checked
 
 - `tests/gas_golden.rs` runs the example and compares its stdout and all four CSV files with the C++ example's.
-- `tests/head_sweep.rs` compares both heads with tinymind (C++)'s `DenseHead` and `PrototypeHead` after every step: nine dense heads (Q16.16, Q8.8, `f64` and `f32`; both losses; logits far beyond the exponential's table; sums that wrap in Q8.8) and seven prototype heads (both distances; squared distances that wrap; count caps, loaded and forgotten classes, ties), plus the softmax on its own, also with logits further apart than half the format's range.
-- Kani proofs show that small Q8.8 heads (2 inputs, 2 classes; the prototype head with Manhattan distance) never panic, whatever their parameters, inputs, classes (out of range too), learning rates and caps, that no class count exceeds its cap, that the softmax's probabilities stay in [0, 1] for any two logits, and that its exponential stays in [0, 1] and is 0 at or below -6.
+- `tests/head_sweep.rs` compares both heads with tinymind (C++)'s `DenseHead` and `PrototypeHead` after every step: nine dense heads (Q16.16, Q8.8, `f64` and `f32`; both losses; logits far beyond the exponential's table; sums that wrap in Q8.8) and sixteen prototype heads (both distances; formats that round up or saturate; inputs anywhere in the format, whose differences and distances do not fit it; count caps, loaded and forgotten classes, ties), plus the softmax on its own, also with logits further apart than half the format's range.
+- Kani proofs show that small Q8.8 heads (2 inputs, 2 classes; the prototype head with Manhattan distance) never panic, whatever their parameters, inputs, classes (out of range too), learning rates and caps, that no class count exceeds its cap, that a Q8.8 prototype moves by the exact step and both distances are exact, or the format's largest value, for any two inputs, that the softmax's probabilities stay in [0, 1] for any two logits, and that its exponential stays in [0, 1] and is 0 at or below -6.
 
 What the application still owns: saving the adapted head to flash (and how often), forgetting (keep a few samples of the original classes and train on them alongside the new ones, or reload the shipped head), and the quality of the labels, which every method here trusts.
 

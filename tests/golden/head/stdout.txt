@@ -959,53 +959,53 @@ step 63 set 0 2 pred 0 max 3 counts 2 0 0 0 d aa4378f8 p 2a99322a
 tie pred 1
 prototype q16.16 euclid 4x3
 step 0 query pred 3 max 65535 counts 0 0 0 d 040739aa p 3ad73145
-step 1 learn 1 pred 1 max 65535 counts 0 1 0 d a80b5639 p 0655c62c
-step 2 learn 2 pred 2 max 65535 counts 0 1 1 d 87f0ec97 p 16088e5c
-step 3 query pred 1 max 65535 counts 0 1 1 d e10132af p 16088e5c
-step 4 learn 2 pred 1 max 65535 counts 0 1 2 d a73d11fd p 8ba2cc2b
+step 1 learn 1 pred 1 max 65535 counts 0 1 0 d a0a8c8ad p 0655c62c
+step 2 learn 2 pred 2 max 65535 counts 0 1 1 d 970ca17e p 16088e5c
+step 3 query pred 2 max 65535 counts 0 1 1 d 68fa75ac p 16088e5c
+step 4 learn 2 pred 2 max 65535 counts 0 1 2 d ef93e302 p 8ba2cc2b
 step 5 clear pred 3 max 65535 counts 0 0 0 d 404b4744 p 3ad73145
 step 6 learn 1 pred 1 max 65535 counts 0 1 0 d 14d5d285 p b2741a4d
 step 7 cap 0 pred 1 max 1 counts 0 1 0 d 7cb8a242 p b2741a4d
-step 8 learn 2 pred 1 max 1 counts 0 1 1 d fc05525d p 71c2566a
+step 8 learn 2 pred 2 max 1 counts 0 1 1 d 85bc30a9 p 71c2566a
 step 9 learn 1 pred 2 max 1 counts 0 1 1 d e1e91a2c p 7be3c795
 step 10 learn 1 pred 2 max 1 counts 0 1 1 d d7893d0e p ddf9cc12
 step 11 clear pred 3 max 1 counts 0 0 0 d 5fff1474 p 3ad73145
 step 12 query pred 3 max 1 counts 0 0 0 d 28321aed p 3ad73145
 step 13 learn 0 pred 0 max 1 counts 1 0 0 d d5b83599 p 37dacef0
-step 14 learn 2 pred 2 max 1 counts 1 0 1 d 7ac5902c p 4e1e7070
-step 15 learn 2 pred 2 max 1 counts 1 0 1 d d49ab511 p 6cebbd5f
-step 16 query pred 0 max 1 counts 1 0 1 d c41cf629 p 6cebbd5f
-step 17 learn 2 pred 0 max 1 counts 1 0 1 d caf783a3 p d4baa832
+step 14 learn 2 pred 0 max 1 counts 1 0 1 d fba5b5cd p 4e1e7070
+step 15 learn 2 pred 2 max 1 counts 1 0 1 d f47a4698 p 6cebbd5f
+step 16 query pred 2 max 1 counts 1 0 1 d 3ff001b4 p 6cebbd5f
+step 17 learn 2 pred 2 max 1 counts 1 0 1 d 67d4f884 p d4baa832
 step 18 query pred 2 max 1 counts 1 0 1 d 666a666e p d4baa832
-step 19 learn 0 pred 2 max 1 counts 1 0 1 d ef0e5056 p f1098bc4
-step 20 learn 2 pred 0 max 1 counts 1 0 1 d ca0f7954 p 82b304a7
-step 21 learn 2 pred 0 max 1 counts 1 0 1 d 14e2b6a2 p ae61a81b
-step 22 learn 1 pred 0 max 1 counts 1 1 1 d e5bd205f p a5659bd4
-step 23 query pred 0 max 1 counts 1 1 1 d 506708ad p a5659bd4
+step 19 learn 0 pred 2 max 1 counts 1 0 1 d 29150340 p f1098bc4
+step 20 learn 2 pred 0 max 1 counts 1 0 1 d 0f342d6e p 82b304a7
+step 21 learn 2 pred 2 max 1 counts 1 0 1 d dbc754e2 p ae61a81b
+step 22 learn 1 pred 1 max 1 counts 1 1 1 d c0a7a7cb p a5659bd4
+step 23 query pred 1 max 1 counts 1 1 1 d 569054ba p a5659bd4
 step 24 learn 2 pred 1 max 1 counts 1 1 1 d 20cdf970 p 7990a3ff
 step 25 learn 1 pred 0 max 1 counts 1 1 1 d a313186d p 6ad0ab47
 step 26 learn 1 pred 2 max 1 counts 1 1 1 d b4e718e7 p 9f3c7c70
-step 27 forget 1 pred 0 max 1 counts 1 0 1 d 63933ac7 p e3aac708
+step 27 forget 1 pred 2 max 1 counts 1 0 1 d bcc7ca99 p e3aac708
 step 28 query pred 2 max 1 counts 1 0 1 d d4852eb7 p e3aac708
 step 29 learn 2 pred 2 max 1 counts 1 0 1 d a63e5018 p b8078c54
-step 30 learn 2 pred 0 max 1 counts 1 0 1 d 4c1f24ee p 6869d88b
-step 31 query pred 0 max 1 counts 1 0 1 d 3dc0af44 p 6869d88b
-step 32 query pred 0 max 1 counts 1 0 1 d 5de64355 p 6869d88b
-step 33 learn 0 pred 0 max 1 counts 1 0 1 d 6aebadde p b9d2a78f
-step 34 query pred 0 max 1 counts 1 0 1 d ce05302b p b9d2a78f
-step 35 learn 1 pred 0 max 1 counts 1 1 1 d cdf822a1 p 1eecbd9d
-step 36 set 0 4 pred 1 max 1 counts 1 1 1 d 9c84c069 p 45916818
-step 37 set 1 3 pred 2 max 1 counts 1 1 1 d 06f56ef6 p 12377811
+step 30 learn 2 pred 2 max 1 counts 1 0 1 d 7b1050e5 p 6869d88b
+step 31 query pred 2 max 1 counts 1 0 1 d 0dfeed0d p 6869d88b
+step 32 query pred 2 max 1 counts 1 0 1 d 76da23f0 p 6869d88b
+step 33 learn 0 pred 2 max 1 counts 1 0 1 d 8a4e8dea p b9d2a78f
+step 34 query pred 2 max 1 counts 1 0 1 d 9e00d5ae p b9d2a78f
+step 35 learn 1 pred 2 max 1 counts 1 1 1 d 1a8b5b0c p 1eecbd9d
+step 36 set 0 4 pred 2 max 1 counts 1 1 1 d 4c3065d9 p 45916818
+step 37 set 1 3 pred 1 max 1 counts 1 1 1 d c5b27283 p 12377811
 step 38 query pred 0 max 1 counts 1 1 1 d 8f338363 p 12377811
-step 39 learn 2 pred 0 max 1 counts 1 1 1 d c0c4166c p d3769e1d
-step 40 learn 1 pred 0 max 1 counts 1 1 1 d 85b2c9e4 p 21bfefef
+step 39 learn 2 pred 2 max 1 counts 1 1 1 d aec65b29 p d3769e1d
+step 40 learn 1 pred 2 max 1 counts 1 1 1 d f3818551 p 21bfefef
 step 41 cap 3 pred 2 max 3 counts 1 1 1 d 70e0a19d p 21bfefef
 step 42 learn 0 pred 0 max 3 counts 2 1 1 d a7c56339 p b1de4442
-step 43 learn 2 pred 1 max 3 counts 2 1 2 d 4fe90d71 p 2fb93713
+step 43 learn 2 pred 0 max 3 counts 2 1 2 d 88cd272e p 2fb93713
 step 44 learn 2 pred 0 max 3 counts 2 1 3 d dcf48d6c p 57fdffce
 step 45 forget 2 pred 0 max 3 counts 2 1 0 d 34cdab66 p a818298f
 step 46 learn 1 pred 0 max 3 counts 2 2 0 d 13b83a73 p a43f5944
-step 47 cap 3 pred 1 max 3 counts 2 2 0 d cd3761ca p a43f5944
+step 47 cap 3 pred 0 max 3 counts 2 2 0 d 496acd95 p a43f5944
 step 48 query pred 1 max 3 counts 2 2 0 d 258fff3e p a43f5944
 step 49 clear pred 3 max 3 counts 0 0 0 d 10623b83 p 3ad73145
 step 50 clear pred 3 max 3 counts 0 0 0 d e50b8a3b p 3ad73145
@@ -1013,14 +1013,14 @@ step 51 learn 2 pred 2 max 3 counts 0 0 1 d 33419aa7 p a11b9fd2
 step 52 learn 1 pred 2 max 3 counts 0 1 1 d d2dc3d4d p b1bc8b6d
 step 53 learn 0 pred 0 max 3 counts 1 1 1 d 44ab1999 p 2772d3a8
 step 54 query pred 0 max 3 counts 1 1 1 d e6af5157 p 2772d3a8
-step 55 learn 0 pred 0 max 3 counts 2 1 1 d 9f7c393b p dfc48791
+step 55 learn 0 pred 1 max 3 counts 2 1 1 d a13e9f09 p dfc48791
 step 56 learn 1 pred 1 max 3 counts 2 2 1 d 403a02ee p 83a5e074
-step 57 learn 0 pred 2 max 3 counts 3 2 1 d c0a65313 p 18c3bc13
+step 57 learn 0 pred 0 max 3 counts 3 2 1 d e29c9716 p 18c3bc13
 step 58 learn 1 pred 0 max 3 counts 3 3 1 d 66015823 p 9a998893
-step 59 learn 2 pred 1 max 3 counts 3 3 2 d e4e6957d p 81affa0e
+step 59 learn 2 pred 0 max 3 counts 3 3 2 d d42635e6 p 81affa0e
 step 60 learn 1 pred 1 max 3 counts 3 3 2 d ceab4b14 p dc480165
 step 61 query pred 0 max 3 counts 3 3 2 d 50ab8d7b p dc480165
-step 62 forget 0 pred 2 max 3 counts 0 3 2 d 4f09980e p f92af262
+step 62 forget 0 pred 1 max 3 counts 0 3 2 d 14aa45c0 p f92af262
 step 63 learn 2 pred 2 max 3 counts 0 3 3 d 4010d0b2 p 1879eeca
 tie pred 1
 prototype q8.8 euclid 4x3
@@ -1286,6 +1286,602 @@ step 60 learn 2 pred 3 max 65535 counts 1 0 4 6 d f79d2d29 p a789702b
 step 61 query pred 3 max 65535 counts 1 0 4 6 d d6cd3fd9 p a789702b
 step 62 forget 0 pred 3 max 65535 counts 0 0 4 6 d 1fe3f45a p aaf7faf4
 step 63 learn 2 pred 2 max 65535 counts 0 0 5 6 d 2eed5a86 p 981c6f6b
+tie pred 1
+prototype q16.16 euclid 8x4
+step 0 learn 0 pred 0 max 65535 counts 1 0 0 0 d ee2c97b5 p 87f4e73d
+step 1 learn 3 pred 0 max 65535 counts 1 0 0 1 d ee2c97b5 p 9369a53b
+step 2 learn 0 pred 0 max 65535 counts 2 0 0 1 d ee2c97b5 p 7ae17831
+step 3 learn 2 pred 0 max 65535 counts 2 0 1 1 d ee2c97b5 p 115b488d
+step 4 learn 3 pred 3 max 65535 counts 2 0 1 2 d ee2c97b5 p bbf96778
+step 5 cap 65535 pred 3 max 65535 counts 2 0 1 2 d ee2c97b5 p bbf96778
+step 6 learn 3 pred 0 max 65535 counts 2 0 1 3 d ee2c97b5 p 6d00cfae
+step 7 learn 3 pred 2 max 65535 counts 2 0 1 4 d ee2c97b5 p 9a360910
+step 8 query pred 3 max 65535 counts 2 0 1 4 d ee2c97b5 p 9a360910
+step 9 learn 3 pred 3 max 65535 counts 2 0 1 5 d ee2c97b5 p 1fc0d7b4
+step 10 query pred 3 max 65535 counts 2 0 1 5 d ee2c97b5 p 1fc0d7b4
+step 11 cap 65535 pred 3 max 65535 counts 2 0 1 5 d ee2c97b5 p 1fc0d7b4
+step 12 learn 1 pred 2 max 65535 counts 2 1 1 5 d ee2c97b5 p 24805c9c
+step 13 learn 0 pred 0 max 65535 counts 3 1 1 5 d ee2c97b5 p bd7f8c5b
+step 14 query pred 3 max 65535 counts 3 1 1 5 d ee2c97b5 p bd7f8c5b
+step 15 set 2 1 pred 0 max 65535 counts 3 1 1 5 d ee2c97b5 p d5ec5548
+step 16 query pred 3 max 65535 counts 3 1 1 5 d ee2c97b5 p d5ec5548
+step 17 learn 2 pred 3 max 65535 counts 3 1 2 5 d ee2c97b5 p 2622e619
+step 18 learn 2 pred 2 max 65535 counts 3 1 3 5 d ee2c97b5 p 8803bbee
+step 19 forget 3 pred 0 max 65535 counts 3 1 3 0 d ee2c97b5 p 1d787765
+step 20 query pred 2 max 65535 counts 3 1 3 0 d ee2c97b5 p 1d787765
+step 21 cap 3 pred 1 max 3 counts 3 1 3 0 d ee2c97b5 p 1d787765
+step 22 set 3 0 pred 2 max 3 counts 3 1 3 0 d ee2c97b5 p 6d10fb96
+step 23 learn 0 pred 2 max 3 counts 3 1 3 0 d ee2c97b5 p 8cfe2e2e
+step 24 query pred 2 max 3 counts 3 1 3 0 d ee2c97b5 p 8cfe2e2e
+step 25 learn 3 pred 3 max 3 counts 3 1 3 1 d ee2c97b5 p 38e41300
+step 26 cap 3 pred 0 max 3 counts 3 1 3 1 d ee2c97b5 p 38e41300
+step 27 learn 0 pred 3 max 3 counts 3 1 3 1 d ee2c97b5 p b71b03cd
+step 28 learn 3 pred 3 max 3 counts 3 1 3 2 d ee2c97b5 p 5fe01f27
+step 29 query pred 3 max 3 counts 3 1 3 2 d ee2c97b5 p 5fe01f27
+step 30 learn 3 pred 0 max 3 counts 3 1 3 3 d ee2c97b5 p 96eec4fc
+step 31 learn 1 pred 0 max 3 counts 3 2 3 3 d ee2c97b5 p c860f8a3
+step 32 query pred 1 max 3 counts 3 2 3 3 d ee2c97b5 p c860f8a3
+step 33 clear pred 4 max 3 counts 0 0 0 0 d ee2c97b5 p e6a1d1c5
+step 34 query pred 4 max 3 counts 0 0 0 0 d ee2c97b5 p e6a1d1c5
+step 35 learn 0 pred 0 max 3 counts 1 0 0 0 d ee2c97b5 p ac8586cc
+step 36 learn 1 pred 1 max 3 counts 1 1 0 0 d ee2c97b5 p 7aa04af6
+step 37 learn 3 pred 3 max 3 counts 1 1 0 1 d ee2c97b5 p cb426048
+step 38 query pred 1 max 3 counts 1 1 0 1 d ee2c97b5 p cb426048
+step 39 learn 2 pred 2 max 3 counts 1 1 1 1 d ee2c97b5 p 5052f183
+step 40 query pred 2 max 3 counts 1 1 1 1 d ee2c97b5 p 5052f183
+step 41 learn 0 pred 1 max 3 counts 2 1 1 1 d ee2c97b5 p 85985535
+step 42 learn 2 pred 0 max 3 counts 2 1 2 1 d ee2c97b5 p 86296b74
+step 43 learn 1 pred 1 max 3 counts 2 2 2 1 d ee2c97b5 p b67596c7
+step 44 query pred 2 max 3 counts 2 2 2 1 d ee2c97b5 p b67596c7
+step 45 learn 1 pred 1 max 3 counts 2 3 2 1 d ee2c97b5 p 1ce49dc3
+step 46 cap 0 pred 2 max 1 counts 1 1 1 1 d ee2c97b5 p 1ce49dc3
+step 47 learn 3 pred 1 max 1 counts 1 1 1 1 d ee2c97b5 p e4edf15f
+step 48 learn 3 pred 2 max 1 counts 1 1 1 1 d ee2c97b5 p 82f3a0a7
+step 49 learn 3 pred 3 max 1 counts 1 1 1 1 d ee2c97b5 p a9a0fd27
+step 50 set 2 0 pred 1 max 1 counts 1 1 0 1 d ee2c97b5 p 27d7e4d9
+step 51 learn 3 pred 0 max 1 counts 1 1 0 1 d ee2c97b5 p f03d617d
+step 52 learn 1 pred 1 max 1 counts 1 1 0 1 d ee2c97b5 p 3fdb6066
+step 53 learn 3 pred 0 max 1 counts 1 1 0 1 d ee2c97b5 p 245478b5
+step 54 learn 0 pred 1 max 1 counts 1 1 0 1 d ee2c97b5 p a9540922
+step 55 query pred 1 max 1 counts 1 1 0 1 d ee2c97b5 p a9540922
+step 56 learn 2 pred 2 max 1 counts 1 1 1 1 d ee2c97b5 p d4ce627e
+step 57 cap 0 pred 3 max 1 counts 1 1 1 1 d ee2c97b5 p d4ce627e
+step 58 learn 2 pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p 0f13e7b6
+step 59 learn 3 pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p 3bfbfdc5
+step 60 query pred 1 max 1 counts 1 1 1 1 d ee2c97b5 p 3bfbfdc5
+step 61 learn 2 pred 3 max 1 counts 1 1 1 1 d ee2c97b5 p ec9d229b
+step 62 forget 1 pred 3 max 1 counts 1 0 1 1 d ee2c97b5 p e4f8d659
+step 63 learn 1 pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p debd71cc
+tie pred 1
+prototype q16.16 manhattan 8x4
+step 0 query pred 4 max 65535 counts 0 0 0 0 d ee2c97b5 p e6a1d1c5
+step 1 forget 0 pred 4 max 65535 counts 0 0 0 0 d ee2c97b5 p e6a1d1c5
+step 2 learn 2 pred 2 max 65535 counts 0 0 1 0 d ee2c97b5 p 3ae14128
+step 3 learn 0 pred 2 max 65535 counts 1 0 1 0 d ee2c97b5 p 86996855
+step 4 learn 1 pred 1 max 65535 counts 1 1 1 0 d ee2c97b5 p 55c3b4a9
+step 5 learn 2 pred 1 max 65535 counts 1 1 2 0 d ee2c97b5 p ad24a0cf
+step 6 learn 3 pred 2 max 65535 counts 1 1 2 1 d ee2c97b5 p 234fae1b
+step 7 query pred 3 max 65535 counts 1 1 2 1 d ee2c97b5 p 234fae1b
+step 8 learn 0 pred 2 max 65535 counts 2 1 2 1 d ee2c97b5 p c5d6b1d3
+step 9 learn 1 pred 2 max 65535 counts 2 2 2 1 d ee2c97b5 p 83fc8ef1
+step 10 learn 0 pred 0 max 65535 counts 3 2 2 1 d ee2c97b5 p 0acee3b3
+step 11 learn 2 pred 0 max 65535 counts 3 2 3 1 d ee2c97b5 p 883cb4db
+step 12 query pred 3 max 65535 counts 3 2 3 1 d ee2c97b5 p 883cb4db
+step 13 learn 1 pred 2 max 65535 counts 3 3 3 1 d ee2c97b5 p 55a93109
+step 14 learn 3 pred 0 max 65535 counts 3 3 3 2 d ee2c97b5 p 00a11931
+step 15 query pred 0 max 65535 counts 3 3 3 2 d ee2c97b5 p 00a11931
+step 16 cap 3 pred 0 max 3 counts 3 3 3 2 d ee2c97b5 p 00a11931
+step 17 learn 0 pred 3 max 3 counts 3 3 3 2 d ee2c97b5 p 0e6da64b
+step 18 learn 2 pred 0 max 3 counts 3 3 3 2 d ee2c97b5 p ffa802d0
+step 19 learn 3 pred 0 max 3 counts 3 3 3 3 d ee2c97b5 p 832a22d0
+step 20 learn 0 pred 3 max 3 counts 3 3 3 3 d ee2c97b5 p 647faea2
+step 21 learn 1 pred 3 max 3 counts 3 3 3 3 d ee2c97b5 p 769e3dab
+step 22 learn 3 pred 1 max 3 counts 3 3 3 3 d ee2c97b5 p 8c175ad3
+step 23 cap 1 pred 2 max 1 counts 1 1 1 1 d ee2c97b5 p 8c175ad3
+step 24 query pred 1 max 1 counts 1 1 1 1 d ee2c97b5 p 8c175ad3
+step 25 learn 1 pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p 78c1878c
+step 26 query pred 1 max 1 counts 1 1 1 1 d ee2c97b5 p 78c1878c
+step 27 learn 2 pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p 5a72da34
+step 28 learn 3 pred 3 max 1 counts 1 1 1 1 d ee2c97b5 p d5ef46d0
+step 29 learn 0 pred 3 max 1 counts 1 1 1 1 d ee2c97b5 p 504eee50
+step 30 learn 3 pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p 90a7c16e
+step 31 query pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p 90a7c16e
+step 32 learn 2 pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p c58c522b
+step 33 cap 1 pred 1 max 1 counts 1 1 1 1 d ee2c97b5 p c58c522b
+step 34 learn 1 pred 3 max 1 counts 1 1 1 1 d ee2c97b5 p 86669161
+step 35 learn 3 pred 1 max 1 counts 1 1 1 1 d ee2c97b5 p ec42aa2e
+step 36 query pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p ec42aa2e
+step 37 cap 0 pred 1 max 1 counts 1 1 1 1 d ee2c97b5 p ec42aa2e
+step 38 forget 0 pred 1 max 1 counts 0 1 1 1 d ee2c97b5 p e1d47c4d
+step 39 query pred 3 max 1 counts 0 1 1 1 d ee2c97b5 p e1d47c4d
+step 40 learn 1 pred 1 max 1 counts 0 1 1 1 d ee2c97b5 p 864b3681
+step 41 learn 2 pred 2 max 1 counts 0 1 1 1 d ee2c97b5 p c6e46e4a
+step 42 query pred 3 max 1 counts 0 1 1 1 d ee2c97b5 p c6e46e4a
+step 43 learn 0 pred 1 max 1 counts 1 1 1 1 d ee2c97b5 p 97bafe13
+step 44 learn 1 pred 3 max 1 counts 1 1 1 1 d ee2c97b5 p 10130582
+step 45 set 1 5 pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p cb0d11b2
+step 46 learn 0 pred 2 max 1 counts 1 1 1 1 d ee2c97b5 p 05d613dd
+step 47 learn 1 pred 2 max 1 counts 1 1 1 1 d ee2c97b5 p e5a5287f
+step 48 query pred 2 max 1 counts 1 1 1 1 d ee2c97b5 p e5a5287f
+step 49 forget 1 pred 0 max 1 counts 1 0 1 1 d ee2c97b5 p 071787c4
+step 50 query pred 2 max 1 counts 1 0 1 1 d ee2c97b5 p 071787c4
+step 51 learn 1 pred 2 max 1 counts 1 1 1 1 d ee2c97b5 p c046351b
+step 52 learn 2 pred 1 max 1 counts 1 1 1 1 d ee2c97b5 p b1734d49
+step 53 query pred 0 max 1 counts 1 1 1 1 d ee2c97b5 p b1734d49
+step 54 cap 65535 pred 1 max 65535 counts 1 1 1 1 d ee2c97b5 p b1734d49
+step 55 learn 2 pred 1 max 65535 counts 1 1 2 1 d ee2c97b5 p c110e08e
+step 56 learn 2 pred 1 max 65535 counts 1 1 3 1 d ee2c97b5 p d39918e5
+step 57 query pred 1 max 65535 counts 1 1 3 1 d ee2c97b5 p d39918e5
+step 58 query pred 0 max 65535 counts 1 1 3 1 d ee2c97b5 p d39918e5
+step 59 query pred 1 max 65535 counts 1 1 3 1 d ee2c97b5 p d39918e5
+step 60 learn 3 pred 2 max 65535 counts 1 1 3 2 d ee2c97b5 p 2e128fb0
+step 61 query pred 2 max 65535 counts 1 1 3 2 d ee2c97b5 p 2e128fb0
+step 62 query pred 3 max 65535 counts 1 1 3 2 d ee2c97b5 p 2e128fb0
+step 63 cap 0 pred 1 max 1 counts 1 1 1 1 d ee2c97b5 p 2e128fb0
+tie pred 1
+prototype q8.8 euclid 4x3
+step 0 query pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 1 forget 1 pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 2 query pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 3 query pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 4 query pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 5 query pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 6 query pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 7 learn 0 pred 0 max 65535 counts 1 0 0 d 29dde5d7 p ae7b33a8
+step 8 learn 0 pred 0 max 65535 counts 2 0 0 d 29dde5d7 p 8b5a0b64
+step 9 query pred 0 max 65535 counts 2 0 0 d 29dde5d7 p 8b5a0b64
+step 10 learn 0 pred 0 max 65535 counts 3 0 0 d 29dde5d7 p ed357fc1
+step 11 learn 2 pred 0 max 65535 counts 3 0 1 d 29dde5d7 p dfde385d
+step 12 query pred 0 max 65535 counts 3 0 1 d 29dde5d7 p dfde385d
+step 13 forget 2 pred 0 max 65535 counts 3 0 0 d 29dde5d7 p ed357fc1
+step 14 query pred 0 max 65535 counts 3 0 0 d 29dde5d7 p ed357fc1
+step 15 query pred 0 max 65535 counts 3 0 0 d 29dde5d7 p ed357fc1
+step 16 learn 2 pred 0 max 65535 counts 3 0 1 d 29dde5d7 p 8800da0c
+step 17 query pred 0 max 65535 counts 3 0 1 d 29dde5d7 p 8800da0c
+step 18 cap 3 pred 0 max 3 counts 3 0 1 d 29dde5d7 p 8800da0c
+step 19 learn 0 pred 0 max 3 counts 3 0 1 d 29dde5d7 p b9df38be
+step 20 learn 2 pred 0 max 3 counts 3 0 2 d 29dde5d7 p 8fcbe018
+step 21 learn 1 pred 0 max 3 counts 3 1 2 d 29dde5d7 p 601c3213
+step 22 learn 0 pred 2 max 3 counts 3 1 2 d 29dde5d7 p ebcc7137
+step 23 learn 0 pred 0 max 3 counts 3 1 2 d 29dde5d7 p 5a9c8c1c
+step 24 clear pred 3 max 3 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 25 learn 2 pred 2 max 3 counts 0 0 1 d 29dde5d7 p b1eba868
+step 26 query pred 2 max 3 counts 0 0 1 d 29dde5d7 p b1eba868
+step 27 learn 2 pred 2 max 3 counts 0 0 2 d 29dde5d7 p 2e970376
+step 28 learn 0 pred 2 max 3 counts 1 0 2 d 29dde5d7 p 8fed5792
+step 29 query pred 2 max 3 counts 1 0 2 d 29dde5d7 p 8fed5792
+step 30 clear pred 3 max 3 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 31 learn 2 pred 2 max 3 counts 0 0 1 d 29dde5d7 p 0e258989
+step 32 query pred 2 max 3 counts 0 0 1 d 29dde5d7 p 0e258989
+step 33 query pred 2 max 3 counts 0 0 1 d 29dde5d7 p 0e258989
+step 34 cap 65535 pred 2 max 65535 counts 0 0 1 d 29dde5d7 p 0e258989
+step 35 learn 1 pred 2 max 65535 counts 0 1 1 d 29dde5d7 p ee0c3df3
+step 36 learn 2 pred 2 max 65535 counts 0 1 2 d 29dde5d7 p 2e597774
+step 37 cap 1 pred 2 max 1 counts 0 1 1 d 29dde5d7 p 2e597774
+step 38 cap 1 pred 1 max 1 counts 0 1 1 d 29dde5d7 p 2e597774
+step 39 learn 2 pred 2 max 1 counts 0 1 1 d 29dde5d7 p 8fe8bfd8
+step 40 learn 0 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 3f46efea
+step 41 cap 1 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 3f46efea
+step 42 learn 0 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 9179f342
+step 43 query pred 0 max 1 counts 1 1 1 d 29dde5d7 p 9179f342
+step 44 cap 65535 pred 0 max 65535 counts 1 1 1 d 29dde5d7 p 9179f342
+step 45 learn 0 pred 0 max 65535 counts 2 1 1 d 29dde5d7 p 5b5dc290
+step 46 forget 1 pred 0 max 65535 counts 2 0 1 d 29dde5d7 p b1b6f96e
+step 47 learn 2 pred 0 max 65535 counts 2 0 2 d 29dde5d7 p 7c5a2f7a
+step 48 cap 1 pred 2 max 1 counts 1 0 1 d 29dde5d7 p 7c5a2f7a
+step 49 learn 1 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 02c631af
+step 50 query pred 0 max 1 counts 1 1 1 d 29dde5d7 p 02c631af
+step 51 forget 0 pred 2 max 1 counts 0 1 1 d 29dde5d7 p 3b1f43d7
+step 52 learn 1 pred 2 max 1 counts 0 1 1 d 29dde5d7 p 57365212
+step 53 query pred 1 max 1 counts 0 1 1 d 29dde5d7 p 57365212
+step 54 set 2 0 pred 1 max 1 counts 0 1 0 d 29dde5d7 p 0b1a88b5
+step 55 set 2 2 pred 1 max 1 counts 0 1 1 d 29dde5d7 p 2b38859a
+step 56 forget 2 pred 1 max 1 counts 0 1 0 d 29dde5d7 p 081396f5
+step 57 query pred 1 max 1 counts 0 1 0 d 29dde5d7 p 081396f5
+step 58 set 0 5 pred 0 max 1 counts 1 1 0 d 29dde5d7 p 842bdda2
+step 59 query pred 0 max 1 counts 1 1 0 d 29dde5d7 p 842bdda2
+step 60 cap 3 pred 1 max 3 counts 1 1 0 d 29dde5d7 p 842bdda2
+step 61 learn 0 pred 0 max 3 counts 2 1 0 d 29dde5d7 p 11fd11aa
+step 62 learn 2 pred 1 max 3 counts 2 1 1 d 29dde5d7 p 821b0a5f
+step 63 learn 0 pred 0 max 3 counts 3 1 1 d 29dde5d7 p d145a963
+tie pred 1
+prototype q8.8 manhattan 4x3
+step 0 learn 2 pred 2 max 65535 counts 0 0 1 d 29dde5d7 p ec30424e
+step 1 cap 1 pred 2 max 1 counts 0 0 1 d 29dde5d7 p ec30424e
+step 2 learn 0 pred 0 max 1 counts 1 0 1 d 29dde5d7 p fd1be43d
+step 3 learn 1 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 7de06b47
+step 4 learn 2 pred 0 max 1 counts 1 1 1 d 29dde5d7 p e6fb2307
+step 5 learn 0 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 4b361b90
+step 6 learn 2 pred 0 max 1 counts 1 1 1 d 29dde5d7 p a83cee70
+step 7 learn 1 pred 2 max 1 counts 1 1 1 d 29dde5d7 p fa44289f
+step 8 learn 2 pred 0 max 1 counts 1 1 1 d 29dde5d7 p 2882eda0
+step 9 query pred 0 max 1 counts 1 1 1 d 29dde5d7 p 2882eda0
+step 10 learn 2 pred 1 max 1 counts 1 1 1 d 29dde5d7 p acaf7cca
+step 11 learn 1 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 684d3bec
+step 12 learn 0 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 157aaff8
+step 13 set 2 1 pred 0 max 1 counts 1 1 1 d 29dde5d7 p 73f6af56
+step 14 learn 2 pred 0 max 1 counts 1 1 1 d 29dde5d7 p 6f4ea0ae
+step 15 learn 2 pred 0 max 1 counts 1 1 1 d 29dde5d7 p 5d048af9
+step 16 learn 0 pred 1 max 1 counts 1 1 1 d 29dde5d7 p fa009636
+step 17 learn 2 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 792bf2fe
+step 18 learn 0 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 9652085d
+step 19 query pred 2 max 1 counts 1 1 1 d 29dde5d7 p 9652085d
+step 20 learn 2 pred 1 max 1 counts 1 1 1 d 29dde5d7 p ae6e389b
+step 21 learn 1 pred 0 max 1 counts 1 1 1 d b50a3098 p 595ad672
+step 22 query pred 2 max 1 counts 1 1 1 d 29dde5d7 p 595ad672
+step 23 cap 65535 pred 0 max 65535 counts 1 1 1 d 29dde5d7 p 595ad672
+step 24 forget 2 pred 1 max 65535 counts 1 1 0 d 29dde5d7 p dcce840f
+step 25 learn 1 pred 1 max 65535 counts 1 2 0 d 85f4bbc7 p 7c62feef
+step 26 learn 1 pred 1 max 65535 counts 1 3 0 d 29dde5d7 p efb27dc8
+step 27 forget 1 pred 0 max 65535 counts 1 0 0 d 29dde5d7 p 46813899
+step 28 learn 0 pred 0 max 65535 counts 2 0 0 d 29dde5d7 p 34a62454
+step 29 forget 2 pred 0 max 65535 counts 2 0 0 d 29dde5d7 p 34a62454
+step 30 query pred 0 max 65535 counts 2 0 0 d 29dde5d7 p 34a62454
+step 31 set 2 4 pred 0 max 65535 counts 2 0 4 d 29dde5d7 p cdcd63f6
+step 32 query pred 2 max 65535 counts 2 0 4 d 29dde5d7 p cdcd63f6
+step 33 learn 1 pred 2 max 65535 counts 2 1 4 d 29dde5d7 p 8d7c1865
+step 34 learn 0 pred 1 max 65535 counts 3 1 4 d 29dde5d7 p 4016baff
+step 35 clear pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 36 learn 2 pred 2 max 65535 counts 0 0 1 d 29dde5d7 p deaadd89
+step 37 set 0 2 pred 2 max 65535 counts 2 0 1 d 29dde5d7 p d2ae496f
+step 38 learn 1 pred 2 max 65535 counts 2 1 1 d 29dde5d7 p 3cd92bb6
+step 39 learn 2 pred 2 max 65535 counts 2 1 2 d 8d2e61f4 p 34f10982
+step 40 learn 2 pred 0 max 65535 counts 2 1 3 d 29dde5d7 p fb30fad1
+step 41 learn 1 pred 1 max 65535 counts 2 2 3 d 29dde5d7 p cae0af01
+step 42 learn 2 pred 2 max 65535 counts 2 2 4 d 29dde5d7 p 34596f2d
+step 43 learn 0 pred 1 max 65535 counts 3 2 4 d 29dde5d7 p 2ab77171
+step 44 learn 0 pred 1 max 65535 counts 4 2 4 d 29dde5d7 p 3c690a30
+step 45 learn 2 pred 2 max 65535 counts 4 2 5 d 29dde5d7 p 9d40ee2d
+step 46 learn 0 pred 2 max 65535 counts 5 2 5 d 29dde5d7 p 8344febd
+step 47 cap 1 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 8344febd
+step 48 learn 1 pred 2 max 1 counts 1 1 1 d 29dde5d7 p d72495e5
+step 49 query pred 0 max 1 counts 1 1 1 d 29dde5d7 p d72495e5
+step 50 learn 1 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 9e4967a2
+step 51 learn 2 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 35d9bffb
+step 52 query pred 1 max 1 counts 1 1 1 d 29dde5d7 p 35d9bffb
+step 53 learn 1 pred 0 max 1 counts 1 1 1 d 29dde5d7 p 61771fe7
+step 54 learn 1 pred 0 max 1 counts 1 1 1 d 29dde5d7 p 55ad44a1
+step 55 query pred 0 max 1 counts 1 1 1 d 29dde5d7 p 55ad44a1
+step 56 learn 0 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 45bbe680
+step 57 learn 1 pred 2 max 1 counts 1 1 1 d 29dde5d7 p b972b371
+step 58 learn 1 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 58d12258
+step 59 query pred 2 max 1 counts 1 1 1 d 478cb7f4 p 58d12258
+step 60 learn 2 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 53b7dc17
+step 61 query pred 1 max 1 counts 1 1 1 d 29dde5d7 p 53b7dc17
+step 62 learn 1 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 2b5d4278
+step 63 cap 0 pred 0 max 1 counts 1 1 1 d 29dde5d7 p 2b5d4278
+tie pred 1
+prototype q16.16 round-up euclid 4x3
+step 0 query pred 3 max 65535 counts 0 0 0 d b7894ab9 p 3ad73145
+step 1 learn 0 pred 0 max 65535 counts 1 0 0 d b7894ab9 p 260315e7
+step 2 query pred 0 max 65535 counts 1 0 0 d b7894ab9 p 260315e7
+step 3 learn 0 pred 0 max 65535 counts 2 0 0 d b7894ab9 p caf2f5e6
+step 4 learn 0 pred 0 max 65535 counts 3 0 0 d b7894ab9 p 56d27e66
+step 5 learn 1 pred 0 max 65535 counts 3 1 0 d b7894ab9 p 38dcd1cb
+step 6 query pred 0 max 65535 counts 3 1 0 d b7894ab9 p 38dcd1cb
+step 7 learn 1 pred 0 max 65535 counts 3 2 0 d b7894ab9 p 3899a7b7
+step 8 query pred 0 max 65535 counts 3 2 0 d b7894ab9 p 3899a7b7
+step 9 learn 1 pred 0 max 65535 counts 3 3 0 d b7894ab9 p 2951fbb9
+step 10 cap 0 pred 0 max 1 counts 1 1 0 d b7894ab9 p 2951fbb9
+step 11 cap 0 pred 0 max 1 counts 1 1 0 d b7894ab9 p 2951fbb9
+step 12 learn 2 pred 0 max 1 counts 1 1 1 d b7894ab9 p 14a8f2a2
+step 13 query pred 0 max 1 counts 1 1 1 d b7894ab9 p 14a8f2a2
+step 14 cap 3 pred 0 max 3 counts 1 1 1 d b7894ab9 p 14a8f2a2
+step 15 cap 3 pred 2 max 3 counts 1 1 1 d b7894ab9 p 14a8f2a2
+step 16 query pred 0 max 3 counts 1 1 1 d b7894ab9 p 14a8f2a2
+step 17 learn 1 pred 2 max 3 counts 1 2 1 d b7894ab9 p 24797730
+step 18 learn 0 pred 0 max 3 counts 2 2 1 d b7894ab9 p 2c9a9633
+step 19 learn 1 pred 2 max 3 counts 2 3 1 d b7894ab9 p 16bf85e3
+step 20 learn 1 pred 0 max 3 counts 2 3 1 d b7894ab9 p 1002f969
+step 21 learn 2 pred 0 max 3 counts 2 3 2 d b7894ab9 p 4ff18d15
+step 22 learn 2 pred 2 max 3 counts 2 3 3 d b7894ab9 p 66e66ff7
+step 23 query pred 0 max 3 counts 2 3 3 d b7894ab9 p 66e66ff7
+step 24 learn 0 pred 1 max 3 counts 3 3 3 d b7894ab9 p b5d48193
+step 25 learn 2 pred 2 max 3 counts 3 3 3 d b7894ab9 p 6e70acd5
+step 26 learn 1 pred 1 max 3 counts 3 3 3 d b7894ab9 p 2016cb94
+step 27 learn 2 pred 0 max 3 counts 3 3 3 d b7894ab9 p eac1b087
+step 28 learn 0 pred 2 max 3 counts 3 3 3 d b7894ab9 p 998bdadc
+step 29 cap 3 pred 1 max 3 counts 3 3 3 d b7894ab9 p 998bdadc
+step 30 learn 1 pred 1 max 3 counts 3 3 3 d b7894ab9 p 7dfb9f5f
+step 31 query pred 1 max 3 counts 3 3 3 d b7894ab9 p 7dfb9f5f
+step 32 learn 2 pred 0 max 3 counts 3 3 3 d b7894ab9 p 32f89359
+step 33 query pred 1 max 3 counts 3 3 3 d b7894ab9 p 32f89359
+step 34 forget 2 pred 0 max 3 counts 3 3 0 d b7894ab9 p ca191593
+step 35 learn 2 pred 1 max 3 counts 3 3 1 d b7894ab9 p 1e32f66d
+step 36 learn 0 pred 2 max 3 counts 3 3 1 d b7894ab9 p f2aed45c
+step 37 set 0 4 pred 0 max 3 counts 3 3 1 d b7894ab9 p a72a803d
+step 38 query pred 1 max 3 counts 3 3 1 d b7894ab9 p a72a803d
+step 39 learn 0 pred 0 max 3 counts 3 3 1 d b7894ab9 p 7bc225a0
+step 40 learn 0 pred 1 max 3 counts 3 3 1 d b7894ab9 p 91a91e51
+step 41 learn 0 pred 0 max 3 counts 3 3 1 d b7894ab9 p 27c5df9b
+step 42 query pred 0 max 3 counts 3 3 1 d b7894ab9 p 27c5df9b
+step 43 learn 1 pred 2 max 3 counts 3 3 1 d b7894ab9 p 20d09f3d
+step 44 query pred 0 max 3 counts 3 3 1 d b7894ab9 p 20d09f3d
+step 45 query pred 2 max 3 counts 3 3 1 d b7894ab9 p 20d09f3d
+step 46 cap 65535 pred 1 max 65535 counts 3 3 1 d b7894ab9 p 20d09f3d
+step 47 learn 0 pred 0 max 65535 counts 4 3 1 d b7894ab9 p 434d9a6d
+step 48 forget 2 pred 1 max 65535 counts 4 3 0 d b7894ab9 p ef33b993
+step 49 query pred 1 max 65535 counts 4 3 0 d b7894ab9 p ef33b993
+step 50 learn 1 pred 0 max 65535 counts 4 4 0 d b7894ab9 p f5750535
+step 51 learn 2 pred 1 max 65535 counts 4 4 1 d b7894ab9 p 92fcf078
+step 52 learn 1 pred 0 max 65535 counts 4 5 1 d b7894ab9 p 3eda135d
+step 53 query pred 0 max 65535 counts 4 5 1 d b7894ab9 p 3eda135d
+step 54 learn 1 pred 0 max 65535 counts 4 6 1 d b7894ab9 p 1f0c6c55
+step 55 query pred 0 max 65535 counts 4 6 1 d b7894ab9 p 1f0c6c55
+step 56 learn 0 pred 1 max 65535 counts 5 6 1 d b7894ab9 p 124e6a8c
+step 57 set 1 5 pred 2 max 65535 counts 5 5 1 d b7894ab9 p ff657f1b
+step 58 query pred 2 max 65535 counts 5 5 1 d b7894ab9 p ff657f1b
+step 59 learn 0 pred 0 max 65535 counts 6 5 1 d b7894ab9 p 5d0372e3
+step 60 query pred 0 max 65535 counts 6 5 1 d b7894ab9 p 5d0372e3
+step 61 learn 1 pred 2 max 65535 counts 6 6 1 d b7894ab9 p ece4199d
+step 62 learn 2 pred 1 max 65535 counts 6 6 2 d b7894ab9 p bc54e4f0
+step 63 set 1 4 pred 1 max 65535 counts 6 4 2 d b7894ab9 p 662bfec6
+tie pred 1
+prototype q8.8 round-up euclid 4x3
+step 0 learn 1 pred 1 max 65535 counts 0 1 0 d 29dde5d7 p f960934d
+step 1 learn 1 pred 1 max 65535 counts 0 2 0 d 29dde5d7 p 7fd63a53
+step 2 query pred 1 max 65535 counts 0 2 0 d 29dde5d7 p 7fd63a53
+step 3 learn 2 pred 1 max 65535 counts 0 2 1 d 29dde5d7 p fc0f1097
+step 4 query pred 2 max 65535 counts 0 2 1 d 29dde5d7 p fc0f1097
+step 5 learn 0 pred 2 max 65535 counts 1 2 1 d 29dde5d7 p 58ce1e2c
+step 6 learn 0 pred 2 max 65535 counts 2 2 1 d 29dde5d7 p e14a78ef
+step 7 learn 2 pred 1 max 65535 counts 2 2 2 d 29dde5d7 p 8de3dc71
+step 8 learn 1 pred 0 max 65535 counts 2 3 2 d 29dde5d7 p 283ff131
+step 9 forget 0 pred 2 max 65535 counts 0 3 2 d 29dde5d7 p 69fe7659
+step 10 set 2 5 pred 1 max 65535 counts 0 3 5 d 29dde5d7 p 42ba7f80
+step 11 learn 1 pred 1 max 65535 counts 0 4 5 d 29dde5d7 p 2e8c321f
+step 12 learn 0 pred 1 max 65535 counts 1 4 5 d 29dde5d7 p 34fe25a0
+step 13 learn 1 pred 2 max 65535 counts 1 5 5 d 29dde5d7 p 446e9c5d
+step 14 set 1 4 pred 1 max 65535 counts 1 4 5 d 29dde5d7 p 31687a03
+step 15 learn 0 pred 0 max 65535 counts 2 4 5 d 29dde5d7 p 5d1030df
+step 16 learn 1 pred 2 max 65535 counts 2 5 5 d 29dde5d7 p 734c569f
+step 17 learn 1 pred 1 max 65535 counts 2 6 5 d 29dde5d7 p 82a3da11
+step 18 cap 3 pred 1 max 3 counts 2 3 3 d 29dde5d7 p 82a3da11
+step 19 query pred 2 max 3 counts 2 3 3 d 29dde5d7 p 82a3da11
+step 20 learn 1 pred 0 max 3 counts 2 3 3 d 29dde5d7 p 064c832c
+step 21 query pred 0 max 3 counts 2 3 3 d 29dde5d7 p 064c832c
+step 22 learn 0 pred 1 max 3 counts 3 3 3 d 29dde5d7 p 2979bf6e
+step 23 learn 1 pred 2 max 3 counts 3 3 3 d 29dde5d7 p 6cfea16f
+step 24 forget 2 pred 0 max 3 counts 3 3 0 d 29dde5d7 p 1f3acdec
+step 25 learn 1 pred 0 max 3 counts 3 3 0 d 29dde5d7 p 6025f4c6
+step 26 learn 2 pred 0 max 3 counts 3 3 1 d 29dde5d7 p 034cfa21
+step 27 learn 0 pred 2 max 3 counts 3 3 1 d 29dde5d7 p 643d032d
+step 28 learn 2 pred 2 max 3 counts 3 3 2 d 29dde5d7 p 4aa71970
+step 29 learn 1 pred 2 max 3 counts 3 3 2 d 29dde5d7 p 0e064b7f
+step 30 query pred 1 max 3 counts 3 3 2 d 29dde5d7 p 0e064b7f
+step 31 query pred 1 max 3 counts 3 3 2 d 29dde5d7 p 0e064b7f
+step 32 set 0 4 pred 2 max 3 counts 3 3 2 d 29dde5d7 p 6a787641
+step 33 learn 0 pred 1 max 3 counts 3 3 2 d 29dde5d7 p 699e4f25
+step 34 learn 0 pred 1 max 3 counts 3 3 2 d 29dde5d7 p 803c9749
+step 35 cap 3 pred 1 max 3 counts 3 3 2 d 29dde5d7 p 803c9749
+step 36 learn 2 pred 1 max 3 counts 3 3 3 d 29dde5d7 p e862c801
+step 37 query pred 1 max 3 counts 3 3 3 d 29dde5d7 p e862c801
+step 38 learn 2 pred 2 max 3 counts 3 3 3 d 29dde5d7 p 424876f6
+step 39 learn 2 pred 0 max 3 counts 3 3 3 d 29dde5d7 p 5c9fa6b0
+step 40 query pred 1 max 3 counts 3 3 3 d 29dde5d7 p 5c9fa6b0
+step 41 learn 1 pred 1 max 3 counts 3 3 3 d 29dde5d7 p 589a9495
+step 42 learn 0 pred 2 max 3 counts 3 3 3 d 29dde5d7 p d9666974
+step 43 set 2 1 pred 2 max 3 counts 3 3 1 d 29dde5d7 p 4853c8d2
+step 44 query pred 1 max 3 counts 3 3 1 d 29dde5d7 p 4853c8d2
+step 45 learn 2 pred 1 max 3 counts 3 3 2 d 29dde5d7 p 54776738
+step 46 forget 2 pred 1 max 3 counts 3 3 0 d 29dde5d7 p 26d7e27b
+step 47 learn 2 pred 1 max 3 counts 3 3 1 d 29dde5d7 p dd93a294
+step 48 query pred 1 max 3 counts 3 3 1 d 29dde5d7 p dd93a294
+step 49 query pred 1 max 3 counts 3 3 1 d 29dde5d7 p dd93a294
+step 50 learn 2 pred 1 max 3 counts 3 3 2 d 29dde5d7 p 4865ab4a
+step 51 learn 2 pred 1 max 3 counts 3 3 3 d 29dde5d7 p 22f1537e
+step 52 learn 0 pred 2 max 3 counts 3 3 3 d 29dde5d7 p 9140ded0
+step 53 query pred 1 max 3 counts 3 3 3 d 29dde5d7 p 9140ded0
+step 54 query pred 0 max 3 counts 3 3 3 d 29dde5d7 p 9140ded0
+step 55 forget 1 pred 0 max 3 counts 3 0 3 d 29dde5d7 p 8fc0e458
+step 56 learn 2 pred 2 max 3 counts 3 0 3 d 29dde5d7 p 61f91223
+step 57 learn 2 pred 2 max 3 counts 3 0 3 d 29dde5d7 p 60e43db5
+step 58 learn 1 pred 2 max 3 counts 3 1 3 d 29dde5d7 p a3aac90e
+step 59 learn 1 pred 2 max 3 counts 3 2 3 d 29dde5d7 p 95060853
+step 60 query pred 0 max 3 counts 3 2 3 d 29dde5d7 p 95060853
+step 61 query pred 0 max 3 counts 3 2 3 d 29dde5d7 p 95060853
+step 62 learn 1 pred 1 max 3 counts 3 3 3 d 29dde5d7 p 1c02d7d7
+step 63 cap 3 pred 2 max 3 counts 3 3 3 d 29dde5d7 p 1c02d7d7
+tie pred 1
+prototype q8.8 round-up euclid 4x3
+step 0 cap 3 pred 3 max 3 counts 0 0 0 d b10c7efc p 3ad73145
+step 1 learn 2 pred 2 max 3 counts 0 0 1 d 753b1c66 p 66baac09
+step 2 forget 0 pred 2 max 3 counts 0 0 1 d 768cd7cb p 66baac09
+step 3 learn 1 pred 2 max 3 counts 0 1 1 d a04c3156 p 4cb802df
+step 4 query pred 2 max 3 counts 0 1 1 d a17045ac p 4cb802df
+step 5 clear pred 3 max 3 counts 0 0 0 d fea5f708 p 3ad73145
+step 6 forget 0 pred 3 max 3 counts 0 0 0 d d40038d9 p 3ad73145
+step 7 learn 2 pred 2 max 3 counts 0 0 1 d bb818f63 p 2bc60e32
+step 8 learn 0 pred 0 max 3 counts 1 0 1 d 62359db3 p be482dc3
+step 9 learn 0 pred 0 max 3 counts 2 0 1 d 85bb383a p 2afa30e4
+step 10 set 2 0 pred 0 max 3 counts 2 0 0 d 037516a2 p d71959df
+step 11 forget 2 pred 0 max 3 counts 2 0 0 d adc0becf p 4d76c18b
+step 12 learn 1 pred 0 max 3 counts 2 1 0 d f561914b p 19230c83
+step 13 learn 2 pred 0 max 3 counts 2 1 1 d 7ba2c511 p f162ef19
+step 14 query pred 2 max 3 counts 2 1 1 d 5920a1fb p f162ef19
+step 15 cap 0 pred 1 max 1 counts 1 1 1 d bc59c11f p f162ef19
+step 16 learn 2 pred 0 max 1 counts 1 1 1 d 9303293c p b0a62d46
+step 17 set 0 3 pred 0 max 1 counts 1 1 1 d 2b97f20e p a404fb35
+step 18 forget 1 pred 0 max 1 counts 1 0 1 d 02243cbe p 65fea8dd
+step 19 learn 0 pred 0 max 1 counts 1 0 1 d 5e9157e7 p 7c9cd03b
+step 20 query pred 2 max 1 counts 1 0 1 d ccd28d5f p 7c9cd03b
+step 21 set 1 0 pred 2 max 1 counts 1 0 1 d 4a106c43 p 3512c622
+step 22 learn 1 pred 0 max 1 counts 1 1 1 d 45f54f25 p 3d387e40
+step 23 learn 2 pred 2 max 1 counts 1 1 1 d f249424f p 9261fe6c
+step 24 learn 2 pred 2 max 1 counts 1 1 1 d 76cedc8b p 68bf4811
+step 25 cap 0 pred 1 max 1 counts 1 1 1 d 998702c9 p 68bf4811
+step 26 learn 0 pred 0 max 1 counts 1 1 1 d d7cc308d p 79f816c7
+step 27 learn 1 pred 0 max 1 counts 1 1 1 d 555c0ccb p ab5746fb
+step 28 set 0 2 pred 1 max 1 counts 1 1 1 d b14745fb p f7bb1fe1
+step 29 learn 1 pred 0 max 1 counts 1 1 1 d d9ea4130 p ec21831d
+step 30 set 0 0 pred 1 max 1 counts 0 1 1 d 9ef81ebc p bcb52497
+step 31 learn 0 pred 0 max 1 counts 1 1 1 d fbf0255f p 2e716bd6
+step 32 learn 1 pred 1 max 1 counts 1 1 1 d bb68cdce p 04d3eafe
+step 33 query pred 1 max 1 counts 1 1 1 d 2a7b8b70 p 04d3eafe
+step 34 learn 2 pred 0 max 1 counts 1 1 1 d c6c9c62a p 282d7257
+step 35 query pred 1 max 1 counts 1 1 1 d 2d809eca p 282d7257
+step 36 learn 1 pred 1 max 1 counts 1 1 1 d f4c10087 p 99d2ec06
+step 37 set 2 5 pred 1 max 1 counts 1 1 1 d e8c516e9 p b1f8ca3c
+step 38 query pred 0 max 1 counts 1 1 1 d 97ec24ab p b1f8ca3c
+step 39 learn 2 pred 2 max 1 counts 1 1 1 d df009476 p 2c0534b1
+step 40 learn 2 pred 1 max 1 counts 1 1 1 d 3e679923 p 5d64893f
+step 41 cap 1 pred 1 max 1 counts 1 1 1 d a47ee1ba p 5d64893f
+step 42 cap 0 pred 2 max 1 counts 1 1 1 d 1b5abf7d p 5d64893f
+step 43 learn 0 pred 1 max 1 counts 1 1 1 d 1e5cb538 p 5e2b9cbf
+step 44 query pred 0 max 1 counts 1 1 1 d 33240107 p 5e2b9cbf
+step 45 learn 1 pred 2 max 1 counts 1 1 1 d 4be2f19b p e176c926
+step 46 query pred 0 max 1 counts 1 1 1 d 67914b7a p e176c926
+step 47 query pred 0 max 1 counts 1 1 1 d 801dc02a p e176c926
+step 48 query pred 0 max 1 counts 1 1 1 d 2d328845 p e176c926
+step 49 learn 1 pred 2 max 1 counts 1 1 1 d 2b94a368 p 69588f3c
+step 50 learn 0 pred 1 max 1 counts 1 1 1 d a64a8030 p 7b59e29f
+step 51 query pred 1 max 1 counts 1 1 1 d 528c37e1 p 7b59e29f
+step 52 query pred 0 max 1 counts 1 1 1 d 2fdcb8cd p 7b59e29f
+step 53 query pred 1 max 1 counts 1 1 1 d f6ba6288 p 7b59e29f
+step 54 query pred 1 max 1 counts 1 1 1 d 6028d1a6 p 7b59e29f
+step 55 forget 0 pred 1 max 1 counts 0 1 1 d da1e1fcb p 7b87966c
+step 56 query pred 1 max 1 counts 0 1 1 d 3957d28d p 7b87966c
+step 57 learn 0 pred 2 max 1 counts 1 1 1 d d79e6982 p d5f126ff
+step 58 set 1 1 pred 1 max 1 counts 1 1 1 d 81cdd892 p 872014fe
+step 59 learn 1 pred 2 max 1 counts 1 1 1 d cf857a4f p 270b2932
+step 60 learn 1 pred 0 max 1 counts 1 1 1 d 89477822 p af035612
+step 61 learn 0 pred 0 max 1 counts 1 1 1 d f1e33488 p 9d4af8b4
+step 62 query pred 0 max 1 counts 1 1 1 d e02b9df2 p 9d4af8b4
+step 63 learn 2 pred 0 max 1 counts 1 1 1 d b1928c9c p 9c8b1e0d
+tie pred 1
+round-up limit pred 0
+sum limit pred 1
+prototype q8.8 saturating euclid 4x3
+step 0 learn 2 pred 2 max 65535 counts 0 0 1 d 29dde5d7 p 77f22c93
+step 1 learn 2 pred 2 max 65535 counts 0 0 2 d 29dde5d7 p 7f8400b9
+step 2 learn 0 pred 0 max 65535 counts 1 0 2 d 29dde5d7 p e14e11dc
+step 3 learn 2 pred 0 max 65535 counts 1 0 3 d 29dde5d7 p 8491abb8
+step 4 learn 2 pred 0 max 65535 counts 1 0 4 d 29dde5d7 p 37a54c51
+step 5 cap 3 pred 0 max 3 counts 1 0 3 d 29dde5d7 p 37a54c51
+step 6 query pred 2 max 3 counts 1 0 3 d 29dde5d7 p 37a54c51
+step 7 set 2 2 pred 2 max 3 counts 1 0 2 d 29dde5d7 p 9b1a5080
+step 8 query pred 0 max 3 counts 1 0 2 d 29dde5d7 p 9b1a5080
+step 9 learn 1 pred 0 max 3 counts 1 1 2 d 29dde5d7 p 9fb5e913
+step 10 learn 2 pred 0 max 3 counts 1 1 3 d 29dde5d7 p 5640be3c
+step 11 clear pred 3 max 3 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 12 learn 0 pred 0 max 3 counts 1 0 0 d 29dde5d7 p e8604ff4
+step 13 set 1 2 pred 0 max 3 counts 1 2 0 d 29dde5d7 p bb2f978c
+step 14 learn 2 pred 2 max 3 counts 1 2 1 d 29dde5d7 p ecbabfeb
+step 15 learn 0 pred 1 max 3 counts 2 2 1 d 29dde5d7 p 5ecd9a50
+step 16 learn 2 pred 0 max 3 counts 2 2 2 d 29dde5d7 p 4577c74f
+step 17 learn 1 pred 0 max 3 counts 2 3 2 d 29dde5d7 p d9354c0f
+step 18 learn 0 pred 2 max 3 counts 3 3 2 d 29dde5d7 p 1d18ed52
+step 19 learn 2 pred 2 max 3 counts 3 3 3 d 29dde5d7 p 64e05bb4
+step 20 learn 1 pred 2 max 3 counts 3 3 3 d 29dde5d7 p 3f0044f7
+step 21 learn 2 pred 2 max 3 counts 3 3 3 d 29dde5d7 p 7a7496d9
+step 22 learn 2 pred 0 max 3 counts 3 3 3 d 29dde5d7 p aaf3b68b
+step 23 cap 1 pred 1 max 1 counts 1 1 1 d 29dde5d7 p aaf3b68b
+step 24 learn 0 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 30dfde93
+step 25 query pred 2 max 1 counts 1 1 1 d 29dde5d7 p 30dfde93
+step 26 learn 0 pred 0 max 1 counts 1 1 1 d 29dde5d7 p f399351c
+step 27 learn 1 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 6fb292f5
+step 28 query pred 2 max 1 counts 1 1 1 d 29dde5d7 p 6fb292f5
+step 29 learn 1 pred 0 max 1 counts 1 1 1 d 29dde5d7 p a5325c31
+step 30 learn 1 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 408b307e
+step 31 query pred 1 max 1 counts 1 1 1 d 29dde5d7 p 408b307e
+step 32 learn 2 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 70bccb2c
+step 33 learn 2 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 05426c76
+step 34 learn 2 pred 0 max 1 counts 1 1 1 d 29dde5d7 p 57d560c3
+step 35 query pred 0 max 1 counts 1 1 1 d 29dde5d7 p 57d560c3
+step 36 learn 1 pred 0 max 1 counts 1 1 1 d 29dde5d7 p c59c21f6
+step 37 query pred 0 max 1 counts 1 1 1 d 29dde5d7 p c59c21f6
+step 38 learn 2 pred 1 max 1 counts 1 1 1 d 29dde5d7 p ea663610
+step 39 cap 0 pred 0 max 1 counts 1 1 1 d 29dde5d7 p ea663610
+step 40 cap 0 pred 1 max 1 counts 1 1 1 d 29dde5d7 p ea663610
+step 41 learn 1 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 71cd51d6
+step 42 query pred 2 max 1 counts 1 1 1 d 29dde5d7 p 71cd51d6
+step 43 cap 3 pred 2 max 3 counts 1 1 1 d 29dde5d7 p 71cd51d6
+step 44 cap 3 pred 2 max 3 counts 1 1 1 d 29dde5d7 p 71cd51d6
+step 45 query pred 1 max 3 counts 1 1 1 d 29dde5d7 p 71cd51d6
+step 46 learn 1 pred 0 max 3 counts 1 2 1 d 29dde5d7 p b991c595
+step 47 learn 2 pred 2 max 3 counts 1 2 2 d 29dde5d7 p 1dd6828f
+step 48 learn 1 pred 2 max 3 counts 1 3 2 d 29dde5d7 p 1eabf012
+step 49 learn 0 pred 1 max 3 counts 2 3 2 d 29dde5d7 p 73829a8a
+step 50 learn 1 pred 1 max 3 counts 2 3 2 d 29dde5d7 p 814b5de1
+step 51 learn 0 pred 0 max 3 counts 3 3 2 d 29dde5d7 p bbb300b3
+step 52 query pred 2 max 3 counts 3 3 2 d 29dde5d7 p bbb300b3
+step 53 learn 2 pred 0 max 3 counts 3 3 3 d 29dde5d7 p 27fa1f3d
+step 54 learn 1 pred 0 max 3 counts 3 3 3 d 29dde5d7 p 82eea882
+step 55 learn 2 pred 2 max 3 counts 3 3 3 d 29dde5d7 p 0c1f1fda
+step 56 learn 2 pred 0 max 3 counts 3 3 3 d 29dde5d7 p 803d05e8
+step 57 learn 2 pred 0 max 3 counts 3 3 3 d 29dde5d7 p 61ade6ae
+step 58 cap 3 pred 1 max 3 counts 3 3 3 d 29dde5d7 p 61ade6ae
+step 59 learn 0 pred 2 max 3 counts 3 3 3 d 29dde5d7 p cf0335d8
+step 60 query pred 0 max 3 counts 3 3 3 d 29dde5d7 p cf0335d8
+step 61 learn 0 pred 2 max 3 counts 3 3 3 d 29dde5d7 p d5e3dbec
+step 62 query pred 0 max 3 counts 3 3 3 d 29dde5d7 p d5e3dbec
+step 63 forget 0 pred 2 max 3 counts 0 3 3 d 29dde5d7 p 68f9b418
+tie pred 1
+prototype q8.8 saturating manhattan 4x3
+step 0 forget 0 pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 1 learn 2 pred 2 max 65535 counts 0 0 1 d 29dde5d7 p a5b37c1f
+step 2 query pred 2 max 65535 counts 0 0 1 d 29dde5d7 p a5b37c1f
+step 3 learn 2 pred 2 max 65535 counts 0 0 2 d 29dde5d7 p 13cd1dbc
+step 4 clear pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 5 learn 1 pred 1 max 65535 counts 0 1 0 d 29dde5d7 p 7ccd8f87
+step 6 cap 1 pred 1 max 1 counts 0 1 0 d 2114726b p 7ccd8f87
+step 7 set 1 2 pred 1 max 1 counts 0 1 0 d 29dde5d7 p b5469543
+step 8 learn 2 pred 1 max 1 counts 0 1 1 d 29dde5d7 p 14908e6a
+step 9 query pred 1 max 1 counts 0 1 1 d 29dde5d7 p 14908e6a
+step 10 learn 2 pred 2 max 1 counts 0 1 1 d 10630205 p f560f1a5
+step 11 learn 2 pred 1 max 1 counts 0 1 1 d 29dde5d7 p bca61f2e
+step 12 learn 2 pred 1 max 1 counts 0 1 1 d 29dde5d7 p 05a23ea8
+step 13 query pred 2 max 1 counts 0 1 1 d 29dde5d7 p 05a23ea8
+step 14 learn 2 pred 2 max 1 counts 0 1 1 d 29dde5d7 p 265f3dfd
+step 15 learn 1 pred 2 max 1 counts 0 1 1 d 29dde5d7 p de183dc5
+step 16 cap 1 pred 2 max 1 counts 0 1 1 d 29dde5d7 p de183dc5
+step 17 learn 0 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 1ec168c1
+step 18 cap 1 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 1ec168c1
+step 19 learn 2 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 9ccfb644
+step 20 learn 2 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 2344327d
+step 21 query pred 2 max 1 counts 1 1 1 d 29dde5d7 p 2344327d
+step 22 learn 0 pred 2 max 1 counts 1 1 1 d 29dde5d7 p a8f2c33e
+step 23 set 0 0 pred 1 max 1 counts 0 1 1 d 29dde5d7 p 362e6405
+step 24 query pred 2 max 1 counts 0 1 1 d c0800287 p 362e6405
+step 25 learn 0 pred 2 max 1 counts 1 1 1 d 29dde5d7 p 53bd6bef
+step 26 learn 0 pred 2 max 1 counts 1 1 1 d 29dde5d7 p c3ea1b26
+step 27 query pred 2 max 1 counts 1 1 1 d ee06e1f5 p c3ea1b26
+step 28 learn 1 pred 1 max 1 counts 1 1 1 d 29dde5d7 p b4de5d6c
+step 29 query pred 2 max 1 counts 1 1 1 d 29dde5d7 p b4de5d6c
+step 30 set 2 4 pred 1 max 1 counts 1 1 1 d 29dde5d7 p 8c1d8f8d
+step 31 set 0 0 pred 2 max 1 counts 0 1 1 d 6d455fdd p 8417f66e
+step 32 learn 0 pred 1 max 1 counts 1 1 1 d 29dde5d7 p dce1f800
+step 33 learn 1 pred 0 max 1 counts 1 1 1 d 29dde5d7 p faf3774b
+step 34 forget 0 pred 2 max 1 counts 0 1 1 d 29dde5d7 p 6362a589
+step 35 query pred 1 max 1 counts 0 1 1 d 73c3aa59 p 6362a589
+step 36 cap 65535 pred 1 max 65535 counts 0 1 1 d 29dde5d7 p 6362a589
+step 37 query pred 2 max 65535 counts 0 1 1 d 29dde5d7 p 6362a589
+step 38 learn 1 pred 1 max 65535 counts 0 2 1 d 29dde5d7 p b27179bd
+step 39 learn 2 pred 2 max 65535 counts 0 2 2 d 29dde5d7 p 40c67d23
+step 40 learn 2 pred 2 max 65535 counts 0 2 3 d 29dde5d7 p d6b3e92f
+step 41 cap 0 pred 1 max 1 counts 0 1 1 d 29dde5d7 p d6b3e92f
+step 42 learn 2 pred 1 max 1 counts 0 1 1 d 29dde5d7 p a90130cc
+step 43 learn 1 pred 1 max 1 counts 0 1 1 d 29dde5d7 p 7e18c705
+step 44 forget 1 pred 2 max 1 counts 0 0 1 d 29dde5d7 p 8d3a54bb
+step 45 set 2 1 pred 2 max 1 counts 0 0 1 d 29dde5d7 p 5e0704d7
+step 46 learn 1 pred 1 max 1 counts 0 1 1 d 29dde5d7 p bb0cd70a
+step 47 set 1 3 pred 2 max 1 counts 0 1 1 d 20a135a4 p 84ea277e
+step 48 learn 1 pred 1 max 1 counts 0 1 1 d 4695fd63 p 99d2dfa0
+step 49 query pred 1 max 1 counts 0 1 1 d 29dde5d7 p 99d2dfa0
+step 50 learn 2 pred 2 max 1 counts 0 1 1 d 29dde5d7 p 61b1ce67
+step 51 clear pred 3 max 1 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 52 cap 65535 pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 53 query pred 3 max 65535 counts 0 0 0 d 29dde5d7 p 3ad73145
+step 54 learn 0 pred 0 max 65535 counts 1 0 0 d 29dde5d7 p 58a410ee
+step 55 cap 1 pred 0 max 1 counts 1 0 0 d 29dde5d7 p 58a410ee
+step 56 query pred 0 max 1 counts 1 0 0 d 53d2bf57 p 58a410ee
+step 57 learn 0 pred 0 max 1 counts 1 0 0 d 29dde5d7 p 6f392e0a
+step 58 learn 1 pred 0 max 1 counts 1 1 0 d 29dde5d7 p fadf0ba5
+step 59 learn 0 pred 0 max 1 counts 1 1 0 d 29dde5d7 p b62ac90a
+step 60 learn 2 pred 0 max 1 counts 1 1 1 d 29dde5d7 p d1017eb0
+step 61 query pred 2 max 1 counts 1 1 1 d 29dde5d7 p d1017eb0
+step 62 query pred 2 max 1 counts 1 1 1 d 2372e0ef p d1017eb0
+step 63 forget 1 pred 2 max 1 counts 1 0 1 d 29dde5d7 p 467cfd5b
 tie pred 1
 bench head_step 3150b57e
 bench head_predict 1307bb84

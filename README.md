@@ -959,8 +959,9 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `tests/head_sweep.rs` checks the fine-tuning heads against tinymind (C++)'s
   `DenseHead` and `PrototypeHead`: nine dense heads (Q16.16, Q8.8, `f64` and
   `f32`; both losses; logits far beyond the exp table; sums that wrap in Q8.8)
-  and seven prototype heads (both distances; squared distances that wrap;
-  count caps, loaded and forgotten classes, ties), hashing every parameter and
+  and sixteen prototype heads (both distances; formats that round up or
+  saturate; inputs anywhere in the format, whose differences and distances do
+  not fit it; count caps, loaded and forgotten classes, ties), hashing every parameter and
   output after every step, plus the softmax on its own, also with logits
   further apart than half the format's range.
 - `tests/kws_int8_golden.rs` checks every tensor of the `kws_cortex_m_int8`
