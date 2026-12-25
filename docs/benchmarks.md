@@ -355,18 +355,18 @@ The MLPerf Tiny v1.3 streaming wake word reference model (a 1D DS-CNN over 30 fr
 
 ## Fine-tuning heads
 
-The [fine-tuning heads]({{ site.baseurl }}/fine-tuning) of the gas sensor example, `DenseHead<Q16_16, 32, 6>` and `PrototypeHead<Q16_16, 32, 6>`, on 30 labelled 32-value embeddings (6 classes, 5 each). tinymind (C++)'s figures come from its own benchmark harness and board code running its heads on the same data, gcc `-O3`; every hash matches. tinymind (C++) measured 2026-11-13, the Rust figures 2026-11-14, the H753's 2026-12-13 (Rust 1.100.0). There is no C++ figure for the H753: tinymind (C++)'s benchmark does not run the heads, and the harness that measured them on the F411 and the L031 has not been built for it.
+The [fine-tuning heads]({{ site.baseurl }}/fine-tuning) of the gas sensor example, `DenseHead<Q16_16, 32, 6>` and `PrototypeHead<Q16_16, 32, 6>`, on 30 labelled 32-value embeddings (6 classes, 5 each). tinymind (C++)'s figures come from its own benchmark harness and board code running its heads on the same data, gcc `-O3`; every hash matches. tinymind (C++) measured 2026-11-13, the Rust figures 2026-11-14, the H753's 2026-12-13 (Rust 1.100.0). The `PrototypeHead` rows are from 2026-12-25, after both libraries changed its arithmetic to find the nearest class for inputs anywhere in the format; tinymind (C++)'s has not been measured since. There is no C++ figure for the H753: tinymind (C++)'s benchmark does not run the heads, and the harness that measured them on the F411 and the L031 has not been built for it.
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust |
 |---|---:|---:|---:|---:|---:|
 | `DenseHead` training step | **9,374** (94 µs) | 7,391 | **51,222** (1.60 ms) | 52,223 | **4,462** (11 µs) |
 | the same, with the embedding's gradient | **12,520** | 9,190 | **67,464** | 68,591 | **5,636** |
 | `DenseHead` prediction | **2,866** | 2,247 | **15,580** | 15,864 | **906** |
-| `PrototypeHead` update | **501** | 3,894 | **7,760** | 20,074 | **433** |
-| `PrototypeHead` prediction | **3,245** | 2,281 | **15,693** | 16,063 | **1,018** |
+| `PrototypeHead` update | **792** | - | **7,568** | - | **609** |
+| `PrototypeHead` prediction | **3,128** | - | **17,909** | - | **1,987** |
 | Whole adaptation, 30 epochs × 30 samples | **82 ms** | 65 ms | **1.41 s** | 1.45 s | **9.6 ms** |
 
-A whole adaptation, 900 training steps, takes 82 ms on the M4F and 1.41 s on the M0+; a `PrototypeHead` learns a sample in 5 µs and 243 µs. On the M0+ the Rust is level with the C++ or up to 3% ahead, and the prototype update, where the Rust divides in 32 bits and the C++ in 64, takes 61% fewer cycles. On the M4F the Rust dense step takes 27% more cycles than the C++; most of that gap, and of the prediction gap, is LLVM's machine scheduler for the Cortex-M4 (the same issue as the anomaly demo's): with it turned off, the step takes 8% more cycles than the C++. The details are in [`bench/README.md`](https://github.com/danmcleran/tinymind-rs/tree/master/bench).
+A whole adaptation, 900 training steps, takes 82 ms on the M4F and 1.41 s on the M0+; a `PrototypeHead` learns a sample in 8 µs and 237 µs. On the M0+ the Rust's dense head is level with the C++ or up to 3% ahead. On the M4F the Rust dense step takes 27% more cycles than the C++; most of that gap, and of the prediction gap, is LLVM's machine scheduler for the Cortex-M4 (the same issue as the anomaly demo's): with it turned off, the step takes 8% more cycles than the C++. The details are in [`bench/README.md`](https://github.com/danmcleran/tinymind-rs/tree/master/bench).
 
 ## Quantized FFT
 

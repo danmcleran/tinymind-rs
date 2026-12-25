@@ -7,11 +7,26 @@ break the API).
 
 ## [Unreleased]
 
-### Changed
+### Fixed
 
-- The documentation of `head::PrototypeHead` states how far apart an input and a
-  prototype may be in a Q format before `learn` wraps: less than 128 in Q8.8 and
-  32,768 in Q16.16. The code is unchanged.
+- `head::PrototypeHead` works for inputs anywhere in a Q format's range.
+  - `predict` finds the nearest class however large the distances are. They were
+    summed in the format itself, where a large one wrapped, could come out
+    negative and then won: in Q8.8 a single difference of 11.4 was enough for the
+    squared distance. `SquaredEuclideanDistance` and `ManhattanDistance` are now
+    compared in a 64-bit integer.
+  - `learn` moves a prototype toward the input also when the two are too far
+    apart for their difference to fit (128 in Q8.8, 32,768 in Q16.16). The
+    prototype used to move away from the input.
+  - `distance`, and the two distances themselves, return the format's largest
+    value when the distance does not fit.
+
+  Results that fitted the format are unchanged, and so are `f32` and `f64`. Your
+  own `Distance` is compared by what it returns, as before. In Q16.16 with 32
+  inputs and 6 classes, a prediction takes 4% fewer cycles on a Cortex-M4F, 14%
+  more on a Cortex-M0+ and about twice as many on a Cortex-M7 (5 us at 400 MHz);
+  learning takes 58% more, 2% fewer and 41% more. tinymind (C++) has the same fix
+  since its #421.
 
 ## [0.4.12] - 2026-12-24
 

@@ -1642,10 +1642,12 @@ mod fft {
 /// stay in [0, 1] for any two logits; the dense head (both losses)
 /// and the prototype head never panic for any parameters, inputs, classes
 /// (out of range too), rates and caps, and no class count exceeds the cap.
+/// The prototype head's step and distances are exact however far apart two
+/// values are, up to the format's largest distance.
 mod head {
     use crate::head::{
-        DenseHead, ManhattanDistance, PrototypeHead, SoftmaxCrossEntropyLoss, SoftmaxExp,
-        SquaredErrorLoss,
+        DenseHead, Distance, ManhattanDistance, PrototypeHead, SoftmaxCrossEntropyLoss, SoftmaxExp,
+        SquaredErrorLoss, SquaredEuclideanDistance,
     };
     use crate::qformat::{Q8_8, Q16_16, Scalar};
 
@@ -1729,6 +1731,37 @@ mod head {
         let _ = head.distance(&query, kani::any());
         assert!(head.maximum_count() >= 1);
         assert!(head.count(0) <= head.maximum_count() && head.count(1) <= head.maximum_count());
+    }
+
+    /// A prototype moves by the exact `(input - prototype) / count`, truncated
+    /// toward zero, for any two values: also when they are too far apart for
+    /// their difference to fit Q8.8.
+    #[kani::proof]
+    fn prototype_moves_by_the_exact_step_q8_8() {
+        let (from, to) = (any_q8_8(), any_q8_8());
+        let count: u16 = kani::any();
+        kani::assume(count >= 1);
+        let moved = i32::from(from.move_toward(to, count).raw());
+        let difference = i32::from(to.raw()) - i32::from(from.raw());
+        assert!(moved == i32::from(from.raw()) + difference / i32::from(count));
+    }
+
+    /// Both distances are exact, or Q8.8's largest value when they do not fit.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn prototype_distances_are_exact_or_the_largest_q8_8() {
+        let (a, b) = ([any_q8_8(), any_q8_8()], [any_q8_8(), any_q8_8()]);
+        let (mut squares, mut magnitudes) = (0i64, 0i64);
+        for i in 0..2 {
+            let difference = i64::from(a[i].raw()) - i64::from(b[i].raw());
+            squares += (difference * difference) >> 8;
+            magnitudes += difference.abs();
+        }
+        let largest = i64::from(i16::MAX);
+        let squared = SquaredEuclideanDistance::distance(&a, &b);
+        assert!(i64::from(squared.raw()) == squares.min(largest));
+        let manhattan = ManhattanDistance::distance(&a, &b);
+        assert!(i64::from(manhattan.raw()) == magnitudes.min(largest));
     }
 }
 

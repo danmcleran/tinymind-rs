@@ -774,26 +774,30 @@ stack 4,692 / 5,008 B.
 `gas_sensor_drift` example's heads), median cycles. tinymind (C++)'s figures
 come from its own benchmark harness and board code running `DenseHead` and
 `PrototypeHead` on the same data, gcc `-O3`; every one of its hashes equals
-the Rust one. Measured 2026-11-13.
+the Rust one. Measured 2026-11-13; the `PrototypeHead` rows 2026-12-25, after
+both libraries changed its arithmetic to find the nearest class for inputs
+anywhere in the format (tinymind (C++)'s has not been measured since).
 
 | | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust |
 |---|---:|---:|---:|---:|---:|
 | `DenseHead` training step | **9,374** (94 us) | 7,391 | **51,222** (1.60 ms) | 52,223 | 4,462 (11 us) |
 | the same, with the embedding's gradient | **12,520** | 9,190 | **67,464** | 68,591 | 5,636 |
 | `DenseHead` prediction | **2,866** | 2,247 | **15,580** | 15,864 | 906 |
-| `PrototypeHead` update | **501** | 3,894 | **7,760** | 20,074 | 433 |
-| `PrototypeHead` prediction | **3,245** | 2,281 | **15,693** | 16,063 | 1,018 |
+| `PrototypeHead` update | **792** | - | **7,568** | - | 609 |
+| `PrototypeHead` prediction | **3,128** | - | **17,909** | - | 1,987 |
 | Whole adaptation, 30 epochs x 30 samples | **8,173,070** (82 ms) | 6,453,948 | **45,171,603** (1.41 s) | 46,510,967 | 3,842,932 (9.6 ms) |
 
 On the M0+ the Rust is level with the C++ or up to 3% ahead (a whole adaptation
-takes 3% fewer cycles), and the prototype update takes 61% fewer: it divides
-each value by the class count with a 32-bit division (`__aeabi_idiv`; LLVM
-narrows the 64-bit division, whose operands come from 32-bit values), the C++
-with a 64-bit one (`__aeabi_ldivmod`). Same results. On the M4F the Rust dense
+takes 3% fewer cycles). On the M4F the Rust dense
 step takes 27% more cycles than the C++. Most of that gap, and most of the
 prediction gap, is LLVM's machine scheduler under `target-cpu=cortex-m4` (see
 Build settings): with `-C llvm-args=-enable-misched=false` the step takes
-8,001 cycles, the prediction 2,136 and the prototype prediction 2,565.
+8,001 cycles and the prediction 2,136.
+
+The prototype head sums its distances in 64 bits, so that none wraps. Before,
+in the format's 32, an update took 501, 7,760 and 433 cycles (F411, L031, H753)
+and a prediction 3,245, 15,693 and 1,018: the M7 pays most, nearly twice the
+cycles.
 
 The step got faster on 2026-11-13 (from 10,129 and 52,389 cycles, 9,385 on
 the F411 with the scheduler off; same hashes): the round-to-nearest multiply
@@ -1273,7 +1277,7 @@ Gaussian score 1.1% more, with the library unchanged.
 | 256-point FFT / real FFT | **25,301** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 | 1.66 / 1.85 |
 | FFT squared magnitudes, 256 bins | 1,743 | - | - | 2,701 | 1.55 |
 | Fine-tuning: `DenseHead` step / with gradient / prediction | 4,462 / 5,636 / 906 | - | - | 9,374 / 12,520 / 2,866 | 2.10 / 2.22 / 3.16 |
-| Fine-tuning: `PrototypeHead` update / prediction | 433 / 1,018 | - | - | 501 / 3,245 | 1.16 / 3.19 |
+| Fine-tuning: `PrototypeHead` update / prediction | 609 / 1,987 | - | - | 792 / 3,128 | 1.30 / 1.57 |
 | Fine-tuning: whole adaptation, 900 steps | 3,842,932 | - | - | 8,173,070 | 2.13 |
 | Gradient-boosting trees: pool from flash / nested `if`s | 5,522 / 814 | - | - | 8,708 / 1,679 | 1.58 / 2.06 |
 | Random forest: pool / nested `if`s | 1,265 / 252 | - | - | 2,050 / 461 | 1.62 / 1.83 |
