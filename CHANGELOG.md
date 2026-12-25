@@ -30,6 +30,11 @@ break the API).
   Errors that fitted the format are unchanged, and so are `f32` and `f64`. A
   training step takes at most about 1% more cycles on the boards.
   tinymind (C++) has the same fixes since its #422 and #424.
+- The int8 softmax attention layers (`QAttentionSoftmax1D`,
+  `QCausalAttentionSoftmax1D`, `QCrossAttentionSoftmax1D`) with a projection
+  wider than 33,025. The sum behind a score could wrap, and the best match then
+  got the lowest score. It is now held at the ends of the 32-bit range, as the
+  linear layers' sums are. Smaller layers give the same results as before.
 - `head::PrototypeHead` works for inputs anywhere in a Q format's range.
   - `predict` finds the nearest class however large the distances are. They were
     summed in the format itself, where a large one wrapped, could come out

@@ -9,7 +9,7 @@
 
 use super::Requantizer;
 use super::attention::{
-    QSoftmaxKvCache, SOFTMAX_EXP_LUT_SIZE, column, dot_centered, kv_sum, lut_softmax, project,
+    QSoftmaxKvCache, SOFTMAX_EXP_LUT_SIZE, centered_sum, column, lut_softmax, project,
 };
 
 /// Linear (ReLU-kernel) cross-attention (C++ `QCrossAttention1D`): the
@@ -144,7 +144,7 @@ impl<const DEC: usize, const ENC: usize, const E: usize, const P: usize>
         let v_zp = i32::from(self.v_zero_point);
         for (i, kv_row) in kv.iter_mut().enumerate() {
             for (j, out) in kv_row.iter_mut().enumerate() {
-                let acc = kv_sum::<ENC>(column(k.iter(), i), k_zp, column(v.iter(), j), v_zp);
+                let acc = centered_sum::<ENC>(column(k.iter(), i), k_zp, column(v.iter(), j), v_zp);
                 *out = self.kv_requantizer.apply(acc);
             }
         }
@@ -161,7 +161,7 @@ impl<const DEC: usize, const ENC: usize, const E: usize, const P: usize>
         let q_zp = i32::from(self.q_zero_point);
         let kv_zp = i32::from(self.kv_zero_point);
         for (j, o) in out.iter_mut().enumerate() {
-            let acc = dot_centered(q.iter(), q_zp, column(kv.iter(), j), kv_zp);
+            let acc = centered_sum::<P>(q.iter(), q_zp, column(kv.iter(), j), kv_zp);
             *o = self.output_requantizer.apply(acc);
         }
     }
@@ -331,7 +331,7 @@ impl<const DEC: usize, const ENC: usize, const E: usize, const P: usize>
         for (s, key) in score.iter_mut().zip(keys) {
             *s = self
                 .score_requantizer
-                .apply(dot_centered(q.iter(), q_zp, key, k_zp));
+                .apply(centered_sum::<P>(q.iter(), q_zp, key, k_zp));
         }
         let a_zp = i32::from(self.attn_zero_point);
         lut_softmax(
@@ -344,7 +344,8 @@ impl<const DEC: usize, const ENC: usize, const E: usize, const P: usize>
         );
         let v_zp = i32::from(self.v_zero_point);
         for (p, o) in out.iter_mut().enumerate() {
-            let acc = dot_centered(attn.get(..n).unwrap_or(&[]), a_zp, column(values, p), v_zp);
+            let acc =
+                centered_sum::<ENC>(attn.get(..n).unwrap_or(&[]), a_zp, column(values, p), v_zp);
             *o = self.output_requantizer.apply(acc);
         }
     }

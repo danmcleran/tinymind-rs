@@ -6,9 +6,9 @@
 //! Every layer projects an `[[i8; E]; S]` sequence through three weight
 //! matrices (`[W_q, W_k, W_v]`, each `[[i8; P]; E]`: input feature outer,
 //! projection feature inner, as the C++ lays them out) into query, key and
-//! value rows on their own grids. Sums are `i32`. The `K^T V` sum of the
-//! linear layers, which grows with the sequence, is held at the ends of `i32`;
-//! the others wrap where the C++ would overflow (undefined behaviour there).
+//! value rows on their own grids. The attention sums are held at the ends of
+//! `i32`, whatever their length; a projection of more inputs than an `i32` sum
+//! holds wraps, where the C++ would overflow (undefined behaviour there).
 //! Within the C++ contract the results are identical.
 
 use super::Requantizer;
@@ -85,38 +85,25 @@ pub(super) fn column<'x, const P: usize>(
     rows.into_iter().filter_map(move |r| r.get(j))
 }
 
-/// `sum_i (a[i] - a_zp) * (b[i] - b_zp)`, wrapping.
-pub(super) fn dot_centered<'x>(
+/// `sum_i (a[i] - a_zp) * (b[i] - b_zp)` over at most `N` products, held at the
+/// ends of `i32`. A product is at most 255 * 255 in size, so 33,025 of them
+/// always fit an `i32`; past that the sum is an `i64`, clamped at the end. The
+/// C++ refuses that length for the `K^T V` sum with an `int32_t` accumulator,
+/// and overflows in the other sums.
+pub(super) fn centered_sum<'x, const N: usize>(
     a: impl IntoIterator<Item = &'x i8>,
     a_zp: i32,
     b: impl IntoIterator<Item = &'x i8>,
     b_zp: i32,
 ) -> i32 {
-    a.into_iter().zip(b).fold(0i32, |acc, (&x, &y)| {
+    let products = a.into_iter().zip(b).map(|(&x, &y)| {
         let x = i32::from(x).wrapping_sub(a_zp);
-        let y = i32::from(y).wrapping_sub(b_zp);
-        acc.wrapping_add(x.wrapping_mul(y))
-    })
-}
-
-/// One entry of `K^T V` over `N` rows: [`dot_centered`] of two columns. A
-/// term is at most 255 * 255 in size, so 33,025 of them always fit an `i32`;
-/// past that the sum is an `i64`, clamped to `i32` at the end. The C++ refuses
-/// that length for an `int32_t` accumulator.
-pub(super) fn kv_sum<'x, const N: usize>(
-    k: impl IntoIterator<Item = &'x i8>,
-    k_zp: i32,
-    v: impl IntoIterator<Item = &'x i8>,
-    v_zp: i32,
-) -> i32 {
-    if N <= 33_025 {
-        return dot_centered(k, k_zp, v, v_zp);
-    }
-    let sum = k.into_iter().zip(v).fold(0i64, |acc, (&x, &y)| {
-        let x = i32::from(x).wrapping_sub(k_zp);
-        let y = i32::from(y).wrapping_sub(v_zp);
-        acc.wrapping_add(i64::from(x.wrapping_mul(y)))
+        x.wrapping_mul(i32::from(y).wrapping_sub(b_zp))
     });
+    if N <= 33_025 {
+        return products.fold(0i32, |acc, p| acc.wrapping_add(p));
+    }
+    let sum = products.fold(0i64, |acc, p| acc.wrapping_add(i64::from(p)));
     sum.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
@@ -272,7 +259,8 @@ impl<const S: usize, const E: usize, const P: usize> QAttention1D<'_, S, E, P> {
         let v_zp = i32::from(self.v_zero_point);
         for (i, kv_row) in scratch.kv.iter_mut().enumerate() {
             for (j, kv) in kv_row.iter_mut().enumerate() {
-                let acc = kv_sum::<S>(column(&scratch.k, i), k_zp, column(&scratch.v, j), v_zp);
+                let acc =
+                    centered_sum::<S>(column(&scratch.k, i), k_zp, column(&scratch.v, j), v_zp);
                 *kv = self.kv_requantizer.apply(acc);
             }
         }
@@ -280,7 +268,7 @@ impl<const S: usize, const E: usize, const P: usize> QAttention1D<'_, S, E, P> {
         let kv_zp = i32::from(self.kv_zero_point);
         for (q_row, o_row) in scratch.q.iter().zip(output.iter_mut()) {
             for (j, o) in o_row.iter_mut().enumerate() {
-                let acc = dot_centered(q_row, q_zp, column(&scratch.kv, j), kv_zp);
+                let acc = centered_sum::<P>(q_row, q_zp, column(&scratch.kv, j), kv_zp);
                 *o = self.output_requantizer.apply(acc);
             }
         }
@@ -444,7 +432,7 @@ impl<const S: usize, const E: usize, const P: usize> QAttentionSoftmax1D<'_, S, 
             for (s, k_row) in s_row.iter_mut().zip(&scratch.k) {
                 *s = self
                     .score_requantizer
-                    .apply(dot_centered(q_row, q_zp, k_row, k_zp));
+                    .apply(centered_sum::<P>(q_row, q_zp, k_row, k_zp));
             }
         }
         let a_zp = i32::from(self.attn_zero_point);
@@ -461,7 +449,7 @@ impl<const S: usize, const E: usize, const P: usize> QAttentionSoftmax1D<'_, S, 
         let v_zp = i32::from(self.v_zero_point);
         for (a_row, o_row) in scratch.attn.iter().zip(output.iter_mut()) {
             for (p, o) in o_row.iter_mut().enumerate() {
-                let acc = dot_centered(a_row, a_zp, column(&scratch.v, p), v_zp);
+                let acc = centered_sum::<S>(a_row, a_zp, column(&scratch.v, p), v_zp);
                 *o = self.output_requantizer.apply(acc);
             }
         }
@@ -573,7 +561,7 @@ impl<const S: usize, const E: usize, const P: usize> QCausalAttention1D<'_, S, E
         let q_zp = i32::from(self.q_zero_point);
         let kv_zp = i32::from(self.kv_zero_point);
         for (j, o) in out.iter_mut().enumerate() {
-            let acc = dot_centered(q.iter(), q_zp, column(kv.iter(), j), kv_zp);
+            let acc = centered_sum::<P>(q.iter(), q_zp, column(kv.iter(), j), kv_zp);
             *o = self.output_requantizer.apply(acc);
         }
     }
@@ -809,7 +797,7 @@ impl<const S: usize, const E: usize, const P: usize, const MAX: usize>
         for (s, key) in score.iter_mut().zip(keys) {
             *s = self
                 .score_requantizer
-                .apply(dot_centered(q.iter(), q_zp, key, k_zp));
+                .apply(centered_sum::<P>(q.iter(), q_zp, key, k_zp));
         }
         let a_zp = i32::from(self.attn_zero_point);
         lut_softmax(
@@ -822,7 +810,8 @@ impl<const S: usize, const E: usize, const P: usize, const MAX: usize>
         );
         let v_zp = i32::from(self.v_zero_point);
         for (p, o) in out.iter_mut().enumerate() {
-            let acc = dot_centered(attn.get(..n).unwrap_or(&[]), a_zp, column(values, p), v_zp);
+            let acc =
+                centered_sum::<MAX>(attn.get(..n).unwrap_or(&[]), a_zp, column(values, p), v_zp);
             *o = self.output_requantizer.apply(acc);
         }
     }
