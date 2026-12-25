@@ -2400,25 +2400,32 @@ echo "== import_tflite (TFLite translator)"
 # image-classification models are downloaded at tinymind's pinned commit
 # (cached in target/tflite-models).
 if "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_translator.py" > "$TMP/tflite_unit.txt"; then
-  same "TFLite translator softmax and ADD params, activation ranges"
+  same "TFLite translator softmax and ADD params, activation ranges, model download retries"
 else
   cat "$TMP/tflite_unit.txt"
-  echo "DIFFERENT  TFLite translator softmax and ADD params, activation ranges"
+  echo "DIFFERENT  TFLite translator softmax and ADD params, activation ranges, model download retries"
   status=1
 fi
+# mlperf.py failed: exit status 3 means that its model could not be downloaded,
+# so nothing was compared. The script fails either way.
+mlperf_failed() { # exit-status label output-file
+  cat "$3"
+  if [ "$1" = 3 ]; then
+    echo "NOT COMPARED (download failed)  $2"
+  else
+    echo "DIFFERENT  $2"
+  fi
+  status=1
+}
 if "$PYTHON" -I -B "$ROOT/tools/import_tflite/mlperf.py" kws --target-dir "$TMP/tflite_target" > "$TMP/tflite_kws.txt"; then
   same "MLPerf Tiny keyword spotting (DS-CNN): output hash = tinymind's"
 else
-  cat "$TMP/tflite_kws.txt"
-  echo "DIFFERENT  MLPerf Tiny keyword spotting (DS-CNN)"
-  status=1
+  mlperf_failed $? "MLPerf Tiny keyword spotting (DS-CNN)" "$TMP/tflite_kws.txt"
 fi
 if "$PYTHON" -I -B "$ROOT/tools/import_tflite/mlperf.py" ic --target-dir "$TMP/tflite_target" > "$TMP/tflite_ic.txt"; then
   same "MLPerf Tiny image classification (ResNet-8): output hash = tinymind's"
 else
-  cat "$TMP/tflite_ic.txt"
-  echo "DIFFERENT  MLPerf Tiny image classification (ResNet-8)"
-  status=1
+  mlperf_failed $? "MLPerf Tiny image classification (ResNet-8)" "$TMP/tflite_ic.txt"
 fi
 # PAD, MUL and CONCATENATION, which the MLPerf models do not use: small models
 # built by tools/import_tflite/tflite_build.py, against TFLite's reference
@@ -2454,9 +2461,7 @@ for m in kws ic; do
        > "$TMP/tflite_import_$m.txt"; then
     same "MLPerf Tiny $label through the TFLite importer: output hash = tinymind's"
   else
-    cat "$TMP/tflite_import_$m.txt"
-    echo "DIFFERENT  MLPerf Tiny $label through the TFLite importer"
-    status=1
+    mlperf_failed $? "MLPerf Tiny $label through the TFLite importer" "$TMP/tflite_import_$m.txt"
   fi
 done
 # The MLPerf Tiny streaming wake word model (v1.3), as tinymind's
@@ -2466,9 +2471,7 @@ if "$PYTHON" -I -B "$ROOT/tools/import_tflite/mlperf.py" sww --target-dir "$TMP/
      > "$TMP/tflite_sww.txt"; then
   same "MLPerf Tiny streaming wake word, forward() and step(): output hash = tinymind's"
 else
-  cat "$TMP/tflite_sww.txt"
-  echo "DIFFERENT  MLPerf Tiny streaming wake word"
-  status=1
+  mlperf_failed $? "MLPerf Tiny streaming wake word" "$TMP/tflite_sww.txt"
 fi
 # TFLite Micro's person detection model, as tinymind's make_person.py imports
 # it: the default arena plan, overlap="all" and row_stream=True, each over 4
@@ -2477,9 +2480,7 @@ if "$PYTHON" -I -B "$ROOT/tools/import_tflite/mlperf.py" person --target-dir "$T
      > "$TMP/tflite_person.txt"; then
   same "TFLite Micro person detection, three arena plans: output hash = tinymind's"
 else
-  cat "$TMP/tflite_person.txt"
-  echo "DIFFERENT  TFLite Micro person detection"
-  status=1
+  mlperf_failed $? "TFLite Micro person detection" "$TMP/tflite_person.txt"
 fi
 
 # The audio front end importer: TFLite Micro audio preprocessor models (built

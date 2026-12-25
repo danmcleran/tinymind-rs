@@ -14,6 +14,8 @@
   and ReLU6 also lowers the upper bound to the zero point plus 6 / scale, on
   convolutions and on ADD (the MLPerf models cannot show either: their outputs'
   zero point is -128).
+* mlperf.py's download retries a busy server and a broken transfer, gives up at
+  once on a 404, and exits with its own status when every attempt failed.
 
 The translation itself is checked end to end by mlperf.py, against tinymind
 (C++)'s output hashes for the MLPerf Tiny keyword-spotting model (DS-CNN) and
@@ -24,10 +26,13 @@ import os
 import re
 import struct
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import mlperf  # noqa: E402
 import tflite  # noqa: E402
 import tflite_translator as tt  # noqa: E402
 
@@ -87,9 +92,56 @@ def activation_ranges_match() -> bool:
     return ok
 
 
+def download_retries() -> bool:
+    """mlperf.download against a local server that answers each request with the
+    next status of a script; 0 announces more bytes than it sends."""
+    script, waits = [], []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            status = script.pop(0)
+            self.send_response(status or 200)
+            self.send_header("Content-Length", "5" if status else "9")
+            self.end_headers()
+            self.wfile.write(b"model")
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/model.tflite"
+    all_waits = list(mlperf.DOWNLOAD_WAITS)
+    failed = mlperf.DOWNLOAD_FAILED
+    cases = [
+        ([200], b"model", []),
+        ([503, 429, 0, 200], b"model", all_waits[:3]),
+        ([503] * (len(all_waits) + 1), failed, all_waits),
+        ([404], failed, []),
+    ]
+    sleep, stderr = mlperf.time.sleep, sys.stderr
+    mlperf.time.sleep = waits.append
+    ok = True
+    try:
+        with open(os.devnull, "w") as sys.stderr:
+            for statuses, want, want_waits in cases:
+                script[:], waits[:] = statuses, []
+                try:
+                    got = mlperf.download(url)
+                except SystemExit as e:
+                    got = e.code
+                ok &= got == want and waits == want_waits and not script
+    finally:
+        mlperf.time.sleep, sys.stderr = sleep, stderr
+        server.shutdown()
+    print(f"download retries: {'as expected' if ok else 'WRONG'} ({len(cases)} cases)")
+    return ok
+
+
 if __name__ == "__main__":
     good = softmax_params_match()
     good &= add_params_match()
     good &= activation_ranges_match()
     good &= add_relu_bounds()
+    good &= download_retries()
     sys.exit(0 if good else 1)
