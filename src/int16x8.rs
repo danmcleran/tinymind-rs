@@ -362,6 +362,34 @@ fn bias_of<const N: usize>(biases: Option<&[i64; N]>, i: usize) -> i64 {
     biases.and_then(|b| b.get(i)).copied().unwrap_or(0)
 }
 
+/// The outputs of every channel whose bias is beyond 2^62, from the bias
+/// alone. The loops add in wrapping `i64`: a weight sum is far below 2^62 (a
+/// product is below 2^23), so only such a bias can overflow, and beside it the
+/// sum does not count. Done after the loops, once per bias, because one more
+/// instruction per output there kept LLVM from unrolling a constant layer (the
+/// digits model took 9% longer on a Cortex-M7). Such a bias is never in `i32`,
+/// so it needs only the requantizer's 64-bit form. One out-of-line copy for
+/// every layer, which is why the sizes are values: inlined into each layer it
+/// took 2 KB of a Cortex-M0+ image. `output` is held flat, one value per bias
+/// at a time; `requantizers` is one per bias, or a single one for all.
+#[inline(never)]
+fn settle_far_biases(output: &mut [i16], biases: &[i64], requantizers: &[Requantizer]) {
+    for (f, &bias) in biases.iter().enumerate() {
+        // The top two bits differ only beyond 2^62.
+        if bias ^ (bias << 1) < 0 {
+            let y = requantizers
+                .get(f)
+                .or(requantizers.first())
+                .map_or(0, |rq| rq.apply_general(bias));
+            for pixel in output.chunks_exact_mut(biases.len().max(1)) {
+                if let Some(out) = pixel.get_mut(f) {
+                    *out = y;
+                }
+            }
+        }
+    }
+}
+
 /// 16x8 dense layer, one requantizer for every output (C++ `QDense` with
 /// int16 input and output, int8 weights and an int64 accumulator).
 ///
@@ -396,6 +424,9 @@ impl<const IN: usize, const OUT: usize> QDense<'_, IN, OUT> {
                 .requantizer
                 .apply(bias_of(self.biases, o).wrapping_add(dot(input, w, zp)));
         }
+        if let Some(biases) = self.biases {
+            settle_far_biases(&mut out, biases, core::slice::from_ref(&self.requantizer));
+        }
         out
     }
 }
@@ -426,6 +457,9 @@ impl<const IN: usize, const OUT: usize> QDensePerChannel<'_, IN, OUT> {
             .enumerate()
         {
             *y = rq.apply(bias_of(self.biases, o).wrapping_add(dot(input, w, zp)));
+        }
+        if let Some(biases) = self.biases {
+            settle_far_biases(&mut out, biases, self.requantizers);
         }
         out
     }
@@ -565,7 +599,7 @@ fn conv2d<
 }
 
 macro_rules! conv_layer {
-    ($(#[$doc:meta])* $name:ident, $rq_field:ident: $rq_ty:ty, $rq_doc:literal, |$s:ident, $f:ident| $rq:expr) => {
+    ($(#[$doc:meta])* $name:ident, $rq_field:ident: $rq_ty:ty, $rq_doc:literal, |$s:ident, $f:ident| $rq:expr, $all:expr) => {
         $(#[$doc])*
         #[derive(Clone, Copy, Debug)]
         pub struct $name<
@@ -632,6 +666,10 @@ macro_rules! conv_layer {
                     (PT, PL),
                     |$f, acc| $rq.map_or(0, |rq: &Requantizer| rq.apply(acc)),
                 );
+                if let Some(biases) = self.biases {
+                    let output = output.as_flattened_mut().as_flattened_mut();
+                    settle_far_biases(output, biases, $all);
+                }
             }
         }
     };
@@ -644,7 +682,8 @@ conv_layer!(
     QConv2D,
     requantizer: Requantizer,
     "Rescales each accumulator to the output tensor's grid.",
-    |s, _f| Some(&s.requantizer)
+    |s, _f| Some(&s.requantizer),
+    core::slice::from_ref(&s.requantizer)
 );
 
 conv_layer!(
@@ -653,7 +692,8 @@ conv_layer!(
     QConv2DPerChannel,
     requantizers: &'a [Requantizer; F],
     "`requantizers[f]` rescales filter `f`.",
-    |s, f| s.requantizers.get(f)
+    |s, f| s.requantizers.get(f),
+    s.requantizers
 );
 
 /// 16x8 depthwise 2D convolution: one `KH` x `KW` filter per channel,
@@ -710,6 +750,20 @@ impl<
                 "QDepthwiseConv2D: the output size does not match the input, kernel, strides and padding, or the layer is invalid"
             )
         };
+        self.run(input, output);
+        if let Some(biases) = self.biases {
+            let output = output.as_flattened_mut().as_flattened_mut();
+            settle_far_biases(output, biases, self.requantizers);
+        }
+    }
+
+    /// The pass itself, in wrapping `i64`.
+    #[inline]
+    fn run<const H: usize, const W: usize, const OH: usize, const OW: usize>(
+        &self,
+        input: &[[[i16; C]; W]; H],
+        output: &mut [[[i16; C]; OW]; OH],
+    ) {
         let zp = i32::from(self.input_zero_point);
         if KH * KW <= SUM32_TERMS {
             // Each tap looked up once per pixel, every channel summed in i32
@@ -1315,14 +1369,16 @@ pub fn apply_lut(x: i16, lut: &[i16; LUT_SIZE]) -> i16 {
 /// The rescaled input of [`sigmoid_int16`] and [`tanh_int16`] (C++
 /// `detail::sigmoidInt16Input`): `x * multiplier`, rounded half up and
 /// shifted right by `shift`. TFLite Micro's domain is `multiplier` in
-/// `1..=32767` and `shift` in `0..=30`; outside it the product wraps and the
-/// shift is clamped to `0..=31`, so the function is total.
+/// `1..=32767` and `shift` in `0..=30`; outside it the multiplier is clamped to
+/// `i16` and the shift to `0..=31`, so that the result is defined and keeps its
+/// sign.
 #[inline]
 fn sigmoid_int16_input(x: i16, multiplier: i32, shift: i32) -> i32 {
     let shift = shift.clamp(0, 31) as u32;
+    let multiplier = multiplier.clamp(-32768, 32767);
     let round = if shift > 0 { 1i32 << (shift - 1) } else { 0 };
     // `>>` on i32 is arithmetic: the floor the C++ writes out by hand.
-    i32::from(x).wrapping_mul(multiplier).wrapping_add(round) >> shift
+    (i32::from(x) * multiplier).saturating_add(round) >> shift
 }
 
 /// int16 sigmoid, bit-exact with TFLite Micro's int16 LOGISTIC

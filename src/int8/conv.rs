@@ -2,7 +2,10 @@
 //! `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp` and `cpp/qpointwiseconv2d.hpp`.
 //! Re-exported from [`int8`](super); the conventions are in its module docs.
 
-use super::{FastRequantizer, Requantizer, dot_with_zero_point, weight_sum_fits};
+use super::{
+    FastRequantizer, Requantizer, bias_never_overflows, dot_with_zero_point, held_total,
+    weight_sum_fits,
+};
 
 /// Whether `out` is the size a window of `kernel` at `stride` produces over
 /// `input` padded by `before` and `after`, `(input + before + after - kernel)
@@ -44,6 +47,14 @@ pub(crate) fn tap<T, const W: usize, const H: usize>(
 #[inline]
 fn bias_of<const N: usize>(biases: Option<&[i32; N]>, i: usize) -> i32 {
     biases.map_or(0, |b| b.get(i).copied().unwrap_or(0))
+}
+
+/// The prepared requantizer of a filter whose output sums always fit an `i32`;
+/// `None` sends the filter to its general form, which holds a sum that a very
+/// large bias takes out of range ([`held_total`]).
+#[inline]
+fn prepared(rq: &Requantizer, bias: i32, products: usize) -> Option<FastRequantizer> {
+    FastRequantizer::new(rq).filter(|_| bias_never_overflows(bias, products))
 }
 
 /// A window's strides and its padding before the first row and column.
@@ -144,6 +155,60 @@ fn conv2d_gather<
             }
         }
     }
+    // Checked after the loops, once per filter: one more instruction per output
+    // there kept LLVM from unrolling a constant layer (the int4 digits model
+    // took 13% longer on a Cortex-M7).
+    for (f, (filter, rq)) in weights.iter().zip(rqs).enumerate() {
+        let bias = bias_of(biases, f);
+        if !bias_never_overflows(bias, KH * KW * C) {
+            conv2d_large_bias(input, output, f, filter, bias, zero_point, rq, window);
+        }
+    }
+}
+
+/// Filter `f`'s outputs again, tap by tap, for a bias that can take a sum out
+/// of `i32`: the output is held at the end of the range on its side. Rare, so
+/// kept out of line and cold.
+#[cold]
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn conv2d_large_bias<
+    const H: usize,
+    const W: usize,
+    const C: usize,
+    const KH: usize,
+    const KW: usize,
+    const F: usize,
+    const OH: usize,
+    const OW: usize,
+>(
+    input: &[[[i8; C]; W]; H],
+    output: &mut [[[i8; F]; OW]; OH],
+    f: usize,
+    filter: &[[[i8; C]; KW]; KH],
+    bias: i32,
+    zero_point: i8,
+    rq: &Requantizer,
+    window: Window,
+) {
+    for (oh, out_row) in output.iter_mut().enumerate() {
+        for (ow, out_pixel) in out_row.iter_mut().enumerate() {
+            let (top, left) = (oh * window.stride_h, ow * window.stride_w);
+            let mut sum = 0i32;
+            for (kh, taps) in filter.iter().enumerate() {
+                for (kw, w) in taps.iter().enumerate() {
+                    if let Some(x) =
+                        tap(input, top + kh, left + kw, window.pad_top, window.pad_left)
+                    {
+                        sum = sum.wrapping_add(dot_with_zero_point(x, w, zero_point));
+                    }
+                }
+            }
+            if let Some(out) = out_pixel.get_mut(f) {
+                *out = rq.apply(bias.saturating_add(sum));
+            }
+        }
+    }
 }
 
 /// Input channels from which [`QConv2D`] and [`QConv2DPerChannel`] take
@@ -240,7 +305,7 @@ fn conv2d_band<
                 bias: bias_of(biases, f),
                 window,
             };
-            match FastRequantizer::new(rq) {
+            match prepared(rq, rows.bias, KH * KW * C) {
                 Some(fast) => rows.run(out_row, f, |acc| fast.apply(acc)),
                 None => rows.run_general(out_row, f, rq),
             }
@@ -271,7 +336,7 @@ impl<const W: usize, const C: usize, const KH: usize, const KW: usize> BandRows<
         for (ow, pixel) in out_row.iter_mut().enumerate() {
             let acc = self.edge(ow * self.window.stride_w);
             if let Some(out) = pixel.get_mut(f) {
-                *out = rq.apply(acc);
+                *out = rq.apply(held_total(acc, self.bias));
             }
         }
     }
@@ -628,7 +693,7 @@ impl<
                 window,
             };
             // The pixel loop once per requantizer form, as the C++ writes it.
-            match FastRequantizer::new(rq) {
+            match prepared(rq, bias, KH * KW) {
                 Some(fast) => k.run(input, output, |acc| fast.apply(acc)),
                 None => k.run_general(input, output, *rq),
             }
@@ -650,8 +715,8 @@ struct DepthwiseChannel<'t, const KH: usize, const KW: usize> {
 
 impl<const KH: usize, const KW: usize> DepthwiseChannel<'_, KH, KW> {
     /// [`run`](Self::run) for a requantizer without a prepared form (a
-    /// scale ratio of 0.25 or more, a negative multiplier): rare, so kept out
-    /// of line and cold, which keeps the common loop's code from doubling.
+    /// scale ratio of 0.25 or more, a negative multiplier) or a bias too large
+    /// for the sum's headroom: rare, so kept out of line and cold, which keeps the common loop's code from doubling.
     #[cold]
     #[inline(never)]
     fn run_general<
@@ -666,7 +731,7 @@ impl<const KH: usize, const KW: usize> DepthwiseChannel<'_, KH, KW> {
         output: &mut [[[i8; C]; OW]; OH],
         rq: Requantizer,
     ) {
-        self.run(input, output, |acc| rq.apply(acc));
+        self.run(input, output, |acc| rq.apply(held_total(acc, self.bias)));
     }
 
     /// Every output pixel of this channel. A window wholly inside the input
@@ -799,8 +864,7 @@ fn pointwise<'r, const H: usize, const W: usize, const C: usize, const F: usize>
         // the only loop such a layer compiles.
         for (f, (row, rq)) in weights.iter().zip(rqs).enumerate() {
             let w = *row;
-            let bias = folded_bias(bias_of(biases, f), zero_point, w);
-            pointwise_one_filter(input, output, f, &w, bias, rq);
+            pointwise_one_filter(input, output, f, &w, bias_of(biases, f), zero_point, rq);
         }
         return;
     }
@@ -811,13 +875,14 @@ fn pointwise<'r, const H: usize, const W: usize, const C: usize, const F: usize>
     let mut filters = weights.iter().zip(rqs).enumerate();
     while let Some((f0, (row0, rq0))) = filters.next() {
         let w0 = *row0;
-        let bias0 = folded_bias(bias_of(biases, f0), zero_point, w0);
+        let b0 = bias_of(biases, f0);
         let second = filters.next();
-        let fast = FastRequantizer::new(rq0)
-            .zip(second.and_then(|(_, (_, rq1))| FastRequantizer::new(rq1)));
+        let fast = prepared(rq0, b0, C)
+            .zip(second.and_then(|(f1, (_, rq1))| prepared(rq1, bias_of(biases, f1), C)));
         match (second, fast) {
             (Some((f1, (row1, _))), Some((fast0, fast1))) => {
                 let w1 = *row1;
+                let bias0 = folded_bias(b0, zero_point, w0);
                 let bias1 = folded_bias(bias_of(biases, f1), zero_point, w1);
                 pointwise_filter_pair(
                     input,
@@ -830,11 +895,11 @@ fn pointwise<'r, const H: usize, const W: usize, const C: usize, const F: usize>
                 );
             }
             (second, _) => {
-                pointwise_one_filter(input, output, f0, &w0, bias0, rq0);
+                pointwise_one_filter(input, output, f0, &w0, b0, zero_point, rq0);
                 if let Some((f1, (row1, rq1))) = second {
                     let w1 = *row1;
-                    let bias1 = folded_bias(bias_of(biases, f1), zero_point, w1);
-                    pointwise_one_filter(input, output, f1, &w1, bias1, rq1);
+                    let b1 = bias_of(biases, f1);
+                    pointwise_one_filter(input, output, f1, &w1, b1, zero_point, rq1);
                 }
             }
         }
@@ -863,7 +928,7 @@ fn pointwise_pixel<'r, const C: usize, const F: usize>(
         let filters = out_pixel.iter_mut().zip(weights).zip(rqs);
         for (f, ((out, row), rq)) in filters.enumerate() {
             let acc =
-                bias_of(biases, f).wrapping_add(dot_with_zero_point(in_pixel, row, zero_point));
+                bias_of(biases, f).saturating_add(dot_with_zero_point(in_pixel, row, zero_point));
             *out = rq.apply(acc);
         }
         return;
@@ -887,7 +952,7 @@ fn pointwise_pixel<'r, const C: usize, const F: usize>(
         }
         for (out, acc) in out4.iter_mut().zip(acc) {
             if let Some(rq) = rqs.next() {
-                *out = rq.apply(bias_of(biases, f).wrapping_add(acc));
+                *out = rq.apply(bias_of(biases, f).saturating_add(acc));
             }
             f += 1;
         }
@@ -902,7 +967,7 @@ fn pointwise_pixel<'r, const C: usize, const F: usize>(
             .iter()
             .zip(&x)
             .fold(0i32, |acc, (&w, &x)| acc.wrapping_add(i32::from(w) * x));
-        *out = rq.apply(bias_of(biases, f).wrapping_add(dot));
+        *out = rq.apply(bias_of(biases, f).saturating_add(dot));
         f += 1;
     }
 }
@@ -923,11 +988,13 @@ fn pointwise_one_filter<const H: usize, const W: usize, const C: usize, const F:
     f: usize,
     w: &[i8; C],
     bias: i32,
+    zero_point: i8,
     rq: &Requantizer,
 ) {
-    match FastRequantizer::new(rq) {
-        Some(fast) => pointwise_filter(input, output, f, w, bias, |acc| fast.apply(acc)),
-        None => pointwise_filter_general(input, output, f, w, bias, *rq),
+    let folded = folded_bias(bias, zero_point, *w);
+    match prepared(rq, bias, C) {
+        Some(fast) => pointwise_filter(input, output, f, w, folded, |acc| fast.apply(acc)),
+        None => pointwise_filter_general(input, output, f, w, (bias, folded), *rq),
     }
 }
 
@@ -993,8 +1060,8 @@ fn dot2x2<const N: usize>(x0: &[i8; N], x1: &[i8; N], w0: &[i8; N], w1: &[i8; N]
     )
 }
 
-/// [`pointwise_filter`] for a requantizer without a prepared form: rare, so
-/// kept out of line and cold (see [`DepthwiseChannel::run_general`]).
+/// [`pointwise_filter`] for a requantizer without a prepared form, or a bias
+/// too large for the sum's headroom: rare, so kept out of line and cold (see [`DepthwiseChannel::run_general`]).
 #[cold]
 #[inline(never)]
 fn pointwise_filter_general<const H: usize, const W: usize, const C: usize, const F: usize>(
@@ -1002,10 +1069,12 @@ fn pointwise_filter_general<const H: usize, const W: usize, const C: usize, cons
     output: &mut [[[i8; F]; W]; H],
     f: usize,
     w: &[i8; C],
-    bias: i32,
+    (bias, folded): (i32, i32),
     rq: Requantizer,
 ) {
-    pointwise_filter(input, output, f, w, bias, |acc| rq.apply(acc));
+    pointwise_filter(input, output, f, w, folded, |acc| {
+        rq.apply(held_total(acc, bias))
+    });
 }
 
 /// One pointwise filter over every pixel, two pixels at a time: each weight

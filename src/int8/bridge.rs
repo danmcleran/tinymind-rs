@@ -73,8 +73,8 @@ pub struct QValueToAffineIntParams {
 /// zero_point)` rescaled to the format's raw word, saturated to its range.
 pub fn affine_to_qvalue_int<Q: QFormat>(q: i8, params: &AffineToQValueIntParams) -> Q {
     // The C++ int32 subtraction can overflow for a zero point near the i32
-    // limits (undefined there); it wraps here.
-    let shifted = i32::from(q).wrapping_sub(params.zero_point);
+    // limits (undefined there); it is held at the end of the range here.
+    let shifted = i32::from(q).saturating_sub(params.zero_point);
     saturate_raw(multiply_by_quantized_multiplier(
         shifted,
         params.multiplier,
@@ -101,7 +101,7 @@ pub(crate) fn saturate_raw<Q: QFormat>(raw: i32) -> Q {
 /// to `i8` as the C++ `static_cast` does.
 pub fn qvalue_to_affine_int<Q: QFormat>(value: Q, params: &QValueToAffineIntParams) -> i8 {
     let scaled = multiply_by_quantized_multiplier(value.raw_i32(), params.multiplier, params.shift);
-    let mut q = scaled.wrapping_add(params.zero_point);
+    let mut q = scaled.saturating_add(params.zero_point);
     if q < params.qmin {
         q = params.qmin;
     }
@@ -166,7 +166,7 @@ pub fn affine_dequantize(q: i8, scale: f32, zero_point: i32) -> f32 {
 /// `qmin..=qmax` (low first, then high) and narrowed to `i8`.
 pub fn affine_quantize(x: f32, scale: f32, zero_point: i32, qmin: i32, qmax: i32) -> i8 {
     let reciprocal = 1.0 / scale;
-    let mut q = round_float_to_int(x * reciprocal).wrapping_add(zero_point);
+    let mut q = round_float_to_int(x * reciprocal).saturating_add(zero_point);
     if q < qmin {
         q = qmin;
     }

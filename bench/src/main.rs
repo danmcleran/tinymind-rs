@@ -88,6 +88,12 @@ use cortex_m_rt::entry;
 // is unused there.
 use tinymind as _;
 
+/// Writes `s` as it is, out of line: `write_str` is long once inlined.
+#[inline(never)]
+pub fn put(out: &mut Uart, s: &str) {
+    let _ = out.write_str(s);
+}
+
 /// Timed repetitions per measurement; the median is reported (as tinymind does).
 pub const REPS: usize = 33;
 
@@ -103,7 +109,11 @@ fn main() -> ! {
     board::stack_paint();
     let mut out = Uart;
     let _ = writeln!(out, "\n# begin bench");
-    let _ = writeln!(out, "board={}", board::NAME);
+    // Strings go out through `write_str`: a `{}` of one brings in 1.3 KB of
+    // padding code, which the fullest images for the L031 cannot spare.
+    for s in ["board=", board::NAME, "\n"] {
+        put(&mut out, s);
+    }
     let _ = writeln!(out, "mhz={}", board::MHZ);
     #[cfg(not(any(
         feature = "xor-q16",

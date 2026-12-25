@@ -51,8 +51,8 @@ impl<const E: usize, const P: usize> Projection<'_, E, P> {
     }
 }
 
-/// One projection of one row: `bias + sum_e (x[e] - zp) * w[e]`, wrapping,
-/// requantized into `out`.
+/// One projection of one row: `bias + sum_e (x[e] - zp) * w[e]`, held at the
+/// ends of `i32`, requantized into `out`.
 pub(super) fn project<const E: usize, const P: usize>(
     x: &[i8; E],
     zero_point: i8,
@@ -68,17 +68,17 @@ pub(super) fn project<const E: usize, const P: usize>(
         )
     };
     let zp = i32::from(zero_point);
-    let mut acc = bias.copied().unwrap_or([0; P]);
-    // Wrapping sums, so the order of the terms does not matter; zips rather
-    // than indices keep the loops free of bounds checks.
+    let mut acc = [0i32; P];
+    // Zips rather than indices keep the loops free of bounds checks.
     for (&xe, w_row) in x.iter().zip(weights) {
         let xv = i32::from(xe).wrapping_sub(zp);
         for (a, &w) in acc.iter_mut().zip(w_row) {
             *a = a.wrapping_add(i32::from(w).wrapping_mul(xv));
         }
     }
-    for (o, &a) in out.iter_mut().zip(&acc) {
-        *o = requantizer.apply(a);
+    for (p, (o, &a)) in out.iter_mut().zip(&acc).enumerate() {
+        let bias = bias.and_then(|b| b.get(p)).copied().unwrap_or(0);
+        *o = requantizer.apply(bias.saturating_add(a));
     }
 }
 

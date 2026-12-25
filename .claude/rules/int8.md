@@ -1756,6 +1756,43 @@ A transposed convolution counts the taps that land on one output
 entries unprotected; each check alone protects its own layers; a limit one
 product lower or for a zero point one smaller fails all 19.
 
-Not covered, because the size does not decide it: the bias (run time), QSvdf's
-sum over its history and the `int16x8::acc32` layers, which copy TFLite Micro's
-wrap. int4 (`1 << 20`), `QBatchMatMul` (33,025) and the pools have their own.
+Not covered, because the size does not decide it: QSvdf's sum over its history
+and the `int16x8::acc32` layers, which copy TFLite Micro's wrap (the importers
+refuse or warn). int4 (`1 << 20`), `QBatchMatMul` (33,025) and the pools have
+their own.
+
+## Run-time parameters: `held_total`, `prepared`, `tests/parameter_limits.rs` (2026-12-25)
+
+A bias (or `bias_addend`, `beta`, zero point as `i32`) near the end of its type is
+never allowed to wrap a sum. The weight sum alone always fits (above), so:
+
+- where the bias is added last: `bias.saturating_add(sum)`;
+- where a loop starts from the (folded) bias: `held_total(total, bias)`, which
+  gets the weight sum back as `total.wrapping_sub(bias)`;
+- in the band, depthwise and pointwise convolutions, `prepared` tests the bias
+  once per filter (`bias_never_overflows`) and sends the rare filter to the cold
+  general form, which calls `held_total`; the hot loops are untouched;
+- in `conv2d_gather` (one input channel) and the 16x8 layers, the loops still
+  wrap, and the outputs of a channel whose bias is too large are computed again
+  afterwards (`conv2d_large_bias`, cold; `settle_far_biases`, beyond 2^62, from
+  the bias alone). Do not move this into the loops: with constant weights LLVM
+  unrolls the stem completely, and one more instruction per output stops it.
+  Three forms were timed on the H753 (int4 / 16x8 digits): `held_total` per
+  output +13% / +9%, a saturating add of the bias last +13% / +9%, this one
+  +1.4% / +0.5%. Everything else moved by at most 3% (dense layers one `QADD`
+  per output).
+- the cold paths cost flash, and the L031's `tta` image had 32 bytes free (it
+  overflowed by 912). `settle_far_biases` is one out-of-line function on flat
+  slices with sizes as values (inlined per layer: 2 KB of the 16x8 image). The same
+  shape for `conv2d_large_bias` was larger (792 B against 652: a model has one
+  such stem, so nothing is shared), so that one stays per layer shape. The bench
+  images print strings with `put`, not `{}` (1.3 KB of `Formatter::pad`).
+
+Three terms that can each reach a rail (`gate_preactivations`) add up in `i64`: a
+chain of saturating additions is wrong when the signs differ. Chains ending in
+an `i8` zero point are fine, because the result is clamped to 8 bits.
+Test-time adaptation samples the same sums (`accumulate`), so it holds them too.
+`tests/parameter_limits.rs` compares every layer with an `i64` reference on such
+parameters; each saturation, and each call and test of the large-bias paths, was
+put back to wrapping and failed it
+(`dequantize_score` fails its unit test).

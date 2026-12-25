@@ -4,8 +4,8 @@
 
 use super::{FastRequantizer, Requantizer, multiply_by_quantized_multiplier, saturating_shl};
 
-// The sum of the two rescaled inputs wraps where the C++ sum would overflow
-// (outside its contract).
+// The sum of the two rescaled inputs is held at the ends of `i32`, where the C++
+// sum would overflow (outside its contract).
 
 /// Elementwise addition of two int8 tensors with their own scales and zero
 /// points, into a third (C++ `QAdd`, TFLite ADD): the skip connections of
@@ -103,7 +103,7 @@ impl QAdd {
             for ((o, &x), &y) in out.iter_mut().zip(a).zip(b) {
                 *o = self
                     .output_requantizer
-                    .apply(self.scaled_a(x).wrapping_add(self.scaled_b(y)));
+                    .apply(self.scaled_a(x).saturating_add(self.scaled_b(y)));
             }
             return;
         }
@@ -115,7 +115,7 @@ impl QAdd {
             *tb = self.scaled_b(x);
         }
         let sums = a.iter().zip(b).map(|(&x, &y)| {
-            table_a[usize::from(x as u8)].wrapping_add(table_b[usize::from(y as u8)])
+            table_a[usize::from(x as u8)].saturating_add(table_b[usize::from(y as u8)])
         });
         match FastRequantizer::new(&self.output_requantizer) {
             Some(rq) => {
@@ -181,7 +181,7 @@ impl QAdd {
     /// keeps its own loop over three slices (its code on the boards is
     /// tuned).
     fn add_elements<'o>(&self, n: usize, elements: impl Iterator<Item = (&'o mut i8, i8, i8)>) {
-        self.combine_elements(n, elements, i32::wrapping_add);
+        self.combine_elements(n, elements, i32::saturating_add);
     }
 
     /// The loop over `n` (output slot, a, b) triples shared by addition and
@@ -469,7 +469,7 @@ impl QSub {
         self.as_add().combine_elements(
             n,
             triples.map(|((o, &x), &y)| (o, x, y)),
-            i32::wrapping_sub,
+            i32::saturating_sub,
         );
     }
 
@@ -484,7 +484,7 @@ impl QSub {
                 let x = *o;
                 (o, x, y)
             }),
-            i32::wrapping_sub,
+            i32::saturating_sub,
         );
     }
 
@@ -499,7 +499,7 @@ impl QSub {
                 let y = *o;
                 (o, x, y)
             }),
-            i32::wrapping_sub,
+            i32::saturating_sub,
         );
     }
 }
@@ -566,9 +566,9 @@ impl<const REVERSED: bool> QSubBroadcast<REVERSED> {
     /// The rescaled operands' difference in the layer's order.
     fn difference(sa: i32, sb: i32) -> i32 {
         if REVERSED {
-            sb.wrapping_sub(sa)
+            sb.saturating_sub(sa)
         } else {
-            sa.wrapping_sub(sb)
+            sa.saturating_sub(sb)
         }
     }
 

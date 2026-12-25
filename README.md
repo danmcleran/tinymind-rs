@@ -810,6 +810,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   wrapping) and ranks 1 to 3, from `reset` and from a random state, the
   output and state hashed after every frame; and SVDFs with full-scale weights,
   whose sums wrap in 32 bits or whose outputs reach the ends of the `i32` range.
+- `tests/parameter_limits.rs` runs the int8 and 16x8 layers on biases, offsets
+  and zero points at the ends of their types, against exact sums in 64 bits:
+  an output saturates on the right side, where a wrapped sum would flip it.
 - `tests/ssm_sweep.rs` checks the state-space layers against
   tinymind (C++)'s `QStateSpace1D` and `QSelectiveStateSpace1D`: 84 random layers,
   both forms with and without the skip, over 1 to 16 channels and 1 to 40

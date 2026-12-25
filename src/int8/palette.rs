@@ -352,7 +352,7 @@ impl<const IN: usize, const OUT: usize, const BITS: usize, const PACKED: usize>
         for (o, (y, rq)) in out.iter_mut().zip(self.requantizers).enumerate() {
             self.weights.decode(o, o.wrapping_mul(IN), &mut row);
             let bias = self.biases.and_then(|b| b.get(o)).copied().unwrap_or(0);
-            *y = rq.apply(bias.wrapping_add(dot_with_zero_point(
+            *y = rq.apply(bias.saturating_add(dot_with_zero_point(
                 input,
                 &row,
                 self.input_zero_point,
@@ -372,12 +372,13 @@ impl<const IN: usize, const OUT: usize, const BITS: usize, const PACKED: usize>
                 .get(self.weights.table(o)..)
                 .unwrap_or(&[]);
             let mut reader = self.weights.reader(o * IN);
-            let mut acc = self.biases.and_then(|b| b.get(o)).copied().unwrap_or(0);
+            let bias = self.biases.and_then(|b| b.get(o)).copied().unwrap_or(0);
+            let mut acc = 0i32;
             for &x in input {
                 let w = i32::from(table.get(reader.next()).copied().unwrap_or(0));
                 acc = acc.wrapping_add((i32::from(x) - zp) * w);
             }
-            *y = rq.apply(acc);
+            *y = rq.apply(bias.saturating_add(acc));
         }
         out
     }
@@ -500,7 +501,8 @@ impl<
         for (oh, row) in output.iter_mut().enumerate() {
             for (ow, pixel) in row.iter_mut().enumerate() {
                 for (f, (y, rq)) in pixel.iter_mut().zip(self.requantizers).enumerate() {
-                    let mut acc = self.biases.and_then(|b| b.get(f)).copied().unwrap_or(0);
+                    let bias = self.biases.and_then(|b| b.get(f)).copied().unwrap_or(0);
+                    let mut acc = 0i32;
                     let mut k = f * KH * KW * C;
                     for kh in 0..KH {
                         for kw in 0..KW {
@@ -514,7 +516,7 @@ impl<
                             k += C;
                         }
                     }
-                    *y = rq.apply(acc);
+                    *y = rq.apply(bias.saturating_add(acc));
                 }
             }
         }
@@ -632,7 +634,8 @@ impl<
         for (oh, row) in output.iter_mut().enumerate() {
             for (ow, pixel) in row.iter_mut().enumerate() {
                 for (c, (y, rq)) in pixel.iter_mut().zip(self.requantizers).enumerate() {
-                    let mut acc = self.biases.and_then(|b| b.get(c)).copied().unwrap_or(0);
+                    let bias = self.biases.and_then(|b| b.get(c)).copied().unwrap_or(0);
+                    let mut acc = 0i32;
                     for kh in 0..KH {
                         for kw in 0..KW {
                             if let Some(x) = tap(input, oh * SH + kh, ow * SW + kw, PT, PL) {
@@ -642,7 +645,7 @@ impl<
                             }
                         }
                     }
-                    *y = rq.apply(acc);
+                    *y = rq.apply(bias.saturating_add(acc));
                 }
             }
         }

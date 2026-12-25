@@ -333,7 +333,7 @@ Bit-exactness against the C++ is the acceptance test. These details all matter:
    Q16.16 output unchanged, and the Q8.8 goldens were regenerated at `e78dd7a`.
 9. **Int8: undefined behaviour becomes defined.** Where the C++ int8 code would hit
    UB (an `int32` accumulator overflowing, a requantizer shift outside its
-   documented range, `shift - 2` overflowing), the port wraps or clamps instead,
+   documented range, `shift - 2` overflowing), the port saturates or clamps instead,
    so every function is total; results inside the C++ contract are identical.
    `Requantizer::apply` takes the fused path only for `2 <= shift <= 31` (the C++
    tests `shift >= 2`), and clamps with two `if`s, not `clamp` (which panics when

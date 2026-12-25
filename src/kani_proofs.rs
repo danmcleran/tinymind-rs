@@ -375,10 +375,10 @@ fn relu_definition() {
 /// Int8 affine inference (`crate::int8`).
 mod int8 {
     use crate::int8::{
-        LUT_SIZE, QDense, QDensePerChannel, QSoftmax, Requantizer, apply_lut, dense_outputs,
-        dot_rows4, dot_with_zero_point, exp_on_negative_values, multiply_by_quantized_multiplier,
-        one_over_one_plus_x, rounding_divide_by_pot, rounding_high_mul_divide_by_pot,
-        saturating_shl,
+        LUT_SIZE, QDense, QDensePerChannel, QSoftmax, Requantizer, apply_lut, bias_never_overflows,
+        dense_outputs, dot_rows4, dot_with_zero_point, exp_on_negative_values, held_total,
+        multiply_by_quantized_multiplier, one_over_one_plus_x, rounding_divide_by_pot,
+        rounding_high_mul_divide_by_pot, saturating_shl, weight_sum_fits,
     };
 
     /// gemmlowp's two roundings, written as tinymind (C++)'s unit test writes them:
@@ -438,6 +438,31 @@ mod int8 {
         let exact = i128::from(x) << n;
         let want = exact.clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32;
         assert!(saturating_shl(x, n) == want);
+    }
+
+    /// A wrapped total becomes the exact one held at the ends of `i32`, for
+    /// every bias and every weight sum of a layer that compiles.
+    #[kani::proof]
+    fn held_total_is_the_exact_sum_held() {
+        let (bias, sum): (i32, i32) = (kani::any(), kani::any());
+        let largest = 65_793 * 128 * 255;
+        kani::assume((-largest..=largest).contains(&i64::from(sum)));
+        let exact = i64::from(bias) + i64::from(sum);
+        let want = exact.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        assert!(held_total(bias.wrapping_add(sum), bias) == want);
+    }
+
+    /// A bias that passes the once-per-filter test never takes a sum of that
+    /// many products out of the `i32` range.
+    #[kani::proof]
+    fn a_bias_with_headroom_never_overflows() {
+        let (bias, sum, products): (i32, i32, usize) = (kani::any(), kani::any(), kani::any());
+        kani::assume(weight_sum_fits(&[products]));
+        let largest = products as i64 * 128 * 255;
+        kani::assume((-largest..=largest).contains(&i64::from(sum)));
+        if bias_never_overflows(bias, products) {
+            assert!(bias.checked_add(sum).is_some());
+        }
     }
 
     /// Multiplication, padding and concatenation never panic, for any
@@ -889,17 +914,15 @@ mod int8 {
         let _ = layer.forward(&input);
     }
 
-    /// Four rows at a time give the four rows' dot products, each added to its
-    /// starting value.
+    /// Four rows at a time give the four rows' dot products.
     #[kani::proof]
     fn dot_rows4_is_four_dot_products() {
         let x: [i8; 2] = kani::any();
         let w: [[i8; 2]; 4] = kani::any();
         let zero_point: i8 = kani::any();
-        let start: [i32; 4] = kani::any();
-        let sums = dot_rows4(&x, [&w[0], &w[1], &w[2], &w[3]], zero_point, start);
+        let sums = dot_rows4(&x, [&w[0], &w[1], &w[2], &w[3]], zero_point);
         for (o, sum) in sums.iter().enumerate() {
-            assert!(*sum == start[o].wrapping_add(dot_with_zero_point(&x, &w[o], zero_point)));
+            assert!(*sum == dot_with_zero_point(&x, &w[o], zero_point));
         }
     }
 

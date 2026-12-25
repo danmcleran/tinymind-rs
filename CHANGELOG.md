@@ -38,6 +38,16 @@ break the API).
   Errors that fitted the format are unchanged, and so are `f32` and `f64`. A
   training step takes at most about 1% more cycles on the boards.
   tinymind (C++) has the same fixes since its #422 and #424.
+- The int8 and 16x8 layers with a bias, an offset or a zero point near the ends
+  of its type (batch and layer normalization, the recurrent and state-space
+  layers, addition, subtraction and the Q-format bridges included). Such a value
+  could take a sum out of range, where it wrapped, and an output that should
+  have been the largest was the smallest. The sum is now held at the end of the
+  range. All other results are unchanged. `QSvdf` and the `int16x8::acc32` layers
+  still wrap, bit for bit as TFLite Micro does.
+  Small dense layers take up to 5% more cycles on the boards and most models
+  about 1%; an image grows by up to 4 KB on a Cortex-M4F and about 1 KB on a
+  Cortex-M0+.
 - The int8 softmax attention layers (`QAttentionSoftmax1D`,
   `QCausalAttentionSoftmax1D`, `QCrossAttentionSoftmax1D`) with a projection
   wider than 33,025. The sum behind a score could wrap, and the best match then

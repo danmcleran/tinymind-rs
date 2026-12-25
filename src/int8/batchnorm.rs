@@ -27,11 +27,12 @@ pub struct QBatchNormChannelParams {
 }
 
 /// `saturate(mult_shift(x - zp_in) + bias_addend + zp_out)` for one element.
-/// The sum wraps where the C++ `int32_t` sum would be undefined.
+/// The sum is held at the ends of `i32`, where the C++ `int32_t` sum would be
+/// undefined.
 fn normalize(x: i8, p: &QBatchNormChannelParams, zp_in: i32, zp_out: i32, lo: i32, hi: i32) -> i8 {
     let centered = i32::from(x) - zp_in;
     let scaled = multiply_by_quantized_multiplier(centered, p.multiplier, p.shift);
-    let mut v = scaled.wrapping_add(p.bias_addend).wrapping_add(zp_out);
+    let mut v = scaled.saturating_add(p.bias_addend).saturating_add(zp_out);
     if v < lo {
         v = lo;
     }
