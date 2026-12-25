@@ -681,7 +681,7 @@ impl<const CH: usize, const OH: usize, const OW: usize, const STEP: usize> Defau
 /// summed in `u64` and saturate). A channel whose target variance is not
 /// positive (a dead channel), or whose source multiplier is not, keeps its
 /// source parameters. Where the C++ is undefined (an int32 accumulator
-/// overflowing, a bias update past `i64`), this port wraps or saturates.
+/// overflowing, a bias update past `i32`), this port saturates.
 ///
 /// The adapter holds the adapted [`requantizers`](Self::requantizers) and
 /// [`biases`](Self::biases); run a copy of the layer that points at them

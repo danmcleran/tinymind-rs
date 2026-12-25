@@ -742,9 +742,9 @@ impl ReconstructionValue for i8 {
     const SCORE_SHIFT: u32 = 8;
 
     /// Kept to 1/16 of an output step, at most 255 * 8 * 16 + 255 * 16 =
-    /// 36,720, so its square fits 32 bits. The product is at most 255 * 2^23,
-    /// and 2^15 more for the rounding still fits `i32`; a multiplier outside
-    /// its documented range wraps.
+    /// 36,720, so its square fits 32 bits. The product is at most 255 * 2^23
+    /// ([`QReconstructionError::squared_error`] holds the multiplier in its
+    /// range), and 2^15 more for the rounding still fits `i32`.
     #[inline(always)]
     fn squared_difference(self, output: i8, model: &QReconstructionError<i8>) -> u64 {
         let x = i32::from(self) - i32::from(model.input_zero_point);
@@ -758,7 +758,7 @@ impl ReconstructionValue for i16 {
     const SCORE_SHIFT: u32 = 0;
 
     /// In whole output steps, at most 65,535 * 9, so a square is below 2^39
-    /// and the product needs 64 bits (any `i32` multiplier fits them).
+    /// and the product needs 64 bits.
     #[inline(always)]
     fn squared_difference(self, output: i16, model: &QReconstructionError<i16>) -> u64 {
         let x = i64::from(i32::from(self) - i32::from(model.input_zero_point));
@@ -805,7 +805,8 @@ impl ReconstructionValue for i16 {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QReconstructionError<T: ReconstructionValue = i8> {
-    /// `round(2^20 input_scale / output_scale)`, in `[1, 2^23]`.
+    /// `round(2^20 input_scale / output_scale)`, in `[1, 2^23]`; a value
+    /// outside counts as the nearer end.
     pub multiplier: i32,
     /// The input grid's zero point.
     pub input_zero_point: T,
@@ -823,9 +824,13 @@ impl<T: ReconstructionValue> QReconstructionError<T> {
     /// this sum over the windows and pass it with the number of values to
     /// [`score_sum`](Self::score_sum); 2^25 values never overflow it.
     pub fn squared_error(&self, input: &[T], output: &[T]) -> u64 {
+        let model = Self {
+            multiplier: self.multiplier.clamp(1, 1 << 23),
+            ..*self
+        };
         let pairs = input.iter().zip(output);
         pairs.fold(0, |sum: u64, (&x, &y)| {
-            sum.wrapping_add(x.squared_difference(y, self))
+            sum.wrapping_add(x.squared_difference(y, &model))
         })
     }
 

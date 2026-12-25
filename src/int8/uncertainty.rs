@@ -464,6 +464,14 @@ pub fn log2_q16(x: u64) -> u32 {
     (e << 16) + lo + (((hi - lo) * rest + 32768) >> 16)
 }
 
+/// A zero point held in `-2^20..=2^20`, far beyond any grid's: a value less the
+/// zero point is then below 2^21, its square below 2^42, and a sum of up to
+/// 2^20 of them fits an `i64`. The values are at most `i16`, so from that far
+/// away they are all alike, there and beyond.
+fn held_zero_point(zero_point: i32) -> i32 {
+    zero_point.clamp(-(1 << 20), 1 << 20)
+}
+
 /// Values less the zero point (clamped at 0) as masses summing to about
 /// 65536, rounded to nearest; returns their sum, 0 when every value is at
 /// or below the zero point.
@@ -472,9 +480,10 @@ fn normalize_masses<T: UncertaintyValue, const N: usize>(
     zero_point: i32,
     masses: &mut [u32; N],
 ) -> u32 {
+    let zero_point = held_zero_point(zero_point);
     let mut total = 0u64;
     for &v in values {
-        let v = v.widen().wrapping_sub(zero_point);
+        let v = v.widen() - zero_point;
         total += if v > 0 { v as u64 } else { 0 };
     }
     let Some(total) = core::num::NonZeroU64::new(total) else {
@@ -483,7 +492,7 @@ fn normalize_masses<T: UncertaintyValue, const N: usize>(
     let half = total.get() >> 1;
     let mut sum = 0u32;
     for (m, &v) in masses.iter_mut().zip(values) {
-        let v = v.widen().wrapping_sub(zero_point);
+        let v = v.widen() - zero_point;
         let a = if v > 0 { v as u64 } else { 0 };
         *m = (((a << 16) + half) / total) as u32;
         sum = sum.wrapping_add(*m);
@@ -541,18 +550,22 @@ pub fn jensen_shannon_q16<T: UncertaintyValue, const N: usize>(
 /// How far apart two feature vectors point (C++ `qCosineDriftQ16`): `(1 -
 /// cos) / 2` in Q16, 0 for the same direction, 32768 at right angles, 65536
 /// for opposite ones. Values are read less the zero point. When a vector is
-/// all zero point the drift is 32768, or 0 when both are.
+/// all zero point the drift is 32768, or 0 when both are. A zero point beyond
+/// 2^20 on either side counts as 2^20, here and in [`jensen_shannon_q16`]; more
+/// than 2^20 values do not compile.
 pub fn cosine_drift_q16<T: UncertaintyValue, const N: usize>(
     a: &[T; N],
     b: &[T; N],
     zero_point: i32,
 ) -> u32 {
+    const { assert!(N <= 1 << 20, "cosine_drift_q16 takes at most 2^20 values") };
+    let zero_point = i64::from(held_zero_point(zero_point));
     let mut dot = 0i64;
     let mut norm_a = 0u64;
     let mut norm_b = 0u64;
     for (&x, &y) in a.iter().zip(b) {
-        let x = i64::from(x.widen()) - i64::from(zero_point);
-        let y = i64::from(y.widen()) - i64::from(zero_point);
+        let x = i64::from(x.widen()) - zero_point;
+        let y = i64::from(y.widen()) - zero_point;
         dot = dot.wrapping_add(x.wrapping_mul(y));
         norm_a = norm_a.wrapping_add(x.wrapping_mul(x) as u64);
         norm_b = norm_b.wrapping_add(y.wrapping_mul(y) as u64);
@@ -722,7 +735,7 @@ impl<const C: usize, const F: usize, T: UncertaintyValue> QTemporalUncertainty<C
         features: Option<&[T; F]>,
         confidence_q16: Option<u32>,
     ) -> (QTemporalScores, usize) {
-        let zero_point = self.probability_zero_point;
+        let zero_point = held_zero_point(self.probability_zero_point);
         let mut best = probabilities.first().map_or(0, |v| v.widen());
         let mut best_index = 0;
         let mut total = 0i64;
@@ -732,10 +745,10 @@ impl<const C: usize, const F: usize, T: UncertaintyValue> QTemporalUncertainty<C
                 best = v;
                 best_index = i;
             }
-            let mass = v.wrapping_sub(zero_point);
+            let mass = v - zero_point;
             total += i64::from(mass.max(0));
         }
-        let best_mass = i64::from(best.wrapping_sub(zero_point).max(0));
+        let best_mass = i64::from((best - zero_point).max(0));
 
         let confidence = match (confidence_q16, core::num::NonZeroU64::new(total as u64)) {
             (Some(c), _) => c.min(65536),
@@ -805,17 +818,19 @@ impl<const C: usize, const F: usize, T: UncertaintyValue> QTemporalUncertainty<C
     }
 
     /// The combiner's logit for a set of features, Q12, rounded half away
-    /// from zero and clamped to `-(2^31 - 1)..=2^31 - 1`.
+    /// from zero and clamped to `-(2^31 - 1)..=2^31 - 1`. A feature above
+    /// 65536 (1 in Q16) counts as 65536.
     pub fn logit_q12(&self, s: &QTemporalScores) -> i32 {
         let features = [s.disagreement, s.drift, s.flips, s.confidence];
         let mut sum = 0i64;
         for (&w, &f) in self.weights_q12.iter().zip(&features) {
-            sum = sum.wrapping_add(i64::from(w) * i64::from(f));
+            // A feature is at most 1, so a term is at most 2^47.
+            sum += i64::from(w) * i64::from(f.min(65536));
         }
         let scaled = if sum >= 0 {
             (sum + 32768) >> 16
         } else {
-            -((sum.wrapping_neg() + 32768) >> 16)
+            -((-sum + 32768) >> 16)
         };
         (scaled + i64::from(self.bias_q12)).clamp(-0x7FFF_FFFF, 0x7FFF_FFFF) as i32
     }

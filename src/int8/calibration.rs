@@ -657,14 +657,12 @@ pub fn build_gru_params(scales: &GruScales) -> GruParams {
 /// Quantize a recurrent cell's float biases, `biases[gate][unit]`, into the LUT
 /// input grid: `round(b / lut_input_scale)` in `f64`, ties away from zero
 /// (C++ `quantizeQLSTMBiases` with `G` = 4, `quantizeQGRUBiases` with `G` = 3).
-/// A value beyond the `i32` range wraps, as the C++ conversion from `long`
-/// does.
+/// A value beyond the `i32` range becomes the end of the range on its side.
 pub fn quantize_gate_biases<const G: usize, const HID: usize>(
     biases: &[[f32; HID]; G],
     lut_input_scale: f32,
 ) -> [[i32; HID]; G] {
-    biases
-        .map(|gate| gate.map(|b| (f64::from(b) / f64::from(lut_input_scale)).round() as i64 as i32))
+    biases.map(|gate| gate.map(|b| (f64::from(b) / f64::from(lut_input_scale)).round() as i32))
 }
 
 /// The Q1.15 twiddle tables of a [`QFft1D`]`<N, HALF>`: `cos(-2πk/N)` and
@@ -1413,16 +1411,17 @@ pub fn build_selective_gate_params<const C: usize>(
         .zip(&mut bias)
     {
         (*m, *sh) = signed_quantize_multiplier(f64::from(w) * f64::from(x_scale) * Q15);
-        // C++ static_cast<int32_t>(std::lround(..)).
-        *out = (f64::from(b) * Q15).round() as i64 as i32;
+        // C++ static_cast<int32_t>(std::lround(..)), but held at the ends.
+        *out = lround_i32(f64::from(b) * Q15);
     }
     (gate, bias)
 }
 
 /// C `lround` then a conversion to `int32_t` as the C++ builders write it:
-/// half away from zero, wrapping past the `i32` range (NaN gives 0).
+/// half away from zero. A value past the `i32` range, which wraps there, becomes
+/// the end of the range on its side (NaN gives 0).
 fn lround_i32(x: f64) -> i32 {
-    x.round() as i64 as i32
+    x.round() as i32
 }
 
 /// Quantize a [`QLayerNorm1D`] `gamma` to Q1.14 (C++ `quantizeLayerNormGamma`):

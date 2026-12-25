@@ -220,8 +220,8 @@ impl<T, const TREES: usize, const CLASSES: usize, const NODES: usize, const FEAT
     }
 
     /// Every class's score: its base score plus the leaf values of its trees,
-    /// added in tree order (wrapping on `i32` overflow, which the C++ leaves
-    /// undefined).
+    /// added in tree order and held at the ends of the `i32` range (the C++ leaves
+    /// an overflow undefined).
     pub fn forward<I: Copy + Into<i32>>(&self, x: &[I; FEATURES]) -> [i32; CLASSES]
     where
         T: Copy + Into<i32>,
@@ -236,7 +236,7 @@ impl<T, const TREES: usize, const CLASSES: usize, const NODES: usize, const FEAT
         for (&root, &class) in self.tree_root.iter().zip(self.tree_class) {
             let leaf = walk_tree(self.nodes, root, x, NODES);
             if let Some(s) = usize::try_from(class).ok().and_then(|c| scores.get_mut(c)) {
-                *s = s.wrapping_add(leaf);
+                *s = s.saturating_add(leaf);
             }
         }
         scores
@@ -533,12 +533,13 @@ mod tests {
         };
         assert_eq!(tie.forward(&[0i8, 5]), [10, 10]);
         assert_eq!(tie.predict(&[0i8, 5]), 0);
-        // No base score starts at zero; sums wrap.
-        let wrap = QGbdt::<'_, i8, 2, 2, 6, 2> {
+        // No base score starts at zero; sums are held at the ends.
+        let held = QGbdt::<'_, i8, 2, 2, 6, 2> {
             base_score: Some(&[i32::MAX, 0]),
             ..GBDT
         };
-        assert_eq!(wrap.forward(&[0i8, 5])[0], i32::MIN + 9);
+        assert_eq!(held.forward(&[0i8, 5])[0], i32::MAX);
+        assert_eq!(held.predict(&[0i8, 5]), 0);
         let none = QGbdt::<'_, i8, 2, 2, 6, 2> {
             base_score: None,
             ..GBDT

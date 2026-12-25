@@ -8,6 +8,9 @@ use tinymind::int8::bridge::{
     AffineToQValueIntParams, QValueToAffineIntParams, affine_quantize, affine_to_qvalue_int,
     qvalue_to_affine_int,
 };
+use tinymind::int8::uncertainty::{
+    QTemporalScores, QTemporalUncertainty, cosine_drift_q16, jensen_shannon_q16,
+};
 use tinymind::int8::*;
 use tinymind::int16x8;
 
@@ -1241,4 +1244,124 @@ fn int16_layers() {
             }
         }
     }
+}
+
+/// A reconstruction multiplier outside its range counts as the nearer end.
+#[test]
+fn reconstruction_multipliers() {
+    let score = |multiplier, x: i8| {
+        QReconstructionError {
+            multiplier,
+            input_zero_point: 0i8,
+            output_zero_point: 0,
+        }
+        .squared_error(&[x], &[0])
+    };
+    let score16 = |multiplier, x: i16| {
+        QReconstructionError {
+            multiplier,
+            input_zero_point: 0i16,
+            output_zero_point: 0,
+        }
+        .squared_error(&[x], &[0])
+    };
+    for (multiplier, held) in [
+        (i32::MAX, 1 << 23),
+        ((1 << 23) + 1, 1 << 23),
+        (0, 1),
+        (-5, 1),
+        (i32::MIN, 1),
+    ] {
+        for x in [-128i8, -3, 0, 2, 127] {
+            assert_eq!(score(multiplier, x), score(held, x), "{multiplier} {x}");
+            let wide = i16::from(x) * 256;
+            assert_eq!(
+                score16(multiplier, wide),
+                score16(held, wide),
+                "{multiplier} {wide}"
+            );
+        }
+    }
+    // Eight output steps for one input step, squared, in 1/16 of a step.
+    assert_eq!(score(i32::MAX, 127), (127 * 8 * 16u64).pow(2));
+    assert_eq!(score16(i32::MAX, 32512), (32512 * 8u64).pow(2));
+}
+
+/// A softmax shift past its range: the largest logit takes all.
+#[test]
+fn softmax_shifts() {
+    for shift in 24..=40 {
+        let softmax = QSoftmax {
+            input_multiplier: 1 << 30,
+            input_left_shift: shift,
+            diff_min: -255,
+        };
+        // 64 and 128 below the largest: shifted, both would wrap to 0.
+        let y = softmax.forward(&[100i8, 36, -28, -128]);
+        assert_eq!(y[0], 127, "{shift}");
+        if shift > 26 {
+            assert_eq!(y, [127, -128, -128, -128], "{shift}");
+        }
+    }
+}
+
+/// The temporal score's features and zero points past their ranges.
+#[test]
+fn temporal_uncertainty_parameters() {
+    let mut tracker = QTemporalUncertainty::<2, 2, i8>::new(i32::MIN, i32::MAX);
+    tracker.set_combiner([i32::MAX; 4], 0);
+    let one = QTemporalScores {
+        disagreement: 65536,
+        drift: 65536,
+        flips: 65536,
+        confidence: 65536,
+    };
+    let far = QTemporalScores {
+        disagreement: u32::MAX,
+        drift: u32::MAX,
+        flips: u32::MAX,
+        confidence: u32::MAX,
+    };
+    assert_eq!(tracker.logit_q12(&far), tracker.logit_q12(&one));
+    assert_eq!(tracker.score(&far), 255);
+    tracker.set_combiner([i32::MIN; 4], 0);
+    assert_eq!(tracker.score(&far), 0);
+    // Every value is far above the zero point: equal masses.
+    let (scores, _) = tracker.observe(&[-128, 127], Some(&[1, 2]), None);
+    assert!(
+        (32768 - 200..=32768).contains(&scores.confidence),
+        "{scores:?}"
+    );
+
+    let (a, b) = ([-32768i16, 32767, 5], [32767i16, 5, -9]);
+    let end = 1 << 20;
+    for (zero_point, held) in [
+        (i32::MIN, -end),
+        (-end - 1, -end),
+        (end + 1, end),
+        (i32::MAX, end),
+    ] {
+        assert_eq!(
+            cosine_drift_q16(&a, &b, zero_point),
+            cosine_drift_q16(&a, &b, held)
+        );
+        let mut scratch = [[0; 3]; 3];
+        assert_eq!(
+            jensen_shannon_q16(&a, &b, zero_point, &mut scratch),
+            jensen_shannon_q16(&a, &b, held, &mut scratch)
+        );
+    }
+}
+
+/// Real biases beyond the `i32` range, as their builders quantize them.
+#[cfg(feature = "std")]
+#[test]
+fn quantized_biases() {
+    use tinymind::int8::calibration::{quantize_gate_biases, quantize_layer_norm_beta};
+    let far = [3e9f32, -3e9, 1e30, f32::NEG_INFINITY, f32::NAN, 2.5];
+    let want = [i32::MAX, i32::MIN, i32::MAX, i32::MIN, 0, 3];
+    assert_eq!(quantize_gate_biases(&[far], 1.0), [want]);
+    let mut beta = [0i32; 6];
+    quantize_layer_norm_beta(&far, 1.0, &mut beta);
+    assert_eq!(beta, want);
 }
