@@ -16,6 +16,20 @@ break the API).
 
 ### Fixed
 
+- Training a network in a Q format whose targets and outputs are far apart.
+  - `calculate_error`, on every network, returns the exact mean squared error, or
+    the format's largest value if it does not fit. The squares were added up in
+    the format itself, where a large error wrapped: in Q8.8 one difference of 11.4
+    was enough. It could come out negative, or as 0, which a training loop takes
+    for a converged network.
+  - `train` follows `target - output` limited to the format's range. When the two
+    were too far apart for it (100 and -60 in Q8.8), the difference wrapped to the
+    wrong sign, and the weights moved away from the target. `head::SquaredErrorLoss`
+    had the same fault.
+
+  Errors that fitted the format are unchanged, and so are `f32` and `f64`. A
+  training step takes at most about 1% more cycles on the boards.
+  tinymind (C++) has the same fixes since its #422 and #424.
 - `head::PrototypeHead` works for inputs anywhere in a Q format's range.
   - `predict` finds the nearest class however large the distances are. They were
     summed in the format itself, where a large one wrapped, could come out

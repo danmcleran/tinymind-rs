@@ -188,6 +188,7 @@ The third column is the notes file in `.claude/rules/`.
 | `src/lut.rs` | `cpp/lookupTables.cpp` | `core.md` |
 | `src/neuralnet.rs` | `cpp/neuralnet.hpp` | `core.md` |
 | `src/network.rs` | `cpp/neuralnet.hpp` (`NeuralNetwork`, chain path: `InnerLayerChainBuilder`, `ChainNetworkDeltasCalculator`, `ChainNetworkGradientsCalculator`, `ChainBackPropConnectionWeightUpdater`) | `core.md` |
+| `Scalar::mean_squared_error`, `Scalar::limited_difference` in `src/qformat.rs`, `tests/output_error_sweep.rs`, `scripts/cpp/output_error_sweep.cpp` | `cpp/widearithmetic.hpp` (`WideArithmetic`, `LimitedDifference`), `cpp/error.hpp` (`MeanSquaredErrorCalculator`) | `core.md` |
 | `src/optimizer.rs` | `cpp/adam.hpp`, `cpp/rmsprop.hpp` (`SquareRootApproximation` -> `qformat::Sqrt`; `AdamOptimizerFloat`/`RmsPropOptimizerFloat` -> `AdamFloat`/`RmsPropFloat`, see Floating point below) | `core.md` |
 | `src/qlearn.rs`, `examples/maze.rs`, `examples/common/maze_driver.rs` | `cpp/qlearn.hpp` (`QLearner`, `QValueTablePolicy`, `ArgMaxPolicy`, `DefaultLearningPolicy`, `QLearningEnvironment`), `examples/maze` | `qlearn.md` |
 | (same, `QNetwork`), `examples/dqn_maze.rs`, `examples/common/dqn_maze_driver.rs` | `cpp/qlearn.hpp` (`QValueNeuralNetworkPolicy`), `examples/dqn_maze` | `qlearn.md` |
@@ -482,7 +483,7 @@ release. That is why the audit gates the release, not just each PR.
   (the result of the parallel `scripts/kani.sh` parts), `cpp-equivalence` (checks out tinymind at
   `TINYMIND_REF` inside the workspace and runs `scripts/compare-with-cpp.sh`) and
   `bench-qemu` (builds every bench/ image, runs them under QEMU). Branch
-  protection is meant to require `rust`, `cpp-equivalence` and `bench-qemu` by job name, so do not rename them, and do not
+  protection requires `rust`, `kani`, `cpp-equivalence` and `bench-qemu` by job name, so do not rename them, and do not
   skip them with `paths-ignore` or a job-level `if:`: a required check that never
   reports blocks the PR forever. The first two were shown to fail on planted defects
   (a fmt error; multiply rounding instead of flooring) before the workflow landed.

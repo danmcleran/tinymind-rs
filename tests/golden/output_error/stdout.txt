@@ -1,0 +1,28 @@
+mlp q8.8 outputs=1 far=24 largest=309 mean_fits=0 hash=0x8F75A8B3
+mlp q8.8 outputs=3 far=61 largest=338 mean_fits=19 hash=0x22B9E914
+deep q8.8 outputs=3 far=54 largest=345 mean_fits=16 hash=0xD75CD08D
+elman q8.8 outputs=3 far=68 largest=338 mean_fits=16 hash=0x3C257083
+gru q8.8 outputs=3 far=60 largest=335 mean_fits=11 hash=0x0EDD1B96
+lstm q8.8 outputs=3 far=30 largest=326 mean_fits=27 hash=0xF2981423
+head q8.8 hash=0x7A86A3BE
+mlp q16.16 outputs=1 far=29 largest=374 mean_fits=0 hash=0x682FD2FF
+mlp q16.16 outputs=3 far=66 largest=378 mean_fits=6 hash=0x83B60718
+deep q16.16 outputs=3 far=57 largest=379 mean_fits=4 hash=0x76CEB2EA
+elman q16.16 outputs=3 far=74 largest=379 mean_fits=5 hash=0x863CEB0B
+gru q16.16 outputs=3 far=64 largest=374 mean_fits=7 hash=0x08EBC272
+lstm q16.16 outputs=3 far=30 largest=380 mean_fits=2 hash=0xA6DCDD47
+head q16.16 hash=0x2266EA48
+mlp q8.8r outputs=1 far=26 largest=309 mean_fits=0 hash=0x166F3EE2
+mlp q8.8r outputs=3 far=56 largest=339 mean_fits=18 hash=0x588EC5C9
+deep q8.8r outputs=3 far=56 largest=344 mean_fits=16 hash=0xAAA64E75
+elman q8.8r outputs=3 far=67 largest=338 mean_fits=17 hash=0x960FC504
+gru q8.8r outputs=3 far=59 largest=336 mean_fits=11 hash=0x2180FF74
+lstm q8.8r outputs=3 far=29 largest=325 mean_fits=28 hash=0x9B1F48F2
+head q8.8r hash=0x7A86A3BE
+mlp q8.8s outputs=1 far=26 largest=317 mean_fits=0 hash=0x64F6A68D
+mlp q8.8s outputs=3 far=56 largest=340 mean_fits=17 hash=0xABCAED3A
+deep q8.8s outputs=3 far=54 largest=339 mean_fits=16 hash=0xD21F56B9
+elman q8.8s outputs=3 far=68 largest=340 mean_fits=15 hash=0x59D1ED3A
+gru q8.8s outputs=3 far=53 largest=329 mean_fits=14 hash=0x4CC39890
+lstm q8.8s outputs=3 far=27 largest=319 mean_fits=34 hash=0x2071A929
+head q8.8s hash=0x7A86A3BE

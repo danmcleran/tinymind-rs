@@ -198,6 +198,27 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test deep_mlp >/dev/null 2>&1
   && same "deep_mlp Rust vs tests/golden/deep_mlp" \
   || { echo "DIFFERENT  deep_mlp Rust vs tests/golden/deep_mlp"; status=1; }
 
+echo "== output_error"
+# tinymind's networks trained on targets anywhere in the format, so that the
+# output error and the mean squared error often do not fit it.
+# tests/output_error_sweep.rs checks the Rust networks against the committed
+# golden, so the golden must still be what the C++ prints.
+mkdir -p "$TMP/output_error"
+g++ -O2 -Wall -Wextra -Werror -Wpedantic -o "$TMP/output_error/output_error" "$ROOT/scripts/cpp/output_error_sweep.cpp" \
+  "$TINYMIND_DIR/cpp/lookupTables.cpp" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_HOSTED_RAND=1 -DTINYMIND_USE_SIGMOID_16_16=1 -DTINYMIND_USE_TANH_16_16=1 \
+  -DTINYMIND_USE_SIGMOID_8_8=1 -DTINYMIND_USE_TANH_8_8=1
+"$TMP/output_error/output_error" > "$TMP/output_error/stdout.txt"
+if cmp -s "$TMP/output_error/stdout.txt" "$ROOT/tests/golden/output_error/stdout.txt"; then
+  same "output_error stdout.txt (C++ vs tests/golden/output_error)"
+else
+  echo "DIFFERENT  output_error stdout.txt (C++ vs tests/golden/output_error)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --test output_error_sweep >/dev/null 2>&1 \
+  && same "output_error Rust vs tests/golden/output_error" \
+  || { echo "DIFFERENT  output_error Rust vs tests/golden/output_error"; status=1; }
+
 echo "== saturating"
 # QValue under MinMaxSaturatePolicy (seven formats, both rounding policies) and
 # the tanh and sigmoid policies in saturating Q8.8 and Q16.16;
@@ -2620,6 +2641,8 @@ if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   cp -r "$TMP/energy/cpp" "$KEEP_CPP_OUTPUT/energy"
   mkdir -p "$KEEP_CPP_OUTPUT/deep_mlp"
   cp "$TMP/deep_mlp/stdout.txt" "$KEEP_CPP_OUTPUT/deep_mlp/stdout.txt"
+  mkdir -p "$KEEP_CPP_OUTPUT/output_error"
+  cp "$TMP/output_error/stdout.txt" "$KEEP_CPP_OUTPUT/output_error/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/inference_mlp"
   cp "$TMP/inference_mlp/stdout.txt" "$KEEP_CPP_OUTPUT/inference_mlp/stdout.txt"
   mkdir -p "$KEEP_CPP_OUTPUT/float_mlp"

@@ -681,6 +681,11 @@ the int8 quantization tiers, SIMD backends, and so on.
   rate and an early-stopping report printed too), and in saturating Q8.8 and
   Q16.16 (`Saturating`), including a regression whose targets overflow the
   wrapping network.
+- `tests/output_error_sweep.rs` trains the MLP, a network with two hidden
+  layers and the Elman, GRU and LSTM networks on targets anywhere in the
+  format, in Q8.8 (truncating, round-up and saturating) and Q16.16, against
+  tinymind (C++)'s networks: the output errors and mean squared errors often do
+  not fit the format. The squared-error head loss too.
 - `tests/saturating_sweep.rs` checks `Saturating` against tinymind (C++)'s
   `MinMaxSaturatePolicy` in seven formats (Q8.8, Q1.15, Q15.1, Q16.16, Q24.8,
   Q1.31, Q31.1), each with both rounding policies: every operation on edge
@@ -1127,7 +1132,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, elman_vowels, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, vibration_faults, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_autoencoder_digits_int8, tflite_eegnet_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (434 checks today, including
+  example does, runs both sides, and compares every output file (436 checks today, including
   that `data/iris.data`, `data/optdigits.*`, `data/ae.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

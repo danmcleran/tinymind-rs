@@ -221,6 +221,27 @@ pub trait Scalar:
     fn move_toward(self, to: Self, count: u16) -> Self {
         self + (to - self).div_int(i32::from(count))
     }
+    /// `sum_i (targets[i] - outputs[i])^2 / N`, truncated; the format's
+    /// largest value if it does not fit (C++ `MeanSquaredErrorCalculator`).
+    #[doc(hidden)]
+    fn mean_squared_error<const N: usize>(targets: &[Self; N], outputs: &[Self; N]) -> Self {
+        let mut error = Self::ZERO;
+        for (&target, &output) in targets.iter().zip(outputs) {
+            let delta = target - output;
+            error += delta * delta;
+        }
+        if N > 1 {
+            error = error.div_int(N as i32);
+        }
+        error
+    }
+    /// `self - rhs`, or the nearest value the format has if that does not fit
+    /// (C++ `LimitedDifference`). For an error that training follows: wrapped,
+    /// it has the wrong sign, and the weights move away from the target.
+    #[doc(hidden)]
+    fn limited_difference(self, rhs: Self) -> Self {
+        self - rhs
+    }
 }
 
 /// The name of [`Scalar`] up to 0.1.5, kept so that bounds written `V: Fixed`
@@ -741,6 +762,14 @@ macro_rules! impl_qvalue {
             fn move_toward(self, to: Self, count: u16) -> Self {
                 Saturating(self.0.toward(to.0, count))
             }
+            // `limited_difference` is the default: `-` saturates here.
+            fn mean_squared_error<const N: usize>(
+                targets: &[Self; N],
+                outputs: &[Self; N],
+            ) -> Self {
+                let (sum, _) = Self::squared_distance_sum(targets, outputs);
+                Self::from_distance_sum((sum / (N as u64).max(1), Self::ZERO))
+            }
         }
 
         impl<const FRAC: u32> Scalar for $name<$s, FRAC> {
@@ -771,6 +800,16 @@ macro_rules! impl_qvalue {
             }
             fn move_toward(self, to: Self, count: u16) -> Self {
                 self.toward(to, count)
+            }
+            fn mean_squared_error<const N: usize>(
+                targets: &[Self; N],
+                outputs: &[Self; N],
+            ) -> Self {
+                let (sum, _) = Self::squared_distance_sum(targets, outputs);
+                Self::from_distance_sum((sum / (N as u64).max(1), Self::ZERO))
+            }
+            fn limited_difference(self, rhs: Self) -> Self {
+                Self(self.0.saturating_sub(rhs.0))
             }
         }
     };

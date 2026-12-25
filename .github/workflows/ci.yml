@@ -18,9 +18,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# Branch protection requires these jobs by their `name:` values ("rust",
-# "cpp-equivalence", "bench-qemu"). Renaming a job, or skipping it with `paths-ignore` or a
-# job-level `if:`, leaves the required check unreported and blocks every PR.
+# Branch protection requires four jobs by their `name:` values ("rust", "kani",
+# "cpp-equivalence", "bench-qemu"). Renaming one, or skipping it with
+# `paths-ignore` or a job-level `if:`, leaves the required check unreported and
+# blocks every PR.
 jobs:
   # The Rust gates, in four jobs that run at the same time; the job `rust` below is
   # their result.
@@ -248,8 +249,8 @@ jobs:
       - name: scripts/kani.sh ${{ matrix.part }}
         run: scripts/kani.sh ${{ matrix.part }} ${{ strategy.job-index }} ${{ strategy.job-total }}
 
-  # One result for all parts. It runs even when a part failed, because a
-  # skipped job would count as passed.
+  # One result for all parts, required by branch protection. It runs even when a
+  # part failed, because a skipped job would count as passed.
   kani:
     name: kani
     needs: kani-part

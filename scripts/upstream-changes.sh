@@ -25,6 +25,7 @@ PORTED=(
   cpp/fixedPointTransferFunctions.hpp
   cpp/nninit.hpp
   cpp/error.hpp
+  cpp/widearithmetic.hpp
   cpp/zeroTolerance.hpp
   cpp/constants.hpp
   cpp/learningRateSchedule.hpp

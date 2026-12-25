@@ -263,7 +263,9 @@ a time (2026-12-19) it takes 14,257, 16,274 (+14.1%), 13,564 (-4.9%) and
 round-to-nearest multiply (2026-11-13) the anomaly step takes 8,489 cycles,
 6,279 without `target-cpu`, 6,479 with the scheduler off and 8,182 top-down:
 top-down scheduling no longer avoids the training step's spills. Detection is
-unchanged (1,611, 1,332, 1,350 and 1,326).
+unchanged (1,611, 1,332, 1,350 and 1,326). With the exact mean squared error
+(2026-12-25) the step takes 8,430, 6,334, 6,501 and 8,230 cycles, and detection
+1,556, 1,380, 1,372 and 1,373.
 
 F411 images are built with every loop aligned to 16 bytes (`-C
 llvm-args=-align-loops=16`, in `bench/.cargo/config.toml`), so a timing does not
@@ -368,11 +370,12 @@ L031 and 784 B on the F411 (a second copy of each loop).
 
 | | F411 Q16.16 | F411 Q8.8 | L031 Q16.16 | L031 Q8.8 |
 |---|---:|---:|---:|---:|
-| Cycles per training step | 1,232 | 478 | 5,942 | 3,046 |
-| Time per step | 12.3 us | 4.8 us | 186 us | 95 us |
+| Cycles per training step | 1,241 | 483 | 5,956 | 3,057 |
+| Time per step | 12.4 us | 4.8 us | 186 us | 96 us |
 | Inference cycles (median) | 1,104 | 368 | 4,134 | 1,572 |
 
-First measured 2026-11-10, after tinymind (C++) #267 made the SGD step round to
+Measured 2026-12-25; 0.2 to 1% more than before the mean squared error became
+exact (tinymind (C++) #422, #424). First measured 2026-11-10, after tinymind (C++) #267 made the SGD step round to
 nearest (and #266 the momentum terms toward zero). Cycles per step are
 averages over all 20,000 steps; the example skips training while the error is
 within the zero tolerance, and both formats solve XOR within about 2,000 steps
@@ -387,13 +390,13 @@ plus peak stack, each minus the baseline's, as tinymind (C++) counts them.
 
 | | F411 | L031 |
 |---|---:|---:|
-| Training, 3,000 steps, signal generation included | 27,291,488 cycles (0.27 s) | 143,216,336 cycles (4.5 s) |
-| One training step (median) | 8,489 | 38,557 |
-| One detection: forward pass + error (median) | 1,611 | 8,084 |
-| Stack (peak) / over baseline | 4,304 B / +3,792 B | 4,232 B / +3,628 B |
-| Flash (text) / over baseline | 31,936 B / +18,620 B | 30,728 B / +18,292 B |
+| Training, 3,000 steps, signal generation included | 27,124,179 cycles (0.27 s) | 143,678,228 cycles (4.5 s) |
+| One training step (median) | 8,430 | 38,712 |
+| One detection: forward pass + error (median) | 1,556 | 8,182 |
+| Stack (peak) / over baseline | 4,248 B / +3,736 B | 4,248 B / +3,644 B |
+| Flash (text) / over baseline | 31,972 B / +18,656 B | 30,992 B / +18,556 B |
 
-On the F411 the step is 35% slower with `target-cpu=cortex-m4` (6,279 cycles
+On the F411 the step is 33% slower with `target-cpu=cortex-m4` (6,334 cycles
 without it): LLVM's scheduler spills the unrolled Q16.16 products to the stack,
 see Build settings. Measured
 2026-11-10, a training step already cost more than before (F411 4,250, L031
@@ -1284,9 +1287,9 @@ Gaussian score 1.1% more, with the library unchanged.
 | Gradient boosting / random forest: packed trees | 4,590 / 1,410 | - | - | 6,876 / 1,949 | 1.50 / 1.38 |
 | Trees: input quantisation | 472 | - | - | 535 | 1.13 |
 | Trees: 36-tree subset from flash / from an SRAM copy | 2,359 / 2,396 | - | - | 3,955 / 3,363 | 1.68 / 1.40 |
-| Anomaly demo: training step / detection | 3,583 / 736 | - | - | 8,489 / 1,611 | 2.37 / 2.19 |
-| xor Q16.16: training step / inference | 683 / 618 | - | - | 1,232 / 1,104 | 1.80 / 1.79 |
-| xor Q8.8: training step / inference | 307 / 260 | - | - | 478 / 368 | 1.56 / 1.42 |
+| Anomaly demo: training step / detection | 3,627 / 765 | - | - | 8,430 / 1,556 | 2.32 / 2.03 |
+| xor Q16.16: training step / inference | 689 / 618 | - | - | 1,241 / 1,104 | 1.80 / 1.79 |
+| xor Q8.8: training step / inference | 310 / 260 | - | - | 483 / 368 | 1.56 / 1.42 |
 
 On-device training of the digits model, H753 (C++ `-O3` scalar in
 brackets; F411 Rust in the last column):
