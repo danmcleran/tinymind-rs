@@ -98,13 +98,20 @@ def download(url: str) -> bytes:
             time.sleep(wait)
 
 
+def sha256(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def fetch(name: str, local: str = None) -> str:
+    """The path of a model whose SHA-256 is the pinned one: `local`, the cached
+    file, or a new download if there is none or it is not that model."""
     path, sha = MODELS[name]
     if local is None:
         cache = os.path.join(ROOT, "target", "tflite-models")
         os.makedirs(cache, exist_ok=True)
         local = os.path.join(cache, os.path.basename(path))
-        if not os.path.exists(local):
+        if not os.path.exists(local) or sha256(local) != sha:
             url = (f"https://raw.githubusercontent.com/tensorflow/tflite-micro/{TFLM_COMMIT}/{path}"
                    if name == "person" else
                    f"https://raw.githubusercontent.com/mlcommons/tiny/{MLPERF_TINY_COMMIT}/{path}")
@@ -113,7 +120,7 @@ def fetch(name: str, local: str = None) -> str:
             with open(local + ".part", "wb") as f:
                 f.write(data)
             os.replace(local + ".part", local)
-    got = hashlib.sha256(open(local, "rb").read()).hexdigest()
+    got = sha256(local)
     if got != sha:
         sys.exit(f"{local}: sha256 {got}, expected {sha}")
     return local
