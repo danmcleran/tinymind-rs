@@ -1201,6 +1201,33 @@ fn int16_layers() {
         depthwise.forward(&[[[x; 1]; 17]; 17], &mut y);
         assert_eq!(y, [[[want]]]);
     }
+    // Only the second output's bias is too large: it takes its own requantizer
+    // (or the one there is), and the first output keeps its value.
+    let biases = [1i64 << 32, i64::MAX];
+    let low = int16x8::Requantizer { qmax: 99, ..RQ };
+    let dense = int16x8::QDense {
+        weights: &[[127i8; 4]; 2],
+        biases: Some(&biases),
+        input_zero_point: 0,
+        requantizer: RQ,
+    };
+    assert_eq!(dense.forward(&[32767; 4]), [1, 32767]);
+    let dense = int16x8::QDensePerChannel {
+        weights: &[[127i8; 4]; 2],
+        biases: Some(&biases),
+        input_zero_point: 0,
+        requantizers: &[RQ, low],
+    };
+    assert_eq!(dense.forward(&[32767; 4]), [1, 99]);
+    let conv = int16x8::QConv2D::<2, 1, 1, 2> {
+        weights: &[[[[127i8; 2]; 1]; 1]; 2],
+        biases: Some(&biases),
+        input_zero_point: 0,
+        requantizer: RQ,
+    };
+    let mut y = [[[0i16; 2]; 3]; 2];
+    conv.forward(&[[[32767; 2]; 3]; 2], &mut y);
+    assert_eq!(y, [[[1, 32767]; 3]; 2]);
     // The table inputs keep their sign for any multiplier and shift.
     for multiplier in [40_000, 1 << 20, i32::MAX] {
         for shift in [-1, 0, 8, 31, 99] {

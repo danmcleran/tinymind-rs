@@ -58,11 +58,17 @@ fn run_forward(x: &model::Input, arena: &mut model::Arena) -> model::Output {
 
 fn report(out: &mut Uart, name: &str, t: [u32; REPS], matched: bool) {
     let (min, med, max) = median(t);
-    let _ = writeln!(
-        out,
-        "{name}_min={min}\n{name}_med={med}\n{name}_max={max}\n{name}_match={}",
-        u32::from(matched)
-    );
+    // Without a `{}` of a string, as main.rs's board name.
+    for (what, value) in [
+        ("_min=", min),
+        ("_med=", med),
+        ("_max=", max),
+        ("_match=", u32::from(matched)),
+    ] {
+        crate::put(out, name);
+        crate::put(out, what);
+        let _ = writeln!(out, "{value}");
+    }
 }
 
 /// Each static is taken once.

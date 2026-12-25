@@ -367,23 +367,24 @@ fn bias_of<const N: usize>(biases: Option<&[i64; N]>, i: usize) -> i64 {
 /// product is below 2^23), so only such a bias can overflow, and beside it the
 /// sum does not count. Done after the loops, once per bias, because one more
 /// instruction per output there kept LLVM from unrolling a constant layer (the
-/// digits model took 9% longer on a Cortex-M7).
-#[inline]
-fn settle_far_biases<const F: usize, const OW: usize, const OH: usize>(
-    output: &mut [[[i16; F]; OW]; OH],
-    biases: Option<&[i64; F]>,
-    requantize: impl Fn(usize, i64) -> i16,
-) {
-    for (f, &bias) in biases.into_iter().flatten().enumerate() {
+/// digits model took 9% longer on a Cortex-M7). Such a bias is never in `i32`,
+/// so it needs only the requantizer's 64-bit form. One out-of-line copy for
+/// every layer, which is why the sizes are values: inlined into each layer it
+/// took 2 KB of a Cortex-M0+ image. `output` is held flat, one value per bias
+/// at a time; `requantizers` is one per bias, or a single one for all.
+#[inline(never)]
+fn settle_far_biases(output: &mut [i16], biases: &[i64], requantizers: &[Requantizer]) {
+    for (f, &bias) in biases.iter().enumerate() {
         // The top two bits differ only beyond 2^62.
         if bias ^ (bias << 1) < 0 {
-            let y = requantize(f, bias);
-            for out in output
-                .as_flattened_mut()
-                .iter_mut()
-                .filter_map(|p| p.get_mut(f))
-            {
-                *out = y;
+            let y = requantizers
+                .get(f)
+                .or(requantizers.first())
+                .map_or(0, |rq| rq.apply_general(bias));
+            for pixel in output.chunks_exact_mut(biases.len().max(1)) {
+                if let Some(out) = pixel.get_mut(f) {
+                    *out = y;
+                }
             }
         }
     }
@@ -423,8 +424,9 @@ impl<const IN: usize, const OUT: usize> QDense<'_, IN, OUT> {
                 .requantizer
                 .apply(bias_of(self.biases, o).wrapping_add(dot(input, w, zp)));
         }
-        let pixel = core::array::from_mut(core::array::from_mut(&mut out));
-        settle_far_biases(pixel, self.biases, |_, bias| self.requantizer.apply(bias));
+        if let Some(biases) = self.biases {
+            settle_far_biases(&mut out, biases, core::slice::from_ref(&self.requantizer));
+        }
         out
     }
 }
@@ -456,10 +458,9 @@ impl<const IN: usize, const OUT: usize> QDensePerChannel<'_, IN, OUT> {
         {
             *y = rq.apply(bias_of(self.biases, o).wrapping_add(dot(input, w, zp)));
         }
-        let pixel = core::array::from_mut(core::array::from_mut(&mut out));
-        settle_far_biases(pixel, self.biases, |o, bias| {
-            self.requantizers.get(o).map_or(0, |rq| rq.apply(bias))
-        });
+        if let Some(biases) = self.biases {
+            settle_far_biases(&mut out, biases, self.requantizers);
+        }
         out
     }
 }
@@ -598,7 +599,7 @@ fn conv2d<
 }
 
 macro_rules! conv_layer {
-    ($(#[$doc:meta])* $name:ident, $rq_field:ident: $rq_ty:ty, $rq_doc:literal, |$s:ident, $f:ident| $rq:expr) => {
+    ($(#[$doc:meta])* $name:ident, $rq_field:ident: $rq_ty:ty, $rq_doc:literal, |$s:ident, $f:ident| $rq:expr, $all:expr) => {
         $(#[$doc])*
         #[derive(Clone, Copy, Debug)]
         pub struct $name<
@@ -655,8 +656,6 @@ macro_rules! conv_layer {
                     )
                 };
                 let $s = self;
-                let requantize =
-                    |$f: usize, acc| $rq.map_or(0, |rq: &Requantizer| rq.apply(acc));
                 conv2d(
                     input,
                     output,
@@ -665,9 +664,12 @@ macro_rules! conv_layer {
                     self.input_zero_point,
                     (SH, SW),
                     (PT, PL),
-                    requantize,
+                    |$f, acc| $rq.map_or(0, |rq: &Requantizer| rq.apply(acc)),
                 );
-                settle_far_biases(output, self.biases, requantize);
+                if let Some(biases) = self.biases {
+                    let output = output.as_flattened_mut().as_flattened_mut();
+                    settle_far_biases(output, biases, $all);
+                }
             }
         }
     };
@@ -680,7 +682,8 @@ conv_layer!(
     QConv2D,
     requantizer: Requantizer,
     "Rescales each accumulator to the output tensor's grid.",
-    |s, _f| Some(&s.requantizer)
+    |s, _f| Some(&s.requantizer),
+    core::slice::from_ref(&s.requantizer)
 );
 
 conv_layer!(
@@ -689,7 +692,8 @@ conv_layer!(
     QConv2DPerChannel,
     requantizers: &'a [Requantizer; F],
     "`requantizers[f]` rescales filter `f`.",
-    |s, f| s.requantizers.get(f)
+    |s, f| s.requantizers.get(f),
+    s.requantizers
 );
 
 /// 16x8 depthwise 2D convolution: one `KH` x `KW` filter per channel,
@@ -747,9 +751,10 @@ impl<
             )
         };
         self.run(input, output);
-        settle_far_biases(output, self.biases, |c, bias| {
-            self.requantizers.get(c).map_or(0, |rq| rq.apply(bias))
-        });
+        if let Some(biases) = self.biases {
+            let output = output.as_flattened_mut().as_flattened_mut();
+            settle_far_biases(output, biases, self.requantizers);
+        }
     }
 
     /// The pass itself, in wrapping `i64`.

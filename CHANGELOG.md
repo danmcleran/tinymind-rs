@@ -45,6 +45,9 @@ break the API).
   have been the largest was the smallest. The sum is now held at the end of the
   range. All other results are unchanged. `QSvdf` and the `int16x8::acc32` layers
   still wrap, bit for bit as TFLite Micro does.
+  Small dense layers take up to 5% more cycles on the boards and most models
+  about 1%; an image grows by up to 4 KB on a Cortex-M4F and about 1 KB on a
+  Cortex-M0+.
 - The int8 softmax attention layers (`QAttentionSoftmax1D`,
   `QCausalAttentionSoftmax1D`, `QCrossAttentionSoftmax1D`) with a projection
   wider than 33,025. The sum behind a score could wrap, and the best match then

@@ -1781,6 +1781,12 @@ never allowed to wrap a sum. The weight sum alone always fits (above), so:
   output +13% / +9%, a saturating add of the bias last +13% / +9%, this one
   +1.4% / +0.5%. Everything else moved by at most 3% (dense layers one `QADD`
   per output).
+- the cold paths cost flash, and the L031's `tta` image had 32 bytes free (it
+  overflowed by 912). `settle_far_biases` is one out-of-line function on flat
+  slices with sizes as values (inlined per layer: 2 KB of the 16x8 image). The same
+  shape for `conv2d_large_bias` was larger (792 B against 652: a model has one
+  such stem, so nothing is shared), so that one stays per layer shape. The bench
+  images print strings with `put`, not `{}` (1.3 KB of `Formatter::pad`).
 
 Three terms that can each reach a rail (`gate_preactivations`) add up in `i64`: a
 chain of saturating additions is wrong when the signs differ. Chains ending in
