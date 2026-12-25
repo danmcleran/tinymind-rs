@@ -443,44 +443,53 @@ fn update_row<V: Scalar, const IN: usize>(
 }
 
 /// The distance a [`PrototypeHead`] compares embeddings with.
+///
+/// [`SquaredEuclideanDistance`] and [`ManhattanDistance`] return a Q format's
+/// largest value when the distance does not fit the format, and
+/// [`PrototypeHead::predict`] compares them in a wider integer, so it finds the
+/// nearest prototype either way. For any other distance it compares what
+/// [`distance`](Self::distance) returns; keeping that inside the format is up
+/// to the implementation.
 pub trait Distance<V> {
     /// The distance between `a` and `b`.
     fn distance<const N: usize>(a: &[V; N], b: &[V; N]) -> V;
+
+    /// What `PrototypeHead::predict` compares, with `<`: the distance, or for
+    /// the two distances of this module the sum before it is narrowed to `V`
+    /// (C++ `PrototypeComparison`).
+    #[doc(hidden)]
+    fn comparison<const N: usize>(a: &[V; N], b: &[V; N]) -> (u64, V) {
+        (0, Self::distance(a, b))
+    }
 }
 
 /// `sum_i (a[i] - b[i])^2`, the usual nearest-class-mean distance (C++
-/// `SquaredEuclideanDistance`). In a Q format the sum must stay inside the
-/// format (it wraps): with Q16.16, `N x (largest difference)^2` below 32767.
+/// `SquaredEuclideanDistance`). In a Q format, the format's largest value if
+/// the sum does not fit.
 pub struct SquaredEuclideanDistance;
 
 impl<V: Scalar> Distance<V> for SquaredEuclideanDistance {
     fn distance<const N: usize>(a: &[V; N], b: &[V; N]) -> V {
-        let mut sum = V::ZERO;
-        for (&x, &y) in a.iter().zip(b) {
-            let difference = x - y;
-            sum += difference * difference;
-        }
-        sum
+        V::from_distance_sum(<Self as Distance<V>>::comparison(a, b))
+    }
+
+    fn comparison<const N: usize>(a: &[V; N], b: &[V; N]) -> (u64, V) {
+        V::squared_distance_sum(a, b)
     }
 }
 
 /// `sum_i |a[i] - b[i]|` (C++ `ManhattanDistance`). No multiplies, so it is
-/// cheaper on a core without a fast multiplier and has far more headroom
-/// before it overflows.
+/// cheaper on a core without a fast multiplier. In a Q format, the format's
+/// largest value if the sum does not fit.
 pub struct ManhattanDistance;
 
 impl<V: Scalar> Distance<V> for ManhattanDistance {
     fn distance<const N: usize>(a: &[V; N], b: &[V; N]) -> V {
-        let mut sum = V::ZERO;
-        for (&x, &y) in a.iter().zip(b) {
-            let difference = x - y;
-            sum += if difference < V::ZERO {
-                V::ZERO - difference
-            } else {
-                difference
-            };
-        }
-        sum
+        V::from_distance_sum(<Self as Distance<V>>::comparison(a, b))
+    }
+
+    fn comparison<const N: usize>(a: &[V; N], b: &[V; N]) -> (u64, V) {
+        V::absolute_distance_sum(a, b)
     }
 }
 
@@ -500,9 +509,9 @@ impl<V: Scalar> Distance<V> for ManhattanDistance {
 /// so it keeps tracking a slowly drifting input instead of freezing on old
 /// samples. The default cap, `u16::MAX`, is effectively unlimited.
 ///
-/// In a Q format, keep the inputs close enough that `input - prototype` fits
-/// (less than 128 apart in Q8.8, 32,768 in Q16.16). A larger difference wraps,
-/// and the prototype can move away from the input.
+/// In a Q format the inputs may lie anywhere in the format's range: a prototype
+/// moves toward an input, and the nearest one is found, also when their
+/// difference does not fit the format.
 ///
 /// Class indices of `CLASSES` or more are ignored by the methods that change
 /// the head, and read as an unlearned class.
@@ -564,10 +573,8 @@ impl<V: Scalar, const IN: usize, const CLASSES: usize, D> PrototypeHead<V, IN, C
         if *count < self.maximum_count {
             *count += 1;
         }
-        let n = i32::from(*count);
         for (p, &x) in prototype.iter_mut().zip(input) {
-            let difference = x - *p;
-            *p += difference.div_int(n);
+            *p = p.move_toward(x, *count);
         }
     }
 
@@ -610,8 +617,8 @@ impl<V: Scalar, const IN: usize, const CLASSES: usize, D> PrototypeHead<V, IN, C
 impl<V: Scalar, const IN: usize, const CLASSES: usize, D: Distance<V>>
     PrototypeHead<V, IN, CLASSES, D>
 {
-    /// The distance from `input` to a class's prototype, or `None` for a
-    /// class index out of range.
+    /// The distance from `input` to a class's prototype (at most the largest
+    /// value of a Q format), or `None` for a class index out of range.
     pub fn distance(&self, input: &[V; IN], class: usize) -> Option<V> {
         self.prototypes.get(class).map(|p| D::distance(input, p))
     }
@@ -620,12 +627,12 @@ impl<V: Scalar, const IN: usize, const CLASSES: usize, D: Distance<V>>
     /// or `CLASSES` when no class has been learned.
     pub fn predict(&self, input: &[V; IN]) -> usize {
         let mut best = CLASSES;
-        let mut best_distance = V::ZERO;
+        let mut best_distance = (0, V::ZERO);
         for (c, (p, &count)) in self.prototypes.iter().zip(&self.counts).enumerate() {
             if count == 0 {
                 continue;
             }
-            let d = D::distance(input, p);
+            let d = D::comparison(input, p);
             if best == CLASSES || d < best_distance {
                 best = c;
                 best_distance = d;
@@ -771,5 +778,50 @@ mod tests {
             SquaredEuclideanDistance::distance(&a, &b),
             Q16_16::from_int(13)
         );
+    }
+
+    /// Values further apart than Q8.8 can express, as in tinymind (C++)'s
+    /// `head_finetune_tests.hpp`.
+    #[test]
+    fn prototype_head_with_far_values() {
+        let q = Q8_8::from_int;
+        let mut head = PrototypeHead::<Q8_8, 1, 2>::new();
+        head.learn(&[q(100)], 0);
+        head.learn(&[q(-60)], 0);
+        assert_eq!(head.prototype(0), Some(&[q(20)]));
+
+        // 12^2 does not fit Q8.8: the distance stops at the largest value, and
+        // the nearer prototype still wins, in either order.
+        for (near, far) in [(0, 1), (1, 0)] {
+            head.set_prototype(near, &[q(1)], 1);
+            head.set_prototype(far, &[q(14)], 1);
+            assert_eq!(head.distance(&[q(2)], near), Some(q(1)));
+            assert_eq!(head.distance(&[q(2)], far), Some(Q8_8::from_raw(i16::MAX)));
+            assert_eq!(head.predict(&[q(2)]), near);
+            // Both distances stop at the largest value here.
+            assert_eq!(head.predict(&[q(-100)]), near);
+        }
+    }
+
+    /// A distance from outside the crate is compared by what it returns.
+    #[test]
+    fn prototype_head_with_a_custom_distance() {
+        struct Largest;
+        impl Distance<Q8_8> for Largest {
+            fn distance<const N: usize>(a: &[Q8_8; N], b: &[Q8_8; N]) -> Q8_8 {
+                a.iter().zip(b).fold(Q8_8::ZERO, |largest, (&x, &y)| {
+                    let d = if x > y { x - y } else { y - x };
+                    if d > largest { d } else { largest }
+                })
+            }
+        }
+        let q = Q8_8::from_int;
+        let mut head = PrototypeHead::<Q8_8, 2, 2, Largest>::new();
+        // From 0: class 0 is nearer by the largest difference (3 against 4),
+        // class 1 by the sum of squares (18 against 16).
+        head.set_prototype(0, &[q(3), q(3)], 1);
+        head.set_prototype(1, &[q(4), q(0)], 1);
+        assert_eq!(head.predict(&[q(0), q(0)]), 0);
+        assert_eq!(head.distance(&[q(0), q(0)], 1), Some(q(4)));
     }
 }

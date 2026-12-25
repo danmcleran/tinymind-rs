@@ -2,9 +2,10 @@
 // PrototypeHead): nine dense heads (Q16.16, Q8.8, f64 and f32; softmax
 // cross-entropy and squared error; one with logits far beyond the exp table,
 // one wrapping in Q8.8), the softmax on its own (also with logits further apart
-// than half the format's range), and seven prototype heads
-// (squared Euclidean and Manhattan; one whose squared distances wrap), every
-// parameter and output hashed after every step.
+// than half the format's range), and sixteen prototype heads (squared
+// Euclidean and Manhattan; nine in formats that round up or saturate or with
+// inputs anywhere in the format), every parameter and output hashed after every
+// step.
 // tests/golden/head/stdout.txt is the output of scripts/cpp/head_sweep.cpp
 // (scripts/compare-with-cpp.sh rebuilds it and checks the golden is current).
 // Needs `std`: the f64 softmax uses the platform's exp, as the C++ does.
@@ -16,12 +17,16 @@ use tinymind::head::{
     DenseHead, Distance, HeadLoss, ManhattanDistance, PrototypeHead, SoftmaxCrossEntropyLoss,
     SquaredErrorLoss, SquaredEuclideanDistance,
 };
+use tinymind::qformat::{QValue, QValueRoundUp, Saturating};
 use tinymind::{Q8_8, Q16_16, Scalar};
 
 #[path = "sweeps/head_bench.rs"]
 mod head_bench;
 
 struct Lcg(u32);
+
+/// Inputs anywhere in the format, for the prototype heads.
+const ANY: i32 = 0;
 
 impl Lcg {
     fn next(&mut self) -> u32 {
@@ -34,8 +39,13 @@ impl Lcg {
         (self.next() % (2 * range + 1) as u32) as i32 - range
     }
 
-    /// A value in [-units, units], in raw steps.
+    /// A value in [-units, units], in raw steps, or any value of the format
+    /// for `ANY`.
     fn value<V: Vt>(&mut self, units: i32) -> V {
+        if units == ANY {
+            let high = self.next() << 8;
+            return V::make((high ^ self.next()) as i32);
+        }
         V::make(self.draw(units * V::ONE_RAW))
     }
 }
@@ -80,6 +90,39 @@ impl Vt for Q8_8 {
     }
     fn bits(self) -> u64 {
         i64::from(self.raw()) as u64
+    }
+}
+
+impl Vt for QValueRoundUp<i32, 16> {
+    const ONE_RAW: i32 = 1 << 16;
+    const NAME: &'static str = "q16.16 round-up";
+    fn make(raw: i32) -> Self {
+        Self::from_raw(raw)
+    }
+    fn bits(self) -> u64 {
+        i64::from(self.raw()) as u64
+    }
+}
+
+impl Vt for QValueRoundUp<i16, 8> {
+    const ONE_RAW: i32 = 1 << 8;
+    const NAME: &'static str = "q8.8 round-up";
+    fn make(raw: i32) -> Self {
+        Self::from_raw(raw as i16)
+    }
+    fn bits(self) -> u64 {
+        i64::from(self.raw()) as u64
+    }
+}
+
+impl Vt for Saturating<Q8_8> {
+    const ONE_RAW: i32 = 1 << 8;
+    const NAME: &'static str = "q8.8 saturating";
+    fn make(raw: i32) -> Self {
+        Saturating(Q8_8::from_raw(raw as i16))
+    }
+    fn bits(self) -> u64 {
+        i64::from(self.0.raw()) as u64
     }
 }
 
@@ -319,6 +362,35 @@ fn head_sweep_matches_cpp() {
     prototype_run::<Q8_8, 4, 3, Manhattan>(&mut out, "manhattan", 24, 20);
     prototype_run::<f64, 8, 4, Euclid>(&mut out, "euclid", 25, 3);
     prototype_run::<f32, 8, 4, Manhattan>(&mut out, "manhattan", 26, 3);
+    // Inputs anywhere in the format: differences and distances that do not fit
+    // it. The round-up formats round the squares, except the largest ones.
+    prototype_run::<Q16_16, 8, 4, Euclid>(&mut out, "euclid", 27, ANY);
+    prototype_run::<Q16_16, 8, 4, Manhattan>(&mut out, "manhattan", 28, ANY);
+    prototype_run::<Q8_8, 4, 3, Euclid>(&mut out, "euclid", 29, ANY);
+    prototype_run::<Q8_8, 4, 3, Manhattan>(&mut out, "manhattan", 30, ANY);
+    prototype_run::<QValueRoundUp<i32, 16>, 4, 3, Euclid>(&mut out, "euclid", 31, ANY);
+    prototype_run::<QValueRoundUp<i16, 8>, 4, 3, Euclid>(&mut out, "euclid", 32, ANY);
+    prototype_run::<QValueRoundUp<i16, 8>, 4, 3, Euclid>(&mut out, "euclid", 33, 2);
+    // Squares above a quarter of the product's range are floored even in a
+    // round-up format, which makes these two a tie; rounded, class 0 is
+    // further.
+    type RoundUp = QValueRoundUp<i16, 8>;
+    let mut head = PrototypeHead::<RoundUp, 2, 2>::new();
+    head.set_prototype(0, &[9_445, 10_190].map(RoundUp::from_raw), 1);
+    head.set_prototype(1, &[14_555, 4_486].map(RoundUp::from_raw), 1);
+    let predicted = head.predict(&[RoundUp::from_raw(i16::MIN); 2]);
+    writeln!(out, "round-up limit pred {predicted}").unwrap();
+    // In Q31.1 the sum of three squares can leave even 64 bits; class 0's does,
+    // and wrapped it would be the smaller one.
+    type Wide = QValue<i32, 1>;
+    let mut head = PrototypeHead::<Wide, 3, 2>::new();
+    let far = [i32::MAX, i32::MAX, i32::MIN + (1 << 20)];
+    head.set_prototype(0, &far.map(Wide::from_raw), 1);
+    head.set_prototype(1, &[Wide::from_raw(0); 3], 1);
+    let predicted = head.predict(&[Wide::from_raw(i32::MIN); 3]);
+    writeln!(out, "sum limit pred {predicted}").unwrap();
+    prototype_run::<Saturating<Q8_8>, 4, 3, Euclid>(&mut out, "euclid", 34, ANY);
+    prototype_run::<Saturating<Q8_8>, 4, 3, Manhattan>(&mut out, "manhattan", 35, ANY);
 
     // The on-board workload (bench/src/head.rs), checked here on the host.
     let data = head_bench::data();

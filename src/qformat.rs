@@ -178,6 +178,49 @@ pub trait Scalar:
     fn mul_round_nearest(self, rhs: Self) -> Self {
         self * rhs
     }
+
+    // What `head::PrototypeHead` computes with. Two values of a Q format can be
+    // further apart than the format can express, and a sum of squares leaves a
+    // narrow format much sooner, so the Q formats take differences as unsigned
+    // magnitudes and add distances up in the `u64` of a `(u64, Self)`, whose
+    // other half stays 0. The defaults, for floating point, use the type's own
+    // operators and leave the `u64` at 0. Comparing two such sums with `<`
+    // compares the half in use. Hidden: not part of the documented API.
+
+    /// `sum_i (a[i] - b[i])^2`.
+    #[doc(hidden)]
+    fn squared_distance_sum<const N: usize>(a: &[Self; N], b: &[Self; N]) -> (u64, Self) {
+        let mut sum = Self::ZERO;
+        for (&x, &y) in a.iter().zip(b) {
+            let difference = x - y;
+            sum += difference * difference;
+        }
+        (0, sum)
+    }
+    /// `sum_i |a[i] - b[i]|`.
+    #[doc(hidden)]
+    fn absolute_distance_sum<const N: usize>(a: &[Self; N], b: &[Self; N]) -> (u64, Self) {
+        let mut sum = Self::ZERO;
+        for (&x, &y) in a.iter().zip(b) {
+            let difference = x - y;
+            sum += if difference < Self::ZERO {
+                Self::ZERO - difference
+            } else {
+                difference
+            };
+        }
+        (0, sum)
+    }
+    /// The sum as a value: the format's largest one if it does not fit.
+    #[doc(hidden)]
+    fn from_distance_sum(sum: (u64, Self)) -> Self {
+        sum.1
+    }
+    /// `self + (to - self) / count`, the quotient truncated toward zero.
+    #[doc(hidden)]
+    fn move_toward(self, to: Self, count: u16) -> Self {
+        self + (to - self).div_int(i32::from(count))
+    }
 }
 
 /// The name of [`Scalar`] up to 0.1.5, kept so that bounds written `V: Fixed`
@@ -243,9 +286,10 @@ pub trait Sqrt {
 
 /// Generates everything that depends on the storage type: `$s` is the storage,
 /// `$wide` the C++ `MultiplicationResultFullWidthValueType` /
-/// `DivisionResultFullWidthValueType` for it (twice the width).
+/// `DivisionResultFullWidthValueType` for it (twice the width), `$uwide` its
+/// unsigned counterpart.
 macro_rules! impl_qvalue {
-    ($name:ident, $round_up:literal, $s:ty, $wide:ty) => {
+    ($name:ident, $round_up:literal, $s:ty, $wide:ty, $uwide:ty) => {
         impl<const FRAC: u32> $name<$s, FRAC> {
             /// Compile-time format check, evaluated once per instantiated format.
             /// The C++ library does the same job with `static_assert`. Every method
@@ -364,6 +408,73 @@ macro_rules! impl_qvalue {
                 }
                 // C++ applyInteger works in int64 for every format up to 32 bits.
                 Self((self.0 as i64 / n as i64) as $s)
+            }
+
+            /// `(self - rhs)^2` in raw units, exact until the format's rounding
+            /// drops the extra fractional bits (C++ `PrototypeArithmetic::square`
+            /// of `magnitude`).
+            fn squared_difference(self, rhs: Self) -> u64 {
+                let () = Self::FORMAT_OK;
+                let magnitude = <$uwide>::from(self.0.abs_diff(rhs.0));
+                // A magnitude has the storage width, so its square fits.
+                let product = magnitude * magnitude;
+                // Above a quarter of its range the C++ product is too large for
+                // the rounding policy's signed type, and is floored instead.
+                let half: $uwide = if $round_up && product <= <$uwide>::MAX >> 2 {
+                    1 << (FRAC - 1)
+                } else {
+                    0
+                };
+                u64::from((product + half) >> FRAC)
+            }
+
+            /// The sum of [`squared_difference`](Self::squared_difference)
+            /// over `N` pairs, or `u64::MAX` if it does not fit (C++
+            /// `PrototypeArithmetic::squaredDistance`).
+            fn squared_distance<const N: usize>(pairs: impl Iterator<Item = (Self, Self)>) -> u64 {
+                let largest = u64::from(<$uwide>::MAX >> FRAC);
+                let mut sum = 0u64;
+                for (x, y) in pairs {
+                    let square = x.squared_difference(y);
+                    // Decided at compile time: in Q16.16 no sum of up to
+                    // 65,536 squares can leave a u64.
+                    sum = if N as u64 <= u64::MAX / largest {
+                        sum.wrapping_add(square)
+                    } else {
+                        sum.saturating_add(square)
+                    };
+                }
+                sum
+            }
+
+            /// The sum of the magnitudes of the differences, in raw units (C++
+            /// `PrototypeArithmetic::absoluteDistance`). It would take 2^32
+            /// pairs to leave a u64.
+            fn absolute_distance(pairs: impl Iterator<Item = (Self, Self)>) -> u64 {
+                let mut sum = 0u64;
+                for (x, y) in pairs {
+                    sum = sum.saturating_add(u64::from(x.0.abs_diff(y.0)));
+                }
+                sum
+            }
+
+            /// The largest value not above `sum` raw units (C++
+            /// `PrototypeArithmetic::narrow`).
+            fn from_distance(sum: u64) -> Self {
+                Self::from_raw(sum.min(<$s>::MAX as u64) as $s)
+            }
+
+            /// `self + (to - self) / count`, truncated toward zero, also when
+            /// `to - self` does not fit the format. The result lies between the
+            /// two (C++ `PrototypeArithmetic::moveToward`).
+            fn toward(self, to: Self, count: u16) -> Self {
+                let distance = u32::from(self.0.abs_diff(to.0));
+                let step = distance.checked_div(u32::from(count)).unwrap_or(0) as $s;
+                Self(if to.0 > self.0 {
+                    self.0.wrapping_add(step)
+                } else {
+                    self.0.wrapping_sub(step)
+                })
             }
 
             /// C++ `ZeroToleranceCalculator`: true when `|raw| < 1 << (FRAC - 7)` for
@@ -612,6 +723,24 @@ macro_rules! impl_qvalue {
             fn mul_round_nearest(self, rhs: Self) -> Self {
                 self.mul_round_nearest(rhs)
             }
+            // The C++ head uses the format's rounding here, but not its
+            // saturation: none of these results can leave the format.
+            fn squared_distance_sum<const N: usize>(a: &[Self; N], b: &[Self; N]) -> (u64, Self) {
+                let pairs = a.iter().zip(b).map(|(x, y)| (x.0, y.0));
+                let sum = $name::<$s, FRAC>::squared_distance::<N>(pairs);
+                (sum, Self::ZERO)
+            }
+            fn absolute_distance_sum<const N: usize>(a: &[Self; N], b: &[Self; N]) -> (u64, Self) {
+                let pairs = a.iter().zip(b).map(|(x, y)| (x.0, y.0));
+                let sum = $name::<$s, FRAC>::absolute_distance(pairs);
+                (sum, Self::ZERO)
+            }
+            fn from_distance_sum(sum: (u64, Self)) -> Self {
+                Saturating($name::<$s, FRAC>::from_distance(sum.0))
+            }
+            fn move_toward(self, to: Self, count: u16) -> Self {
+                Saturating(self.0.toward(to.0, count))
+            }
         }
 
         impl<const FRAC: u32> Scalar for $name<$s, FRAC> {
@@ -628,6 +757,20 @@ macro_rules! impl_qvalue {
             }
             fn mul_round_nearest(self, rhs: Self) -> Self {
                 self.mul_round_nearest(rhs)
+            }
+            fn squared_distance_sum<const N: usize>(a: &[Self; N], b: &[Self; N]) -> (u64, Self) {
+                let pairs = a.iter().copied().zip(b.iter().copied());
+                (Self::squared_distance::<N>(pairs), Self::ZERO)
+            }
+            fn absolute_distance_sum<const N: usize>(a: &[Self; N], b: &[Self; N]) -> (u64, Self) {
+                let pairs = a.iter().copied().zip(b.iter().copied());
+                (Self::absolute_distance(pairs), Self::ZERO)
+            }
+            fn from_distance_sum(sum: (u64, Self)) -> Self {
+                Self::from_distance(sum.0)
+            }
+            fn move_toward(self, to: Self, count: u16) -> Self {
+                self.toward(to, count)
             }
         }
     };
@@ -690,10 +833,10 @@ macro_rules! impl_qformat {
     };
 }
 
-impl_qvalue!(QValue, false, i32, i64);
-impl_qvalue!(QValue, false, i16, i32);
-impl_qvalue!(QValueRoundUp, true, i32, i64);
-impl_qvalue!(QValueRoundUp, true, i16, i32);
+impl_qvalue!(QValue, false, i32, i64, u64);
+impl_qvalue!(QValue, false, i16, i32, u32);
+impl_qvalue!(QValueRoundUp, true, i32, i64, u64);
+impl_qvalue!(QValueRoundUp, true, i16, i32, u32);
 impl_qformat!(QValue, i32);
 impl_qformat!(QValue, i16);
 impl_qformat!(QValueRoundUp, i32);

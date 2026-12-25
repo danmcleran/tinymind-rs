@@ -39,6 +39,8 @@ what to port next, and update it when a step is done.
   ten 1D depthwise shapes (43, 20, 17, 16, 11, 10, 4 and 3 taps) through
   `conv_sweep`, the same in the C++ before and after #417 and in Rust; if that speed-up is
   tried here, add such shapes to the sweep.
+  After it, #421 (`773cec2`, PrototypeHead for far values) is ported
+  2026-12-25 (core.md).
 - **v28.0 plan (2026-12-19; tinymind v28.0 = `e341404`, #396-#397 since
   d122c96).** Dan approved two PRs, merged when green (released as
   0.4.8):

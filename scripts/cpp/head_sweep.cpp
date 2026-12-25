@@ -5,7 +5,8 @@
 // what the head returned and FNV-1a hashes of every parameter and every output
 // (raw bits for the Q formats, IEEE bits for the floats). The ranges are
 // chosen to reach the softmax's zero below -6, the exp table's interpolation,
-// wrapping sums in Q8.8 and wrapping squared distances. No float softmax: glibc
+// wrapping sums in Q8.8 and prototype differences and distances beyond the
+// format. No float softmax: glibc
 // changed expf between 2.39 and 2.41, and the Rust side calls the same expf.
 // tests/golden/head/stdout.txt is this program's output, and
 // tests/head_sweep.rs computes the same in Rust.
@@ -46,6 +47,17 @@ static const uint32_t FNV_OFFSET = 0x811C9DC5u;
 
 typedef tinymind::QValue<16, 16, true> Q16;
 typedef tinymind::QValue<8, 8, true> Q8;
+typedef tinymind::QValue<31, 1, true> Q31_1;
+
+static Q31_1 q31(const int32_t raw)
+{
+    Q31_1 v;
+    v.setValue(raw);
+    return v;
+}
+typedef tinymind::QValue<16, 16, true, tinymind::RoundUpPolicy> Q16RoundUp;
+typedef tinymind::QValue<8, 8, true, tinymind::RoundUpPolicy> Q8RoundUp;
+typedef tinymind::QValue<8, 8, true, tinymind::TruncatePolicy, tinymind::MinMaxSaturatePolicy> Q8Saturating;
 
 // One value type: how to build a value from raw steps, its bits, its name.
 template<typename V>
@@ -70,6 +82,33 @@ struct VT<Q8>
 };
 
 template<>
+struct VT<Q16RoundUp>
+{
+    static const int32_t ONE = 1 << 16;
+    static Q16RoundUp make(const int32_t raw) { Q16RoundUp v; v.setValue(raw); return v; }
+    static uint64_t bits(const Q16RoundUp& v) { return static_cast<uint64_t>(static_cast<int64_t>(v.getValue())); }
+    static const char* name() { return "q16.16 round-up"; }
+};
+
+template<>
+struct VT<Q8RoundUp>
+{
+    static const int32_t ONE = 1 << 8;
+    static Q8RoundUp make(const int32_t raw) { Q8RoundUp v; v.setValue(static_cast<int16_t>(raw)); return v; }
+    static uint64_t bits(const Q8RoundUp& v) { return static_cast<uint64_t>(static_cast<int64_t>(v.getValue())); }
+    static const char* name() { return "q8.8 round-up"; }
+};
+
+template<>
+struct VT<Q8Saturating>
+{
+    static const int32_t ONE = 1 << 8;
+    static Q8Saturating make(const int32_t raw) { Q8Saturating v; v.setValue(static_cast<int16_t>(raw)); return v; }
+    static uint64_t bits(const Q8Saturating& v) { return static_cast<uint64_t>(static_cast<int64_t>(v.getValue())); }
+    static const char* name() { return "q8.8 saturating"; }
+};
+
+template<>
 struct VT<double>
 {
     static const int32_t ONE = 1 << 16;
@@ -87,10 +126,18 @@ struct VT<float>
     static const char* name() { return "f32"; }
 };
 
-// A value in [-units, units], in raw steps.
+// Inputs anywhere in the format, for the prototype heads.
+static const int32_t ANY = 0;
+
+// A value in [-units, units], in raw steps, or any value of the format for ANY.
 template<typename V>
 static V value(const int32_t units)
 {
+    if (units == ANY)
+    {
+        const uint32_t high = next() << 8;
+        return VT<V>::make(static_cast<int32_t>(high ^ next()));
+    }
     return VT<V>::make(draw(units * VT<V>::ONE));
 }
 
@@ -449,6 +496,41 @@ int main()
     prototypeRun<Q8, 4, 3, ManhattanDistance<Q8> >("manhattan", 24u, 20);
     prototypeRun<double, 8, 4, SquaredEuclideanDistance<double> >("euclid", 25u, 3);
     prototypeRun<float, 8, 4, ManhattanDistance<float> >("manhattan", 26u, 3);
+    // Inputs anywhere in the format: differences and distances that do not fit
+    // it. The round-up formats round the squares, except the largest ones.
+    prototypeRun<Q16, 8, 4, SquaredEuclideanDistance<Q16> >("euclid", 27u, ANY);
+    prototypeRun<Q16, 8, 4, ManhattanDistance<Q16> >("manhattan", 28u, ANY);
+    prototypeRun<Q8, 4, 3, SquaredEuclideanDistance<Q8> >("euclid", 29u, ANY);
+    prototypeRun<Q8, 4, 3, ManhattanDistance<Q8> >("manhattan", 30u, ANY);
+    prototypeRun<Q16RoundUp, 4, 3, SquaredEuclideanDistance<Q16RoundUp> >("euclid", 31u, ANY);
+    prototypeRun<Q8RoundUp, 4, 3, SquaredEuclideanDistance<Q8RoundUp> >("euclid", 32u, ANY);
+    prototypeRun<Q8RoundUp, 4, 3, SquaredEuclideanDistance<Q8RoundUp> >("euclid", 33u, 2);
+    // Squares above a quarter of the product's range are floored even in a
+    // round-up format, which makes these two a tie; rounded, class 0 is
+    // further.
+    {
+        const Q8RoundUp first[2] = {VT<Q8RoundUp>::make(9445), VT<Q8RoundUp>::make(10190)};
+        const Q8RoundUp second[2] = {VT<Q8RoundUp>::make(14555), VT<Q8RoundUp>::make(4486)};
+        const Q8RoundUp query[2] = {VT<Q8RoundUp>::make(-32768), VT<Q8RoundUp>::make(-32768)};
+        tinymind::PrototypeHead<Q8RoundUp, 2, 2> head;
+        head.setPrototype(0, first, 1);
+        head.setPrototype(1, second, 1);
+        std::printf("round-up limit pred %zu\n", head.predict(query));
+    }
+    // In Q31.1 the sum of three squares can leave even 64 bits; class 0's does,
+    // and wrapped it would be the smaller one.
+    {
+        const int32_t lowest = INT32_MIN;
+        const Q31_1 first[3] = {q31(INT32_MAX), q31(INT32_MAX), q31(lowest + (1 << 20))};
+        const Q31_1 second[3] = {q31(0), q31(0), q31(0)};
+        const Q31_1 query[3] = {q31(lowest), q31(lowest), q31(lowest)};
+        tinymind::PrototypeHead<Q31_1, 3, 2> head;
+        head.setPrototype(0, first, 1);
+        head.setPrototype(1, second, 1);
+        std::printf("sum limit pred %zu\n", head.predict(query));
+    }
+    prototypeRun<Q8Saturating, 4, 3, SquaredEuclideanDistance<Q8Saturating> >("euclid", 34u, ANY);
+    prototypeRun<Q8Saturating, 4, 3, ManhattanDistance<Q8Saturating> >("manhattan", 35u, ANY);
 
     benchRun();
 
