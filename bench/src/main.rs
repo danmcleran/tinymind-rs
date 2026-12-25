@@ -84,6 +84,9 @@ use core::fmt::Write;
 
 use board::Uart;
 use cortex_m_rt::entry;
+// The baseline image runs no workload; without this, cargo warns that the crate
+// is unused there.
+use tinymind as _;
 
 /// Timed repetitions per measurement; the median is reported (as tinymind does).
 pub const REPS: usize = 33;

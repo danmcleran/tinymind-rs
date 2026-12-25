@@ -476,10 +476,10 @@ release. That is why the audit gates the release, not just each PR.
 - **"Commit and push" means the PR flow, the same as tinymind:** branch -> PR -> green
   CI -> squash-merge -> delete the branch (GitHub deletes the remote branch on merge;
   delete the local one). Never push straight to `master`.
-- CI (`.github/workflows/ci.yml`) runs four jobs on every PR and on pushes to `master`:
-  `rust` (fmt, clippy, test, rustdoc with `-D warnings`, library builds for
+- CI (`.github/workflows/ci.yml`) runs four checks on every PR and on pushes to `master`:
+  `rust` (the result of the parallel jobs `rust-test`, `rust-msrv`, `rust-package` and `rust-release`: fmt, clippy, test, rustdoc with `-D warnings`, library builds for
   `thumbv7em-none-eabihf` and `thumbv6m-none-eabi`, and the tests again on the MSRV), `kani`
-  (the proofs, in two parallel parts), `cpp-equivalence` (checks out tinymind at
+  (the result of the parallel `scripts/kani.sh` parts), `cpp-equivalence` (checks out tinymind at
   `TINYMIND_REF` inside the workspace and runs `scripts/compare-with-cpp.sh`) and
   `bench-qemu` (builds every bench/ image, runs them under QEMU). Branch
   protection is meant to require `rust`, `cpp-equivalence` and `bench-qemu` by job name, so do not rename them, and do not
