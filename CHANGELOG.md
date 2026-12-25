@@ -18,7 +18,9 @@ break the API).
   sum. That is the inputs of a dense, recurrent or `QSvdf` layer, the embedding
   size of an attention layer, and kernel height x width x channels of a
   convolution (without the channels if it is depthwise). Such a layer could give
-  a wrong output, silently. No other layer is affected.
+  a wrong output, silently. This also refuses one whose weights are small enough
+  for its sums to fit, which the importers accept and which worked: divide its
+  inputs over two layers and add their outputs. Smaller layers are not affected.
 
 ### Fixed
 
