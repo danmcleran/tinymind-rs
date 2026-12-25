@@ -128,15 +128,15 @@ impl<const N: usize, const HALF: usize> QFft1D<'_, N, HALF> {
 
     /// Inverse transform in place, unscaled, so it cancels the `1/N` of
     /// [`forward`](Self::forward). Computed as the conjugate of the forward
-    /// transform of the conjugate; negating `-32768` wraps to `-32768`, as the
-    /// C++ cast does.
+    /// transform of the conjugate; `-32768`, which the saturating sums can give,
+    /// is negated to `32767`.
     pub fn inverse(&self, real: &mut [i16; N], imag: &mut [i16; N]) {
         for x in imag.iter_mut() {
-            *x = x.wrapping_neg();
+            *x = x.saturating_neg();
         }
         self.transform::<false, SKIP_SATURATION>(real, imag);
         for x in imag.iter_mut() {
-            *x = x.wrapping_neg();
+            *x = x.saturating_neg();
         }
     }
 
@@ -575,6 +575,29 @@ mod tests {
 
     fn reverse(i: usize, bits: u32) -> usize {
         (0..bits).fold(0, |r, b| (r << 1) | ((i >> b) & 1))
+    }
+
+    /// tinymind (C++)'s `qfft_inverse_saturates_on_the_right_side`: `imag[0]`
+    /// is the sum of the bins, 40000 or -40000 here, and used to come out as
+    /// -32768 for the first.
+    #[test]
+    fn inverse_saturates_on_the_right_side() {
+        let (cos, sin) = ([32767, 23170, 0, -23170], [0, -23170, -32767, -23170]);
+        let fft = QFft1D::<8, 4> {
+            twiddle_cos: &cos,
+            twiddle_sin: &sin,
+        };
+        for sign in [-1, 1] {
+            let v = sign * 8000;
+            let (mut real, mut imag) = ([0; 8], [v, v, v, 0, 0, 0, v, v]);
+            fft.inverse(&mut real, &mut imag);
+            assert_eq!((real[0], imag[0]), (0, sign * 32767));
+        }
+        // -32768 as an input: its negation does not fit either.
+        let (mut real, mut imag) = ([0; 8], [0; 8]);
+        imag[0] = i16::MIN;
+        fft.inverse(&mut real, &mut imag);
+        assert_eq!(imag, [-32767; 8]);
     }
 
     fn check_permutation<const N: usize>() {

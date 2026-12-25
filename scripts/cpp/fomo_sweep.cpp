@@ -114,6 +114,12 @@ int main()
                     static_cast<unsigned>(tinymind::qFomoToPixels(static_cast<uint16_t>(k * 97), k + 3u)));
     }
     // The product wraps in 32 bits, as the C++'s unsigned arithmetic.
-    std::printf("pixels 65535 70000 -> %u\n", static_cast<unsigned>(tinymind::qFomoToPixels(65535u, 70000u)));
+    // Cells too large for a 32-bit product, then for a 32-bit result.
+    const uint32_t wide[6][2] = {{65535u, 70000u}, {65535u, 65537u}, {255u, UINT32_MAX}, {256u, UINT32_MAX}, {65535u, UINT32_MAX}, {0u, UINT32_MAX}};
+    for (const uint32_t (&w)[2] : wide)
+    {
+        std::printf("pixels %u %u -> %u\n", static_cast<unsigned>(w[0]), static_cast<unsigned>(w[1]),
+                    static_cast<unsigned>(tinymind::qFomoToPixels(static_cast<uint16_t>(w[0]), w[1])));
+    }
     return 0;
 }

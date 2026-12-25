@@ -1992,6 +1992,46 @@ mod anomaly {
         t.learn(&x);
     }
 
+    /// The sums behind the feature weights and the radii never wrap: in any
+    /// state in which each is below its count times 2^32, and no count is
+    /// above the limit, that stays so after a learn and a calibration step,
+    /// and at the limit the sums still fit `u64`.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn trainer_sums_stay_below_their_counts() {
+        const F: u64 = 2;
+        const SAFE: u32 = QKMeansAnomalyTrainer::<2, 1>::SAFE_SAMPLES;
+        assert!((u64::from(SAFE) * F).checked_mul(1 << 32).is_some());
+        let within = |t: &QKMeansAnomalyTrainer<2, 1>| {
+            let (residuals, n) = t.residuals();
+            let (distances, m) = t.distances(0);
+            n <= SAFE
+                && m <= SAFE
+                && residuals.iter().all(|&s| s <= u64::from(n) << 32)
+                && distances <= (u64::from(m) * F) << 32
+        };
+        let mut t = QKMeansAnomalyTrainer::<2, 1>::any_state();
+        kani::assume(within(&t));
+        let x: [i8; 2] = kani::any();
+        if kani::any() {
+            t.learn(&x);
+        } else {
+            kani::assume(t.is_frozen());
+            t.calibrate(&x);
+        }
+        assert!(within(&t));
+    }
+
+    /// A pixel coordinate is the exact one, or `u32::MAX` if it is larger.
+    #[kani::proof]
+    fn fomo_pixels_are_exact_or_the_largest() {
+        let (c, cells): (u16, u32) = (kani::any(), kani::any());
+        let exact = (u128::from(c) * u128::from(cells) + 128) / 256;
+        assert!(
+            u128::from(crate::int8::fomo_to_pixels(c, cells)) == exact.min(u128::from(u32::MAX))
+        );
+    }
+
     /// `calibrate` (and the freeze on its first call) from any reachable
     /// state never panics or overflows, and neither does the model it gives.
     /// One feature and one cluster: the freeze's 64-bit divisions make a

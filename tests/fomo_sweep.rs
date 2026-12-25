@@ -125,12 +125,17 @@ fn fomo_decoder_matches_cpp_golden() {
         let c = (k * 97) as u16;
         writeln!(out, "pixels {c} {} -> {}", k + 3, fomo_to_pixels(c, k + 3)).unwrap();
     }
-    writeln!(
-        out,
-        "pixels 65535 70000 -> {}",
-        fomo_to_pixels(65535, 70000)
-    )
-    .unwrap();
+    // Cells too large for a 32-bit product, then for a 32-bit result.
+    for (c, cells) in [
+        (65535, 70000),
+        (65535, 65537),
+        (255, u32::MAX),
+        (256, u32::MAX),
+        (65535, u32::MAX),
+        (0, u32::MAX),
+    ] {
+        writeln!(out, "pixels {c} {cells} -> {}", fomo_to_pixels(c, cells)).unwrap();
+    }
 
     let golden = std::fs::read("tests/golden/fomo/stdout.txt").unwrap();
     common::assert_same("fomo stdout.txt", out.as_bytes(), &golden);

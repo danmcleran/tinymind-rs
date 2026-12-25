@@ -105,6 +105,15 @@ break the API).
   The sum wrapped, so an anomaly could get a low score; it now stops at the end.
   `score` also counted no more than 2<sup>32</sup> values. tinymind (C++) has the
   same fix since its #425.
+- Three values that wrapped at the end of their range. tinymind (C++) has the
+  same fixes since its #429.
+  - `int8::QFft1D::inverse` gave -32768 for an imaginary output that saturates at
+    the positive end, and for an input of -32768. It is now 32767 on that side.
+  - `int8::fomo_to_pixels` returns the exact pixel, or `u32::MAX` if it is larger.
+    It wrapped for cells more than 65,536 pixels wide.
+  - `int8::QKMeansAnomalyTrainer` stops measuring the feature weights and a
+    cluster's radius after `u32::MAX / F` samples (134 million for 32 features),
+    before their sums can wrap. The centroids keep learning.
 - `head::PrototypeHead` works for inputs anywhere in a Q format's range.
   - `predict` finds the nearest class however large the distances are. They were
     summed in the format itself, where a large one wrapped, could come out
