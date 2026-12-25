@@ -117,6 +117,103 @@ fn long_sequences_hold_the_kv_sum_in_range() {
     assert_eq!(kv(&mixed, 0, 11), [32, 32]);
 }
 
+/// The sums behind a softmax score (over the projection) and an output entry
+/// (over the attended rows) when they are too long for an `i32`: held at the
+/// end of the range. Every query, key, value and weight is at one end of the
+/// range and its zero point at the other, so each product is 255 * 255. For
+/// the weights that takes an `attn_qmin` above the zero point: a softmax's
+/// weights add up to 512 at most, for any number of rows.
+#[test]
+fn long_softmax_sums_stay_in_range() {
+    const N: usize = 33_026;
+    let end = |q: i8| fixed_requantizer(0, q, q);
+    let lut = build_softmax_exp_lut(0.1);
+    let shifted = fixed_requantizer(24, -128, 127);
+
+    /// The three layers with the same parameters, `P` wide over `R` rows; the
+    /// self-attention over one row (its scores are `S x S`).
+    fn run<const P: usize, const R: usize>(
+        lut: &[i32; SOFTMAX_EXP_LUT_SIZE],
+        ends: [Requantizer; 3],
+        shifted: Requantizer,
+    ) -> [[i8; 2]; 3] {
+        let [q_requantizer, k_requantizer, v_requantizer] = ends;
+        let weights = Box::new([[[1i8; P]; 1]; 3]);
+        let (mut q, mut out) = ([0i8; P], [0i8; P]);
+        let mut cache = Box::new(QSoftmaxKvCache::<R, P>::new());
+        let cross = QCrossAttentionSoftmax1D::<1, R, 1, P> {
+            weights: &weights,
+            biases: None,
+            q_input_zero_point: 0,
+            kv_input_zero_point: 0,
+            q_zero_point: -128,
+            k_zero_point: -128,
+            v_zero_point: -128,
+            attn_zero_point: -128,
+            q_requantizer,
+            k_requantizer,
+            v_requantizer,
+            score_requantizer: shifted,
+            softmax_exp_lut: lut,
+            attn_qmin: 127,
+            attn_qmax: 127,
+            output_requantizer: shifted,
+        };
+        let (mut score, mut attn) = ([0i8; R], [0i8; R]);
+        cross.prefill(&[[0]; R], &mut cache);
+        cross.query(&[0], &cache, &mut q, &mut score, &mut attn, &mut out);
+        let crossed = [score[0], out[0]];
+        // The cache is full: the token attends to its R rows.
+        let causal = QCausalAttentionSoftmax1D::<1, 1, P, R> {
+            weights: &weights,
+            biases: None,
+            input_zero_point: 0,
+            q_zero_point: -128,
+            k_zero_point: -128,
+            v_zero_point: -128,
+            attn_zero_point: -128,
+            q_requantizer,
+            k_requantizer,
+            v_requantizer,
+            score_requantizer: shifted,
+            softmax_exp_lut: lut,
+            attn_qmin: 127,
+            attn_qmax: 127,
+            output_requantizer: shifted,
+        };
+        let mut scratch = QCausalSoftmaxScratch::new();
+        causal.step(&[0], &mut cache, &mut scratch, &mut out);
+        let stepped = [scratch.score[0], out[0]];
+        let own = QAttentionSoftmax1D::<1, 1, P> {
+            weights: &weights,
+            biases: None,
+            input_zero_point: 0,
+            q_zero_point: -128,
+            k_zero_point: -128,
+            v_zero_point: -128,
+            attn_zero_point: -128,
+            q_requantizer,
+            k_requantizer,
+            v_requantizer,
+            score_requantizer: shifted,
+            softmax_exp_lut: lut,
+            attn_qmin: 127,
+            attn_qmax: 127,
+            output_requantizer: shifted,
+        };
+        let mut scratch = QAttentionSoftmaxScratch::new();
+        own.forward(&[[0]], &mut scratch, std::array::from_mut(&mut out));
+        [crossed, stepped, [scratch.score[0][0], out[0]]]
+    }
+    let ends = [end(127); 3];
+    // One product is 255 * 255, which the shift of 24 rounds to 0; N of them
+    // are past i32::MAX by 32,003, and one less than N still fits.
+    assert_eq!(run::<N, 1>(&lut, ends, shifted), [[127, 0]; 3]);
+    let rows = run::<1, N>(&lut, ends, shifted);
+    assert_eq!(rows[..2], [[0, 127]; 2]);
+    assert_eq!(run::<{ N - 1 }, 1>(&lut, ends, shifted), [[127, 0]; 3]);
+}
+
 struct Rng(u32);
 
 impl Rng {

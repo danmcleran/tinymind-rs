@@ -942,12 +942,23 @@ global area + 1 (98). Kani `avg_pool16_never_panics`,
 The bench `sweeps-b` image runs the shared sweep, so these lines run on the
 M0/M4 under QEMU too.
 
+**The softmax attention's sums past 32 bits** (2026-12-25, found by rattle's
+proofs, `56ccaa1`; tinymind #426): a score sums `P` products; past 33,025 it
+wrapped (score 127 came out -128). The output sum cannot get there with
+`attn_qmin <= attn_zero_point`: rounded shares of 256 add up to 512 at most. Every
+attention sum now goes through `centered_sum::<N>` (was `kv_sum`, for `K^T V`
+only, over `dot_centered`), `i64` and clamped past 33,025, decided at compile
+time. The C++ has no check there (signed overflow). Checked by
+`long_softmax_sums_stay_in_range` in `attention_sweep`; the old code and four
+plants (each sum with `N` = 1) fail it. `project` still wraps for more inputs
+than an `i32` holds (over 65,000), like every int8 dense or conv sum.
+
 **The linear attention's `K^T V` sum past 32 bits** (2026-12-22, tinymind
 #403, `98064fd`): `QLinearKvState` wrapped after 33,025 tokens with projections
 at their extremes and the output flipped sign. Now `saturating_add` per token,
 as the C++ `QLinearKVState::add`. `QAttention1D` and `QCrossAttention1D` sum
 over a const length, which the C++ refuses past 33,025 with an `int32_t`
-accumulator; a new compile error is not a patch release here, so `kv_sum::<N>`
+accumulator; a new compile error is not a patch release here, so `centered_sum::<N>`
 sums in `i64` past it and clamps once (`N` decides at compile time). Checked by
 `causal_long` in `attention_sweep` (last 20 golden lines), the test
 `long_sequences_hold_the_kv_sum_in_range`, and the Kani causal harness, which
@@ -1619,7 +1630,7 @@ limit); `forward` with `QCrossAttentionScratch<DEC, ENC, P>` (q, k, v, kv) or
 the C++). The query sees only `cache.len()` rows (an empty cache gives
 apply(0); the C++ reads `score_scratch[0]` uninitialized there, unused).
 attention.rs's `project` (one projection of one row, now shared by
-`Projection::row`), `column`, `dot_centered`, `lut_softmax` and
+`Projection::row`), `column`, `centered_sum`, `lut_softmax` and
 `QSoftmaxKvCache::rows` are `pub(super)`. Sweep: appended to
 `attention_sweep` after the builders (first 141 lines unchanged, 191 then, 209 with `causal_long`,
 ASan+UBSan identical): cross linear 5 shapes x 3 trials (draws as a
