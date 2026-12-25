@@ -2419,7 +2419,7 @@ fi
 echo "== import_tflite (TFLite translator)"
 # Needs tflite and flatbuffers in PYTHON. The MLPerf Tiny keyword-spotting and
 # image-classification models are downloaded at tinymind's pinned commit
-# (cached in target/tflite-models).
+# (cached in target/tflite-models, which CI keeps between runs).
 if "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_translator.py" > "$TMP/tflite_unit.txt"; then
   same "TFLite translator softmax and ADD params, activation ranges, model download retries"
 else

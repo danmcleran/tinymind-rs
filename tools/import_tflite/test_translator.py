@@ -15,7 +15,8 @@
   convolutions and on ADD (the MLPerf models cannot show either: their outputs'
   zero point is -128).
 * mlperf.py's download retries a busy server and a broken transfer, gives up at
-  once on a 404, and exits with its own status when every attempt failed.
+  once on a 404, and exits with its own status when every attempt failed; its
+  cache of models is used without a download, and a damaged file is replaced.
 
 The translation itself is checked end to end by mlperf.py, against tinymind
 (C++)'s output hashes for the MLPerf Tiny keyword-spotting model (DS-CNN) and
@@ -26,6 +27,7 @@ import os
 import re
 import struct
 import sys
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -138,10 +140,46 @@ def download_retries() -> bool:
     return ok
 
 
+def model_cache() -> bool:
+    """mlperf.fetch downloads once, then uses its cache; it replaces a cached
+    file with the wrong SHA-256 and refuses a download that has it."""
+    downloads = []
+    model = b"model"
+    saved = mlperf.ROOT, mlperf.MODELS, mlperf.download
+    mlperf.MODELS = {"test": ("a/test.tflite", mlperf.hashlib.sha256(b"model").hexdigest())}
+    mlperf.download = lambda url: downloads.append(url) or model
+    try:
+        with tempfile.TemporaryDirectory() as mlperf.ROOT, open(os.devnull, "w") as quiet:
+            stdout, sys.stdout = sys.stdout, quiet
+            try:
+                path = mlperf.fetch("test")
+                mlperf.fetch("test")
+                ok = len(downloads) == 1
+                with open(path, "wb") as f:
+                    f.write(b"damaged")
+                mlperf.fetch("test")
+                with open(path, "rb") as f:
+                    ok &= len(downloads) == 2 and f.read() == b"model"
+                os.remove(path)
+                model = b"another"
+                try:
+                    mlperf.fetch("test")
+                    ok = False
+                except SystemExit:
+                    pass
+            finally:
+                sys.stdout = stdout
+    finally:
+        mlperf.ROOT, mlperf.MODELS, mlperf.download = saved
+    print(f"model cache: {'as expected' if ok else 'WRONG'}")
+    return ok
+
+
 if __name__ == "__main__":
     good = softmax_params_match()
     good &= add_params_match()
     good &= activation_ranges_match()
     good &= add_relu_bounds()
     good &= download_retries()
+    good &= model_cache()
     sys.exit(0 if good else 1)
