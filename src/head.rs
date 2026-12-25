@@ -500,6 +500,10 @@ impl<V: Scalar> Distance<V> for ManhattanDistance {
 /// so it keeps tracking a slowly drifting input instead of freezing on old
 /// samples. The default cap, `u16::MAX`, is effectively unlimited.
 ///
+/// In a Q format, keep the inputs close enough that `input - prototype` fits
+/// (less than 128 apart in Q8.8, 32,768 in Q16.16). A larger difference wraps,
+/// and the prototype can move away from the input.
+///
 /// Class indices of `CLASSES` or more are ignored by the methods that change
 /// the head, and read as an unlearned class.
 pub struct PrototypeHead<V, const IN: usize, const CLASSES: usize, D = SquaredEuclideanDistance> {

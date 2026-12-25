@@ -7,6 +7,12 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation of `head::PrototypeHead` states how far apart an input and a
+  prototype may be in a Q format before `learn` wraps: less than 128 in Q8.8 and
+  32,768 in Q16.16. The code is unchanged.
+
 ## [0.4.12] - 2026-12-24
 
 ### Changed
