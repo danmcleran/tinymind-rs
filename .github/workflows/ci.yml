@@ -160,9 +160,15 @@ jobs:
   # Kani proofs (src/kani_proofs.rs): properties checked for every input.
   # Installed directly (pinned version) rather than through the Kani action,
   # which pulls in a tag-pinned third-party action.
-  kani:
-    name: kani
+  # The proofs, in two parts that run at the same time (scripts/kani.sh): the few
+  # that need much memory one by one, and all others four at a time.
+  kani-part:
+    name: kani ${{ matrix.part }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [large, rest]
     env:
       KANI_VERSION: "0.68.0"
     steps:
@@ -175,13 +181,24 @@ jobs:
           rustup default stable
           cargo install --locked kani-verifier --version "$KANI_VERSION"
           cargo kani setup
-      # The docs quote the harness count; it must be the number that ran.
-      - name: cargo kani
+      # Also checks that the docs quote the right number of proofs.
+      - name: scripts/kani.sh ${{ matrix.part }}
+        run: scripts/kani.sh ${{ matrix.part }}
+
+  # One result for both parts. It runs even when a part failed, because a
+  # skipped job would count as passed.
+  kani:
+    name: kani
+    needs: kani-part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both parts succeeded
+        env:
+          RESULT: ${{ needs.kani-part.result }}
         run: |
-          set -o pipefail
-          cargo kani --output-format terse 2>&1 | tee "$RUNNER_TEMP/kani.log"
-          n=$(sed -nE 's/^Complete - ([0-9]+) successfully verified harnesses, 0 failures.*/\1/p' "$RUNNER_TEMP/kani.log")
-          scripts/check-counts.sh harnesses "$n"
+          echo "$RESULT"
+          [ "$RESULT" = success ]
 
   cpp-equivalence:
     name: cpp-equivalence

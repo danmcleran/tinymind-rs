@@ -382,7 +382,7 @@ What every change must respect:
 - **No reachable panics** (`ci/panic-never`): add new public API and new
   configurations to it. Prefer total functions (`get(..).map_or`, `checked_div`)
   over panicking ones; panic-freedom must not depend on inlining.
-- **Kani proofs** (`src/kani_proofs.rs`, CI job `kani`): new arithmetic and new
+- **Kani proofs** (`src/kani_proofs.rs`, `scripts/kani.sh`, CI job `kani`): new arithmetic and new
   int8 layers get a harness; loops usually need `#[kani::unwind(n)]`.
 - Sanitizers and Miri are not needed while the library is `#![forbid(unsafe_code)]`.
 - A new test or gate is trusted only after it fails on a planted, reachable defect.
