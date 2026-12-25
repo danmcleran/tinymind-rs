@@ -1,0 +1,1147 @@
+//! Run-time parameters far outside what a converted model holds: biases,
+//! offsets and zero points at the ends of their types. Every layer must give
+//! the output of the exact sum, held at the ends of the accumulator, never a
+//! wrapped one. The references here add up in `i64` or `i128`.
+
+use tinymind::Q8_8;
+use tinymind::int8::bridge::{
+    AffineToQValueIntParams, QValueToAffineIntParams, affine_quantize, affine_to_qvalue_int,
+    qvalue_to_affine_int,
+};
+use tinymind::int8::*;
+use tinymind::int16x8;
+
+struct Lcg(u32);
+
+impl Lcg {
+    fn next(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.0 >> 8
+    }
+
+    fn int8(&mut self) -> i8 {
+        self.next() as i8
+    }
+
+    /// Mostly the ends of the `i8` range, so that sums get large.
+    fn large_int8(&mut self) -> i8 {
+        match self.next() % 4 {
+            0 => 127,
+            1 | 2 => -128,
+            _ => self.int8(),
+        }
+    }
+
+    /// A bias near one end of `i32`, near the headroom that a sum of `n`
+    /// products needs, or anywhere.
+    fn bias(&mut self, n: usize) -> i32 {
+        let near = (self.next() % 5) as i32 - 2;
+        let headroom = i32::MAX - (n * 128 * 255) as i32;
+        match self.next() % 5 {
+            0 => i32::MAX - near.abs(),
+            1 => i32::MIN + near.abs(),
+            2 => headroom + near,
+            3 => -(headroom + near),
+            _ => (self.next() << 8) as i32,
+        }
+    }
+
+    /// A scale that keeps an accumulator's top byte, so a wrapped sum has the
+    /// wrong sign. A zero point of 100 at shift 24 has no prepared form, so
+    /// the layers' general paths run too.
+    fn requantizer(&mut self) -> Requantizer {
+        let (shift, zero_point) = match self.next() % 4 {
+            0 => (24, 100),
+            1 => (0, 3),
+            2 => (22, 0),
+            _ => (23, -1),
+        };
+        Requantizer {
+            multiplier: 1 << 30,
+            shift,
+            zero_point,
+            qmin: -128,
+            qmax: 127,
+        }
+    }
+}
+
+/// `sum` held at the ends of `i32`, and whether it had to be.
+fn held(sum: i64) -> (i32, bool) {
+    let v = sum.clamp(i32::MIN.into(), i32::MAX.into());
+    (v as i32, v != sum)
+}
+
+/// The exact convolution; also counts the sums that left the `i32` range.
+fn conv_reference<
+    const C: usize,
+    const KH: usize,
+    const KW: usize,
+    const F: usize,
+    const H: usize,
+    const W: usize,
+    const OH: usize,
+    const OW: usize,
+>(
+    input: &[[[i8; C]; W]; H],
+    weights: &[[[[i8; C]; KW]; KH]; F],
+    biases: &[i32; F],
+    zp: i8,
+    rqs: &[Requantizer; F],
+    pad: usize,
+    left_range: &mut u32,
+) -> [[[i8; F]; OW]; OH] {
+    let mut out = [[[0i8; F]; OW]; OH];
+    for (oh, row) in out.iter_mut().enumerate() {
+        for (ow, pixel) in row.iter_mut().enumerate() {
+            for (f, y) in pixel.iter_mut().enumerate() {
+                let mut sum = i64::from(biases[f]);
+                for kh in 0..KH {
+                    for kw in 0..KW {
+                        let (Some(r), Some(c)) =
+                            ((oh + kh).checked_sub(pad), (ow + kw).checked_sub(pad))
+                        else {
+                            continue;
+                        };
+                        if let Some(x) = input.get(r).and_then(|r| r.get(c)) {
+                            for (&x, &w) in x.iter().zip(&weights[f][kh][kw]) {
+                                sum += (i64::from(x) - i64::from(zp)) * i64::from(w);
+                            }
+                        }
+                    }
+                }
+                let (sum, held) = held(sum);
+                *left_range += u32::from(held);
+                *y = rqs[f].apply(sum);
+            }
+        }
+    }
+    out
+}
+
+/// A random weight tensor, `F` biases for sums of `n` products and requantizers.
+fn filters<const C: usize, const KH: usize, const KW: usize, const F: usize>(
+    rng: &mut Lcg,
+) -> ([[[[i8; C]; KW]; KH]; F], [i32; F], [Requantizer; F], i8) {
+    // A filter of one sign, often: its sums then reach their largest.
+    let weights = core::array::from_fn(|_| {
+        let same = rng.next() % 2 == 0;
+        let w = rng.large_int8();
+        core::array::from_fn(|_| {
+            core::array::from_fn(|_| {
+                core::array::from_fn(|_| if same { w } else { rng.large_int8() })
+            })
+        })
+    });
+    let zp = rng.large_int8();
+    (
+        weights,
+        core::array::from_fn(|_| rng.bias(KH * KW * C)),
+        core::array::from_fn(|_| rng.requantizer()),
+        zp,
+    )
+}
+
+fn map<const C: usize, const W: usize, const H: usize>(rng: &mut Lcg) -> [[[i8; C]; W]; H] {
+    let same = rng.next() % 2 == 0;
+    let v = rng.large_int8();
+    core::array::from_fn(|_| {
+        core::array::from_fn(|_| core::array::from_fn(|_| if same { v } else { rng.large_int8() }))
+    })
+}
+
+/// One convolution shape over a 4 x 4 input: the per-tensor and per-channel
+/// layers, the general one and the palettized and int4 ones it equals.
+fn check_conv<
+    const C: usize,
+    const KH: usize,
+    const KW: usize,
+    const F: usize,
+    const PAD: usize,
+    const OH: usize,
+    const OW: usize,
+>(
+    rng: &mut Lcg,
+) {
+    let mut left_range = 0;
+    for _ in 0..200 {
+        let (weights, biases, rqs, zp) = filters::<C, KH, KW, F>(rng);
+        let input = map::<C, 4, 4>(rng);
+        let want: [[[i8; F]; OW]; OH] =
+            conv_reference(&input, &weights, &biases, zp, &rqs, PAD, &mut left_range);
+        let mut got = [[[0i8; F]; OW]; OH];
+        QConv2DPerChannel::<C, KH, KW, F, 1, 1, PAD, PAD, PAD, PAD> {
+            weights: &weights,
+            biases: Some(&biases),
+            input_zero_point: zp,
+            requantizers: &rqs,
+        }
+        .forward(&input, &mut got);
+        assert_eq!(got, want, "QConv2DPerChannel");
+        QConv2DGeneral::<C, KH, KW, F, 1, 1, PAD, PAD, PAD, PAD> {
+            weights: &weights,
+            biases: Some(&biases),
+            input_zero_point: zp,
+            requantizers: &rqs,
+        }
+        .forward(&input, &mut got);
+        assert_eq!(got, want, "QConv2DGeneral");
+
+        let rqs = [rqs[0]; F];
+        let want = conv_reference(&input, &weights, &biases, zp, &rqs, PAD, &mut left_range);
+        QConv2D::<C, KH, KW, F, 1, 1, PAD, PAD, PAD, PAD> {
+            weights: &weights,
+            biases: Some(&biases),
+            input_zero_point: zp,
+            requantizer: rqs[0],
+        }
+        .forward(&input, &mut got);
+        assert_eq!(got, want, "QConv2D");
+    }
+    assert!(left_range > 100, "{left_range} sums left the range");
+}
+
+#[test]
+fn convolutions() {
+    let mut rng = Lcg(1);
+    check_conv::<1, 3, 3, 3, 0, 2, 2>(&mut rng); // gathered windows, odd filters
+    check_conv::<1, 3, 3, 2, 1, 4, 4>(&mut rng);
+    check_conv::<3, 3, 3, 2, 0, 2, 2>(&mut rng); // 16-bit band
+    check_conv::<3, 3, 3, 2, 1, 4, 4>(&mut rng);
+    check_conv::<5, 1, 1, 3, 0, 4, 4>(&mut rng);
+}
+
+fn check_pointwise<const C: usize, const F: usize, const H: usize, const W: usize>(rng: &mut Lcg) {
+    let mut left_range = 0;
+    for _ in 0..200 {
+        let (weights, biases, rqs, zp) = filters::<C, 1, 1, F>(rng);
+        let input = map::<C, W, H>(rng);
+        let rows: [[i8; C]; F] = core::array::from_fn(|f| weights[f][0][0]);
+        let want: [[[i8; F]; W]; H] =
+            conv_reference(&input, &weights, &biases, zp, &rqs, 0, &mut left_range);
+        let mut got = [[[0i8; F]; W]; H];
+        QPointwiseConv2DPerChannel {
+            weights: &rows,
+            biases: Some(&biases),
+            input_zero_point: zp,
+            requantizers: &rqs,
+        }
+        .forward(&input, &mut got);
+        assert_eq!(got, want, "QPointwiseConv2DPerChannel");
+        if H * W == 1 {
+            let got = QDensePerChannel {
+                weights: &rows,
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            }
+            .forward(&input[0][0]);
+            assert_eq!(got, want[0][0], "QDensePerChannel");
+        }
+        let rqs = [rqs[0]; F];
+        let want = conv_reference(&input, &weights, &biases, zp, &rqs, 0, &mut left_range);
+        QPointwiseConv2D {
+            weights: &rows,
+            biases: Some(&biases),
+            input_zero_point: zp,
+            requantizer: rqs[0],
+        }
+        .forward(&input, &mut got);
+        assert_eq!(got, want, "QPointwiseConv2D");
+        if H * W == 1 {
+            let got = QDense {
+                weights: &rows,
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizer: rqs[0],
+            }
+            .forward(&input[0][0]);
+            assert_eq!(got, want[0][0], "QDense");
+        }
+    }
+    assert!(left_range > 100, "{left_range} sums left the range");
+}
+
+#[test]
+fn dense_and_pointwise() {
+    let mut rng = Lcg(2);
+    check_pointwise::<4, 6, 1, 1>(&mut rng); // one row at a time
+    check_pointwise::<20, 6, 1, 1>(&mut rng); // dense: four rows at a time
+    check_pointwise::<40, 6, 1, 1>(&mut rng); // pointwise too
+    check_pointwise::<4, 3, 3, 3>(&mut rng); // one filter at a time, odd pixels
+    check_pointwise::<40, 5, 3, 3>(&mut rng); // filters in pairs
+}
+
+fn check_depthwise<
+    const C: usize,
+    const KH: usize,
+    const KW: usize,
+    const PAD: usize,
+    const OH: usize,
+    const OW: usize,
+>(
+    rng: &mut Lcg,
+) {
+    let mut left_range = 0;
+    for _ in 0..200 {
+        let (weights, biases, rqs, zp) = filters::<1, KH, KW, C>(rng);
+        let input = map::<C, 4, 4>(rng);
+        let taps: [[[i8; KW]; KH]; C] = weights.map(|k| k.map(|r| r.map(|t| t[0])));
+        let mut got = [[[0i8; C]; OW]; OH];
+        QDepthwiseConv2D::<C, KH, KW, 1, 1, PAD, PAD, PAD, PAD> {
+            weights: &taps,
+            biases: Some(&biases),
+            input_zero_point: zp,
+            requantizers: &rqs,
+        }
+        .forward(&input, &mut got);
+        for c in 0..C {
+            let plane: [[[i8; 1]; 4]; 4] = input.map(|r| r.map(|p| [p[c]]));
+            let want: [[[i8; 1]; OW]; OH] = conv_reference(
+                &plane,
+                &[weights[c]],
+                &[biases[c]],
+                zp,
+                &[rqs[c]],
+                PAD,
+                &mut left_range,
+            );
+            assert_eq!(got.map(|r| r.map(|p| [p[c]])), want, "channel {c}");
+        }
+    }
+    assert!(left_range > 100, "{left_range} sums left the range");
+}
+
+#[test]
+fn depthwise() {
+    let mut rng = Lcg(3);
+    check_depthwise::<3, 3, 3, 0, 2, 2>(&mut rng);
+    check_depthwise::<3, 3, 3, 1, 4, 4>(&mut rng);
+    check_depthwise::<3, 4, 4, 0, 1, 1>(&mut rng); // one output pixel
+}
+
+#[test]
+fn transposed() {
+    let mut rng = Lcg(4);
+    let mut left_range = 0;
+    for _ in 0..200 {
+        let (weights, biases, rqs, zp) = filters::<2, 3, 3, 2>(&mut rng);
+        let input = map::<2, 3, 3>(&mut rng);
+        let mut sums = [[biases.map(i64::from); 7]; 7];
+        for (iy, row) in input.iter().enumerate() {
+            for (ix, x) in row.iter().enumerate() {
+                for (f, filter) in weights.iter().enumerate() {
+                    for (ky, taps) in filter.iter().enumerate() {
+                        for (kx, w) in taps.iter().enumerate() {
+                            for (&x, &w) in x.iter().zip(w) {
+                                sums[2 * iy + ky][2 * ix + kx][f] +=
+                                    (i64::from(x) - i64::from(zp)) * i64::from(w);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut got = [[[0i8; 2]; 7]; 7];
+        QConvTranspose2D::<2, 3, 3, 2, 2, 2> {
+            weights: &weights,
+            biases: Some(&biases),
+            input_zero_point: zp,
+            requantizers: &rqs,
+        }
+        .forward(&input, &mut got);
+        for (got, sums) in got.iter().flatten().zip(sums.iter().flatten()) {
+            for f in 0..2 {
+                let (sum, held) = held(sums[f]);
+                left_range += u32::from(held);
+                assert_eq!(got[f], rqs[f].apply(sum));
+            }
+        }
+    }
+    assert!(left_range > 100, "{left_range} sums left the range");
+}
+
+/// The packed layers equal the `i8` ones, checked above, for any bias: the
+/// small ones, which unpack their weights, and the large ones, which do not.
+#[test]
+fn palettized_and_int4() {
+    fn check<
+        const C: usize,
+        const F: usize,
+        const N: usize,
+        const N3: usize,
+        const P: usize,
+        const P3: usize,
+        const I: usize,
+        const I3: usize,
+    >(
+        rng: &mut Lcg,
+    ) {
+        for _ in 0..60 {
+            let (_, biases, rqs, zp) = filters::<C, 1, 1, F>(rng);
+            // int4 values, two of them, so that one palette of one bit holds them.
+            let values = [-8i8, 7];
+            let same = (rng.next() % 3) as u8;
+            let indices: [u8; N3] = core::array::from_fn(|_| match same {
+                2 => (rng.next() % 2) as u8,
+                s => s,
+            });
+            let flat = indices.map(|i| values[usize::from(i)]);
+            let row = map::<C, 1, 1>(rng)[0][0];
+            let palette: [u8; P] =
+                pack_palette_indices::<1, N, P>(&core::array::from_fn(|k| indices[k]));
+            let palette3: [u8; P3] = pack_palette_indices::<1, N3, P3>(&indices);
+            let int4: [u8; I] = pack_int4::<N, I>(&core::array::from_fn(|k| flat[k]));
+            let int4_3: [u8; I3] = pack_int4::<N3, I3>(&flat);
+            fn table<'a, const P: usize>(
+                indices: &'a [u8; P],
+                values: &'a [i8],
+            ) -> Palette<'a, 1, P> {
+                Palette {
+                    indices,
+                    values,
+                    table_stride: 2,
+                    per_channel: false,
+                }
+            }
+            let dense: [[i8; C]; F] =
+                core::array::from_fn(|f| core::array::from_fn(|c| flat[f * C + c]));
+            let want = QDensePerChannel {
+                weights: &dense,
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            }
+            .forward(&row);
+            let got = QDensePalettized {
+                weights: table(&palette, &values),
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            }
+            .forward(&row);
+            assert_eq!(got, want, "QDensePalettized");
+            let got = QDenseInt4 {
+                weights: &int4,
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            }
+            .forward(&row);
+            assert_eq!(got, want, "QDenseInt4");
+
+            // A 3 x 1 kernel, padded.
+            let input = map::<C, 2, 3>(rng);
+            let conv: [[[[i8; C]; 1]; 3]; F] = core::array::from_fn(|f| {
+                core::array::from_fn(|h| [core::array::from_fn(|c| flat[(f * 3 + h) * C + c])])
+            });
+            let (mut want, mut got) = ([[[0i8; F]; 2]; 3], [[[0i8; F]; 2]; 3]);
+            QConv2DPerChannel::<C, 3, 1, F, 1, 1, 1, 1> {
+                weights: &conv,
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            }
+            .forward(&input, &mut want);
+            QConv2DPalettized::<C, 3, 1, F, 1, P3, 1, 1, 1, 1> {
+                weights: table(&palette3, &values),
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            }
+            .forward(&input, &mut got);
+            assert_eq!(got, want, "QConv2DPalettized");
+            QConv2DInt4::<C, 3, 1, F, I3, 1, 1, 1, 1> {
+                weights: &int4_3,
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            }
+            .forward(&input, &mut got);
+            assert_eq!(got, want, "QConv2DInt4");
+        }
+    }
+    let mut rng = Lcg(5);
+    check::<8, 2, 16, 48, 2, 6, 8, 24>(&mut rng);
+    check::<1040, 2, 2080, 6240, 260, 780, 1040, 3120>(&mut rng);
+
+    // Depthwise, 4 channels of 3 x 3 and 128 of 3 x 3 (1,152 weights).
+    fn depthwise<const C: usize, const N: usize, const P: usize, const I: usize>(rng: &mut Lcg) {
+        for _ in 0..60 {
+            let (_, biases, rqs, zp) = filters::<1, 3, 3, C>(rng);
+            let values = [-8i8, 7];
+            let indices: [u8; N] = core::array::from_fn(|k| (k / 9 % 2) as u8);
+            let flat = indices.map(|i| values[usize::from(i)]);
+            let taps: [[[i8; 3]; 3]; C] = core::array::from_fn(|c| {
+                core::array::from_fn(|h| core::array::from_fn(|w| flat[(c * 3 + h) * 3 + w]))
+            });
+            let input = map::<C, 3, 3>(rng);
+            let (mut want, mut got) = ([[[0i8; C]; 3]; 3], [[[0i8; C]; 3]; 3]);
+            QDepthwiseConv2D::<C, 3, 3, 1, 1, 1, 1, 1, 1> {
+                weights: &taps,
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            }
+            .forward(&input, &mut want);
+            QDepthwiseConv2DPalettized::<C, 3, 3, 1, P, 1, 1, 1, 1, 1, 1> {
+                weights: Palette {
+                    indices: &pack_palette_indices::<1, N, P>(&indices),
+                    values: &values,
+                    table_stride: 2,
+                    per_channel: false,
+                },
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            }
+            .forward(&input, &mut got);
+            assert_eq!(got, want, "QDepthwiseConv2DPalettized");
+            QDepthwiseConv2DInt4::<C, 3, 3, I, 1, 1, 1, 1, 1, 1> {
+                weights: &pack_int4::<N, I>(&flat),
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            }
+            .forward(&input, &mut got);
+            assert_eq!(got, want, "QDepthwiseConv2DInt4");
+        }
+    }
+    depthwise::<4, 36, 5, 18>(&mut rng);
+    depthwise::<128, 1152, 144, 576>(&mut rng);
+}
+
+/// The attention layers' projections, through the key row that
+/// [`QAttention1D`] leaves in its scratch.
+#[test]
+fn attention_projection() {
+    let mut rng = Lcg(6);
+    for _ in 0..500 {
+        let (weights, biases, rqs, zp) = filters::<5, 1, 1, 9>(&mut rng);
+        let x = map::<5, 1, 1>(&mut rng)[0][0];
+        let w: [[[i8; 3]; 5]; 3] = core::array::from_fn(|m| {
+            core::array::from_fn(|e| core::array::from_fn(|p| weights[m * 3 + p][0][0][e]))
+        });
+        let b: [[i32; 3]; 3] =
+            core::array::from_fn(|m| core::array::from_fn(|p| biases[m * 3 + p]));
+        let mut scratch = QAttentionScratch::<1, 3>::new();
+        QAttention1D {
+            weights: &w,
+            biases: Some(&b),
+            input_zero_point: zp,
+            q_zero_point: 0,
+            k_zero_point: 0,
+            v_zero_point: 0,
+            kv_zero_point: 0,
+            q_requantizer: rqs[0],
+            k_requantizer: rqs[1],
+            v_requantizer: rqs[2],
+            kv_requantizer: rqs[3],
+            output_requantizer: rqs[4],
+        }
+        .forward(&[x], &mut scratch, &mut [[0; 3]; 1]);
+        let mut n = 0;
+        for (m, row) in [scratch.q, scratch.k, scratch.v].iter().enumerate() {
+            let rq = [rqs[m]; 3];
+            let taps: [[[[i8; 5]; 1]; 1]; 3] = core::array::from_fn(|p| weights[m * 3 + p]);
+            let want: [[[i8; 3]; 1]; 1] = conv_reference(&[[x]], &taps, &b[m], zp, &rq, 0, &mut n);
+            assert_eq!(row, &want[0]);
+        }
+    }
+}
+
+/// `x * 2^30 / 2^31 * 2^-shift`: the multiplier the tests below use.
+const HALF: i32 = 1 << 30;
+
+#[test]
+fn elementwise_offsets() {
+    let ends = [i32::MIN, i32::MIN + 1, -5, 0, 5, i32::MAX - 1, i32::MAX];
+    for addend in ends {
+        for x in i8::MIN..=i8::MAX {
+            // Batch norm: a rescaled value of either sign near the i32 rails.
+            for shift in [0, -24] {
+                let params = [QBatchNormChannelParams {
+                    multiplier: HALF,
+                    shift,
+                    bias_addend: addend,
+                }];
+                let mut y = [0i8; 1];
+                QBatchNorm1D {
+                    params: &params,
+                    input_zero_point: 0,
+                    output_zero_point: 7,
+                    qmin: -128,
+                    qmax: 127,
+                }
+                .forward(&[[x]], core::array::from_mut(&mut y));
+                let scaled = multiply_by_quantized_multiplier(x.into(), HALF, shift);
+                let want = i64::from(scaled) + i64::from(addend) + 7;
+                assert_eq!(
+                    i64::from(y[0]),
+                    want.clamp(-128, 127),
+                    "{x} {shift} {addend}"
+                );
+            }
+            // The bridges' zero points.
+            let to_q = AffineToQValueIntParams {
+                multiplier: HALF,
+                shift: 16,
+                zero_point: addend,
+            };
+            let got: Q8_8 = affine_to_qvalue_int(x, &to_q);
+            let (difference, _) = held(i64::from(x) - i64::from(addend));
+            let want = multiply_by_quantized_multiplier(difference, HALF, 16);
+            assert_eq!(i32::from(got.raw()), want.clamp(-32768, 32767));
+            let from_q = QValueToAffineIntParams {
+                multiplier: HALF,
+                shift: -16,
+                zero_point: addend,
+                qmin: -128,
+                qmax: 127,
+            };
+            let raw = i16::from(x) * 256;
+            let scaled = multiply_by_quantized_multiplier(raw.into(), HALF, -16);
+            let want = (i64::from(scaled) + i64::from(addend)).clamp(-128, 127);
+            assert_eq!(
+                i64::from(qvalue_to_affine_int(Q8_8::from_raw(raw), &from_q)),
+                want
+            );
+            // In f32 a zero point next to a rail is the rail; the sign is what counts.
+            let got = affine_quantize(f32::from(x) * 1e9, 1.0, addend, -128, 127);
+            let real = f64::from(x) * 1e9;
+            let sum = real.clamp(i32::MIN.into(), i32::MAX.into()) + f64::from(addend);
+            if sum.abs() > 1e6 {
+                assert_eq!(got, if sum > 0.0 { 127 } else { -128 }, "{x} {addend}");
+            }
+        }
+    }
+}
+
+#[test]
+fn layer_norm_beta() {
+    for (beta, zp) in [
+        (i32::MIN, 0),
+        (i32::MIN + 9, -100),
+        (0, 0),
+        (i32::MAX - 9, 100),
+        (i32::MAX, 0),
+    ] {
+        let mut y = [[0i8; 4]; 1];
+        QLayerNorm1D {
+            gamma: &[i16::MAX; 4],
+            beta: &[beta; 4],
+            epsilon_q: 1,
+            output_multiplier: HALF,
+            output_shift: if zp == 0 { 0 } else { 31 },
+            output_zero_point: zp,
+            qmin: -128,
+            qmax: 127,
+        }
+        .forward(&[[-100, -1, 1, 100]], &mut y);
+        // With a zero point the rescaled values are 0 or 1 in size, without one
+        // large, but smaller than a beta at a rail.
+        let want = match beta {
+            0 => [-128, -128, 127, 127],
+            b if b > 0 => [127; 4],
+            _ => [-128; 4],
+        };
+        assert_eq!(y[0], want, "{beta}");
+    }
+}
+
+#[test]
+fn add_and_subtract() {
+    // Multipliers that take each rescaled input to the ends of i32.
+    let rq = Requantizer {
+        multiplier: HALF,
+        shift: 23,
+        zero_point: 0,
+        qmin: -128,
+        qmax: 127,
+    };
+    let scaled = |x: i8| multiply_by_quantized_multiplier(i32::from(x) << 23, i32::MAX, 0);
+    fn check<const N: usize>(rq: Requantizer, scaled: impl Fn(i8) -> i32) {
+        let mut rng = Lcg(7);
+        let a: [i8; N] = core::array::from_fn(|_| rng.large_int8());
+        let b: [i8; N] = core::array::from_fn(|_| rng.large_int8());
+        let (mut sum, mut difference) = ([0i8; N], [0i8; N]);
+        QAdd {
+            input_a_zero_point: 0,
+            input_b_zero_point: 0,
+            left_shift: 23,
+            input_a_multiplier: i32::MAX,
+            input_a_shift: 0,
+            input_b_multiplier: i32::MAX,
+            input_b_shift: 0,
+            output_requantizer: rq,
+        }
+        .forward(&a, &b, &mut sum);
+        QSub {
+            input_a_zero_point: 0,
+            input_b_zero_point: 0,
+            left_shift: 23,
+            input_a_multiplier: i32::MAX,
+            input_a_shift: 0,
+            input_b_multiplier: i32::MAX,
+            input_b_shift: 0,
+            output_requantizer: rq,
+        }
+        .forward(&a, &b, &mut difference);
+        let mut left_range = 0;
+        for i in 0..N {
+            let (x, y) = (i64::from(scaled(a[i])), i64::from(scaled(b[i])));
+            for (got, sum) in [(sum[i], x + y), (difference[i], x - y)] {
+                let (sum, held) = held(sum);
+                left_range += u32::from(held);
+                assert_eq!(got, rq.apply(sum), "{} {}", a[i], b[i]);
+            }
+        }
+        // 2 * 127 * 2^23 is just inside, 2 * -128 * 2^23 the end itself.
+        assert_eq!(left_range, 0);
+    }
+    check::<40>(rq, scaled);
+    check::<300>(rq, scaled); // tabulated
+
+    // A left shift of 24, one more than TFLite's largest, leaves the range.
+    let add = QAdd {
+        input_a_zero_point: 0,
+        input_b_zero_point: 0,
+        left_shift: 24,
+        input_a_multiplier: i32::MAX,
+        input_a_shift: 0,
+        input_b_multiplier: i32::MAX,
+        input_b_shift: 0,
+        output_requantizer: rq,
+    };
+    let (mut few, mut many) = ([0i8; 2], [0i8; 300]);
+    add.forward(&[127, -128], &[127, -128], &mut few);
+    assert_eq!(few, [127, -128]);
+    add.forward(&[127; 300], &[127; 300], &mut many);
+    assert_eq!(many, [127; 300]);
+    let mut a = [127i8, -128];
+    add.forward_in_place(&mut a, &[127, -128]);
+    assert_eq!(a, [127, -128]);
+
+    let sub = QSub {
+        input_a_zero_point: 0,
+        input_b_zero_point: 0,
+        left_shift: 24,
+        input_a_multiplier: i32::MAX,
+        input_a_shift: 0,
+        input_b_multiplier: i32::MAX,
+        input_b_shift: 0,
+        output_requantizer: rq,
+    };
+    let (a, b) = ([127i8, -128], [-128i8, 127]);
+    let mut y = [0i8; 2];
+    sub.forward(&a, &b, &mut y);
+    assert_eq!(y, [127, -128]);
+    y = a;
+    sub.forward_in_place(&mut y, &b);
+    assert_eq!(y, [127, -128]);
+    y = b;
+    sub.forward_in_place_b(&a, &mut y);
+    assert_eq!(y, [127, -128]);
+    fn broadcast<const REVERSED: bool>(rq: Requantizer) -> QSubBroadcast<REVERSED> {
+        QSubBroadcast {
+            input_a_zero_point: 0,
+            input_b_zero_point: 0,
+            left_shift: 24,
+            input_a_multiplier: i32::MAX,
+            input_a_shift: 0,
+            input_b_multiplier: i32::MAX,
+            input_b_shift: 0,
+            output_requantizer: rq,
+        }
+    }
+    broadcast::<false>(rq).forward(&a, &b, &mut y);
+    assert_eq!(y, [127, -128]);
+    broadcast::<true>(rq).forward(&a, &b, &mut y);
+    assert_eq!(y, [-128, 127]);
+}
+
+#[test]
+fn state_space() {
+    // a = 2: the state grows to an end of i32 and stays, with its sign.
+    let a = SsmCoefficients {
+        multiplier: [i32::MAX; 1],
+        shift: [-1; 1],
+    };
+    let one = SsmCoefficients {
+        multiplier: [HALF; 1],
+        shift: [-1; 1],
+    };
+    let ssm = QStateSpace1D {
+        input_zero_point: 0,
+        output_zero_point: 5,
+        qmin: -128,
+        qmax: 127,
+        a: &a,
+        b: &one,
+        c: &one,
+        d: Some(&one),
+    };
+    for (x, end, out) in [(100, i32::MAX, 127), (-100, i32::MIN, -128)] {
+        let (mut state, mut y) = ([0i32; 1], [0i8; 1]);
+        for _ in 0..200 {
+            ssm.step(&[x], &mut state, &mut y);
+            assert_eq!(y, [out]);
+        }
+        assert_eq!(state, [end]);
+    }
+    // The output: the skip term on a state at the rail, and the zero point.
+    let zero = SsmCoefficients {
+        multiplier: [0; 1],
+        shift: [0; 1],
+    };
+    let large = SsmCoefficients {
+        multiplier: [i32::MAX; 1],
+        shift: [-30; 1],
+    };
+    for d in [&large, &zero] {
+        let ssm = QStateSpace1D {
+            a: &zero,
+            b: &large,
+            c: &large,
+            d: Some(d),
+            output_zero_point: 100,
+            ..ssm
+        };
+        let (mut state, mut y) = ([0i32; 1], [0i8; 1]);
+        ssm.step(&[100], &mut state, &mut y);
+        assert_eq!(y, [127]);
+        let ssm = QStateSpace1D {
+            output_zero_point: -100,
+            ..ssm
+        };
+        ssm.step(&[-100], &mut state, &mut y);
+        assert_eq!(y, [-128]);
+    }
+    // The selective gate's bias at the rails: fully open or shut.
+    for (bias, want) in [(i32::MAX, 100), (i32::MIN, 0)] {
+        let (mut state, mut y) = ([0i32; 1], [0i8; 1]);
+        QSelectiveStateSpace1D {
+            input_zero_point: 0,
+            output_zero_point: 0,
+            qmin: -128,
+            qmax: 127,
+            a: &zero,
+            b: &one,
+            c: &one,
+            d: None,
+            gate: &one,
+            gate_bias: &[bias],
+        }
+        .step(&[100], &mut state, &mut y);
+        assert_eq!(y, [want], "{bias}");
+        QSelectiveStateSpace1D {
+            input_zero_point: 0,
+            output_zero_point: 0,
+            qmin: -128,
+            qmax: 127,
+            a: &zero,
+            b: &one,
+            c: &one,
+            d: None,
+            gate: &one,
+            gate_bias: &[bias],
+        }
+        .step(&[-100], &mut state, &mut y);
+        assert_eq!(y, [-want], "{bias}");
+    }
+}
+
+/// The recurrent cells' gate biases, with the input and recurrent terms at the
+/// rails too, on either side.
+#[test]
+fn recurrent_gates() {
+    let identity: [i8; LUT_SIZE] = core::array::from_fn(|i| (i as i32 - 128) as i8);
+    for x in [-128i8, 127] {
+        for h0 in [-128i8, 127] {
+            for bias in [i32::MIN, -300, 0, 300, i32::MAX] {
+                let term = |v: i8| {
+                    i64::from(multiply_by_quantized_multiplier(
+                        i32::from(v) * 127,
+                        HALF,
+                        -30,
+                    ))
+                };
+                let gate = (term(x) + term(h0) + i64::from(bias)).clamp(-128, 127);
+                // GRU with r and z forced: h' = n when z is shut (sigmoid -128).
+                let weights = [[[0i8]], [[0]], [[127]]];
+                let mut h = [h0];
+                QGruCell {
+                    input_weights: &weights,
+                    recurrent_weights: &weights,
+                    biases: &[[127], [-128], [bias]],
+                    input_zero_point: 0,
+                    hidden_zero_point: 0,
+                    input_to_lut_multiplier: [HALF; 3],
+                    input_to_lut_shift: [-30; 3],
+                    recurrent_to_lut_multiplier: [HALF; 3],
+                    recurrent_to_lut_shift: [-30; 3],
+                    sigmoid_lut: &identity,
+                    tanh_lut: &identity,
+                    r_times_h_multiplier: HALF,
+                    r_times_h_shift: 7, // r = 255/256: about h / 1
+                    one_minus_z_times_n_multiplier: HALF,
+                    one_minus_z_times_n_shift: 7,
+                    z_times_h_multiplier: 0,
+                    z_times_h_shift: 0,
+                    output_qmin: -128,
+                    output_qmax: 127,
+                }
+                .forward(&[x], &mut h);
+                // 1 - z = 256/256 here, and 256 * n / 256 = n.
+                assert_eq!(i64::from(h[0]), gate, "GRU {x} {h0} {bias}");
+
+                // LSTM: the forget gate shut, the input gate open, the cell
+                // takes g.
+                let weights = [[[0i8]], [[0]], [[127]], [[0]]];
+                let (mut h, mut c) = ([h0], [0i16]);
+                QLstmCell {
+                    input_weights: &weights,
+                    recurrent_weights: &weights,
+                    biases: &[[127], [-128], [bias], [127]],
+                    input_zero_point: 0,
+                    hidden_zero_point: 0,
+                    cell_zero_point: 0,
+                    input_to_lut_multiplier: [HALF; 4],
+                    input_to_lut_shift: [-30; 4],
+                    recurrent_to_lut_multiplier: [HALF; 4],
+                    recurrent_to_lut_shift: [-30; 4],
+                    sigmoid_lut: &identity,
+                    tanh_lut: &identity,
+                    f_times_c_multiplier: HALF,
+                    f_times_c_shift: 0,
+                    i_times_g_multiplier: HALF,
+                    i_times_g_shift: -1, // i * g, times 255
+                    cell_qmin: i16::MIN,
+                    cell_qmax: i16::MAX,
+                    cell_to_tanh_multiplier: HALF,
+                    cell_to_tanh_shift: 0,
+                    tanh_cell_lut: &identity,
+                    output_requantizer: Requantizer {
+                        multiplier: HALF,
+                        shift: 7,
+                        zero_point: 0,
+                        qmin: -128,
+                        qmax: 127,
+                    },
+                }
+                .forward(&[x], &mut h, &mut c);
+                assert_eq!(i64::from(c[0]), gate * 255, "LSTM {x} {h0} {bias}");
+            }
+        }
+    }
+    // The sequence LSTM adds its bias before rescaling.
+    for (bias, sign) in [(i32::MAX, 1), (i32::MIN, -1)] {
+        let weights = [[[0i8]], [[0]], [[127]], [[0]]];
+        let (mut h, mut c) = ([0i8], [0i16]);
+        QLstmSequence {
+            input_weights: &weights,
+            recurrent_weights: &[[[0]]; 4],
+            biases: &[[i32::MAX], [i32::MIN], [bias], [i32::MAX]],
+            input_zero_point: 0,
+            hidden_zero_point: 0,
+            input_multipliers: [HALF; 4],
+            input_shifts: [14; 4],
+            recurrent_multipliers: [0; 4],
+            recurrent_shifts: [0; 4],
+            forget_cell_multiplier: HALF,
+            forget_cell_shift: 14,
+            input_cell_multiplier: HALF,
+            input_cell_shift: 14,
+            cell_tanh_multiplier: 1,
+            cell_tanh_shift: 0,
+            output_multiplier: HALF,
+            output_shift: 22,
+            cell_clip: 0,
+        }
+        .step(&[if bias > 0 { 127 } else { -127 }], &mut h, &mut c);
+        assert!(i32::from(c[0]) * sign > 30_000, "{bias}: {}", c[0]);
+    }
+}
+
+/// The recurrent cells' state updates: both terms, and the zero point, at the
+/// rails.
+#[test]
+fn recurrent_states() {
+    const RAIL: (i32, i32) = (i32::MAX, -30);
+    let open = [127i8; LUT_SIZE];
+    for sign in [1i8, -1] {
+        let end = if sign > 0 { 127 } else { -128 };
+        let tanh = [100 * sign; LUT_SIZE];
+        for keeps in [RAIL.0, 0] {
+            let mut h = [0i8];
+            let mut c = [100 * sign];
+            QLstmCell::<1, 1> {
+                input_weights: &[[[0]]; 4],
+                recurrent_weights: &[[[0]]; 4],
+                biases: &[[0]; 4],
+                input_zero_point: 0,
+                hidden_zero_point: 0,
+                cell_zero_point: 50 * sign,
+                input_to_lut_multiplier: [0; 4],
+                input_to_lut_shift: [0; 4],
+                recurrent_to_lut_multiplier: [0; 4],
+                recurrent_to_lut_shift: [0; 4],
+                sigmoid_lut: &open,
+                tanh_lut: &tanh,
+                f_times_c_multiplier: keeps,
+                f_times_c_shift: RAIL.1,
+                i_times_g_multiplier: RAIL.0,
+                i_times_g_shift: RAIL.1,
+                cell_qmin: -128,
+                cell_qmax: 127,
+                cell_to_tanh_multiplier: 0,
+                cell_to_tanh_shift: 0,
+                tanh_cell_lut: &open,
+                output_requantizer: Requantizer {
+                    multiplier: 0,
+                    shift: 0,
+                    zero_point: 0,
+                    qmin: -128,
+                    qmax: 127,
+                },
+            }
+            .forward(&[0], &mut h, &mut c);
+            assert_eq!(c, [end], "LSTM cell state");
+
+            // The GRU's z half open (0: 1 - z = 128, z = 128), so both terms
+            // count; r * h at the rail comes back through R_n.
+            let half = [0i8; LUT_SIZE];
+            let identity: [i8; LUT_SIZE] = core::array::from_fn(|i| (i as i32 - 128) as i8);
+            let mut h = [100 * sign];
+            QGruCell {
+                input_weights: &[[[0]]; 3],
+                recurrent_weights: &[[[0]], [[0]], [[127]]],
+                biases: &[[0]; 3],
+                input_zero_point: 0,
+                hidden_zero_point: 50 * sign,
+                input_to_lut_multiplier: [0; 3],
+                input_to_lut_shift: [0; 3],
+                recurrent_to_lut_multiplier: [HALF; 3],
+                recurrent_to_lut_shift: [0; 3],
+                sigmoid_lut: &half,
+                tanh_lut: &identity,
+                r_times_h_multiplier: RAIL.0,
+                r_times_h_shift: RAIL.1,
+                one_minus_z_times_n_multiplier: RAIL.0,
+                one_minus_z_times_n_shift: RAIL.1,
+                z_times_h_multiplier: keeps,
+                z_times_h_shift: RAIL.1,
+                output_qmin: -128,
+                output_qmax: 127,
+            }
+            .forward(&[0], &mut h);
+            assert_eq!(h, [end], "GRU hidden state");
+        }
+
+        // The sequence LSTM's output beside its zero point.
+        let bias = if sign > 0 { i32::MAX } else { i32::MIN };
+        let (mut h, mut c) = ([0i8], [0i16]);
+        QLstmSequence {
+            input_weights: &[[[0]]; 4],
+            recurrent_weights: &[[[0]]; 4],
+            biases: &[[i32::MAX], [i32::MIN], [bias], [i32::MAX]],
+            input_zero_point: 0,
+            hidden_zero_point: 50 * sign,
+            input_multipliers: [HALF; 4],
+            input_shifts: [14; 4],
+            recurrent_multipliers: [0; 4],
+            recurrent_shifts: [0; 4],
+            forget_cell_multiplier: 0,
+            forget_cell_shift: 0,
+            input_cell_multiplier: HALF,
+            input_cell_shift: 14,
+            cell_tanh_multiplier: 1,
+            cell_tanh_shift: 0,
+            output_multiplier: RAIL.0,
+            output_shift: RAIL.1,
+            cell_clip: 0,
+        }
+        .step(&[0], &mut h, &mut c);
+        assert_eq!(h, [end], "sequence LSTM output");
+    }
+}
+
+#[test]
+fn int16_layers() {
+    const RQ: int16x8::Requantizer = int16x8::Requantizer {
+        multiplier: 1 << 30,
+        shift: 31,
+        zero_point: 0,
+        qmin: -32768,
+        qmax: 32767,
+    };
+    for (bias, x, want) in [(i64::MAX, 32767, 32767), (i64::MIN, -32768, -32768)] {
+        let dense = int16x8::QDense {
+            weights: &[[127i8; 4]; 1],
+            biases: Some(&[bias]),
+            input_zero_point: 0,
+            requantizer: RQ,
+        };
+        assert_eq!(dense.forward(&[x; 4]), [want]);
+        let dense = int16x8::QDensePerChannel {
+            weights: &[[127i8; 4]; 1],
+            biases: Some(&[bias]),
+            input_zero_point: 0,
+            requantizers: &[RQ],
+        };
+        assert_eq!(dense.forward(&[x; 4]), [want]);
+        // Two filters over two pixels, an odd third, with and without a zero
+        // point (the two kernels), and a window too large for an i32.
+        for zp in [0i16, 5] {
+            let conv = int16x8::QConv2DPerChannel::<2, 1, 1, 3> {
+                weights: &[[[[127i8; 2]; 1]; 1]; 3],
+                biases: Some(&[bias; 3]),
+                input_zero_point: zp,
+                requantizers: &[RQ; 3],
+            };
+            let mut y = [[[0i16; 3]; 3]; 1];
+            conv.forward(&[[[x; 2]; 3]; 1], &mut y);
+            assert_eq!(y, [[[want; 3]; 3]; 1]);
+        }
+        let conv = int16x8::QConv2D::<300, 1, 1, 1> {
+            weights: &[[[[127i8; 300]; 1]; 1]; 1],
+            biases: Some(&[bias]),
+            input_zero_point: 0,
+            requantizer: RQ,
+        };
+        let mut y = [[[0i16; 1]; 1]; 1];
+        conv.forward(&[[[x; 300]; 1]; 1], &mut y);
+        assert_eq!(y, [[[want]]]);
+        let depthwise = int16x8::QDepthwiseConv2D::<2, 2, 2> {
+            weights: &[[[127i8; 2]; 2]; 2],
+            biases: Some(&[bias; 2]),
+            input_zero_point: 0,
+            requantizers: &[RQ; 2],
+        };
+        let mut y = [[[0i16; 2]; 1]; 1];
+        depthwise.forward(&[[[x; 2]; 2]; 2], &mut y);
+        assert_eq!(y, [[[want; 2]]]);
+        let depthwise = int16x8::QDepthwiseConv2D::<1, 17, 17> {
+            weights: &[[[127i8; 17]; 17]; 1],
+            biases: Some(&[bias; 1]),
+            input_zero_point: 0,
+            requantizers: &[RQ; 1],
+        };
+        let mut y = [[[0i16; 1]; 1]; 1];
+        depthwise.forward(&[[[x; 1]; 17]; 17], &mut y);
+        assert_eq!(y, [[[want]]]);
+    }
+    // The table inputs keep their sign for any multiplier and shift.
+    for multiplier in [40_000, 1 << 20, i32::MAX] {
+        for shift in [-1, 0, 8, 31, 99] {
+            // A negative multiplier turns the sign, at the largest product too.
+            assert_eq!(int16x8::sigmoid_int16(-32768, i32::MIN, 31), 16384);
+            for x in [1i16, 300, 32767] {
+                assert!(int16x8::sigmoid_int16(x, multiplier, shift) >= 16384);
+                assert!(int16x8::sigmoid_int16(-x, multiplier, shift) <= 16384);
+                assert!(int16x8::tanh_int16(x, multiplier, shift) >= 0);
+                assert!(int16x8::tanh_int16(-x, multiplier, shift) <= 0);
+            }
+        }
+    }
+}

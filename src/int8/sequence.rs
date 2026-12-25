@@ -7,7 +7,8 @@
 use super::{dot_with_zero_point, multiply_by_quantized_multiplier};
 use crate::int16x8::{sigmoid_int16, tanh_int16};
 
-// Where the C++ sums would overflow `i32` (outside its contract), these wrap.
+// Where the C++ sums would overflow `i32` (outside its contract), these are held
+// at the ends of the range, but for `QSvdf`'s, which wrap as TFLite Micro's do.
 
 mod sealed {
     pub trait Sealed {}
@@ -186,7 +187,7 @@ impl<const IN: usize, const HID: usize> QLstmSequence<'_, IN, HID> {
             .enumerate()
         {
             for (out, ((wx, wh), &bias)) in gate.iter_mut().zip(wx.iter().zip(wh).zip(biases)) {
-                let acc_x = bias.wrapping_add(dot_with_zero_point(x, wx, self.input_zero_point));
+                let acc_x = bias.saturating_add(dot_with_zero_point(x, wx, self.input_zero_point));
                 let acc_h = dot_with_zero_point(hidden, wh, self.hidden_zero_point);
                 let pre = clamp16(
                     clamp16(multiply_by_quantized_multiplier(acc_x, im, is))
@@ -242,7 +243,7 @@ impl<const IN: usize, const HID: usize> QLstmSequence<'_, IN, HID> {
                 self.cell_tanh_multiplier,
                 self.cell_tanh_shift,
             ));
-            let out = hidden_zero_point.wrapping_add(multiply_by_quantized_multiplier(
+            let out = hidden_zero_point.saturating_add(multiply_by_quantized_multiplier(
                 o_gate.wrapping_mul(t),
                 self.output_multiplier,
                 self.output_shift,

@@ -193,7 +193,8 @@ impl<
                     .zip(self.requantizers);
                 for (f, ((out, filter), rq)) in filters.enumerate() {
                     let channel0 = (f / filters_per_group) * GC;
-                    let mut acc = self.biases.map_or(0, |b| b.get(f).copied().unwrap_or(0));
+                    let bias = self.biases.map_or(0, |b| b.get(f).copied().unwrap_or(0));
+                    let mut acc = 0i32;
                     for (kh, taps) in filter.iter().enumerate() {
                         for (kw, w) in taps.iter().enumerate() {
                             let x = tap(input, oh * SH + kh * DH, ow * SW + kw * DW, PT, PL)
@@ -204,7 +205,7 @@ impl<
                             }
                         }
                     }
-                    *out = rq.apply(acc);
+                    *out = rq.apply(bias.saturating_add(acc));
                 }
             }
         }
@@ -318,7 +319,8 @@ impl<
                     .zip(self.weights)
                     .zip(self.requantizers);
                 for (f, ((out, filter), rq)) in filters.enumerate() {
-                    let mut acc = self.biases.map_or(0, |b| b.get(f).copied().unwrap_or(0));
+                    let bias = self.biases.map_or(0, |b| b.get(f).copied().unwrap_or(0));
+                    let mut acc = 0i32;
                     for (ky, taps) in filter.iter().enumerate() {
                         let Some(row) = source(oy, PT, ky, SH, H).and_then(|iy| input.get(iy))
                         else {
@@ -330,7 +332,7 @@ impl<
                             }
                         }
                     }
-                    *out = rq.apply(acc);
+                    *out = rq.apply(bias.saturating_add(acc));
                 }
             }
         }

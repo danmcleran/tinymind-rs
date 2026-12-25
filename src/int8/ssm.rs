@@ -40,11 +40,12 @@ impl<const C: usize> SsmCoefficients<C> {
 /// and stores `y` plus the output zero point, clamped to `[qmin, qmax]`.
 /// The state is one `i32` per channel at the calibrated state scale,
 /// whatever the sequence length, so a stream of any length runs in `O(C)`
-/// memory. `a` is dimensionless and must stay below 1 in magnitude for the
-/// recurrence to be stable; `b`, `c` and `d` fold the scale ratios in.
+/// memory. `a` is dimensionless; `b`, `c` and `d` fold the scale ratios in.
 ///
-/// Sums wrap where the C++ would overflow `int32` (undefined behaviour
-/// there): stable coefficients keep the state far from that.
+/// Sums are held at the ends of `i32`, where the C++ would overflow `int32`
+/// (undefined behaviour there). The recurrence is stable for `a` below 1 in
+/// magnitude; at 1 or above, the state grows to the end of the range and stays
+/// there, with its sign.
 ///
 /// ```
 /// use tinymind::int8::{QStateSpace1D, SsmCoefficients};
@@ -188,13 +189,13 @@ impl<const C: usize> Core<'_, C> {
             let xv = i32::from(xq) - in_zp;
             let a_term = self.a.apply(c, *s);
             let b_term = self.b.apply(c, xv);
-            *s = a_term.wrapping_add(gate(c, xv, b_term));
+            *s = a_term.saturating_add(gate(c, xv, b_term));
             let mut acc = self.c.apply(c, *s);
             if let Some(d) = self.d {
-                acc = acc.wrapping_add(d.apply(c, xv));
+                acc = acc.saturating_add(d.apply(c, xv));
             }
             // Two ifs, as the C++: `clamp` panics when qmin > qmax.
-            let mut v = acc.wrapping_add(out_zp);
+            let mut v = acc.saturating_add(out_zp);
             if v < lo {
                 v = lo;
             }
@@ -262,7 +263,11 @@ impl<const C: usize> QSelectiveStateSpace1D<'_, C> {
         self.core().step(x, state, y, |c, xv, b_term| {
             let bias = self.gate_bias.get(c).copied().unwrap_or(0);
             // Constant bounds, 0 <= GATE_ONE: `clamp` cannot panic here.
-            let g = self.gate.apply(c, xv).wrapping_add(bias).clamp(0, GATE_ONE);
+            let g = self
+                .gate
+                .apply(c, xv)
+                .saturating_add(bias)
+                .clamp(0, GATE_ONE);
             // |gated| <= |b_term|: the narrowing cannot lose bits.
             ((i64::from(b_term) * i64::from(g) + (1 << (GATE_FRAC_BITS - 1))) >> GATE_FRAC_BITS)
                 as i32

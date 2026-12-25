@@ -386,8 +386,10 @@
 //! does, until 2026-12-16; it now rounds once by default, so some outputs
 //! differ from it unless it is built with `TFLITE_SINGLE_ROUNDING=0`. Where the
 //! C++ would hit undefined behaviour (a bias that takes an `i32` sum past its
-//! range, a shift out of its documented range), this port wraps or clamps
-//! instead, so every function is total and none panics. A layer whose sums could
+//! range, a shift out of its documented range), this port holds the sum at the
+//! end of the range and clamps the shift instead, so every function is total
+//! and none panics. ([`QSvdf`]'s sum over its history is the exception: it wraps,
+//! as TFLite Micro's does.) A layer whose sums could
 //! overflow by their length alone does not compile: at most 65,793 products of a
 //! weight and an input per sum.
 
@@ -738,6 +740,24 @@ pub(crate) const fn weight_sum_fits(sizes: &[usize]) -> bool {
     products <= (i32::MAX / (128 * 255)) as usize
 }
 
+/// A layer's output sum, `bias` plus the weight sum, held at the ends of
+/// `i32`: `total` is the same sum, but wrapped. The weight sum on its own
+/// always fits (see [`weight_sum_fits`]), so it is what `total` differs from
+/// `bias` by, and only adding a very large bias can leave the range.
+#[inline]
+pub(crate) fn held_total(total: i32, bias: i32) -> i32 {
+    bias.saturating_add(total.wrapping_sub(bias))
+}
+
+/// Whether `bias` plus any sum of `products` weight products fits an `i32`, so
+/// that the total needs no [`held_total`]. True of every bias a converted
+/// model has in practice; one test per filter instead of one per output.
+#[inline]
+pub(crate) fn bias_never_overflows(bias: i32, products: usize) -> bool {
+    let largest = products.saturating_mul(128 * 255).min(i32::MAX as usize) as u32;
+    bias.unsigned_abs() <= i32::MAX as u32 - largest
+}
+
 /// `sum_i w[i] * (x[i] - zero_point)` in `i32` (C++
 /// `dotProductWithZeroPoint`, scalar path), for no more products than always
 /// fit.
@@ -795,10 +815,9 @@ pub(crate) fn dense_outputs<const FOUR: bool, const IN: usize, const OUT: usize>
         let mut rows4 = rows.chunks_exact(4);
         for (out4, w) in (&mut outs4).zip(&mut rows4) {
             if let [w0, w1, w2, w3] = w {
-                let biases4 = [bias(o), bias(o + 1), bias(o + 2), bias(o + 3)];
-                let sums = dot_rows4(input, [w0, w1, w2, w3], zero_point, biases4);
+                let sums = dot_rows4(input, [w0, w1, w2, w3], zero_point);
                 for (out, sum) in out4.iter_mut().zip(sums) {
-                    *out = requantize(o, sum);
+                    *out = requantize(o, bias(o).saturating_add(sum));
                     o += 1;
                 }
             }
@@ -808,23 +827,17 @@ pub(crate) fn dense_outputs<const FOUR: bool, const IN: usize, const OUT: usize>
     }
     for (out, row) in outs.iter_mut().zip(rows) {
         let sum = dot_with_zero_point(input, row, zero_point);
-        *out = requantize(o, bias(o).wrapping_add(sum));
+        *out = requantize(o, bias(o).saturating_add(sum));
         o += 1;
     }
     output
 }
 
-/// `start` plus the [`dot_with_zero_point`] of `x` with each of four weight
-/// rows (C++ `DotRows4`).
+/// The [`dot_with_zero_point`] of `x` with each of four weight rows (C++ `DotRows4`).
 #[inline(always)]
-pub(crate) fn dot_rows4<const N: usize>(
-    x: &[i8; N],
-    w: [&[i8; N]; 4],
-    zero_point: i8,
-    start: [i32; 4],
-) -> [i32; 4] {
+pub(crate) fn dot_rows4<const N: usize>(x: &[i8; N], w: [&[i8; N]; 4], zero_point: i8) -> [i32; 4] {
     let [w0, w1, w2, w3] = w;
-    let [mut a0, mut a1, mut a2, mut a3] = start;
+    let [mut a0, mut a1, mut a2, mut a3] = [0i32; 4];
     for ((((&x, &w0), &w1), &w2), &w3) in x.iter().zip(w0).zip(w1).zip(w2).zip(w3) {
         let x = i32::from(x) - i32::from(zero_point);
         a0 = a0.wrapping_add(i32::from(w0) * x);

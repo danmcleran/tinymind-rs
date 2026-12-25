@@ -5,7 +5,8 @@ use super::{
     LUT_SIZE, Requantizer, apply_lut, dot_with_zero_point, multiply_by_quantized_multiplier,
 };
 
-// Where the C++ sums would overflow `i32` (outside its contract), these wrap.
+// Where the C++ sums would overflow `i32` (outside its contract), these are held
+// at the ends of the range.
 
 /// Zero point of the sigmoid LUTs' output grid, scale 1/256: -128 stands for 0.
 const SIGMOID_ZERO_POINT: i32 = -128;
@@ -66,7 +67,9 @@ fn gate_preactivations<const IN: usize, const HID: usize>(
         let r_in = multiply_by_quantized_multiplier(acc_in, input_rescale.0, input_rescale.1);
         let r_rec =
             multiply_by_quantized_multiplier(acc_rec, recurrent_rescale.0, recurrent_rescale.1);
-        *out = saturate_i8(r_in.wrapping_add(r_rec).wrapping_add(bias));
+        // Three terms that can each be at the end of `i32`: exact in `i64`.
+        let pre_activation = i64::from(r_in) + i64::from(r_rec) + i64::from(bias);
+        *out = pre_activation.clamp(-128, 127) as i8;
     }
     pre
 }
@@ -233,7 +236,7 @@ impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C
                 self.i_times_g_multiplier,
                 self.i_times_g_shift,
             );
-            let mut c_new = scaled_fc.wrapping_add(scaled_ig).wrapping_add(cell_zp);
+            let mut c_new = scaled_fc.saturating_add(scaled_ig).saturating_add(cell_zp);
             // Two tests, as in the C++: with qmin > qmax the result is qmax.
             if c_new < cell_lo {
                 c_new = cell_lo;
@@ -387,7 +390,7 @@ impl<const IN: usize, const HID: usize> QGruCell<'_, IN, HID> {
                 self.r_times_h_multiplier,
                 self.r_times_h_shift,
             );
-            *out = saturate_i8(scaled.wrapping_add(h_zp));
+            *out = saturate_i8(scaled.saturating_add(h_zp));
         }
         let n = gate(2, &rh).map(|p| apply_lut(p, self.tanh_lut));
 
@@ -407,7 +410,7 @@ impl<const IN: usize, const HID: usize> QGruCell<'_, IN, HID> {
                 self.z_times_h_multiplier,
                 self.z_times_h_shift,
             );
-            let mut h_new = scaled_a.wrapping_add(scaled_b).wrapping_add(h_zp);
+            let mut h_new = scaled_a.saturating_add(scaled_b).saturating_add(h_zp);
             if h_new < lo {
                 h_new = lo;
             }

@@ -145,7 +145,7 @@ impl<const IN: usize, const OUT: usize, const PACKED: usize> QDenseInt4<'_, IN, 
         let mut out = [0i8; OUT];
         for (o, (y, rq)) in out.iter_mut().zip(self.requantizers).enumerate() {
             let bias = self.biases.and_then(|b| b.get(o)).copied().unwrap_or(0);
-            *y = rq.apply(bias.wrapping_add(dot_int4(input, self.weights, o * IN, zp)));
+            *y = rq.apply(bias.saturating_add(dot_int4(input, self.weights, o * IN, zp)));
         }
         out
     }
@@ -273,7 +273,8 @@ impl<
         for (oh, row) in output.iter_mut().enumerate() {
             for (ow, pixel) in row.iter_mut().enumerate() {
                 for (f, (y, rq)) in pixel.iter_mut().zip(self.requantizers).enumerate() {
-                    let mut acc = self.biases.and_then(|b| b.get(f)).copied().unwrap_or(0);
+                    let bias = self.biases.and_then(|b| b.get(f)).copied().unwrap_or(0);
+                    let mut acc = 0i32;
                     let mut k = f * KH * KW * C;
                     for kh in 0..KH {
                         for kw in 0..KW {
@@ -287,7 +288,7 @@ impl<
                             }
                         }
                     }
-                    *y = rq.apply(acc);
+                    *y = rq.apply(bias.saturating_add(acc));
                 }
             }
         }
@@ -404,7 +405,8 @@ impl<
         for (oh, row) in output.iter_mut().enumerate() {
             for (ow, pixel) in row.iter_mut().enumerate() {
                 for (c, (y, rq)) in pixel.iter_mut().zip(self.requantizers).enumerate() {
-                    let mut acc = self.biases.and_then(|b| b.get(c)).copied().unwrap_or(0);
+                    let bias = self.biases.and_then(|b| b.get(c)).copied().unwrap_or(0);
+                    let mut acc = 0i32;
                     for kh in 0..KH {
                         for kw in 0..KW {
                             if let Some(x) = tap(input, oh * SH + kh, ow * SW + kw, PT, PL) {
@@ -414,7 +416,7 @@ impl<
                             }
                         }
                     }
-                    *y = rq.apply(acc);
+                    *y = rq.apply(bias.saturating_add(acc));
                 }
             }
         }

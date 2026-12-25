@@ -394,7 +394,7 @@ impl<const IN: usize, const OUT: usize> QDense<'_, IN, OUT> {
         for (o, (y, w)) in out.iter_mut().zip(self.weights).enumerate() {
             *y = self
                 .requantizer
-                .apply(bias_of(self.biases, o).wrapping_add(dot(input, w, zp)));
+                .apply(bias_of(self.biases, o).saturating_add(dot(input, w, zp)));
         }
         out
     }
@@ -425,7 +425,7 @@ impl<const IN: usize, const OUT: usize> QDensePerChannel<'_, IN, OUT> {
             .zip(self.requantizers)
             .enumerate()
         {
-            *y = rq.apply(bias_of(self.biases, o).wrapping_add(dot(input, w, zp)));
+            *y = rq.apply(bias_of(self.biases, o).saturating_add(dot(input, w, zp)));
         }
         out
     }
@@ -506,12 +506,12 @@ fn conv2d<
                     let [a00, a01, a10, a11] = dot2x2_zp0(x0, x1, w0, w1);
                     let (b0, b1) = (bias_of(biases, f0), bias_of(biases, f1));
                     if let Some([y00, y01]) = pixel0.get_mut(f0..f0 + 2) {
-                        *y00 = requantize(f0, b0.wrapping_add(i64::from(a00)));
-                        *y01 = requantize(f1, b1.wrapping_add(i64::from(a10)));
+                        *y00 = requantize(f0, b0.saturating_add(i64::from(a00)));
+                        *y01 = requantize(f1, b1.saturating_add(i64::from(a10)));
                     }
                     if let Some([y10, y11]) = pixel1.get_mut(f0..f0 + 2) {
-                        *y10 = requantize(f0, b0.wrapping_add(i64::from(a01)));
-                        *y11 = requantize(f1, b1.wrapping_add(i64::from(a11)));
+                        *y10 = requantize(f0, b0.saturating_add(i64::from(a01)));
+                        *y11 = requantize(f1, b1.saturating_add(i64::from(a11)));
                     }
                 }
                 // An odd last filter, one pixel at a time.
@@ -522,8 +522,8 @@ fn conv2d<
                     {
                         let w = w.as_flattened().as_flattened();
                         let b = bias_of(biases, f);
-                        *y0 = requantize(f, b.wrapping_add(i64::from(dot32_zp0(x0, w))));
-                        *y1 = requantize(f, b.wrapping_add(i64::from(dot32_zp0(x1, w))));
+                        *y0 = requantize(f, b.saturating_add(i64::from(dot32_zp0(x0, w))));
+                        *y1 = requantize(f, b.saturating_add(i64::from(dot32_zp0(x1, w))));
                     }
                 }
             }
@@ -538,7 +538,7 @@ fn conv2d<
                     } else {
                         dot32(window, w, zp)
                     };
-                    *y = requantize(f, bias_of(biases, f).wrapping_add(i64::from(sum)));
+                    *y = requantize(f, bias_of(biases, f).saturating_add(i64::from(sum)));
                 }
             }
         }
@@ -548,7 +548,7 @@ fn conv2d<
     for (oh, row) in output.iter_mut().enumerate() {
         for (ow, pixel) in row.iter_mut().enumerate() {
             for (f, (y, filter)) in pixel.iter_mut().zip(weights).enumerate() {
-                let mut acc = bias_of(biases, f);
+                let mut acc = 0i64;
                 for (kh, taps) in filter.iter().enumerate() {
                     for (kw, w) in taps.iter().enumerate() {
                         if let Some(x) =
@@ -558,7 +558,7 @@ fn conv2d<
                         }
                     }
                 }
-                *y = requantize(f, acc);
+                *y = requantize(f, bias_of(biases, f).saturating_add(acc));
             }
         }
     }
@@ -737,7 +737,7 @@ impl<
                         .zip(self.requantizers)
                         .enumerate()
                     {
-                        *y = rq.apply(bias_of(self.biases, c).wrapping_add(i64::from(sum)));
+                        *y = rq.apply(bias_of(self.biases, c).saturating_add(i64::from(sum)));
                     }
                 }
             }
@@ -751,7 +751,7 @@ impl<
                     .zip(self.requantizers)
                     .enumerate()
                 {
-                    let mut acc = bias_of(self.biases, c);
+                    let mut acc = 0i64;
                     // A window of at most SUM32_TERMS taps sums in i32
                     // (exactly); a larger one adds each tap to the i64.
                     let mut window = 0i32;
@@ -768,7 +768,8 @@ impl<
                             }
                         }
                     }
-                    *y = rq.apply(acc.wrapping_add(i64::from(window)));
+                    let sum = acc.wrapping_add(i64::from(window));
+                    *y = rq.apply(bias_of(self.biases, c).saturating_add(sum));
                 }
             }
         }
@@ -1315,14 +1316,16 @@ pub fn apply_lut(x: i16, lut: &[i16; LUT_SIZE]) -> i16 {
 /// The rescaled input of [`sigmoid_int16`] and [`tanh_int16`] (C++
 /// `detail::sigmoidInt16Input`): `x * multiplier`, rounded half up and
 /// shifted right by `shift`. TFLite Micro's domain is `multiplier` in
-/// `1..=32767` and `shift` in `0..=30`; outside it the product wraps and the
-/// shift is clamped to `0..=31`, so the function is total.
+/// `1..=32767` and `shift` in `0..=30`; outside it the multiplier is clamped to
+/// `i16` and the shift to `0..=31`, so that the result is defined and keeps its
+/// sign.
 #[inline]
 fn sigmoid_int16_input(x: i16, multiplier: i32, shift: i32) -> i32 {
     let shift = shift.clamp(0, 31) as u32;
+    let multiplier = multiplier.clamp(-32768, 32767);
     let round = if shift > 0 { 1i32 << (shift - 1) } else { 0 };
     // `>>` on i32 is arithmetic: the floor the C++ writes out by hand.
-    i32::from(x).wrapping_mul(multiplier).wrapping_add(round) >> shift
+    (i32::from(x) * multiplier).saturating_add(round) >> shift
 }
 
 /// int16 sigmoid, bit-exact with TFLite Micro's int16 LOGISTIC
