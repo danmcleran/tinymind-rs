@@ -223,6 +223,16 @@ jobs:
             joblib==1.6.0 threadpoolctl==3.8.0 xgboost-cpu==3.4.1 lightgbm==4.7.0 \
             tflite==2.18.0 flatbuffers==25.12.19 ai-edge-litert==2.3.0 \
             onnx==1.23.2 protobuf==7.36.2 ml_dtypes==0.6.0
+      # The models that mlperf.py downloads, so that a run seldom depends on the
+      # server that has them. mlperf.py checks their SHA-256 on every use and
+      # replaces a file that is not the pinned one, so an older set is fine too.
+      - name: Restore the downloaded models
+        id: models
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tinymind-rs/target/tflite-models
+          key: tflite-models-${{ hashFiles('tinymind-rs/tools/import_tflite/mlperf.py') }}
+          restore-keys: tflite-models-
       - name: Byte-compare the C++ and Rust outputs
         env:
           TINYMIND_DIR: ${{ github.workspace }}/tinymind
@@ -278,6 +288,12 @@ jobs:
               if grep -q '^warning' build.log; then exit 1; fi
             done
           done
+      - name: Save the downloaded models
+        if: steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: tinymind-rs/target/tflite-models
+          key: ${{ steps.models.outputs.cache-primary-key }}
       # The same images on QEMU's Cortex-M4 and Cortex-M0 (the boards'
       # instruction sets), at opt-level 3, s and z: every workload's hash must
       # match, as on the boards. Correctness only; QEMU does not model cycles.
