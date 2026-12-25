@@ -17,12 +17,23 @@ if [ "$HEAD" != "$REF" ]; then
 fi
 
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
 CXXFLAGS=(-O2 -Wall -Wextra -Werror -Wpedantic -DTINYMIND_ENABLE_OSTREAMS=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_HOSTED_IO=1 -DTINYMIND_ENABLE_HOSTED_RAND=1)
 
+# Needs a Python with numpy (PYTHON, default python3), e.g. a venv.
+PYTHON="${PYTHON:-python3}"
+if ! "$PYTHON" -c "import numpy, sklearn" 2>/dev/null; then
+  echo "the importer checks need numpy and scikit-learn: set PYTHON to a Python that has them (e.g. a venv)" >&2
+  exit 1
+fi
+
 (cd "$ROOT" && cargo build --release --examples --features std)
 
+# The comparisons below are in four groups (group_1 to group_4) that run at the
+# same time; each takes about as long as the others on CI's 4 cores. A section
+# must not use files or variables of a section in another group, nor build the
+# examples again: they are built above, once.
 status=0
 identical=0
 # One passed comparison: report it and count it (the docs quote the count).
@@ -30,6 +41,7 @@ same() {
   echo "IDENTICAL  $*"
   identical=$((identical + 1))
 }
+group_1() {
 # Each format: the Rust --format value, the Q-format bit count for xornet.h, and
 # the tinymind table macros it needs.
 for spec in "q16.16 16 16_16" "q8.8 8 8_8"; do
@@ -917,6 +929,9 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test softmax_s
   && same "softmax Rust vs tests/golden/softmax" \
   || { echo "DIFFERENT  softmax Rust vs tests/golden/softmax"; status=1; }
 
+}
+
+group_2() {
 echo "== fft"
 # tinymind's QFFT1D and buildQFFTTwiddles over lengths 2 to 1024;
 # tests/fft_sweep.rs checks the Rust layer against the committed golden, so the
@@ -1550,12 +1565,6 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test kws_int8_
   || { echo "DIFFERENT  kws_int8 Rust vs tests/golden/kws_int8"; status=1; }
 
 echo "== imported_mlp (PyTorch importer)"
-# Needs a Python with numpy (PYTHON, default python3), e.g. a venv.
-PYTHON="${PYTHON:-python3}"
-if ! "$PYTHON" -c "import numpy, sklearn" 2>/dev/null; then
-  echo "the importer checks need numpy and scikit-learn: set PYTHON to a Python that has them (e.g. a venv)" >&2
-  exit 1
-fi
 export TINYMIND_DIR
 mkdir -p "$TMP/imported"
 # Same example model through tinymind's importer -> weights.hpp -> tinymind's C++ runtime.
@@ -1873,6 +1882,9 @@ else
   status=1
 fi
 
+}
+
+group_3() {
 echo "== onnx_digits_int8 (ONNX importer, arena-planned models)"
 # tinymind's example runs the models its train.py generated (model.hpp,
 # model_int4.hpp, model_palette.hpp, model_int16x8.hpp, and model_blob.hpp
@@ -1991,7 +2003,7 @@ echo "== int8_on_device_training (ONNX importer, trainable models)"
 # method, f32 and q12.20 deltas); ours runs the modules
 # tools/import_onnx/example_training.py generates from the same .onnx file.
 # The whole experiment runs on both sides (about two minutes each in
-# release): every output file must be byte-identical. Flags from its
+# release, at the same time): every output file must be byte-identical. Flags from its
 # Makefile's release target, plus -ffp-contract=off (the sensor shift and
 # the softmax deltas are float arithmetic). The C++ reads both data files
 # from ../../optical_digits, relative to where it runs.
@@ -2002,10 +2014,12 @@ g++ -g -O3 -ffp-contract=off -Wall -Wextra -Werror -Wpedantic -o "$TMP/odt/int8_
   "$TINYMIND_DIR/examples/int8_on_device_training/int8_on_device_training.cpp" \
   -I"$TINYMIND_DIR/examples/int8_on_device_training" -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" \
   -I"$TINYMIND_DIR/include" -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1
-(cd "$TMP/odt/run/cpp" && ../../int8_on_device_training > stdout.txt)
+(cd "$TMP/odt/run/cpp" && ../../int8_on_device_training > stdout.txt) &
+odt_cpp=$!
 "$ROOT/target/release/examples/int8_on_device_training" "$TMP/odt/rust" \
   "$TINYMIND_DIR/examples/optical_digits/optdigits.tra" "$TINYMIND_DIR/examples/optical_digits/optdigits.tes" \
   > "$TMP/odt/rust/stdout.txt"
+wait "$odt_cpp"
 for f in stdout.txt int8_on_device_training.csv int8_on_device_training_summary.csv \
          int8_on_device_training_memory.csv; do
   if cmp -s "$TMP/odt/run/cpp/$f" "$TMP/odt/rust/$f"; then
@@ -2032,6 +2046,9 @@ else
   status=1
 fi
 
+}
+
+group_4() {
 echo "== tflite_digits_int8 (TFLite importer)"
 # tinymind's example runs the model.hpp its train.py generated from the
 # .tflite file it commits; ours runs the module
@@ -2582,6 +2599,34 @@ else
   echo "DIFFERENT  tree importer parity"
   status=1
 fi
+
+}
+
+# Run the groups at the same time, each with its own counts and its output in a
+# file, and print the outputs in order. A group that stops early leaves no
+# result, which fails the run.
+run_group() {
+  "group_$1"
+  echo "$status $identical" > "$TMP/group$1.result"
+}
+pids=()
+for g in 1 2 3 4; do
+  run_group "$g" > "$TMP/group$g.log" 2>&1 &
+  pids+=($!)
+done
+for g in 1 2 3 4; do
+  rc=0
+  wait "${pids[g - 1]}" || rc=$?
+  cat "$TMP/group$g.log"
+  if [ "$rc" -ne 0 ] || [ ! -f "$TMP/group$g.result" ]; then
+    echo "group $g of the comparison stopped early (exit status $rc)" >&2
+    status=1
+    continue
+  fi
+  read -r group_status group_identical < "$TMP/group$g.result"
+  [ "$group_status" -eq 0 ] || status=1
+  identical=$((identical + group_identical))
+done
 
 if [ -n "${KEEP_CPP_OUTPUT:-}" ]; then
   # For refreshing goldens: tests/golden must come from the C++ build.
