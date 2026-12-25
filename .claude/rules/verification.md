@@ -113,8 +113,8 @@ The goldens only prove the paths the examples execute. For the arithmetic:
 - **QEMU** (2026-11-11): `scripts/qemu-bench.sh` runs the bench/ workloads on
   QEMU `mps2-an386` (Cortex-M4) and `microbit` (Cortex-M0 = the M0+'s ARMv6-M),
   opt 3/s/z, boards `qemu-m4`/`qemu-m0` in bench/src/board.rs (semihosting
-  output and exit; `cycles()` is 0), in CI's `cpp-equivalence` job after the
-  bench build. Workload `sweeps` (bench/src/sweeps.rs, 2026-11-11) runs the
+  output and exit; `cycles()` is 0), in CI's `bench-qemu` job after the
+  bench build (part of `cpp-equivalence` until 2026-12-25). Workload `sweeps` (bench/src/sweeps.rs, 2026-11-11) runs the
   conv, lstm, tree and qlearn sweeps and the oracle on the device: their bodies
   moved to `tests/sweeps/*.rs` (no_std, no alloc; `#[path]`-included by the
   host tests and bench), output streamed into an `Expect` sink compared with

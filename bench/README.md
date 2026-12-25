@@ -1446,7 +1446,7 @@ instructions as the L031's M0+), at opt-level 3, s and z, with the boards
 `qemu-m4` and `qemu-m0` (`src/board.rs`: output and exit through semihosting).
 A run fails on a panic, a missing end marker or any `*match=0`. QEMU does not
 model cycles, so every timing reads 0: this checks correctness, on Arm code,
-on every pull request (CI's `cpp-equivalence` job); timings need the boards.
+on every pull request (CI's `bench-qemu` job); timings need the boards.
 `CORES=m4 OPTS=3 WORKLOADS="mlp kws" scripts/qemu-bench.sh` runs a subset.
 
 The `sweeps` workload (`src/sweeps.rs`) runs every test sweep under
