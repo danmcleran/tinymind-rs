@@ -1796,3 +1796,13 @@ Test-time adaptation samples the same sums (`accumulate`), so it holds them too.
 parameters; each saturation, and each call and test of the large-bias paths, was
 put back to wrapping and failed it
 (`dequantize_score` fails its unit test).
+
+Host-built values, same file, same day: `QReconstructionError`'s multiplier,
+`QSoftmax`'s shift, the temporal combiner's features and zero points,
+`lround_i32` and `quantize_gate_biases`, `QGbdt`'s scores (its unit test).
+`QGaussianAnomaly`'s offset needs nothing: a difference that wraps is still past
+the cap (Kani: `full_gaussian_score_rounds_and_caps`, any offset). Left as the
+C++ defines them, until it changes (reported 2026-12-25): `QFft1D::inverse`
+negates -32768 to itself, `fomo_to_pixels` wraps in `u32`, and
+`QKMeansAnomalyTrainer`'s sums and counts wrap after 2^32 samples (fewer with
+many features).

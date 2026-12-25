@@ -48,6 +48,20 @@ break the API).
   Small dense layers take up to 5% more cycles on the boards and most models
   about 1%; an image grows by up to 4 KB on a Cortex-M4F and about 1 KB on a
   Cortex-M0+.
+- Parameters and tables outside their documented range, where a value wrapped.
+  Values in range give the same results as before.
+  - `tree::QGbdt` holds a class score at the ends of the `i32` range.
+  - `int8::QReconstructionError` takes a `multiplier` outside `1..=2^23` as the
+    nearer end. An anomaly could get a low score.
+  - `int8::QSoftmax` gives probability 0 to a logit that an `input_left_shift`
+    above 23 takes out of range.
+  - `int8::uncertainty`: `QTemporalUncertainty::logit_q12` takes a feature above
+    65536 (1 in Q16) as 65536, and a zero point beyond 2<sup>20</sup> counts as
+    2<sup>20</sup>. `cosine_drift_q16` does not compile for more than
+    2<sup>20</sup> values.
+  - `int8::calibration`: `quantize_gate_biases`, `quantize_layer_norm_beta`,
+    `build_selective_gate_params` and the batch normalization builders turn a
+    bias beyond the `i32` range into the end of the range on its side.
 - The int8 softmax attention layers (`QAttentionSoftmax1D`,
   `QCausalAttentionSoftmax1D`, `QCrossAttentionSoftmax1D`) with a projection
   wider than 33,025. The sum behind a score could wrap, and the best match then

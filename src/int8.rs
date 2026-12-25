@@ -1084,11 +1084,14 @@ impl QSoftmax {
         const { assert!(N > 0 && N < 512, "QSoftmax needs 1 to 511 logits per row") };
         const ACCUMULATION_INTEGER_BITS: i32 = 12;
 
-        // Out of its documented range the shift is clamped and the scaled
-        // difference wraps (the C++ would be undefined there); in range,
-        // `diff * 2^shift` cannot overflow for any `diff >= diff_min` from
-        // `calibration::build_softmax`.
+        // Out of its documented range the shift is clamped (the C++ would be
+        // undefined there). A difference that the shift takes out of `i32` is
+        // below -16 once multiplied (a normalized multiplier is at least 1/2),
+        // so its exponential rounds to 0 in Q12.19: it counts as below
+        // `diff_min`, which from `calibration::build_softmax` is never lower
+        // than this limit.
         let left_shift = self.input_left_shift.clamp(0, 31) as u32;
+        let diff_min = self.diff_min.max(-(i32::MAX >> left_shift));
         let exp_of = |diff: i32| {
             let scaled = saturating_rounding_doubling_high_mul(
                 diff.wrapping_mul(1 << left_shift),
@@ -1104,7 +1107,7 @@ impl QSoftmax {
         let mut sum_of_exps: i32 = 0;
         for &x in input {
             let diff = i32::from(x) - max;
-            if diff >= self.diff_min {
+            if diff >= diff_min {
                 sum_of_exps = sum_of_exps.wrapping_add(rounding_divide_by_pot(
                     exp_of(diff),
                     ACCUMULATION_INTEGER_BITS,
@@ -1126,7 +1129,7 @@ impl QSoftmax {
         let mut output = [-128i8; N];
         for (out, &x) in output.iter_mut().zip(input) {
             let diff = i32::from(x) - max;
-            if diff >= self.diff_min {
+            if diff >= diff_min {
                 // exponent >= 3, so the rounded value is within +-2^28.
                 let q = rounding_divide_by_pot(
                     saturating_rounding_doubling_high_mul(shifted_scale, exp_of(diff)),
