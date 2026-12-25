@@ -43,11 +43,22 @@ break the API).
   layers, addition, subtraction and the Q-format bridges included). Such a value
   could take a sum out of range, where it wrapped, and an output that should
   have been the largest was the smallest. The sum is now held at the end of the
-  range. All other results are unchanged. `QSvdf` and the `int16x8::acc32` layers
-  still wrap, bit for bit as TFLite Micro does.
-  Small dense layers take up to 5% more cycles on the boards and most models
-  about 1%; an image grows by up to 4 KB on a Cortex-M4F and about 1 KB on a
-  Cortex-M0+.
+  range. All other results are unchanged. Small dense layers take up to 5% more
+  cycles on the boards and most models about 1%; an image grows by up to 4 KB on
+  a Cortex-M4F and about 1 KB on a Cortex-M0+.
+- Three values that wrapped because TFLite Micro's do are now held at the end of
+  the range on their side. **Where one of them does not fit, the output now
+  differs from TFLite Micro's**, whose output is wrong there.
+  - A new history entry of `int8::QSvdf` with an `i8` state whose zero point is
+    not 0: with a zero point of -50, a value of -128 was stored as 78 and is now
+    stored as -128. Ordinary models can reach this. The TFLite importer now warns
+    about a model that can.
+  - `int8::QSvdf`'s sum over its history, where it does not fit an `i32`.
+  - The sums of the `int16x8::acc32` layers, likewise. The importer warns about
+    both sums, as before.
+- `int8::QSvdf` ignores `state_zero_point` with an `i16` state, which has none in
+  TFLite. `forward` used the field while `reset` wrote 0, so a value other than 0
+  gave wrong outputs. The importers always write 0.
 - Parameters and tables outside their documented range, where a value wrapped.
   Values in range give the same results as before.
   - `tree::QGbdt` holds a class score at the ends of the `i32` range.

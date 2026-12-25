@@ -1329,6 +1329,24 @@ def pack_palette_indices(indices, bits: int) -> list:
     return list(stream.to_bytes((n + pad) // 8, "big")) if n else []
 
 
+def svdf_entry_can_leave(layer) -> bool:
+    """Whether some input takes a new history entry of an SVDF with an int8
+    state (the rescaled feature product plus the state's zero point) out of
+    the int8 range. The entry is then held at the end of the range; TFLite
+    Micro's wraps."""
+    import numpy as np
+    g = layer.geometry
+    if g["StateBits"] != 8 or g["StateZeroPoint"] == 0:
+        return False
+    feature = np.asarray(layer.weight, dtype=np.int64).reshape(g["NumUnits"] * g["Rank"], -1)
+    x_low, x_high = -128 - layer.input_zp, 127 - layer.input_zp
+    ratio = g["FeatureMultiplier"] / 2.0 ** (31 + g["FeatureShift"])
+    reach = lambda a, b: np.where(feature > 0, feature * a, feature * b).sum(axis=1) * ratio
+    low = np.maximum(-128, np.round(reach(x_low, x_high))) + g["StateZeroPoint"]
+    high = np.minimum(127, np.round(reach(x_high, x_low))) + g["StateZeroPoint"]
+    return bool((low < -128).any() or (high > 127).any())
+
+
 # ----------------------------------------------------------------------------
 # Streaming: one new input frame per call.
 # ----------------------------------------------------------------------------
@@ -1638,13 +1656,14 @@ def check_weighted_sums(layers) -> None:
     TFLite Micro's accumulator overflows there too. The bound comes from the
     layer's own weights, so a larger layer whose weights are small passes.
 
-    A 16x8 layer with an int32 bias also sums in int32, as TFLite Micro does,
-    and 516 full-scale weights reach the limit. Layers past it run correctly
-    on ordinary inputs, so they warn instead.
+    A 16x8 layer with an int32 bias holds its sum at the ends of int32, where
+    TFLite Micro's wraps, and 516 full-scale weights reach them. Layers past it
+    run correctly on ordinary inputs, so they warn instead.
 
-    An SVDF's time step wraps in int32, as TFLite Micro's does. Any SVDF with
+    An SVDF's time step is held at the ends of int32 in the same way. Any SVDF with
     an int16 state can get there on some stream, so a model with one warns
-    once, for the layer that can go furthest past."""
+    once, for the layer that can go furthest past. An int8 state with a zero
+    point can hold an entry too (svdf_entry_can_leave), which warns as well."""
     import numpy as np
     for layer in layers:
         if layer.op_type not in ("Conv", "DepthwiseConv", "AveragePool", "Dense", "ConvTranspose", "SVDF"):
@@ -1665,14 +1684,20 @@ def check_weighted_sums(layers) -> None:
                 "past the int32 accumulator")
         if not wide:
             raise ValueError(f"{what}; split the layer or shrink its weights")
-        warnings.warn(f"{what} (TFLite Micro's overflows too); convert the model with int64 biases to be safe",
-                      stacklevel=3)
+        warnings.warn(f"{what} (it is then held at the limit, where TFLite Micro's wraps); convert the model with "
+                      "int64 biases to be safe", stacklevel=3)
     bounds = [(svdf_time_sum_bound(l), l.name) for l in layers if l.op_type == "SVDF"]
     if bounds and max(bounds)[0] > 0x7FFFFFFF:
         reach, name = max(bounds)
         warnings.warn(f"{name}: an SVDF whose 32-bit sum over its history can reach {reach / 2.0 ** 31:.1f} times "
-                      "the int32 limit; past it the sum wraps and the output is wrong, as in TFLite Micro. Check "
+                      "the int32 limit; past it the sum is held at the limit, where TFLite Micro's wraps. Check "
                       "the model's outputs on real streams, or convert it with an int8 state", stacklevel=3)
+    names = [l.name for l in layers if l.op_type == "SVDF" and svdf_entry_can_leave(l)]
+    if names:
+        warnings.warn(f"{', '.join(names)}: an SVDF whose int8 history entries can leave the int8 range with the "
+                      "state's zero point added; they are held at the end of the range, where TFLite Micro's wrap, "
+                      "so the outputs can differ from TFLite Micro's. A larger state scale at conversion avoids it",
+                      stacklevel=3)
 
 
 def _bias_accumulator(layer) -> str:

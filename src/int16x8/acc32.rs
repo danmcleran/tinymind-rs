@@ -7,21 +7,31 @@
 //! int64 form, TFLite's default for 16x8.
 //!
 //! Same names, shapes and conventions as those layers, with
-//! [`Requantizer32`] for their requantizers and `i32` biases. The sums wrap
-//! where the C++ would overflow (UB there); TFLite Micro's contract keeps
-//! them in range.
+//! [`Requantizer32`] for their requantizers and `i32` biases. A sum
+//! that does not fit an `i32` is held at the end of the range on its side,
+//! where TFLite Micro's wraps and gives a wrong output.
 
-use super::Requantizer32;
+use super::{Requantizer32, SUM32_TERMS, dot, dot32};
 use crate::int8::conv::{tap, window_fits};
 
-/// `bias + sum_i (x[i] - zp) * w[i]`, wrapping in `i32`.
+/// `bias + sum`, held at the ends of `i32`. Only the exact total is held: a
+/// partial sum may leave the range and come back.
 #[inline]
-fn dot(bias: i32, x: &[i16], w: &[i8], zp: i32) -> i32 {
-    let mut acc = bias;
-    for (&v, &wi) in x.iter().zip(w) {
-        acc = acc.wrapping_add((i32::from(v) - zp).wrapping_mul(i32::from(wi)));
+fn held(bias: i32, sum: i64) -> i32 {
+    i64::from(bias)
+        .saturating_add(sum)
+        .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
+/// `bias + sum_i (x[i] - zp) * w[i]`, held at the ends of `i32`. Up to
+/// [`SUM32_TERMS`] products always fit an `i32` without the bias.
+#[inline]
+pub(crate) fn dot_held<const N: usize>(bias: i32, x: &[i16; N], w: &[i8; N], zp: i32) -> i32 {
+    if N <= SUM32_TERMS {
+        bias.saturating_add(dot32(x, w, zp))
+    } else {
+        held(bias, dot(x, w, zp))
     }
-    acc
 }
 
 /// `biases[i]`, or 0 without biases.
@@ -64,7 +74,7 @@ impl<const IN: usize, const OUT: usize> QDense<'_, IN, OUT> {
         for (o, (y, w)) in out.iter_mut().zip(self.weights).enumerate() {
             *y = self
                 .requantizer
-                .apply(dot(bias_of(self.biases, o), input, w, zp));
+                .apply(dot_held(bias_of(self.biases, o), input, w, zp));
         }
         out
     }
@@ -95,7 +105,7 @@ impl<const IN: usize, const OUT: usize> QDensePerChannel<'_, IN, OUT> {
             .zip(self.requantizers)
             .enumerate()
         {
-            *y = rq.apply(dot(bias_of(self.biases, o), input, w, zp));
+            *y = rq.apply(dot_held(bias_of(self.biases, o), input, w, zp));
         }
         out
     }
@@ -127,16 +137,28 @@ fn conv2d<
     for (oh, row) in output.iter_mut().enumerate() {
         for (ow, pixel) in row.iter_mut().enumerate() {
             for (f, (y, filter)) in pixel.iter_mut().zip(weights).enumerate() {
-                let mut acc = bias_of(biases, f);
+                // A window of at most SUM32_TERMS products sums exactly in
+                // `i32`; a larger one adds up its taps in `i64`.
+                let (mut short, mut long) = (0i32, 0i64);
                 for (kh, taps) in filter.iter().enumerate() {
                     for (kw, w) in taps.iter().enumerate() {
                         if let Some(x) =
                             tap(input, oh * stride.0 + kh, ow * stride.1 + kw, pad.0, pad.1)
                         {
-                            acc = dot(acc, x, w, zp);
+                            if KH * KW * C <= SUM32_TERMS {
+                                short = short.wrapping_add(dot32(x, w, zp));
+                            } else {
+                                long = long.wrapping_add(dot(x, w, zp));
+                            }
                         }
                     }
                 }
+                let bias = bias_of(biases, f);
+                let acc = if KH * KW * C <= SUM32_TERMS {
+                    bias.saturating_add(short)
+                } else {
+                    held(bias, long)
+                };
                 *y = requantize(f, acc);
             }
         }
@@ -297,18 +319,27 @@ impl<
                     .zip(self.requantizers)
                     .enumerate()
                 {
-                    let mut acc = bias_of(self.biases, c);
+                    let (mut short, mut long) = (0i32, 0i64);
                     for (kh, taps) in filter.iter().enumerate() {
                         for (kw, &w) in taps.iter().enumerate() {
                             if let Some(&x) = tap(input, oh * SH + kh, ow * SW + kw, PT, PL)
                                 .and_then(|p| p.get(c))
                             {
-                                acc = acc
-                                    .wrapping_add((i32::from(x) - zp).wrapping_mul(i32::from(w)));
+                                let product = (i32::from(x) - zp) * i32::from(w);
+                                if KH * KW <= SUM32_TERMS {
+                                    short = short.wrapping_add(product);
+                                } else {
+                                    long = long.wrapping_add(i64::from(product));
+                                }
                             }
                         }
                     }
-                    *y = rq.apply(acc);
+                    let bias = bias_of(self.biases, c);
+                    *y = rq.apply(if KH * KW <= SUM32_TERMS {
+                        bias.saturating_add(short)
+                    } else {
+                        held(bias, long)
+                    });
                 }
             }
         }

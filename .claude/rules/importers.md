@@ -606,7 +606,8 @@ when used), `read_i16s` for int16 time weights.
 Check (`test_import_tflite.py`): `tflite_build.py` gained `lstm` (float
 calibration, pow2 cell scale, variable h/c tensors, Keras options),
 `svdf` (frames as a stream; int8 state scale = feature max / 190 so the
-largest clamp and, with a nonzero state zp, wrap), `slice`,
+largest clamp; with a nonzero state zp the state covers them all, since QSvdf
+holds an entry TFLite Micro wraps), `slice`,
 `strided_slice` (masks); models `lstm_ops` (two LSTMs, STRIDED_SLICE,
 SLICE, last-step STRIDED_SLICE with shrink, dense), `lstm_clip`, and
 STATE_MODELS svdf16, svdf8 (zp -50), svdf8r1 (zp 40), svdf16r3,
@@ -1131,6 +1132,12 @@ ordinary requantizer type and builds an `int16x8::Requantizer` (the C++'s
 `Requantizer<int64_t, ...>`) from its fields, so the weight-blob form needs
 nothing special (the C++ converts there too). Its multiplier is doubled up to
 2^30 first, since that requantizer keeps 16 bits of it. No crate code changed.
+Since 2026-12-25 `check_weighted_sums` is ours: its warnings say the sum is held
+where tinymind wraps, and it also warns about an SVDF's `i8` history entries
+(`svdf_entry_can_leave`, kept before the "Streaming" banner because the compared
+range runs to the end of our file). The compare script leaves that one function
+out of the range and checks the hash of tinymind's (`WEIGHTED_SUMS_SHA`): when
+it fails, port the change and update the hash.
 `check_weighted_sums` runs at the top of `emit_rust_module`. Since #404
 (2026-12-23) it also warns, once per model, about an SVDF whose time sum can
 pass `i32` (`svdf_time_sum_bound`, verbatim).

@@ -192,6 +192,84 @@ impl State for i16 {
     }
 }
 
+/// How often the extreme cases reached what they are for.
+#[derive(Default)]
+struct Reached {
+    /// Units whose sum left the `i32` range, where it is held at the end.
+    held: u32,
+    /// History entries that left the state's range, held in the same way.
+    entries: u32,
+    /// Units with a sum in range whose rescaled sum plus the output zero point
+    /// left it.
+    rails: u32,
+}
+
+/// A frame's new history entries and outputs against exact references. Those
+/// that did not fit, which the C++ wraps, are then written as 0 (`leaveOutHeld`
+/// in the C++ program).
+fn check_svdf<
+    S: State,
+    const I: usize,
+    const U: usize,
+    const R: usize,
+    const M: usize,
+    const F: usize,
+>(
+    layer: &QSvdf<'_, S, I, U, R, M, F>,
+    x: &[i8; I],
+    state: &[[S; M]; F],
+    y: &mut [i8; U],
+    reached: &mut Reached,
+) {
+    let (low, high) = if S::WIDE {
+        (-32768, 32767)
+    } else {
+        (-128, 127)
+    };
+    for (u, (y, &bias)) in y.iter_mut().zip(layer.biases).enumerate() {
+        let mut fits = true;
+        let mut sum = i64::from(bias);
+        for f in u * R..(u + 1) * R {
+            let products = x.iter().zip(&layer.feature_weights[f]);
+            let acc = products
+                .map(|(&x, &w)| (i32::from(x) - i32::from(layer.input_zero_point)) * i32::from(w))
+                .sum();
+            let v = multiply_by_quantized_multiplier(
+                acc,
+                layer.feature_multiplier,
+                layer.feature_shift,
+            );
+            let entry = v.clamp(low, high) + layer.state_zero_point;
+            let newest: i32 = state[f][M - 1].into();
+            assert_eq!(newest, entry.clamp(low, high), "filter {f}'s new entry");
+            if newest != entry {
+                fits = false;
+                reached.entries += 1;
+            }
+            for (&s, &w) in state[f].iter().zip(&layer.time_weights[f]) {
+                let (s, w): (i32, i32) = (s.into(), w.into());
+                sum += i64::from(w) * i64::from(s - layer.state_zero_point);
+            }
+        }
+        let held = sum.clamp(i64::from(i32::MIN), i64::from(i32::MAX));
+        let scaled = multiply_by_quantized_multiplier(
+            held as i32,
+            layer.output_multiplier,
+            layer.output_shift,
+        );
+        let want = i64::from(scaled) + i64::from(layer.output_zero_point);
+        assert_eq!(i64::from(*y), want.clamp(-128, 127), "unit {u}");
+        if held == sum {
+            reached.rails += u32::from(i32::try_from(want).is_err());
+        } else {
+            reached.held += 1;
+        }
+        if held != sum || !fits {
+            *y = 0;
+        }
+    }
+}
+
 fn svdf_case<
     S: State,
     const I: usize,
@@ -203,6 +281,7 @@ fn svdf_case<
     rng: &mut Rng,
     out: &mut String,
     seen: &mut Seen,
+    reached: &mut Reached,
     label: &str,
     trial: i32,
 ) {
@@ -279,22 +358,16 @@ fn svdf_case<
         }
         layer.forward(&x, &mut state, &mut y);
         seen.0.extend(y);
+        check_svdf(&layer, &x, &state, &mut y, reached);
         write!(out, " {:08x}", S::hash(fnv8(FNV, &y), state.as_flattened())).unwrap();
     }
     out.push('\n');
 }
 
-/// How often the extreme cases reached what they are for.
-#[derive(Default)]
-struct Reached {
-    /// Units whose sum left the `i32` range.
-    wraps: u32,
-    /// Units whose rescaled sum plus the output zero point left it.
-    rails: u32,
-}
-
-/// Full-scale weights, states and biases: sums that wrap, and with `rail`
-/// outputs rescaled up to the ends of the `i32` range.
+/// Full-scale weights, states and biases: sums past the ends of the `i32` range,
+/// and with `rail` outputs rescaled up to them. A sum in range must give the
+/// C++'s output; past it the C++ wraps, so that output is checked against an
+/// exact reference here and written as 0, as the C++ program writes it.
 fn svdf_extreme_case<
     S: State,
     const I: usize,
@@ -380,21 +453,8 @@ fn svdf_extreme_case<
             };
         }
         layer.forward(&x, &mut state, &mut y);
+        check_svdf(&layer, &x, &state, &mut y, reached);
         write!(out, " {:08x}", S::hash(fnv8(FNV, &y), state.as_flattened())).unwrap();
-        for (u, &bias) in b.iter().enumerate() {
-            let mut sum = i64::from(bias);
-            for (s, w) in state.iter().zip(&wt).skip(u * R).take(R) {
-                for (&s, &w) in s.iter().zip(w) {
-                    let (s, w): (i32, i32) = (s.into(), w.into());
-                    sum += i64::from(w) * i64::from(s - state_zero_point);
-                }
-            }
-            reached.wraps += u32::from(i32::try_from(sum).is_err());
-            let scaled =
-                multiply_by_quantized_multiplier(sum as i32, output_multiplier, output_shift);
-            let past = scaled.checked_add(i32::from(output_zero_point)).is_none();
-            reached.rails += u32::from(past);
-        }
     }
     out.push('\n');
 }
@@ -405,6 +465,7 @@ fn sequence_layers_match_the_cpp_sweep() {
     let mut out = String::new();
     let mut lstm = Seen::default();
     let mut svdf = Seen::default();
+    let (mut wide, mut narrow) = (Reached::default(), Reached::default());
     for trial in 0..3 {
         lstm_case::<1, 1, 8>(&mut rng, &mut out, &mut lstm, "1x1", trial);
         lstm_case::<3, 4, 16>(&mut rng, &mut out, &mut lstm, "3x4", trial);
@@ -413,15 +474,46 @@ fn sequence_layers_match_the_cpp_sweep() {
         lstm_case::<16, 16, 6>(&mut rng, &mut out, &mut lstm, "16x16", trial);
     }
     for trial in 0..2 {
-        svdf_case::<i16, 1, 1, 1, 1, 1>(&mut rng, &mut out, &mut svdf, "1x1x1x1", trial);
-        svdf_case::<i16, 12, 5, 2, 6, 10>(&mut rng, &mut out, &mut svdf, "12x5x2x6", trial);
-        svdf_case::<i16, 40, 8, 1, 8, 8>(&mut rng, &mut out, &mut svdf, "40x8x1x8", trial);
-        svdf_case::<i8, 1, 1, 1, 1, 1>(&mut rng, &mut out, &mut svdf, "1x1x1x1", trial);
-        svdf_case::<i8, 12, 5, 2, 6, 10>(&mut rng, &mut out, &mut svdf, "12x5x2x6", trial);
-        svdf_case::<i8, 40, 8, 1, 8, 8>(&mut rng, &mut out, &mut svdf, "40x8x1x8", trial);
-        svdf_case::<i8, 7, 3, 3, 4, 9>(&mut rng, &mut out, &mut svdf, "7x3x3x4", trial);
+        svdf_case::<i16, 1, 1, 1, 1, 1>(&mut rng, &mut out, &mut svdf, &mut wide, "1x1x1x1", trial);
+        svdf_case::<i16, 12, 5, 2, 6, 10>(
+            &mut rng, &mut out, &mut svdf, &mut wide, "12x5x2x6", trial,
+        );
+        svdf_case::<i16, 40, 8, 1, 8, 8>(
+            &mut rng, &mut out, &mut svdf, &mut wide, "40x8x1x8", trial,
+        );
+        svdf_case::<i8, 1, 1, 1, 1, 1>(
+            &mut rng,
+            &mut out,
+            &mut svdf,
+            &mut narrow,
+            "1x1x1x1",
+            trial,
+        );
+        svdf_case::<i8, 12, 5, 2, 6, 10>(
+            &mut rng,
+            &mut out,
+            &mut svdf,
+            &mut narrow,
+            "12x5x2x6",
+            trial,
+        );
+        svdf_case::<i8, 40, 8, 1, 8, 8>(
+            &mut rng,
+            &mut out,
+            &mut svdf,
+            &mut narrow,
+            "40x8x1x8",
+            trial,
+        );
+        svdf_case::<i8, 7, 3, 3, 4, 9>(
+            &mut rng,
+            &mut out,
+            &mut svdf,
+            &mut narrow,
+            "7x3x3x4",
+            trial,
+        );
     }
-    let (mut wide, mut narrow) = (Reached::default(), Reached::default());
     for trial in 0..6 {
         let rail = trial % 2 == 1;
         let (r, o) = (&mut rng, &mut out);
@@ -431,14 +523,19 @@ fn sequence_layers_match_the_cpp_sweep() {
         svdf_extreme_case::<i8, 1, 1, 1, 1, 1>(r, o, &mut narrow, "1x1x1x1", trial, rail);
         svdf_extreme_case::<i8, 12, 5, 2, 6, 10>(r, o, &mut narrow, "12x5x2x6", trial, rail);
     }
-    for (state, reached) in [("int16", wide), ("int8", narrow)] {
+    for (state, reached) in [("int16", &wide), ("int8", &narrow)] {
         assert!(
-            reached.wraps > 100 && reached.rails > 100,
-            "{state} state: {} sums wrap, {} outputs pass an end of i32",
-            reached.wraps,
+            reached.held > 100 && reached.rails > 100,
+            "{state} state: {} sums held, {} outputs pass an end of i32",
+            reached.held,
             reached.rails
         );
     }
+    assert!(
+        narrow.entries > 100,
+        "{} history entries held",
+        narrow.entries
+    );
     // Outputs that barely move would prove little.
     assert!(
         lstm.0.len() > 150,

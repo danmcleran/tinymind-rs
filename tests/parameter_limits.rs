@@ -1365,3 +1365,229 @@ fn quantized_biases() {
     quantize_layer_norm_beta(&far, 1.0, &mut beta);
     assert_eq!(beta, want);
 }
+
+/// The `i32`-accumulator layers against the exact sum, held once at the ends of
+/// `i32`: windows of a few products and of more than an `i32` always holds, on
+/// full-scale values, which leave the range and often come back.
+#[test]
+fn int16_layers_with_i32_sums() {
+    use int16x8::Requantizer32;
+    use int16x8::acc32::{QConv2D, QConv2DPerChannel, QDense, QDensePerChannel, QDepthwiseConv2D};
+    const RQS: [Requantizer32; 2] = [
+        Requantizer32 {
+            multiplier: 1 << 30,
+            shift: 15,
+            zero_point: 3,
+            qmin: -32768,
+            qmax: 32767,
+        },
+        Requantizer32 {
+            multiplier: 0x5000_0000,
+            shift: 16,
+            zero_point: -7,
+            qmin: -32768,
+            qmax: 32767,
+        },
+    ];
+    let mut rng = Lcg(0x5EED_0032);
+    let (mut held, mut came_back) = (0, 0);
+    let mut hold = |bias: i32, terms: &mut dyn Iterator<Item = i64>| {
+        let (low, high) = (i64::from(i32::MIN), i64::from(i32::MAX));
+        let mut sum = i64::from(bias);
+        let mut left = false;
+        for term in terms {
+            sum += term;
+            left |= sum < low || sum > high;
+        }
+        let total = sum.clamp(low, high);
+        held += u32::from(total != sum);
+        came_back += u32::from(total == sum && left);
+        total as i32
+    };
+
+    /// One trial with `KH` x `KW` windows over `N = KH * KW` values.
+    fn trial<const KH: usize, const KW: usize, const N: usize>(
+        rng: &mut Lcg,
+        hold: &mut dyn FnMut(i32, &mut dyn Iterator<Item = i64>) -> i32,
+    ) {
+        let zp = [0, -32768, 32767, 5][rng.next() as usize % 4];
+        let biases: [i32; 2] = core::array::from_fn(|_| rng.bias(N));
+        // Inputs of one sign over half the window, then the other, so that the
+        // sum leaves the range and comes back.
+        let turn = rng.next() as usize % (2 * N);
+        let flat: [i16; N] = core::array::from_fn(|i| if i < turn { 32767 } else { -32768 });
+        let sign = rng.next() % 2 == 0;
+        let w: [[i8; N]; 2] = core::array::from_fn(|_| {
+            core::array::from_fn(|_| {
+                let v = 127 - (rng.next() % 8) as i8;
+                if sign { v } else { -v }
+            })
+        });
+        let want: [i32; 2] = core::array::from_fn(|f| {
+            let products = flat.iter().zip(&w[f]);
+            hold(
+                biases[f],
+                &mut products.map(|(&x, &w)| (i64::from(x) - i64::from(zp)) * i64::from(w)),
+            )
+        });
+        let one = want.map(|sum| RQS[0].apply(sum));
+        let each = [RQS[0].apply(want[0]), RQS[1].apply(want[1])];
+
+        let biases = Some(&biases);
+        let dense = QDense {
+            weights: &w,
+            biases,
+            input_zero_point: zp,
+            requantizer: RQS[0],
+        };
+        assert_eq!(dense.forward(&flat), one, "dense {N}");
+        let dense = QDensePerChannel {
+            weights: &w,
+            biases,
+            input_zero_point: zp,
+            requantizers: &RQS,
+        };
+        assert_eq!(dense.forward(&flat), each, "dense per channel {N}");
+        let grid: [[[i8; KW]; KH]; 2] =
+            w.map(|w| core::array::from_fn(|r| core::array::from_fn(|c| w[r * KW + c])));
+        let input: [[[i16; 1]; KW]; KH] =
+            core::array::from_fn(|r| core::array::from_fn(|c| [flat[r * KW + c]]));
+        let taps = grid.map(|k| k.map(|r| r.map(|w| [w])));
+        let mut y = [[[0i16; 2]; 1]; 1];
+        let conv = QConv2D::<1, KH, KW, 2> {
+            weights: &taps,
+            biases,
+            input_zero_point: zp,
+            requantizer: RQS[0],
+        };
+        conv.forward(&input, &mut y);
+        assert_eq!(y, [[one]], "conv {KH}x{KW}");
+        let conv = QConv2DPerChannel::<1, KH, KW, 2> {
+            weights: &taps,
+            biases,
+            input_zero_point: zp,
+            requantizers: &RQS,
+        };
+        conv.forward(&input, &mut y);
+        assert_eq!(y, [[each]], "conv per channel {KH}x{KW}");
+        let depthwise = QDepthwiseConv2D::<2, KH, KW> {
+            weights: &grid,
+            biases,
+            input_zero_point: zp,
+            requantizers: &RQS,
+        };
+        depthwise.forward(&input.map(|r| r.map(|[x]| [x; 2])), &mut y);
+        assert_eq!(y, [[each]], "depthwise {KH}x{KW}");
+    }
+    for _ in 0..200 {
+        trial::<2, 3, 6>(&mut rng, &mut hold);
+        trial::<15, 17, 255>(&mut rng, &mut hold);
+        trial::<16, 16, 256>(&mut rng, &mut hold);
+        trial::<20, 40, 800>(&mut rng, &mut hold);
+    }
+    assert!(
+        held > 100 && came_back > 50,
+        "{held} sums held, {came_back} left i32 and came back"
+    );
+}
+
+/// An SVDF's sum over its history is held once, when it is complete: with
+/// weights of both signs a partial sum passes `i32` and comes back.
+#[test]
+fn svdf_history_sum() {
+    let run = |time: [i16; 6], bias: i32| {
+        let svdf = QSvdf::<i16, 1, 1, 1, 6, 1> {
+            feature_weights: &[[0]],
+            time_weights: &[time],
+            biases: &[bias],
+            input_zero_point: 0,
+            state_zero_point: 0,
+            output_zero_point: 0,
+            feature_multiplier: 1 << 30,
+            feature_shift: 0,
+            output_multiplier: 1 << 30,
+            output_shift: 23,
+        };
+        // The oldest entry leaves and a 0 joins: five entries count.
+        let mut state = [[32767i16; 6]];
+        let mut y = [0i8; 1];
+        svdf.forward(&[0], &mut state, &mut y);
+        y[0]
+    };
+    let (m, n) = (32767, -32767);
+    assert_eq!(run([m; 6], 0), 127);
+    assert_eq!(run([n; 6], 0), -128);
+    assert_eq!(run([m, m, m, 0, 0, 0], i32::MAX), 127);
+    assert_eq!(run([n, n, n, 0, 0, 0], i32::MIN), -128);
+    // Up three, down two: one product of 2^30, rescaled to 64.
+    assert_eq!(run([m, m, m, n, n, 0], 0), run([m, 0, 0, 0, 0, 0], 0));
+    assert_eq!(run([m, m, m, n, n, 0], 0), 64);
+    assert_eq!(run([n, n, n, m, m, 0], 0), -64);
+}
+
+/// A new entry of an SVDF's `i8` history that leaves the range with the zero
+/// point added is held at its end, and a zero point outside the range counts as
+/// the nearest one inside.
+#[test]
+fn svdf_history_entries() {
+    let run = |state_zero_point: i32, x: i8| {
+        let svdf = QSvdf::<i8, 1, 1, 1, 2, 1> {
+            feature_weights: &[[1]],
+            time_weights: &[[0, 1]],
+            biases: &[0],
+            input_zero_point: 0,
+            state_zero_point,
+            output_zero_point: 0,
+            feature_multiplier: 1 << 30,
+            feature_shift: -1,
+            output_multiplier: 1 << 30,
+            output_shift: 0,
+        };
+        let mut state = [[0i8; 2]; 1];
+        svdf.reset(&mut state);
+        let initial = state[0][0];
+        let mut y = [0i8; 1];
+        svdf.forward(&[x], &mut state, &mut y);
+        assert_eq!(state[0][0], initial);
+        (initial, state[0][1], y[0])
+    };
+    assert_eq!(run(-50, -78), (-50, -128, -39));
+    assert_eq!(run(-50, -79), (-50, -128, -39));
+    assert_eq!(run(-50, -128), (-50, -128, -39));
+    assert_eq!(run(50, 77), (50, 127, 39));
+    assert_eq!(run(50, 127), (50, 127, 39));
+    for x in [-128, -1, 0, 1, 127] {
+        assert_eq!(run(i32::MAX, x), run(127, x));
+        assert_eq!(run(i32::MIN, x), run(-128, x));
+    }
+    assert_eq!(run(127, -128), (127, -1, -64));
+}
+
+/// An SVDF's `i16` state has no zero point, as in TFLite: the field is ignored.
+#[test]
+fn svdf_i16_state_has_no_zero_point() {
+    let run = |state_zero_point: i32| {
+        let svdf = QSvdf::<i16, 1, 1, 1, 2, 1> {
+            feature_weights: &[[3]],
+            time_weights: &[[1, 1]],
+            biases: &[0],
+            input_zero_point: 0,
+            state_zero_point,
+            output_zero_point: 0,
+            feature_multiplier: 1 << 30,
+            feature_shift: -1,
+            output_multiplier: 1 << 30,
+            output_shift: 0,
+        };
+        let mut state = [[0i16; 2]; 1];
+        svdf.reset(&mut state);
+        let mut y = [0i8; 1];
+        svdf.forward(&[10], &mut state, &mut y);
+        svdf.forward(&[20], &mut state, &mut y);
+        (state, y)
+    };
+    assert_eq!(run(0), ([[30, 60]], [45]));
+    for zero_point in [-1, 1, 7, 1000, i32::MIN, i32::MAX] {
+        assert_eq!(run(zero_point), run(0), "zero point {zero_point}");
+    }
+}

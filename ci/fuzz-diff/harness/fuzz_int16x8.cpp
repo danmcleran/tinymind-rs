@@ -56,8 +56,9 @@
  *     output's 0 to 31 (o * tanh(c) rescaled plus the zero point fits);
  *     the cell's tanh rescale as the sigmoid's.
  *   - SVDF: state zero point an int8 (int8 state) or int16, so a product of
- *     the time step fits int32; the sum may wrap and the output shift is any
- *     from -31 to 31 (defined since tinymind (C++) #404).
+ *     the time step fits int32, and the output shift is any from -31 to 31
+ *     (defined since tinymind (C++) #404). An output that depends on a value
+ *     QSVDF wraps and the Rust layer holds is left out (leaveOutHeld).
  *
  * Reads past the end return 0, so a short input gives zero tensors.
  *
@@ -563,6 +564,49 @@ void lstm(ByteReader& br)
     }
 }
 
+// Where a unit's new history entry (state zero point plus value) does not fit
+// the state's type, or its exact sum does not fit int32, the two sides differ
+// on purpose: QSVDF wraps, as TFLite Micro does, and the Rust layer holds the
+// value at the end of the range. After such a frame the unit's output is set
+// to 0 and the entry to the held value, so that both sides go on from the same
+// history.
+template<typename S, std::size_t I, std::size_t U, std::size_t R, std::size_t M, typename Layer>
+void leaveOutHeld(const Layer& layer, const int8_t* x, S* state, int8_t* y)
+{
+    const int64_t low = (sizeof(S) == 2) ? -32768 : -128;
+    const int64_t high = -low - 1;
+    for (std::size_t u = 0; u < U; ++u)
+    {
+        bool fits = true;
+        int64_t sum = layer.biases[u];
+        for (std::size_t f = u * R; f < (u + 1) * R; ++f)
+        {
+            int32_t acc = 0;
+            for (std::size_t j = 0; j < I; ++j)
+            {
+                acc += static_cast<int32_t>(layer.feature_weights[f * I + j]) *
+                       (static_cast<int32_t>(x[j]) - layer.input_zero_point);
+            }
+            int64_t v = tinymind::multiplyByQuantizedMultiplier(acc, layer.feature_multiplier, layer.feature_shift);
+            v = ((v < low) ? low : ((v > high) ? high : v)) + layer.state_zero_point;
+            if (v < low || v > high)
+            {
+                fits = false;
+                state[f * M + M - 1] = static_cast<S>((v < low) ? low : high);
+            }
+            for (std::size_t k = f * M; k < (f + 1) * M; ++k)
+            {
+                sum += static_cast<int64_t>(layer.time_weights[k]) *
+                       (static_cast<int64_t>(state[k]) - layer.state_zero_point);
+            }
+        }
+        if (!fits || sum < INT32_MIN || sum > INT32_MAX)
+        {
+            y[u] = 0;
+        }
+    }
+}
+
 template<typename S, std::size_t I, std::size_t U, std::size_t R, std::size_t M>
 void svdf(ByteReader& br)
 {
@@ -588,8 +632,8 @@ void svdf(ByteReader& br)
     layer.input_zero_point = br.i8();
     {
         const uint32_t raw = br.u32();
-        layer.state_zero_point = wide ? static_cast<int32_t>(static_cast<int16_t>(raw))
-                                      : static_cast<int32_t>(static_cast<int8_t>(raw));
+        // An int16 state has no zero point; QSVDF would use the field.
+        layer.state_zero_point = wide ? 0 : static_cast<int32_t>(static_cast<int8_t>(raw));
     }
     layer.output_zero_point = br.i8();
     {
@@ -621,6 +665,7 @@ void svdf(ByteReader& br)
         br.i8s(x, I);
         int8_t y[U];
         layer.forward(x, state, y);
+        leaveOutHeld<S, I, U, R, M>(layer, x, state, y);
         emit8(y, U);
         int16_t wideState[F * M];
         for (std::size_t k = 0; k < F * M; ++k)

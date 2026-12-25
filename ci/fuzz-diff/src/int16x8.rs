@@ -18,7 +18,9 @@
 
 use crate::fuzz_harness::Digest;
 use crate::reader::{Mode, Reader};
-use tinymind::int8::{QLstmSequence, QSoftmax as QSoftmax8, QSvdf};
+use tinymind::int8::{
+    QLstmSequence, QSoftmax as QSoftmax8, QSvdf, multiply_by_quantized_multiplier,
+};
 use tinymind::int16x8::{
     LUT_SIZE, QAdd, QAvgPool2D, QConv2D, QConv2DPerChannel, QDense, QDensePerChannel,
     QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D, QSoftmax, Requantizer, Requantizer32, acc32,
@@ -687,7 +689,8 @@ fn svdf<
     let input_zero_point = r.i8();
     let szp = r.u32();
     let state_zero_point = match mode {
-        Mode::Contract if S::WIDE => i32::from(szp as i16),
+        // An `i16` state has no zero point; the C++ would use the field.
+        Mode::Contract if S::WIDE => 0,
         Mode::Contract => i32::from(szp as i8),
         Mode::Wide => szp as i32,
     };
@@ -722,6 +725,38 @@ fn svdf<
         r.fill(&mut x);
         let mut y = [0i8; U];
         layer.forward(&x, &mut state, &mut y);
+        // `leaveOutHeld` in the C++ harness: the layer has already stored the
+        // held entry, so only the outputs are left out here.
+        if mode == Mode::Contract {
+            let (low, high) = if S::WIDE {
+                (-32768, 32767)
+            } else {
+                (-128, 127)
+            };
+            for (u, (y, &bias)) in y.iter_mut().zip(&b).enumerate() {
+                let mut fits = true;
+                let mut sum = i64::from(bias);
+                for f in u * R..(u + 1) * R {
+                    let products = x.iter().zip(&wf[f]);
+                    let acc = products
+                        .map(|(&x, &w)| (i32::from(x) - i32::from(input_zero_point)) * i32::from(w))
+                        .sum();
+                    let v = multiply_by_quantized_multiplier(
+                        acc,
+                        layer.feature_multiplier,
+                        layer.feature_shift,
+                    );
+                    fits &= (low..=high).contains(&(v.clamp(low, high) + state_zero_point));
+                    for (&s, &w) in state[f].iter().zip(&wt[f]) {
+                        let value = i32::from(s.widen()) - state_zero_point;
+                        sum += i64::from(w.widen()) * i64::from(value);
+                    }
+                }
+                if !fits || i32::try_from(sum).is_err() {
+                    *y = 0;
+                }
+            }
+        }
         emit8(d, &y);
         let mut wide = [[0i16; M]; F];
         for (w, &s) in wide.as_flattened_mut().iter_mut().zip(state.as_flattened()) {

@@ -2365,6 +2365,22 @@ mod int16x8 {
         }
     }
 
+    /// The `i32`-accumulator layers' sum is the exact one, held at the ends of
+    /// `i32`, for any bias, zero point, inputs and weights: three terms, so a
+    /// partial sum can leave the range and come back.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn acc32_sum_is_the_exact_sum_held() {
+        let (bias, zp): (i32, i16) = (kani::any(), kani::any());
+        let (x, w): ([i16; 3], [i8; 3]) = (kani::any(), kani::any());
+        let mut exact = i64::from(bias);
+        for (&x, &w) in x.iter().zip(&w) {
+            exact += (i64::from(x) - i64::from(zp)) * i64::from(w);
+        }
+        let held = acc32::dot_held(bias, &x, &w, i32::from(zp));
+        assert!(i64::from(held) == exact.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
+    }
+
     /// The `i32`-accumulator layers (v22.0): dense, a padded convolution and
     /// a padded depthwise one, every field symbolic.
     #[kani::proof]
