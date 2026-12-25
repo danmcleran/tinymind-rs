@@ -1746,6 +1746,31 @@ mod head {
         assert!(moved == i32::from(from.raw()) + difference / i32::from(count));
     }
 
+    /// The error that training follows is the exact `target - output`, or the
+    /// nearest end of Q8.8 when that does not fit.
+    #[kani::proof]
+    fn limited_difference_is_exact_or_the_nearest_end_q8_8() {
+        let (target, output) = (any_q8_8(), any_q8_8());
+        let exact = i32::from(target.raw()) - i32::from(output.raw());
+        let expected = exact.clamp(i32::from(i16::MIN), i32::from(i16::MAX));
+        assert!(i32::from(target.limited_difference(output).raw()) == expected);
+    }
+
+    /// The mean squared error is exact, or Q8.8's largest value when it does
+    /// not fit, also when only the sum of the squares does not.
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn mean_squared_error_is_exact_or_the_largest_q8_8() {
+        let (a, b) = ([any_q8_8(), any_q8_8()], [any_q8_8(), any_q8_8()]);
+        let mut squares = 0i64;
+        for i in 0..2 {
+            let difference = i64::from(a[i].raw()) - i64::from(b[i].raw());
+            squares += (difference * difference) >> 8;
+        }
+        let error = Scalar::mean_squared_error(&a, &b);
+        assert!(i64::from(error.raw()) == (squares / 2).min(i64::from(i16::MAX)));
+    }
+
     /// Both distances are exact, or Q8.8's largest value when they do not fit.
     #[kani::proof]
     #[kani::unwind(3)]

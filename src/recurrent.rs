@@ -483,16 +483,9 @@ where
     }
 
     /// Mean-squared error against `targets` (C++ `MeanSquaredErrorCalculator`).
+    /// In a Q format an error that does not fit is the format's largest value.
     pub fn calculate_error(&self, targets: &[V; OUT]) -> V {
-        let mut error = V::ZERO;
-        for (target, neuron) in targets.iter().zip(&self.output) {
-            let delta = *target - neuron.output;
-            error += delta * delta;
-        }
-        if OUT > 1 {
-            error = error.div_int(OUT as i32);
-        }
-        error
+        V::mean_squared_error(targets, &self.learned_values())
     }
 
     /// One training step for the latest forward pass (C++
@@ -509,7 +502,7 @@ where
 
     fn calculate_deltas(&mut self, targets: &[V; OUT]) {
         for (neuron, &target) in self.output.iter_mut().zip(targets) {
-            let error = target - neuron.output;
+            let error = target.limited_difference(neuron.output);
             neuron.node_delta = error * O::derivative(neuron.output);
         }
 
@@ -959,16 +952,9 @@ where
     }
 
     /// Mean-squared error against `targets` (C++ `MeanSquaredErrorCalculator`).
+    /// In a Q format an error that does not fit is the format's largest value.
     pub fn calculate_error(&self, targets: &[V; OUT]) -> V {
-        let mut error = V::ZERO;
-        for (target, neuron) in targets.iter().zip(&self.output) {
-            let delta = *target - neuron.output;
-            error += delta * delta;
-        }
-        if OUT > 1 {
-            error = error.div_int(OUT as i32);
-        }
-        error
+        V::mean_squared_error(targets, &self.learned_values())
     }
 
     /// One training step for the latest forward pass (C++
@@ -977,7 +963,7 @@ where
     /// the biases and h[t-1], not further back in time.
     pub fn train(&mut self, targets: &[V; OUT]) {
         for (neuron, &target) in self.output.iter_mut().zip(targets) {
-            let error = target - neuron.output;
+            let error = target.limited_difference(neuron.output);
             neuron.node_delta = error * O::derivative(neuron.output);
         }
         for h in &mut self.hidden {
@@ -1663,16 +1649,9 @@ where
     }
 
     /// Mean-squared error against `targets` (C++ `MeanSquaredErrorCalculator`).
+    /// In a Q format an error that does not fit is the format's largest value.
     pub fn calculate_error(&self, targets: &[V; OUT]) -> V {
-        let mut error = V::ZERO;
-        for (target, neuron) in targets.iter().zip(&self.output) {
-            let delta = *target - neuron.output;
-            error += delta * delta;
-        }
-        if OUT > 1 {
-            error = error.div_int(OUT as i32);
-        }
-        error
+        V::mean_squared_error(targets, &self.learned_values())
     }
 
     /// One training step for the latest forward pass (C++
@@ -1690,7 +1669,7 @@ where
     fn calculate_deltas(&mut self, targets: &[V; OUT]) {
         let mut output_deltas = [V::ZERO; OUT];
         for ((delta, neuron), &target) in output_deltas.iter_mut().zip(&self.output).zip(targets) {
-            let error = target - neuron.output;
+            let error = target.limited_difference(neuron.output);
             *delta = error * O::derivative(neuron.output);
         }
         for (neuron, &delta) in self.output.iter_mut().zip(&output_deltas) {

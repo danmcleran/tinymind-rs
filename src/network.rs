@@ -197,7 +197,7 @@ impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> Dense<V, A,
     /// Output-layer deltas: `(target - out) * A'(out)`.
     fn output_deltas(&mut self, targets: &[V; OUT]) {
         for ((delta, &out), &target) in self.deltas.iter_mut().zip(&self.outputs).zip(targets) {
-            *delta = (target - out) * A::derivative(out);
+            *delta = target.limited_difference(out) * A::derivative(out);
         }
     }
 
@@ -380,21 +380,6 @@ pub trait InferenceLayers: sealed::InferenceLayersImpl {}
 
 impl<T: sealed::InferenceLayersImpl> InferenceLayers for T {}
 
-/// Mean-squared error against `targets` (C++ `MeanSquaredErrorCalculator`):
-/// the sum of squared differences, divided by the output count when it is more
-/// than one.
-fn mean_squared_error<V: Scalar, const OUT: usize>(outputs: &[V; OUT], targets: &[V; OUT]) -> V {
-    let mut error = V::ZERO;
-    for (&target, &out) in targets.iter().zip(outputs) {
-        let delta = target - out;
-        error += delta * delta;
-    }
-    if OUT > 1 {
-        error = error.div_int(OUT as i32);
-    }
-    error
-}
-
 /// Implements the layer-stack operations for one tuple arity. `fwd` lists the
 /// adjacent pairs `prev > next` from the input side, `back` the same pairs from
 /// the output side.
@@ -440,7 +425,7 @@ macro_rules! impl_layers {
             }
 
             fn calculate_error(&self, targets: &[V; $dn]) -> V {
-                mean_squared_error(&self.$last.outputs, targets)
+                V::mean_squared_error(targets, &self.$last.outputs)
             }
 
             fn train<Opt: Optimizer<V>>(
@@ -646,7 +631,8 @@ impl<V: Scalar, L: Layers<Value = V>, Opt: Optimizer<V>> NeuralNetwork<L, Opt> {
     }
 
     /// Mean-squared error of the latest forward pass against `targets` (C++
-    /// `MeanSquaredErrorCalculator`).
+    /// `MeanSquaredErrorCalculator`). In a Q format an error that does not fit
+    /// is the format's largest value.
     pub fn calculate_error(&self, targets: &L::Outputs) -> V {
         self.layers.calculate_error(targets)
     }

@@ -239,14 +239,15 @@ impl<V: SoftmaxExp> HeadLoss<V> for SoftmaxCrossEntropyLoss {
 
 /// A linear output with squared-error loss `L = 0.5 x sum((t - z)^2)`, for a
 /// regression head or a classifier that regresses a one-hot target (C++
-/// `SquaredErrorHeadLoss`): `delta = t - z`. Arithmetic only.
+/// `SquaredErrorHeadLoss`): `delta = t - z`, limited to the range of a Q
+/// format. Arithmetic only.
 pub struct SquaredErrorLoss;
 
 impl<V: Scalar> HeadLoss<V> for SquaredErrorLoss {
     fn output_deltas<const N: usize>(logits: &[V; N], targets: &[V; N]) -> [V; N] {
         let mut deltas = *targets;
         for (d, &z) in deltas.iter_mut().zip(logits) {
-            *d = *d - z;
+            *d = d.limited_difference(z);
         }
         deltas
     }

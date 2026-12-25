@@ -294,16 +294,9 @@ where
     }
 
     /// Mean-squared error against `targets` (C++ `MeanSquaredErrorCalculator`).
+    /// In a Q format an error that does not fit is the format's largest value.
     pub fn calculate_error(&self, targets: &[V; OUT]) -> V {
-        let mut error = V::ZERO;
-        for (target, neuron) in targets.iter().zip(&self.output) {
-            let delta = *target - neuron.output;
-            error += delta * delta;
-        }
-        if OUT > 1 {
-            error = error.div_int(OUT as i32);
-        }
-        error
+        V::mean_squared_error(targets, &self.learned_values())
     }
 
     /// One back-propagation step with the network's optimizer (C++
@@ -319,7 +312,7 @@ where
 
     fn calculate_node_deltas(&mut self, targets: &[V; OUT]) {
         for (neuron, &target) in self.output.iter_mut().zip(targets) {
-            let error = target - neuron.output;
+            let error = target.limited_difference(neuron.output);
             neuron.node_delta = error * O::derivative(neuron.output);
         }
 

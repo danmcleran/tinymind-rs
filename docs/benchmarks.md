@@ -187,8 +187,8 @@ The xor network (2-4-1, tanh hidden, sigmoid output, SGD with momentum), trained
 
 | | F411 Q16.16 | F411 Q8.8 | L031 Q16.16 | L031 Q8.8 | H753 Q16.16 | H753 Q8.8 |
 |---|---:|---:|---:|---:|---:|---:|
-| Cycles per training step | 1,232 | 478 | 5,942 | 3,046 | 683 | 307 |
-| Time per step | 12.3 µs | 4.8 µs | 186 µs | 95 µs | 1.7 µs | 0.8 µs |
+| Cycles per training step | 1,241 | 483 | 5,956 | 3,057 | 689 | 310 |
+| Time per step | 12.4 µs | 4.8 µs | 186 µs | 96 µs | 1.7 µs | 0.8 µs |
 | Inference cycles | 1,104 | 368 | 4,134 | 1,572 | 618 | 260 |
 
 Cycles per step are averages over all 20,000 steps. The example skips training while its error is within the fixed-point zero tolerance, and both networks solve XOR within about 2,000 steps (see the [XOR example]({{ site.baseurl }}/xor)). Inference time depends on where the activations fall in the tanh and sigmoid tables, so it moves with the trained weights.
@@ -200,8 +200,8 @@ The [anomaly-detection example]({{ site.baseurl }}/anomaly) on the boards: an 8-
 | | F411 | L031 | H753 |
 |---|---:|---:|---:|
 | Training, 3,000 steps (signal generation included) | 0.27 s | 4.5 s | 29 ms |
-| One training step | 8,489 cycles | 38,557 cycles | 3,583 cycles |
-| One detection | 1,611 cycles | 8,084 cycles | 736 cycles |
+| One training step | 8,430 cycles | 38,712 cycles | 3,627 cycles |
+| One detection | 1,556 cycles | 8,182 cycles | 765 cycles |
 
 ## Log-mel front end and anomaly scores
 
@@ -418,7 +418,7 @@ The SMLAD rows are the exception, on both sides: tinymind (C++)'s +SMLAD build a
 
 ## Settings for your own build
 
-The crate cannot choose compiler settings for you: `-C target-cpu` and `-C llvm-args` come from your application's build (its `.cargo/config.toml` or `RUSTFLAGS`), and they apply to the whole program. On a Cortex-M4 they move these workloads both ways. F411 cycles, Rust 1.100.0 (2026-11-14, the MLP 2026-12-19), every output hash matching, each column against the first:
+The crate cannot choose compiler settings for you: `-C target-cpu` and `-C llvm-args` come from your application's build (its `.cargo/config.toml` or `RUSTFLAGS`), and they apply to the whole program. On a Cortex-M4 they move these workloads both ways. F411 cycles, Rust 1.100.0 (2026-11-14, the MLP 2026-12-19, the anomaly demo 2026-12-25), every output hash matching, each column against the first:
 
 | | `target-cpu=cortex-m4` (the figures above) | no `target-cpu` (the `thumbv7em` target's generic tuning) | `cortex-m4`, scheduler off | `cortex-m4`, top-down scheduling |
 |---|---:|---:|---:|---:|
@@ -426,8 +426,8 @@ The crate cannot choose compiler settings for you: `-C target-cpu` and `-C llvm-
 | KWS-shaped CNN | 189,015 | −1.5% | +4.0% | −7.2% |
 | MLPerf DS-CNN | 10,806,923 | +32.2% | +1.0% | +9.9% |
 | MLPerf ResNet-8 | 58,755,508 | +10.0% | +4.6% | +0.7% |
-| Anomaly demo: training step | 8,489 | −26.0% | −23.7% | −3.6% |
-| Anomaly demo: detection | 1,611 | −17.3% | −16.2% | −17.7% |
+| Anomaly demo: training step | 8,430 | −24.9% | −22.9% | −2.4% |
+| Anomaly demo: detection | 1,556 | −11.3% | −11.8% | −11.8% |
 
 "Scheduler off" adds `-C llvm-args=-enable-misched=false`, "top-down" adds `-C llvm-args=-misched-prera-direction=topdown`.
 
