@@ -1776,6 +1776,7 @@ never allowed to wrap a sum. The weight sum alone always fits (above), so:
 Three terms that can each reach a rail (`gate_preactivations`) add up in `i64`: a
 chain of saturating additions is wrong when the signs differ. Chains ending in
 an `i8` zero point are fine, because the result is clamped to 8 bits.
+Test-time adaptation samples the same sums (`accumulate`), so it holds them too.
 `tests/parameter_limits.rs` compares every layer with an `i64` reference on such
-parameters; each of the 61 saturations was put back to wrapping and failed it
+parameters; each of the 64 saturations was put back to wrapping and failed it
 (`dequantize_score` fails its unit test).

@@ -51,7 +51,8 @@ pub(crate) mod sealed {
         /// The layer's requantizers and biases.
         fn parameters(&self) -> (&[Requantizer; CH], Option<&[i32; CH]>);
         /// `bias + sum (x - zp) w` of `channel` at output (`oh`, `ow`) of a
-        /// `h` x `w` input held flat; sums wrap.
+        /// `h` x `w` input held flat, held at the ends of `i32` as the
+        /// layer's own is.
         #[allow(clippy::too_many_arguments)]
         fn accumulate(
             &self,
@@ -130,9 +131,9 @@ impl<
         bias: i32,
     ) -> i32 {
         let zero_point = i32::from(self.input_zero_point);
-        let mut acc = bias;
+        let mut acc = 0i32;
         let Some(filter) = self.weights.get(channel) else {
-            return acc;
+            return bias;
         };
         for (kh, row) in filter.iter().enumerate() {
             for (kw, taps) in row.iter().enumerate() {
@@ -147,7 +148,7 @@ impl<
                 }
             }
         }
-        acc
+        bias.saturating_add(acc)
     }
 }
 
@@ -203,9 +204,9 @@ impl<
         bias: i32,
     ) -> i32 {
         let zero_point = i32::from(self.input_zero_point);
-        let mut acc = bias;
+        let mut acc = 0i32;
         let Some(kernel) = self.weights.get(channel) else {
-            return acc;
+            return bias;
         };
         for (kh, row) in kernel.iter().enumerate() {
             for (kw, &weight) in row.iter().enumerate() {
@@ -218,7 +219,7 @@ impl<
                 acc = acc.wrapping_add((i32::from(*x) - zero_point) * i32::from(weight));
             }
         }
-        acc
+        bias.saturating_add(acc)
     }
 }
 
@@ -262,19 +263,19 @@ impl<const C: usize, const F: usize> sealed::Kernel<F> for QPointwiseConv2DPerCh
         bias: i32,
     ) -> i32 {
         let zero_point = i32::from(self.input_zero_point);
-        let mut acc = bias;
+        let mut acc = 0i32;
         let (Some(start), Some(weights)) =
             (tap_offset(oh, ow, 0, 0, h, w, C), self.weights.get(channel))
         else {
-            return acc;
+            return bias;
         };
         let Some(x) = input.get(start..) else {
-            return acc;
+            return bias;
         };
         for (&x, &w) in x.iter().zip(weights) {
             acc = acc.wrapping_add((i32::from(x) - zero_point) * i32::from(w));
         }
-        acc
+        bias.saturating_add(acc)
     }
 }
 

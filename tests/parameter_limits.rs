@@ -96,15 +96,15 @@ fn conv_reference<
         for (ow, pixel) in row.iter_mut().enumerate() {
             for (f, y) in pixel.iter_mut().enumerate() {
                 let mut sum = i64::from(biases[f]);
-                for kh in 0..KH {
-                    for kw in 0..KW {
+                for (kh, taps) in weights[f].iter().enumerate() {
+                    for (kw, w) in taps.iter().enumerate() {
                         let (Some(r), Some(c)) =
                             ((oh + kh).checked_sub(pad), (ow + kw).checked_sub(pad))
                         else {
                             continue;
                         };
                         if let Some(x) = input.get(r).and_then(|r| r.get(c)) {
-                            for (&x, &w) in x.iter().zip(&weights[f][kh][kw]) {
+                            for (&x, &w) in x.iter().zip(w) {
                                 sum += (i64::from(x) - i64::from(zp)) * i64::from(w);
                             }
                         }
@@ -119,10 +119,15 @@ fn conv_reference<
     out
 }
 
-/// A random weight tensor, `F` biases for sums of `n` products and requantizers.
+/// OHWI weights.
+type Weights<const C: usize, const KH: usize, const KW: usize, const F: usize> =
+    [[[[i8; C]; KW]; KH]; F];
+
+/// Random weights, with biases for sums of that length, requantizers and an
+/// input zero point.
 fn filters<const C: usize, const KH: usize, const KW: usize, const F: usize>(
     rng: &mut Lcg,
-) -> ([[[[i8; C]; KW]; KH]; F], [i32; F], [Requantizer; F], i8) {
+) -> (Weights<C, KH, KW, F>, [i32; F], [Requantizer; F], i8) {
     // A filter of one sign, often: its sums then reach their largest.
     let weights = core::array::from_fn(|_| {
         let same = rng.next() % 2 == 0;
@@ -548,6 +553,65 @@ fn attention_projection() {
             assert_eq!(row, &want[0]);
         }
     }
+}
+
+/// Test-time adaptation samples the layers' own accumulators: a constant frame
+/// gives each channel that accumulator as its mean.
+#[test]
+fn adaptation_statistics() {
+    let mut rng = Lcg(8);
+    let mut left_range = 0;
+    for _ in 0..300 {
+        let (weights, biases, rqs, zp) = filters::<3, 1, 1, 3>(&mut rng);
+        let pixel = map::<3, 1, 1>(&mut rng)[0][0];
+        let input = [[pixel; 2]; 2];
+        let rows: [[i8; 3]; 3] = core::array::from_fn(|f| weights[f][0][0]);
+        let column: [[[i8; 1]; 1]; 3] = core::array::from_fn(|c| [[rows[c][c]]]);
+        let mean = |f: usize, taps: core::ops::Range<usize>, left_range: &mut u32| {
+            let products =
+                taps.map(|c| (i64::from(pixel[c]) - i64::from(zp)) * i64::from(rows[f][c]));
+            let (sum, held) = held(i64::from(biases[f]) + products.sum::<i64>());
+            *left_range += u32::from(held);
+            i64::from(sum) << 16
+        };
+        let whole: [i64; 3] = core::array::from_fn(|f| mean(f, 0..3, &mut left_range));
+        let single: [i64; 3] = core::array::from_fn(|f| mean(f, f..f + 1, &mut left_range));
+
+        let mut conv = QTtaCalibrator::<3, 2, 2, 1>::new();
+        conv.observe(
+            &QConv2DPerChannel::<3, 1, 1, 3> {
+                weights: &weights,
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            },
+            &input,
+        );
+        assert_eq!(conv.targets.mean_q16, whole);
+        let mut pointwise = QTtaCalibrator::<3, 2, 2, 1>::new();
+        pointwise.observe(
+            &QPointwiseConv2DPerChannel {
+                weights: &rows,
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            },
+            &input,
+        );
+        assert_eq!(pointwise.targets.mean_q16, whole);
+        let mut depthwise = QTtaCalibrator::<3, 2, 2, 1>::new();
+        depthwise.observe(
+            &QDepthwiseConv2D::<3, 1, 1> {
+                weights: &column,
+                biases: Some(&biases),
+                input_zero_point: zp,
+                requantizers: &rqs,
+            },
+            &input,
+        );
+        assert_eq!(depthwise.targets.mean_q16, single);
+    }
+    assert!(left_range > 100, "{left_range} sums left the range");
 }
 
 /// `x * 2^30 / 2^31 * 2^-shift`: the multiplier the tests below use.
