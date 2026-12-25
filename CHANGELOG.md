@@ -7,6 +7,13 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- `int8::QFft1D` no longer compiles for more than 2<sup>31</sup> values, nor
+  `int8::QRFft1D` for more than 2<sup>32</sup> samples. The last stages of such a
+  transform were left out, silently. Only a comment stated the limit. No
+  transform that fits a 32-bit address space is affected.
+
 ### Fixed
 
 - `head::PrototypeHead` works for inputs anywhere in a Q format's range.

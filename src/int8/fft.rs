@@ -54,7 +54,8 @@ pub(crate) fn q15_mul(a: i32, b: i32) -> i32 {
 /// `cos(-2πk/N)` and `sin(-2πk/N)` in Q1.15. Stable Rust cannot write `[i16;
 /// N / 2]` for a generic `N`, so the half length is a parameter of its own.
 /// `N` must be a power of two of at least 2 and `HALF` must be `N / 2`, or
-/// calling any method does not compile. `calibration::build_fft_twiddles`
+/// calling any method does not compile; nor does a transform of more than
+/// 2<sup>31</sup> values. `calibration::build_fft_twiddles`
 /// (`std` feature) computes the tables as tinymind (C++) does, so generate them
 /// on the host and embed them.
 ///
@@ -93,6 +94,15 @@ pub(crate) fn q15_mul(a: i32, b: i32) -> i32 {
 /// static SIN: [i16; 8] = [0; 8];
 /// let fft: QFft1D<'_, 8, 8> = QFft1D { twiddle_cos: &COS, twiddle_sin: &SIN };
 /// fft.forward(&mut [0; 8], &mut [0; 8]);
+/// ```
+///
+/// Nor does a transform that is too long, here of 2<sup>32</sup> values:
+///
+/// ```compile_fail
+/// # use tinymind::int8::QFft1D;
+/// type Fft = QFft1D<'static, { 1 << 32 }, { 1 << 31 }>;
+/// let forward: fn(&Fft, &mut [i16; 1 << 32], &mut [i16; 1 << 32]) = Fft::forward;
+/// # std::hint::black_box(forward);
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QFft1D<'a, const N: usize, const HALF: usize> {
@@ -174,8 +184,8 @@ impl<const N: usize, const HALF: usize> QFft1D<'_, N, HALF> {
 /// on a Cortex-M0+ this took a 256-point forward transform from 153,698 cycles
 /// to 117,640 at opt-level 3, and from 157,939 to 135,233 at "s", for about
 /// 1.5 KB more code (before the saturation skip). Stages that a length does
-/// not have compile to nothing. The list reaches past any array that fits a
-/// 32-bit address space.
+/// not have compile to nothing. A list with a gap, or an `L` that needs a stage
+/// past its end, does not compile.
 #[inline(always)]
 fn run_stages<
     const SCALE: bool,
@@ -190,11 +200,21 @@ fn run_stages<
     imag: &mut [i16; L],
 ) {
     macro_rules! stages {
-        ($($h:literal)*) => {$(
-            if $h >= FIRST && $h < L {
-                stage::<SCALE, SKIP, L, T, $h>(cos, sin, real, imag);
+        ($($h:literal)*) => {
+            const {
+                let mut next = 1usize;
+                $(
+                    assert!($h == next, "the FFT's list of stages has a gap");
+                    next *= 2;
+                )*
+                assert!(L / 2 < next, "the FFT is longer than its list of stages");
             }
-        )*};
+            $(
+                if $h >= FIRST && $h < L {
+                    stage::<SCALE, SKIP, L, T, $h>(cos, sin, real, imag);
+                }
+            )*
+        };
     }
     stages!(
         1 2 4 8 16 32 64 128 256 512 1024 2048 4096 8192 16384 32768 65536 131072 262144
@@ -329,7 +349,8 @@ fn magnitude_squared<const L: usize>(real: &[i16; L], imag: &[i16; L], mag_sq: &
 /// entry `k` holds `cos(-2πk/N)` and `sin(-2πk/N)` in Q1.15
 /// (`calibration::build_fft_twiddles::<N, HALF>()`, `std` feature). The inner
 /// transform reads every second entry. `N` must be a power of two of at least
-/// 2 and `HALF` must be `N / 2`, or calling any method does not compile.
+/// 2 and `HALF` must be `N / 2`, or calling any method does not compile; nor
+/// does a transform of more than 2<sup>32</sup> samples.
 ///
 /// The bins go to two caller arrays of [`BINS`](Self::BINS) `= N / 2 + 1`
 /// entries, which are also the inner transform's work space: stable Rust
@@ -381,6 +402,16 @@ fn magnitude_squared<const L: usize>(real: &[i16; L], imag: &[i16; L], mag_sq: &
 /// static SIN: [i16; 4] = [0; 4];
 /// let fft: QRFft1D<'_, 8, 4> = QRFft1D { twiddle_cos: &COS, twiddle_sin: &SIN };
 /// fft.forward(&[0; 8], &mut [0; 4], &mut [0; 4]);
+/// ```
+///
+/// Nor does a transform that is too long, here of 2<sup>33</sup> samples:
+///
+/// ```compile_fail
+/// # use tinymind::int8::QRFft1D;
+/// const BINS: usize = (1 << 32) + 1;
+/// type Fft = QRFft1D<'static, { 1 << 33 }, { 1 << 32 }>;
+/// let forward: fn(&Fft, &[i16; 1 << 33], &mut [i16; BINS], &mut [i16; BINS]) = Fft::forward;
+/// # std::hint::black_box(forward);
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QRFft1D<'a, const N: usize, const HALF: usize> {
