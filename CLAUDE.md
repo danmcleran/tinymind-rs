@@ -483,7 +483,7 @@ release. That is why the audit gates the release, not just each PR.
   (the result of the parallel `scripts/kani.sh` parts), `cpp-equivalence` (checks out tinymind at
   `TINYMIND_REF` inside the workspace and runs `scripts/compare-with-cpp.sh`) and
   `bench-qemu` (builds every bench/ image, runs them under QEMU). Branch
-  protection is meant to require `rust`, `cpp-equivalence` and `bench-qemu` by job name, so do not rename them, and do not
+  protection requires `rust`, `kani`, `cpp-equivalence` and `bench-qemu` by job name, so do not rename them, and do not
   skip them with `paths-ignore` or a job-level `if:`: a required check that never
   reports blocks the PR forever. The first two were shown to fail on planted defects
   (a fmt error; multiply rounding instead of flooring) before the workflow landed.
