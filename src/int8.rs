@@ -385,9 +385,11 @@
 //! rounded twice when rescaling by a multiplier and a shift, as this module
 //! does, until 2026-12-16; it now rounds once by default, so some outputs
 //! differ from it unless it is built with `TFLITE_SINGLE_ROUNDING=0`. Where the
-//! C++ would hit undefined behaviour (an `i32` accumulator overflow, a shift
-//! out of its documented range), this port wraps or clamps instead, so every
-//! function is total and none panics.
+//! C++ would hit undefined behaviour (a bias that takes an `i32` sum past its
+//! range, a shift out of its documented range), this port wraps or clamps
+//! instead, so every function is total and none panics. A layer whose sums could
+//! overflow by their length alone does not compile: at most 65,793 products of a
+//! weight and an input per sum.
 
 pub(crate) mod add;
 pub(crate) mod anomaly;
@@ -419,6 +421,8 @@ pub(crate) mod recurrent;
 pub(crate) mod resize;
 pub(crate) mod sequence;
 pub(crate) mod ssm;
+#[cfg(doctest)]
+mod sum_limits;
 pub mod train;
 pub(crate) mod tta;
 pub mod uncertainty;
@@ -717,10 +721,33 @@ impl FastRequantizer {
     }
 }
 
+/// Whether an `i32` holds any sum of `sizes[0] * sizes[1] * ..` products of an
+/// `i8` weight and an `i8` input less its zero point: 65,793 of them, each at
+/// most 128 * 255 in size. Every layer that adds up such products in an `i32`
+/// asserts it at compile time.
+pub(crate) const fn weight_sum_fits(sizes: &[usize]) -> bool {
+    let mut products = 1usize;
+    let mut i = 0;
+    while i < sizes.len() {
+        products = match products.checked_mul(sizes[i]) {
+            Some(n) => n,
+            None => return false,
+        };
+        i += 1;
+    }
+    products <= (i32::MAX / (128 * 255)) as usize
+}
+
 /// `sum_i w[i] * (x[i] - zero_point)` in `i32` (C++
-/// `dotProductWithZeroPoint`, scalar path). The sum wraps on overflow, which
-/// needs vectors far longer than any layer here.
+/// `dotProductWithZeroPoint`, scalar path), for no more products than always
+/// fit.
 pub(crate) fn dot_with_zero_point<const N: usize>(x: &[i8; N], w: &[i8; N], zero_point: i8) -> i32 {
+    const {
+        assert!(
+            weight_sum_fits(&[N]),
+            "too many inputs: the i32 sum could overflow (at most 65,793)"
+        )
+    };
     x.iter().zip(w).fold(0i32, |acc, (&x, &w)| {
         acc.wrapping_add(i32::from(w) * (i32::from(x) - i32::from(zero_point)))
     })
@@ -753,6 +780,12 @@ pub(crate) fn dense_outputs<const FOUR: bool, const IN: usize, const OUT: usize>
     zero_point: i8,
     requantize: impl Fn(usize, i32) -> i8,
 ) -> [i8; OUT] {
+    const {
+        assert!(
+            weight_sum_fits(&[IN]),
+            "too many inputs: the i32 sum could overflow (at most 65,793)"
+        )
+    };
     let bias = |o: usize| biases.map_or(0, |b| b.get(o).copied().unwrap_or(0));
     let mut output = [0i8; OUT];
     let (mut outs, mut rows) = (&mut output[..], &weights[..]);

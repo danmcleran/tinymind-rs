@@ -1742,3 +1742,20 @@ panic-never `int8_batch_norm::<1,1,1>` and `<3,5,17>`, `int8_bridge::<Q>`
 for Q8.8, Q16.16, saturating Q16.16, Q8.8r (NaN/inf floats, zero scale,
 shifts +-31); a planted `[zp_out][shift & 1]` fails the M0+ link at s.
 
+## Sum limits: `weight_sum_fits` and `src/int8/sum_limits.rs` (2026-12-25)
+
+Every layer that adds up `i8` weight x `i8` input products in an `i32` asserts
+`weight_sum_fits(&[sizes])` at compile time: at most 65,793 products
+(`i32::MAX / (128 * 255)`). A new such layer needs the assert and an entry in
+`sum_limits.rs` (doctests only, `cfg(doctest)`): the layer at the limit with every
+product at its largest must give 127, and one input more must not compile.
+Convolutions split the products over kernel rows there, because a single long
+row is already refused by `dot_with_zero_point` and would hide a missing check.
+A transposed convolution counts the taps that land on one output
+(`KH.div_ceil(SH)`), not the whole kernel. Turning all 13 checks off leaves all 19
+entries unprotected; each check alone protects its own layers; a limit one
+product lower or for a zero point one smaller fails all 19.
+
+Not covered, because the size does not decide it: the bias (run time), QSvdf's
+sum over its history and the `int16x8::acc32` layers, which copy TFLite Micro's
+wrap. int4 (`1 << 20`), `QBatchMatMul` (33,025) and the pools have their own.

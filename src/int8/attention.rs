@@ -8,10 +8,10 @@
 //! projection feature inner, as the C++ lays them out) into query, key and
 //! value rows on their own grids. The attention sums are held at the ends of
 //! `i32`, whatever their length; a projection of more inputs than an `i32` sum
-//! holds wraps, where the C++ would overflow (undefined behaviour there).
+//! always holds does not compile.
 //! Within the C++ contract the results are identical.
 
-use super::Requantizer;
+use super::{Requantizer, weight_sum_fits};
 
 /// Number of entries in a softmax exp table (C++ `kQSoftmaxExpLUTSize`).
 pub const SOFTMAX_EXP_LUT_SIZE: usize = 256;
@@ -61,6 +61,12 @@ pub(super) fn project<const E: usize, const P: usize>(
     requantizer: &Requantizer,
     out: &mut [i8; P],
 ) {
+    const {
+        assert!(
+            weight_sum_fits(&[E]),
+            "attention: too many embedding values, the i32 sum could overflow (at most 65,793)"
+        )
+    };
     let zp = i32::from(zero_point);
     let mut acc = bias.copied().unwrap_or([0; P]);
     // Wrapping sums, so the order of the terms does not matter; zips rather
