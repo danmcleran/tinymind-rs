@@ -10,7 +10,7 @@
 //! [`QDepthwiseConv2D`](super::QDepthwiseConv2D) for what those can run.
 
 use super::conv::tap;
-use super::{Requantizer, dot_with_zero_point};
+use super::{Requantizer, dot_with_zero_point, weight_sum_fits};
 
 /// `dilation * (kernel - 1) + 1`, the extent of a dilated kernel, or `None`
 /// for a zero kernel or dilation or an overflow.
@@ -177,6 +177,10 @@ impl<
                     && dilated_window_fits(H, KH, DH, SH, PT, PB, OH)
                     && dilated_window_fits(W, KW, DW, SW, PL, PR, OW),
                 "QConv2DGeneral: the channels, filters and groups do not divide, or the output size does not match the input, dilated kernel, strides and padding"
+            );
+            assert!(
+                weight_sum_fits(&[KH, KW, GC]),
+                "QConv2DGeneral: too many weights per filter, the i32 sum could overflow (at most 65,793)"
             )
         };
         let filters_per_group = const { F / G };
@@ -300,6 +304,10 @@ impl<
             assert!(
                 SH > 0 && SW > 0 && H > 0 && W > 0 && C > 0 && F > 0 && OH > 0 && OW > 0,
                 "QConvTranspose2D: every size and both strides must be above zero"
+            );
+            assert!(
+                weight_sum_fits(&[KH.div_ceil(SH), KW.div_ceil(SW), C]),
+                "QConvTranspose2D: too many weights per filter, the i32 sum could overflow (at most 65,793)"
             )
         };
         let zp = self.input_zero_point;

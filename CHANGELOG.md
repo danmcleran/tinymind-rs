@@ -13,6 +13,14 @@ break the API).
   `int8::QRFft1D` for more than 2<sup>32</sup> samples. The last stages of such a
   transform were left out, silently. Only a comment stated the limit. No
   transform that fits a 32-bit address space is affected.
+- The int8 layers no longer compile where the 32-bit sum behind an output could
+  overflow: more than 65,793 products of an `i8` weight and an `i8` input per
+  sum. That is the inputs of a dense, recurrent or `QSvdf` layer, the embedding
+  size of an attention layer, and kernel height x width x channels of a
+  convolution (without the channels if it is depthwise). Such a layer could give
+  a wrong output, silently. This also refuses one whose weights are small enough
+  for its sums to fit, which the importers accept and which worked: divide its
+  inputs over two layers and add their outputs. Smaller layers are not affected.
 
 ### Fixed
 

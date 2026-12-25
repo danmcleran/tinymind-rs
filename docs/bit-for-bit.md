@@ -61,7 +61,7 @@ Separately, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinym
 
 ## What Rust bought, and what it did not
 
-The C++ library is checked with sanitizers, fuzzing and CBMC proofs. The Rust port needs none of the sanitizers: with `#![forbid(unsafe_code)]` and no threads, safe Rust cannot have the undefined behaviour they look for. Where the C++ int8 code would hit undefined behaviour on inputs outside its documented contract (an `int32` accumulator overflowing, a shift out of range), the Rust code wraps or clamps instead, and gives identical results inside the contract.
+The C++ library is checked with sanitizers, fuzzing and CBMC proofs. The Rust port needs none of the sanitizers: with `#![forbid(unsafe_code)]` and no threads, safe Rust cannot have the undefined behaviour they look for. Where the C++ int8 code would hit undefined behaviour on inputs outside its documented contract (an `int32` accumulator overflowing, a shift out of range), the Rust code wraps or clamps instead, or does not compile where the size of a layer alone allows it, and gives identical results inside the contract.
 
 But "no undefined behaviour" is not "no crash". On a microcontroller, a panic is a crash, and safe Rust panics readily: an out-of-bounds index, an `unwrap`, `clamp` with `min > max`, arithmetic overflow in a debug build.
 

@@ -293,7 +293,7 @@ Its parser is tinymind (C++)'s, unchanged; it refuses a graph that is not the fr
 - **TFLite Micro's int16 functions against tinymind (C++)**: `sigmoid_int16` and `tanh_int16` on every int16 input, and the Micro softmax tables, from a program over tinymind (C++)'s golden inputs.
 - **No reachable panics**: the int8 path is part of the Cortex-M firmware image that CI links with an undefined panic handler.
 
-Where the C++ would hit undefined behaviour (an int32 accumulator overflowing, a shift outside its documented range), the Rust port wraps or clamps instead, so every function returns a value; inside the documented ranges the results are identical.
+Where the C++ would hit undefined behaviour (a bias that takes an int32 sum past its range, a shift outside its documented range), the Rust port wraps or clamps instead, so every function returns a value; inside the documented ranges the results are identical. A layer whose sums could overflow because of their length alone does not compile: at most 65,793 products of a weight and an input per sum.
 
 ## Not yet
 

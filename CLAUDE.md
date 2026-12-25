@@ -470,6 +470,12 @@ release. That is why the audit gates the release, not just each PR.
 - Copyright: `Copyright (c) 2026 Dan McLeran` (LICENSE). Code translated from tinymind
   also carries tinymind's MIT notice (Intel 2020 + Dan McLeran 2023) via `NOTICE`.
   Do not add Intel copyright lines to new files.
+- **Every constraint is enforced at compile time or at run time, never by a code
+  comment alone** (Dan, 2026-12-25), however unreachable it looks. Sizes and other
+  const generics: `const { assert!(..) }`, with a `compile_fail` doctest that is
+  shown to fail without it (`src/int8/sum_limits.rs`). Run-time values: a check
+  that refuses, or a defined result such as saturation. A comment may explain
+  the check, not replace it.
 - No dependencies unless there is a real reason: the library targets `no_std`
   embedded users, and a small dependency tree is part of its value.
 - Python, if needed, goes in a venv/pyenv, never `pip install --break-system-packages`.

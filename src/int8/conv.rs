@@ -2,7 +2,7 @@
 //! `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp` and `cpp/qpointwiseconv2d.hpp`.
 //! Re-exported from [`int8`](super); the conventions are in its module docs.
 
-use super::{FastRequantizer, Requantizer, dot_with_zero_point};
+use super::{FastRequantizer, Requantizer, dot_with_zero_point, weight_sum_fits};
 
 /// Whether `out` is the size a window of `kernel` at `stride` produces over
 /// `input` padded by `before` and `after`, `(input + before + after - kernel)
@@ -406,6 +406,10 @@ impl<
                     && window_fits(H, KH, SH, PT, PB, OH)
                     && window_fits(W, KW, SW, PL, PR, OW),
                 "QConv2D: the output size does not match the input, kernel, strides and padding, or the layer is invalid"
+            );
+            assert!(
+                weight_sum_fits(&[KH, KW, C]),
+                "QConv2D: too many weights per filter, the i32 sum could overflow (at most 65,793)"
             )
         };
         let window = Window {
@@ -492,6 +496,10 @@ impl<
                     && window_fits(H, KH, SH, PT, PB, OH)
                     && window_fits(W, KW, SW, PL, PR, OW),
                 "QConv2DPerChannel: the output size does not match the input, kernel, strides and padding, or the layer is invalid"
+            );
+            assert!(
+                weight_sum_fits(&[KH, KW, C]),
+                "QConv2DPerChannel: too many weights per filter, the i32 sum could overflow (at most 65,793)"
             )
         };
         let window = Window {
@@ -587,6 +595,10 @@ impl<
             assert!(
                 C > 0 && window_fits(H, KH, SH, PT, PB, OH) && window_fits(W, KW, SW, PL, PR, OW),
                 "QDepthwiseConv2D: the output size does not match the input, kernel, strides and padding, or the layer is invalid"
+            );
+            assert!(
+                weight_sum_fits(&[KH, KW]),
+                "QDepthwiseConv2D: too many weights per channel, the i32 sum could overflow (at most 65,793)"
             )
         };
         let window = Window {
@@ -1089,6 +1101,10 @@ impl<const C: usize, const F: usize> QPointwiseConv2D<'_, C, F> {
             assert!(
                 H > 0 && W > 0 && C > 0 && F > 0,
                 "QPointwiseConv2D: every size must be above zero"
+            );
+            assert!(
+                weight_sum_fits(&[C]),
+                "QPointwiseConv2D: too many weights per filter, the i32 sum could overflow (at most 65,793)"
             )
         };
         let rqs = core::iter::repeat(&self.requantizer);
@@ -1129,6 +1145,10 @@ impl<const C: usize, const F: usize> QPointwiseConv2DPerChannel<'_, C, F> {
             assert!(
                 H > 0 && W > 0 && C > 0 && F > 0,
                 "QPointwiseConv2DPerChannel: every size must be above zero"
+            );
+            assert!(
+                weight_sum_fits(&[C]),
+                "QPointwiseConv2DPerChannel: too many weights per filter, the i32 sum could overflow (at most 65,793)"
             )
         };
         let rqs = self.requantizers.iter();

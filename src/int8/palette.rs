@@ -29,7 +29,9 @@
 //! trusted data, like an int8 layer's weights.
 
 use super::conv::{tap, window_fits};
-use super::{QConv2DPerChannel, QDepthwiseConv2D, Requantizer, dot_with_zero_point};
+use super::{
+    QConv2DPerChannel, QDepthwiseConv2D, Requantizer, dot_with_zero_point, weight_sum_fits,
+};
 
 /// The largest weight tensor, in weights, that [`QConv2DPalettized`] and
 /// [`QDepthwiseConv2DPalettized`] decode onto the stack to run the int8
@@ -325,6 +327,10 @@ impl<const IN: usize, const OUT: usize, const BITS: usize, const PACKED: usize>
         const {
             assert!(IN > 0 && OUT > 0, "at least one input and one output");
             assert!(
+                weight_sum_fits(&[IN]),
+                "too many inputs: the i32 sum could overflow (at most 65,793)"
+            );
+            assert!(
                 palette_fits(BITS, IN * OUT, PACKED),
                 "BITS must be 1 to 7 and PACKED palette_packed_bytes(IN * OUT, BITS)"
             );
@@ -445,6 +451,10 @@ impl<
                     && window_fits(H, KH, SH, PT, PB, OH)
                     && window_fits(W, KW, SW, PL, PR, OW),
                 "QConv2DPalettized: the output size does not match the input, kernel, strides and padding, or the layer is invalid"
+            );
+            assert!(
+                weight_sum_fits(&[KH, KW, C]),
+                "QConv2DPalettized: too many weights per filter, the i32 sum could overflow (at most 65,793)"
             );
             assert!(
                 palette_fits(BITS, F * KH * KW * C, PACKED),
@@ -575,6 +585,10 @@ impl<
             assert!(
                 C > 0 && window_fits(H, KH, SH, PT, PB, OH) && window_fits(W, KW, SW, PL, PR, OW),
                 "QDepthwiseConv2DPalettized: the output size does not match the input, kernel, strides and padding, or the layer is invalid"
+            );
+            assert!(
+                weight_sum_fits(&[KH, KW]),
+                "QDepthwiseConv2DPalettized: too many weights per channel, the i32 sum could overflow (at most 65,793)"
             );
             assert!(
                 palette_fits(BITS, C * KH * KW, PACKED),
