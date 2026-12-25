@@ -63,7 +63,7 @@ use crate::neuralnet::argmax;
 use crate::qformat::{Q8_8, Q16_16, Scalar};
 
 /// `exp(x)` for the softmax's shifted logits, `x <= 0` (C++
-/// `detail::HeadExp`).
+/// `detail::SoftmaxExp`).
 ///
 /// For the Q formats it is the 96-entry exp lookup table, which spans
 /// `[-6, 6]` and clamps below. A class 6 or more behind the largest logit
