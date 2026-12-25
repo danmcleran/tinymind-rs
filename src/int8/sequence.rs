@@ -23,24 +23,25 @@ pub trait SvdfState: sealed::Sealed + Copy + Into<i32> {
     /// The largest value of the type.
     #[doc(hidden)]
     const MAX: i32;
-    /// `v` stored in this type, wrapping as the C++ `static_cast` does.
+    /// The value of this type nearest to `v`.
     #[doc(hidden)]
-    fn wrap(v: i32) -> Self;
-    /// The value [`QSvdf::reset`] writes: the state's zero point for an `i8`
-    /// state, 0 for an `i16` one (TFLite Micro's initial state).
+    fn saturate(v: i32) -> Self;
+    /// The zero point a state of this type has: the layer's for an `i8` state
+    /// (the nearest `i8`), always 0 for an `i16` one, as in TFLite.
+    /// [`QSvdf::reset`] writes it: TFLite Micro's initial state.
     #[doc(hidden)]
-    fn initial(zero_point: i32) -> Self;
+    fn zero_point(v: i32) -> Self;
 }
 
 impl sealed::Sealed for i8 {}
 impl SvdfState for i8 {
     const MIN: i32 = i8::MIN as i32;
     const MAX: i32 = i8::MAX as i32;
-    fn wrap(v: i32) -> Self {
-        v as i8
+    fn saturate(v: i32) -> Self {
+        v.clamp(<Self as SvdfState>::MIN, <Self as SvdfState>::MAX) as i8
     }
-    fn initial(zero_point: i32) -> Self {
-        zero_point as i8
+    fn zero_point(v: i32) -> Self {
+        Self::saturate(v)
     }
 }
 
@@ -48,10 +49,10 @@ impl sealed::Sealed for i16 {}
 impl SvdfState for i16 {
     const MIN: i32 = i16::MIN as i32;
     const MAX: i32 = i16::MAX as i32;
-    fn wrap(v: i32) -> Self {
-        v as i16
+    fn saturate(v: i32) -> Self {
+        v.clamp(<Self as SvdfState>::MIN, <Self as SvdfState>::MAX) as i16
     }
-    fn initial(_zero_point: i32) -> Self {
+    fn zero_point(_v: i32) -> Self {
         0
     }
 }
@@ -280,25 +281,35 @@ pub(crate) fn add_zero_point(scaled: i32, zero_point: i8) -> i8 {
 /// `MEMORY` values per filter in a caller-owned state, as TFLite Micro keeps
 /// its variable activation-state tensor between `Invoke()` calls. It is TFLite
 /// Micro's integer reference kernel bit for bit (TFLite Micro built with double
-/// rounding, see the [`int8`](crate::int8#equivalence-with-tinymind-c) module).
+/// rounding, see the [`int8`](crate::int8#equivalence-with-tinymind-c) module),
+/// except where a value wraps there (below).
 ///
 /// `FILTERS` must be `UNITS * RANK` (a compile error otherwise). One call:
 ///
 /// 1. shifts every filter's history one place towards the oldest end;
 /// 2. for each filter f, writes the newest history entry
 ///    `state_zp + clampS(MBQM(sum_j Wf[f][j] * (x[j] - x_zp), feature_*))`,
-///    where clampS clamps to the state type's range; with an `i8` state the
-///    sum is stored as `i8` and wraps when it leaves the range, as TFLite
-///    Micro's kernel does (an `i16` state's zero point is 0);
+///    where clampS clamps to the state type's range. An entry that leaves the
+///    range with the zero point added is held at its end (an `i16` state's zero
+///    point is 0, so only an `i8` state's can);
 /// 3. for each filter f, `t[f] = sum_m Wt[f][m] * (state[f][m] - state_zp)`;
 /// 4. for each unit u, `y[u] = clamp8(MBQM(bias[u] + sum_r t[u * RANK + r],
 ///    output_*) + y_zp)`.
 ///
-/// Steps 3 and 4 sum in 32 bits, as TFLite Micro does. With an `i16` state,
-/// three full-scale entries of history can pass that, and the sum then wraps:
-/// the output is TFLite Micro's, but not the right one. The TFLite importer
-/// warns about a model whose weights allow it. A larger scale for the time
-/// weights or the state at conversion keeps the sum in range.
+/// The sum of steps 3 and 4 is exact, and held at the ends of the `i32` range
+/// before it is rescaled.
+///
+/// **Two differences from TFLite Micro**, both where its kernel wraps and its
+/// output is then wrong:
+///
+/// - the new history entry of an `i8` state whose zero point is not 0: with a
+///   zero point of -50, a value of -128 is stored as -128 here and as 78 there,
+///   and counts for the next `MEMORY` frames. Ordinary models can reach this;
+/// - the sum over the history, which TFLite Micro adds up in 32 bits: with an
+///   `i16` state, three full-scale entries can pass that.
+///
+/// The TFLite importer warns about a model whose weights allow either. A larger
+/// scale for the state (or for the time weights) at conversion avoids both.
 ///
 /// TFLite Micro applies no fused activation in its int8 kernel, so neither
 /// does this one. MBQM is [`multiply_by_quantized_multiplier`].
@@ -346,7 +357,8 @@ pub struct QSvdf<
     pub biases: &'a [i32; UNITS],
     /// The input tensor's zero point.
     pub input_zero_point: i8,
-    /// The state's zero point (0 for an `i16` state in TFLite).
+    /// The zero point of an `i8` state. An `i16` state has none, as in TFLite:
+    /// the field is ignored.
     pub state_zero_point: i32,
     /// The output tensor's zero point.
     pub output_zero_point: i8,
@@ -374,7 +386,7 @@ impl<
     pub fn reset(&self, state: &mut [[S; MEMORY]; FILTERS]) {
         state
             .as_flattened_mut()
-            .fill(S::initial(self.state_zero_point));
+            .fill(S::zero_point(self.state_zero_point));
     }
 
     /// Consume one input frame, update `state` (`[filter][m]`, oldest first)
@@ -391,7 +403,8 @@ impl<
                 "QSvdf: FILTERS must be UNITS * RANK, every dimension positive"
             )
         };
-        let state_zero_point = self.state_zero_point;
+        // In the state's range, so that a product of the time step fits `i32`.
+        let state_zero_point: i32 = S::zero_point(self.state_zero_point).into();
         for (history, weights) in state.iter_mut().zip(self.feature_weights) {
             // Slide the history one place towards the oldest end (a loop, not
             // `copy_within`, whose range check survives where it is not inlined).
@@ -402,20 +415,19 @@ impl<
             let v =
                 multiply_by_quantized_multiplier(acc, self.feature_multiplier, self.feature_shift)
                     .clamp(S::MIN, S::MAX);
-            history[MEMORY - 1] = S::wrap(state_zero_point.wrapping_add(v));
+            history[MEMORY - 1] = S::saturate(state_zero_point.wrapping_add(v));
         }
 
         let mut filters = state.iter().zip(self.time_weights);
         for (out, &bias) in output.iter_mut().zip(self.biases) {
-            let mut acc = bias;
+            let mut acc = i64::from(bias);
             for (history, weights) in filters.by_ref().take(RANK) {
                 for (&s, &w) in history.iter().zip(weights) {
-                    acc = acc.wrapping_add(
-                        w.into()
-                            .wrapping_mul(s.into().wrapping_sub(state_zero_point)),
-                    );
+                    let value = s.into().wrapping_sub(state_zero_point);
+                    acc = acc.wrapping_add(i64::from(w.into().wrapping_mul(value)));
                 }
             }
+            let acc = acc.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
             let scaled =
                 multiply_by_quantized_multiplier(acc, self.output_multiplier, self.output_shift);
             *out = add_zero_point(scaled, self.output_zero_point);

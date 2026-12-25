@@ -552,9 +552,12 @@ class Graph:
         xr = self._real(x).reshape(len(self.samples), n_in)
         feat = xr @ (wf.astype(np.float64) * float(s_wf)).T          # [frames, filters]
         # An int16 state covers the feature values; an int8 one two thirds of
-        # them, so the largest clamp to the int8 range and, with a nonzero
-        # state zero point, wrap when stored (as TFLM's kernel does).
-        s_s = np.float32(max(float(np.abs(feat).max()), 1e-6) / (32767.0 if state_bits == 16 else 190.0))
+        # them, so the largest clamp to the int8 range. With a nonzero state
+        # zero point such a value would leave the range when stored, where
+        # TFLM's kernel wraps and tinymind's QSvdf holds it, so there the state
+        # covers them all.
+        steps = 32767.0 if state_bits == 16 else 126.0 - abs(state_zp) if state_zp else 190.0
+        s_s = np.float32(max(float(np.abs(feat).max()), 1e-6) / steps)
         bias_scale = np.float32(np.float64(s_s) * np.float64(s_wt))
         b = self.rng.integers(-int(0.5 / float(bias_scale)), int(0.5 / float(bias_scale)), units).astype(np.int32)
         hist = np.zeros((nf, memory))

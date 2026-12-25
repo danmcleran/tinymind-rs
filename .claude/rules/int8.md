@@ -1134,9 +1134,9 @@ state, 20 frames, output and state hashed per frame; > 150 distinct outputs
 each asserted. Matched on the first run. **#404 (2026-12-23, `6ff7a3d`, v28.1):**
 the output's zero point was added before the clamp, so an output rescaled to an
 end of `i32` flipped sign; now `add_zero_point` clamps first. The time sum
-always wrapped here; the C++ defines it now, so the sweep has 30 more lines
+wrapped here until 2026-12-25; the C++ defines it now, so the sweep has 30 more lines
 (`svdf-wrap`, `svdf-rail`: full-scale weights, states and biases; the test
-asserts > 100 wrapped sums and > 100 outputs past an end of `i32` per state
+asserts > 100 held sums and > 100 outputs past an end of `i32` per state
 type). The per-filter scratch is gone, as in the C++. Plants: the old order, a
 saturating sum, a clamp bound off by one. Kani `mod sequence`: LSTM step and
 two SVDF harnesses (unwind 6), `svdf_output_saturates`,
@@ -1757,8 +1757,15 @@ entries unprotected; each check alone protects its own layers; a limit one
 product lower or for a zero point one smaller fails all 19.
 
 Not covered, because the size does not decide it: QSvdf's sum over its history
-and the `int16x8::acc32` layers, which copy TFLite Micro's wrap (the importers
-refuse or warn). int4 (`1 << 20`), `QBatchMatMul` (33,025) and the pools have
+and the `int16x8::acc32` layers, whose exact total is held at run time (Dan,
+2026-12-25: rather than TFLite Micro's wrap, so the outputs differ from TFLite
+Micro's there; the importers warn). Only the total is held, once: a partial sum
+may leave `i32` and come back. Up to 255 products (`SUM32_TERMS`) add up in
+`i32`, more in `i64`. A new `i8` history entry
+(`zero point + value`) is held too, and so is the zero point itself. While
+tinymind wraps, `sequence_sweep` and the int16x8 fuzz harness write 0 for such
+an output on both sides and put the held entry into the C++'s state
+(`leaveOutHeld`), and the Rust test checks both against exact references. int4 (`1 << 20`), `QBatchMatMul` (33,025) and the pools have
 their own.
 
 ## Run-time parameters: `held_total`, `prepared`, `tests/parameter_limits.rs` (2026-12-25)

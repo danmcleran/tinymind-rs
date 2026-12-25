@@ -388,8 +388,7 @@
 //! C++ would hit undefined behaviour (a bias that takes an `i32` sum past its
 //! range, a shift out of its documented range), this port holds the sum at the
 //! end of the range and clamps the shift instead, so every function is total
-//! and none panics. ([`QSvdf`]'s sum over its history is the exception: it wraps,
-//! as TFLite Micro's does.) A layer whose sums could
+//! and none panics. A layer whose sums could
 //! overflow by their length alone does not compile: at most 65,793 products of a
 //! weight and an input per sum.
 

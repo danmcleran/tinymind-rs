@@ -405,7 +405,7 @@ STATE_MODELS = [
     ("svdf8r1", _svdf(2, [("svdf", dict(units=7, rank=1, memory=6, state_bits=8, state_zp=40))])),
     ("svdf16r3", _svdf(3, [("svdf", dict(units=4, rank=3, memory=10, state_bits=16))])),
     ("svdfchain", _svdf(4, [("svdf", dict(units=8, rank=2, memory=6, state_bits=16)), ("fc", 10),
-                            ("svdf", dict(units=6, rank=2, memory=4, state_bits=8, state_zp=-50)),
+                            ("svdf", dict(units=6, rank=2, memory=4, state_bits=8)),
                             ("fc", 3)])),
 ]
 
@@ -1727,14 +1727,15 @@ def weighted_sum_checks() -> int:
     # An SVDF whose sum over its history can pass an i32 warns (tinymind (C++)
     # #404): 32767 * 32768 twice, plus a bias, is the most it holds. Every
     # feature product here saturates the state at both ends.
-    def svdf(bits, memory, time, bias=0):
+    def svdf(bits, memory, time, bias=0, zero_point=0, shift=-1):
         return tt.ti.OnnxQuantizedLayer(
             op_type="SVDF", name="svdf", input_name="x", input_scale=1.0, input_zp=0, output_name="y",
             output_scale=1.0, output_zp=0, weight=full(1, 4), weight_scale=1.0, weight_scales=[1.0],
             bias=np.array([bias], dtype=np.int32), multipliers=[1 << 30], shifts=[20],
             time_weight=np.full((1, memory), time, dtype=np.int16 if bits == 16 else np.int8),
             geometry={"NumInputs": 4, "NumUnits": 1, "Rank": 1, "MemorySize": memory, "StateBits": bits,
-                      "StateZeroPoint": 0, "FeatureMultiplier": 1 << 30, "FeatureShift": -1}, sources=[-1])
+                      "StateZeroPoint": zero_point, "FeatureMultiplier": 1 << 30, "FeatureShift": shift},
+            sources=[-1])
 
     def warnings_of(call):
         with warnings.catch_warnings(record=True) as caught:
@@ -1758,6 +1759,22 @@ def weighted_sum_checks() -> int:
     if got != 1:
         print(f"weighted sums: emit_rust_module: {got} SVDF warnings, not 1")
         bad += 1
+    # A history entry that can leave the int8 range warns. The feature product
+    # lies in 4 * 127 * [-128, 127], halved and then shifted: [-127, 126] after a
+    # shift of 8 and [-64, 63] after 9. Each zero point is the last that fits, or
+    # the next one.
+    for bits, zero_point, shift, want in ((8, 0, 0, False), (8, 1, 8, False), (8, 2, 8, True), (8, -1, 8, False),
+                                          (8, -2, 8, True), (8, 64, 9, False), (8, 65, 9, True), (8, -64, 9, False),
+                                          (8, -65, 9, True), (16, 5, 0, False)):
+        layer = svdf(bits, 1, 1, zero_point=zero_point, shift=shift)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            tt.cg.check_weighted_sums([layer])
+        got = any("history entries can leave" in str(w.message) for w in caught)
+        if got != want:
+            print(f"weighted sums: an SVDF of state {bits}, zero point {zero_point}, shift {shift}: "
+                  f"{'a' if got else 'no'} warning about its entries")
+            bad += 1
     # Writing a module runs the check.
     got = verdict_of(lambda: tt.ti.emit_rust_module(os.devnull, "m", [record("Dense", full(1, limit + 1))]))
     if got != "refused":

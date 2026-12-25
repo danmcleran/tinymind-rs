@@ -172,7 +172,9 @@ A **16x8 model** (TFLite's
 `EXPERIMENTAL_TFLITE_BUILTINS_ACTIVATIONS_INT16_WEIGHTS_INT8`: int16
 activations with zero point 0, int8 weights, int64 biases, or int32 ones) is
 imported as such, as tinymind (C++) v22.0's importer does, and matches TFLite
-Micro bit for bit: the module uses `tinymind::int16x8` with the model's own
+Micro bit for bit (with int32 biases, unless a sum overflows 32 bits in TFLite
+Micro, which the importer warns about; here it is held at the end of the
+range): the module uses `tinymind::int16x8` with the model's own
 grids, clamps, biases and requantizers (`CONV_2D`, `DEPTHWISE_CONV_2D` and
 `FULLY_CONNECTED` with an `i64` accumulator, or `int16x8::acc32` with an
 `i32` one for int32 biases; `MAX_POOL_2D`, `AVERAGE_POOL_2D`, `MEAN`, `ADD`,
@@ -225,9 +227,14 @@ that sum from the layer's own weights, zero point and bias, and refuses a layer
 whose sum some input could overflow (about 66,000 inputs of full-scale
 weights). A 16x8 layer with `i32` biases reaches the limit much sooner, from
 517 inputs of full-scale weights; it gets a warning, since ordinary inputs stay
-within it. An `SVDF` with an int16 state multiplies it by int16 time weights, so
-three full-scale frames of history can pass an `i32`. The sum then wraps and the
-output is wrong, exactly as in TFLite Micro; the importer warns once per model.
+within it. Past it the sum is held at the end of the range, where TFLite Micro's
+wraps. An `SVDF` with an int16 state multiplies it by int16 time weights, so
+three full-scale frames of history can pass an `i32`. That sum is held in the
+same way; the importer warns once per model. An `SVDF` with an int8 state whose
+zero point is not 0 can also take a new history entry out of the int8 range,
+even in an ordinary model. The entry is held at the end of the range, where
+TFLite Micro's wraps, so the outputs then differ from TFLite Micro's; the
+importer warns about a model that can reach it.
 The ONNX importer does the same for its layers. It also refuses a bias that does
 not fit an `i32` in its layer's grid. Both refuse an int4 layer whose bias,
 larger in the int4 grid, or sum no longer fits; keep that layer int8.

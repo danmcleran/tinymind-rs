@@ -2406,11 +2406,22 @@ done
 # weights_blob_for (v21.0, #320).
 # The range ends before tinymind's emit_model_header (in ours, at the end of
 # the file): it takes in the weight blob and the on-device training planner.
-stream_range() { awk '/^# Streaming: one new input frame per call\./{p=1} /^def emit_model_header/{exit} p{print}' "$1"; }
+# One function differs on purpose: check_weighted_sums words its warnings for
+# layers that hold a sum tinymind (C++) lets wrap, and also warns about an SVDF's
+# history entries. It is left out here, and the hash of tinymind's version is
+# checked instead, so that a change there still shows: port it, then update
+# the hash.
+stream_range() {
+  awk '/^# Streaming: one new input frame per call\./{p=1} /^def emit_model_header/{exit}
+       /^def check_weighted_sums/{skip=1; next} skip&&/^[^ ]/{skip=0} p&&!skip{print}' "$1"
+}
+weighted_sums() { awk '/^def check_weighted_sums/{p=1; print; next} p&&/^[^ ]/{exit} p{print}' "$1"; }
+WEIGHTED_SUMS_SHA=907a2d89a2c8f4c6f1d7093d854ceb8958ef4f45cca50e4c2f77369d5778274d
 if [ -n "$(stream_range "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py")" ] && \
    cmp -s <(stream_range "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py") \
-          <(stream_range "$ROOT/tools/import_onnx/tinymind_model_codegen.py"); then
-  same "import_onnx streaming planner, weight-blob writer and training planner (tinymind's plan_stream, weights_blob and plan_training, verbatim)"
+          <(stream_range "$ROOT/tools/import_onnx/tinymind_model_codegen.py") && \
+   [ "$(weighted_sums "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py" | sha256sum | cut -d' ' -f1)" = "$WEIGHTED_SUMS_SHA" ]; then
+  same "import_onnx streaming planner, weight-blob writer and training planner (tinymind's plan_stream, weights_blob and plan_training, verbatim but for check_weighted_sums)"
 else
   echo "DIFFERENT  import_onnx streaming planner, weight-blob writer and training planner vs tinymind's apps/import_onnx/tinymind_model_codegen.py"
   status=1

@@ -1167,6 +1167,44 @@ fn int16x8_layers() {
     let mut ydw = black_box([[[0i16; 2]; 6]; 5]);
     dw32.forward(&map, &mut ydw);
     black_box(&ydw);
+    // More products than an `i32` always holds: the sums in `i64`.
+    let (x300, w300) = (
+        black_box([black_box(3i16); 300]),
+        black_box([[black_box(2i8); 300]; 1]),
+    );
+    let b300 = black_box([black_box(1i32 << 20); 1]);
+    let dense300: int16x8::acc32::QDense<'_, 300, 1> = black_box(int16x8::acc32::QDense {
+        weights: &w300,
+        biases: Some(&b300),
+        input_zero_point: black_box(1),
+        requantizer: rq32,
+    });
+    black_box(dense300.forward(&x300));
+    let (map16, w16) = (
+        black_box([[[black_box(5i16); 1]; 16]; 17]),
+        black_box([[[black_box(2i8); 16]; 16]; 1]),
+    );
+    let rqs32_1 = black_box([rq32; 1]);
+    let mut y16 = black_box([[[0i16; 1]; 1]; 2]);
+    let dw300: int16x8::acc32::QDepthwiseConv2D<'_, 1, 16, 16> =
+        black_box(int16x8::acc32::QDepthwiseConv2D {
+            weights: &w16,
+            biases: Some(&b300),
+            input_zero_point: black_box(0),
+            requantizers: &rqs32_1,
+        });
+    dw300.forward(&map16, &mut y16);
+    black_box(&y16);
+    let cw16 = black_box([w16[0].map(|row| row.map(|w| [w]))]);
+    let conv300: int16x8::acc32::QConv2DPerChannel<'_, 1, 16, 16, 1> =
+        black_box(int16x8::acc32::QConv2DPerChannel {
+            weights: &cw16,
+            biases: Some(&b300),
+            input_zero_point: black_box(0),
+            requantizers: &rqs32_1,
+        });
+    conv300.forward(&map16, &mut y16);
+    black_box(&y16);
 }
 
 /// Convolutions and pooling: padded and unpadded, strided, per tensor and per
