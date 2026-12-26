@@ -216,6 +216,13 @@ impl<const F: usize, const K: usize> QKMeansAnomaly<'_, F, K> {
 /// online k-means closer to batch k-means; one pass is enough for a
 /// stationary signal.
 ///
+/// Two measurements end before their 64-bit sums can overflow, after
+/// `u32::MAX / F` samples (134 million for 32 features): the feature weights
+/// take their variances from that many learned samples, and a cluster's radius
+/// stops changing after that many calibration samples. The centroids keep
+/// learning. (In the C++ a template parameter, `MaximumSamples`, can lower
+/// the limit.)
+///
 /// RAM: `3 * K * F` bytes, plus 18 bytes per cluster and 10 per feature.
 ///
 /// ```
@@ -274,6 +281,20 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
         kani::assume(t.count.iter().all(|&c| c <= t.maximum_count));
         t
     }
+
+    /// The residual sums and how many samples are in them.
+    pub(crate) fn residuals(&self) -> (&[u64; F], u32) {
+        (&self.residual_sum, self.residual_count)
+    }
+
+    /// Cluster `k`'s sum of squared distances and its number of samples.
+    pub(crate) fn distances(&self, k: usize) -> (u64, u32) {
+        (self.sum_squared_distance[k], self.calibration_count[k])
+    }
+
+    pub(crate) fn is_frozen(&self) -> bool {
+        self.frozen
+    }
 }
 
 impl<const F: usize, const K: usize> Default for QKMeansAnomalyTrainer<F, K> {
@@ -283,6 +304,14 @@ impl<const F: usize, const K: usize> Default for QKMeansAnomalyTrainer<F, K> {
 }
 
 impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
+    /// How many samples a sum over samples and features can take (C++
+    /// `SafeSampleCount`): one squared difference, weighted or in Q16, is
+    /// below 2^32. `check` holds `F` to at most 65,536.
+    pub(crate) const SAFE_SAMPLES: u32 = {
+        check::<F, K>();
+        u32::MAX / F as u32
+    };
+
     /// A trainer with nothing learned, feature weighting on and the step cap
     /// at `u16::MAX`.
     pub const fn new() -> Self {
@@ -331,6 +360,13 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
     /// documentation). Does nothing once [`calibrate`](Self::calibrate) has
     /// been called.
     pub fn learn(&mut self, x: &[i8; F]) {
+        self.learn_up_to(x, Self::SAFE_SAMPLES);
+    }
+
+    /// [`learn`](Self::learn) with the limit of the measurements as an
+    /// argument, for the tests.
+    #[inline(always)]
+    fn learn_up_to(&mut self, x: &[i8; F], maximum_samples: u32) {
         if self.frozen {
             return;
         }
@@ -364,7 +400,7 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
         ) else {
             return;
         };
-        let settled = *count >= 8;
+        let settled = (*count >= 8) & (self.residual_count < maximum_samples);
         if *count < self.maximum_count {
             *count += 1;
         }
@@ -372,7 +408,7 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
         for ((c, &v), sum) in centroid.iter_mut().zip(x).zip(self.residual_sum.iter_mut()) {
             let residual = i32::from(v) * 256 - i32::from(*c);
             if settled {
-                // Q16 LSB^2.
+                // Q16 LSB^2, below 2^32: `maximum_samples` of them fit.
                 *sum = sum.wrapping_add((i64::from(residual) * i64::from(residual)) as u64);
             }
             // Between c and x * 256, so within i16.
@@ -385,6 +421,13 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
     /// first call freezes the centroids and the feature weights (see the
     /// type's documentation).
     pub fn calibrate(&mut self, x: &[i8; F]) {
+        self.calibrate_up_to(x, Self::SAFE_SAMPLES);
+    }
+
+    /// [`calibrate`](Self::calibrate) with the limit as an argument, for the
+    /// tests.
+    #[inline(always)]
+    fn calibrate_up_to(&mut self, x: &[i8; F], maximum_samples: u32) {
         if !self.frozen {
             self.freeze();
         }
@@ -412,10 +455,13 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
         ) else {
             return;
         };
+        if *count >= maximum_samples {
+            return;
+        }
+        // Each distance is below 2^32 * F: `maximum_samples` of them fit.
         *sum = sum.wrapping_add(best);
         *count = count.wrapping_add(1);
-        // r^2 = ceil(mean |x - c|^2), at least 1 LSB^2. A count that wrapped
-        // to 0 (after 2^32 calls) leaves the radius as it was.
+        // r^2 = ceil(mean |x - c|^2), at least 1 LSB^2; the count is not 0.
         let n = u64::from(*count);
         let Some(radius_squared) = sum.wrapping_add(n.wrapping_sub(1)).checked_div(n) else {
             return;
@@ -450,7 +496,8 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
         &self.count
     }
 
-    /// How many calibration samples reached each cluster.
+    /// How many calibration samples each cluster's radius is measured from (at
+    /// most `u32::MAX / F`).
     pub fn calibration_counts(&self) -> &[u32; K] {
         &self.calibration_count
     }
@@ -489,8 +536,7 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
                     numerator >>= 1;
                     denominator >>= 1;
                 }
-                // numerator * 256 < 2^63; the sum wraps as the C++'s
-                // unsigned sum would (only if the residual sums wrapped).
+                // Each is below 2^63.
                 let q = match (numerator * 256)
                     .wrapping_add(denominator / 2)
                     .checked_div(denominator)
@@ -664,8 +710,7 @@ impl<const F: usize, const K: usize, const W: usize> QGaussianAnomaly<'_, F, K, 
         const {
             assert!(F > 0, "at least one feature");
             assert!(K > 0, "at least one component");
-            // |sum_j W'_ij x_j| <= 32767 * 128 * F < 2^30 and |offset| <=
-            // 2^30, so z fits i32.
+            // |sum_j W'_ij x_j| <= 32768 * 128 * F < 2^30.
             assert!(F <= 255, "too many features for a 32-bit row sum");
             assert!(W == F * (F + 1) / 2, "W must be F * (F + 1) / 2");
         };
@@ -674,7 +719,9 @@ impl<const F: usize, const K: usize, const W: usize> QGaussianAnomaly<'_, F, K, 
         for ((whitening, offset), (&s, &b)) in components.zip(self.shift.iter().zip(self.bias)) {
             let mut sum = 0u64;
             let mut add = |acc: i32, o: i32| {
-                // Within the tables' contract no term wraps.
+                // With an offset outside ±2^30 the difference can wrap, to a
+                // value still 2^30 or more from 0, whose square is capped as
+                // the true one's would be.
                 sum = sum.wrapping_add(capped_square_as::<HALVES>(acc.wrapping_sub(o)));
             };
             // Rows i and i + 1 together, so each feature loaded serves two
@@ -1072,6 +1119,69 @@ mod tests {
         assert_eq!(Int16::score_total(u64::MAX - 1, u64::MAX), 1);
         assert_eq!(Int16::score_total(u64::MAX, u64::MAX), u16::MAX);
         assert_eq!(Int16::score_total(u64::MAX, 0), 0);
+    }
+
+    /// tinymind (C++)'s
+    /// `qanomaly_kmeans_trainer_stops_measuring_at_its_limit`, with the
+    /// numbers its trainers give.
+    #[test]
+    fn trainer_stops_measuring_at_its_limit() {
+        type Trainer = QKMeansAnomalyTrainer<2, 1>;
+        assert_eq!(QKMeansAnomalyTrainer::<32, 1>::SAFE_SAMPLES, 134_217_727);
+        let run = |maximum: u32| {
+            let mut t = Trainer::new();
+            // Feature 0 swings for the first 100 measured samples, feature 1
+            // after.
+            for i in 0..108 + 1000 {
+                let sign = if i % 2 == 0 { 1 } else { -1 };
+                let x = if i < 108 { [40, 2] } else { [2, 40] };
+                t.learn_up_to(&x.map(|v| v * sign), maximum);
+            }
+            for _ in 0..100 {
+                t.calibrate_up_to(&[1, 0], maximum);
+            }
+            let before = t.model().score(&[100, 100]);
+            for _ in 0..50 {
+                t.calibrate_up_to(&[100, 100], maximum);
+            }
+            let after = t.model().score(&[100, 100]);
+            let counts = (t.learn_counts()[0], t.calibration_counts()[0]);
+            (counts, *t.feature_weights(), before, after)
+        };
+        assert_eq!(
+            run(100),
+            ((1108, 100), [128, 51330], 1029160000, 1029160000)
+        );
+        assert_eq!(
+            run(Trainer::SAFE_SAMPLES),
+            ((1108, 150), [1348, 141], 2827774, 767)
+        );
+    }
+
+    /// tinymind (C++)'s `qanomaly_gaussian_tables_out_of_range`.
+    #[test]
+    fn gaussian_tables_out_of_range() {
+        let inside = ((1u64 << 27) - 1).pow(2);
+        let near = (1 << 22) - (1 << 27);
+        let cap = 1 << 54;
+        for (offset, square) in [
+            (i32::MIN, cap),
+            (i32::MAX, cap),
+            (near, cap),
+            (near + 1, inside),
+        ] {
+            let score = |shift: u8| {
+                let model = QGaussianAnomaly::<1, 1, 1> {
+                    whitening: &[[i16::MIN]],
+                    offset: &[[offset]],
+                    shift: &[shift],
+                    bias: &[5],
+                };
+                model.score(&[-128])
+            };
+            assert_eq!(score(30), ((square + (1 << 29)) >> 30) as i32 + 5);
+            assert_eq!([63, 64, 65, 255].map(score), [5; 4]);
+        }
     }
 
     #[test]

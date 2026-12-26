@@ -34,13 +34,16 @@ pub struct QFomoDetection {
 }
 
 /// A centroid coordinate (1/256 cell) in input pixels, rounded to nearest,
-/// for a grid whose cells are `cell_pixels` input pixels wide (C++
-/// `qFomoToPixels`; the product wraps as the C++'s unsigned one).
+/// for a grid whose cells are `cell_pixels` input pixels wide, or `u32::MAX`
+/// if it is larger (C++ `qFomoToPixels`).
 pub const fn fomo_to_pixels(coordinate: u16, cell_pixels: u32) -> u32 {
-    (coordinate as u32)
-        .wrapping_mul(cell_pixels)
-        .wrapping_add(128)
-        >> 8
+    // Below 2^48, so nothing wraps in 64 bits.
+    let pixels = ((coordinate as u64) * (cell_pixels as u64) + 128) >> 8;
+    if pixels > u32::MAX as u64 {
+        u32::MAX
+    } else {
+        pixels as u32
+    }
 }
 
 /// The work space of [`QFomoDecoder::decode`] for a `GH` x `GW` grid (C++

@@ -654,6 +654,15 @@ loop, tested through its own `block` argument. `score(sum, uint64 count)` ->
 `score_total` (`score_sum` keeps its u32 for semver): beyond u32 counts halve
 sum and count together, a total at `u64::MAX` scores 65535. Golden 346 -> 362
 lines (`total trial=`).
+**Small limits** (2026-12-25, tinymind #429, `624f2d3`): the k-means trainer
+stops its two measurements at `SAFE_SAMPLES` = `u32::MAX / F`. The C++ template
+parameter `MaximumSamples` is not ported: a const parameter whose default
+depends on `F` is not possible in Rust, and one without a default would break
+callers; the tests pass a smaller limit to the private `learn_up_to` and
+`calibrate_up_to`, with the numbers the C++ trainers give. The inverse FFT
+negates with `saturating_neg`; `fomo_to_pixels` multiplies in 64 bits. The
+Gaussian's out-of-range offsets and shifts and the reconstruction error's
+fields already gave the C++'s new results.
 
 ## `examples/logmel_vibration.rs`, `examples/vibration_anomaly.rs` (+ `examples/common/{logmel,vibration}_driver.rs`)
 
