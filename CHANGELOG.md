@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 
 - `int8::QReconstructionError::add_squared_error` and `score_total` score a clip
@@ -1939,7 +1941,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.12...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.12...v0.5.0
 [0.4.12]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.11...v0.4.12
 [0.4.11]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.10...v0.4.11
 [0.4.10]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.9...v0.4.10
