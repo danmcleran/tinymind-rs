@@ -186,8 +186,9 @@ settings below, every hash matching. The exceptions are the overlapped layers
 The text around the tables tells how the code got there: a figure in it that
 has its own date, or that is given as "before", is of that time.
 
-Version 0.4.12 ran on the same boards the same day. Since then every sum is
-held at the end of its range instead of wrapping. On whole models that
+Version 0.4.12 ran on the same boards the same day. Since then the
+sums of the int8 and 16x8 layers and of the fine-tuning heads are held at the
+end of their range instead of wrapping. On whole models that
 changes the cycles by -3% to +3%, and on a single small dense layer by up to
 4.5% (F411), 3% (L031) and 4.4% (H753). Images grow by up to 4.7 KB on the
 F411, person detection's (30 layers) by 13 to 16 KB; the L031's by up to
