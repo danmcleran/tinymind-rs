@@ -8,7 +8,7 @@
 //! Rust half runs the operation again on the same bytes read without the
 //! C++ contract: any multiplier, input shifts and left shifts anywhere in
 //! `i32` (both extremes included), requantizer shifts far outside -31..=31,
-//! biases over the whole `i32` range, resize tables pointing past the
+//! resize tables pointing past the
 //! input, palette indices past their table, table strides up to
 //! `usize::MAX` and value tables cut short. The C++ is undefined there; the
 //! Rust must wrap or saturate and never panic (this crate builds with
@@ -72,17 +72,9 @@ fn requantizers<const N: usize>(r: &mut Reader, mode: Mode) -> [Requantizer; N] 
     core::array::from_fn(|_| requantizer(r, mode))
 }
 
-/// `readBiases` in the C++ harness: clamped so that no accumulator of a
-/// layer whose outputs read `taps` weights overflows.
-fn biases<const N: usize>(r: &mut Reader, mode: Mode, taps: usize) -> [i32; N] {
-    let limit = (0x7FFF_FFFF - 65536 * taps as i64) as i32;
-    core::array::from_fn(|_| {
-        let b = r.u32() as i32;
-        match mode {
-            Mode::Contract => b.clamp(-limit, limit),
-            Mode::Wide => b,
-        }
-    })
+/// `readBiases` in the C++ harness: any `i32`.
+fn biases<const N: usize>(r: &mut Reader) -> [i32; N] {
+    core::array::from_fn(|_| r.u32() as i32)
 }
 
 fn fill_u8(r: &mut Reader, out: &mut [u8]) {
@@ -464,7 +456,7 @@ macro_rules! dense4 {
         |r, flags, mode, d| {
             let zp = r.i8();
             let rqs = requantizers::<$out>(r, mode);
-            let b = biases::<$out>(r, mode, $in);
+            let b = biases::<$out>(r);
             let mut weights = [0u8; int4_packed_bytes($in * $out)];
             fill_u8(r, &mut weights);
             let mut x = [0i8; $in];
@@ -487,7 +479,7 @@ macro_rules! conv4 {
             const PACKED: usize = int4_packed_bytes($f * $kh * $kw * $c);
             let zp = r.i8();
             let rqs = requantizers::<$f>(r, mode);
-            let b = biases::<$f>(r, mode, $kh * $kw * $c);
+            let b = biases::<$f>(r);
             let mut weights = [0u8; PACKED];
             fill_u8(r, &mut weights);
             let mut x = [[[0i8; $c]; $w]; $h];
@@ -513,7 +505,7 @@ macro_rules! dw4 {
             const PACKED: usize = int4_packed_bytes($c * $kh * $kw);
             let zp = r.i8();
             let rqs = requantizers::<$c>(r, mode);
-            let b = biases::<$c>(r, mode, $kh * $kw);
+            let b = biases::<$c>(r);
             let mut weights = [0u8; PACKED];
             fill_u8(r, &mut weights);
             let mut x = [[[0i8; $c]; $w]; $h];
@@ -605,7 +597,7 @@ macro_rules! pdense {
         |r, flags, mode, d| {
             let zp = r.i8();
             let rqs = requantizers::<$out>(r, mode);
-            let b = biases::<$out>(r, mode, $in);
+            let b = biases::<$out>(r);
             let (packed, values, table_stride, per_channel, cut) = palette!(
                 r,
                 mode,
@@ -646,7 +638,7 @@ macro_rules! pconv {
             const PACKED: usize = palette_packed_bytes($f * $kh * $kw * $c, $bits);
             let zp = r.i8();
             let rqs = requantizers::<$f>(r, mode);
-            let b = biases::<$f>(r, mode, $kh * $kw * $c);
+            let b = biases::<$f>(r);
             let (packed, values, table_stride, per_channel, cut) = palette!(
                 r,
                 mode,
@@ -697,7 +689,7 @@ macro_rules! pdw {
             const PACKED: usize = palette_packed_bytes($c * $kh * $kw, $bits);
             let zp = r.i8();
             let rqs = requantizers::<$c>(r, mode);
-            let b = biases::<$c>(r, mode, $kh * $kw);
+            let b = biases::<$c>(r);
             let (packed, values, table_stride, per_channel, cut) = palette!(
                 r,
                 mode,

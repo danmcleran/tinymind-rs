@@ -6,13 +6,14 @@
 use core::fmt::Write;
 
 use tinymind::int8::{
-    QAvgPool2D, QConv2D, QConv2DPerChannel, QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D,
+    QAvgPool2D, QConv2D, QConv2DPerChannel, QDense, QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D,
     QPointwiseConv2D, QPointwiseConv2DPerChannel, Requantizer,
 };
 
 const TRIALS: usize = 3;
 
-struct Lcg(u32);
+/// The state, and the C++ `gLimit`: whether most biases lie near an end of `i32`.
+struct Lcg(u32, bool);
 
 impl Lcg {
     fn draw(&mut self, n: u32) -> u32 {
@@ -36,14 +37,26 @@ impl Lcg {
         let use_them = self.draw(4) != 0;
         let mut b = [0i32; N];
         for v in &mut b {
-            *v = self.draw(1 << 17) as i32 - (1 << 16);
+            *v = self.bias();
         }
         (b, use_them)
+    }
+
+    /// The C++ `randBias`.
+    fn bias(&mut self) -> i32 {
+        if self.1 && self.draw(4) != 0 {
+            let high = self.draw(2) != 0;
+            let below = self.draw(24);
+            let v = i32::MAX - self.draw(1 << below) as i32;
+            return if high { v } else { -v - 1 };
+        }
+        self.draw(1 << 17) as i32 - (1 << 16)
     }
 
     fn requantizer(&mut self) -> Requantizer {
         let multiplier = ((1u32 << 30) + (self.draw(1 << 24) << 6)) as i32;
         let shift = match self.draw(8) {
+            kind if self.1 => 21 + kind as i32,
             0 => self.draw(6) as i32 - 3,
             1 => 20 + self.draw(12) as i32,
             _ => 6 + self.draw(8) as i32,
@@ -281,6 +294,27 @@ macro_rules! pointwise {
     }};
 }
 
+/// The C++ `dense`: `QDense` with large biases.
+fn dense<const IN: usize, const OUT: usize>(out: &mut impl Write, r: &mut Lcg, name: &str) {
+    let mut hash = Hash::new();
+    for _ in 0..TRIALS {
+        let input_zero_point = r.i8();
+        let mut input = [0i8; IN];
+        r.fill(&mut input);
+        let mut weights = [[0i8; IN]; OUT];
+        r.fill(&mut weights);
+        let (biases, use_biases) = r.biases::<OUT>();
+        let layer = QDense {
+            weights: &weights,
+            biases: use_biases.then_some(&biases),
+            input_zero_point,
+            requantizer: r.requantizer(),
+        };
+        hash.add(layer.forward(&input));
+    }
+    writeln!(out, "dense {name} 0x{:08X}", hash.0).unwrap();
+}
+
 macro_rules! pool {
     ($out:ident, $name:literal, $h:literal, $w:literal, $c:literal, $ph:literal, $pw:literal,
      $sh:literal, $sw:literal) => {{
@@ -326,7 +360,7 @@ macro_rules! global_avg_pool {
 
 /// Write the sweep's report (tests/golden/conv/stdout.txt) to `text`.
 pub fn run<W: Write>(text: &mut W) {
-    let mut rng = Lcg(0x5EED_0001);
+    let mut rng = Lcg(0x5EED_0001, false);
     let out = (text, &mut rng);
 
     //          name             H   W   C  KH  KW SH SW  F PT PB PL PR
@@ -372,4 +406,49 @@ pub fn run<W: Write>(text: &mut W) {
     global_avg_pool!(out, "pixel", 1, 1, 3);
     global_avg_pool!(out, "rect", 5, 3, 10);
     global_avg_pool!(out, "odd", 25, 5, 8);
+
+    // Sums past the ends of `i32`.
+    out.1.1 = true;
+    conv!(out, "limit_same_3x3", 7, 9, 3, 3, 3, 1, 1, 5, 1, 1, 1, 1);
+    conv!(
+        out,
+        "limit_rows_stride2",
+        9,
+        11,
+        8,
+        3,
+        3,
+        2,
+        2,
+        7,
+        1,
+        1,
+        1,
+        1
+    );
+    conv!(
+        out,
+        "limit_dscnn_stem",
+        49,
+        10,
+        1,
+        10,
+        4,
+        2,
+        2,
+        8,
+        4,
+        5,
+        1,
+        2
+    );
+    depthwise!(out, "limit_same_3x3", 13, 5, 12, 3, 3, 1, 1, 1, 1, 1, 1);
+    depthwise!(out, "limit_big_kernel", 6, 6, 5, 5, 5, 1, 1, 0, 0, 0, 0);
+    pointwise!(out, "limit_pixel", 1, 1, 16, 10);
+    pointwise!(out, "limit_pixel_wide", 1, 1, 40, 7);
+    pointwise!(out, "limit_wide", 5, 3, 40, 6);
+    pointwise!(out, "limit_odd", 3, 3, 33, 5);
+    dense::<40, 10>(out.0, out.1, "limit_40x10");
+    dense::<33, 5>(out.0, out.1, "limit_33x5");
+    dense::<1, 1>(out.0, out.1, "limit_1x1");
 }

@@ -126,34 +126,28 @@ impl ReadRq for Requantizer32 {
     }
 }
 
-const BIAS64_LIMIT: i64 = 1 << 62;
-
 trait Bias: Copy + Default {
-    fn read(r: &mut Reader, mode: Mode) -> Self;
+    fn read(r: &mut Reader) -> Self;
 }
 
 impl Bias for i64 {
-    fn read(r: &mut Reader, mode: Mode) -> Self {
+    fn read(r: &mut Reader) -> Self {
         let raw = r.u64();
         let s = r.u8();
-        let v = (raw as i64) >> (s % 64);
-        match mode {
-            Mode::Contract => v.clamp(-BIAS64_LIMIT, BIAS64_LIMIT),
-            Mode::Wide => v,
-        }
+        (raw as i64) >> (s % 64)
     }
 }
 
 impl Bias for i32 {
-    fn read(r: &mut Reader, _: Mode) -> Self {
+    fn read(r: &mut Reader) -> Self {
         let raw = r.u32();
         let s = r.u8();
         (raw as i32) >> (s % 32)
     }
 }
 
-fn biases<B: Bias, const N: usize>(r: &mut Reader, mode: Mode) -> [B; N] {
-    core::array::from_fn(|_| B::read(r, mode))
+fn biases<B: Bias, const N: usize>(r: &mut Reader) -> [B; N] {
+    core::array::from_fn(|_| B::read(r))
 }
 
 fn requantizers<Q: ReadRq, const N: usize>(r: &mut Reader, mode: Mode) -> [Q; N] {
@@ -196,7 +190,7 @@ macro_rules! dense {
             let use_biases = r.u8() & 1 != 0;
             let zp = r.i16();
             let rqs = requantizers::<$rq, $n>(r, mode);
-            let b = biases::<$b, $out>(r, mode);
+            let b = biases::<$b, $out>(r);
             let mut weights = [[0i8; $in]; $out];
             r.fill(weights.as_flattened_mut());
             let mut x = [0i16; $in];
@@ -251,7 +245,7 @@ macro_rules! conv {
             let use_biases = r.u8() & 1 != 0;
             let zp = r.i16();
             let rqs = requantizers::<$rq, $n>(r, mode);
-            let b = biases::<$b, $f>(r, mode);
+            let b = biases::<$b, $f>(r);
             let mut weights = [[[[0i8; $c]; $kw]; $kh]; $f];
             r.fill(weights.as_flattened_mut().as_flattened_mut().as_flattened_mut());
             let mut x = [[[0i16; $c]; $w]; $h];
@@ -276,7 +270,7 @@ macro_rules! depthwise {
             let use_biases = r.u8() & 1 != 0;
             let zp = r.i16();
             let rqs = requantizers::<$rq, $c>(r, mode);
-            let b = biases::<$b, $c>(r, mode);
+            let b = biases::<$b, $c>(r);
             let mut weights = [[[0i8; $kw]; $kh]; $c];
             r.fill(weights.as_flattened_mut().as_flattened_mut());
             let mut x = [[[0i16; $c]; $w]; $h];

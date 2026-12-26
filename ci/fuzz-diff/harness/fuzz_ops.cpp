@@ -55,8 +55,8 @@
  *     left_shift| < 2^30 and each rescaled input is at most that in
  *     magnitude, so the int32 sum of the two never overflows (UB in the
  *     C++; the Rust wraps).
- *   - Biases clamped to +-(2^31 - 1 - 65536 * taps), taps the weights one
- *     output reads: no accumulator overflows.
+ *   - Biases as read: a sum that does not fit int32 is held at its end
+ *     (defined since tinymind (C++) #432).
  *   - Nearest resize: each table entry modulo the input extent (the C++
  *     reads out of bounds past it; the Rust skips the pixel).
  *   - Palette indices below the table stride: for a stride of 2^bits the
@@ -172,13 +172,11 @@ void readRqs(ByteReader& br, Rq* rqs, std::size_t n)
     }
 }
 
-void readBiases(ByteReader& br, int32_t* biases, std::size_t n, std::size_t taps)
+void readBiases(ByteReader& br, int32_t* biases, std::size_t n)
 {
-    const int32_t limit = static_cast<int32_t>(0x7FFFFFFF - static_cast<int64_t>(65536) * static_cast<int64_t>(taps));
     for (std::size_t k = 0; k < n; ++k)
     {
-        const int32_t v = static_cast<int32_t>(br.u32());
-        biases[k] = (v > limit) ? limit : ((v < -limit) ? -limit : v);
+        biases[k] = static_cast<int32_t>(br.u32());
     }
 }
 
@@ -502,15 +500,14 @@ void matmul(ByteReader& br, uint8_t)
 
 // Every int4 layer: input zero point, a requantizer and a bias per output
 // channel, the packed weights, the input.
-template<typename Layer, std::size_t In, std::size_t Weights, std::size_t Out, std::size_t Channels,
-         std::size_t Taps>
+template<typename Layer, std::size_t In, std::size_t Weights, std::size_t Out, std::size_t Channels>
 void int4Layer(ByteReader& br, uint8_t flags)
 {
     const int8_t zp = br.i8();
     Rq rqs[Channels];
     readRqs(br, rqs, Channels);
     int32_t biases[Channels];
-    readBiases(br, biases, Channels, Taps);
+    readBiases(br, biases, Channels);
     uint8_t weights[tinymind::int4PackedBytes(Weights)];
     br.u8s(weights, sizeof(weights));
     int8_t input[In];
@@ -563,14 +560,14 @@ void readIndices(ByteReader& br, uint8_t* packed)
 }
 
 template<typename Layer, std::size_t In, std::size_t Weights, std::size_t Out, std::size_t Channels,
-         std::size_t Taps, std::size_t Bits, bool PerChannel, std::size_t Stride>
+         std::size_t Bits, bool PerChannel, std::size_t Stride>
 void paletteLayer(ByteReader& br, uint8_t flags)
 {
     const int8_t zp = br.i8();
     Rq rqs[Channels];
     readRqs(br, rqs, Channels);
     int32_t biases[Channels];
-    readBiases(br, biases, Channels, Taps);
+    readBiases(br, biases, Channels);
     uint8_t packed[tinymind::palettePackedBytes(Weights, Bits)];
     readIndices<Weights, Bits, Stride>(br, packed);
     int8_t values[(PerChannel ? Channels : 1) * Stride];
@@ -615,27 +612,26 @@ typedef void (*Config)(ByteReader&, uint8_t);
 #define MUL_B(N, NB) &mulLike<tinymind::QMulBroadcast<int8_t, int8_t, int8_t, N, NB>, N, NB>
 #define OUT_EXTENT(N, P, K, S) (((N) + (P) - (K)) / (S) + 1)
 #define DENSE4(IN, OUT) \
-    &int4Layer<tinymind::QDenseInt4<int8_t, int32_t, int8_t, IN, OUT>, IN, IN * OUT, OUT, OUT, IN>
+    &int4Layer<tinymind::QDenseInt4<int8_t, int32_t, int8_t, IN, OUT>, IN, IN * OUT, OUT, OUT>
 #define CONV4(H, W, C, KH, KW, SH, SW, F, PT, PB, PL, PR)                                                         \
     &int4Layer<tinymind::QConv2DInt4<int8_t, int32_t, int8_t, H, W, C, KH, KW, SH, SW, F, PT, PB, PL, PR>, H * W * C, \
-               F * KH * KW * C, OUT_EXTENT(H, PT + PB, KH, SH) * OUT_EXTENT(W, PL + PR, KW, SW) * F, F, KH * KW * C>
+               F * KH * KW * C, OUT_EXTENT(H, PT + PB, KH, SH) * OUT_EXTENT(W, PL + PR, KW, SW) * F, F>
 #define DW4(H, W, C, KH, KW, SH, SW, PT, PB, PL, PR)                                                                \
     &int4Layer<tinymind::QDepthwiseConv2DInt4<int8_t, int32_t, int8_t, H, W, C, KH, KW, SH, SW, PT, PB, PL, PR>,       \
-               H * W * C, C * KH * KW, OUT_EXTENT(H, PT + PB, KH, SH) * OUT_EXTENT(W, PL + PR, KW, SW) * C, C, KH * KW>
+               H * W * C, C * KH * KW, OUT_EXTENT(H, PT + PB, KH, SH) * OUT_EXTENT(W, PL + PR, KW, SW) * C, C>
 #define PDENSE(IN, OUT, BITS, PC, STRIDE)                                                                     \
     &paletteLayer<tinymind::QDensePalettized<int8_t, int32_t, int8_t, IN, OUT, BITS, PC, STRIDE>, IN, IN * OUT, \
-                  OUT, OUT, IN, BITS, PC, STRIDE>
+                  OUT, OUT, BITS, PC, STRIDE>
 #define PCONV(H, W, C, KH, KW, SH, SW, F, PT, PB, PL, PR, BITS, PC, STRIDE)                                      \
     &paletteLayer<tinymind::QConv2DPalettized<int8_t, int32_t, int8_t, H, W, C, KH, KW, SH, SW, F, PT, PB, PL, PR, \
                                               BITS, PC, STRIDE>,                                                 \
                   H * W * C, F * KH * KW * C,                                                                    \
-                  OUT_EXTENT(H, PT + PB, KH, SH) * OUT_EXTENT(W, PL + PR, KW, SW) * F, F, KH * KW * C, BITS, PC, \
-                  STRIDE>
+                  OUT_EXTENT(H, PT + PB, KH, SH) * OUT_EXTENT(W, PL + PR, KW, SW) * F, F, BITS, PC, STRIDE>
 #define PDW(H, W, C, KH, KW, SH, SW, PT, PB, PL, PR, BITS, PC, STRIDE)                                              \
     &paletteLayer<tinymind::QDepthwiseConv2DPalettized<int8_t, int32_t, int8_t, H, W, C, KH, KW, SH, SW, PT, PB, PL, \
                                                        PR, BITS, PC, STRIDE>,                                       \
                   H * W * C, C * KH * KW, OUT_EXTENT(H, PT + PB, KH, SH) * OUT_EXTENT(W, PL + PR, KW, SW) * C, C,   \
-                  KH * KW, BITS, PC, STRIDE>
+                  BITS, PC, STRIDE>
 
 // The same list, in the same order, as CONFIGS in ci/fuzz-diff/src/ops.rs.
 const Config kConfigs[] = {

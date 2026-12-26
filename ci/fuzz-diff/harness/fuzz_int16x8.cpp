@@ -39,10 +39,9 @@
  *     clamps them), so its shift is the byte as an int8; the int32 one's is
  *     (byte & 0x7F) % 63 - 31, the range its shifts are defined on.
  *   - int64 biases: 8 bytes and a shift byte, the value shifted right by
- *     byte % 64 and clamped to +-2^62 (bias plus any window's sum stays
- *     inside int64). int32 biases: 4 bytes and a shift byte (% 32), any
- *     value: the sum is exact and then limited to int32 (defined since
- *     tinymind (C++) #430).
+ *     byte % 64. int32 biases: 4 bytes and a shift byte (% 32). Any value:
+ *     the sum is exact and then limited to the bias's type (defined since
+ *     tinymind (C++) #432 and #430).
  *   - QAdd: left shift % 16, with both zero points 0 at 15 (TFLite's int16
  *     ADD), so (q - zp) << left_shift stays within 2^30; input shifts 0 to
  *     31 (scaled inputs no larger than shifted ones, so their sum fits).
@@ -211,14 +210,11 @@ Rq readRq(ByteReader& br)
     return rq;
 }
 
-constexpr int64_t kBias64Limit = static_cast<int64_t>(1) << 62;
-
 int64_t readBias64(ByteReader& br)
 {
     const uint64_t raw = br.u64();
     const uint8_t s = br.u8();
-    const int64_t v = static_cast<int64_t>(raw) >> (s % 64u);
-    return (v > kBias64Limit) ? kBias64Limit : ((v < -kBias64Limit) ? -kBias64Limit : v);
+    return static_cast<int64_t>(raw) >> (s % 64u);
 }
 
 int32_t readBias32(ByteReader& br)

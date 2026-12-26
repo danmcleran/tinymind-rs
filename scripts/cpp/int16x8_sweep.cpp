@@ -109,6 +109,23 @@ static Rq randRq()
     return rq;
 }
 
+// Set for the "limit" lines at the end.
+static bool gLimit = false;
+
+// A 64-bit bias below 2^34, or in the "limit" lines within 2^0 to 2^31 of an
+// end of int64, where a sum past it is held (since tinymind (C++) #432).
+static int64_t randBias()
+{
+    if (gLimit)
+    {
+        const bool high = draw(2) != 0;
+        const int64_t within = (static_cast<int64_t>(1) << draw(32)) - 1;
+        const int64_t v = INT64_MAX - (randI64() & within);
+        return high ? v : -v - 1;
+    }
+    return randI64() >> 30;
+}
+
 // A fine requantizer (a ratio near 1, zero point 0, the full range) for the
 // trials with small inputs, where an error of one in a product shows.
 static Rq fineRq()
@@ -189,7 +206,7 @@ static void dense(const char* name)
         for (auto& v : w) v = randI8();
         const bool useBias = draw(4) != 0;
         std::vector<int64_t> b(Out);
-        for (auto& v : b) v = static_cast<int64_t>(randI64() >> 30);
+        for (auto& v : b) v = randBias();
         tinymind::QDense<int16_t, int8_t, int64_t, int16_t, In, Out> layer;
         layer.weights = w.data();
         layer.biases = useBias ? b.data() : nullptr;
@@ -220,7 +237,7 @@ static void conv(const char* name)
         for (auto& v : w) v = randI8();
         const bool useBias = draw(4) != 0;
         std::vector<int64_t> b(F);
-        for (auto& v : b) v = static_cast<int64_t>(randI64() >> 30);
+        for (auto& v : b) v = randBias();
         std::vector<Rq> rqs(F);
         for (auto& r : rqs) r = (t == 1) ? fineRq() : randRq();
         std::vector<int16_t> y(T1::OutputSize);
@@ -263,7 +280,7 @@ static void depthwise(const char* name)
         for (auto& v : w) v = randI8();
         const bool useBias = draw(4) != 0;
         std::vector<int64_t> b(C);
-        for (auto& v : b) v = static_cast<int64_t>(randI64() >> 30);
+        for (auto& v : b) v = randBias();
         std::vector<Rq> rqs(C);
         for (auto& r : rqs) r = (t == 1) ? fineRq() : randRq();
         Layer layer;
@@ -421,7 +438,6 @@ static void softmaxRows(const char* name)
 // inputs and zero points near opposite ends of int16, large weights and biases
 // near the ends of int32: a sum past int32 is held at its end.
 
-static bool gLimit = false;
 static bool gHigh = false;
 
 typedef tinymind::Requantizer<int32_t, int16_t> Rq32;
@@ -692,7 +708,8 @@ int main()
     globalAvgPool<4, 5, 3>("4x5x3");
     globalAvgPool<1, 1, 6>("1x1x6");
     globalAvgPool<16, 16, 2>("16x16x2");
-    // Sums past int32 (since tinymind (C++) #430 defined where they go).
+    // Sums past int32, then past int64 (defined since tinymind (C++) #430 and
+    // #432).
     gLimit = true;
     dense32<1, 1>("limit-1x1");
     dense32<7, 5>("limit-7x5");
@@ -701,5 +718,11 @@ int main()
     conv32<true, 9, 9, 4, 9, 9, 1, 1, 2, 0, 0, 0, 0>("limit-324-taps");
     depthwise32<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1>("limit-3x3-pad");
     depthwise32<17, 18, 2, 17, 17, 1, 1, 0, 0, 1, 1>("limit-289-taps");
+    dense<7, 5>("limit-7x5");
+    dense<300, 3>("limit-300x3");
+    conv<false, 5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1>("limit-3x3-pad");
+    conv<true, 5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1>("limit-3x3-pad");
+    depthwise<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1>("limit-3x3-pad");
+    depthwise<17, 18, 2, 17, 17, 1, 1, 0, 0, 1, 1>("limit-289-taps");
     return 0;
 }

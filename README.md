@@ -984,7 +984,10 @@ the int8 quantization tiers, SIMD backends, and so on.
   tinymind (C++)'s over random tensors: 13 convolution shapes (per tensor and per
   channel), 7 depthwise, 5 pointwise (both), 5 pooling windows (max and average)
   and 4 global pools, with padding on every side, strides above the kernel size
-  and requantizers on both the fused and the two-step path.
+  and requantizers on both the fused and the two-step path. This sweep and
+  those of the general, int4, palettized and 16x8 layers end with biases near
+  the ends of their type (with dense layers here), whose sums must be held at
+  the end of the range.
 - `tests/add_sweep.rs` checks the int8 elementwise addition and its
   calibration (`calibration::build_add`) against tinymind (C++)'s `QAdd` and
   `buildQAddParams`: 48 calibrated layers on all 65,536 input pairs, and 80

@@ -75,6 +75,7 @@ PORTED=(
   apps/import_tflite
   apps/import_trees
   cpp/qaffine.hpp
+  cpp/qexactsum.hpp
   cpp/qdense.hpp
   cpp/qpointwiseconv2d.hpp
   cpp/qconv2d.hpp

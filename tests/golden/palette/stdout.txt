@@ -52,3 +52,24 @@ depthwise 5x5x130_b3_large 2 packed=0x80EF1872 hash=0xD82CDCDB
 depthwise 4x6x110_k2x5_b4_large 0 packed=0xD3EB5064 hash=0x098E6DD8
 depthwise 4x6x110_k2x5_b4_large 1 packed=0x458A0232 hash=0x3E5C8666
 depthwise 4x6x110_k2x5_b4_large 2 packed=0x3F803184 hash=0x13981217
+dense limit_16x8_b3 0 packed=0xC70851AE hash=0xB62388B0
+dense limit_16x8_b3 1 packed=0x9ADCC793 hash=0xFCF34033
+dense limit_16x8_b3 2 packed=0xEA1EA381 hash=0xE2B1112A
+dense limit_17x5_b3_tensor_s6 0 packed=0x0162D009 hash=0xB5A78C44
+dense limit_17x5_b3_tensor_s6 1 packed=0x2100D713 hash=0x4BFBE4E3
+dense limit_17x5_b3_tensor_s6 2 packed=0xB743F6B5 hash=0x46B898DA
+dense limit_1100x2_b2_chunked 0 packed=0x21D4384D hash=0xE307DCD8
+dense limit_1100x2_b2_chunked 1 packed=0x3F5C887D hash=0xD15AE6CB
+dense limit_1100x2_b2_chunked 2 packed=0x4DD674E2 hash=0xB378426A
+conv limit_6x6x2_k3_b3 0 whole=1 packed=0x90EC12D3 hash=0xE06F3FFD
+conv limit_6x6x2_k3_b3 1 whole=1 packed=0xB6DF8B98 hash=0xB1D7818D
+conv limit_6x6x2_k3_b3 2 whole=1 packed=0xF8A1E252 hash=0xA9605B85
+conv limit_8x8x16_k3s2_b5_filters 0 whole=0 packed=0x22D4A9E0 hash=0x7E81E565
+conv limit_8x8x16_k3s2_b5_filters 1 whole=0 packed=0xD15B2958 hash=0x3184FCE5
+conv limit_8x8x16_k3s2_b5_filters 2 whole=0 packed=0x3EB52304 hash=0xB8AD0CC5
+depthwise limit_6x6x4_b2 0 packed=0x7714E4EC hash=0xB4EB10A5
+depthwise limit_6x6x4_b2 1 packed=0xA3A51CFC hash=0x6AB7EA5D
+depthwise limit_6x6x4_b2 2 packed=0x64371148 hash=0xABA24525
+depthwise limit_5x5x130_b3_large 0 packed=0xD8808EC5 hash=0x55880A85
+depthwise limit_5x5x130_b3_large 1 packed=0xA32BC414 hash=0xA47CA11D
+depthwise limit_5x5x130_b3_large 2 packed=0x36F230F4 hash=0x040481B0

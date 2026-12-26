@@ -105,3 +105,9 @@ conv32 limit-3x3-pad 0x423D5DC7
 conv32-per-channel limit-324-taps 0xF46DCB4E
 depthwise32 limit-3x3-pad 0x99C22CA9
 depthwise32 limit-289-taps 0xCA0AC279
+dense limit-7x5 0x6B55174A
+dense limit-300x3 0x78E762B0
+conv limit-3x3-pad 0x66036B76
+conv-per-channel limit-3x3-pad 0x67C5B1B1
+depthwise limit-3x3-pad 0xFA64376E
+depthwise limit-289-taps 0x1889B1CD
