@@ -369,9 +369,9 @@ checksum = "9e1c906769ad99c88eaa54e728060edef082f8e358ff32030cb7c7d315e81109"
 
 [[package]]
 name = "tinymind"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd8f5d848659736aff40648803d5d7d88b14eae93bf9f39716b31e473dcd933c"
+checksum = "283e5ae00ada7f83d14a1b20dd6aeb2c1035cf7e4300425a5db8aca3ddf17f9e"
 
 [[package]]
 name = "tinymind-starter"
