@@ -388,8 +388,8 @@
 //! offset or a rescaled value that takes a layer's `i32` sum past its range does
 //! not wrap it: this module holds the sum at the end of the range, and so does
 //! tinymind (C++), except, at the commit this version is compared with
-//! (`b258f75`), in addition, subtraction and the int8-to-Q bridge, where such a
-//! sum is undefined there. Where the
+//! (`9ec3eea`), in addition and subtraction, where such a sum is undefined
+//! there. Where the
 //! C++ would hit undefined behaviour (a shift out of its documented range), this
 //! port clamps the shift instead, so every function is total and none panics. A layer whose sums could
 //! overflow by their length alone does not compile: at most 65,793 products of an

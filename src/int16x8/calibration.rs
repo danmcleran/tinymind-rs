@@ -95,7 +95,7 @@ pub fn build_lut(
 ) -> [i16; LUT_SIZE] {
     const STEPS: i32 = 512;
     let inv = 1.0 / output_scale;
-    let knot = |i: i32| input_scale * f64::from(-32768 + 128 * i - input_zero_point);
+    let knot = |i: i32| input_scale * (f64::from(-32768 + 128 * i) - f64::from(input_zero_point));
     core::array::from_fn(|i| {
         let i = i as i32;
         let x = knot(i);
@@ -327,6 +327,16 @@ pub fn build_softmax(input_scale: f64, beta: f64) -> QSoftmax {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Zero points for which `x - input_zero_point` leaves the `i32` range.
+    #[test]
+    fn zero_points_at_the_ends_of_i32() {
+        let half = |x: f64| x / 2.0;
+        let lut = build_lut(1.0, i32::MIN, 65_536.0, half);
+        assert_eq!((lut[256], lut[512]), (16_384, 16_384));
+        let lut = build_lut(1.0, i32::MAX, 65_536.0, half);
+        assert_eq!((lut[0], lut[256]), (-16_384, -16_384));
+    }
 
     #[test]
     fn softmax_tables_match_the_builder() {

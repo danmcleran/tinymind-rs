@@ -52,6 +52,30 @@ fn frexp(x: f64) -> (f64, i32) {
     (mantissa, biased - 1022)
 }
 
+/// `x` rounded to the nearest integer, ties away from zero as C `lround`, and
+/// limited to `lowest..=highest`; a NaN gives 0, limited the same way (C++
+/// `detail::roundToRange`).
+fn round_to_range(x: f64, lowest: i32, highest: i32) -> i32 {
+    let r = if x.is_nan() { 0.0 } else { x.round() };
+    if r <= f64::from(lowest) {
+        lowest
+    } else if r >= f64::from(highest) {
+        highest
+    } else {
+        r as i32
+    }
+}
+
+/// [`round_to_range`] over all of `i32` (C++ `detail::roundToInt32`).
+fn round_to_i32(x: f64) -> i32 {
+    round_to_range(x, i32::MIN, i32::MAX)
+}
+
+/// `q - zero_point` as an `f32`, for a zero point anywhere in `i32`.
+fn offset_from(q: i32, zero_point: i32) -> f32 {
+    (i64::from(q) - i64::from(zero_point)) as f32
+}
+
 /// Decompose a positive real scale ratio into a Q0.31 multiplier and a shift
 /// (C++ `quantizeMultiplier`). Returns `(multiplier, shift)`: `shift < 0` for a
 /// ratio above 1, `shift > 0` below 1. A zero ratio gives `(0, 0)`.
@@ -59,10 +83,14 @@ fn frexp(x: f64) -> (f64, i32) {
 /// The shift always lies in `-31..=31`, the [`Requantizer`]'s contract. A ratio
 /// below 2^-32 rounds every `i32` accumulator to 0 and comes back as `(0, 0)`;
 /// a ratio of 2^31 or more gets shift -31, which already saturates every
-/// non-zero accumulator.
+/// non-zero accumulator. An infinite ratio gets the largest multiplier, with its
+/// sign, and that shift; a NaN gives `(0, 0)`.
 pub fn quantize_multiplier(ratio: f64) -> (i32, i32) {
-    if ratio == 0.0 {
+    if ratio == 0.0 || ratio.is_nan() {
         return (0, 0);
+    }
+    if ratio.is_infinite() {
+        return (if ratio > 0.0 { i32::MAX } else { -i32::MAX }, -31);
     }
     let (mantissa, mut exponent) = frexp(ratio);
     // C++ llround: round half away from zero, as f64::round does.
@@ -251,20 +279,13 @@ pub fn affine_params_asymmetric(fmin: f32, fmax: f32, qmin: i32, qmax: i32) -> (
     // `if`s rather than min/max, which treat NaN differently from the C++.
     let fmin = if fmin > 0.0 { 0.0 } else { fmin };
     let fmax = if fmax < 0.0 { 0.0 } else { fmax };
-    let qrange = qmax.wrapping_sub(qmin) as f32;
+    let qrange = offset_from(qmax, qmin);
     if fmax == fmin || qrange == 0.0 {
         return (1.0, qmin);
     }
     let scale = (fmax - fmin) / qrange;
-    // C++ lround: half away from zero, as f64::round.
-    let mut zp = (f64::from(qmin) - f64::from(fmin) / f64::from(scale)).round() as i64;
-    if zp < i64::from(qmin) {
-        zp = i64::from(qmin);
-    }
-    if zp > i64::from(qmax) {
-        zp = i64::from(qmax);
-    }
-    (scale, zp as i32)
+    let zp = f64::from(qmin) - f64::from(fmin) / f64::from(scale);
+    (scale, round_to_range(zp, qmin, qmax))
 }
 
 /// One symmetric weight scale per output channel, `max |w| / qmax` over each
@@ -294,28 +315,22 @@ pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
 
 /// Quantize a real value to int8: `round(x / scale) + zero_point`, ties away
 /// from zero (as TFLite), saturated to `[qmin, qmax]` (C++ `quantize<int8_t>`).
+/// A NaN gives 0, saturated the same way.
 pub fn quantize(x: f32, scale: f32, zero_point: i32, qmin: i32, qmax: i32) -> i8 {
     let q = (f64::from(x) / f64::from(scale)).round() + f64::from(zero_point);
-    let mut qi = q as i64;
-    if qi < i64::from(qmin) {
-        qi = i64::from(qmin);
-    }
-    if qi > i64::from(qmax) {
-        qi = i64::from(qmax);
-    }
-    qi as i8
+    round_to_range(q, qmin, qmax) as i8
 }
 
 /// The real value an int8 stands for: `scale * (q - zero_point)` (C++
 /// `dequantize<int8_t>`).
 pub fn dequantize(q: i8, scale: f32, zero_point: i32) -> f32 {
-    scale * (i32::from(q) - zero_point) as f32
+    scale * offset_from(i32::from(q), zero_point)
 }
 
 /// Round to nearest, ties away from zero, and saturate to int8 (C++
 /// `qSaturateRoundToInt8`).
 fn saturate_round_to_i8(v: f32) -> i8 {
-    (f64::from(v).round() as i64).clamp(-128, 127) as i8
+    round_to_range(f64::from(v), -128, 127) as i8
 }
 
 /// A 256-entry lookup table for `f` from the input tensor's grid to the output
@@ -329,7 +344,7 @@ fn build_lut(
 ) -> [i8; LUT_SIZE] {
     core::array::from_fn(|index| {
         let x = index as i32 - 128;
-        let x_real = input_scale * (x - input_zero_point) as f32;
+        let x_real = input_scale * offset_from(x, input_zero_point);
         let y_q = output_zero_point as f32 + f(x_real) / output_scale;
         saturate_round_to_i8(y_q)
     })
@@ -657,12 +672,13 @@ pub fn build_gru_params(scales: &GruScales) -> GruParams {
 /// Quantize a recurrent cell's float biases, `biases[gate][unit]`, into the LUT
 /// input grid: `round(b / lut_input_scale)` in `f64`, ties away from zero
 /// (C++ `quantizeQLSTMBiases` with `G` = 4, `quantizeQGRUBiases` with `G` = 3).
-/// A value beyond the `i32` range becomes the end of the range on its side.
+/// A value beyond the `i32` range becomes the end of the range on its side, and
+/// a NaN 0.
 pub fn quantize_gate_biases<const G: usize, const HID: usize>(
     biases: &[[f32; HID]; G],
     lut_input_scale: f32,
 ) -> [[i32; HID]; G] {
-    biases.map(|gate| gate.map(|b| (f64::from(b) / f64::from(lut_input_scale)).round() as i32))
+    biases.map(|gate| gate.map(|b| round_to_i32(f64::from(b) / f64::from(lut_input_scale))))
 }
 
 /// The Q1.15 twiddle tables of a [`QFft1D`]`<N, HALF>`: `cos(-2πk/N)` and
@@ -1028,10 +1044,8 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
     for k in 0..K {
         let mut b = -weights[k].ln();
         for f in 0..F {
-            // C `lround` (saturating here where the C++ is undefined).
-            let q =
-                ((means[k][f] / scale).round() as i64).saturating_add(i64::from(input_zero_point));
-            means_out[k][f] = q.clamp(-128, 127) as i8;
+            let q = (means[k][f] / scale).round() + f64::from(input_zero_point);
+            means_out[k][f] = round_to_range(q, -128, 127) as i8;
 
             let mut variance_lsb = variances[k][f] / (scale * scale);
             if variance_lsb < min_variance_lsb2 {
@@ -1272,7 +1286,7 @@ pub fn build_detection_half_size_table(
     size_scale: f32,
 ) -> [f64; 256] {
     core::array::from_fn(|k| {
-        let value = box_scale * (k as i32 - 128 - box_zero_point) as f32;
+        let value = box_scale * offset_from(k as i32 - 128, box_zero_point);
         0.5 * (f64::from(value) / f64::from(size_scale)).exp()
     })
 }
@@ -1288,7 +1302,7 @@ pub fn build_detection_center_table(
     center_scale: f32,
 ) -> [f64; 256] {
     core::array::from_fn(|k| {
-        let value = box_scale * (k as i32 - 128 - box_zero_point) as f32;
+        let value = box_scale * offset_from(k as i32 - 128, box_zero_point);
         f64::from(value) / f64::from(center_scale)
     })
 }
@@ -1306,7 +1320,7 @@ pub fn build_detection_center_table(
 /// ```
 pub fn detection_score_threshold(score_scale: f32, score_zero_point: i32, threshold: f32) -> i32 {
     (-128..=127)
-        .find(|&v| score_scale * (v - score_zero_point) as f32 >= threshold)
+        .find(|&v| score_scale * offset_from(v, score_zero_point) >= threshold)
         .unwrap_or(128)
 }
 
@@ -1411,17 +1425,9 @@ pub fn build_selective_gate_params<const C: usize>(
         .zip(&mut bias)
     {
         (*m, *sh) = signed_quantize_multiplier(f64::from(w) * f64::from(x_scale) * Q15);
-        // C++ static_cast<int32_t>(std::lround(..)), but held at the ends.
-        *out = lround_i32(f64::from(b) * Q15);
+        *out = round_to_i32(f64::from(b) * Q15);
     }
     (gate, bias)
-}
-
-/// C `lround` then a conversion to `int32_t` as the C++ builders write it:
-/// half away from zero. A value past the `i32` range, which wraps there, becomes
-/// the end of the range on its side (NaN gives 0).
-fn lround_i32(x: f64) -> i32 {
-    x.round() as i32
 }
 
 /// Quantize a [`QLayerNorm1D`] `gamma` to Q1.14 (C++ `quantizeLayerNormGamma`):
@@ -1429,8 +1435,7 @@ fn lround_i32(x: f64) -> i32 {
 /// slices hold.
 pub fn quantize_layer_norm_gamma(gamma: &[f32], out: &mut [i16]) {
     for (o, &g) in out.iter_mut().zip(gamma) {
-        let q = (f64::from(g) * f64::from(1 << 14)).round() as i64;
-        *o = q.clamp(-32768, 32767) as i16;
+        *o = round_to_range(f64::from(g) * f64::from(1 << 14), -32768, 32767) as i16;
     }
 }
 
@@ -1439,7 +1444,7 @@ pub fn quantize_layer_norm_gamma(gamma: &[f32], out: &mut [i16]) {
 /// entries as both slices hold.
 pub fn quantize_layer_norm_beta(beta: &[f32], output_scale: f32, out: &mut [i32]) {
     for (o, &b) in out.iter_mut().zip(beta) {
-        *o = lround_i32(f64::from(b) / f64::from(output_scale));
+        *o = round_to_i32(f64::from(b) / f64::from(output_scale));
     }
 }
 
@@ -1453,14 +1458,14 @@ pub fn build_layer_norm_output_params(output_scale: f32) -> (i32, i32) {
 
 /// A [`QLayerNorm1D`]'s `epsilon_q` (C++ `quantizeLayerNormEpsilon`):
 /// `round(epsilon / input_scale^2)`, at least 1 (also for a scale whose
-/// square is not positive), so a constant row never divides by zero.
+/// square is not positive), so a constant row never divides by zero, and at
+/// most `i32::MAX`.
 pub fn quantize_layer_norm_epsilon(epsilon: f32, input_scale: f32) -> i32 {
     let s2 = f64::from(input_scale) * f64::from(input_scale);
     if s2 <= 0.0 {
         return 1;
     }
-    let q = (f64::from(epsilon) / s2).round() as i64;
-    if q < 1 { 1 } else { q as i32 }
+    round_to_range(f64::from(epsilon) / s2, 1, i32::MAX)
 }
 
 /// The fixed sinusoidal positional encoding of "Attention Is All You Need"
@@ -1532,7 +1537,7 @@ pub fn build_batch_norm_params<const C: usize>(
         QBatchNormChannelParams {
             multiplier,
             shift,
-            bias_addend: lround_i32(f64::from(offset) / f64::from(output_scale)),
+            bias_addend: round_to_i32(f64::from(offset) / f64::from(output_scale)),
         }
     })
 }
@@ -1610,6 +1615,37 @@ pub fn build_qvalue_to_affine_int_params<Q: QFormat>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Zero points for which `q - zero_point` leaves the `i32` range.
+    #[test]
+    fn zero_points_at_the_ends_of_i32() {
+        assert_eq!(dequantize(127, 1.0, i32::MIN), 2_147_483_648.0);
+        // tanh and sigmoid of about -2^31 and 2^31 for every input.
+        for (zero_point, tanh, sigmoid) in [(i32::MAX, -100, 0), (i32::MIN, 100, 100)] {
+            assert_eq!(build_tanh_lut(1.0, zero_point, 0.01, 0), [tanh; 256]);
+            assert_eq!(build_sigmoid_lut(1.0, zero_point, 0.01, 0), [sigmoid; 256]);
+        }
+        let two_31 = 2_147_483_648.0;
+        assert_eq!(
+            build_detection_center_table(1.0, i32::MIN, 2.0)[255],
+            two_31 / 2.0
+        );
+        assert_eq!(
+            build_detection_center_table(1.0, i32::MAX, 2.0)[0],
+            -two_31 / 2.0
+        );
+        assert_eq!(
+            build_detection_half_size_table(1.0, i32::MIN, two_31 as f32)[255],
+            0.5 * 1f64.exp()
+        );
+        assert_eq!(detection_score_threshold(1.0, i32::MIN, 0.0), -128);
+        assert_eq!(detection_score_threshold(1.0, i32::MAX, 0.0), 128);
+        // The widest output range.
+        assert_eq!(
+            affine_params_asymmetric(0.0, 4_294_967_296.0, i32::MIN, i32::MAX),
+            (1.0, i32::MIN)
+        );
+    }
 
     // Known answers from tinymind unit_test/quantization.
     #[test]

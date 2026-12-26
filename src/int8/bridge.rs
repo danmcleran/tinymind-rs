@@ -72,8 +72,7 @@ pub struct QValueToAffineIntParams {
 /// An int8 value into a Q format (C++ `affineToQValueInt`): `(q -
 /// zero_point)` rescaled to the format's raw word, saturated to its range.
 pub fn affine_to_qvalue_int<Q: QFormat>(q: i8, params: &AffineToQValueIntParams) -> Q {
-    // The C++ int32 subtraction can overflow for a zero point near the i32
-    // limits (undefined there); it is held at the end of the range here.
+    // Held at the end of the range for a zero point near the i32 limits.
     let shifted = i32::from(q).saturating_sub(params.zero_point);
     saturate_raw(multiply_by_quantized_multiplier(
         shifted,
@@ -136,8 +135,8 @@ pub fn qvalue_to_affine_int_buffer<Q: QFormat>(
 }
 
 /// Round half away from zero in `f32`, then truncate (C++
-/// `roundFloatToInt`). Out of the `i32` range (undefined in the C++) the
-/// conversion saturates; NaN gives 0.
+/// `roundFloatToRange` over `int32_t`). Out of the `i32` range the conversion
+/// saturates; NaN gives 0.
 fn round_float_to_int(x: f32) -> i32 {
     if x >= 0.0 {
         (x + 0.5) as i32
@@ -156,9 +155,9 @@ fn pow2_neg(n: u32) -> f32 {
 }
 
 /// An int8 value as a real number (C++ `affineDequantize`): `scale * (q -
-/// zero_point)` in `f32`.
+/// zero_point)` in `f32`, the difference held at the end of the `i32` range.
 pub fn affine_dequantize(q: i8, scale: f32, zero_point: i32) -> f32 {
-    scale * i32::from(q).wrapping_sub(zero_point) as f32
+    scale * i32::from(q).saturating_sub(zero_point) as f32
 }
 
 /// A real number onto the int8 grid (C++ `affineQuantize`): `x * (1 /

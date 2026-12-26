@@ -432,6 +432,27 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --all-features --test bridge_sw
   && same "bridge Rust vs tests/golden/bridge" \
   || { echo "DIFFERENT  bridge Rust vs tests/golden/bridge"; status=1; }
 
+echo "== host values"
+# Real values that do not fit the integer they are converted to, in the host-side
+# builders (cpp/include/qcalibration.hpp and beside the layers) and the float
+# bridges; tests/host_values_sweep.rs checks the Rust ones against the committed
+# golden.
+mkdir -p "$TMP/host_values"
+g++ -std=c++17 -O3 -Wall -Wextra -Werror -Wpedantic -ffp-contract=off -o "$TMP/host_values/host_values_sweep" \
+  "$ROOT/scripts/cpp/host_values_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/host_values/host_values_sweep" > "$TMP/host_values/stdout.txt"
+if cmp -s "$TMP/host_values/stdout.txt" "$ROOT/tests/golden/host_values/stdout.txt"; then
+  same "host_values stdout.txt (C++ vs tests/golden/host_values)"
+else
+  echo "DIFFERENT  host_values stdout.txt (C++ vs tests/golden/host_values)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --all-features --test host_values_sweep >/dev/null 2>&1 \
+  && same "host_values Rust vs tests/golden/host_values" \
+  || { echo "DIFFERENT  host_values Rust vs tests/golden/host_values"; status=1; }
+
 echo "== transformer"
 # The transformer building blocks and builders (cpp/qlayernorm.hpp,
 # cpp/qembedding.hpp, cpp/qpositional.hpp); tests/transformer_sweep.rs checks
