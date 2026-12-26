@@ -3,7 +3,7 @@
 //! sum, every one at its largest (`-128 * (-128 - 127)`), and must give the
 //! output's largest value, which a wrapped sum would not; one input more must
 //! not compile. The convolutions split the products over `K` kernel rows, so
-//! that no single row is over the limit. Compiled for `cargo test --doc` only.
+//! that no single row is over the limit. The int4 layers follow with `i4` weights. Compiled for `cargo test --doc` only.
 
 macro_rules! sum_limit {
     ($name:ident, $code:expr) => {
@@ -307,3 +307,62 @@ a.forward(&[X], &mut scratch, &mut y);
 assert_eq!((scratch.q, y), ([[127]], [[127]]));"
     )
 );
+sum_limit!(
+    Conv2DInt4,
+    with_rq!(
+        "const C: usize = N / K;
+const PACKED: usize = (K * C).div_ceil(2);
+static F: [u8; PACKED] = [0x88; PACKED]; // every weight is -8
+static I: [[[i8; C]; 1]; K] = [[[-128; C]; 1]; K];
+let c: QConv2DInt4<'_, C, K, 1, 1, PACKED> = QConv2DInt4 {
+    weights: &F, biases: None, input_zero_point: 127, requantizers: &[RQ],
+};
+let mut y = [[[0i8; 1]; 1]; 1];
+c.forward(&I, &mut y);
+assert_eq!(y, [[[127]]]);"
+    )
+);
+sum_limit!(
+    DepthwiseInt4,
+    with_rq!(
+        "const C: usize = N / K;
+const PACKED: usize = (K * C).div_ceil(2);
+static F: [u8; PACKED] = [0x88; PACKED];
+static I: [[[i8; 1]; C]; K] = [[[-128; 1]; C]; K];
+let c: QDepthwiseConv2DInt4<'_, 1, K, C, PACKED> = QDepthwiseConv2DInt4 {
+    weights: &F, biases: None, input_zero_point: 127, requantizers: &[RQ],
+};
+let mut y = [[[0i8; 1]; 1]; 1];
+c.forward(&I, &mut y);
+assert_eq!(y, [[[127]]]);"
+    )
+);
+
+macro_rules! dense_int4_limit {
+    ($n:literal, $fence:literal) => {
+        concat!(
+            "```",
+            $fence,
+            "\nconst N: usize = ",
+            $n,
+            ";\n",
+            "use tinymind::int8::*;
+const PACKED: usize = N.div_ceil(2);
+const RQ: Requantizer = Requantizer {
+    multiplier: 1 << 30, shift: 0, zero_point: 0, qmin: -128, qmax: 127,
+};
+static W: [u8; PACKED] = [0x88; PACKED];
+static X: [i8; N] = [-128; N];
+let d: QDenseInt4<'_, N, 1, PACKED> = QDenseInt4 {
+    weights: &W, biases: None, input_zero_point: 127, requantizers: &[RQ],
+};
+assert_eq!(d.forward(&X), [127]);\n```"
+        )
+    };
+}
+/// A dense layer never unpacks its weights, so its limit is the int4 one:
+/// fewer than 2^20 inputs.
+#[doc = dense_int4_limit!("(1 << 20) - 1", "")]
+#[doc = dense_int4_limit!("1 << 20", "compile_fail")]
+#[allow(dead_code)]
+struct DenseInt4;

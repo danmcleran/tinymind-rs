@@ -49,10 +49,10 @@ The boards run the same program and print the same report. Its hash covers every
 | One training step | 8,430 cycles (84 µs) | 38,712 cycles (1.2 ms) |
 | One detection (forward pass and error) | 1,556 cycles (16 µs) | 8,182 cycles (256 µs) |
 | Stack, over the empty harness | 3.7 KB | 3.6 KB |
-| Flash, over the empty harness | 18.7 KB | 18.6 KB |
+| Flash, over the empty harness | 18.7 KB | 18.5 KB |
 
 The F411 figures are built with `-C target-cpu=cortex-m4`, like the other on-board results. Without it a training step takes 6,334 cycles and a detection 1,380: with that setting, LLVM's instruction scheduler moves the demo's small layers' products to the stack ([Settings for your own build]({{ site.baseurl }}/benchmarks#settings-for-your-own-build) has the options and what they cost other networks).
 
-The flash figures include the demo's signal generator and its text report, not only the network. The L031 image leaves about 1.8 KB of its 32 KB of flash free.
+The flash figures include the demo's signal generator and its text report, not only the network. The L031 image leaves about 1.6 KB of its 32 KB of flash free.
 
 [Source on GitHub](https://github.com/danmcleran/tinymind-rs/blob/master/examples/common/anomaly_demo.rs)

@@ -94,8 +94,7 @@ pub(super) fn column<'x, const P: usize>(
 /// `sum_i (a[i] - a_zp) * (b[i] - b_zp)` over at most `N` products, held at the
 /// ends of `i32`. A product is at most 255 * 255 in size, so 33,025 of them
 /// always fit an `i32`; past that the sum is an `i64`, clamped at the end. The
-/// C++ refuses that length for the `K^T V` sum with an `int32_t` accumulator,
-/// and overflows in the other sums.
+/// C++ refuses that length with an `int32_t` accumulator.
 pub(super) fn centered_sum<'x, const N: usize>(
     a: impl IntoIterator<Item = &'x i8>,
     a_zp: i32,

@@ -66,7 +66,7 @@ Share of images above each detector's own 5% threshold:
 - **The autoencoder is not always the better detector.** It is better when the structure of an image is wrong: an unseen digit, or lost columns. The Gaussians are better at noise, which moves many pixels that are always 0 in normal digits. If noise is the fault you expect, use the cheaper detector.
 - **The autoencoder flags 8.0% of the normal test digits, above the 5% level.** The threshold holds when later images are like the held-out ones. Here they are not: the held-out digits share their writers with the training digits, and the test digits do not. Hold out whole writers (or machines, or sites), not random samples, when the device will meet new ones.
 
-On the boards the model takes 38,171 cycles on the Cortex-M4F (0.38 ms at 100 MHz), 95,502 on the Cortex-M0+ (3.0 ms at 32 MHz) and 15,585 on the Cortex-M7 (39 µs at 400 MHz), and scoring its copy 1,014, 2,244 and 530 more, with the same hashes as tinymind (C++)'s build; see [On-board results]({{ site.baseurl }}/benchmarks#autoencoder-and-its-reconstruction-error).
+On the boards the model takes 38,582 cycles on the Cortex-M4F (0.39 ms at 100 MHz), 92,834 on the Cortex-M0+ (2.9 ms at 32 MHz) and 15,821 on the Cortex-M7 (40 µs at 400 MHz), and scoring its copy 1,015, 2,244 and 530 more, with the same hashes as tinymind (C++)'s build; see [On-board results]({{ site.baseurl }}/benchmarks#autoencoder-and-its-reconstruction-error).
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 

@@ -386,11 +386,15 @@
 //! does, until 2026-12-16; it now rounds once by default, so some outputs
 //! differ from it unless it is built with `TFLITE_SINGLE_ROUNDING=0`. A bias, an
 //! offset or a rescaled value that takes a layer's `i32` sum past its range does
-//! not wrap it: both libraries hold the sum at the end of the range. Where the
+//! not wrap it: this module holds the sum at the end of the range, and so does
+//! tinymind (C++), except, at the commit this version is compared with
+//! (`b258f75`), in addition, subtraction and the int8-to-Q bridge, where such a
+//! sum is undefined there. Where the
 //! C++ would hit undefined behaviour (a shift out of its documented range), this
 //! port clamps the shift instead, so every function is total and none panics. A layer whose sums could
-//! overflow by their length alone does not compile: at most 65,793 products of a
-//! weight and an input per sum.
+//! overflow by their length alone does not compile: at most 65,793 products of an
+//! `i8` weight and an input per sum (fewer than 2^20 in a [`QDenseInt4`], at
+//! most 33,025 products of two `i8` inputs in a [`QBatchMatMul`]).
 
 pub(crate) mod add;
 pub(crate) mod anomaly;

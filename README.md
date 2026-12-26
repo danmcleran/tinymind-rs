@@ -92,44 +92,44 @@ STM32L031 (Cortex-M0+, 32 MHz, 32 KB flash, 8 KB RAM), next to tinymind (C++)
 built for the same boards with the same models, inputs and compiler settings:
 
 - tinymind (C++)'s int8 digits classifier: the Rust build gives the same output
-  hash as the C++ build, in 143 µs per inference on the M4F (C++: 135 µs) and
-  1.11 ms on the M0+ (C++: 1.02 ms).
+  hash as the C++ build, in 145 µs per inference on the M4F (C++: 135 µs) and
+  1.14 ms on the M0+ (C++: 1.02 ms).
 - tinymind (C++)'s KWS-shaped convolutional network: the same output hash, in
-  1.89 ms on the M4F and 20.3 ms on the M0+: 6% more cycles than the C++'s
+  1.91 ms on the M4F and 20.3 ms on the M0+: 7% more cycles than the C++'s
   portable build on the M4F, whose stem convolution computes four outputs at a
   time since its v26.2, and 9% fewer on the M0+.
 - On the F411, the MLPerf Tiny keyword-spotting and image-classification
   (ResNet-8) models, translated from TFLite: the C++'s output hashes, in 108 ms
-  and 588 ms: 7% fewer cycles than the C++'s portable build for the keyword
+  and 587 ms: 7% fewer cycles than the C++'s portable build for the keyword
   model, 19% more for ResNet-8.
-- A 256-point 16-bit FFT (`int8::QFft1D`) gives tinymind (C++)'s spectrum hash, in 41,989 cycles
-  on the M4F and 91,426 on the M0+: 16% and 1% fewer than the C++'s
+- A 256-point 16-bit FFT (`int8::QFft1D`) gives tinymind (C++)'s spectrum hash, in 41,992 cycles
+  on the M4F and 91,428 on the M0+: 16% and 1% fewer than the C++'s
   `-O3` build. The real-input FFT of 256 real samples takes 23,083 and
-  55,823, 4% fewer and 14% more.
+  55,824, 4% fewer and 14% more.
 - XOR trained on the board reproduces the desktop weight trajectory bit for bit.
 - Head-only fine-tuning: a `DenseHead` adapts to 30 labelled samples (30
-  epochs) in 82 ms on the M4F and 1.41 s on the M0+, with tinymind (C++)'s
-  results; on the M0+ in 3% fewer cycles than the C++, on the M4F in 27% more.
+  epochs) in 100 ms on the M4F and 1.65 s on the M0+, with tinymind (C++)'s
+  results.
 - The anomaly example trains on the chip in 0.27 s on the M4F and 4.5 s on the
   M0+.
 - tinymind (C++)'s residual digits CNN generated from ONNX (`onnx_digits_int8`):
-  its output hashes in int8, int4, palettized and 16x8. In int8, 283,006 cycles
-  on the M4F and 719,369 on the M0+: 21% more than the C++'s portable build
+  its output hashes in int8, int4, palettized and 16x8. In int8, 283,832 cycles
+  on the M4F and 724,535 on the M0+: 22% more than the C++'s portable build
   on the M4F, whose kernels run the same two-by-two blocks since its v26.1,
-  and 3% fewer on the M0+; palettized, 35% more and 3% fewer; in 16x8, 26%
+  and 3% fewer on the M0+; palettized, 35% more and 3% fewer; in 16x8, 29%
   and 27% more.
 - On the F411, tinymind (C++)'s 30-layer MobileNetV3 generated from TFLite
-  (`tflite_mobilenet_v3_int8`): TFLite Micro's output hash, in 1,249,498
-  cycles (12.5 ms), 3% more than the C++'s portable build.
+  (`tflite_mobilenet_v3_int8`): TFLite Micro's output hash, in 1,242,275
+  cycles (12.4 ms), 2% more than the C++'s portable build.
 - The autoencoder of `tflite_autoencoder_digits_int8` (four dense layers, 6,912
-  weights): tinymind (C++)'s output hash, in 38,171 cycles on the M4F and
-  95,502 on the M0+, 2% more than the C++ on both; scoring the copy takes
-  1,014 and 2,244.
-- A 256-sample log-mel frame with 32 bands: 43,635 cycles on the M4F and
+  weights): tinymind (C++)'s output hash, in 38,582 cycles on the M4F and
+  92,834 on the M0+, 3% more and 1% fewer than the C++; scoring the copy takes
+  1,015 and 2,244.
+- A 256-sample log-mel frame with 32 bands: 43,612 cycles on the M4F and
   156,410 on the M0+, 12% and 19% more than the C++.
 - On the F411, the MLPerf Tiny streaming wake word model imported from
-  TFLite: the C++'s output hash both ways, 3,551,210 cycles over a whole
-  window and 274,092 per frame with `step`, 9% and 16% more than the
+  TFLite: the C++'s output hash both ways, 3,430,737 cycles over a whole
+  window and 276,340 per frame with `step`, 5% and 17% more than the
   C++'s portable build.
 - Detection post-processing (192 anchors, fast NMS): the C++'s hash in
   107,082 cycles on the M4F and 653,218 on the M0+, 42% and 6% more than the
@@ -137,13 +137,13 @@ built for the same boards with the same models, inputs and compiler settings:
   about half as fast as the C++ toolchain's; linked with the toolchain's
   (libgcc's) instead, the Rust takes 79,937 cycles, 6% more.
 - On-device training of the digits CNN (`int8_on_device_training`'s
-  models): the C++'s hashes, `forward` in 308,755 cycles on the M4F (29%
-  more than the C++'s) and `backward` in 40,040 (biases, Q12.20) to 278,735;
+  models): the C++'s hashes, `forward` in 312,701 cycles on the M4F (31%
+  more than the C++'s) and `backward` in 40,170 (biases, Q12.20) to 278,737;
   on the M0+ only the biases-only method fits the 8 KB of RAM.
 - On the F411, TFLite Micro's person detection model imported from TFLite:
-  tinymind (C++)'s hash under all three of its arena plans, 32,066,794 cycles
-  (321 ms) with the default plan, 4% more than the C++'s portable build;
-  row-streamed, in 21,776 B of RAM, a quarter of TFLite Micro's, for 8.3%
+  tinymind (C++)'s hash under all three of its arena plans, 32,614,837 cycles
+  (326 ms) with the default plan, 6% more than the C++'s portable build;
+  row-streamed, in 21,776 B of RAM, a quarter of TFLite Micro's, for 10%
   more cycles.
 
 On the M4F, tinymind (C++)'s build with the Cortex-M4's DSP instructions (SMLAD)
@@ -156,10 +156,10 @@ scheduler issue ([llvm/llvm-project#241851](https://github.com/llvm/llvm-project
 the results page lists the settings to measure. A third board, an STM32H753
 (Cortex-M7, 400 MHz), runs the same images built for the Cortex-M7 with every
 output hash matching, in about half the F411's cycles on most workloads
-(the int8 digits MLP 5,665, the MLPerf DS-CNN 5,190,669), and in fewer cycles
+(the int8 digits MLP 5,719, the MLPerf DS-CNN 5,163,506), and in fewer cycles
 than tinymind (C++)'s portable build on the same board for most inference
 models (the int8 MLP 24% fewer, the DS-CNN 20%; the digits CNN from
-ONNX is 5% to 25% slower);
+ONNX is 6% to 26% slower);
 the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and method:
 [On-board results](https://danmcleran.github.io/tinymind-rs/benchmarks) and
 `bench/`.
@@ -743,10 +743,11 @@ the int8 quantization tiers, SIMD backends, and so on.
   blobs cut short) and checks what the module documents. A second one runs
   the int8 convolution, depthwise, pointwise, grouped and dilated,
   transposed, pooling and dense layers in 86 shapes that reach every kernel
-  path, with fuzzed requantizers, biases, weights and inputs; its Rust half
+  path, with fuzzed requantizers, weights, inputs and biases (any `i32`, so
+  sums past the range too); its Rust half
   then runs each layer again on the same bytes outside the C++ contract
-  (any multiplier and shift, biases that overflow the accumulator), where
-  the layers must wrap or saturate, never panic. Two more cover the audio
+  (any multiplier and shift), where
+  the layers must still return a value, never panic. Two more cover the audio
   front ends (the micro front end's windowing, FFT, filter bank, noise
   reduction, PCAN and log steps; the log-mel spectrogram and its MFCCs) and
   the post-processing that reads a model's output (SSD box decoding with
@@ -1201,8 +1202,12 @@ the int8 quantization tiers, SIMD backends, and so on.
   window, a transpose moves every element to its place, the reductions and
   MAXIMUM / MINIMUM pick the right values and bilinear resizing keeps a
   constant map constant, that an SVDF's output saturates for every rescaled
-  sum, and that the adapter's rounding shift is exact, its
-  scales stay in range and its requantizers are normalized.
+  sum, that the adapter's rounding shift is exact, its
+  scales stay in range and its requantizers are normalized, that in Q8.8 the
+  mean squared error and `target - output` are exact or the nearest end of the
+  format, that the dense and convolution layers' sums and the `acc32` ones are
+  exact or the nearest end of the `i32` range, that the k-means trainer's sums
+  stay within their integers, and that `fomo_to_pixels` is exact or `u32::MAX`.
 - `ci/panic-never` is a Cortex-M firmware image that calls every public function
   (the training passes of `int8::train` included) and every generated
   inference example model's `forward` (and the streaming model's

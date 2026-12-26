@@ -225,7 +225,9 @@ come from the ONNX importer's back end, so its arena modules have them too.
 A weight layer adds up in an `i32`, as TFLite Micro's does. The importer bounds
 that sum from the layer's own weights, zero point and bias, and refuses a layer
 whose sum some input could overflow (about 66,000 inputs of full-scale
-weights). A 16x8 layer with `i32` biases reaches the limit much sooner, from
+weights). The crate itself refuses more than 65,793 products of an int8 weight
+and an input per sum, whatever the weights are, so the generated module of a
+layer past that does not compile, even where the importer's bound accepts it. A 16x8 layer with `i32` biases reaches the limit much sooner, from
 517 inputs of full-scale weights; it gets a warning, since ordinary inputs stay
 within it. Past it the sum is held at the end of the range, where TFLite Micro's
 wraps (tinymind (C++) holds it too). An `SVDF` with an int16 state multiplies it by int16 time weights, so
