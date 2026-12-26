@@ -2153,11 +2153,12 @@ mod anomaly {
         assert!(model.squared_error(&[x], &[y]) == (e * e) as u64);
     }
 
-    /// The score never panics for any multiplier (out of its range too),
-    /// grids, values and lengths up to 2, int8 and int16.
+    /// The error never panics for any total before it, multiplier (out of its
+    /// range too), grids, values and lengths up to 2, int8 and int16. `score`
+    /// is this and `score_total`, which the next proof covers.
     #[kani::proof]
-    #[kani::unwind(17)]
-    fn reconstruction_score_never_panics() {
+    #[kani::unwind(4)]
+    fn reconstruction_error_never_panics() {
         let x: [i8; 2] = kani::any();
         let n: usize = kani::any();
         kani::assume(n <= 2);
@@ -2166,29 +2167,31 @@ mod anomaly {
             input_zero_point: kani::any(),
             output_zero_point: kani::any(),
         };
-        narrow.score(&x, &kani::any::<[i8; 2]>()[..n]);
+        narrow.add_squared_error(kani::any(), &x, &kani::any::<[i8; 2]>()[..n]);
         let y: [i16; 2] = kani::any();
         let wide = QReconstructionError {
             multiplier: kani::any(),
             input_zero_point: kani::any(),
             output_zero_point: kani::any(),
         };
-        wide.score(&kani::any::<[i16; 2]>()[..n], &y);
+        wide.add_squared_error(kani::any(), &kani::any::<[i16; 2]>()[..n], &y);
     }
 
-    /// Any sum and count give a score without panicking; a mean past the
-    /// range saturates, and no values score 0.
+    /// Any total and 64-bit count give a score without panicking; a mean past
+    /// the range saturates, and no values score 0.
     #[kani::proof]
     #[kani::unwind(17)]
-    fn reconstruction_score_sum_saturates() {
-        let (sum, count): (u64, u32) = (kani::any(), kani::any());
-        let score = QReconstructionError::<i8>::score_sum(sum, count);
+    fn reconstruction_score_total_saturates() {
+        let (total, count): (u64, u64) = (kani::any(), kani::any());
+        let score = QReconstructionError::<i8>::score_total(total, count);
         if count == 0 {
             assert!(score == 0);
-        } else if sum >> 24 >= u64::from(count) {
+        } else if total == u64::MAX && count > u64::from(u32::MAX)
+            || count <= u64::from(u32::MAX) && total >> 24 >= count
+        {
             assert!(score == u16::MAX);
         }
-        QReconstructionError::<i16>::score_sum(sum, count);
+        QReconstructionError::<i16>::score_total(total, count);
     }
 }
 
