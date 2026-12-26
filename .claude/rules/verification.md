@@ -426,10 +426,11 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   the Rust side, C++ `forward`), apply_lut, sigmoid/tanh_int16, int16
   softmax (both tables), int8 QSoftmax (first fuzz coverage), QLstmSequence
   (forward::<3> then step()), QSvdf (i8 and i16 state). Contract: int32
-  layers narrow inputs by `inputShift(taps)` and biases +-2^29 so no sum
-  order overflows; SVDF: any time weights, biases and output shift since
-  tinymind #404 (2026-12-23; before, bounded so its sum fit; the zero point
-  added before the clamp fails it within 50 s);
+  layers take any input, zero point and bias, and the SVDF any state zero
+  point, since tinymind #430 (2026-12-25; before, narrowed so that no sum
+  overflowed); SVDF: any time weights, biases and output shift since
+  tinymind #404 (2026-12-23; the zero point added before the clamp fails it
+  within 50 s);
   int16 softmax multiplier >= 0 (the Rust saturates where the C++ is
   undefined; Wide covers it). 160 seeds; clean 3.72M execs, cov 12,487.
   Plants 7/7; tests miss two (int64 requantizer multiplier threshold

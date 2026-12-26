@@ -98,3 +98,10 @@ avgpool 2x3-asym 0x791A5EC0
 globalavgpool 4x5x3 0x2E0519A5
 globalavgpool 1x1x6 0xC99CBCA7
 globalavgpool 16x16x2 0x4B9A49B4
+dense32 limit-1x1 0xB6BA847E
+dense32 limit-7x5 0xE26D3DA3
+dense32 limit-300x3 0x3174BD5F
+conv32 limit-3x3-pad 0x423D5DC7
+conv32-per-channel limit-324-taps 0xF46DCB4E
+depthwise32 limit-3x3-pad 0x99C22CA9
+depthwise32 limit-289-taps 0xCA0AC279

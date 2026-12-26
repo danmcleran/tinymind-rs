@@ -54,7 +54,8 @@ break the API).
   a Cortex-M4F and about 1 KB on a Cortex-M0+.
 - Three values that wrapped because TFLite Micro's do are now held at the end of
   the range on their side. **Where one of them does not fit, the output now
-  differs from TFLite Micro's**, whose output is wrong there.
+  differs from TFLite Micro's**, whose output is wrong there. tinymind (C++) has
+  the same since its #430.
   - A new history entry of `int8::QSvdf` with an `i8` state whose zero point is
     not 0: with a zero point of -50, a value of -128 was stored as 78 and is now
     stored as -128. Ordinary models can reach this. The TFLite importer now warns

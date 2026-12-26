@@ -806,10 +806,10 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `tests/sequence_sweep.rs` checks TensorFlow Lite's sequence layers against
   tinymind (C++)'s `QLSTMSequence` and `QSVDF`: LSTMs from 1 input and 1 unit
   to 16 by 16, with and without a cell clip, over whole sequences and step by
-  step from a random state; SVDFs with int16 and int8 state (the int8 one
-  wrapping) and ranks 1 to 3, from `reset` and from a random state, the
-  output and state hashed after every frame; and SVDFs with full-scale weights,
-  whose sums wrap in 32 bits or whose outputs reach the ends of the `i32` range.
+  step from a random state; SVDFs with int16 and int8 state and
+  ranks 1 to 3, from `reset` and from a random state, the output and state
+  hashed after every frame; and SVDFs with full-scale weights, whose sums pass
+  the ends of the `i32` range or whose outputs reach them.
 - `tests/parameter_limits.rs` runs the int8 and 16x8 layers on biases, offsets
   and zero points at the ends of their types, against exact sums in 64 bits:
   an output saturates on the right side, where a wrapped sum would flip it.
@@ -920,7 +920,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   addition (calibrated as TFLite's and with random parameters), the int16
   activation table over all 65,536 inputs on random and built sigmoid and
   tanh tables, the int16 softmax on rows of 1, 2, 10 and 300 values, and
-  the int16 average pools and the `i32`-bias layers (`int16x8::acc32`).
+  the int16 average pools and the `i32`-bias layers (`int16x8::acc32`), also
+  where their sums pass the ends of the `i32` range.
 - `tests/int16_micro_sweep.rs` checks TFLite Micro's int16 sigmoid and tanh
   (`int16x8::sigmoid_int16`, `tanh_int16`) against tinymind (C++)'s
   `qSigmoidInt16` and `qTanhInt16` over all 65,536 inputs at 22 parameter

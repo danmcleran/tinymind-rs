@@ -1132,12 +1132,8 @@ ordinary requantizer type and builds an `int16x8::Requantizer` (the C++'s
 `Requantizer<int64_t, ...>`) from its fields, so the weight-blob form needs
 nothing special (the C++ converts there too). Its multiplier is doubled up to
 2^30 first, since that requantizer keeps 16 bits of it. No crate code changed.
-Since 2026-12-25 `check_weighted_sums` is ours: its warnings say the sum is held
-where tinymind wraps, and it also warns about an SVDF's `i8` history entries
-(`svdf_entry_can_leave`, kept before the "Streaming" banner because the compared
-range runs to the end of our file). The compare script leaves that one function
-out of the range and checks the hash of tinymind's (`WEIGHTED_SUMS_SHA`): when
-it fails, port the change and update the hash.
+It also warns about an SVDF's `i8` history entries (`svdf_entry_can_leave`), and
+its texts say the sum is held (both verbatim since tinymind #430).
 `check_weighted_sums` runs at the top of `emit_rust_module`. Since #404
 (2026-12-23) it also warns, once per model, about an SVDF whose time sum can
 pass `i32` (`svdf_time_sum_bound`, verbatim).

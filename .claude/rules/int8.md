@@ -943,7 +943,8 @@ bench images cannot move; one loop for padded and unpadded via
 `pool_window` (now pub(crate)), unpadded divides by the area and clamps
 with two `if`s, padded by the tap count, low-first clamp (as the C++ and
 int8). `acc32` (submodule, C++/parent names, Dan's int16x8 naming rule):
-plain tap-by-tap loops, `bias + sum (x - zp) * w` wrapping in i32,
+`bias + sum (x - zp) * w`, the exact total held at the ends of i32 (2026-12-25,
+tinymind #430; it wrapped before),
 `Requantizer32`; not tuned (no consumer on the boards yet); the parent's
 i64 layers untouched. Sweep: 19 lines appended to tests/golden/int16x8
 (dense32 x3 incl. a per-channel 1x1 as the C++ generator writes it, conv32 x5
@@ -953,7 +954,9 @@ so the C++ int32 sums never overflow (ASan+UBSan clean); first 81 lines
 unchanged (100 now). Matched on the first run. Plants that fail: dense zp
 dropped (line 82), depthwise PT/PL swapped (91), conv bias of filter 0
 (85), padded average divided by the area (95), clamp order swapped (93),
-global area + 1 (98). Kani `avg_pool16_never_panics`,
+global area + 1 (98). `limit-` lines (2026-12-25): zero points and inputs near opposite ends of
+int16, |weights| > 95, biases within 2^24 of the ends of i32, so sums pass it.
+Kani `avg_pool16_never_panics`,
 `acc32_layers_never_panic` (54 s together); panic-never: every new type.
 The bench `sweeps-b` image runs the shared sweep, so these lines run on the
 M0/M4 under QEMU too.
@@ -1150,11 +1153,12 @@ state, 20 frames, output and state hashed per frame; > 150 distinct outputs
 each asserted. Matched on the first run. **#404 (2026-12-23, `6ff7a3d`, v28.1):**
 the output's zero point was added before the clamp, so an output rescaled to an
 end of `i32` flipped sign; now `add_zero_point` clamps first. The time sum
-wrapped here until 2026-12-25; the C++ defines it now, so the sweep has 30 more lines
-(`svdf-wrap`, `svdf-rail`: full-scale weights, states and biases; the test
+wrapped here until 2026-12-25 and in tinymind until its #430, so the sweep has 30 more lines
+(`svdf-limit`, `svdf-rail`: full-scale weights, states and biases; the test
 asserts > 100 held sums and > 100 outputs past an end of `i32` per state
 type). The per-filter scratch is gone, as in the C++. Plants: the old order, a
-saturating sum, a clamp bound off by one. Kani `mod sequence`: LSTM step and
+sum that wraps or is held at every step, a clamp bound off by one, an `i16` state's
+zero point used, an `i8` one not clamped. Kani `mod sequence`: LSTM step and
 two SVDF harnesses (unwind 6), `svdf_output_saturates`,
 `slice_copies_its_window`. panic-never:
 `int8_sequence::<6,10,12>` and `<1,1,1>` (LSTM forward/step/reset, both SVDF
@@ -1778,10 +1782,9 @@ and the `int16x8::acc32` layers, whose exact total is held at run time (Dan,
 Micro's there; the importers warn). Only the total is held, once: a partial sum
 may leave `i32` and come back. Up to 255 products (`SUM32_TERMS`) add up in
 `i32`, more in `i64`. A new `i8` history entry
-(`zero point + value`) is held too, and so is the zero point itself. While
-tinymind wraps, `sequence_sweep` and the int16x8 fuzz harness write 0 for such
-an output on both sides and put the held entry into the C++'s state
-(`leaveOutHeld`), and the Rust test checks both against exact references. int4 (`1 << 20`), `QBatchMatMul` (33,025) and the pools have
+(`zero point + value`) is held too, and so is the zero point itself. tinymind
+has the same since #430, so `sequence_sweep`, `int16x8_sweep` and the int16x8 fuzz
+harness compare such outputs directly. int4 (`1 << 20`), `QBatchMatMul` (33,025) and the pools have
 their own.
 
 ## Run-time parameters: `held_total`, `prepared`, `tests/parameter_limits.rs` (2026-12-25)

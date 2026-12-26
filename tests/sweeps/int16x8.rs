@@ -23,12 +23,21 @@ pub trait Calibrate {
     fn softmax(&mut self, scale: f64, beta: f64) -> QSoftmax;
 }
 
-struct Lcg(u32);
+struct Lcg {
+    state: u32,
+    /// The C++ `gLimit`: the 32-bit layers' values near the ends of their types.
+    limit: bool,
+    /// The C++ `gHigh`: which end the inputs are near.
+    high: bool,
+}
 
 impl Lcg {
     fn next(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        self.0
+        self.state = self
+            .state
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        self.state
     }
     fn draw(&mut self, n: u32) -> u32 {
         (self.next() >> 8) % n
@@ -98,11 +107,43 @@ impl Lcg {
 
     /// Inputs below 2^11 for the `i32` accumulators (C++ `smallI16`).
     fn small_i16(&mut self) -> i16 {
+        if self.limit {
+            return self.near_end(self.high, 32767, 4096) as i16;
+        }
         self.i16() >> 5
+    }
+
+    /// The C++ `nearEnd`: within `n` of the high end of a type whose maximum
+    /// is `top`, or of the low one.
+    fn near_end(&mut self, high: bool, top: i32, n: u32) -> i32 {
+        let v = top - self.draw(n) as i32;
+        if high { v } else { -v - 1 }
+    }
+
+    /// The C++ `zeroPoint32`.
+    fn zero_point32(&mut self, t: usize) -> i16 {
+        if self.limit {
+            self.high = self.draw(2) != 0;
+            return self.near_end(!self.high, 32767, 4096) as i16;
+        }
+        if t == 0 { 0 } else { self.i16() >> 6 }
+    }
+
+    /// The C++ `weight32`.
+    fn weight32(&mut self) -> i8 {
+        if self.limit {
+            let high = self.draw(8) != 0;
+            return self.near_end(high, 127, 32) as i8;
+        }
+        self.i8()
     }
 
     /// The C++ `smallBias`: below 2^23.
     fn small_bias(&mut self) -> i32 {
+        if self.limit {
+            let high = self.draw(2) != 0;
+            return self.near_end(high, i32::MAX, 1 << 24);
+        }
         (self.next() as i32) >> 9
     }
 
@@ -491,11 +532,11 @@ fn softmax_rows<const N: usize>(
 fn dense32<const IN: usize, const OUT: usize>(out: &mut impl Write, rng: &mut Lcg, name: &str) {
     let mut h = Hash::new();
     for t in 0..4 {
-        let zp = if t == 0 { 0 } else { rng.i16() >> 6 };
+        let zp = rng.zero_point32(t);
         let x: [i16; IN] = core::array::from_fn(|_| rng.small_i16());
         let mut w = [[0i8; IN]; OUT];
         for v in w.iter_mut().flatten() {
-            *v = rng.i8();
+            *v = rng.weight32();
         }
         let (b, use_bias) = rng.biases32::<OUT>();
         let rqs: [Requantizer32; OUT] = core::array::from_fn(|_| rng.rq32());
@@ -546,11 +587,11 @@ fn conv32<
 ) {
     let mut h = Hash::new();
     for t in 0..3 {
-        let zp = if t == 0 { 0 } else { rng.i16() >> 6 };
+        let zp = rng.zero_point32(t);
         let x = nested::<H, W, C, i16>(|| rng.small_i16());
         let mut w = [[[[0i8; C]; KW]; KH]; F];
         for v in w.iter_mut().flatten().flatten().flatten() {
-            *v = rng.i8();
+            *v = rng.weight32();
         }
         let (b, use_bias) = rng.biases32::<F>();
         let rqs: [Requantizer32; F] = core::array::from_fn(|_| rng.rq32());
@@ -606,9 +647,9 @@ fn depthwise32<
 ) {
     let mut h = Hash::new();
     for t in 0..3 {
-        let zp = if t == 0 { 0 } else { rng.i16() >> 6 };
+        let zp = rng.zero_point32(t);
         let x = nested::<H, W, C, i16>(|| rng.small_i16());
-        let w = nested::<C, KH, KW, i8>(|| rng.i8());
+        let w = nested::<C, KH, KW, i8>(|| rng.weight32());
         let (b, use_bias) = rng.biases32::<C>();
         let rqs: [Requantizer32; C] = core::array::from_fn(|_| rng.rq32());
         let layer: acc32::QDepthwiseConv2D<'_, C, KH, KW, SH, SW, PT, PB, PL, PR> =
@@ -681,7 +722,11 @@ fn global_avg_pool<const H: usize, const W: usize, const C: usize>(
 
 /// The whole sweep, in the golden's order.
 pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
-    let rng = &mut Lcg(0x1608_1608);
+    let rng = &mut Lcg {
+        state: 0x1608_1608,
+        limit: false,
+        high: false,
+    };
     requantizers(out, rng);
     dense::<1, 1>(out, rng, "1x1");
     dense::<7, 5>(out, rng, "7x5");
@@ -728,4 +773,13 @@ pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
     global_avg_pool::<4, 5, 3>(out, rng, "4x5x3");
     global_avg_pool::<1, 1, 6>(out, rng, "1x1x6");
     global_avg_pool::<16, 16, 2>(out, rng, "16x16x2");
+    // Sums past `i32`, held at its ends.
+    rng.limit = true;
+    dense32::<1, 1>(out, rng, "limit-1x1");
+    dense32::<7, 5>(out, rng, "limit-7x5");
+    dense32::<300, 3>(out, rng, "limit-300x3");
+    conv32::<false, 5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1, 5, 6>(out, rng, "limit-3x3-pad");
+    conv32::<true, 9, 9, 4, 9, 9, 1, 1, 2, 0, 0, 0, 0, 1, 1>(out, rng, "limit-324-taps");
+    depthwise32::<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1, 6, 5>(out, rng, "limit-3x3-pad");
+    depthwise32::<17, 18, 2, 17, 17, 1, 1, 0, 0, 1, 1, 1, 4>(out, rng, "limit-289-taps");
 }

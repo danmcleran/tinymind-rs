@@ -1760,17 +1760,17 @@ def weighted_sum_checks() -> int:
         print(f"weighted sums: emit_rust_module: {got} SVDF warnings, not 1")
         bad += 1
     # A history entry that can leave the int8 range warns. The feature product
-    # lies in 4 * 127 * [-128, 127], halved and then shifted: [-127, 126] after a
-    # shift of 8 and [-64, 63] after 9. Each zero point is the last that fits, or
-    # the next one.
-    for bits, zero_point, shift, want in ((8, 0, 0, False), (8, 1, 8, False), (8, 2, 8, True), (8, -1, 8, False),
-                                          (8, -2, 8, True), (8, 64, 9, False), (8, 65, 9, True), (8, -64, 9, False),
+    # lies in 4 * 127 * [-128, 127], halved and then shifted: [-127, 126.01] after a
+    # shift of 8 and [-63.5, 63.01] after 9, which the check rounds outwards. Each
+    # zero point is the last that fits, or the next one.
+    for bits, zero_point, shift, want in ((8, 0, 0, False), (8, 0, 8, False), (8, 1, 8, True), (8, -1, 8, False),
+                                          (8, -2, 8, True), (8, 63, 9, False), (8, 64, 9, True), (8, -64, 9, False),
                                           (8, -65, 9, True), (16, 5, 0, False)):
         layer = svdf(bits, 1, 1, zero_point=zero_point, shift=shift)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             tt.cg.check_weighted_sums([layer])
-        got = any("history entries can leave" in str(w.message) for w in caught)
+        got = any("an SVDF whose int8 state" in str(w.message) for w in caught)
         if got != want:
             print(f"weighted sums: an SVDF of state {bits}, zero point {zero_point}, shift {shift}: "
                   f"{'a' if got else 'no'} warning about its entries")

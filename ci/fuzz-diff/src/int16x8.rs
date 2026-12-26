@@ -127,7 +127,6 @@ impl ReadRq for Requantizer32 {
 }
 
 const BIAS64_LIMIT: i64 = 1 << 62;
-const BIAS32_LIMIT: i32 = 1 << 29;
 
 trait Bias: Copy + Default {
     fn read(r: &mut Reader, mode: Mode) -> Self;
@@ -146,14 +145,10 @@ impl Bias for i64 {
 }
 
 impl Bias for i32 {
-    fn read(r: &mut Reader, mode: Mode) -> Self {
+    fn read(r: &mut Reader, _: Mode) -> Self {
         let raw = r.u32();
         let s = r.u8();
-        let v = (raw as i32) >> (s % 32);
-        match mode {
-            Mode::Contract => v.clamp(-BIAS32_LIMIT, BIAS32_LIMIT),
-            Mode::Wide => v,
-        }
+        (raw as i32) >> (s % 32)
     }
 }
 
@@ -163,31 +158,6 @@ fn biases<B: Bias, const N: usize>(r: &mut Reader, mode: Mode) -> [B; N] {
 
 fn requantizers<Q: ReadRq, const N: usize>(r: &mut Reader, mode: Mode) -> [Q; N] {
     core::array::from_fn(|_| Q::read(r, mode))
-}
-
-/// `inputShift` in the C++ harness: bits the int32-accumulator layers'
-/// inputs and zero point lose inside the contract.
-const fn input_shift(taps: usize) -> u32 {
-    let mut s = 0;
-    while (taps as u64) << (22 - s) > 1 << 29 {
-        s += 1;
-    }
-    s
-}
-
-/// The flags byte, the zero point and the input of a layer with weights,
-/// narrowed by `s` bits inside the contract.
-fn narrow(v: i16, s: u32, mode: Mode) -> i16 {
-    match mode {
-        Mode::Contract => v >> s,
-        Mode::Wide => v,
-    }
-}
-
-fn fill_narrow(r: &mut Reader, out: &mut [i16], s: u32, mode: Mode) {
-    for v in out {
-        *v = narrow(r.i16(), s, mode);
-    }
 }
 
 /// One configuration: decodes its part of the input, runs it and emits.
@@ -223,15 +193,14 @@ fn rq32_ops(r: &mut Reader, mode: Mode, d: &mut Digest) {
 macro_rules! dense {
     ($ty:ty, $rq:ty, $b:ty, $n:literal, $field:ident, $in:literal, $out:literal) => {
         |r, mode, d| {
-            let s = if size_of::<$b>() == 8 { 0 } else { input_shift($in) };
             let use_biases = r.u8() & 1 != 0;
-            let zp = narrow(r.i16(), s, mode);
+            let zp = r.i16();
             let rqs = requantizers::<$rq, $n>(r, mode);
             let b = biases::<$b, $out>(r, mode);
             let mut weights = [[0i8; $in]; $out];
             r.fill(weights.as_flattened_mut());
             let mut x = [0i16; $in];
-            fill_narrow(r, &mut x, s, mode);
+            r.fill_i16(&mut x);
             let layer: $ty = <$ty>::new_for_fuzz(&weights, use_biases.then_some(&b), zp, dense!(@rq $field, rqs));
             emit16(d, &layer.forward(&x));
         }
@@ -279,15 +248,14 @@ macro_rules! conv {
     ($ty:ident, $rq:ty, $b:ty, $n:literal, $field:ident, $h:literal, $w:literal, $c:literal, $kh:literal,
      $kw:literal, $sh:literal, $sw:literal, $f:literal, $pt:literal, $pb:literal, $pl:literal, $pr:literal) => {
         |r, mode, d| {
-            let s = if size_of::<$b>() == 8 { 0 } else { input_shift($kh * $kw * $c) };
             let use_biases = r.u8() & 1 != 0;
-            let zp = narrow(r.i16(), s, mode);
+            let zp = r.i16();
             let rqs = requantizers::<$rq, $n>(r, mode);
             let b = biases::<$b, $f>(r, mode);
             let mut weights = [[[[0i8; $c]; $kw]; $kh]; $f];
             r.fill(weights.as_flattened_mut().as_flattened_mut().as_flattened_mut());
             let mut x = [[[0i16; $c]; $w]; $h];
-            fill_narrow(r, x.as_flattened_mut().as_flattened_mut(), s, mode);
+            r.fill_i16(x.as_flattened_mut().as_flattened_mut());
             let layer: $ty<'_, $c, $kh, $kw, $f, $sh, $sw, $pt, $pb, $pl, $pr> = $ty {
                 weights: &weights,
                 biases: use_biases.then_some(&b),
@@ -305,19 +273,14 @@ macro_rules! depthwise {
     ($ty:ident, $rq:ty, $b:ty, $h:literal, $w:literal, $c:literal, $kh:literal, $kw:literal, $sh:literal,
      $sw:literal, $pt:literal, $pb:literal, $pl:literal, $pr:literal) => {
         |r, mode, d| {
-            let s = if size_of::<$b>() == 8 {
-                0
-            } else {
-                input_shift($kh * $kw)
-            };
             let use_biases = r.u8() & 1 != 0;
-            let zp = narrow(r.i16(), s, mode);
+            let zp = r.i16();
             let rqs = requantizers::<$rq, $c>(r, mode);
             let b = biases::<$b, $c>(r, mode);
             let mut weights = [[[0i8; $kw]; $kh]; $c];
             r.fill(weights.as_flattened_mut().as_flattened_mut());
             let mut x = [[[0i16; $c]; $w]; $h];
-            fill_narrow(r, x.as_flattened_mut().as_flattened_mut(), s, mode);
+            r.fill_i16(x.as_flattened_mut().as_flattened_mut());
             let layer: $ty<'_, $c, $kh, $kw, $sh, $sw, $pt, $pb, $pl, $pr> = $ty {
                 weights: &weights,
                 biases: use_biases.then_some(&b),
@@ -689,10 +652,8 @@ fn svdf<
     let input_zero_point = r.i8();
     let szp = r.u32();
     let state_zero_point = match mode {
-        // An `i16` state has no zero point; the C++ would use the field.
-        Mode::Contract if S::WIDE => 0,
-        Mode::Contract => i32::from(szp as i8),
-        Mode::Wide => szp as i32,
+        Mode::Contract if szp >> 24 & 1 == 0 => i32::from(szp as i8),
+        _ => szp as i32,
     };
     let output_zero_point = r.i8();
     let fm = r.u32();
@@ -725,38 +686,6 @@ fn svdf<
         r.fill(&mut x);
         let mut y = [0i8; U];
         layer.forward(&x, &mut state, &mut y);
-        // `leaveOutHeld` in the C++ harness: the layer has already stored the
-        // held entry, so only the outputs are left out here.
-        if mode == Mode::Contract {
-            let (low, high) = if S::WIDE {
-                (-32768, 32767)
-            } else {
-                (-128, 127)
-            };
-            for (u, (y, &bias)) in y.iter_mut().zip(&b).enumerate() {
-                let mut fits = true;
-                let mut sum = i64::from(bias);
-                for f in u * R..(u + 1) * R {
-                    let products = x.iter().zip(&wf[f]);
-                    let acc = products
-                        .map(|(&x, &w)| (i32::from(x) - i32::from(input_zero_point)) * i32::from(w))
-                        .sum();
-                    let v = multiply_by_quantized_multiplier(
-                        acc,
-                        layer.feature_multiplier,
-                        layer.feature_shift,
-                    );
-                    fits &= (low..=high).contains(&(v.clamp(low, high) + state_zero_point));
-                    for (&s, &w) in state[f].iter().zip(&wt[f]) {
-                        let value = i32::from(s.widen()) - state_zero_point;
-                        sum += i64::from(w.widen()) * i64::from(value);
-                    }
-                }
-                if !fits || i32::try_from(sum).is_err() {
-                    *y = 0;
-                }
-            }
-        }
         emit8(d, &y);
         let mut wide = [[0i16; M]; F];
         for (w, &s) in wide.as_flattened_mut().iter_mut().zip(state.as_flattened()) {

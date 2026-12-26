@@ -8,7 +8,7 @@ use super::{dot_with_zero_point, multiply_by_quantized_multiplier};
 use crate::int16x8::{sigmoid_int16, tanh_int16};
 
 // Where the C++ sums would overflow `i32` (outside its contract), these are held
-// at the ends of the range, but for `QSvdf`'s, which wrap as TFLite Micro's do.
+// at the ends of the range.
 
 mod sealed {
     pub trait Sealed {}
@@ -308,8 +308,9 @@ pub(crate) fn add_zero_point(scaled: i32, zero_point: i8) -> i8 {
 /// - the sum over the history, which TFLite Micro adds up in 32 bits: with an
 ///   `i16` state, three full-scale entries can pass that.
 ///
-/// The TFLite importer warns about a model whose weights allow either. A larger
-/// scale for the state (or for the time weights) at conversion avoids both.
+/// tinymind (C++) does the same as this layer. The TFLite importer warns about a
+/// model whose weights allow either. A larger scale for the state (or for the time
+/// weights) at conversion avoids both.
 ///
 /// TFLite Micro applies no fused activation in its int8 kernel, so neither
 /// does this one. MBQM is [`multiply_by_quantized_multiplier`].

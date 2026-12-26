@@ -204,9 +204,7 @@ struct Reached {
     rails: u32,
 }
 
-/// A frame's new history entries and outputs against exact references. Those
-/// that did not fit, which the C++ wraps, are then written as 0 (`leaveOutHeld`
-/// in the C++ program).
+/// A frame's new history entries and outputs against exact references.
 fn check_svdf<
     S: State,
     const I: usize,
@@ -218,7 +216,7 @@ fn check_svdf<
     layer: &QSvdf<'_, S, I, U, R, M, F>,
     x: &[i8; I],
     state: &[[S; M]; F],
-    y: &mut [i8; U],
+    y: &[i8; U],
     reached: &mut Reached,
 ) {
     let (low, high) = if S::WIDE {
@@ -226,8 +224,13 @@ fn check_svdf<
     } else {
         (-128, 127)
     };
-    for (u, (y, &bias)) in y.iter_mut().zip(layer.biases).enumerate() {
-        let mut fits = true;
+    // An `i16` state ignores the field; an `i8` one takes the nearest value.
+    let state_zero_point = if S::WIDE {
+        0
+    } else {
+        layer.state_zero_point.clamp(low, high)
+    };
+    for (u, (y, &bias)) in y.iter().zip(layer.biases).enumerate() {
         let mut sum = i64::from(bias);
         for f in u * R..(u + 1) * R {
             let products = x.iter().zip(&layer.feature_weights[f]);
@@ -239,16 +242,15 @@ fn check_svdf<
                 layer.feature_multiplier,
                 layer.feature_shift,
             );
-            let entry = v.clamp(low, high) + layer.state_zero_point;
+            let entry = v.clamp(low, high) + state_zero_point;
             let newest: i32 = state[f][M - 1].into();
             assert_eq!(newest, entry.clamp(low, high), "filter {f}'s new entry");
             if newest != entry {
-                fits = false;
                 reached.entries += 1;
             }
             for (&s, &w) in state[f].iter().zip(&layer.time_weights[f]) {
                 let (s, w): (i32, i32) = (s.into(), w.into());
-                sum += i64::from(w) * i64::from(s - layer.state_zero_point);
+                sum += i64::from(w) * i64::from(s - state_zero_point);
             }
         }
         let held = sum.clamp(i64::from(i32::MIN), i64::from(i32::MAX));
@@ -263,9 +265,6 @@ fn check_svdf<
             reached.rails += u32::from(i32::try_from(want).is_err());
         } else {
             reached.held += 1;
-        }
-        if held != sum || !fits {
-            *y = 0;
         }
     }
 }
@@ -303,7 +302,12 @@ fn svdf_case<
         *v = rng.range(-50000, 50000);
     }
     let input_zero_point = rng.range(-128, 127) as i8;
-    let state_zero_point = if wide { 0 } else { rng.range(-40, 40) };
+    // Ignored by an `i16` state.
+    let state_zero_point = if wide {
+        rng.range(-32768, 32767)
+    } else {
+        rng.range(-40, 40)
+    };
     let output_zero_point = rng.range(-128, 127) as i8;
     let feature_multiplier = rng.multiplier();
     let feature_shift = if wide {
@@ -358,16 +362,14 @@ fn svdf_case<
         }
         layer.forward(&x, &mut state, &mut y);
         seen.0.extend(y);
-        check_svdf(&layer, &x, &state, &mut y, reached);
+        check_svdf(&layer, &x, &state, &y, reached);
         write!(out, " {:08x}", S::hash(fnv8(FNV, &y), state.as_flattened())).unwrap();
     }
     out.push('\n');
 }
 
 /// Full-scale weights, states and biases: sums past the ends of the `i32` range,
-/// and with `rail` outputs rescaled up to them. A sum in range must give the
-/// C++'s output; past it the C++ wraps, so that output is checked against an
-/// exact reference here and written as 0, as the C++ program writes it.
+/// where they are held, and with `rail` outputs rescaled up to them.
 fn svdf_extreme_case<
     S: State,
     const I: usize,
@@ -405,7 +407,12 @@ fn svdf_extreme_case<
         };
     }
     let input_zero_point = rng.range(-128, 127) as i8;
-    let state_zero_point = if S::WIDE { 0 } else { rng.range(-128, 127) };
+    // Ignored by an `i16` state; past `i8` it counts as the nearest value.
+    let state_zero_point = if S::WIDE {
+        rng.range(-32768, 32767)
+    } else {
+        rng.range(-160, 160)
+    };
     let output_zero_point = rng.range(-128, 127) as i8;
     let feature_multiplier = rng.multiplier();
     let feature_shift = rng.range(-8, 4);
@@ -437,7 +444,7 @@ fn svdf_extreme_case<
         "svdf-{} {label} trial={trial} state={} in={I} units={U} rank={R} memory={M} xzp={input_zero_point} \
          szp={state_zero_point} yzp={output_zero_point} feature={feature_multiplier}/{feature_shift} \
          out={output_multiplier}/{output_shift}",
-        if rail { "rail" } else { "wrap" },
+        if rail { "rail" } else { "limit" },
         if S::WIDE { 16 } else { 8 }
     )
     .unwrap();
@@ -453,7 +460,7 @@ fn svdf_extreme_case<
             };
         }
         layer.forward(&x, &mut state, &mut y);
-        check_svdf(&layer, &x, &state, &mut y, reached);
+        check_svdf(&layer, &x, &state, &y, reached);
         write!(out, " {:08x}", S::hash(fnv8(FNV, &y), state.as_flattened())).unwrap();
     }
     out.push('\n');
