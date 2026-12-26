@@ -965,8 +965,10 @@ the int8 quantization tiers, SIMD backends, and so on.
   `gen_tables.cpp`'s 8 test digits gives its targets, and adapting to a
   drifted copy of them gives its output hash; `bench/` runs it on the boards.
 - `tests/head_sweep.rs` checks the fine-tuning heads against tinymind (C++)'s
-  `DenseHead` and `PrototypeHead`: nine dense heads (Q16.16, Q8.8, `f64` and
-  `f32`; both losses; logits far beyond the exp table; sums that wrap in Q8.8)
+  `DenseHead` and `PrototypeHead`: twenty-one dense heads (Q16.16, Q8.8, `f64` and
+  `f32`; both losses; logits far beyond the exp table; weights, inputs and
+  targets anywhere in the format, also in Q31.1, Q1.15 and formats that round
+  up or saturate)
   and sixteen prototype heads (both distances; formats that round up or
   saturate; inputs anywhere in the format, whose differences and distances do
   not fit it; count caps, loaded and forgotten classes, ties), hashing every parameter and

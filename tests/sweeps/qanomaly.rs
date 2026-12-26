@@ -568,6 +568,49 @@ fn reconstruction_sums<T: Value>(out: &mut impl Write, rng: &mut Rng, name: &str
     }
 }
 
+/// A total carried over three windows, from 0 and from near the end of 64
+/// bits, where it stops, and its scores for counts on both sides of 2^32.
+fn reconstruction_totals<T: Value>(out: &mut impl Write, rng: &mut Rng, name: &str) {
+    let counts = [
+        48,
+        u64::from(u32::MAX),
+        1 << 32,
+        (1 << 33) + 5,
+        3 << 40,
+        u64::MAX - 1,
+        u64::MAX,
+    ];
+    for trial in 0..8 {
+        let model = QReconstructionError {
+            multiplier: 1 << (20 + trial % 4),
+            input_zero_point: T::draw(rng),
+            output_zero_point: T::draw(rng),
+        };
+        let high = u64::from(rng.u32());
+        let drawn = (high << 32) | u64::from(rng.u32());
+        let mut total = match trial {
+            0 => 0,
+            t if t % 2 == 0 => drawn,
+            t => u64::MAX - (drawn >> (20 + t)),
+        };
+        write!(
+            out,
+            "reconstruction {name} total trial={trial} from={total} totals="
+        )
+        .unwrap();
+        let totals: [u64; 3] = core::array::from_fn(|_| {
+            let pairs: [(T, T); 16] = core::array::from_fn(|_| {
+                let x = T::draw(rng);
+                (x, T::draw(rng))
+            });
+            total = model.add_squared_error(total, &pairs.map(|p| p.0), &pairs.map(|p| p.1));
+            total
+        });
+        let scores = counts.map(|count| QReconstructionError::<T>::score_total(total, count));
+        writeln!(out, "{} scores={}", join(totals), join(scores)).unwrap();
+    }
+}
+
 /// The builder's lines, the last of the golden; `build` returns the
 /// multiplier for an input and an output scale, or `None`. Host only.
 #[allow(dead_code)]
@@ -638,4 +681,6 @@ pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
     reconstructions::<i16, 784>(out, rng, "int16");
     reconstruction_sums::<i8>(out, rng, "int8");
     reconstruction_sums::<i16>(out, rng, "int16");
+    reconstruction_totals::<i8>(out, rng, "int8");
+    reconstruction_totals::<i16>(out, rng, "int16");
 }

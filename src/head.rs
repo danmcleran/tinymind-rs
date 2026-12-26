@@ -59,7 +59,6 @@ use core::marker::PhantomData;
 
 use crate::activation::lookup;
 use crate::lut::{EXP_Q8_8, EXP_Q16_16};
-use crate::neuralnet::argmax;
 use crate::qformat::{Q8_8, Q16_16, Scalar};
 
 /// `exp(x)` for the softmax's shifted logits, `x <= 0` (C++
@@ -68,8 +67,8 @@ use crate::qformat::{Q8_8, Q16_16, Scalar};
 /// For the Q formats it is the 96-entry exp lookup table, which spans
 /// `[-6, 6]` and clamps below. A class 6 or more behind the largest logit
 /// would then keep `e^-6 ~ 0.0025` of the probability, the softmax would never
-/// reach a one-hot and the logits of a well separated head would grow until
-/// the format wraps; at or below -6 the true value is under 0.0025, so it is
+/// reach a one-hot and the logits of a well separated head would grow to the
+/// end of the format; at or below -6 the true value is under 0.0025, so it is
 /// taken as 0. For `f32` and `f64` it is the math library's `exp` (feature
 /// `std` or `libm`).
 pub trait SoftmaxExp: Scalar {
@@ -231,7 +230,7 @@ impl<V: SoftmaxExp> HeadLoss<V> for SoftmaxCrossEntropyLoss {
     fn output_deltas<const N: usize>(logits: &[V; N], targets: &[V; N]) -> [V; N] {
         let mut deltas = Self::probabilities(logits);
         for (d, &t) in deltas.iter_mut().zip(targets) {
-            *d = t - *d;
+            *d = t.limited_difference(*d);
         }
         deltas
     }
@@ -265,9 +264,15 @@ impl<V: Scalar> HeadLoss<V> for SquaredErrorLoss {
 /// The SGD step is plain gradient descent, `learning rate x (delta x input)`,
 /// the product with the learning rate rounded to nearest
 /// ([`Scalar::mul_round_nearest`]), as the crate's SGD step is.
-/// There is no momentum. The Q formats wrap on overflow, so keep the
-/// embedding and the logits well inside the format: z-scored inputs and a
-/// Q16.16 head are the working recipe, and Q8.8 is too narrow for a wide head.
+/// There is no momentum.
+///
+/// In a Q format nothing wraps, whatever the input and the parameters: a logit
+/// or an input delta is added up in a wider integer and then limited to the
+/// format, and so are the steps and the parameters. [`predict`](Self::predict)
+/// compares the sums before they are limited. A limited value is still not the
+/// true one, so training works best well inside the format: z-scored inputs
+/// and a Q16.16 head are the working recipe, and Q8.8 is too narrow for a wide
+/// head.
 ///
 /// Training with the default loss takes at most [`SoftmaxExp::MAX_CLASSES`]
 /// outputs: 127 in Q8.8, 32,767 in Q16.16.
@@ -338,41 +343,62 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L> DenseHead<V, IN, OUT, L> {
         self.biases = *biases;
     }
 
-    /// `logits[o] = bias[o] + sum_i weight[o][i] x input[i]`.
+    /// `logits[o] = bias[o] + sum_i weight[o][i] x input[i]`, or the nearest
+    /// value a Q format has.
     pub fn forward(&self, input: &[V; IN]) -> [V; OUT] {
-        let mut logits = self.biases;
-        for (z, row) in logits.iter_mut().zip(&self.weights) {
-            let mut sum = *z;
-            for (&w, &x) in row.iter().zip(input) {
-                sum += w * x;
-            }
-            *z = sum;
-        }
+        let mut logits = [V::ZERO; OUT];
+        self.evaluate(input, |z, sum| *z = V::from_dot_sum(sum), &mut logits);
         logits
     }
 
-    /// The index of the largest logit (the first one on a tie).
+    /// The index of the largest logit (the first one on a tie). Logits too
+    /// large for a Q format still compare correctly.
     pub fn predict(&self, input: &[V; IN]) -> usize {
-        argmax(&self.forward(input))
+        self.evaluate(input, |(), _| {}, &mut [(); OUT])
     }
 
-    /// `input_deltas[i] = sum_o weight[o][i] x output_deltas[o]`, with the
-    /// weights as they are now: the gradient with respect to the embedding
-    /// (times -1, the same delta convention), for a caller that also adapts
-    /// what lies in front of the head. Call it before [`update`](Self::update).
-    pub fn backward(&self, output_deltas: &[V; OUT]) -> [V; IN] {
-        let mut input_deltas = [V::ZERO; IN];
-        for (row, &delta) in self.weights.iter().zip(output_deltas) {
-            for (d, &w) in input_deltas.iter_mut().zip(row) {
-                *d += w * delta;
+    /// Hands every logit's sum to `each` and returns the index of the largest
+    /// one. As in the C++, a NaN never wins a comparison.
+    fn evaluate<T>(
+        &self,
+        input: &[V; IN],
+        each: impl Fn(&mut T, (i64, V)),
+        outputs: &mut [T; OUT],
+    ) -> usize {
+        let mut best = 0;
+        let mut largest = (0, V::ZERO);
+        let rows = self.weights.iter().zip(&self.biases).zip(outputs);
+        for (o, ((row, &bias), output)) in rows.enumerate() {
+            let sum = row_sum(bias, row, input);
+            if o == 0 || sum > largest {
+                largest = sum;
+                best = o;
             }
+            each(output, sum);
         }
-        input_deltas
+        best
+    }
+
+    /// `input_deltas[i] = sum_o weight[o][i] x output_deltas[o]`, or the
+    /// nearest value a Q format has, with the weights as they are now: the
+    /// gradient with respect to the embedding (times -1, the same delta
+    /// convention), for a caller that also adapts what lies in front of the
+    /// head. Call it before [`update`](Self::update).
+    pub fn backward(&self, output_deltas: &[V; OUT]) -> [V; IN] {
+        core::array::from_fn(|i| {
+            let column = self
+                .weights
+                .iter()
+                .map(|row| row.get(i).copied().unwrap_or(V::ZERO));
+            let pairs = column.zip(output_deltas.iter().copied());
+            V::from_dot_sum(V::dot_sum::<OUT>(V::ZERO, pairs))
+        })
     }
 
     /// One SGD step: `weight[o][i] += learning rate x (delta[o] x input[i])`
     /// and `bias[o] += learning rate x delta[o]`, each product with the
-    /// learning rate rounded to nearest.
+    /// learning rate rounded to nearest. In a Q format `delta x input` and the
+    /// new parameters are limited to the format.
     pub fn update(&mut self, output_deltas: &[V; OUT], input: &[V; IN], learning_rate: V) {
         for ((row, b), &delta) in self
             .weights
@@ -381,7 +407,7 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L> DenseHead<V, IN, OUT, L> {
             .zip(output_deltas)
         {
             update_row(row, input, delta, learning_rate);
-            *b += learning_rate.mul_round_nearest(delta);
+            *b = b.limited_step(learning_rate, delta);
         }
     }
 }
@@ -404,8 +430,8 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L: HeadLoss<V>> DenseHead<V, 
         learning_rate: V,
         input_deltas: Option<&mut [V; IN]>,
     ) -> usize {
-        let logits = self.forward(input);
-        let predicted = argmax(&logits);
+        let mut logits = [V::ZERO; OUT];
+        let predicted = self.evaluate(input, |z, sum| *z = V::from_dot_sum(sum), &mut logits);
         let deltas = L::output_deltas(&logits, targets);
         if let Some(input_deltas) = input_deltas {
             *input_deltas = self.backward(&deltas);
@@ -415,7 +441,8 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L: HeadLoss<V>> DenseHead<V, 
     }
 
     /// [`train`](Self::train) with a one-hot target for `class`. A `class` of
-    /// `OUT` or more gives an all-zero target, as in the C++.
+    /// `OUT` or more gives an all-zero target, as in the C++. A Q format
+    /// without a 1.0, such as Q1.15, has its largest value as the target.
     pub fn train_class(
         &mut self,
         input: &[V; IN],
@@ -423,9 +450,23 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L: HeadLoss<V>> DenseHead<V, 
         learning_rate: V,
         input_deltas: Option<&mut [V; IN]>,
     ) -> usize {
-        let targets = core::array::from_fn(|o| if o == class { V::ONE } else { V::ZERO });
+        // Where 1.0 does not fit, `ONE` wrapped to -1.0, and 0 - -1.0 is
+        // limited to the largest value.
+        let one = if V::ONE < V::ZERO {
+            V::ZERO.limited_difference(V::ONE)
+        } else {
+            V::ONE
+        };
+        let targets = core::array::from_fn(|o| if o == class { one } else { V::ZERO });
         self.train(input, &targets, learning_rate, input_deltas)
     }
+}
+
+/// `bias + sum weight x input`, not yet limited to the format. Kept out of
+/// line: `forward`, `predict` and `train` would each carry an unrolled copy.
+#[inline(never)]
+fn row_sum<V: Scalar, const IN: usize>(bias: V, row: &[V; IN], input: &[V; IN]) -> (i64, V) {
+    V::dot_sum::<IN>(bias, row.iter().copied().zip(input.iter().copied()))
 }
 
 /// One row of [`DenseHead::update`]. Never inlined: inlined, LLVM unrolls
@@ -439,7 +480,7 @@ fn update_row<V: Scalar, const IN: usize>(
     learning_rate: V,
 ) {
     for (w, &x) in row.iter_mut().zip(input) {
-        *w += learning_rate.mul_round_nearest(delta * x);
+        *w = w.limited_step(learning_rate, delta.limited_product(x));
     }
 }
 
@@ -646,6 +687,30 @@ impl<V: Scalar, const IN: usize, const CLASSES: usize, D: Distance<V>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// tinymind (C++)'s `test_case_dense_head_values_beyond_the_format`: a logit
+    /// of 200 used to become -56, and the head predicted another class.
+    #[test]
+    fn dense_head_values_beyond_the_format() {
+        let q = Q8_8::from_int;
+        let weights = [[q(10), q(10)], [q(1), q(1)], [q(11), q(10)]];
+        let mut head = DenseHead::<Q8_8, 2, 3, SquaredErrorLoss>::from_weights(weights, [q(0); 3]);
+        let input = [q(10); 2]; // logits 200, 20 and 210
+        let ends = [Q8_8::from_raw(i16::MIN), Q8_8::from_raw(i16::MAX)];
+        assert_eq!(head.forward(&input), [ends[1], q(20), ends[1]]);
+        assert_eq!(head.predict(&input), 2);
+        let deltas = [q(-10), q(0), q(-10)];
+        assert_eq!(head.backward(&deltas), [ends[0]; 2]); // -210 and -200
+        head.update(&deltas, &input, q(1)); // delta x input is -100
+        assert_eq!(head.weights[0][0], q(-90));
+        head.update(&deltas, &input, q(1));
+        assert_eq!(head.weights[0][0], ends[0]);
+        assert_eq!(head.weights[1][0], q(1));
+        // A target at the end of the format minus a probability of 0.5.
+        let targets = [ends[0], q(0)];
+        let deltas = SoftmaxCrossEntropyLoss::output_deltas(&[q(0); 2], &targets);
+        assert_eq!(deltas, [ends[0], Q8_8::from_raw(-128)]);
+    }
 
     /// Two logits at every distance Q8.8 can hold, and at some in Q16.16. Past
     /// half the format's range, `z - largest` wraps to a value above 0,

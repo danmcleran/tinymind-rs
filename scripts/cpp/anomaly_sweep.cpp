@@ -582,6 +582,44 @@ static void reconstructionSums(const char* name)
     }
 }
 
+// A total carried over three windows, from 0 and from near the end of 64 bits,
+// where it stops, and its scores for counts on both sides of 2^32.
+template<typename T>
+static void reconstructionTotals(const char* name)
+{
+    static const uint64_t counts[7] = {48u, UINT32_MAX, static_cast<uint64_t>(UINT32_MAX) + 1u, (static_cast<uint64_t>(1) << 33) + 5u,
+                                       static_cast<uint64_t>(3) << 40, UINT64_MAX - 1u, UINT64_MAX};
+    for (int trial = 0; trial < 8; ++trial)
+    {
+        tinymind::QReconstructionError<T> model;
+        model.multiplier = 1 << (20 + trial % 4);
+        model.input_zero_point = nextValue<T>();
+        model.output_zero_point = nextValue<T>();
+        const uint64_t high = nextU32();
+        const uint64_t drawn = (high << 32) | nextU32();
+        uint64_t total = (trial == 0) ? 0u : ((trial % 2 == 0) ? drawn : (UINT64_MAX - (drawn >> (20 + trial))));
+        std::printf("reconstruction %s total trial=%d from=%llu totals=", name, trial, static_cast<unsigned long long>(total));
+        for (int window = 0; window < 3; ++window)
+        {
+            T x[16];
+            T y[16];
+            for (int i = 0; i < 16; ++i)
+            {
+                x[i] = nextValue<T>();
+                y[i] = nextValue<T>();
+            }
+            total = model.squaredError(x, y, 16u, total);
+            std::printf("%s%llu", (window == 0) ? "" : ",", static_cast<unsigned long long>(total));
+        }
+        std::printf(" scores=");
+        for (int c = 0; c < 7; ++c)
+        {
+            std::printf("%s%u", (c == 0) ? "" : ",", static_cast<unsigned>(tinymind::QReconstructionError<T>::score(total, counts[c])));
+        }
+        std::printf("\n");
+    }
+}
+
 static void buildReconstruction(int n, float a, float b)
 {
     tinymind::QReconstructionError<int8_t> narrow = {0, 0, 0};
@@ -660,6 +698,8 @@ int main()
     reconstructions<int16_t, 784>("int16");
     reconstructionSums<int8_t>("int8");
     reconstructionSums<int16_t>("int16");
+    reconstructionTotals<int8_t>("int8");
+    reconstructionTotals<int16_t>("int16");
     gState = 2;
     reconstructionBuilds();
     return 0;

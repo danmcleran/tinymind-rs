@@ -647,6 +647,13 @@ unchanged. Plants, all caught: i8 and i16 rounding dropped, SCORE_SHIFT 7,
 `>` for `>=` at saturation, zero points swapped, count 0 saturating, i16
 square in 32 bits, builder flooring, its upper bound exclusive, builder in
 f32. Kani 3, panic-never `int8_reconstruction`, fuzz `train` configs 37-38.
+**Long inputs** (2026-12-25, tinymind #425): C++ `squaredError(x, y, n, total)`
+-> `add_squared_error(total, x, y)` (`squared_error` = from 0), held at
+`u64::MAX`; more than `SAFE_COUNT` values (i8 2^33, i16 2^25) take a cold block
+loop, tested through its own `block` argument. `score(sum, uint64 count)` ->
+`score_total` (`score_sum` keeps its u32 for semver): beyond u32 counts halve
+sum and count together, a total at `u64::MAX` scores 65535. Golden 346 -> 362
+lines (`total trial=`).
 
 ## `examples/logmel_vibration.rs`, `examples/vibration_anomaly.rs` (+ `examples/common/{logmel,vibration}_driver.rs`)
 

@@ -964,6 +964,11 @@ fn reconstruction<T: ReconstructionValue, const N: usize>(
     let [a, b] = [r.u32(), r.u32()].map(f32::from_bits);
     let built = build_reconstruction_error(a, model.input_zero_point, b, model.output_zero_point);
     emit_u32(d, built.map_or(0, |m| m.multiplier as u32));
+    let count = r.u64();
+    let total = model.add_squared_error(sum, &x, &y);
+    emit_u64(d, total);
+    let score = QReconstructionError::<T>::score_total(total, count);
+    emit_u32(d, u32::from(score));
 }
 
 #[rustfmt::skip]
