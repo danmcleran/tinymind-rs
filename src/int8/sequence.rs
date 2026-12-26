@@ -67,7 +67,9 @@ fn clamp16(v: i32) -> i32 {
 /// weights, `i32` biases, `i16` gates and cell state. It is TFLite Micro's
 /// integer kernel bit for bit (TFLite Micro built with double rounding, see the
 /// [`int8`](crate::int8#equivalence-with-tinymind-c) module), not the table
-/// arithmetic of [`QLstmCell`](super::QLstmCell).
+/// arithmetic of [`QLstmCell`](super::QLstmCell). One case differs: a gate's sum
+/// of products and bias that passes the `i32` range, which takes a bias close
+/// to 2^31, is held at the end of the range, where TFLite Micro's wraps.
 ///
 /// One time step, for each gate G in (i, f, g, o) and hidden unit h:
 ///

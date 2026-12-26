@@ -18,7 +18,7 @@
 //! checked at compile time: a wrong length does not compile.
 
 use super::conv::{tap, window_fits};
-use super::{QConv2DPerChannel, QDepthwiseConv2D, Requantizer};
+use super::{QConv2DPerChannel, QDepthwiseConv2D, Requantizer, weight_sum_fits};
 
 /// The largest weight tensor, in weights, that [`QConv2DInt4`] and
 /// [`QDepthwiseConv2DInt4`] unpack onto the stack to run the int8 kernels
@@ -222,9 +222,10 @@ impl<
                 PACKED == (F * KH * KW * C).div_ceil(2),
                 "PACKED must be (F * KH * KW * C + 1) / 2"
             );
+            // The int8 layer's limit, since the same `forward` can run that layer.
             assert!(
-                KH * KW * C < 1 << 20,
-                "too many weights per filter for an i32 sum"
+                weight_sum_fits(&[KH, KW, C]),
+                "QConv2DInt4: too many weights per filter, the i32 sum could overflow (at most 65,793)"
             );
         };
         if Self::UNPACKS_WEIGHTS {
@@ -360,6 +361,11 @@ impl<
             assert!(
                 PACKED == (C * KH * KW).div_ceil(2),
                 "PACKED must be (C * KH * KW + 1) / 2"
+            );
+            // The int8 layer's limit, since the same `forward` can run that layer.
+            assert!(
+                weight_sum_fits(&[KH, KW]),
+                "QDepthwiseConv2DInt4: too many weights per channel, the i32 sum could overflow (at most 65,793)"
             );
         };
         if Self::UNPACKS_WEIGHTS {

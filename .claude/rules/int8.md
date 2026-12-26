@@ -1776,6 +1776,14 @@ A transposed convolution counts the taps that land on one output
 entries unprotected; each check alone protects its own layers; a limit one
 product lower or for a zero point one smaller fails all 19.
 
+The int4 convolutions carry the same limit (since 0.5.0's audit, 2026-12-25):
+their `forward` holds the unpacked branch too, whose int8 layer's `const` check
+is evaluated even when the branch is never taken, so more than 65,793 taps
+never compiled, whatever the int4 check said (it named 2^20, or nothing for the
+depthwise one). `QDenseInt4` has no such branch: fewer than 2^20 inputs. Three
+more entries in `sum_limits.rs`; `weight_sum_fits` always true, or the dense
+limit doubled, fails them.
+
 Not covered, because the size does not decide it: QSvdf's sum over its history
 and the `int16x8::acc32` layers, whose exact total is held at run time (Dan,
 2026-12-25: rather than TFLite Micro's wrap, so the outputs differ from TFLite

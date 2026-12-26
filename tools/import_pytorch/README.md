@@ -137,7 +137,8 @@ layers will come as the crate gains them.
 A layer adds up in an `i32`. The importer bounds that sum from the layer's own
 weights, zero point and bias, and refuses a layer whose sum some input could
 overflow, as the ONNX and TFLite importers do. That takes about 66,000 inputs of
-full-scale weights. An LSTM's gates sum the input and the hidden state apart, so
+full-scale weights. (The crate itself refuses more than 65,793 products per sum,
+whatever the weights are, so the module of a layer past that does not compile.) An LSTM's gates sum the input and the hidden state apart, so
 each sum has its own bound. A bias that does not fit an `i32` in its layer's
 grid (input scale times weight scale) is refused too: it needs weights that are
 all almost zero next to it.

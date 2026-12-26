@@ -706,3 +706,19 @@ Opt s/z rows re-run for MLP, digits, MNV3 (the H753 digits at s, 270,765 on
 2026-12-13, was 287,617 on 0.4.7's code and is 286,135 now: older drift, not
 this change). Raw: scratchpad `ae_final.txt`, `all_boards.txt`,
 `rest_boards.txt`, `l031_all.txt`, `opt_*.txt`, `set_*.txt`, `base_*.txt`.
+
+## Release 0.5.0 (2026-12-25)
+
+Every workload ran on the three boards (rustc 1.100.0, tree `e3f2161d`), and
+again from `v0.4.12` the same day, so the CHANGELOG's percentages compare the two
+versions, not tables of mixed dates. All hashes match. Whole models -3.4%
+(streaming wake word `forward`, F411) to +3.3% (row-streamed person detection,
+F411); single layers up to +9.3% (person `conv24` row-streamed, H753). Person
+detection's images grew 13 to 16 KB on the F411 and the H753, the MobileNetV3's
+4 KB, the wake word's 4.7 KB; the KWS network's shrank 1.0 to 1.5 KB net of
+the baseline's growth. The secondary tables (opt-level `"s"`/`"z"`, compiler
+settings on the F411 and the H753, `fft-runtime`, the parallel-DSP flag) were
+measured again too; the overlap table and the libgcc column were not. On the
+DS-CNN the F411's "scheduler off" and "top-down" swapped places against the
+2026-11-14 table (+9.2% and +0.9%, were +1.0% and +9.9%); not investigated.
+A whole default run takes 3 minutes on the H753 and 4.5 on the F411.

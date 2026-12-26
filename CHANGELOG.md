@@ -15,18 +15,22 @@ break the API).
 
 ### Changed
 
-- `int8::QFft1D` no longer compiles for more than 2<sup>31</sup> values, nor
+- **Can break a build:** `int8::QFft1D` no longer compiles for more than 2<sup>31</sup> values, nor
   `int8::QRFft1D` for more than 2<sup>32</sup> samples. The last stages of such a
   transform were left out, silently. Only a comment stated the limit. No
   transform that fits a 32-bit address space is affected.
-- The int8 layers no longer compile where the 32-bit sum behind an output could
-  overflow: more than 65,793 products of an `i8` weight and an `i8` input per
+- **Can break a build:** the int8 layers no longer compile where the 32-bit sum
+  behind an output could overflow: more than 65,793 products of an `i8` weight and an `i8` input per
   sum. That is the inputs of a dense, recurrent or `QSvdf` layer, the embedding
   size of an attention layer, and kernel height x width x channels of a
-  convolution (without the channels if it is depthwise). Such a layer could give
+  convolution (without the channels if it is depthwise; the channels of one group
+  if it is grouped; the kernel sizes divided by the strides, rounded up, if it is
+  transposed). Such a layer could give
   a wrong output, silently. This also refuses one whose weights are small enough
   for its sums to fit, which the importers accept and which worked: divide its
   inputs over two layers and add their outputs. Smaller layers are not affected.
+- **Can break a build:** `int8::uncertainty::cosine_drift_q16` no longer compiles
+  for more than 2<sup>20</sup> values.
 
 ### Fixed
 
@@ -46,14 +50,20 @@ break the API).
   tinymind (C++) has the same fixes since its #422 and #424.
 - The int8 and 16x8 layers with a bias, an offset or a zero point near the ends
   of its type (batch and layer normalization, the recurrent and state-space
-  layers, addition, subtraction and the Q-format bridges included). Such a value
+  layers, addition, subtraction, the Q-format bridges and the statistics of
+  test-time adaptation included). Such a value
   could take a sum out of range, where it wrapped, and an output that should
   have been the largest was the smallest. The sum is now held at the end of the
-  range. All other results are unchanged. Small dense layers take up to 5% more
-  cycles on the boards and most models about 1%; an image grows by up to 4 KB on
-  a Cortex-M4F and about 1 KB on a Cortex-M0+. tinymind (C++) does the same since
+  range. All other results are unchanged. In `int8::QLstmSequence` this is a new
+  difference from TFLite Micro, whose sum wraps; it takes a bias close to
+  2<sup>31</sup>. On the boards a small dense layer takes up to 5% more cycles, and
+  whole models take from 3% fewer to 3% more; an image grows by up to 5 KB on a
+  Cortex-M4F (person detection, 30 layers, by 13 to 16 KB) and up to 3 KB on a
+  Cortex-M0+. tinymind (C++) does the same since
   its #432 (dense and convolution layers, int4, palettized and 16x8 included)
-  and #433 (the others).
+  and #433 (the others, except addition, subtraction and the zero point of the
+  int8-to-Q bridge, where an overflow is undefined in the C++ at the commit this
+  version is compared with, `b258f75`).
 - Three values that wrapped because TFLite Micro's do are now held at the end of
   the range on their side. **Where one of them does not fit, the output now
   differs from TFLite Micro's**, whose output is wrong there. tinymind (C++) has
@@ -67,18 +77,23 @@ break the API).
     both sums, as before.
 - `int8::QSvdf` ignores `state_zero_point` with an `i16` state, which has none in
   TFLite. `forward` used the field while `reset` wrote 0, so a value other than 0
-  gave wrong outputs. The importers always write 0.
+  gave wrong outputs. The importers always write 0. tinymind (C++) ignores it too since
+  its #430.
 - Parameters and tables outside their documented range, where a value wrapped.
   Values in range give the same results as before.
   - `tree::QGbdt` holds a class score at the ends of the `i32` range.
   - `int8::QReconstructionError` takes a `multiplier` outside `1..=2^23` as the
-    nearer end. An anomaly could get a low score.
+    nearer end. An anomaly could get a low score. tinymind (C++) does the same since its
+    #429.
   - `int8::QSoftmax` gives probability 0 to a logit that an `input_left_shift`
     above 23 takes out of range.
   - `int8::uncertainty`: `QTemporalUncertainty::logit_q12` takes a feature above
     65536 (1 in Q16) as 65536, and a zero point beyond 2<sup>20</sup> counts as
-    2<sup>20</sup>. `cosine_drift_q16` does not compile for more than
-    2<sup>20</sup> values.
+    2<sup>20</sup>.
+  - `int16x8::sigmoid_int16` and `tanh_int16` take a multiplier outside the
+    `i16` range as the nearer end.
+  - `int8::detection::QDetectionPostProcess::dequantize_score` holds the
+    difference between a score and a zero point near the ends of the `i32` range.
   - `int8::calibration`: `quantize_gate_biases`, `quantize_layer_norm_beta`,
     `build_selective_gate_params` and the batch normalization builders turn a
     bias beyond the `i32` range into the end of the range on its side.
@@ -101,7 +116,7 @@ break the API).
   Results that fitted the format are unchanged, and so are `f32` and `f64`.
   In Q16.16 with 32 inputs and 6 classes, a training step takes 22% more cycles
   on a Cortex-M4F, 16% more on a Cortex-M0+ and 33% more on a Cortex-M7, and a
-  prediction 27%, 13% and 37% more; the image is 1 to 2 KB smaller.
+  prediction 28%, 13% and 41% more; the image is 1 to 2 KB smaller.
   tinymind (C++) has the same fix since its #428.
 - `int8::QReconstructionError` for inputs whose squared error does not fit 64
   bits, which takes more than 2<sup>25</sup> `i16` or 2<sup>33</sup> `i8` values.
@@ -131,9 +146,9 @@ break the API).
 
   Results that fitted the format are unchanged, and so are `f32` and `f64`. Your
   own `Distance` is compared by what it returns, as before. In Q16.16 with 32
-  inputs and 6 classes, a prediction takes 4% fewer cycles on a Cortex-M4F, 14%
+  inputs and 6 classes, a prediction takes 4% fewer cycles on a Cortex-M4F, 15%
   more on a Cortex-M0+ and about twice as many on a Cortex-M7 (5 us at 400 MHz);
-  learning takes 58% more, 2% fewer and 41% more. tinymind (C++) has the same fix
+  learning takes 58% more, 2% fewer and 39% more. tinymind (C++) has the same fix
   since its #421.
 
 ## [0.4.12] - 2026-12-24
