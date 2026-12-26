@@ -189,10 +189,11 @@ has its own date, or that is given as "before", is of that time.
 Against the tables of version 0.5.0 (2026-12-25, Rust 1.100.0), whose code
 and compiler both differ, nearly every figure is within 1% and the largest
 change outside training is 2% (the k-means score on the F411). The
-training `backward` passes take from 8% fewer to 10% more cycles, since they
+training `backward` passes take from 8% fewer to 15% more cycles, since they
 now check the size of their deltas (their section has the figures), and
-images differ by at most 1.4 KB, but for the L031's Q12.20 training image,
-3.2 KB smaller and up to 16% slower, which is now built at opt-level 2.
+images differ by at most 1.4 KB, but for the Q12.20 training ones: the F411's
+is 2.7 KB larger, and the L031's, which is now built at opt-level 2, 3.1 KB
+smaller and up to 16% slower.
 
 ### Build settings
 
@@ -729,21 +730,21 @@ and one generated `backward` of `examples/int8_on_device_training`'s
 models, median cycles over 33 steps cycling through the 8 test digits
 (fixed deltas: the target class at 0.9, the rest at -0.1; learning rate
 0.01), every hash matching. tinymind (C++)'s figures are its
-`raw_train_*.txt` at `e0e2a57` (gcc); the Rust was measured on
+`raw_train_*.txt` at `49b64ea` (gcc); the Rust was measured on
 2026-12-26.
 
 | F411, opt 3 / `-O3` | Rust forward | C++ forward | Rust backward | C++ backward | Rust backward, Q12.20 | C++ backward, Q12.20 |
 |---|---:|---:|---:|---:|---:|---:|
-| head (dense weights and biases) | 315,978 | **239,254** | 136,726 | **125,697** | 123,536 | **104,743** |
-| bias (depthwise, pointwise, dense biases) | 317,420 | **239,767** | **56,682** | 67,869 | **43,157** | 55,117 |
-| bias_head | 315,971 | **238,511** | 193,611 | **192,960** | 163,921 | **157,521** |
-| sparse (4 of 16 pointwise channels) | 315,926 | **238,438** | 202,005 | **197,938** | 169,071 | **155,702** |
-| last_two | 315,957 | **238,621** | 201,323 | **191,858** | 167,200 | **153,303** |
-| all_bias_head (through the residual Add) | 288,182 | **238,852** | **282,651** | 295,777 | **243,239** | 248,936 |
+| head (dense weights and biases) | 315,978 | **233,661** | 136,726 | **125,708** | 123,536 | **104,758** |
+| bias (depthwise, pointwise, dense biases) | 317,420 | **235,005** | **56,682** | 67,818 | **42,589** | 58,250 |
+| bias_head | 315,971 | **233,696** | 193,611 | **192,714** | 163,393 | **152,120** |
+| sparse (4 of 16 pointwise channels) | 315,926 | **233,633** | 202,005 | **197,961** | 168,601 | **153,088** |
+| last_two | 315,957 | **233,618** | 201,323 | **188,424** | 167,296 | **151,611** |
+| all_bias_head (through the residual Add) | 288,182 | **233,418** | **282,651** | 299,467 | **242,947** | 253,572 |
 
 The Q12.20 forward is the same model and times within 30 cycles of the f32
-one (the C++'s: 238,530 to 240,621). Images: F411 82,508 B (f32) and
-78,400 B (Q12.20), C++ 133,356 and 113,900; static RAM 27,764 B (C++
+one (the C++'s: 233,492 to 235,094). Images: F411 82,508 B (f32) and
+81,712 B (Q12.20), C++ 90,380 and 95,052; static RAM 27,764 B (C++
 22,340), stack 9,864 B.
 
 On the L031 only the biases-only method fits its 8 KB of RAM: the others
@@ -752,14 +753,14 @@ mostly the generated `forward`'s, plus 3.7 to 5.4 KB of trained values,
 deltas and arena), where the C++'s need 7.0 to 7.4 KB (its `forward`
 keeps less on the stack). Both images are built at opt 2, and compared with
 the C++'s at `-O2`: at 3 neither fits the 32 KB of flash (the Q12.20 one by
-16 bytes):
+2.1 KB):
 
 | L031 | Rust forward | C++ forward | Rust backward | C++ backward |
 |---|---:|---:|---:|---:|
-| bias, f32, opt 2 / `-O2` | 841,261 | **784,106** | 2,051,326 | **1,656,496** |
-| bias, Q12.20, opt 2 / `-O2` | 841,263 | **784,106** | **84,835** | 401,271 |
+| bias, f32, opt 2 / `-O2` | 841,261 | **782,538** | 2,051,326 | **1,656,496** |
+| bias, Q12.20, opt 2 / `-O2` | 841,263 | **782,538** | **87,032** | 410,526 |
 
-Images 31,332 / 27,824 B (C++ 25,216 / 22,916), static RAM 2,712 B (3,040),
+Images 31,332 / 27,936 B (C++ 26,980 / 24,800), static RAM 2,712 B (3,040),
 stack 4,700 B.
 
 Each layer checks the size of its deltas, so that sums past the ends of the
@@ -1293,12 +1294,12 @@ brackets; F411 Rust in the last column):
 
 | H753, opt 3 / `-O3` | Rust forward | Rust backward, `f32` | Rust backward, Q12.20 | F411 Rust backward, `f32` / Q12.20 |
 |---|---:|---:|---:|---:|
-| head | 161,876 (**129,164**) | 160,523 (**144,173**) | 86,679 (**76,863**) | 136,726 / 123,536 |
-| bias | 163,300 (**128,979**) | **32,223** (58,049) | **20,038** (32,730) | 56,682 / 43,157 |
-| bias_head | 163,546 (**129,059**) | **192,241** (201,713) | 106,989 (**104,847**) | 193,611 / 163,921 |
-| sparse | 163,090 (**129,314**) | **197,529** (208,067) | 110,092 (**108,892**) | 202,005 / 169,071 |
-| last_two | 163,258 (**129,521**) | 197,563 (**187,812**) | 108,541 (**102,392**) | 201,323 / 167,200 |
-| all_bias_head | 151,101 (**132,335**) | **261,340** (280,086) | **149,427** (160,787) | 282,651 / 243,239 |
+| head | 161,880 (**130,496**) | 160,524 (**144,285**) | 86,744 (**76,951**) | 136,726 / 123,536 |
+| bias | 163,396 (**130,527**) | **32,184** (58,067) | **20,928** (32,596) | 56,682 / 42,589 |
+| bias_head | 163,523 (**130,395**) | **192,200** (201,811) | 107,435 (**104,941**) | 193,611 / 163,393 |
+| sparse | 162,979 (**130,427**) | **197,584** (208,047) | 110,934 (**108,319**) | 202,005 / 168,601 |
+| last_two | 163,260 (**130,607**) | 197,522 (**187,780**) | 108,600 (**102,516**) | 201,323 / 167,296 |
+| all_bias_head | 151,130 (**131,540**) | **261,099** (280,349) | **150,760** (160,552) | 282,651 / 242,947 |
 
 The M7 dual-issues, so most workloads take about half the F411's cycles, at
 four times the clock. Against tinymind (C++)'s portable build (at
@@ -1320,15 +1321,15 @@ model but the KWS-shaped CNN, which the Rust runs in 11% fewer cycles. The
 Rust also takes more cycles than the C++ in these places: the model bound
 from its weight blob (bind 5%, forward 26%), test-time adaptation (forward
 13%, calibrating 44%, adapting while observing 56%, not observing 15%), the
-full-covariance Gaussian score (3%), the 9-feature fault classifier (19%), every training `forward` (14% to 27%),
-and six of the twelve training `backward` passes (from 1% to 13%
+full-covariance Gaussian score (3%), the 9-feature fault classifier (19%), every training `forward` (15% to 25%),
+and six of the twelve training `backward` passes (from 2% to 13%
 more; the dense head's the most, 11% with `f32` deltas and 13% with Q12.20).
 
 One kind of workload gains less than the rest. Five of the six `f32`-delta
 training backward passes take about as many cycles as on the F411 (F411 /
 H753 from 0.85 to 1.08; the biases-only one 1.76, and every forward pass
-1.9); tinymind (C++)'s do too (the dense head: 125,697 cycles on the F411,
-144,173 on the H753), so it is not this port's code. Static RAM and stack
+1.9); tinymind (C++)'s do too (the dense head: 125,708 cycles on the F411,
+144,285 on the H753), so it is not this port's code. Static RAM and stack
 are within a few hundred bytes of the F411's. Reading the trees from flash
 is as fast as from the copy in the DTCM (2,359 against 2,396 cycles), where
 the F411 takes 18% more from flash: flash reads go through the M7's data cache.
