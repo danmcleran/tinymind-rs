@@ -1,0 +1,35 @@
+edge multiplier 0 2147483647 -31
+edge multiplier 1 -2147483647 -31
+edge multiplier 2 0 0
+edge multiplier 3 0 0
+edge multiplier 4 1603334688 -31
+edge multiplier 5 -1603334688 -31
+edge multiplier 6 0 0
+edge 0 quantize 7 affine 7 q8.8 0 q16.16 0 epsilon 1
+edge 1 quantize 7 affine 7 q8.8 0 q16.16 0 epsilon 1
+edge 2 quantize 127 affine 127 q8.8 32767 q16.16 2147483647 epsilon 1
+edge 3 quantize -128 affine -128 q8.8 -32768 q16.16 -2147483648 epsilon 1
+edge 4 quantize 0 affine 7 q8.8 0 q16.16 0 epsilon 1
+edge 5 quantize 127 affine 127 q8.8 32767 q16.16 2147483647 epsilon 1
+edge 6 quantize -128 affine -128 q8.8 -32768 q16.16 -2147483648 epsilon 1
+edge 7 quantize 7 affine 7 q8.8 0 q16.16 0 epsilon 2147483647
+edge 8 quantize 127 affine 127 q8.8 32767 q16.16 2147483647 epsilon 1
+edge 9 quantize -128 affine -128 q8.8 -32768 q16.16 -2147483648 epsilon 1
+edge 10 quantize 127 affine 127 q8.8 32767 q16.16 2147483647 epsilon 1
+edge 11 quantize 12 affine 12 q8.8 128 q16.16 32768 epsilon 4
+edge dequantize 4f000000 cf000000 4f000000 cf000000
+multiplier 2d04accd6547bfbc
+requantizer a20abe5bb010314c
+affine_params b397da57587826e9
+quantize 7caa421ac47a6bc5
+dequantize 24a1f4b84e4147c5
+lut 9d6a38eced9bd378
+gate_biases 53d4bdf2eb336fa9
+layer_norm 5db6aabadd5e9060
+state_space 1611e56780f55c8f
+batch_norm f8fc14491baffed4
+gaussian_means c1e9cd41c99cfc1f
+q8.8 762645dcfc0f6bdb
+q16.16 094743ec28e20c20
+q1.15 14ad15b757a068bf
+q24.8 a862c957b96af460

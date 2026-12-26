@@ -411,8 +411,8 @@ macro_rules! impl_qvalue {
             }
 
             /// Truncating conversion from `f64` (C++
-            /// `setValue(static_cast<FullWidthValueType>(x * 2^FRAC))`). Out-of-range
-            /// input saturates; in C++ it is undefined behaviour.
+            /// `ValueConverter<double, QValue>`). Out-of-range input saturates,
+            /// and a NaN gives 0.
             pub fn from_f64_trunc(x: f64) -> Self {
                 Self::from_raw((x * f64::from(1u32 << FRAC)) as $s)
             }

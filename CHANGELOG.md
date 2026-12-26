@@ -7,6 +7,24 @@ break the API).
 
 ## [Unreleased]
 
+### Fixed
+
+- `int8::calibration` on values far outside what a calibrated model has, each of
+  which now gives the nearest value that fits, as tinymind (C++) does since its
+  commit `9ec3eea`:
+  - `quantize_multiplier` of an infinite ratio (an output scale of 0) returned
+    the multiplier -1, so the builders that use it gave a layer whose rescaled
+    values were all close to 0. It returns the largest multiplier now.
+  - `quantize_layer_norm_epsilon` with a very small input scale kept only the low
+    32 bits of the result, so the epsilon could be wrong, 0 or negative.
+  - `dequantize`, the activation tables and the detection tables overflowed on a
+    zero point near the ends of `i32`: a panic in a debug build, a wrong value in
+    a release build. `bridge::affine_dequantize` returned a wrong value there, and
+    `int16x8::calibration::build_lut` overflowed too.
+  - `build_diag_gaussian_anomaly` turns a mean that is a NaN into 0, not into the
+    zero point.
+- `quantize` with `qmin` above `qmax` clamps in the order tinymind (C++) does now.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

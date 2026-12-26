@@ -30,6 +30,8 @@ paths:
   - "src/int8/batchnorm.rs"
   - "src/int8/bridge.rs"
   - "tests/bridge_sweep.rs"
+  - "tests/host_values_sweep.rs"
+  - "scripts/cpp/host_values_sweep.cpp"
   - "scripts/cpp/bridge_sweep.cpp"
   - "examples/mixed_precision_mlp_int8_qformat.rs"
   - "examples/common/mixed_precision_driver.rs"
@@ -1857,12 +1859,25 @@ the range, hence that value in a quarter of the draws. 20 plants (each saturatin
 add wrapped): the sweeps fail on all. A first draft missed the GRU's `r * h` and
 state sums: the candidate's large bias hid the first, and both need rescales
 that reach the end, so trials 4 to 11 force them and odd trials keep the
-candidate's biases small. Still undefined there:
-`affineToQValueInt`'s `q - zero_point`.
+candidate's biases small.
+
+Real values that do not fit their integer (tinymind #434, 2026-12-26):
+`tests/host_values_sweep.rs`, with special values, any exponent, values near
+2^31 and zero points anywhere in `i32`. Rust's `as` already saturates and gives
+0 for a NaN, so most of it matched, but the sweep failed on 16 of 34 lines of
+0.5.0: `quantize_multiplier` of an infinity gave (-1, 0),
+`quantize_layer_norm_epsilon` cut an `i64` to `i32`, `dequantize` overflowed
+(a panic in debug builds) and `affine_dequantize` wrapped for a zero point near
+the ends, `quantize` with `qmin > qmax` clamped in the other order and a NaN
+mean came out as the zero point. All conversions go through `round_to_range`
+and `offset_from` now. Beyond the C++, whose subtraction still overflows there:
+the activation tables (`buildQLUT16` too) and the detection tables and score
+threshold take any zero point (unit tests `zero_points_at_the_ends_of_i32`).
+The C++ before #434 trips UBSan (`float-cast-overflow`) all over the sweep.
 
 Host-built values, same file, same day: `QReconstructionError`'s multiplier,
 `QSoftmax`'s shift, the temporal combiner's features and zero points,
-`lround_i32` and `quantize_gate_biases`, `QGbdt`'s scores (its unit test).
+`round_to_i32` and `quantize_gate_biases`, `QGbdt`'s scores (its unit test).
 `QGaussianAnomaly`'s offset needs nothing: a difference that wraps is still past
 the cap (Kani: `full_gaussian_score_rounds_and_caps`, any offset). Left as the
 C++ defines them, until it changes (reported 2026-12-25): `QFft1D::inverse`
