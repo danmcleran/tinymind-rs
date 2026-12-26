@@ -58,9 +58,9 @@ run_image() { # board target cfg serial features name
   # C++'s TTA_BOARD_SMALL) overflows its flash at 3 and fits at 2 (32,744
   # B), the level tinymind (C++)'s tier1 measured it at.
   [ -z "${OPT:-}" ] && [ "$board-$name" = l031-tta ] && opt=2
-  # The L031's float training images fit its flash at 2 only, as the C++'s
-  # (its Makefile runs them at -O2); the q12.20 ones fit at 3.
-  [ -z "${OPT:-}" ] && [ "$board" = l031 ] && [[ "$name" =~ ^train-(head|bias|bias-head|sparse|last-two)$ ]] && opt=2
+  # The L031's training images fit its flash at 2 only, as the C++'s float
+  # ones (its Makefile runs them at -O2).
+  [ -z "${OPT:-}" ] && [ "$board" = l031 ] && [[ "$name" =~ ^train(-q)?-(head|bias|bias-head|sparse|last-two)$ ]] && opt=2
   local tdir="$HERE/target"
   if [ "$board" = h753 ]; then
     tdir="$HERE/target/h753"

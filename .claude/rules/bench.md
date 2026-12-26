@@ -722,3 +722,17 @@ measured again too; the overlap table and the libgcc column were not. On the
 DS-CNN the F411's "scheduler off" and "top-down" swapped places against the
 2026-11-14 table (+9.2% and +0.9%, were +1.0% and +9.9%); not investigated.
 A whole default run takes 3 minutes on the H753 and 4.5 on the F411.
+
+## Training with limited Q-format sums (2026-12-26, #280)
+
+`train`/`train-q` measured again on the three boards after the #436 port, against
+the C++'s raw files at `e0e2a57`; all hashes match. Q12.20 backward against the
+previous figures: F411 -8% (head) to +7% (bias), H753 -1.4% to +10.2% (bias).
+The previous F411 figures date from several versions back, so not all of the
+F411's difference is this change; the f32 ones moved up to +5.6% (last_two).
+The L031's `train-q-bias` image overflows at opt 3 by 16 B (1.8 KB more code) and
+is built at 2: 80,662 -> 84,541 backward, 726,641 -> 839,169 forward. Tried and
+dropped: the limited path in a `#[cold]` closure (120 B bigger), one shared
+`deltas_fit` (does not fit at 3 either), one shared scan too (40 B smaller at 2).
+Its WORKLOADS name is `train-q-bias`; `train-q` on the L031 builds every method and
+cannot link.

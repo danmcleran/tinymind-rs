@@ -2717,7 +2717,8 @@ fn detection() {
 /// channel list (in and out of range), plus the masks.
 fn training<V: tinymind::int8::train::TrainValue>(raw: fn(i32) -> V) {
     use tinymind::int8::train::{
-        QTrainScales, mask_clamped_deltas, mask_saturated_deltas, mask_saturated_deltas_per_channel,
+        QTrainScales, add_deltas, mask_clamped_deltas, mask_saturated_deltas,
+        mask_saturated_deltas_per_channel,
     };
     let v = |n: i32| raw(black_box(n));
     let ws = [v(3), v(5), v(7), v(9)];
@@ -2788,6 +2789,7 @@ fn training<V: tinymind::int8::train::TrainValue>(raw: fn(i32) -> V) {
         black_box(127),
         &mut flat,
     );
+    add_deltas(&flat, black_box(pd.as_flattened_mut().as_flattened_mut()));
     QAvgPool2D::<3, 3, 2, 2, 1, 1, 1, 1>::input_deltas(&pd, &mut did, acc);
     QGlobalAvgPool2D::input_deltas(&d, &mut did, black_box(true));
     black_box((&dense_w, &conv_w, &dw_w, &biases, &id, &pid, &did, &flat));

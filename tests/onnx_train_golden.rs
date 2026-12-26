@@ -3,12 +3,13 @@
 // `tinymind::int8::train`).
 //
 // tests/onnx_train/ holds what tools/import_onnx/example_train.py writes for
-// six cases: tools/import_onnx/models/pools.onnx trained in f64 and in
+// seven cases: tools/import_onnx/models/pools.onnx trained in f64 and in
 // Q12.20 (round half up), tinymind (C++)'s onnx_digits_int8 model (a residual
 // Add) trained in f32 and in Q12.20, its tflite_digits_int8 model (through
 // tools/import_tflite: an Add, a max pool and TFLite's MEAN) in f64 from
-// softmax cross-entropy, and tools/import_onnx/models/mlp.onnx's last Linear
-// trained in Q16.16 from softmax cross-entropy. For each case the
+// softmax cross-entropy, tools/import_onnx/models/mlp.onnx's last Linear
+// trained in Q16.16 from softmax cross-entropy, and a residual network built
+// from records, in Q16.16 with a sum of two layers' deltas past its ends. For each case the
 // test runs four steps (an input from an LCG, `forward` over the trainable
 // params, the logits' deltas, `backward`) and prints the FNV-1a hash (over
 // each value's little-endian bytes; a float by its bits, a QValue by its raw
@@ -38,6 +39,8 @@ mod mlp_q16_16;
 mod pools_double;
 #[path = "onnx_train/pools_q12_20.rs"]
 mod pools_q12_20;
+#[path = "onnx_train/residual_q16_16.rs"]
+mod residual_q16_16;
 #[path = "onnx_train/tflite_digits_double.rs"]
 mod tflite_digits_double;
 
@@ -312,6 +315,19 @@ fn trainable_modules_match_cpp() {
         Logits::Softmax,
         8,
         [(2, "biases", fc2_biases), (2, "weights", fc2_weights),]
+    );
+    run_case!(
+        &mut out,
+        &mut rng,
+        residual_q16_16,
+        Logits::Drawn(0),
+        9,
+        [
+            (0, "biases", fc0_biases),
+            (0, "weights", fc0_weights),
+            (3, "biases", fc3_biases),
+            (3, "weights", fc3_weights),
+        ]
     );
     common::assert_same(
         "onnx_train",

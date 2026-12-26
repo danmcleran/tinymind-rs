@@ -25,7 +25,7 @@ LARGE_1=(
 LARGE_2=(
   kani_proofs::anomaly::trainer_calibrate_never_panics
   kani_proofs::int8::sub_and_prelu_never_panic
-  kani_proofs::train::train_depthwise_never_panics
+  kani_proofs::train::train_dense_never_panics
 )
 # `rest-K` is every REST-th proof of the others.
 REST=4

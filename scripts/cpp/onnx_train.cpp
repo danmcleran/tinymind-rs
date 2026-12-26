@@ -25,6 +25,7 @@
 #include "train_digits_q12_20.hpp"
 #include "train_tflite_digits_double.hpp"
 #include "train_mlp_q16_16.hpp"
+#include "train_residual_q16_16.hpp"
 
 static uint32_t gState = 1;
 
@@ -177,12 +178,21 @@ static constexpr std::size_t countOf(const T (&)[N])
 #ifndef LR_SHIFT_mlp_q16_16
 #define LR_SHIFT_mlp_q16_16 8
 #endif
+// Logit deltas of up to 128, so that the sum of the two branches' deltas passes
+// 32768, and a rate that keeps the steps small.
+#ifndef DS_residual_q16_16
+#define DS_residual_q16_16 0
+#endif
+#ifndef LR_SHIFT_residual_q16_16
+#define LR_SHIFT_residual_q16_16 9
+#endif
 #define LOGIT_DELTAS_pools_double DRAWN_DELTAS(DS_pools_double)
 #define LOGIT_DELTAS_pools_q12_20 DRAWN_DELTAS(DS_pools_q12_20)
 #define LOGIT_DELTAS_digits_float DRAWN_DELTAS(DS_digits_float)
 #define LOGIT_DELTAS_digits_q12_20 DRAWN_DELTAS(DS_digits_q12_20)
 #define LOGIT_DELTAS_tflite_digits_double SOFTMAX_DELTAS
 #define LOGIT_DELTAS_mlp_q16_16 SOFTMAX_DELTAS
+#define LOGIT_DELTAS_residual_q16_16 DRAWN_DELTAS(DS_residual_q16_16)
 
 int main()
 {
@@ -192,5 +202,6 @@ int main()
     RUN_CASE(digits_q12_20)
     RUN_CASE(tflite_digits_double)
     RUN_CASE(mlp_q16_16)
+    RUN_CASE(residual_q16_16)
     return 0;
 }

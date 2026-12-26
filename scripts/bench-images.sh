@@ -33,11 +33,11 @@ build_board() { # board
     # nor the whole test-time adaptation image (tta-small there).
     case "$board$wl" in l031,mlperf-*|l031,person*|l031,mnv3|l031,features|l031,faults|l031,detect-ssd|l031,train|l031,train-q|l031,tta) continue ;; esac
     # As run.sh: the L031 trees image fits 32 KB only at opt-level s,
-    # the weight-blob digits and test-time adaptation images at 2.
+    # the weight-blob digits, test-time adaptation and training images at 2.
     opt=3
     case "$board$wl" in
       l031,trees) opt=s ;;
-      l031,digits-blob|l031,tta-small|l031,train,train-only-bias) opt=2 ;;
+      l031,digits-blob|l031,tta-small|l031,train,train-only-bias|l031,train-q,train-only-bias) opt=2 ;;
     esac
     # No colours: they would hide a warning from the grep below.
     if CARGO_TERM_COLOR=never CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build --release --target "$target" \

@@ -1081,6 +1081,24 @@ Option<&[u16]>` (None = all; an index past the count is skipped, C++ UB).
 QConv2DPerChannel trains exactly as the pointwise type (same loop order as
 C++ QPointwiseBackward; unit test `pointwise_equals_1x1_convolution`).
 Plain loops with `get`/`zip` (total), not tuned (phase J times them).
+**Limits (2026-12-26, tinymind #436).** `Sums<V>`: `Direct` (the value type,
+as before; always for floats) or `Limited` (`i64`, stopped at the ends of the
+format). `deltas_fit` (one call: largest delta x largest weight scale against
+`delta_limits(taps)`) and `steps_fit` (one output channel: rate <= 1 and largest
+delta against `step_limit(pixels)`) choose; both give the same results where
+they hold, so a wrong "fits" is the only dangerous direction. Always limited:
+bias sums, steps, `step * inverse_input_scale`, `input_scale *
+inverse_weight_scale`, pool deltas, `add_deltas` (C++ `qAddDeltas`).
+`step_limit` refuses more than 2^24 output pixels at compile time (doctests in
+`train::step_limits`). Sweep: `limit` lines (random values of any size, plus
+Q8.8 and Q8.8r) and `edge` lines (every weight 127, deltas just small enough for
+1 to 6 taps or pixels), which exist because the random cases missed a layer
+passing too few taps. Kani: `train_direct_*_equal_limited_ones`, which alone
+catch a wrong `share`, a missing check of the deltas added to and the missing
+`+ 1` for rounding.
+The training harnesses grew with the second path: dense 35 -> 106 s and 3.7 GB
+(now in kani.sh's LARGE_2), depthwise 129 -> 443 s and 11.7 GB with a channel
+list, so it runs with `None` now, as conv does.
 Checked by `tests/qtrain_sweep.rs` (golden from
 `scripts/cpp/qtrain_sweep.cpp`, 198 lines, ASan+UBSan clean, -O1 = -O3;
 built with `-ffp-contract=off`: CI's g++ 15 defaults to x86-64-v3 with FMA
