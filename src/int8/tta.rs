@@ -680,8 +680,8 @@ impl<const CH: usize, const OH: usize, const OW: usize, const STEP: usize> Defau
 /// within 2^31 of the channel's running mean (the squared deviations are
 /// summed in `u64` and saturate). A channel whose target variance is not
 /// positive (a dead channel), or whose source multiplier is not, keeps its
-/// source parameters. Where the C++ is undefined (an int32 accumulator
-/// overflowing, a bias update past `i32`), this port saturates.
+/// source parameters. An accumulator, or an adapted bias, past the range of
+/// `i32` is held at the end of it.
 ///
 /// The adapter holds the adapted [`requantizers`](Self::requantizers) and
 /// [`biases`](Self::biases); run a copy of the layer that points at them

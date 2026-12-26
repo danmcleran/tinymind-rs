@@ -14,9 +14,21 @@ use tinymind::int8::{
     QTtaTargets, Requantizer, TtaLayer,
 };
 
-struct Rng(u32);
+/// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
+struct Rng(u32, bool);
 
 impl Rng {
+    /// The C++ `nearEnd`: within 2^0 to 2^(bits - 1) of an end of `i32`.
+    fn near_end(&mut self, bits: u32) -> i32 {
+        let high = self.draw(2) != 0;
+        let below = self.draw(bits);
+        let within = self.draw(1 << below) as i32;
+        if high {
+            i32::MAX - within
+        } else {
+            i32::MIN + within
+        }
+    }
     fn next_u32(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         self.0
@@ -85,7 +97,11 @@ struct Case {
 fn parameters<const CH: usize>(rng: &mut Rng) -> ([i32; CH], [Requantizer; CH]) {
     let mut biases = [0i32; CH];
     for b in &mut biases {
-        *b = rng.range(-5000, 5000);
+        *b = if rng.1 && rng.draw(4) != 0 {
+            rng.near_end(20)
+        } else {
+            rng.range(-5000, 5000)
+        };
     }
     let mut rqs = [Requantizer {
         multiplier: 0,
@@ -419,7 +435,7 @@ fn edges(rng: &mut Rng, out: &mut String) {
 }
 
 fn sweep() -> String {
-    let mut rng = Rng(0x5EED_0027);
+    let mut rng = Rng(0x5EED_0027, false);
     let rng = &mut rng;
     let mut out = String::new();
     let out = &mut out;
@@ -450,6 +466,20 @@ fn sweep() -> String {
     pointwise::<6, 5, 5, 4, 1>(rng, out, case("pointwise", 5, -50, 5, true));
     pointwise::<3, 2, 2, 2, 3>(rng, out, case("pointwise_two_samples", 1, 5, 1, true));
     edges(rng, out);
+
+    // Sums past the ends of `i32`.
+    rng.1 = true;
+    conv::<3, 3, 3, 4, 1, 1, 1, 1, 1, 1, 8, 8, 8, 8, 1>(
+        rng,
+        out,
+        case("limit_conv3x3", 6, 25, 3, true),
+    );
+    depthwise::<5, 3, 3, 2, 2, 1, 1, 1, 1, 9, 8, 5, 4, 1>(
+        rng,
+        out,
+        case("limit_depthwise", 3, -15, 4, true),
+    );
+    pointwise::<6, 5, 5, 4, 1>(rng, out, case("limit_pointwise", 5, -50, 5, true));
     std::mem::take(out)
 }
 

@@ -260,3 +260,36 @@ sinusoidal seq=16 dim=64 last=3f7fffde hash=60447337fc0cd407
 sinusoidal seq=7 dim=5 last=3b781a17 hash=d3b74bfd215f1cb1
 sinusoidal seq=50 dim=3 last=3dd7ccea hash=9fa18aef0a3aa8a8
 sinusoidal seq=128 dim=32 last=3f7fef4a hash=1b2e9b7aff07de96
+limit
+layernorm r=1 f=1 case=0 eps=2147441971 m=1088866609 s=-31 zp=-80 range=-128..127 out=-81 clamped=0 hash=870f73c9b172bca1
+layernorm r=1 f=1 case=1 eps=2147479268 m=1076618626 s=-12 zp=-55 range=54..54 out=54 clamped=1 hash=0d855de98e06d1c3
+layernorm r=1 f=1 case=2 eps=2147470552 m=1086060870 s=6 zp=118 range=-128..127 out=-128 clamped=1 hash=7af374abf5662956
+layernorm r=1 f=1 case=3 eps=-41 m=1077549072 s=-4 zp=60 range=102..102 out=102 clamped=1 hash=0c859f79b81a2cf3
+layernorm r=1 f=1 case=4 eps=5 m=1085026700 s=-7 zp=-30 range=-128..127 out=-128 clamped=1 hash=7af374abf5662956
+layernorm r=1 f=1 case=5 eps=-41 m=1077513712 s=9 zp=-51 range=-128..127 out=127 clamped=1 hash=6c0b143976ee1dfa
+layernorm r=3 f=8 case=0 eps=2147442252 m=1085013965 s=-27 zp=-25 range=-128..127 out=-128 clamped=19 hash=1edc81376015dd31
+layernorm r=3 f=8 case=1 eps=9665 m=1078561370 s=-12 zp=-93 range=-128..127 out=127 clamped=24 hash=151cc5636ab14525
+layernorm r=3 f=8 case=2 eps=-49 m=1080768953 s=8 zp=-108 range=-117..115 out=115 clamped=21 hash=22bc06408767687c
+layernorm r=3 f=8 case=3 eps=3 m=1074996714 s=12 zp=-10 range=-128..127 out=127 clamped=23 hash=3c28e5c9fda80c07
+layernorm r=3 f=8 case=4 eps=2147459680 m=1074904646 s=-6 zp=-40 range=-28..103 out=103 clamped=24 hash=deed95b7220a400d
+layernorm r=3 f=8 case=5 eps=-7 m=1079555291 s=-21 zp=-7 range=-73..123 out=-73 clamped=24 hash=2de9bf456942984a
+layernorm r=3 f=8 case=6 eps=97978 m=1083001422 s=11 zp=-56 range=-112..-112 out=-112 clamped=24 hash=572f4f32522c0c65
+layernorm r=3 f=8 case=7 eps=2147446975 m=1081889591 s=-18 zp=-66 range=-128..127 out=127 clamped=24 hash=1bee8b302486afc5
+layernorm r=3 f=8 case=8 eps=3 m=1090412726 s=9 zp=-92 range=-128..127 out=127 clamped=22 hash=f2dbd5b089186931
+layernorm r=3 f=8 case=9 eps=4397 m=1081095001 s=11 zp=76 range=-128..127 out=127 clamped=22 hash=75bf178a35b42d4e
+layernorm r=3 f=8 case=10 eps=-41 m=1085329895 s=-19 zp=28 range=-128..127 out=127 clamped=24 hash=ef4849796960ca9d
+layernorm r=3 f=8 case=11 eps=2147461082 m=1086761866 s=3 zp=-55 range=-22..25 out=-6 clamped=21 hash=ec5ed889e27c22c5
+layernorm r=3 f=8 case=12 eps=8 m=1080361113 s=-29 zp=39 range=-128..127 out=127 clamped=24 hash=0df3ee93916f746d
+layernorm r=3 f=8 case=13 eps=2147459944 m=1077389366 s=12 zp=-99 range=-128..127 out=-128 clamped=24 hash=3203cbc9054acf25
+layernorm r=3 f=8 case=14 eps=5 m=1074129558 s=4 zp=-56 range=-128..127 out=-128 clamped=24 hash=478fc960abdfed5d
+layernorm r=3 f=8 case=15 eps=-5 m=1084574468 s=-5 zp=67 range=110..110 out=110 clamped=24 hash=4d4fda3c59bd6825
+layernorm r=2 f=32 case=0 eps=3 m=1075982645 s=4 zp=8 range=-128..127 out=-128 clamped=64 hash=1123dea4d695c9f5
+layernorm r=2 f=32 case=1 eps=2147453518 m=1090353872 s=-30 zp=-63 range=-17..51 out=51 clamped=62 hash=f869f46dc1cbbc3d
+layernorm r=2 f=32 case=2 eps=7 m=1081796751 s=-11 zp=30 range=47..-114 out=-114 clamped=64 hash=4b6a75c67b098c25
+layernorm r=2 f=32 case=3 eps=2 m=1084988214 s=-6 zp=0 range=125..-104 out=-104 clamped=64 hash=8529ca45b5a62725
+layernorm r=2 f=32 case=4 eps=7 m=1087213785 s=-21 zp=-26 range=-128..127 out=127 clamped=64 hash=6b8d522fa7c2df15
+layernorm r=2 f=32 case=5 eps=4 m=1076106676 s=-9 zp=-3 range=-128..127 out=-128 clamped=54 hash=be49b408c76cbb20
+layernorm r=2 f=32 case=6 eps=95721 m=1076207623 s=8 zp=106 range=-9..90 out=-9 clamped=64 hash=9f21f8925daeafc5
+layernorm r=2 f=32 case=7 eps=6 m=1088356219 s=-16 zp=-16 range=-47..18 out=18 clamped=64 hash=c534e0ef9f75cd15
+layernorm r=2 f=32 case=8 eps=-4 m=1086881579 s=-12 zp=-61 range=-128..127 out=127 clamped=64 hash=18ce51d9822f9825
+layernorm r=2 f=32 case=9 eps=2147420477 m=1079392648 s=-28 zp=-114 range=-127..19 out=19 clamped=59 hash=3aa7c59e2e81f865

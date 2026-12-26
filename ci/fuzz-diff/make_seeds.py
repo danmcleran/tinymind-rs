@@ -903,7 +903,7 @@ def _lstm_seed(rng, config, n_in, hidden, from_input):
     data += struct.pack("<IB", rng.randrange(1 << 32), 31 + 29 + p + rng.randrange(2))
     left = 12 + p
     data += struct.pack("<IB", (3 << left) if left >= 0 else 3, 0 if left >= 0 else -left)
-    data += struct.pack("<IB", rng.randrange(1 << 32), rng.randrange(21, 25))
+    data += struct.pack("<IB", rng.randrange(1 << 32), 31 + rng.randrange(21, 25))
     data += struct.pack("<I", rng.randrange(1000, 20001) if from_input else 0)
     data += bytes([from_input, 7])
     data += _i8s(rng, hidden) + _i16s(rng, hidden)

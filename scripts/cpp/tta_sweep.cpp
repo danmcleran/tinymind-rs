@@ -12,7 +12,9 @@
 // branch of the scale and the channel update: dead channels, both scale
 // clamps, the num shifting loop, a multiplier renormalized from 2^31, a shift
 // past 31, shifts clamped at -31, non-positive multipliers, saturated biases,
-// and statistics taken far from the running mean (the saturating sums).
+// and statistics taken far from the running mean (the saturating sums). The
+// limit_ cases at the end have biases near the ends of int32: a sum past them is
+// held, in the layer and in its statistics (since tinymind (C++) #433).
 //
 // Values are kept where the C++ is defined (built with ASan + UBSan in
 // scripts/compare-with-cpp.sh's checks of this golden).
@@ -40,6 +42,19 @@ static uint32_t nextU32()
 static uint32_t draw(const uint32_t n)
 {
     return (nextU32() >> 8) % n;
+}
+
+// Set for the "limit" cases at the end: values near the ends of int32 and
+// rescales that reach them, so that sums pass the range. They are held at its
+// ends (defined since tinymind (C++) #433).
+static bool gLimit = false;
+
+// Within 2^0 to 2^(bits - 1) of an end of int32.
+static int32_t nearEnd(const uint32_t bits)
+{
+    const bool high = draw(2) != 0;
+    const int32_t within = static_cast<int32_t>(draw(1u << draw(bits)));
+    return high ? (INT32_MAX - within) : (INT32_MIN + within);
 }
 
 static int32_t range(const int32_t lo, const int32_t hi)
@@ -126,7 +141,7 @@ static void tta(const char* name, const int32_t gain4, const int32_t offset, con
     std::vector<int32_t> biases(CH);
     for (auto& b : biases)
     {
-        b = range(-5000, 5000);
+        b = (gLimit && draw(4) != 0) ? nearEnd(20) : range(-5000, 5000);
     }
     std::vector<Rq> rqs(CH);
     for (auto& r : rqs)
@@ -200,9 +215,7 @@ static void edges()
     {
         w = static_cast<int8_t>(range(-127, 127));
     }
-    // Biases near the rails, but every accumulator stays inside int32: the
-    // layers hold a sum past it, but the calibrator adds the same sums up
-    // itself, and there it is undefined in the C++.
+    // Biases near the rails; every accumulator still stays inside int32.
     const int32_t biases[4] = {INT32_MAX - (1 << 20), INT32_MIN + (1 << 20), 1000, -1000};
     Rq rqs[4];
     const int32_t multipliers[4] = {INT32_MAX, 1 << 30, 1 << 30, (1 << 30) + ((1 << 30) - (1 << 15))};
@@ -370,5 +383,14 @@ int main()
     tta<QPointwiseConv2DPerChannel<int8_t, int8_t, int32_t, int8_t, 2, 2, 3, 2>, 3>(
         "pointwise_two_samples", 1, 5, 1, true);
     edges();
+
+    // Sums past the ends of int32.
+    gLimit = true;
+    tta<QConv2DPerChannel<int8_t, int8_t, int32_t, int8_t, 8, 8, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1>, 1>(
+        "limit_conv3x3", 6, 25, 3, true);
+    tta<QDepthwiseConv2D<int8_t, int8_t, int32_t, int8_t, 9, 8, 5, 3, 3, 2, 2, 1, 1, 1, 1>, 1>(
+        "limit_depthwise", 3, -15, 4, true);
+    tta<QPointwiseConv2DPerChannel<int8_t, int8_t, int32_t, int8_t, 5, 4, 6, 5>, 1>(
+        "limit_pointwise", 5, -50, 5, true);
     return 0;
 }

@@ -11,9 +11,21 @@ use std::fmt::Write as _;
 use tinymind::int8::calibration::{build_selective_gate_params, build_ssm_params};
 use tinymind::int8::{QSelectiveStateSpace1D, QStateSpace1D, SsmCoefficients};
 
-struct Rng(u32);
+/// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
+struct Rng(u32, bool);
 
 impl Rng {
+    /// The C++ `nearEnd`: within 2^0 to 2^(bits - 1) of an end of `i32`.
+    fn near_end(&mut self, bits: u32) -> i32 {
+        let high = self.draw(2) != 0;
+        let below = self.draw(bits);
+        let within = self.draw(1 << below) as i32;
+        if high {
+            i32::MAX - within
+        } else {
+            i32::MIN + within
+        }
+    }
     fn next(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         self.0
@@ -26,7 +38,11 @@ impl Rng {
     }
     /// A Q0.31 multiplier in [2^30, max] with a random sign.
     fn multiplier(&mut self, max: i32) -> i32 {
-        let m = self.range(1 << 30, max);
+        let m = if self.1 && self.draw(4) == 0 {
+            i32::MAX // its rescale reaches the end of `i32` by itself
+        } else {
+            self.range(1 << 30, max)
+        };
         if self.draw(2) == 0 { m } else { -m }
     }
     /// Gains below 2^(1 - lo).
@@ -37,7 +53,11 @@ impl Rng {
         };
         for i in 0..C {
             k.multiplier[i] = self.multiplier(0x7FFF_FFFF);
-            k.shift[i] = self.range(lo, 12);
+            k.shift[i] = if self.1 {
+                self.range(-31, 4)
+            } else {
+                self.range(lo, 12)
+            };
         }
         k
     }
@@ -49,7 +69,11 @@ impl Rng {
         };
         for i in 0..C {
             k.multiplier[i] = self.multiplier(2_126_008_811);
-            k.shift[i] = self.range(0, 6);
+            k.shift[i] = if self.1 {
+                self.range(-2, 1)
+            } else {
+                self.range(0, 6)
+            };
         }
         k
     }
@@ -103,8 +127,12 @@ fn run_case<const C: usize, const T: usize>(
     let mut bias = [0i32; C];
     for i in 0..C {
         g.multiplier[i] = rng.multiplier(0x7FFF_FFFF);
-        g.shift[i] = rng.range(-12, 4);
-        bias[i] = rng.range(-40000, 70000);
+        g.shift[i] = rng.range(if rng.1 { -31 } else { -12 }, 4);
+        bias[i] = if rng.1 && rng.draw(4) != 0 {
+            rng.near_end(24)
+        } else {
+            rng.range(-40000, 70000)
+        };
     }
     let input_zero_point = rng.range(-128, 127) as i8;
     let output_zero_point = rng.range(-128, 127) as i8;
@@ -258,7 +286,7 @@ fn run_builders(rng: &mut Rng, out: &mut String) {
 
 #[test]
 fn ssm_matches_cpp_golden() {
-    let mut rng = Rng(0x55D1_A2B3);
+    let mut rng = Rng(0x55D1_A2B3, false);
     let mut out = String::new();
     let mut reached = Reached::default();
     let mut index = 0;
@@ -270,6 +298,13 @@ fn ssm_matches_cpp_golden() {
     run_shape::<7, 5>(&mut rng, &mut out, &mut reached, &mut index);
     run_shape::<16, 24>(&mut rng, &mut out, &mut reached, &mut index);
     run_builders(&mut rng, &mut out);
+
+    // Sums past the ends of `i32`.
+    rng.1 = true;
+    out.push_str("limit\n");
+    run_shape::<1, 40>(&mut rng, &mut out, &mut reached, &mut index);
+    run_shape::<3, 16>(&mut rng, &mut out, &mut reached, &mut index);
+    run_shape::<16, 24>(&mut rng, &mut out, &mut reached, &mut index);
 
     let golden = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),

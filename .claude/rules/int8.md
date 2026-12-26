@@ -1836,8 +1836,21 @@ which only `parameter_limits.rs` has. A first draft missed the wide one-pixel
 pointwise layer (no such shape) and `settle_far_biases` (biases too far from the
 end), hence `limit_pixel_wide` and the drawn distance. The C++ also computes
 layers of more than 65,793 products exactly; here they do not compile. The other
-layers (recurrent, attention, state-space, normalization) are still undefined
-there.
+layers (recurrent, attention, state-space, normalization, the Q -> int8 bridge,
+sequence LSTM, TTA statistics) follow since #433 (same day; `limitedSum`,
+`biasedSum` in `cpp/qexactsum.hpp`); no library change was needed here. The
+`limit` cases at the end of the recurrent, attention, transformer, ssm, bridge,
+sequence and tta sweeps compare them (a flag in the generator, `gLimit` in the
+C++; nothing drawn before them changed), and the fuzzers `int16x8` and `train`
+take any LSTM and TTA bias. The C++ before #433 trips UBSan on them at every sum
+the PR changed. Only a multiplier of `INT32_MAX` with a left shift rescales to
+the very end of `int32`, which the one-byte zero point after it needs to pass
+the range, hence that value in a quarter of the draws. 20 plants (each saturating
+add wrapped): the sweeps fail on all. A first draft missed the GRU's `r * h` and
+state sums: the candidate's large bias hid the first, and both need rescales
+that reach the end, so trials 4 to 11 force them and odd trials keep the
+candidate's biases small. Still undefined there:
+`affineToQValueInt`'s `q - zero_point`.
 
 Host-built values, same file, same day: `QReconstructionError`'s multiplier,
 `QSoftmax`'s shift, the temporal combiner's features and zero points,

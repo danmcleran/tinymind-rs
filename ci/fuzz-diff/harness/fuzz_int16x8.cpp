@@ -50,9 +50,9 @@
  *   - int16 softmax: multiplier >= 0 (differences rescale to <= 0, inside the
  *     exp table), shift -31 to 31. int8 softmax: multiplier >= 0, left shift
  *     0 to 23 (255 << 23 fits int32), diff_min <= 0.
- *   - LSTM: biases +-2^30; gate, cell and output shifts -31 to 31 with the
- *     output's 0 to 31 (o * tanh(c) rescaled plus the zero point fits);
- *     the cell's tanh rescale as the sigmoid's.
+ *   - LSTM: any biases, and every shift but the tanh rescale's -31 to 31 (a
+ *     sum past int32 is held, defined since tinymind (C++) #433); the cell's
+ *     tanh rescale as the sigmoid's.
  *   - SVDF: any state zero point (ignored by an int16 state, the nearest int8
  *     value for an int8 one) and any sum (both defined since tinymind (C++)
  *     #430), and the shifts from -31 to 31 (since #404).
@@ -466,9 +466,7 @@ void lstm(ByteReader& br)
     br.i8s(wh, 4 * H * H);
     for (int32_t& v : b)
     {
-        const int32_t raw = static_cast<int32_t>(br.u32());
-        const int32_t limit = static_cast<int32_t>(1) << 30;
-        v = (raw > limit) ? limit : ((raw < -limit) ? -limit : raw);
+        v = static_cast<int32_t>(br.u32());
     }
     Layer layer;
     layer.input_weights = wx;
@@ -510,7 +508,7 @@ void lstm(ByteReader& br)
         const uint32_t m = br.u32();
         const uint8_t s = br.u8();
         layer.output_multiplier = pairMultiplier(m, s);
-        layer.output_shift = static_cast<int32_t>((s & 0x7Fu) % 32u);
+        layer.output_shift = pairShift(s);
     }
     layer.cell_clip = static_cast<int32_t>(br.u32());
     const bool fromInput = (br.u8() & 1u) != 0u;

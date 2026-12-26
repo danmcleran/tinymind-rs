@@ -9,9 +9,11 @@
 //   saturate the gamma product), multipliers, shifts, zero points and
 //   output ranges (single-value and inverted ones included). Shifts of 1 or
 //   more keep |rescaled| <= 2^30, so with |beta| < 2^29 the sum
-//   rescaled + beta + zero point cannot overflow int32 (undefined in the
-//   C++); a second set has shifts down to -3 (the rescaled value saturates)
-//   with beta and the zero point at 0;
+//   rescaled + beta + zero point cannot overflow int32; a second
+//   set has shifts down to -3 (the rescaled value saturates) with beta and the
+//   zero point at 0; behind the "limit" line at the end, betas near the ends
+//   of int32 and shifts down to -31, whose sum is held there (since tinymind
+//   (C++) #433);
 // - QEmbedding<int8_t, int8_t, V, E> over four shapes, with and without a
 //   requantizer (random multiplier in [2^30, 2^31), shift -31..31), random
 //   in-range token sequences of 0 to 12 tokens;
@@ -48,6 +50,19 @@ static uint32_t nextU32()
 static uint32_t draw(const uint32_t n)
 {
     return (nextU32() >> 8) % n;
+}
+
+// Set for the "limit" cases at the end: values near the ends of int32 and
+// rescales that reach them, so that sums pass the range. They are held at its
+// ends (defined since tinymind (C++) #433).
+static bool gLimit = false;
+
+// Within 2^0 to 2^(bits - 1) of an end of int32.
+static int32_t nearEnd(const uint32_t bits)
+{
+    const bool high = draw(2) != 0;
+    const int32_t within = static_cast<int32_t>(draw(1u << draw(bits)));
+    return high ? (INT32_MAX - within) : (INT32_MIN + within);
 }
 
 static int32_t range(const int32_t lo, const int32_t hi)
@@ -128,7 +143,11 @@ static void layerNorm(const int cases, const bool saturating)
         for (std::size_t i = 0; i < F; ++i)
         {
             gamma[i] = static_cast<int16_t>(range(-32768, 32767));
-            if (saturating)
+            if (gLimit && draw(4) != 0)
+            {
+                beta[i] = nearEnd(24);
+            }
+            else if (saturating)
             {
                 beta[i] = 0;
             }
@@ -147,7 +166,11 @@ static void layerNorm(const int cases, const bool saturating)
             default: ln.epsilon_q = range(0x7FFF0000, 0x7FFFFFFF); break;
         }
         ln.output_multiplier = range(1 << 30, 0x7FFFFFFF);
-        if (saturating)
+        if (gLimit)
+        {
+            ln.output_shift = range(-31, 12);
+        }
+        else if (saturating)
         {
             ln.output_shift = range(-3, 0);
         }
@@ -374,5 +397,12 @@ int main()
     positional<1, 1>(4);
     positional<6, 3>(6);
     builders();
+
+    // Sums past the ends of int32.
+    gLimit = true;
+    std::printf("limit\n");
+    layerNorm<1, 1>(6, false);
+    layerNorm<3, 8>(16, false);
+    layerNorm<2, 32>(10, false);
     return 0;
 }

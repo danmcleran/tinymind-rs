@@ -500,11 +500,7 @@ fn lstm<const I: usize, const H: usize>(r: &mut Reader, mode: Mode, d: &mut Dige
     r.fill(wh.as_flattened_mut().as_flattened_mut());
     let mut b = [[0i32; H]; 4];
     for v in b.as_flattened_mut() {
-        let raw = r.u32() as i32;
-        *v = match mode {
-            Mode::Contract => raw.clamp(-(1 << 30), 1 << 30),
-            Mode::Wide => raw,
-        };
+        *v = r.u32() as i32;
     }
     let input_zero_point = r.i8();
     let hidden_zero_point = r.i8();
@@ -535,10 +531,6 @@ fn lstm<const I: usize, const H: usize>(r: &mut Reader, mode: Mode, d: &mut Dige
         Mode::Contract => (i32::from(tm as i16).max(-32767), i32::from(ts % 31)),
         Mode::Wide => (tm as i32, wide_shift(ts)),
     };
-    let output_shift = match mode {
-        Mode::Contract => i32::from((os & 0x7F) % 32),
-        Mode::Wide => wide_shift(os),
-    };
     let layer = QLstmSequence::<I, H> {
         input_weights: &wx,
         recurrent_weights: &wh,
@@ -556,7 +548,7 @@ fn lstm<const I: usize, const H: usize>(r: &mut Reader, mode: Mode, d: &mut Dige
         cell_tanh_multiplier,
         cell_tanh_shift,
         output_multiplier: pair_multiplier(om, os, mode),
-        output_shift,
+        output_shift: pair_shift(os, mode),
         cell_clip: r.u32() as i32,
     };
     let from_input = r.u8() & 1 != 0;

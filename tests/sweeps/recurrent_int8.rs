@@ -84,9 +84,21 @@ fn pow2_neg(k: i32) -> f32 {
 const STEPS: usize = 32;
 const FNV_START: u32 = 0x811C_9DC5;
 
-struct Lcg(u32);
+/// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
+struct Lcg(u32, bool);
 
 impl Lcg {
+    /// The C++ `nearEnd`: within 2^0 to 2^(bits - 1) of an end of `i32`.
+    fn near_end(&mut self, bits: u32) -> i32 {
+        let high = self.draw(2) != 0;
+        let below = self.draw(bits);
+        let within = self.draw(1 << below) as i32;
+        if high {
+            i32::MAX - within
+        } else {
+            i32::MIN + within
+        }
+    }
     fn draw(&mut self, n: u32) -> u32 {
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (self.0 >> 8) % n
@@ -118,10 +130,24 @@ impl Lcg {
     }
 
     fn multiplier(&mut self) -> i32 {
+        if self.1 && self.draw(4) == 0 {
+            return i32::MAX; // its rescale reaches the end of `i32` by itself
+        }
         ((1u32 << 30) + (self.draw(1 << 24) << 6)) as i32
     }
 
+    fn bias(&mut self) -> i32 {
+        if self.1 && self.draw(4) != 0 {
+            self.near_end(24)
+        } else {
+            self.draw(8193) as i32 - 4096
+        }
+    }
+
     fn shift(&mut self, lo: i32, n: u32) -> i32 {
+        if self.1 && self.draw(2) == 0 {
+            return self.draw(24) as i32 - 31;
+        }
         if self.draw(4) == 0 {
             self.draw(5) as i32 - 3
         } else {
@@ -310,7 +336,7 @@ fn lstm<C: Cell, const I: usize, const H: usize>(
         }
         for gate in &mut bias {
             for b in gate {
-                *b = r.draw(8193) as i32 - 4096;
+                *b = r.bias();
             }
         }
         r.fill(&mut sig);
@@ -457,7 +483,7 @@ fn gru<const I: usize, const H: usize>(
     let input_zero_point;
     let hidden_zero_point;
     let (mut in_m, mut in_s, mut rec_m, mut rec_s) = ([0; 3], [0; 3], [0; 3], [0; 3]);
-    let (rh, zn, zh);
+    let (mut rh, mut zn, mut zh);
     let (output_qmin, output_qmax);
     if calibrated {
         let wf_in: [[[f32; I]; H]; 3] =
@@ -506,9 +532,15 @@ fn gru<const I: usize, const H: usize>(
                 r.fill(row);
             }
         }
-        for gate in &mut bias {
+        for (g, gate) in bias.iter_mut().enumerate() {
             for b in gate {
-                *b = r.draw(8193) as i32 - 4096;
+                // Odd trials: ordinary biases for the candidate, whose sign
+                // then follows the r * h term rather than a bias near the limit.
+                *b = if trial % 2 == 1 && g == 2 {
+                    r.draw(8193) as i32 - 4096
+                } else {
+                    r.bias()
+                };
             }
         }
         r.fill(&mut sig);
@@ -524,6 +556,13 @@ fn gru<const I: usize, const H: usize>(
         rh = (r.multiplier(), r.shift(6, 8));
         zn = (r.multiplier(), r.shift(6, 8));
         zh = (r.multiplier(), r.shift(6, 8));
+        if r.1 && trial >= 4 {
+            // Rescales that reach the end of `i32`, so that the zero point
+            // after them passes it.
+            rh = (i32::MAX, r.draw(8) as i32 - 31);
+            zn = (i32::MAX, r.draw(8) as i32 - 31);
+            zh = (i32::MAX, r.draw(8) as i32 - 31);
+        }
         let (lo, hi) = (r.i8(), r.i8());
         (output_qmin, output_qmax) = if r.draw(2) == 0 {
             (-128, 127)
@@ -626,7 +665,7 @@ fn gru_shape<const I: usize, const H: usize>(
 
 /// Write the sweep's report (tests/golden/recurrent_int8/stdout.txt).
 pub fn report(out: &mut impl Write, cal: &mut impl Calibrate) {
-    let mut r = Lcg(0x5EED_0005);
+    let mut r = Lcg(0x5EED_0005, false);
     lstm_shape::<i8, 3, 4>(&mut r, out, cal, "3x4_i8");
     lstm_shape::<i16, 3, 4>(&mut r, out, cal, "3x4_i16");
     lstm_shape::<i8, 1, 1>(&mut r, out, cal, "1x1_i8");
@@ -641,4 +680,20 @@ pub fn report(out: &mut impl Write, cal: &mut impl Calibrate) {
     gru_shape::<8, 16>(&mut r, out, cal, "8x16");
     gru_shape::<16, 8>(&mut r, out, cal, "16x8");
     gru_shape::<5, 7>(&mut r, out, cal, "5x7");
+
+    // Sums past the ends of `i32`.
+    r.1 = true;
+    let r = &mut r;
+    for trial in 0..4 {
+        lstm::<i8, 3, 4>(r, out, cal, "limit_3x4_i8", false, trial);
+        lstm::<i16, 3, 4>(r, out, cal, "limit_3x4_i16", false, trial);
+        lstm::<i16, 16, 8>(r, out, cal, "limit_16x8_i16", false, trial);
+        gru::<3, 4>(r, out, cal, "limit_3x4", false, trial);
+        gru::<16, 8>(r, out, cal, "limit_16x8", false, trial);
+    }
+    for trial in 4..12 {
+        lstm::<i8, 3, 4>(r, out, cal, "limit_3x4_i8", false, trial);
+        lstm::<i16, 3, 4>(r, out, cal, "limit_3x4_i16", false, trial);
+        gru::<3, 4>(r, out, cal, "limit_3x4", false, trial);
+    }
 }
