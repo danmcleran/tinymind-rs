@@ -364,7 +364,7 @@ The [fine-tuning heads]({{ site.baseurl }}/fine-tuning) of the gas sensor exampl
 | `DenseHead` prediction | 3,675 | **2,247** | 17,686 | **15,864** | **1,265** |
 | `PrototypeHead` update | **792** | - | **7,568** | - | **601** |
 | `PrototypeHead` prediction | **3,128** | - | **18,127** | - | **1,981** |
-| Whole adaptation, 30 epochs × 30 samples | 100 ms | **65 ms** | 1.65 s | **1.45 s** | **12.7 ms** |
+| Whole adaptation, 30 epochs × 30 samples | 100 ms | **65 ms** | 1.66 s | **1.45 s** | **12.7 ms** |
 
 A whole adaptation, 900 training steps, takes 100 ms on the M4F and 1.66 s on the M0+; a `PrototypeHead` learns a sample in 8 µs and 237 µs. With the earlier arithmetic the Rust's dense step took 9,350 cycles on the M4F and 51,224 on the M0+, 27% more and 2% fewer than the C++'s. Part of the M4F's figure is LLVM's machine scheduler for the Cortex-M4 (the same issue as the anomaly demo's): with it turned off, the step takes 10,310 cycles and a prediction 2,907. The details are in [`bench/README.md`](https://github.com/danmcleran/tinymind-rs/tree/master/bench).
 
