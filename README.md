@@ -138,7 +138,7 @@ built for the same boards with the same models, inputs and compiler settings:
   (libgcc's) instead, the Rust takes 79,937 cycles, 6% more.
 - On-device training of the digits CNN (`int8_on_device_training`'s
   models): the C++'s hashes, `forward` in 312,701 cycles on the M4F (31%
-  more than the C++'s) and `backward` in 40,170 (biases, Q12.20) to 278,737;
+  more than the C++'s) and `backward` in 43,155 (biases, Q12.20) to 282,553;
   on the M0+ only the biases-only method fits the 8 KB of RAM.
 - On the F411, TFLite Micro's person detection model imported from TFLite:
   tinymind (C++)'s hash under all three of its arena plans, 32,614,837 cycles
