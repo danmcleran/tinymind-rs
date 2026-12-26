@@ -688,9 +688,7 @@ static void crossSoftmax()
         fillInput(dec, (DEC + 1) * E);
         fillInput(memory, ENC * E);
         // A cache with stale rows: prefill must reset it.
-        typename Att::KVCache cache;
-        std::memset(&cache, 0, sizeof cache);
-        cache.reset();
+        typename Att::KVCache cache{};
         const int stale = range(0, static_cast<int32_t>(ENC));
         for (int r = 0; r < stale; ++r)
         {
@@ -710,9 +708,7 @@ static void crossSoftmax()
         hc.bytes(cache.v, ENC * P);
         // One more decoder row against the first `part` encoder rows only
         // (0 included: nothing to attend over).
-        typename Att::KVCache partial;
-        std::memset(&partial, 0, sizeof partial);
-        partial.reset();
+        typename Att::KVCache partial{};
         const int part = range(0, static_cast<int32_t>(ENC));
         for (int r = 0; r < part; ++r)
         {

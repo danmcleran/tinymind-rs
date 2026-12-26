@@ -1,0 +1,301 @@
+// Values outside what tinymind (C++)'s layers used to ask of their callers,
+// each of which has a defined result since tinymind (C++) #435:
+//
+// - QEmbedding<int8_t, int8_t, V, E> with token ids outside the vocabulary
+//   (its rows hold the code for 0, and forward() returns false);
+// - QAdd, QAddBroadcast, QSub and QSubBroadcast (both orders) on 256 and 37
+//   values, with any left shift, any input multiplier and any input left
+//   shift: the shifted inputs, the rescaled ones and their sum or difference
+//   stop at the ends of int32;
+// - QSoftmaxFixedPoint1D with any shift and any radius, and
+//   buildQSoftmaxFixedPointParams with scales too small to matter, too large,
+//   0, infinite or NaN.
+//
+// Everything is drawn from one LCG; tests/stated_limits_sweep.rs draws the
+// same values in the same order. tests/golden/stated_limits/stdout.txt is this
+// program's output.
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <limits>
+
+#include "qadd.hpp"
+#include "qaffine.hpp"
+#include "qembedding.hpp"
+#include "qsoftmax_fixedpoint.hpp"
+#include "include/qcalibration.hpp"
+
+using namespace tinymind;
+
+static uint32_t gState = 0x11417501u;
+
+static uint32_t nextU32()
+{
+    gState = gState * 1664525u + 1013904223u;
+    return gState;
+}
+
+static uint32_t draw(const uint32_t n)
+{
+    return (nextU32() >> 8) % n;
+}
+
+static int32_t range(const int32_t lo, const int32_t hi)
+{
+    return lo + static_cast<int32_t>(draw(static_cast<uint32_t>(hi - lo + 1)));
+}
+
+static int8_t anyI8()
+{
+    return static_cast<int8_t>(range(-128, 127));
+}
+
+static int32_t anyI32()
+{
+    const uint32_t high = draw(1u << 16);
+    return static_cast<int32_t>((high << 16) | draw(1u << 16));
+}
+
+// A shift: usual, a little outside, or far outside.
+static int32_t anyShift()
+{
+    switch (draw(8))
+    {
+    case 0:
+        return anyI32();
+    case 1:
+        return INT32_MIN;
+    case 2:
+        return INT32_MAX;
+    default:
+        return range(-3, 34);
+    }
+}
+
+static uint32_t fnv(uint32_t h, const int8_t* const p, const std::size_t n)
+{
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        h ^= static_cast<uint8_t>(p[i]);
+        h *= 0x01000193u;
+    }
+    return h;
+}
+
+static Requantizer<int32_t, int8_t> anyRequantizer()
+{
+    Requantizer<int32_t, int8_t> rq;
+    rq.multiplier = range(1 << 30, INT32_MAX - 1);
+    rq.shift = range(-35, 31);
+    rq.zero_point = anyI8();
+    rq.qmin = static_cast<int8_t>(range(-128, 0));
+    rq.qmax = static_cast<int8_t>(range(0, 127));
+    return rq;
+}
+
+template<std::size_t V, std::size_t E>
+static void embedding(const int cases)
+{
+    for (int c = 0; c < cases; ++c)
+    {
+        int8_t table[V * E];
+        for (int8_t& code : table)
+        {
+            code = anyI8();
+        }
+        const Requantizer<int32_t, int8_t> rq = anyRequantizer();
+        const bool requantize = draw(2) == 0;
+        // A third of the cases hold no unknown token.
+        const uint32_t kinds = (draw(3) == 0) ? 1u : 6u;
+        int32_t tokens[12];
+        for (int32_t& token : tokens)
+        {
+            switch (draw(kinds))
+            {
+            case 1:
+                token = static_cast<int32_t>(V);
+                break;
+            case 2:
+                token = -1;
+                break;
+            case 3:
+                token = (draw(2) == 0) ? INT32_MIN : INT32_MAX;
+                break;
+            case 4:
+                token = anyI32();
+                break;
+            default:
+                token = static_cast<int32_t>(draw(V));
+                break;
+            }
+        }
+        QEmbedding<int8_t, int8_t, V, E> layer;
+        layer.table = table;
+        layer.requantizer = requantize ? &rq : nullptr;
+        int8_t out[12 * E];
+        for (int8_t& code : out)
+        {
+            code = 99;
+        }
+        const bool known = layer.forward(tokens, 12, out);
+        std::printf("embedding v=%zu e=%zu case=%d rq=%d known=%d hash=0x%08X\n", V, E, c, requantize ? 1 : 0,
+                    known ? 1 : 0, fnv(0x811C9DC5u, out, 12 * E));
+    }
+}
+
+template<typename Layer>
+static uint32_t run(const int32_t* const p, const Requantizer<int32_t, int8_t>& rq, const int8_t* const a,
+                    const int8_t* const b, const std::size_t n)
+{
+    Layer layer;
+    layer.input_a_zero_point = static_cast<int8_t>(p[0]);
+    layer.input_b_zero_point = static_cast<int8_t>(p[1]);
+    layer.left_shift = p[2];
+    layer.input_a_multiplier = p[3];
+    layer.input_a_shift = p[4];
+    layer.input_b_multiplier = p[5];
+    layer.input_b_shift = p[6];
+    layer.output_requantizer = rq;
+    int8_t out[256];
+    layer.forward(a, b, out);
+    return fnv(0x811C9DC5u, out, n);
+}
+
+static void sums(const int cases)
+{
+    for (int c = 0; c < cases; ++c)
+    {
+        int32_t p[7];
+        p[0] = anyI8();
+        p[1] = anyI8();
+        p[2] = anyShift();
+        for (int input = 0; input < 2; ++input)
+        {
+            // Normalized, or anything.
+            p[3 + 2 * input] = (draw(2) == 0) ? range(1 << 30, INT32_MAX - 1) : anyI32();
+            p[4 + 2 * input] = range(-40, 31);
+        }
+        Requantizer<int32_t, int8_t> rq = anyRequantizer();
+        if (draw(2) == 0)
+        {
+            // Spreads a sum near the ends of int32 over the output.
+            rq.shift = range(22, 25);
+        }
+        int8_t a[256];
+        int8_t b[256];
+        for (int i = 0; i < 256; ++i)
+        {
+            a[i] = anyI8();
+            b[i] = anyI8();
+        }
+        typedef int8_t I;
+        const uint32_t add = run<QAdd<I, I, I, 256> >(p, rq, a, b, 256);
+        const uint32_t addSmall = run<QAdd<I, I, I, 37> >(p, rq, a, b, 37);
+        const uint32_t addWide = run<QAddBroadcast<I, I, I, 256, 8> >(p, rq, a, b, 256);
+        const uint32_t sub = run<QSub<I, I, I, 256> >(p, rq, a, b, 256);
+        const uint32_t subSmall = run<QSub<I, I, I, 37> >(p, rq, a, b, 37);
+        const uint32_t subWide = run<QSubBroadcast<I, I, I, 256, 8, false> >(p, rq, a, b, 256);
+        const uint32_t reversed = run<QSubBroadcast<I, I, I, 256, 8, true> >(p, rq, a, b, 256);
+        std::printf("sum %d zp=%d,%d ls=%d a=%d,%d b=%d,%d rq=%d,%d add=0x%08X,0x%08X,0x%08X sub=0x%08X,0x%08X,0x%08X,0x%08X\n",
+                    c, p[0], p[1], p[2], p[3], p[4], p[5], p[6], rq.multiplier, rq.shift, add, addSmall, addWide, sub,
+                    subSmall, subWide, reversed);
+    }
+}
+
+template<std::size_t N>
+static uint32_t softmaxRows(const int32_t* const p, uint32_t h)
+{
+    const QSoftmaxFixedPoint1D<1, N> softmax = {p[0], p[1], p[2]};
+    for (int r = 0; r < 8; ++r)
+    {
+        int8_t in[N];
+        int8_t out[N];
+        for (int8_t& logit : in)
+        {
+            // Every other row in a narrow band.
+            logit = static_cast<int8_t>((r % 2 == 0) ? range(-128, 127) : range(90, 93));
+        }
+        softmax.forward(in, out);
+        h = fnv(h, out, N);
+    }
+    return h;
+}
+
+static uint32_t softmaxHash(const int32_t* const p)
+{
+    uint32_t h = 0x811C9DC5u;
+    h = softmaxRows<1>(p, h);
+    h = softmaxRows<4>(p, h);
+    h = softmaxRows<33>(p, h);
+    return h;
+}
+
+static void softmaxFields(const int cases)
+{
+    for (int c = 0; c < cases; ++c)
+    {
+        int32_t p[3];
+        p[0] = (draw(2) == 0) ? range(1 << 30, INT32_MAX - 1) : (anyI32() & INT32_MAX);
+        p[1] = anyShift();
+        switch (draw(4))
+        {
+        case 0:
+            p[2] = INT32_MIN;
+            break;
+        case 1:
+            p[2] = range(-3, 0);
+            break;
+        case 2:
+            p[2] = range(-255, 0);
+            break;
+        default:
+            p[2] = static_cast<int32_t>(static_cast<uint32_t>(anyI32()) | 0x80000000u);
+            break;
+        }
+        const uint32_t h = softmaxHash(p);
+        std::printf("softmax %d fields=%d,%d,%d hash=0x%08X\n", c, p[0], p[1], p[2], h);
+    }
+}
+
+static void softmaxScales()
+{
+    const double special[8] = {0.0,
+                               -0.5,
+                               std::numeric_limits<double>::denorm_min(),
+                               std::numeric_limits<double>::max(),
+                               std::numeric_limits<double>::infinity(),
+                               std::numeric_limits<double>::quiet_NaN(),
+                               7.450580596923828e-9,   // 2^-27: the multiplier is 0.5
+                               7.450580596923827e-9};  // the double below it
+    for (int c = 0; c < 8 + 90; ++c)
+    {
+        double scale = 0.0;
+        if (c < 8)
+        {
+            scale = special[c];
+        }
+        else
+        {
+            const uint32_t mantissa = draw(8);
+            scale = std::ldexp(1.0 + mantissa / 8.0, c - 8 - 60);
+        }
+        const double beta = (draw(3) == 0) ? 2.5 : 1.0;
+        int32_t p[3] = {0, 0, 0};
+        buildQSoftmaxFixedPointParams(scale, beta, p[0], p[1], p[2]);
+        // A negative scale is no softmax: its parameters only.
+        const uint32_t h = (p[0] < 0) ? 0u : softmaxHash(p);
+        std::printf("scale %d beta=%d params=%d,%d,%d hash=0x%08X\n", c, beta > 2.0 ? 1 : 0, p[0], p[1], p[2], h);
+    }
+}
+
+int main()
+{
+    embedding<5, 4>(24);
+    embedding<16, 8>(24);
+    embedding<1, 3>(12);
+    sums(400);
+    softmaxFields(200);
+    softmaxScales();
+    return 0;
+}

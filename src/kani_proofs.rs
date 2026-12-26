@@ -3519,7 +3519,8 @@ mod transformer {
     }
 
     /// Any tokens (negative and past the table too) with or without a
-    /// requantizer, and a positional encoding with any adder.
+    /// requantizer, of which every one is in the table exactly when `forward`
+    /// says so, and a positional encoding with any adder.
     #[kani::proof]
     #[kani::unwind(6)]
     fn embedding_and_positional_never_panic() {
@@ -3534,7 +3535,8 @@ mod transformer {
         };
         let tokens: [i32; 3] = kani::any();
         let mut rows = [[0i8; 2]; 2];
-        emb.forward(&tokens, &mut rows);
+        let known = emb.forward(&tokens, &mut rows);
+        assert_eq!(known, tokens[..2].iter().all(|&t| t == 0 || t == 1));
 
         let pe = QPositionalEncoding1D {
             table: &table,

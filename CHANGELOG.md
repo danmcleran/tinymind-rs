@@ -7,6 +7,14 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- `int8::QEmbedding::forward` returns a `bool`: whether every token id was in the
+  vocabulary. One that is not used to leave its output row unwritten, silently;
+  the row is now filled with the code for 0 (the requantizer's zero point, or 0
+  without one), as tinymind (C++) does since its commit `d859e89`. Code that uses
+  the call as a statement compiles as before.
+
 ### Fixed
 
 - `int8::calibration` on values far outside what a calibrated model has, each of
@@ -24,6 +32,13 @@ break the API).
   - `build_diag_gaussian_anomaly` turns a mean that is a NaN into 0, not into the
     zero point.
 - `quantize` with `qmin` above `qmax` clamps in the order tinymind (C++) does now.
+- `int8::QSoftmax` limits its `input_left_shift` to `0..=30` (it was `0..=31`).
+  Results change only for parameters that `calibration::build_softmax` never
+  makes: a shift above 30 with a negative `diff_min`.
+- `int8::calibration::build_softmax` with an input scale too small to matter
+  (below about 2<sup>-27</sup>) returned a negative `input_left_shift`, outside
+  the field's range. It returns a multiplier and a shift of 0 now; the softmax's
+  outputs are the same.
 
 ## [0.5.0] - 2026-12-25
 

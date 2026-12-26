@@ -750,7 +750,8 @@ pub fn run(
     for (s, (src_ids, tgt_ids)) in src.iter().zip(&tgt).enumerate() {
         // Encoder.
         let mut q_emb_e = [[0i8; E]; SENC];
-        qembed.forward(src_ids, &mut q_emb_e);
+        let known = qembed.forward(src_ids, &mut q_emb_e);
+        assert!(known, "a token outside the vocabulary");
         let mut q_xe = [[0i8; E]; SENC];
         qpe.forward(&q_emb_e, &mut q_xe);
         let mut q_eln1b = [[0i8; E]; SENC];
@@ -767,7 +768,8 @@ pub fn run(
 
         // Decoder.
         let mut q_emb_d = [[0i8; E]; SDEC];
-        qembed.forward(tgt_ids, &mut q_emb_d);
+        let known = qembed.forward(tgt_ids, &mut q_emb_d);
+        assert!(known, "a token outside the vocabulary");
         let mut q_xd = [[0i8; E]; SDEC];
         qpd.forward(&q_emb_d, &mut q_xd);
         let mut q_dln1b = [[0i8; E]; SDEC];

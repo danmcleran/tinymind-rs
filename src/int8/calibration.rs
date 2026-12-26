@@ -387,7 +387,9 @@ pub fn build_tanh_lut(
 /// [`QSoftmax`] parameters for an input tensor of scale `input_scale` and a
 /// softmax of `beta` (1.0 for a plain softmax), computed as TFLite Micro does
 /// for an int8 softmax (`PreprocessSoftmaxScaling` with 5 integer bits, then
-/// `CalculateInputRadius`; C++ `buildQSoftmaxFixedPointParams`).
+/// `CalculateInputRadius`; C++ `buildQSoftmaxFixedPointParams`). With a scale
+/// so small that no difference of two logits matters (which TFLite Micro
+/// refuses), the multiplier is 0: every logit gets the same probability.
 pub fn build_softmax(input_scale: f64, beta: f64) -> QSoftmax {
     const INPUT_INTEGER_BITS: i32 = 5;
     let max_real_multiplier = ((1i64 << 31) - 1) as f64;
@@ -398,7 +400,13 @@ pub fn build_softmax(input_scale: f64, beta: f64) -> QSoftmax {
 
     // quantize_multiplier returns shift = -exponent; a multiplier above one is
     // a left shift.
-    let (input_multiplier, shift) = quantize_multiplier(real_multiplier);
+    let (mut input_multiplier, mut shift) = quantize_multiplier(real_multiplier);
+    if shift > 0 {
+        // Below one: no difference of two int8 logits is worth a step of the
+        // exponent's argument, and the layer has no right shift. TFLite Micro
+        // refuses such a scale; here every logit gets the same share.
+        (input_multiplier, shift) = (0, 0);
+    }
     let input_left_shift = -shift;
 
     // 2^input_left_shift is exact in f64 (the C++ shifts an int64).

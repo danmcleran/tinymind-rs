@@ -453,6 +453,26 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --all-features --test host_valu
   && same "host_values Rust vs tests/golden/host_values" \
   || { echo "DIFFERENT  host_values Rust vs tests/golden/host_values"; status=1; }
 
+echo "== stated limits"
+# Token ids, shifts and scales outside the ranges the layers document
+# (cpp/qembedding.hpp, cpp/qadd.hpp, cpp/qsoftmax_fixedpoint.hpp);
+# tests/stated_limits_sweep.rs checks the Rust ones against the committed golden.
+mkdir -p "$TMP/stated_limits"
+g++ -std=c++17 -O3 -Wall -Wextra -Werror -Wpedantic -ffp-contract=off -o "$TMP/stated_limits/stated_limits_sweep" \
+  "$ROOT/scripts/cpp/stated_limits_sweep.cpp" \
+  -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
+  -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_QUANTIZATION=1
+"$TMP/stated_limits/stated_limits_sweep" > "$TMP/stated_limits/stdout.txt"
+if cmp -s "$TMP/stated_limits/stdout.txt" "$ROOT/tests/golden/stated_limits/stdout.txt"; then
+  same "stated_limits stdout.txt (C++ vs tests/golden/stated_limits)"
+else
+  echo "DIFFERENT  stated_limits stdout.txt (C++ vs tests/golden/stated_limits)"
+  status=1
+fi
+cargo test -q --manifest-path "$ROOT/Cargo.toml" --all-features --test stated_limits_sweep >/dev/null 2>&1 \
+  && same "stated_limits Rust vs tests/golden/stated_limits" \
+  || { echo "DIFFERENT  stated_limits Rust vs tests/golden/stated_limits"; status=1; }
+
 echo "== transformer"
 # The transformer building blocks and builders (cpp/qlayernorm.hpp,
 # cpp/qembedding.hpp, cpp/qpositional.hpp); tests/transformer_sweep.rs checks

@@ -66,9 +66,9 @@ pub struct QAdd {
     /// Zero point of the second input.
     pub input_b_zero_point: i8,
     /// Left shift applied to each input less its zero point, before rescaling:
-    /// head room for the multipliers. tinymind (C++)'s contract is `0..=23`
-    /// (the shifted value fits an `i32`); a negative one is treated as 0, and a
-    /// larger one saturates.
+    /// head room for the multipliers. Up to 23 the shifted value always fits an
+    /// `i32`; with a larger one it stops at the ends of the range, and a
+    /// negative one counts as 0.
     pub left_shift: i32,
     /// Q0.31 multiplier rescaling the first input to the common scale.
     pub input_a_multiplier: i32,

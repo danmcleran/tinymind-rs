@@ -387,14 +387,12 @@
 //! differ from it unless it is built with `TFLITE_SINGLE_ROUNDING=0`. A bias, an
 //! offset or a rescaled value that takes a layer's `i32` sum past its range does
 //! not wrap it: this module holds the sum at the end of the range, and so does
-//! tinymind (C++), except, at the commit this version is compared with
-//! (`9ec3eea`), in addition and subtraction, where such a sum is undefined
-//! there. Where the
-//! C++ would hit undefined behaviour (a shift out of its documented range), this
-//! port clamps the shift instead, so every function is total and none panics. A layer whose sums could
-//! overflow by their length alone does not compile: at most 65,793 products of an
-//! `i8` weight and an input per sum (fewer than 2^20 in a [`QDenseInt4`], at
-//! most 33,025 products of two `i8` inputs in a [`QBatchMatMul`]).
+//! tinymind (C++). Where the C++ would hit undefined behaviour (a shift out of
+//! its documented range), this port clamps the shift instead, so every function
+//! is total and none panics. A layer whose sums could overflow by their length
+//! alone does not compile: at most 65,793 products of an `i8` weight and an
+//! input per sum (fewer than 2^20 in a [`QDenseInt4`], at most 33,025 products
+//! of two `i8` inputs in a [`QBatchMatMul`]).
 
 pub(crate) mod add;
 pub(crate) mod anomaly;
@@ -1072,7 +1070,8 @@ pub(crate) fn one_over_one_plus_x(a: i32) -> i32 {
 pub struct QSoftmax {
     /// Q0.31 multiplier of `input_scale * beta`.
     pub input_multiplier: i32,
-    /// Left shift applied with the multiplier, `0..=31`.
+    /// Left shift applied with the multiplier, `0..=30`; one outside that range
+    /// counts as the nearest end of it.
     pub input_left_shift: i32,
     /// At most 0: a logit this far or further below the row's maximum gets
     /// probability 0.
@@ -1087,13 +1086,11 @@ impl QSoftmax {
         const { assert!(N > 0 && N < 512, "QSoftmax needs 1 to 511 logits per row") };
         const ACCUMULATION_INTEGER_BITS: i32 = 12;
 
-        // Out of its documented range the shift is clamped (the C++ would be
-        // undefined there). A difference that the shift takes out of `i32` is
-        // below -16 once multiplied (a normalized multiplier is at least 1/2),
-        // so its exponential rounds to 0 in Q12.19: it counts as below
+        // The shift is limited to the range in which `1 << shift` is positive.
+        // A difference that the shift takes out of `i32` counts as below
         // `diff_min`, which from `calibration::build_softmax` is never lower
         // than this limit.
-        let left_shift = self.input_left_shift.clamp(0, 31) as u32;
+        let left_shift = self.input_left_shift.clamp(0, 30) as u32;
         let diff_min = self.diff_min.max(-(i32::MAX >> left_shift));
         let exp_of = |diff: i32| {
             let scaled = saturating_rounding_doubling_high_mul(
