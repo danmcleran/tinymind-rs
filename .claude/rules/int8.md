@@ -1081,26 +1081,38 @@ Option<&[u16]>` (None = all; an index past the count is skipped, C++ UB).
 QConv2DPerChannel trains exactly as the pointwise type (same loop order as
 C++ QPointwiseBackward; unit test `pointwise_equals_1x1_convolution`).
 Plain loops with `get`/`zip` (total), not tuned (phase J times them).
-**Limits (2026-12-26, tinymind #436).** `Sums<V>`: `Direct` (the value type,
-as before; always for floats) or `Limited` (`i64`, stopped at the ends of the
-format). `deltas_fit` (one call: largest delta x largest weight scale against
-`delta_limits(taps)`) and `steps_fit` (one output channel: rate <= 1 and largest
-delta against `step_limit(pixels)`) choose; both give the same results where
-they hold, so a wrong "fits" is the only dangerous direction. Always limited:
-bias sums, steps, `step * inverse_input_scale`, `input_scale *
-inverse_weight_scale`, pool deltas, `add_deltas` (C++ `qAddDeltas`).
-`step_limit` refuses more than 2^24 output pixels at compile time (doctests in
-`train::step_limits`). Sweep: `limit` lines (random values of any size, plus
-Q8.8 and Q8.8r) and `edge` lines (every weight 127, deltas just small enough for
-1 to 6 taps or pixels), which exist because the random cases missed a layer
-passing too few taps. Kani: `train_direct_*_equal_limited_ones`, which alone
-catch a wrong `share`, a missing check of the deltas added to and the missing
-`+ 1` for rounding.
+**Limits (2026-12-26, tinymind #436; exact input deltas: `49b64ea`).** Weight
+steps: `Sums<V>`, `Direct` (the value type, as before; always for floats) or
+`Limited` (`i64`, stopped at the ends of the format). Input deltas: the loops in
+the value type (`add_scaled`), or `exact_deltas`, which visits each input, walks
+back to the outputs that read it (`output_of`, C++ `qTrainOutputOf`), sums in
+`i64` and limits once. #436 limited after every term, so 100 + 100 - 100 gave
+27.996 in Q8.8. In an exact sum `delta * weight_scale` is rounded as the format
+rounds it but may leave it, up to `tap_limit(taps)` = 2^62 / 128 / taps LSBs
+(only formats of few fractional bits get there: the sweep's Q28.4). `deltas_fit`
+(one call: largest delta x largest weight scale against `delta_limits(taps)`),
+`pool_deltas_fit` (only where windows overlap: `windows_per_input`) and
+`steps_fit` (one output channel: rate <= 1 and largest delta against
+`step_limit(pixels)`) choose; both ways give the same results where they hold, so
+a wrong "fits" is the only dangerous direction. Limited at each step, not summed:
+`step * inverse_input_scale`, `input_scale * inverse_weight_scale`, `add_deltas`
+(C++ `qAddDeltas`). Refused at compile time (doctests in `train::step_limits` and
+`train::sum_limits`): more than 2^24 output pixels, more than 2^55 weights per
+input, a pool window of 2^31 taps or more (C++ `PoolBackwardGeometry`). Sweep:
+`limit` lines (random values of any size, plus Q8.8 and Q8.8r), `edge` lines
+(every weight 127, deltas just small enough for 1 to 6 taps or pixels; the random
+cases missed a layer passing too few taps), `overlap` lines (pools whose windows
+share inputs) and `back` lines (sums that leave the format and return, printed
+raw, with pool deltas just past each check). 20 planted defects fail the sweep or
+the doctests. Kani: `train_direct_deltas_equal_exact_ones` and
+`train_direct_steps_equal_limited_ones`, which alone catch a wrong `share` for
+the layers, a missing check of the deltas added to and the missing `+ 1` for
+rounding; `train_exact_terms_fit`; `train_overlapping_pools_sum_exactly`.
 The training harnesses grew with the second path: dense 35 -> 106 s and 3.7 GB
 (now in kani.sh's LARGE_2), depthwise 129 -> 443 s and 11.7 GB with a channel
 list, so it runs with `None` now, as conv does.
 Checked by `tests/qtrain_sweep.rs` (golden from
-`scripts/cpp/qtrain_sweep.cpp`, 198 lines, ASan+UBSan clean, -O1 = -O3;
+`scripts/cpp/qtrain_sweep.cpp`, 1,179 lines, ASan+UBSan clean, -O1 = -O3;
 built with `-ffp-contract=off`: CI's g++ 15 defaults to x86-64-v3 with FMA
 and changed 47 float lines without it, 2026-12-02, reproduced in the
 `tinymind-ci` podman image; since tinymind #341 steps 1 and 2 also list
