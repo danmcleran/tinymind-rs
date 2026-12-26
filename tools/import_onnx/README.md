@@ -433,10 +433,10 @@ Two results differ from ONNX Runtime's by design:
 - `example_training.py`: writes `examples/common/on_device_training_*_model.rs`,
   the twelve trainable models of tinymind (C++)'s `examples/int8_on_device_training`
   (six methods, `f32` and Q12.20 deltas), from its digits model.
-- `example_train.py`: writes `tests/onnx_train/*.rs`, six trainable modules
+- `example_train.py`: writes `tests/onnx_train/*.rs`, seven trainable modules
   (`pools` in double and Q12.20, tinymind (C++)'s `onnx_digits_int8` model in
   float and Q12.20, its `tflite_digits_int8` model through the TFLite importer
-  in double, `mlp` in Q16.16) (`--rust`), or tinymind (C++)'s code
+  in double, `mlp` in Q16.16, a residual network in Q16.16) (`--rust`), or tinymind (C++)'s code
   generator's `train_<case>.hpp` for each (`--cpp`), which
   `scripts/cpp/onnx_train.cpp` runs.
 - `example_adapt.py`: writes `tests/onnx_adapt/*.rs`, five adaptive modules
@@ -487,12 +487,12 @@ Two results differ from ONNX Runtime's by design:
   traces the C++'s. Planted defects in the blob form (an addition's shifts
   swapped, a field read 4 bytes late, the palette table stride one short,
   nested weight dimensions reversed) each fail it.
-- `scripts/compare-with-cpp.sh` runs the six trainable cases through
+- `scripts/compare-with-cpp.sh` runs the seven trainable cases through
   tinymind (C++)'s own code generator with `trainable=`: four steps each of
   `forward`, the logits' deltas (drawn, or softmax cross-entropy) and
   `backward`, hashing the output, the whole delta scratch and every trained
   array after each step; `tests/onnx_train_golden.rs` runs the modules
-  written here and must print the same (`tests/golden/onnx_train/`). The six
+  written here and must print the same (`tests/golden/onnx_train/`). The seven
   modules are regenerated and compared. Planted defects in the trainable back
   end (a residual tensor's deltas overwritten instead of summed, the clamp
   mask dropped, a channel list missing its first entry, the softmax

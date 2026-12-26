@@ -80,7 +80,7 @@ fn offset_from(q: i32, zero_point: i32) -> f32 {
 /// (C++ `quantizeMultiplier`). Returns `(multiplier, shift)`: `shift < 0` for a
 /// ratio above 1, `shift > 0` below 1. A zero ratio gives `(0, 0)`.
 ///
-/// The shift always lies in `-31..=31`, the [`Requantizer`]'s contract. A ratio
+/// The shift always lies in `-31..=31`. A ratio
 /// below 2^-32 rounds every `i32` accumulator to 0 and comes back as `(0, 0)`;
 /// a ratio of 2^31 or more gets shift -31, which already saturates every
 /// non-zero accumulator. An infinite ratio gets the largest multiplier, with its

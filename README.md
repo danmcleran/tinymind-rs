@@ -745,9 +745,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   transposed, pooling and dense layers in 86 shapes that reach every kernel
   path, with fuzzed requantizers, weights, inputs and biases (any `i32`, so
   sums past the range too); its Rust half
-  then runs each layer again on the same bytes outside the C++ contract
-  (any multiplier and shift), where
-  the layers must still return a value, never panic. Two more cover the audio
+  then runs each layer again on the same bytes with any multiplier and shift,
+  where the layers must still return a value, never panic. Two more cover the audio
   front ends (the micro front end's windowing, FFT, filter bank, noise
   reduction, PCAN and log steps; the log-mel spectrogram and its MFCCs) and
   the post-processing that reads a model's output (SSD box decoding with
