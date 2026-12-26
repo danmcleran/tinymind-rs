@@ -63,6 +63,23 @@ static std::vector<int8_t> randTensor(const std::size_t n)
 // the end), and the requantizers' shifts show where a sum is held.
 static bool gLimit = false;
 
+// Set for the "shift" lines after them: requantizer shifts past both ends of
+// [-31, 31] too (defined since tinymind (C++) #437: past 31 to the right the
+// output is the zero point, past 31 to the left it is that of -31).
+static bool gShift = false;
+
+static int32_t wideShift(const uint32_t kind)
+{
+    switch (kind)
+    {
+    case 0: return INT32_MAX;
+    case 1: return INT32_MIN;
+    case 2: return 32 + static_cast<int32_t>(draw(8));
+    case 3: return -32 - static_cast<int32_t>(draw(8));
+    default: return 24 + static_cast<int32_t>(draw(8));
+    }
+}
+
 static int32_t randBias()
 {
     if (gLimit && draw(4) != 0)
@@ -92,7 +109,11 @@ static Rq randRq()
     Rq rq;
     rq.multiplier = static_cast<int32_t>((1u << 30) + (draw(1u << 24) << 6));
     const uint32_t kind = draw(8);
-    if (gLimit)
+    if (gShift)
+    {
+        rq.shift = wideShift(kind);
+    }
+    else if (gLimit)
     {
         rq.shift = 21 + static_cast<int32_t>(kind); // 21..28
     }
@@ -288,5 +309,15 @@ int main()
     conv<8, 8, 16, 3, 3, 2, 2, 8, 1, 1, 1, 1, 5, true, 32>("limit_8x8x16_k3s2_b5_filters");
     depthwise<6, 6, 4, 3, 3, 1, 1, 1, 1, 1, 1, 2, true, 4>("limit_6x6x4_b2");
     depthwise<5, 5, 130, 3, 3, 1, 1, 1, 1, 1, 1, 3, true, 5>("limit_5x5x130_b3_large");
+
+    // Shifts past the ends of [-31, 31].
+    gShift = true;
+    dense<16, 8, 3, true, 8>("shift_16x8_b3");
+    dense<17, 5, 3, false, 6>("shift_17x5_b3_tensor_s6");
+    dense<1100, 2, 2, true, 4>("shift_1100x2_b2_chunked");
+    conv<6, 6, 2, 3, 3, 1, 1, 4, 1, 1, 1, 1, 3, true, 8>("shift_6x6x2_k3_b3");
+    conv<8, 8, 16, 3, 3, 2, 2, 8, 1, 1, 1, 1, 5, true, 32>("shift_8x8x16_k3s2_b5_filters");
+    depthwise<6, 6, 4, 3, 3, 1, 1, 1, 1, 1, 1, 2, true, 4>("shift_6x6x4_b2");
+    depthwise<5, 5, 130, 3, 3, 1, 1, 1, 1, 1, 1, 3, true, 5>("shift_5x5x130_b3_large");
     return 0;
 }

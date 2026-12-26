@@ -12,8 +12,9 @@ use tinymind::int8::{QAvgPool2D, QConv2DGeneral, QConvTranspose2D, QMaxPool2D, R
 
 const TRIALS: usize = 3;
 
-/// The state, and the C++ `gLimit`: whether most biases lie near an end of `i32`.
-struct Lcg(u32, bool);
+/// The state; the C++ `gLimit`: whether most biases lie near an end of `i32`;
+/// and `gShift`: whether shifts lie past both ends of `-31..=31` too.
+struct Lcg(u32, bool, bool);
 
 impl Lcg {
     fn draw(&mut self, n: u32) -> u32 {
@@ -55,6 +56,11 @@ impl Lcg {
     fn requantizer(&mut self) -> Requantizer {
         let multiplier = ((1u32 << 30) + (self.draw(1 << 24) << 6)) as i32;
         let shift = match self.draw(8) {
+            0 if self.2 => i32::MAX,
+            1 if self.2 => i32::MIN,
+            2 if self.2 => 32 + self.draw(8) as i32,
+            3 if self.2 => -32 - self.draw(8) as i32,
+            _ if self.2 => 24 + self.draw(8) as i32,
             kind if self.1 => 21 + kind as i32,
             0 => self.draw(6) as i32 - 3,
             1 => 20 + self.draw(12) as i32,
@@ -218,7 +224,7 @@ macro_rules! pools {
 
 /// Write the sweep's report (tests/golden/conv_general/stdout.txt).
 pub fn run(out: &mut impl Write) {
-    let mut rng = Lcg(0x5EED_0021, false);
+    let mut rng = Lcg(0x5EED_0021, false, false);
 
     //                                     H   W  C  KH KW SH SW  F  PT PB PL PR DH DW  G
     general!(
@@ -447,4 +453,69 @@ pub fn run(out: &mut impl Write) {
     );
     transpose!(rng, out, "limit_k3s2p1", 3, 3, 2, 3, 3, 2, 2, 3, 1, 1, 5, 5);
     transpose!(rng, out, "limit_k3s1p1", 5, 5, 8, 3, 3, 1, 1, 4, 1, 1, 5, 5);
+
+    // Shifts past the ends of `-31..=31`.
+    rng.2 = true;
+    general!(
+        rng,
+        out,
+        "shift_dilated2",
+        9,
+        9,
+        3,
+        3,
+        3,
+        1,
+        1,
+        4,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1
+    );
+    general!(
+        rng,
+        out,
+        "shift_dilated_depthwise",
+        7,
+        7,
+        4,
+        3,
+        3,
+        1,
+        1,
+        4,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        4
+    );
+    general!(
+        rng,
+        out,
+        "shift_groups3_strided",
+        8,
+        8,
+        6,
+        2,
+        2,
+        3,
+        2,
+        9,
+        1,
+        2,
+        0,
+        1,
+        3,
+        1,
+        3
+    );
+    transpose!(rng, out, "shift_k3s2p1", 3, 3, 2, 3, 3, 2, 2, 3, 1, 1, 5, 5);
+    transpose!(rng, out, "shift_k3s1p1", 5, 5, 8, 3, 3, 1, 1, 4, 1, 1, 5, 5);
 }

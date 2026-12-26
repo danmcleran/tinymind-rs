@@ -73,3 +73,24 @@ depthwise limit_6x6x4_b2 2 packed=0x64371148 hash=0xABA24525
 depthwise limit_5x5x130_b3_large 0 packed=0xD8808EC5 hash=0x55880A85
 depthwise limit_5x5x130_b3_large 1 packed=0xA32BC414 hash=0xA47CA11D
 depthwise limit_5x5x130_b3_large 2 packed=0x36F230F4 hash=0x040481B0
+dense shift_16x8_b3 0 packed=0xB6642F42 hash=0xBF43B36C
+dense shift_16x8_b3 1 packed=0x6AD14DDB hash=0x624F9115
+dense shift_16x8_b3 2 packed=0xF440C2C3 hash=0x56652623
+dense shift_17x5_b3_tensor_s6 0 packed=0x18D7CC02 hash=0x44A6AB07
+dense shift_17x5_b3_tensor_s6 1 packed=0x3D118D1C hash=0x7003EDAA
+dense shift_17x5_b3_tensor_s6 2 packed=0x190A3302 hash=0x375274DE
+dense shift_1100x2_b2_chunked 0 packed=0x128FA61C hash=0x75802F95
+dense shift_1100x2_b2_chunked 1 packed=0xEF7A27DA hash=0xE26C4AAF
+dense shift_1100x2_b2_chunked 2 packed=0xE67A0C92 hash=0xB52C6547
+conv shift_6x6x2_k3_b3 0 whole=1 packed=0x9AD8021D hash=0x9B6B66E5
+conv shift_6x6x2_k3_b3 1 whole=1 packed=0xCAE6276E hash=0xE7FF9695
+conv shift_6x6x2_k3_b3 2 whole=1 packed=0x5AF6F249 hash=0x81A4E3DD
+conv shift_8x8x16_k3s2_b5_filters 0 whole=0 packed=0xB451D0D5 hash=0x59D59445
+conv shift_8x8x16_k3s2_b5_filters 1 whole=0 packed=0xB342A329 hash=0xDACD1685
+conv shift_8x8x16_k3s2_b5_filters 2 whole=0 packed=0x6153724A hash=0x0F164EE8
+depthwise shift_6x6x4_b2 0 packed=0x0DA480C0 hash=0x13CBD1E6
+depthwise shift_6x6x4_b2 1 packed=0xBB8DE5BE hash=0xDCCF5A91
+depthwise shift_6x6x4_b2 2 packed=0x6AA1BF7F hash=0x8C9A09ED
+depthwise shift_5x5x130_b3_large 0 packed=0x4C05F3C3 hash=0x3DBF0A3B
+depthwise shift_5x5x130_b3_large 1 packed=0x3738DB6A hash=0x99ACFA89
+depthwise shift_5x5x130_b3_large 2 packed=0xB903F451 hash=0xF53A17A5

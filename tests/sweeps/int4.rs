@@ -20,8 +20,9 @@ pub trait Quantize {
 
 const TRIALS: usize = 3;
 
-/// The state, and the C++ `gLimit`: whether most biases lie near an end of `i32`.
-struct Lcg(u32, bool);
+/// The state; the C++ `gLimit`: whether most biases lie near an end of `i32`;
+/// and `gShift`: whether shifts lie past both ends of `-31..=31` too.
+struct Lcg(u32, bool, bool);
 
 impl Lcg {
     fn draw(&mut self, n: u32) -> u32 {
@@ -67,6 +68,11 @@ impl Lcg {
     fn requantizer(&mut self) -> Requantizer {
         let multiplier = ((1u32 << 30) + (self.draw(1 << 24) << 6)) as i32;
         let shift = match self.draw(8) {
+            0 if self.2 => i32::MAX,
+            1 if self.2 => i32::MIN,
+            2 if self.2 => 32 + self.draw(8) as i32,
+            3 if self.2 => -32 - self.draw(8) as i32,
+            _ if self.2 => 24 + self.draw(8) as i32,
             kind if self.1 => 21 + kind as i32,
             0 => self.draw(6) as i32 - 3,
             1 => 20 + self.draw(12) as i32,
@@ -312,7 +318,7 @@ fn quantize(out: &mut impl Write, rng: &mut Lcg, cal: &mut impl Quantize) {
 
 /// The whole sweep, in the golden's order.
 pub fn run(out: &mut impl Write, cal: &mut impl Quantize) {
-    let rng = &mut Lcg(0x5EED_0004, false);
+    let rng = &mut Lcg(0x5EED_0004, false, false);
     dense::<1, 1, 1>(out, rng, "1x1");
     dense::<3, 2, 3>(out, rng, "3x2");
     dense::<7, 5, 18>(out, rng, "7x5");
@@ -340,4 +346,14 @@ pub fn run(out: &mut impl Write, cal: &mut impl Quantize) {
     conv::<5, 6, 15, 3, 3, 2, 1, 8, 1, 1, 1, 0, 3, 5, 540>(out, rng, "limit-packed-rows-odd");
     depthwise::<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1, 6, 5, 14>(out, rng, "limit-3x3-pad");
     depthwise::<8, 8, 40, 5, 6, 2, 2, 2, 2, 3, 2, 4, 4, 600>(out, rng, "limit-large-strided");
+
+    // Shifts past the ends of `-31..=31`.
+    rng.2 = true;
+    dense::<7, 5, 18>(out, rng, "shift-7x5");
+    dense::<33, 10, 165>(out, rng, "shift-33x10");
+    conv::<5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1, 5, 6, 54>(out, rng, "shift-unpack-3x3-pad");
+    conv::<6, 6, 8, 3, 3, 1, 1, 16, 1, 1, 1, 1, 6, 6, 576>(out, rng, "shift-packed-patch");
+    conv::<5, 6, 15, 3, 3, 2, 1, 8, 1, 1, 1, 0, 3, 5, 540>(out, rng, "shift-packed-rows-odd");
+    depthwise::<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1, 6, 5, 14>(out, rng, "shift-3x3-pad");
+    depthwise::<8, 8, 40, 5, 6, 2, 2, 2, 2, 3, 2, 4, 4, 600>(out, rng, "shift-large-strided");
 }

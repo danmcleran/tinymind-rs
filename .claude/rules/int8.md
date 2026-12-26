@@ -1904,6 +1904,19 @@ the rest: the borrow checker rules out `QRFFT1D`'s overlapping buffers, states
 and caches have only constructors that start empty, `QArgMax` writes `i8` and
 checks its axis at compile time, and the PINN bridge is not ported. The C++
 before #435 crashes on the sweep's first unknown token.
+Requantizer shifts past 31 (tinymind #437, 2026-12-26), same sweep, `rq` lines: a
+right shift above 31 gives 0 (it counted as 31: +-1 on large values, 57 of the
+200 lines). The C++ tests a layer's shifts once per `forward`
+(`needsExactForward`), because a test per output cost it up to 8%; here the check
+is in `multiply_by_quantized_multiplier`, only on the path that is not
+`one_rounding`, where it replaces the `min(31)` that inlining used to keep. The
+`shift` lines at the end of the conv, conv_general, int4 and palette sweeps
+compare every weight layer, with biases near the ends of `i32`, without which
+31 and 0 give the same output. The old rule fails all five sweeps. The 64-bit `int16x8::Requantizer` has its own range
+(-14..=47) and did not change. `requantizer_never_panics` proves the 0 (6 s); do
+not add "below -31 equals -31" to it: comparing two multiplications ran past
+6 minutes. From tinymind #438 (weight files) nothing applies: no weight-file
+loader is ported, and `build_add_params` has no shift parameter.
 
 Host-built values, same file, same day: `QReconstructionError`'s multiplier,
 `QSoftmax`'s shift, the temporal combiner's features and zero points,

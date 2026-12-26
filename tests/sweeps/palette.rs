@@ -14,8 +14,9 @@ use tinymind::int8::{
 
 const TRIALS: usize = 3;
 
-/// The state, and the C++ `gLimit`: whether most biases lie near an end of `i32`.
-struct Lcg(u32, bool);
+/// The state; the C++ `gLimit`: whether most biases lie near an end of `i32`;
+/// and `gShift`: whether shifts lie past both ends of `-31..=31` too.
+struct Lcg(u32, bool, bool);
 
 impl Lcg {
     fn draw(&mut self, n: u32) -> u32 {
@@ -57,6 +58,11 @@ impl Lcg {
     fn requantizer(&mut self) -> Requantizer {
         let multiplier = ((1u32 << 30) + (self.draw(1 << 24) << 6)) as i32;
         let shift = match self.draw(8) {
+            0 if self.2 => i32::MAX,
+            1 if self.2 => i32::MIN,
+            2 if self.2 => 32 + self.draw(8) as i32,
+            3 if self.2 => -32 - self.draw(8) as i32,
+            _ if self.2 => 24 + self.draw(8) as i32,
             kind if self.1 => 21 + kind as i32,
             0 => self.draw(6) as i32 - 3,
             1 => 20 + self.draw(12) as i32,
@@ -251,7 +257,7 @@ macro_rules! depthwise {
 
 /// Write the sweep's report (tests/golden/palette/stdout.txt).
 pub fn run(out: &mut impl Write) {
-    let mut rng = Lcg(0x5EED_0023, false);
+    let mut rng = Lcg(0x5EED_0023, false, false);
 
     //                                       IN  OUT BITS PC    STRIDE
     dense!(rng, out, "3x2_b1", 3, 2, 1, true, 2);
@@ -497,6 +503,90 @@ pub fn run(out: &mut impl Write) {
         rng,
         out,
         "limit_5x5x130_b3_large",
+        5,
+        5,
+        130,
+        3,
+        3,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        3,
+        true,
+        5
+    );
+
+    // Shifts past the ends of `-31..=31`.
+    rng.2 = true;
+    dense!(rng, out, "shift_16x8_b3", 16, 8, 3, true, 8);
+    dense!(rng, out, "shift_17x5_b3_tensor_s6", 17, 5, 3, false, 6);
+    dense!(rng, out, "shift_1100x2_b2_chunked", 1100, 2, 2, true, 4);
+    conv!(
+        rng,
+        out,
+        "shift_6x6x2_k3_b3",
+        6,
+        6,
+        2,
+        3,
+        3,
+        1,
+        1,
+        4,
+        1,
+        1,
+        1,
+        1,
+        3,
+        true,
+        8
+    );
+    conv!(
+        rng,
+        out,
+        "shift_8x8x16_k3s2_b5_filters",
+        8,
+        8,
+        16,
+        3,
+        3,
+        2,
+        2,
+        8,
+        1,
+        1,
+        1,
+        1,
+        5,
+        true,
+        32
+    );
+    depthwise!(
+        rng,
+        out,
+        "shift_6x6x4_b2",
+        6,
+        6,
+        4,
+        3,
+        3,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        true,
+        4
+    );
+    depthwise!(
+        rng,
+        out,
+        "shift_5x5x130_b3_large",
         5,
         5,
         130,
