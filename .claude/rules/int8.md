@@ -32,6 +32,8 @@ paths:
   - "tests/bridge_sweep.rs"
   - "tests/host_values_sweep.rs"
   - "scripts/cpp/host_values_sweep.cpp"
+  - "tests/stated_limits_sweep.rs"
+  - "scripts/cpp/stated_limits_sweep.cpp"
   - "scripts/cpp/bridge_sweep.cpp"
   - "examples/mixed_precision_mlp_int8_qformat.rs"
   - "examples/common/mixed_precision_driver.rs"
@@ -1874,6 +1876,16 @@ and `offset_from` now. Beyond the C++, whose subtraction still overflows there:
 the activation tables (`buildQLUT16` too) and the detection tables and score
 threshold take any zero point (unit tests `zero_points_at_the_ends_of_i32`).
 The C++ before #434 trips UBSan (`float-cast-overflow`) all over the sweep.
+
+Limits the C++ headers stated and nothing enforced (tinymind #435, 2026-12-26):
+`tests/stated_limits_sweep.rs`. On 0.5.0 it differs on 37 embeddings (unknown
+tokens left their rows; now the code for 0 and `false`), 15 softmaxes (shift
+limit 31, now 30) and 31 scales (`build_softmax` gave a negative left shift;
+outputs equal). `QAdd`/`QSub` matched already on all 400. Nothing to port for
+the rest: the borrow checker rules out `QRFFT1D`'s overlapping buffers, states
+and caches have only constructors that start empty, `QArgMax` writes `i8` and
+checks its axis at compile time, and the PINN bridge is not ported. The C++
+before #435 crashes on the sweep's first unknown token.
 
 Host-built values, same file, same day: `QReconstructionError`'s multiplier,
 `QSoftmax`'s shift, the temporal combiner's features and zero points,

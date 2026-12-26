@@ -841,6 +841,10 @@ the int8 quantization tiers, SIMD backends, and so on.
   converted to cannot hold: large values, infinities, NaNs, scales of 0 and
   zero points anywhere in the `i32` range. Each result is the nearest value
   the integer holds.
+- `tests/stated_limits_sweep.rs` checks the layers against tinymind (C++)'s on
+  what they once asked their callers to avoid: token ids outside an
+  embedding's vocabulary, additions and subtractions with any shift and
+  multiplier, and the int8 softmax with any shift, radius and input scale.
 - `tests/transformer_examples_golden.rs` checks the six transformer
   examples' three outputs each (report, CSV, golden dump) against
   `tests/golden/<example>/`.
@@ -1154,7 +1158,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, elman_vowels, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, vibration_faults, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_autoencoder_digits_int8, tflite_eegnet_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (438 checks today, including
+  example does, runs both sides, and compares every output file (440 checks today, including
   that `data/iris.data`, `data/optdigits.*`, `data/ae.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

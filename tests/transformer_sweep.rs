@@ -221,7 +221,7 @@ fn embedding<const V: usize, const E: usize>(rng: &mut Rng, cases: usize, out: &
         let len = rng.draw(13) as usize;
         let tokens: Vec<i32> = (0..len).map(|_| rng.draw(V as u32) as i32).collect();
         let mut output = [[0i8; E]; 12];
-        emb.forward(&tokens, &mut output);
+        assert!(emb.forward(&tokens, &mut output));
         let mut h = Hash::new();
         for &y in output.iter().flatten() {
             h.add_i8(y);
@@ -365,16 +365,17 @@ fn transformer_blocks_match_cpp() {
     assert_eq!(out.lines().count(), golden.lines().count());
 }
 
-/// A token outside the table (undefined behaviour in the C++) leaves its row
-/// as it was; the rows around it are still written.
+/// A token outside the table gets the code for 0 and makes `forward` return
+/// false; the rows around it are still written.
 #[test]
-fn out_of_range_tokens_leave_their_rows() {
+fn out_of_range_tokens_get_the_code_for_zero() {
     let table = [[1i8, 2], [3, 4]];
     let emb = QEmbedding {
         table: &table,
         requantizer: None,
     };
     let mut output = [[9i8; 2]; 4];
-    emb.forward(&[1, -1, 2, 0], &mut output);
-    assert_eq!(output, [[3, 4], [9, 9], [9, 9], [1, 2]]);
+    assert!(!emb.forward(&[1, -1, 2, 0], &mut output));
+    assert_eq!(output, [[3, 4], [0, 0], [0, 0], [1, 2]]);
+    assert!(emb.forward(&[1, 0], &mut output));
 }

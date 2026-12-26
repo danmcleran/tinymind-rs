@@ -291,7 +291,8 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         }
         {
             let mut emb = [[0i8; E]; 1];
-            qembed.forward(&[token as i32], &mut emb);
+            let known = qembed.forward(&[token as i32], &mut emb);
+            assert!(known, "a token outside the vocabulary");
             let mut x = [[0i8; E]; 1];
             q_posadd.forward(&emb[0], &q_pos[t], &mut x[0]);
             let mut ln1 = [[0i8; E]; 1];

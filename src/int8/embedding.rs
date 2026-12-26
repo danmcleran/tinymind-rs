@@ -19,14 +19,33 @@ pub struct QEmbedding<'a, const VOCAB: usize, const DIM: usize> {
 
 impl<const VOCAB: usize, const DIM: usize> QEmbedding<'_, VOCAB, DIM> {
     /// Write the embedding of `tokens[t]` into `output[t]`, for as many
-    /// tokens as both slices hold. A token outside `0..VOCAB` (undefined
-    /// behaviour in the C++, which does not check) leaves its row unwritten.
-    pub fn forward(&self, tokens: &[i32], output: &mut [[i8; DIM]]) {
+    /// tokens as both slices hold, and return whether every one of them was
+    /// in `0..VOCAB`. One that is not names no row of the table: its output
+    /// row is filled with the code for 0 (the requantizer's zero point, or 0
+    /// without one), and the other tokens are looked up as usual.
+    ///
+    /// ```
+    /// use tinymind::int8::QEmbedding;
+    ///
+    /// let table = [[1i8, 2], [3, 4]];
+    /// let embedding = QEmbedding { table: &table, requantizer: None };
+    /// let mut rows = [[0i8; 2]; 3];
+    /// assert!(embedding.forward(&[1, 0, 1], &mut rows));
+    /// assert_eq!(rows, [[3, 4], [1, 2], [3, 4]]);
+    /// // The vocabulary holds two tokens, so 2 is not one of them.
+    /// assert!(!embedding.forward(&[1, 2, 0], &mut rows));
+    /// assert_eq!(rows, [[3, 4], [0, 0], [1, 2]]);
+    /// ```
+    pub fn forward(&self, tokens: &[i32], output: &mut [[i8; DIM]]) -> bool {
+        let zero = self.requantizer.as_ref().map_or(0, |rq| rq.zero_point);
+        let mut known = true;
         for (&token, out) in tokens.iter().zip(output.iter_mut()) {
             let Some(row) = usize::try_from(token)
                 .ok()
                 .and_then(|id| self.table.get(id))
             else {
+                *out = [zero; DIM];
+                known = false;
                 continue;
             };
             match &self.requantizer {
@@ -38,6 +57,7 @@ impl<const VOCAB: usize, const DIM: usize> QEmbedding<'_, VOCAB, DIM> {
                 None => *out = *row,
             }
         }
+        known
     }
 }
 
