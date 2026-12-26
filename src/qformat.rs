@@ -599,14 +599,21 @@ macro_rules! impl_qvalue {
                 }
             }
 
+            /// `self * rhs` in LSBs, rounded as `*` rounds it but not wrapped: it
+            /// may be past the format.
+            #[inline(always)]
+            pub(crate) fn product_rounded(self, rhs: Self) -> i64 {
+                let () = Self::FORMAT_OK;
+                let half: $wide = if $round_up { 1 << (FRAC - 1) } else { 0 };
+                let product = <$wide>::from(self.0) * <$wide>::from(rhs.0);
+                i64::from((product + half) >> FRAC)
+            }
+
             /// `self * rhs`, rounded as `*` rounds it and then limited to the
             /// format instead of wrapped.
             #[inline(always)]
             fn product_limited(self, rhs: Self) -> Self {
-                let () = Self::FORMAT_OK;
-                let half: $wide = if $round_up { 1 << (FRAC - 1) } else { 0 };
-                let product = <$wide>::from(self.0) * <$wide>::from(rhs.0);
-                Self::limited(i64::from((product + half) >> FRAC))
+                Self::limited(self.product_rounded(rhs))
             }
 
             /// `self + rate * gradient`, the product rounded to nearest (as in

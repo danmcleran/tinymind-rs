@@ -8,7 +8,9 @@
 // accumulate, biases, then the weights of all, two or one channel) in f64,
 // f32, Q16.16 and Q12.20 with rounded products. The "limit" cases run them in
 // those two Q formats and in Q8.8 (floored and rounded) on values of any size,
-// where sums, products and steps pass the ends of the format.
+// where sums, products and steps pass the ends of the format; the "overlap"
+// cases do it with pools whose windows share inputs, and the "back" cases take
+// sums out of the format and back into it.
 
 mod common;
 
@@ -28,6 +30,7 @@ const GOLDEN: &str = include_str!("golden/qtrain/stdout.txt");
 
 type Q12R = QValueRoundUp<i32, 20>;
 type Q8R = QValueRoundUp<i16, 8>;
+type Q28 = QValue<i32, 4>;
 
 struct Lcg(u32);
 
@@ -131,6 +134,7 @@ impl_val_q!(Q16_16, i32, "q16.16");
 impl_val_q!(Q12R, i32, "q12.20r");
 impl_val_q!(Q8_8, i16, "q8.8");
 impl_val_q!(Q8R, i16, "q8.8r");
+impl_val_q!(Q28, i32, "q28.4");
 
 fn hash_values<V: Val>(v: &[V]) -> u64 {
     let mut f = Fnv::new();
@@ -733,6 +737,127 @@ macro_rules! run_edges {
     }};
 }
 
+/// Pools whose windows share inputs, as the C++ `runOverlaps`.
+fn run_overlaps<V: Val>(out: &mut String, round: u32) {
+    let round = (true, round);
+    run_max_pool::<V, 4, 5, 2, 3, 4, 2, 2, 1, 1, 0, 0, 0, 0>(
+        out,
+        "max4x5x2_k2s1",
+        round,
+        0x7124_A00E,
+    );
+    run_max_pool::<V, 6, 7, 2, 3, 2, 3, 4, 2, 3, 1, 1, 1, 1>(
+        out,
+        "max6x7x2_k3x4s2x3p1",
+        round,
+        0x7124_A00F,
+    );
+    run_avg_pool::<V, 4, 5, 2, 24>(out, "avg4x5x2_k2s1", round, 0x7124_A010, &|d, i, a| {
+        QAvgPool2D::<2, 2, 1, 1>::input_deltas(&shaped::<V, 2, 4, 3, 24>(d), i, a)
+    });
+    run_avg_pool::<V, 6, 7, 2, 12>(
+        out,
+        "avg6x7x2_k3x4s2x3p1",
+        round,
+        0x7124_A011,
+        &|d, i, a| {
+            QAvgPool2D::<3, 4, 2, 3, 1, 1, 1, 1>::input_deltas(&shaped::<V, 2, 2, 3, 12>(d), i, a)
+        },
+    );
+    run_avg_pool::<V, 1, 5, 1, 3>(out, "avg1x5x1_k1x3s1", round, 0x7124_A012, &|d, i, a| {
+        QAvgPool2D::<1, 3, 1, 1>::input_deltas(&shaped::<V, 1, 3, 1, 3>(d), i, a)
+    });
+}
+
+/// One input under three taps whose deltas take the sum out of the format and
+/// back, as the C++ `runBacks`: written, then added to the largest value.
+macro_rules! run_backs {
+    ($out:expr, $v:ty) => {{
+        type V = $v;
+        let raw = |r: i64| V::from_raw(r.try_into().unwrap());
+        let largest = i64::from(V::from_f64_trunc(1e30).raw());
+        let (smallest, one) = (-largest - 1, i64::from(V::ONE.raw()));
+        let large = largest / 4 * 3;
+        let (back, ends) = ([large, large, -large], [smallest, smallest / 2, 1]);
+        let bounded = [smallest, smallest / 11, 1];
+        let (same, mixed) = ([1i8, 1, 1], [1i8, -1, 1]);
+        let mut show = |name: &str, once: &[V], twice: &[V]| {
+            write!($out, "back {name} {}", V::NAME).unwrap();
+            once.iter()
+                .for_each(|v| write!($out, " {}", v.raw()).unwrap());
+            write!($out, " +").unwrap();
+            twice
+                .iter()
+                .for_each(|v| write!($out, " {}", v.raw()).unwrap());
+            writeln!($out).unwrap();
+        };
+        for (name, d, scale, w) in [
+            ("dense", back, one, same),
+            ("dense_scaled", back, 2 * one, mixed),
+            ("dense_ends", ends, smallest, mixed),
+            ("dense_extremes", ends, smallest, [-128, 127, 127]),
+            ("dense_bounded", bounded, smallest, mixed),
+        ] {
+            let s = [raw(scale); 3];
+            let scales = QTrainScales {
+                input_scale: s[0],
+                inverse_input_scale: s[0],
+                weight_scales: &s,
+                inverse_weight_scales: &s,
+            };
+            let (w, d) = (w.map(|w| [w]), d.map(raw));
+            let (mut once, mut twice) = ([V::ZERO], [raw(largest)]);
+            QDense::<1, 3>::input_deltas(&w, &scales, &d, &mut once, false);
+            QDense::<1, 3>::input_deltas(&w, &scales, &d, &mut twice, true);
+            show(name, &once, &twice);
+        }
+        for (depthwise, name, d, scale, w) in [
+            (false, "conv", back, one, same),
+            (false, "conv_ends", ends, smallest, mixed),
+            (false, "conv_bounded", bounded, smallest, mixed),
+            (true, "dw", back, one, same),
+            (true, "dw_ends", ends, smallest, mixed),
+            (true, "dw_bounded", bounded, smallest, mixed),
+        ] {
+            let s = [raw(scale)];
+            let scales = QTrainScales {
+                input_scale: s[0],
+                inverse_input_scale: s[0],
+                weight_scales: &s,
+                inverse_weight_scales: &s,
+            };
+            let d = [d.map(|d| [raw(d)])];
+            let (mut once, mut twice) = ([[[V::ZERO]; 5]], [[[raw(largest)]; 5]]);
+            if depthwise {
+                type Dw = QDepthwiseConv2D<'static, 1, 1, 3>;
+                Dw::input_deltas(&[[w]], &scales, &d, &mut once, false);
+                Dw::input_deltas(&[[w]], &scales, &d, &mut twice, true);
+            } else {
+                type Conv = QConv2DPerChannel<'static, 1, 1, 3, 1>;
+                let w = [[w.map(|w| [w])]];
+                Conv::input_deltas(&w, &scales, &d, &mut once, false);
+                Conv::input_deltas(&w, &scales, &d, &mut twice, true);
+            }
+            show(name, once.flat(), twice.flat());
+        }
+        let (input, output) = ([[[0i8], [0], [5], [0], [0]]], [[[5i8]; 3]]);
+        for size in [largest / 100, largest / 10 * 3, largest / 5 * 3, large] {
+            let d = [[size, size, -size].map(|d| [raw(d)])];
+            for half in 1..=2 {
+                let start = [[[raw(largest / half)]; 5]];
+                let (mut once, mut twice) = ([[[V::ZERO]; 5]], start);
+                QMaxPool2D::<1, 3, 1, 1>::input_deltas(&input, &output, &d, &mut once, false);
+                QMaxPool2D::<1, 3, 1, 1>::input_deltas(&input, &output, &d, &mut twice, true);
+                show("max", once.flat(), twice.flat());
+                twice = start;
+                QAvgPool2D::<1, 3, 1, 1>::input_deltas(&d, &mut once, false);
+                QAvgPool2D::<1, 3, 1, 1>::input_deltas(&d, &mut twice, true);
+                show("avg", once.flat(), twice.flat());
+            }
+        }
+    }};
+}
+
 /// Adding deltas to deltas (`add_deltas`, C++ `qAddDeltas`).
 fn run_add_deltas<V: Val>(out: &mut String, limit: bool, seed: u32) {
     let mut rng = Lcg(seed);
@@ -832,6 +957,18 @@ fn sweep() -> String {
     run_edges!(&mut out, Q12R);
     run_edges!(&mut out, Q8_8);
     run_edges!(&mut out, Q8R);
+    out.push_str("overlap\n");
+    for round in 0..3 {
+        run_overlaps::<Q16_16>(&mut out, 0x1000 * (4 * round + 1));
+        run_overlaps::<Q12R>(&mut out, 0x1000 * (4 * round + 2));
+        run_overlaps::<Q8_8>(&mut out, 0x1000 * (4 * round + 3));
+        run_overlaps::<Q8R>(&mut out, 0x1000 * (4 * round + 4));
+    }
+    run_backs!(&mut out, Q16_16);
+    run_backs!(&mut out, Q12R);
+    run_backs!(&mut out, Q8_8);
+    run_backs!(&mut out, Q8R);
+    run_backs!(&mut out, Q28);
     out
 }
 

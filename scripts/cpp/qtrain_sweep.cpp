@@ -14,7 +14,9 @@
 // RoundUpPolicy, Q8.8 and Q8.8 with RoundUpPolicy on deltas, scales and
 // learning rates of any size, where sums, products and steps pass the ends of
 // the format. They are held there (since tinymind (C++) #436), as are the sums
-// of qAddDeltas.
+// of qAddDeltas. A layer's input delta is limited once, at the end of its sum:
+// the "overlap" cases do the same with pools whose windows share inputs, and
+// the "back" cases take sums out of the format and back into it.
 // Values print as bit patterns (raw words for QValues); arrays as FNV-1a
 // hashes of those bits. Output: tests/golden/qtrain/stdout.txt.
 
@@ -33,6 +35,7 @@ namespace
     typedef tinymind::QValue<12, 20, true, tinymind::RoundUpPolicy> Q12R;
     typedef tinymind::QValue<8, 8, true> Q8;
     typedef tinymind::QValue<8, 8, true, tinymind::RoundUpPolicy> Q8R;
+    typedef tinymind::QValue<28, 4, true> Q28;
 
     // Set for the "limit" cases.
     bool gLimit = false;
@@ -161,6 +164,12 @@ namespace
     struct Traits<Q8R> : QTraits<Q8R>
     {
         static const char* name() { return "q8.8r"; }
+    };
+
+    template<>
+    struct Traits<Q28> : QTraits<Q28>
+    {
+        static const char* name() { return "q28.4"; }
     };
 
     template<typename V>
@@ -588,6 +597,114 @@ namespace
         runAvgPool<V, 3, 3, 2, 1, 1, 1, 1, 0, 0, 0, 0>("avg3x3x2_k1", 0x7124A00Du);
     }
 
+    // Pools whose windows share inputs: up to 4 windows an input at stride 1,
+    // up to 4 at strides 2x3 with padding, and 3 of 1x3.
+    template<typename V>
+    void runOverlaps(const uint32_t round)
+    {
+        runMaxPool<V, 4, 5, 2, 2, 2, 1, 1, 0, 0, 0, 0>("max4x5x2_k2s1", 0x7124A00Eu + round);
+        runMaxPool<V, 6, 7, 2, 3, 4, 2, 3, 1, 1, 1, 1>("max6x7x2_k3x4s2x3p1", 0x7124A00Fu + round);
+        runAvgPool<V, 4, 5, 2, 2, 2, 1, 1, 0, 0, 0, 0>("avg4x5x2_k2s1", 0x7124A010u + round);
+        runAvgPool<V, 6, 7, 2, 3, 4, 2, 3, 1, 1, 1, 1>("avg6x7x2_k3x4s2x3p1", 0x7124A011u + round);
+        runAvgPool<V, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0>("avg1x5x1_k1x3s1", 0x7124A012u + round);
+    }
+
+    template<typename V>
+    void printBack(const char* name, const std::vector<V>& once, const std::vector<V>& twice)
+    {
+        std::printf("back %s %s", name, Traits<V>::name());
+        for (const V& v : once)
+        {
+            std::printf(" %d", static_cast<int>(v.getValue()));
+        }
+        std::printf(" +");
+        for (const V& v : twice)
+        {
+            std::printf(" %d", static_cast<int>(v.getValue()));
+        }
+        std::printf("\n");
+    }
+
+    // One input under three taps whose deltas take the sum out of the format
+    // and back: written, then added to the largest value.
+    template<typename Backward, typename V>
+    void runBack(const char* name, const int64_t (&raw)[3], const int64_t scaleRaw, const int8_t (&weights)[3],
+                 const std::size_t weightCount, const std::size_t inputCount)
+    {
+        typedef typename V::FullWidthFieldType Field;
+        const std::vector<V> weightScales(3, V(static_cast<Field>(scaleRaw)));
+        tinymind::QTrainScales<V> scales;
+        scales.inputScale = weightScales[0];
+        scales.inverseInputScale = weightScales[0];
+        scales.weightScales = weightScales.data();
+        scales.inverseWeightScales = weightScales.data();
+        const std::vector<int8_t> w(weights, weights + weightCount);
+        const std::vector<V> deltas = {V(static_cast<Field>(raw[0])), V(static_cast<Field>(raw[1])),
+                                       V(static_cast<Field>(raw[2]))};
+        std::vector<V> once(inputCount);
+        Backward::inputDeltas(w.data(), scales, deltas.data(), once.data());
+        std::vector<V> twice(inputCount, V(static_cast<Field>(V::QFormatMaxValue())));
+        Backward::inputDeltas(w.data(), scales, deltas.data(), twice.data(), true);
+        printBack(name, once, twice);
+    }
+
+    template<typename V>
+    void runBacks()
+    {
+        using namespace tinymind;
+        typedef typename V::FullWidthFieldType Field;
+        const int64_t largest = V::QFormatMaxValue();
+        const int64_t smallest = V::QFormatMinValue();
+        const int64_t one = static_cast<int64_t>(1) << V::NumberOfFractionalBits;
+        const int64_t large = largest / 4 * 3;
+        const int64_t back[3] = {large, large, -large};
+        const int64_t ends[3] = {smallest, smallest / 2, 1};
+        const int64_t bounded[3] = {smallest, smallest / 11, 1};
+        const int8_t same[3] = {1, 1, 1};
+        const int8_t mixed[3] = {1, -1, 1};
+        const int8_t extremes[3] = {-128, 127, 127};
+        // The sum passes the end; then the scaled deltas do; then they are as
+        // large as deltas and scales can make them, which in Q28.4 is as far
+        // as one may go in the int64 sum ("bounded": both, but only just the
+        // second).
+        runBack<QPointwiseBackward<V, 1, 1, 3>, V>("dense", back, one, same, 3, 1);
+        runBack<QPointwiseBackward<V, 1, 1, 3>, V>("dense_scaled", back, 2 * one, mixed, 3, 1);
+        runBack<QPointwiseBackward<V, 1, 1, 3>, V>("dense_ends", ends, smallest, mixed, 3, 1);
+        runBack<QPointwiseBackward<V, 1, 1, 3>, V>("dense_extremes", ends, smallest, extremes, 3, 1);
+        runBack<QPointwiseBackward<V, 1, 1, 3>, V>("dense_bounded", bounded, smallest, mixed, 3, 1);
+        // Three outputs whose 1x3 kernels all read the middle input.
+        runBack<QConv2DBackward<V, 1, 5, 1, 1, 3, 1, 1, 1, 0, 0, 0, 0>, V>("conv", back, one, same, 3, 5);
+        runBack<QConv2DBackward<V, 1, 5, 1, 1, 3, 1, 1, 1, 0, 0, 0, 0>, V>("conv_ends", ends, smallest, mixed, 3, 5);
+        runBack<QConv2DBackward<V, 1, 5, 1, 1, 3, 1, 1, 1, 0, 0, 0, 0>, V>("conv_bounded", bounded, smallest, mixed, 3, 5);
+        runBack<QDepthwiseBackward<V, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0>, V>("dw", back, one, same, 3, 5);
+        runBack<QDepthwiseBackward<V, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0>, V>("dw_ends", ends, smallest, mixed, 3, 5);
+        runBack<QDepthwiseBackward<V, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0>, V>("dw_bounded", bounded, smallest, mixed, 3, 5);
+
+        // The same outputs of pools; every window's maximum is the middle
+        // input. Deltas of several sizes, added to the largest value and to
+        // half of it: just past what each check of the sizes lets through.
+        const int8_t input[5] = {0, 0, 5, 0, 0};
+        const int8_t output[3] = {5, 5, 5};
+        const int64_t sizes[4] = {largest / 100, largest / 10 * 3, largest / 5 * 3, large};
+        for (const int64_t size : sizes)
+        {
+            const std::vector<V> deltas = {V(static_cast<Field>(size)), V(static_cast<Field>(size)),
+                                           V(static_cast<Field>(-size))};
+            for (int half = 1; half <= 2; ++half)
+            {
+                std::vector<V> once(5);
+                std::vector<V> twice(5, V(static_cast<Field>(largest / half)));
+                QMaxPoolBackward<V, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0>::inputDeltas(input, output, deltas.data(), once.data());
+                QMaxPoolBackward<V, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0>::inputDeltas(input, output, deltas.data(), twice.data(), true);
+                printBack("max", once, twice);
+                twice.assign(5, V(static_cast<Field>(largest / half)));
+                QAvgPoolBackward<V, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0>::inputDeltas(deltas.data(), once.data());
+                QAvgPoolBackward<V, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0>::inputDeltas(deltas.data(), twice.data(), true);
+                printBack("avg", once, twice);
+            }
+        }
+    }
+
     // Adding deltas to deltas.
     template<typename V>
     void runAddDeltas(const uint32_t seed)
@@ -687,5 +804,18 @@ int main()
     runEdges<Q12R>();
     runEdges<Q8>();
     runEdges<Q8R>();
+    std::printf("overlap\n");
+    for (uint32_t round = 0; round < 3; ++round)
+    {
+        runOverlaps<Q16>(0x1000u * (4u * round + 1u));
+        runOverlaps<Q12R>(0x1000u * (4u * round + 2u));
+        runOverlaps<Q8>(0x1000u * (4u * round + 3u));
+        runOverlaps<Q8R>(0x1000u * (4u * round + 4u));
+    }
+    runBacks<Q16>();
+    runBacks<Q12R>();
+    runBacks<Q8>();
+    runBacks<Q8R>();
+    runBacks<Q28>();
     return 0;
 }

@@ -22,7 +22,9 @@ break the API).
   the call as a statement compiles as before.
 - **Can break a build:** `int8::train` in a Q format no longer compiles for a layer with more than
   2<sup>24</sup> output pixels, where the sum behind a step could overflow 64
-  bits.
+  bits. Nor does `input_deltas` for a layer in which more than 2<sup>55</sup>
+  weights read one input, nor that of a pool, in any type, whose window holds
+  2<sup>31</sup> values or more.
 
 ### Fixed
 
@@ -51,8 +53,10 @@ break the API).
 - `int8::train` with deltas in a Q format: a sum of deltas, a product with a
   scale or a step that did not fit the format wrapped, so it had the wrong sign
   and moved the weights and biases away from the target. Each stops at the end
-  of the format now, as in tinymind (C++) since its commit `e0e2a57`. Results
-  that fit are unchanged, and so is training in `f32` and `f64`. Modules that
+  of the format now. A sum is limited once, at its end, so one that leaves the
+  format on the way and comes back is exact, as in tinymind (C++) since its
+  commit `49b64ea`. Where every delta, sum and step fits in the end, the results are
+  unchanged, and so is training in `f32` and `f64`. Modules that
   the importers wrote with `trainable=` for a residual network in a Q format
   should be generated again.
 - `int8::multiply_by_quantized_multiplier`, and so `int8::Requantizer` and

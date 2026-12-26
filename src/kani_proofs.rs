@@ -2857,7 +2857,8 @@ mod weight_blob {
 mod train {
     use crate::QValueRoundUp;
     use crate::int8::train::{
-        Direct, Limited, QTrainScales, Sums, delta_limits, deltas_fit, step_limit, steps_fit,
+        Direct, Limited, QTrainScales, Sums, add_scaled, delta_limits, deltas_fit,
+        sealed::TrainArith, step_limit, steps_fit, tap_limit,
     };
     use crate::int8::{
         QAvgPool2D, QConv2DPerChannel, QDense, QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D,
@@ -2880,10 +2881,10 @@ mod train {
     }
 
     /// Where a layer finds its deltas small enough, summing an input's delta in
-    /// the format gives what the limited sum gives: two taps, any weights,
+    /// the format gives what the exact sum gives: two taps, any weights,
     /// scales and, when accumulating, delta to add to.
     #[kani::proof]
-    fn train_direct_deltas_equal_limited_ones() {
+    fn train_direct_deltas_equal_exact_ones() {
         let (d, s, w) = ([v(), v()], [v(), v()], [0i8; 2].map(|_| kani::any()));
         let (before, accumulate) = (v(), kani::any());
         kani::assume(deltas_fit(
@@ -2893,17 +2894,27 @@ mod train {
             accumulate,
             delta_limits::<V>(2),
         ));
-        let (mut direct, mut limited) = if accumulate {
-            (before, before)
-        } else {
-            (V::ZERO, V::ZERO)
-        };
+        let mut direct = if accumulate { before } else { V::ZERO };
+        let mut exact = i64::from(direct.raw());
         for k in 0..2 {
-            let w: i8 = w[k];
-            direct = <Direct as Sums<V>>::add_tap(direct, Direct::scale(d[k], s[k]), w.into());
-            limited = <Limited as Sums<V>>::add_tap(limited, Limited::scale(d[k], s[k]), w.into());
+            direct = add_scaled(direct, d[k] * s[k], w[k]);
+            exact = d[k].add_tap(s[k], w[k], const { tap_limit::<V>(2) }, exact);
         }
-        assert_eq!(direct, limited);
+        assert_eq!(direct, V::limited(exact));
+    }
+
+    /// A term of an exact input delta takes at most its share of the `i64`, in
+    /// the format whose products are largest (`Q30.2`, of 32 bits), so that the
+    /// sum of as many as `tap_limit` was given cannot overflow: any delta,
+    /// scale and weight.
+    #[kani::proof]
+    fn train_exact_terms_fit() {
+        type Q = crate::QValue<i32, 2>;
+        const MOST: i64 = tap_limit::<Q>(3);
+        const { assert!(MOST > 0 && MOST * 128 * 3 <= 1 << 62) };
+        let (d, s) = (Q::from_raw(kani::any()), Q::from_raw(kani::any()));
+        let term = d.add_tap(s, kani::any(), MOST, 0);
+        assert!((-128 * MOST..=128 * MOST).contains(&term));
     }
 
     /// The same for a weight's step: a sum over two outputs, any inputs and
@@ -3019,6 +3030,40 @@ mod train {
         );
         QAvgPool2D::<2, 2, 1, 1, 1, 0, 0, 1>::input_deltas(&d, &mut id, kani::any());
         QGlobalAvgPool2D::input_deltas(&[v()], &mut id, kani::any());
+    }
+
+    /// The input that two windows of a pool share takes the exact sum of what
+    /// they give it, limited once: any deltas, inputs and outputs.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn train_overlapping_pools_sum_exactly() {
+        let d = [[[v()], [v()]]];
+        let before = v();
+        let accumulate = kani::any();
+        let start = if accumulate {
+            i64::from(before.raw())
+        } else {
+            0
+        };
+        let raw = |k: usize| i64::from(d[0][k][0].raw());
+
+        let mut id = [[[V::ZERO], [before], [V::ZERO]]];
+        QAvgPool2D::<1, 2, 1, 1>::input_deltas(&d, &mut id, accumulate);
+        assert_eq!(id[0][1][0], V::limited(start + raw(0) / 2 + raw(1) / 2));
+
+        let input: [[[i8; 1]; 3]; 1] = kani::any();
+        let output: [[[i8; 1]; 2]; 1] = kani::any();
+        let (x, y) = (input[0].map(|x| x[0]), output[0].map(|y| y[0]));
+        // The first input equal to the output takes the delta.
+        let first = if x[0] != y[0] && x[1] == y[0] {
+            raw(0)
+        } else {
+            0
+        };
+        let second = if x[1] == y[1] { raw(1) } else { 0 };
+        let mut id = [[[V::ZERO], [before], [V::ZERO]]];
+        QMaxPool2D::<1, 2, 1, 1>::input_deltas(&input, &output, &d, &mut id, accumulate);
+        assert_eq!(id[0][1][0], V::limited(start + first + second));
     }
 }
 
