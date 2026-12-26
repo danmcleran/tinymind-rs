@@ -63,7 +63,7 @@ break the API).
   scale or a step that did not fit the format wrapped, so it had the wrong sign
   and moved the weights and biases away from the target. Each stops at the end
   of the format now. A sum is limited once, at its end, so one that leaves the
-  format on the way and comes back is exact, as in tinymind (C++) since its
+  format on the way and comes back is not changed by it, as in tinymind (C++) since its
   commit `49b64ea`. Where every delta, sum and step fits in the end, the results are
   unchanged, and so is training in `f32` and `f64`. Modules that
   the importers wrote with `trainable=` for a residual network in a Q format

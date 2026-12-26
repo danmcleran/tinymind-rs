@@ -192,8 +192,8 @@ change outside training is 2% (the k-means score on the F411). The
 training `backward` passes take from 8% fewer to 15% more cycles, since they
 now check the size of their deltas (their section has the figures), and
 images differ by at most 1.4 KB, but for the Q12.20 training ones: the F411's
-is 2.7 KB larger, and the L031's, which is now built at opt-level 2, 3.1 KB
-smaller and up to 16% slower.
+is 2.7 KB and the H753's 2.9 KB larger, and the L031's, which is now built at
+opt-level 2, 3.1 KB smaller and up to 16% slower.
 
 ### Build settings
 
@@ -307,12 +307,12 @@ Every tinymind (C++) and TFLM figure below is from tinymind (C++)'s `-O3` builds
 (`benchmarks/framework_comparison_f411`, its `results/raw_*_O3.txt`), at
 tinymind (C++) commit `b082c67` (v26.2; the sensor-feature and
 fault-classifier figures at `d122c96`, v27.0, the autoencoder's at `e341404`,
-v28.0), with TFLM from 2026-10-12, when it still [rounded twice by
+v28.0, the on-device training's at `49b64ea`, v29.0), with TFLM from 2026-10-12, when it still [rounded twice by
 default](../tools/import_tflite/README.md#rounding). v26.2 re-measured every board after
 faster one-channel stem convolutions (after v26.1 its #388 had sped up the
 portable dense, pointwise and strided depthwise kernels, and v26.1's #386
 brought the blocked convolutions; the fine-tuning heads, which its benchmark does not
-run, are the exception, as their section says; the L031's `f32` training
+run, are the exception, as their section says; the L031's training
 images are compared at `-O2`, as tinymind (C++)'s are measured). Its summary
 reports list RAM as the larger of the `-O2` and `-O3` builds, so the RAM figures
 here are recomputed from the `-O3` raw results.
@@ -763,10 +763,10 @@ the C++'s at `-O2`: at 3 neither fits the 32 KB of flash (the Q12.20 one by
 Images 31,332 / 27,936 B (C++ 26,980 / 24,800), static RAM 2,712 B (3,040),
 stack 4,700 B.
 
-Each layer checks the size of its deltas, so that sums past the ends of the
-format stop there (tinymind (C++) #436). Against the figures from before that
-check, the Q12.20 `backward` passes take from 8% fewer to 7% more cycles on
-the F411 and from 1% fewer to 10% more on the H753.
+Each layer checks the size of its deltas, so that a sum that ends past the
+format is held at its end (tinymind (C++) #436 and #440). Against version
+0.5.0, before that check, the Q12.20 `backward` passes take from 8% fewer to
+6% more cycles on the F411 and from 1% fewer to 15% more on the H753.
 
 ### Fine-tuning heads
 

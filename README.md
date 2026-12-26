@@ -792,7 +792,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   and average pools, sparse channel lists, saturating steps) in `f64`, `f32`,
   Q16.16 and Q12.20 with rounded products, every value as bits; the same in
   Q8.8 too on values of any size, where sums and steps reach the ends of the
-  format; and the
+  format, on pools whose windows overlap, and on sums that leave the format
+  and come back; and the
   rounded multiply and `mul_int` on edge and random words in six formats.
 - `tests/detection_sweep.rs` checks the detection post-processing against
   tinymind (C++)'s `qdetection.hpp` on its TensorFlow Lite Micro golden (11
