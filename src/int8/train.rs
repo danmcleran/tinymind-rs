@@ -51,16 +51,18 @@
 //!
 //! In fixed point no delta, sum or step wraps: a wrapped one has the wrong sign
 //! and moves the weights away from the target. One that does not fit the
-//! format is the nearest value that does. A sum is exact and limited once, at
-//! its end: one that leaves the format on the way and comes back is not changed
-//! by it. A layer or pool so large that such a sum could pass 64 bits does not
-//! compile (more than 2^24 output pixels in `update_biases` and
-//! `update_weights`; more than 2^55 weights that read one input, or a pool's
-//! window of 2^31 taps, in `input_deltas`). Each layer
-//! looks at the size of its deltas once per call, or per output channel for the
-//! weights, and where they are small enough that nothing can leave the format
-//! it adds them up in the format itself, which gives the same results and takes
-//! less time.
+//! format is the nearest value that does. A sum is limited once, at its end: one
+//! that leaves the format on the way and comes back is not changed by it. (So
+//! that the sum fits 64 bits, a delta times a weight scale is held at 2^55
+//! units of the format's last bit, divided by the number of weights that read
+//! one input: far past what a real model has.) A layer so large that a sum could
+//! still pass 64 bits does not compile: more than 2^24 output pixels in
+//! `update_biases` and `update_weights`, or more than 2^55 weights that read one
+//! input in `input_deltas`. Nor does a pool, in any type, whose window has 2^31
+//! taps or more. Each layer looks at the size of its deltas once per call, or
+//! per output channel for the weights, and where they are small enough that
+//! nothing can leave the format it adds them up in the format itself, which
+//! gives the same results and takes less time.
 //!
 //! The passes are associated functions of the forward layer types, which
 //! carry the geometry (C++ `QBackward<Layer, ValueType>`): [`QDense`] and

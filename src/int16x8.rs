@@ -258,7 +258,8 @@ fn clamp16(v: i32, qmin: i16, qmax: i16) -> i16 {
 pub struct Requantizer32 {
     /// Q0.31 fixed-point multiplier, normally in `[2^30, 2^31)`.
     pub multiplier: i32,
-    /// Power-of-two exponent: positive divides, negative multiplies.
+    /// Power-of-two exponent: positive divides, negative multiplies. Above 31
+    /// every sum scales to 0; below -31 the result is that of -31.
     pub shift: i32,
     /// Output tensor zero point (TFLite: 0).
     pub zero_point: i16,

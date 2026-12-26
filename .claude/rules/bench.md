@@ -736,3 +736,20 @@ dropped: the limited path in a `#[cold]` closure (120 B bigger), one shared
 `deltas_fit` (does not fit at 3 either), one shared scan too (40 B smaller at 2).
 Its WORKLOADS name is `train-q-bias`; `train-q` on the L031 builds every method and
 cannot link.
+
+Measured again with exact input deltas (C++ `49b64ea`, whose raw files the tables
+now quote) and rustc 1.101.0: only Q12.20 `backward` moves, F411 -1.3% to +0.1%,
+H753 +0.1% to +4.4% (bias), L031 +2.6%. The F411's Q12.20 image grows 3.3 KB (one
+sum per layer in `i64`), and the L031's at opt 3 is 2.1 KB too large.
+
+## Release 0.6.0 (2026-12-26)
+
+Every workload and every secondary table (opt levels, compiler settings,
+`fft-runtime`, the parallel-DSP flag) ran on the three boards with rustc 1.101.0
+(LLVM 23.1.8) on #281's code; all hashes match. Not measured again: the overlap
+table and the libgcc column. Compiler alone, same code, against 1.100.0: F411 80
+of 82 timings within 1% (largest +2.0%, k-means score), L031 56 of 57, H753 80
+of 82. Code alone, against 0.5.0 with 1.100.0: whole models within 2%, training
+`backward` -8% to +10% (+15% with exact input deltas), the L031's Q12.20 training `forward` +16% (opt 2 since
+#280). The F411 training `forward` takes about 1% more than in #280's tables
+(315,978 against 312,701) with either compiler; not investigated.

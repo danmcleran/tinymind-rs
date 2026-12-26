@@ -1089,7 +1089,8 @@ back to the outputs that read it (`output_of`, C++ `qTrainOutputOf`), sums in
 `i64` and limits once. #436 limited after every term, so 100 + 100 - 100 gave
 27.996 in Q8.8. In an exact sum `delta * weight_scale` is rounded as the format
 rounds it but may leave it, up to `tap_limit(taps)` = 2^62 / 128 / taps LSBs
-(only formats of few fractional bits get there: the sweep's Q28.4). `deltas_fit`
+(only extreme deltas and scales get there: with few taps, formats of few
+fractional bits, the sweep's Q28.4; Q16.16 past 512 taps). `deltas_fit`
 (one call: largest delta x largest weight scale against `delta_limits(taps)`),
 `pool_deltas_fit` (only where windows overlap: `windows_per_input`) and
 `steps_fit` (one output channel: rate <= 1 and largest delta against

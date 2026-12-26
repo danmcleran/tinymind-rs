@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
 ### Added
 
 - `int8::train::add_deltas` adds the deltas of one layer to another's, for a
@@ -15,22 +17,25 @@ break the API).
 
 ### Changed
 
-- `int8::QEmbedding::forward` returns a `bool`: whether every token id was in the
-  vocabulary. One that is not used to leave its output row unwritten, silently;
-  the row is now filled with the code for 0 (the requantizer's zero point, or 0
-  without one), as tinymind (C++) does since its commit `d859e89`. Code that uses
-  the call as a statement compiles as before.
-- **Can break a build:** `int8::train` in a Q format no longer compiles for a layer with more than
-  2<sup>24</sup> output pixels, where the sum behind a step could overflow 64
-  bits. Nor does `input_deltas` for a layer in which more than 2<sup>55</sup>
-  weights read one input, nor that of a pool, in any type, whose window holds
+- **Can break a build:** `int8::QEmbedding::forward` returns a `bool`: whether
+  every token id was in the vocabulary. One that is not used to leave its output
+  row unwritten, silently; the row is now filled with the code for 0 (the
+  requantizer's zero point, or 0 without one), as tinymind (C++) does since its
+  commit `d859e89`. A call used as a statement compiles as before; one whose
+  `()` was used, such as the last expression of a function without a semicolon,
+  does not.
+- **Can break a build:** `int8::train`'s `update_biases` and `update_weights` in a
+  Q format no longer compile for a layer with more than 2<sup>24</sup> output
+  pixels, where the sum behind a step could overflow 64 bits.
+  Nor does `input_deltas` for a layer in which more than 2<sup>55</sup> weights
+  read one input, nor that of a pool, in any type, whose window holds
   2<sup>31</sup> values or more.
 
 ### Fixed
 
 - `int8::calibration` on values far outside what a calibrated model has, each of
-  which now gives the nearest value that fits, as tinymind (C++) does since its
-  commit `9ec3eea`:
+  which now gives the nearest value that fits. Reals that an integer cannot hold
+  are rounded as in tinymind (C++) since its commit `9ec3eea`:
   - `quantize_multiplier` of an infinite ratio (an output scale of 0) returned
     the multiplier -1, so the builders that use it gave a layer whose rescaled
     values were all close to 0. It returns the largest multiplier now.
@@ -40,9 +45,13 @@ break the API).
     zero point near the ends of `i32`: a panic in a debug build, a wrong value in
     a release build. `bridge::affine_dequantize` returned a wrong value there, and
     `int16x8::calibration::build_lut` overflowed too.
+  - `affine_params_asymmetric` returned a negative scale for an output range
+    wider than `i32::MAX`, and `detection_score_threshold` overflowed on a zero
+    point near the ends of `i32`.
   - `build_diag_gaussian_anomaly` turns a mean that is a NaN into 0, not into the
     zero point.
-- `quantize` with `qmin` above `qmax` clamps in the order tinymind (C++) does now.
+- `quantize` and `affine_params_asymmetric` with `qmin` above `qmax` clamp in the
+  order tinymind (C++) does now.
 - `int8::QSoftmax` limits its `input_left_shift` to `0..=30` (it was `0..=31`).
   Results change only for parameters that `calibration::build_softmax` never
   makes: a shift above 30 with a negative `diff_min`.
@@ -54,7 +63,7 @@ break the API).
   scale or a step that did not fit the format wrapped, so it had the wrong sign
   and moved the weights and biases away from the target. Each stops at the end
   of the format now. A sum is limited once, at its end, so one that leaves the
-  format on the way and comes back is exact, as in tinymind (C++) since its
+  format on the way and comes back is not changed by it, as in tinymind (C++) since its
   commit `49b64ea`. Where every delta, sum and step fits in the end, the results are
   unchanged, and so is training in `f32` and `f64`. Modules that
   the importers wrote with `trainable=` for a residual network in a Q format
@@ -1998,7 +2007,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.12...v0.5.0
 [0.4.12]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.11...v0.4.12
 [0.4.11]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.10...v0.4.11

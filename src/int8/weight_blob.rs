@@ -37,7 +37,7 @@
 //! tampering: a blob from an untrusted channel should be authenticated by
 //! the update mechanism before it is bound. A blob that passes the checks is
 //! still range-checked as it is decoded: every requantizer, shift and clamp
-//! must be one the layers are defined for, or the blob is refused.
+//! must be in the range an importer writes, or the blob is refused.
 //!
 //! The blob is a `&[i8]`, so that the int8 weights can be borrowed from it
 //! without `unsafe` (this crate has none). A blob linked into the image comes
@@ -82,7 +82,7 @@ pub enum WeightBlobError {
     BadPayloadSize,
     /// The payload is corrupt.
     BadPayloadCrc,
-    /// A requantizer, shift or clamp the layers are not defined for.
+    /// A requantizer, shift or clamp outside the range an importer writes.
     ParameterOutOfRange,
 }
 
