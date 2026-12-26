@@ -2722,12 +2722,13 @@ mod palette {
         }
     }
 
-    /// The three layers never panic for any indices, tables (shorter than
-    /// the indices reach included), table stride, table mode, biases and
-    /// requantizers.
+    /// The dense layer never panics for any indices, tables (shorter than the
+    /// indices reach included), table stride, table mode, biases and
+    /// requantizers. One proof per layer: with all three in one, Kani's own
+    /// process needed 9 GB for the solver's output.
     #[kani::proof]
     #[kani::unwind(10)]
-    fn palette_layers_never_panic() {
+    fn palette_dense_never_panics() {
         let values: [i8; 5] = kani::any();
         let stride: usize = kani::any();
         let per_channel: bool = kani::any();
@@ -2748,6 +2749,17 @@ mod palette {
         };
         let x: [i8; 3] = kani::any();
         let _ = dense.forward(&x);
+    }
+
+    /// Nor does the convolution.
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn palette_conv_never_panics() {
+        let values: [i8; 5] = kani::any();
+        let stride: usize = kani::any();
+        let per_channel: bool = kani::any();
+        let requantizers = [any_requantizer(), any_requantizer()];
+        let biases: [i32; 2] = kani::any();
         // Two 1x2 filters over one channel, 2-bit indices, a padded column.
         let conv_indices: [u8; 1] = kani::any();
         let conv: QConv2DPalettized<'_, 1, 1, 2, 2, 2, 1, 1, 1, 0, 0, 1, 0> = QConv2DPalettized {
@@ -2764,6 +2776,17 @@ mod palette {
         let input: [[[i8; 1]; 1]; 1] = kani::any();
         let mut output = [[[0i8; 2]; 1]; 1];
         conv.forward(&input, &mut output);
+    }
+
+    /// Nor does the depthwise convolution.
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn palette_depthwise_never_panics() {
+        let values: [i8; 5] = kani::any();
+        let stride: usize = kani::any();
+        let per_channel: bool = kani::any();
+        let requantizers = [any_requantizer(), any_requantizer()];
+        let biases: [i32; 2] = kani::any();
         // Two channels of 1x2 taps, 5-bit indices.
         let dw_indices: [u8; 3] = kani::any();
         let dw: QDepthwiseConv2DPalettized<'_, 2, 1, 2, 5, 3, 1, 1, 0, 0, 1, 0> =
