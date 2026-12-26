@@ -12,8 +12,9 @@ use tinymind::int8::{
 
 const TRIALS: usize = 3;
 
-/// The state, and the C++ `gLimit`: whether most biases lie near an end of `i32`.
-struct Lcg(u32, bool);
+/// The state; the C++ `gLimit`: whether most biases lie near an end of `i32`;
+/// and `gShift`: whether shifts lie past both ends of `-31..=31` too.
+struct Lcg(u32, bool, bool);
 
 impl Lcg {
     fn draw(&mut self, n: u32) -> u32 {
@@ -56,6 +57,11 @@ impl Lcg {
     fn requantizer(&mut self) -> Requantizer {
         let multiplier = ((1u32 << 30) + (self.draw(1 << 24) << 6)) as i32;
         let shift = match self.draw(8) {
+            0 if self.2 => i32::MAX,
+            1 if self.2 => i32::MIN,
+            2 if self.2 => 32 + self.draw(8) as i32,
+            3 if self.2 => -32 - self.draw(8) as i32,
+            _ if self.2 => 24 + self.draw(8) as i32,
             kind if self.1 => 21 + kind as i32,
             0 => self.draw(6) as i32 - 3,
             1 => 20 + self.draw(12) as i32,
@@ -360,7 +366,7 @@ macro_rules! global_avg_pool {
 
 /// Write the sweep's report (tests/golden/conv/stdout.txt) to `text`.
 pub fn run<W: Write>(text: &mut W) {
-    let mut rng = Lcg(0x5EED_0001, false);
+    let mut rng = Lcg(0x5EED_0001, false, false);
     let out = (text, &mut rng);
 
     //          name             H   W   C  KH  KW SH SW  F PT PB PL PR
@@ -451,4 +457,49 @@ pub fn run<W: Write>(text: &mut W) {
     dense::<40, 10>(out.0, out.1, "limit_40x10");
     dense::<33, 5>(out.0, out.1, "limit_33x5");
     dense::<1, 1>(out.0, out.1, "limit_1x1");
+
+    // Shifts past the ends of `-31..=31`.
+    out.1.2 = true;
+    conv!(out, "shift_same_3x3", 7, 9, 3, 3, 3, 1, 1, 5, 1, 1, 1, 1);
+    conv!(
+        out,
+        "shift_rows_stride2",
+        9,
+        11,
+        8,
+        3,
+        3,
+        2,
+        2,
+        7,
+        1,
+        1,
+        1,
+        1
+    );
+    conv!(
+        out,
+        "shift_dscnn_stem",
+        49,
+        10,
+        1,
+        10,
+        4,
+        2,
+        2,
+        8,
+        4,
+        5,
+        1,
+        2
+    );
+    depthwise!(out, "shift_same_3x3", 13, 5, 12, 3, 3, 1, 1, 1, 1, 1, 1);
+    depthwise!(out, "shift_big_kernel", 6, 6, 5, 5, 5, 1, 1, 0, 0, 0, 0);
+    pointwise!(out, "shift_pixel", 1, 1, 16, 10);
+    pointwise!(out, "shift_pixel_wide", 1, 1, 40, 7);
+    pointwise!(out, "shift_wide", 5, 3, 40, 6);
+    pointwise!(out, "shift_odd", 3, 3, 33, 5);
+    dense::<40, 10>(out.0, out.1, "shift_40x10");
+    dense::<33, 5>(out.0, out.1, "shift_33x5");
+    dense::<1, 1>(out.0, out.1, "shift_1x1");
 }

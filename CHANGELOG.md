@@ -55,6 +55,11 @@ break the API).
   that fit are unchanged, and so is training in `f32` and `f64`. Modules that
   the importers wrote with `trainable=` for a residual network in a Q format
   should be generated again.
+- `int8::multiply_by_quantized_multiplier`, and so `int8::Requantizer` and
+  `int16x8::Requantizer32`, with a right shift above 31: every value scales to 0,
+  as in tinymind (C++) since its commit `7db97ff`. The shift counted as 31, so the
+  largest values gave 1 or -1. `calibration::quantize_multiplier` never returns
+  such a shift, and weight blobs with one are refused.
 
 ## [0.5.0] - 2026-12-25
 

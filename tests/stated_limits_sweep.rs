@@ -1,7 +1,7 @@
 // Values outside what tinymind (C++)'s layers used to ask of their callers:
 // token ids outside an embedding's vocabulary, additions and subtractions with
-// any left shift, multiplier and input left shift, and the int8 softmax with
-// any shift, any radius and any input scale.
+// any left shift, multiplier and input left shift, the int8 softmax with any
+// shift, any radius and any input scale, and requantizers with any shift.
 // tests/golden/stated_limits/stdout.txt is the output of
 // scripts/cpp/stated_limits_sweep.cpp, which draws the same inputs from the
 // same generator, in the same order; scripts/compare-with-cpp.sh rebuilds it
@@ -12,7 +12,11 @@
 use std::fmt::Write as _;
 
 use tinymind::int8::calibration::build_softmax;
-use tinymind::int8::{QAdd, QAddBroadcast, QEmbedding, QSoftmax, QSub, QSubBroadcast, Requantizer};
+use tinymind::int8::{
+    QAdd, QAddBroadcast, QEmbedding, QSoftmax, QSub, QSubBroadcast, Requantizer,
+    multiply_by_quantized_multiplier,
+};
+use tinymind::int16x8::Requantizer32;
 
 struct Rng(u32);
 
@@ -239,6 +243,52 @@ fn softmax_scales(rng: &mut Rng, out: &mut String) {
     }
 }
 
+fn requantizers(rng: &mut Rng, cases: usize, out: &mut String) {
+    for c in 0..cases {
+        let multiplier = if rng.draw(2) == 0 {
+            rng.range(1 << 30, i32::MAX)
+        } else {
+            rng.i32()
+        };
+        let shift = if rng.draw(2) == 0 {
+            rng.range(29, 34)
+        } else {
+            rng.shift()
+        };
+        let zero_point = rng.i8();
+        let rq = Requantizer {
+            multiplier,
+            shift,
+            zero_point,
+            qmin: rng.range(-128, 0) as i8,
+            qmax: rng.range(0, 127) as i8,
+        };
+        let rq16 = Requantizer32 {
+            multiplier,
+            shift,
+            zero_point: i16::from(zero_point) * 200,
+            qmin: i16::MIN,
+            qmax: i16::MAX,
+        };
+        write!(out, "rq {c} m={multiplier} s={shift}:").unwrap();
+        for i in 0..8 {
+            let acc = match [i32::MIN, i32::MAX, -1, 1].get(i) {
+                Some(&end) => end,
+                None => rng.i32(),
+            };
+            write!(
+                out,
+                " {},{},{}",
+                multiply_by_quantized_multiplier(acc, multiplier, shift),
+                rq.apply(acc),
+                rq16.apply(acc)
+            )
+            .unwrap();
+        }
+        out.push('\n');
+    }
+}
+
 #[test]
 fn stated_limits_sweep_matches_cpp() {
     let mut rng = Rng(0x1141_7501);
@@ -249,6 +299,7 @@ fn stated_limits_sweep_matches_cpp() {
     sums(&mut rng, 400, &mut out);
     softmax_fields(&mut rng, 200, &mut out);
     softmax_scales(&mut rng, &mut out);
+    requantizers(&mut rng, 200, &mut out);
 
     let golden = include_str!("golden/stated_limits/stdout.txt");
     let differ: Vec<String> = out

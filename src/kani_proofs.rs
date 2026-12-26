@@ -412,7 +412,11 @@ mod int8 {
     fn requantizer_never_panics() {
         let (x, m, s): (i32, i32, i32) = (kani::any(), kani::any(), kani::any());
         let _ = rounding_divide_by_pot(x, s);
-        let _ = multiply_by_quantized_multiplier(x, m, s);
+        let scaled = multiply_by_quantized_multiplier(x, m, s);
+        // Past 31 to the right everything scales to 0.
+        if s > 31 {
+            assert!(scaled == 0);
+        }
         let rq = Requantizer {
             multiplier: m,
             shift: s,
@@ -421,9 +425,13 @@ mod int8 {
             qmax: kani::any(),
         };
         let y = rq.apply(x);
-        // With qmin <= qmax the result is inside the bounds.
+        // With qmin <= qmax the result is inside the bounds, and it is the
+        // zero point itself where everything scales to 0.
         if rq.qmin <= rq.qmax {
             assert!(rq.qmin <= y && y <= rq.qmax);
+            if s > 31 {
+                assert!(y == rq.zero_point.clamp(rq.qmin, rq.qmax));
+            }
         }
     }
 

@@ -66,6 +66,23 @@ static std::vector<int8_t> randTensor(const std::size_t n)
 // the end), and the requantizers' shifts show where a sum is held.
 static bool gLimit = false;
 
+// Set for the "shift" lines after them: requantizer shifts past both ends of
+// [-31, 31] too (defined since tinymind (C++) #437: past 31 to the right the
+// output is the zero point, past 31 to the left it is that of -31).
+static bool gShift = false;
+
+static int32_t wideShift(const uint32_t kind)
+{
+    switch (kind)
+    {
+    case 0: return INT32_MAX;
+    case 1: return INT32_MIN;
+    case 2: return 32 + static_cast<int32_t>(draw(8));
+    case 3: return -32 - static_cast<int32_t>(draw(8));
+    default: return 24 + static_cast<int32_t>(draw(8));
+    }
+}
+
 static int32_t randBias()
 {
     if (gLimit && draw(4) != 0)
@@ -95,7 +112,11 @@ static Rq randRq()
     Rq rq;
     rq.multiplier = static_cast<int32_t>((1u << 30) + (draw(1u << 24) << 6));
     const uint32_t kind = draw(8);
-    if (gLimit)
+    if (gShift)
+    {
+        rq.shift = wideShift(kind);
+    }
+    else if (gLimit)
     {
         rq.shift = 21 + static_cast<int32_t>(kind); // 21..28
     }
@@ -372,5 +393,20 @@ int main()
     dense<40, 10>("limit_40x10");
     dense<33, 5>("limit_33x5");
     dense<1, 1>("limit_1x1");
+
+    // Shifts past the ends of [-31, 31].
+    gShift = true;
+    CONV("shift_same_3x3",      7,  9,  3, 3, 3, 1, 1, 5, 1, 1, 1, 1);
+    CONV("shift_rows_stride2",  9, 11,  8, 3, 3, 2, 2, 7, 1, 1, 1, 1);
+    CONV("shift_dscnn_stem",   49, 10,  1,10, 4, 2, 2, 8, 4, 5, 1, 2);
+    DEPTHWISE("shift_same_3x3",     13,  5, 12, 3, 3, 1, 1, 1, 1, 1, 1);
+    DEPTHWISE("shift_big_kernel",    6,  6,  5, 5, 5, 1, 1, 0, 0, 0, 0);
+    POINTWISE("shift_pixel",      1, 1, 16, 10);
+    POINTWISE("shift_pixel_wide", 1, 1, 40,  7);
+    POINTWISE("shift_wide",       5, 3, 40,  6);
+    POINTWISE("shift_odd",        3, 3, 33,  5);
+    dense<40, 10>("shift_40x10");
+    dense<33, 5>("shift_33x5");
+    dense<1, 1>("shift_1x1");
     return 0;
 }

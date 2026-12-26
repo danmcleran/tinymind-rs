@@ -1,5 +1,5 @@
 // Values outside what tinymind (C++)'s layers used to ask of their callers,
-// each of which has a defined result since tinymind (C++) #435:
+// each of which has a defined result since tinymind (C++) #435 and #437:
 //
 // - QEmbedding<int8_t, int8_t, V, E> with token ids outside the vocabulary
 //   (its rows hold the code for 0, and forward() returns false);
@@ -9,7 +9,9 @@
 //   stop at the ends of int32;
 // - QSoftmaxFixedPoint1D with any shift and any radius, and
 //   buildQSoftmaxFixedPointParams with scales too small to matter, too large,
-//   0, infinite or NaN.
+//   0, infinite or NaN;
+// - Requantizer (int8 and int16 output) and multiplyByQuantizedMultiplier()
+//   with any shift and any multiplier (tinymind (C++) #437).
 //
 // Everything is drawn from one LCG; tests/stated_limits_sweep.rs draws the
 // same values in the same order. tests/golden/stated_limits/stdout.txt is this
@@ -289,6 +291,32 @@ static void softmaxScales()
     }
 }
 
+// Requantizers and multiplyByQuantizedMultiplier() with any shift, and any
+// multiplier: past 31 to the right everything scales to 0.
+static void requantizers(const int cases)
+{
+    for (int c = 0; c < cases; ++c)
+    {
+        const int32_t multiplier = (draw(2) == 0) ? range(1 << 30, INT32_MAX) : anyI32();
+        const int32_t shift = (draw(2) == 0) ? range(29, 34) : anyShift();
+        const int8_t zp = anyI8();
+        const int8_t qmin = static_cast<int8_t>(range(-128, 0));
+        const int8_t qmax = static_cast<int8_t>(range(0, 127));
+        const Requantizer<int32_t, int8_t> rq = {multiplier, shift, zp, qmin, qmax};
+        const Requantizer<int32_t, int16_t> rq16 = {multiplier, shift, static_cast<int16_t>(zp * 200), INT16_MIN,
+                                                    INT16_MAX};
+        std::printf("rq %d m=%d s=%d:", c, multiplier, shift);
+        const int32_t ends[4] = {INT32_MIN, INT32_MAX, -1, 1};
+        for (int i = 0; i < 8; ++i)
+        {
+            const int32_t acc = (i < 4) ? ends[i] : anyI32();
+            std::printf(" %d,%d,%d", multiplyByQuantizedMultiplier(acc, multiplier, shift), rq.apply(acc),
+                        rq16.apply(acc));
+        }
+        std::printf("\n");
+    }
+}
+
 int main()
 {
     embedding<5, 4>(24);
@@ -297,5 +325,6 @@ int main()
     sums(400);
     softmaxFields(200);
     softmaxScales();
+    requantizers(200);
     return 0;
 }

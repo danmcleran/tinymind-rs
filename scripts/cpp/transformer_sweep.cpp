@@ -230,15 +230,15 @@ static void layerNorm(const int cases, const bool saturating)
 template<std::size_t V, std::size_t E>
 static void embedding(const int cases)
 {
-    static int8_t table[V][E];
-    static int8_t out[12][E];
+    static int8_t table[V * E];
+    static int8_t out[12 * E];
     for (int c = 0; c < cases; ++c)
     {
         for (std::size_t v = 0; v < V; ++v)
         {
             for (std::size_t e = 0; e < E; ++e)
             {
-                table[v][e] = static_cast<int8_t>(range(-128, 127));
+                table[v * E + e] = static_cast<int8_t>(range(-128, 127));
             }
         }
         Requantizer<int32_t, int8_t> rq;
@@ -249,7 +249,7 @@ static void embedding(const int cases)
         rq.qmax = static_cast<int8_t>(range(0, 127));
         const bool requantize = draw(2) == 0;
         QEmbedding<int8_t, int8_t, V, E> emb;
-        emb.table = &table[0][0];
+        emb.table = table;
         emb.requantizer = requantize ? &rq : nullptr;
         int32_t tokens[12];
         const std::size_t len = draw(13);
@@ -258,13 +258,13 @@ static void embedding(const int cases)
             tokens[t] = static_cast<int32_t>(draw(V));
         }
         std::memset(out, 0, sizeof out);
-        emb.forward(tokens, len, &out[0][0]);
+        emb.forward(tokens, len, out);
         Hash h;
         for (std::size_t t = 0; t < 12; ++t)
         {
             for (std::size_t e = 0; e < E; ++e)
             {
-                h.add(static_cast<uint32_t>(static_cast<int32_t>(out[t][e])));
+                h.add(static_cast<uint32_t>(static_cast<int32_t>(out[t * E + e])));
             }
         }
         std::printf("embedding v=%zu e=%zu case=%d rq=%d len=%zu hash=%016llx\n",

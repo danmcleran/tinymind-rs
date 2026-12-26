@@ -387,9 +387,8 @@
 //! differ from it unless it is built with `TFLITE_SINGLE_ROUNDING=0`. A bias, an
 //! offset or a rescaled value that takes a layer's `i32` sum past its range does
 //! not wrap it: this module holds the sum at the end of the range, and so does
-//! tinymind (C++). Where the C++ would hit undefined behaviour (a shift out of
-//! its documented range), this port clamps the shift instead, so every function
-//! is total and none panics. A layer whose sums could overflow by their length
+//! tinymind (C++). Every function is total, whatever its arguments, and
+//! none panics. A layer whose sums could overflow by their length
 //! alone does not compile: at most 65,793 products of an `i8` weight and an
 //! input per sum (fewer than 2^20 in a [`QDenseInt4`], at most 33,025 products
 //! of two `i8` inputs in a [`QBatchMatMul`]).
@@ -522,7 +521,8 @@ pub(crate) fn rounding_high_mul_divide_by_pot(x: i32, multiplier: i32, exponent:
 /// zero point or saturation to storage (gemmlowp's "MultiplyByQuantizedMultiplier",
 /// C++ `multiplyByQuantizedMultiplier`). A negative `shift` left-shifts `x` first,
 /// saturating to the `i32` range; a positive one divides the product with
-/// rounding.
+/// rounding. Any shift is allowed: one above 31 rounds every `x` to 0, and one
+/// below -31 gives what -31 gives.
 pub fn multiply_by_quantized_multiplier(x: i32, multiplier: i32, shift: i32) -> i32 {
     let left_shift = if shift < 0 { shift.unsigned_abs() } else { 0 };
     let right_shift = shift.max(0);
@@ -551,10 +551,12 @@ pub fn multiply_by_quantized_multiplier(x: i32, multiplier: i32, shift: i32) -> 
         x
     };
 
-    rounding_divide_by_pot(
-        saturating_rounding_doubling_high_mul(shifted, multiplier),
-        right_shift,
-    )
+    let scaled = saturating_rounding_doubling_high_mul(shifted, multiplier);
+    if right_shift > 31 {
+        0
+    } else {
+        rounding_divide_by_pot(scaled, right_shift)
+    }
 }
 
 /// `x * 2^n`, saturated to the `i32` range, for [`QAdd`]: the left shift in
@@ -598,9 +600,9 @@ pub(crate) fn saturating_shl(x: i32, n: u32) -> i32 {
 pub struct Requantizer {
     /// Q0.31 fixed-point multiplier, normally in `[2^30, 2^31)`.
     pub multiplier: i32,
-    /// Power-of-two exponent: positive divides, negative multiplies. tinymind (C++)'s
-    /// contract is `-31..=31` (what `calibration::quantize_multiplier` returns);
-    /// outside it the result is still defined (see the module docs).
+    /// Power-of-two exponent: positive divides, negative multiplies.
+    /// `calibration::quantize_multiplier` returns one in `-31..=31`; above that
+    /// every accumulator scales to 0, and below it the result is that of -31.
     pub shift: i32,
     /// Output tensor zero point.
     pub zero_point: i8,
