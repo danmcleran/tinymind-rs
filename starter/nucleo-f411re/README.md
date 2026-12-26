@@ -27,12 +27,12 @@ digit  predicted  confidence  time
     1          1         99%  2199 us
     2          8         84%  2209 us
     3          3         99%  2199 us
-    4          4         99%  2183 us
+    4          4         99%  2182 us
     5          9         92%  2204 us
     6          6         99%  2198 us
     7          7         99%  2198 us
-    8          8         99%  2212 us
-    9          9         99%  2202 us
+    8          8         99%  2211 us
+    9          9         99%  2201 us
 10 of 10 outputs equal TensorFlow Lite Micro's
 ```
 
