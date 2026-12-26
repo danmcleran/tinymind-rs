@@ -228,7 +228,7 @@ whose sum some input could overflow (about 66,000 inputs of full-scale
 weights). A 16x8 layer with `i32` biases reaches the limit much sooner, from
 517 inputs of full-scale weights; it gets a warning, since ordinary inputs stay
 within it. Past it the sum is held at the end of the range, where TFLite Micro's
-wraps. An `SVDF` with an int16 state multiplies it by int16 time weights, so
+wraps (tinymind (C++) holds it too). An `SVDF` with an int16 state multiplies it by int16 time weights, so
 three full-scale frames of history can pass an `i32`. That sum is held in the
 same way; the importer warns once per model. An `SVDF` with an int8 state whose
 zero point is not 0 can also take a new history entry out of the int8 range,
@@ -373,8 +373,7 @@ softmax covers more than one frame.
   tinymind (C++)'s message, `row_stream=True` on a model with nothing to
   stream must leave it without a stage on both sides, and the option without
   the arena must be refused (tinymind (C++) v26.0). Planted
-  mistakes (the LSTM's cell clip ignored, no `reset`, an int8 SVDF state
-  saturating instead of wrapping, a PReLU's requantizers swapped, a pad's
+  mistakes (the LSTM's cell clip ignored, no `reset`, a PReLU's requantizers swapped, a pad's
   front and back swapped, a resize's half-pixel flag dropped, an overlapped
   band's input split one row late) each fail it.
 - `test_import_tflite.py` also compresses four models with TFLite Micro's

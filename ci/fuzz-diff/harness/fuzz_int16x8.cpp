@@ -40,10 +40,9 @@
  *     (byte & 0x7F) % 63 - 31, the range its shifts are defined on.
  *   - int64 biases: 8 bytes and a shift byte, the value shifted right by
  *     byte % 64 and clamped to +-2^62 (bias plus any window's sum stays
- *     inside int64). int32 biases: 4 bytes and a shift byte (% 32), clamped
- *     to +-2^29, and the int32 layers' inputs and zero point shifted right
- *     by inputShift(taps) bits, so that no ordering of the int32 sum (bias,
- *     zero point times the weights, products) overflows.
+ *     inside int64). int32 biases: 4 bytes and a shift byte (% 32), any
+ *     value: the sum is exact and then limited to int32 (defined since
+ *     tinymind (C++) #430).
  *   - QAdd: left shift % 16, with both zero points 0 at 15 (TFLite's int16
  *     ADD), so (q - zp) << left_shift stays within 2^30; input shifts 0 to
  *     31 (scaled inputs no larger than shifted ones, so their sum fits).
@@ -55,10 +54,9 @@
  *   - LSTM: biases +-2^30; gate, cell and output shifts -31 to 31 with the
  *     output's 0 to 31 (o * tanh(c) rescaled plus the zero point fits);
  *     the cell's tanh rescale as the sigmoid's.
- *   - SVDF: state zero point an int8 (int8 state) or int16, so a product of
- *     the time step fits int32, and the output shift is any from -31 to 31
- *     (defined since tinymind (C++) #404). An output that depends on a value
- *     QSVDF wraps and the Rust layer holds is left out (leaveOutHeld).
+ *   - SVDF: any state zero point (ignored by an int16 state, the nearest int8
+ *     value for an int8 one) and any sum (both defined since tinymind (C++)
+ *     #430), and the shifts from -31 to 31 (since #404).
  *
  * Reads past the end return 0, so a short input gives zero tensors.
  *
@@ -214,7 +212,6 @@ Rq readRq(ByteReader& br)
 }
 
 constexpr int64_t kBias64Limit = static_cast<int64_t>(1) << 62;
-constexpr int32_t kBias32Limit = static_cast<int32_t>(1) << 29;
 
 int64_t readBias64(ByteReader& br)
 {
@@ -228,21 +225,7 @@ int32_t readBias32(ByteReader& br)
 {
     const uint32_t raw = br.u32();
     const uint8_t s = br.u8();
-    const int32_t v = static_cast<int32_t>(raw) >> (s % 32u);
-    return (v > kBias32Limit) ? kBias32Limit : ((v < -kBias32Limit) ? -kBias32Limit : v);
-}
-
-// Bits the int32-accumulator layers' inputs and zero point lose, so that a
-// window of `taps` products of |x - zp| <= 2^(16 - s) and |w| <= 128 sums to
-// at most 2^29.
-constexpr int32_t inputShift(std::size_t taps)
-{
-    int32_t s = 0;
-    while ((static_cast<uint64_t>(taps) << (22 - s)) > (static_cast<uint64_t>(1) << 29))
-    {
-        ++s;
-    }
-    return s;
+    return static_cast<int32_t>(raw) >> (s % 32u);
 }
 
 // ---- requantizers ----
@@ -295,13 +278,12 @@ int32_t readBias<int32_t>(ByteReader& br)
 // QDense, QConv2D[PerChannel] (also 1x1 per-channel dense), QDepthwiseConv2D
 // with Acc accumulators (int64 or int32).
 template<typename Layer, typename Acc, std::size_t In, std::size_t Weights, std::size_t Out, std::size_t Filters,
-         bool PerChannel, std::size_t Taps>
+         bool PerChannel>
 void weighted(ByteReader& br)
 {
     typedef typename std::conditional<sizeof(Acc) == 8, Rq64, Rq32>::type Rq;
-    constexpr int32_t s = (sizeof(Acc) == 8) ? 0 : inputShift(Taps);
     const bool useBiases = (br.u8() & 1u) != 0u;
-    const int16_t zp = static_cast<int16_t>(br.i16() >> s);
+    const int16_t zp = br.i16();
     Rq rqs[PerChannel ? Filters : 1];
     for (Rq& rq : rqs)
     {
@@ -315,10 +297,7 @@ void weighted(ByteReader& br)
     int8_t weights[Weights];
     br.i8s(weights, Weights);
     int16_t input[In];
-    for (int16_t& x : input)
-    {
-        x = static_cast<int16_t>(br.i16() >> s);
-    }
+    br.i16s(input, In);
     int16_t output[Out];
     std::memset(output, 0, sizeof(output));
 
@@ -564,49 +543,6 @@ void lstm(ByteReader& br)
     }
 }
 
-// Where a unit's new history entry (state zero point plus value) does not fit
-// the state's type, or its exact sum does not fit int32, the two sides differ
-// on purpose: QSVDF wraps, as TFLite Micro does, and the Rust layer holds the
-// value at the end of the range. After such a frame the unit's output is set
-// to 0 and the entry to the held value, so that both sides go on from the same
-// history.
-template<typename S, std::size_t I, std::size_t U, std::size_t R, std::size_t M, typename Layer>
-void leaveOutHeld(const Layer& layer, const int8_t* x, S* state, int8_t* y)
-{
-    const int64_t low = (sizeof(S) == 2) ? -32768 : -128;
-    const int64_t high = -low - 1;
-    for (std::size_t u = 0; u < U; ++u)
-    {
-        bool fits = true;
-        int64_t sum = layer.biases[u];
-        for (std::size_t f = u * R; f < (u + 1) * R; ++f)
-        {
-            int32_t acc = 0;
-            for (std::size_t j = 0; j < I; ++j)
-            {
-                acc += static_cast<int32_t>(layer.feature_weights[f * I + j]) *
-                       (static_cast<int32_t>(x[j]) - layer.input_zero_point);
-            }
-            int64_t v = tinymind::multiplyByQuantizedMultiplier(acc, layer.feature_multiplier, layer.feature_shift);
-            v = ((v < low) ? low : ((v > high) ? high : v)) + layer.state_zero_point;
-            if (v < low || v > high)
-            {
-                fits = false;
-                state[f * M + M - 1] = static_cast<S>((v < low) ? low : high);
-            }
-            for (std::size_t k = f * M; k < (f + 1) * M; ++k)
-            {
-                sum += static_cast<int64_t>(layer.time_weights[k]) *
-                       (static_cast<int64_t>(state[k]) - layer.state_zero_point);
-            }
-        }
-        if (!fits || sum < INT32_MIN || sum > INT32_MAX)
-        {
-            y[u] = 0;
-        }
-    }
-}
-
 template<typename S, std::size_t I, std::size_t U, std::size_t R, std::size_t M>
 void svdf(ByteReader& br)
 {
@@ -632,8 +568,10 @@ void svdf(ByteReader& br)
     layer.input_zero_point = br.i8();
     {
         const uint32_t raw = br.u32();
-        // An int16 state has no zero point; QSVDF would use the field.
-        layer.state_zero_point = wide ? 0 : static_cast<int32_t>(static_cast<int8_t>(raw));
+        // An int8 state's zero point is a byte, or as read (an int32) if the
+        // top byte is odd. An int16 state ignores it.
+        layer.state_zero_point = ((raw >> 24) & 1u) != 0u ? static_cast<int32_t>(raw)
+                                                           : static_cast<int32_t>(static_cast<int8_t>(raw));
     }
     layer.output_zero_point = br.i8();
     {
@@ -665,7 +603,6 @@ void svdf(ByteReader& br)
         br.i8s(x, I);
         int8_t y[U];
         layer.forward(x, state, y);
-        leaveOutHeld<S, I, U, R, M>(layer, x, state, y);
         emit8(y, U);
         int16_t wideState[F * M];
         for (std::size_t k = 0; k < F * M; ++k)
@@ -688,18 +625,18 @@ constexpr std::size_t out(std::size_t n, std::size_t pad, std::size_t extent, st
 #define CONV_OUT(H, W, KH, KW, SH, SW, F, PT, PB, PL, PR) (out(H, PT + PB, KH, SH) * out(W, PL + PR, KW, SW) * F)
 #define CONV(A, H, W, C, KH, KW, SH, SW, F, PT, PB, PL, PR)                                                        \
     &weighted<CONV_T(A, , H, W, C, KH, KW, SH, SW, F, PT, PB, PL, PR), A, H * W * C, F * KH * KW * C,              \
-              CONV_OUT(H, W, KH, KW, SH, SW, F, PT, PB, PL, PR), F, false, KH * KW * C>
+              CONV_OUT(H, W, KH, KW, SH, SW, F, PT, PB, PL, PR), F, false>
 #define CONV_PC(A, H, W, C, KH, KW, SH, SW, F, PT, PB, PL, PR)                                                     \
     &weighted<CONV_T(A, PerChannel, H, W, C, KH, KW, SH, SW, F, PT, PB, PL, PR), A, H * W * C, F * KH * KW * C,    \
-              CONV_OUT(H, W, KH, KW, SH, SW, F, PT, PB, PL, PR), F, true, KH * KW * C>
+              CONV_OUT(H, W, KH, KW, SH, SW, F, PT, PB, PL, PR), F, true>
 #define DENSE(A, IN, OUT) \
-    &weighted<tinymind::QDense<int16_t, int8_t, A, int16_t, IN, OUT>, A, IN, IN * OUT, OUT, OUT, false, IN>
+    &weighted<tinymind::QDense<int16_t, int8_t, A, int16_t, IN, OUT>, A, IN, IN * OUT, OUT, OUT, false>
 #define DENSE_PC(A, IN, OUT)                                                                                       \
     &weighted<tinymind::QConv2DPerChannel<int16_t, int8_t, A, int16_t, 1, 1, IN, 1, 1, 1, 1, OUT>, A, IN, IN * OUT, \
-              OUT, OUT, true, IN>
+              OUT, OUT, true>
 #define DEPTHWISE(A, H, W, C, KH, KW, SH, SW, PT, PB, PL, PR)                                                         \
     &weighted<tinymind::QDepthwiseConv2D<int16_t, int8_t, A, int16_t, H, W, C, KH, KW, SH, SW, PT, PB, PL, PR>, A, \
-              H * W * C, C * KH * KW, CONV_OUT(H, W, KH, KW, SH, SW, C, PT, PB, PL, PR), C, true, KH * KW>
+              H * W * C, C * KH * KW, CONV_OUT(H, W, KH, KW, SH, SW, C, PT, PB, PL, PR), C, true>
 #define MAX_POOL(H, W, C, PH, PW, SH, SW, PT, PB, PL, PR) \
     &maxPool<tinymind::QMaxPool2D<int16_t, H, W, C, PH, PW, SH, SW, PT, PB, PL, PR>>
 #define AVG_POOL(H, W, C, PH, PW, SH, SW, PT, PB, PL, PR)                                                        \

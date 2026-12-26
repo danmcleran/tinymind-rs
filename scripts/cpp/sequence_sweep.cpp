@@ -12,12 +12,12 @@
 // that push some values past the state's range and a nonzero state zero
 // point, so entries that do not fit the state's type are reached.
 //
-// The svdf-wrap and svdf-rail lines leave that contract where QSVDF defines
-// the result: full-scale time weights, states and biases, so that a sum gets
-// close to the ends of int32; and for svdf-rail an output rescale that shifts
-// left, up to the ends of int32, where the zero point is added. An output that
-// depends on a value the C++ wraps and the Rust layer holds is printed as 0
-// (leaveOutHeld); tests/sequence_sweep.rs checks it against an exact reference.
+// The svdf-limit and svdf-rail lines leave that range where QSVDF defines the
+// result: full-scale time weights, states and biases, so that sums pass the
+// ends of int32, where they are held; state zero points outside int8, which
+// count as the nearest int8 value; and for svdf-rail an output rescale that
+// shifts left, up to the ends of int32, where the zero point is added. An int16
+// state's zero point is random in every case: it is ignored.
 //
 // LSTM lines: the parameters, then the hash (FNV-1a) of forward()'s whole
 // output, then per step the hash of step()'s hidden and cell state from a
@@ -158,49 +158,6 @@ static void lstmCase(const char* label, const int trial)
     std::printf("\n");
 }
 
-// Where a unit's new history entry (state zero point plus value) does not fit
-// the state's type, or its exact sum does not fit int32, the two sides differ
-// on purpose: QSVDF wraps, as TFLite Micro does, and the Rust layer holds the
-// value at the end of the range. After such a frame the unit's output is set
-// to 0 and the entry to the held value, so that both sides go on from the same
-// history.
-template<typename S, std::size_t I, std::size_t U, std::size_t R, std::size_t M, typename Layer>
-static void leaveOutHeld(const Layer& layer, const int8_t* x, S* state, int8_t* y)
-{
-    const int64_t low = (sizeof(S) == 2) ? -32768 : -128;
-    const int64_t high = -low - 1;
-    for (std::size_t u = 0; u < U; ++u)
-    {
-        bool fits = true;
-        int64_t sum = layer.biases[u];
-        for (std::size_t f = u * R; f < (u + 1) * R; ++f)
-        {
-            int32_t acc = 0;
-            for (std::size_t j = 0; j < I; ++j)
-            {
-                acc += static_cast<int32_t>(layer.feature_weights[f * I + j]) *
-                       (static_cast<int32_t>(x[j]) - layer.input_zero_point);
-            }
-            int64_t v = tinymind::multiplyByQuantizedMultiplier(acc, layer.feature_multiplier, layer.feature_shift);
-            v = ((v < low) ? low : ((v > high) ? high : v)) + layer.state_zero_point;
-            if (v < low || v > high)
-            {
-                fits = false;
-                state[f * M + M - 1] = static_cast<S>((v < low) ? low : high);
-            }
-            for (std::size_t k = f * M; k < (f + 1) * M; ++k)
-            {
-                sum += static_cast<int64_t>(layer.time_weights[k]) *
-                       (static_cast<int64_t>(state[k]) - layer.state_zero_point);
-            }
-        }
-        if (!fits || sum < INT32_MIN || sum > INT32_MAX)
-        {
-            y[u] = 0;
-        }
-    }
-}
-
 template<typename S, std::size_t I, std::size_t U, std::size_t R, std::size_t M>
 static void svdfCase(const char* label, const int trial)
 {
@@ -218,7 +175,7 @@ static void svdfCase(const char* label, const int trial)
     layer.time_weights = wt;
     layer.biases = b;
     layer.input_zero_point = range(-128, 127);
-    layer.state_zero_point = wide ? 0 : range(-40, 40);
+    layer.state_zero_point = wide ? range(-32768, 32767) : range(-40, 40);
     layer.output_zero_point = range(-128, 127);
     layer.feature_multiplier = randMultiplier();
     layer.feature_shift = wide ? range(-1, 4) : range(5, 10);
@@ -249,7 +206,6 @@ static void svdfCase(const char* label, const int trial)
     {
         for (std::size_t k = 0; k < I; ++k) x[k] = static_cast<int8_t>(range(-128, 127));
         layer.forward(x, state, y);
-        leaveOutHeld<S, I, U, R, M>(layer, x, state, y);
         std::printf(" %08x", static_cast<unsigned>(fnv(fnv(kFnv, y, U), state, U * R * M)));
     }
     std::printf("\n");
@@ -282,7 +238,7 @@ static void svdfExtremeCase(const char* label, const int trial, const bool rail)
     layer.time_weights = wt;
     layer.biases = b;
     layer.input_zero_point = range(-128, 127);
-    layer.state_zero_point = wide ? 0 : range(-128, 127);
+    layer.state_zero_point = wide ? range(-32768, 32767) : range(-160, 160);
     layer.output_zero_point = range(-128, 127);
     layer.feature_multiplier = randMultiplier();
     layer.feature_shift = range(-8, 4);
@@ -296,7 +252,7 @@ static void svdfExtremeCase(const char* label, const int trial, const bool rail)
         state[k] = static_cast<S>((draw(2) == 0) ? v : -v - 1);
     }
     std::printf("svdf-%s %s trial=%d state=%d in=%zu units=%zu rank=%zu memory=%zu xzp=%d szp=%d yzp=%d "
-                "feature=%d/%d out=%d/%d", rail ? "rail" : "wrap", label, trial, wide ? 16 : 8, I, U, R, M,
+                "feature=%d/%d out=%d/%d", rail ? "rail" : "limit", label, trial, wide ? 16 : 8, I, U, R, M,
                 static_cast<int>(layer.input_zero_point), static_cast<int>(layer.state_zero_point),
                 static_cast<int>(layer.output_zero_point), static_cast<int>(layer.feature_multiplier),
                 static_cast<int>(layer.feature_shift), static_cast<int>(layer.output_multiplier),
@@ -309,7 +265,6 @@ static void svdfExtremeCase(const char* label, const int trial, const bool rail)
         const int32_t v = range(-128, 127);
         for (std::size_t k = 0; k < I; ++k) x[k] = static_cast<int8_t>((f % 10 < 6) ? v : range(-128, 127));
         layer.forward(x, state, y);
-        leaveOutHeld<S, I, U, R, M>(layer, x, state, y);
         std::printf(" %08x", static_cast<unsigned>(fnv(fnv(kFnv, y, U), state, U * R * M)));
     }
     std::printf("\n");

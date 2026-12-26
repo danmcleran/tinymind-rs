@@ -416,9 +416,13 @@ static void softmaxRows(const char* name)
 
 // --- tinymind v22.0 (#329): the layers a 16x8 TFLite model with int32 biases
 // uses (an int32 accumulator and Requantizer<int32_t, int16_t>) and the int16
-// average pools (int32 sums). The int32 sums would overflow (UB) on
-// full-range inputs over long windows, so these trials draw inputs below
-// 2^11 and biases below 2^23.
+// average pools (int32 sums). These trials draw inputs below 2^11 and biases
+// below 2^23, so every sum fits int32. The "limit" lines at the end draw
+// inputs and zero points near opposite ends of int16, large weights and biases
+// near the ends of int32: a sum past int32 is held at its end.
+
+static bool gLimit = false;
+static bool gHigh = false;
 
 typedef tinymind::Requantizer<int32_t, int16_t> Rq32;
 
@@ -434,13 +438,43 @@ static Rq32 randRq32()
     return rq;
 }
 
+// Within `n` of the high end of a type whose maximum is `top`, or of the low one.
+static int32_t nearEnd(bool high, int32_t top, uint32_t n)
+{
+    const int32_t v = top - static_cast<int32_t>(draw(n));
+    return high ? v : -v - 1;
+}
+
+static int16_t zeroPoint32(int t)
+{
+    if (gLimit)
+    {
+        gHigh = draw(2) != 0;
+        return static_cast<int16_t>(nearEnd(!gHigh, 32767, 4096));
+    }
+    return (t == 0) ? static_cast<int16_t>(0) : static_cast<int16_t>(randI16() >> 6);
+}
+
+static int8_t weight32()
+{
+    return gLimit ? static_cast<int8_t>(nearEnd(draw(8) != 0, 127, 32)) : randI8();
+}
+
 static int16_t smallI16()
 {
+    if (gLimit)
+    {
+        return static_cast<int16_t>(nearEnd(gHigh, 32767, 4096));
+    }
     return static_cast<int16_t>(randI16() >> 5);
 }
 
 static int32_t smallBias()
 {
+    if (gLimit)
+    {
+        return nearEnd(draw(2) != 0, INT32_MAX, 1u << 24);
+    }
     return static_cast<int32_t>(nextU32()) >> 9;
 }
 
@@ -450,11 +484,11 @@ static void dense32(const char* name)
     gHash = 0x811C9DC5u;
     for (int t = 0; t < 4; ++t)
     {
-        const int16_t zp = (t == 0) ? static_cast<int16_t>(0) : static_cast<int16_t>(randI16() >> 6);
+        const int16_t zp = zeroPoint32(t);
         std::vector<int16_t> x(In);
         for (auto& v : x) v = smallI16();
         std::vector<int8_t> w(In * Out);
-        for (auto& v : w) v = randI8();
+        for (auto& v : w) v = weight32();
         const bool useBias = draw(4) != 0;
         std::vector<int32_t> b(Out);
         for (auto& v : b) v = smallBias();
@@ -497,11 +531,11 @@ static void conv32(const char* name)
     gHash = 0x811C9DC5u;
     for (int t = 0; t < 3; ++t)
     {
-        const int16_t zp = (t == 0) ? static_cast<int16_t>(0) : static_cast<int16_t>(randI16() >> 6);
+        const int16_t zp = zeroPoint32(t);
         std::vector<int16_t> x(H * W * C);
         for (auto& v : x) v = smallI16();
         std::vector<int8_t> w(F * KH * KW * C);
-        for (auto& v : w) v = randI8();
+        for (auto& v : w) v = weight32();
         const bool useBias = draw(4) != 0;
         std::vector<int32_t> b(F);
         for (auto& v : b) v = smallBias();
@@ -540,11 +574,11 @@ static void depthwise32(const char* name)
     gHash = 0x811C9DC5u;
     for (int t = 0; t < 3; ++t)
     {
-        const int16_t zp = (t == 0) ? static_cast<int16_t>(0) : static_cast<int16_t>(randI16() >> 6);
+        const int16_t zp = zeroPoint32(t);
         std::vector<int16_t> x(H * W * C);
         for (auto& v : x) v = smallI16();
         std::vector<int8_t> w(C * KH * KW);
-        for (auto& v : w) v = randI8();
+        for (auto& v : w) v = weight32();
         const bool useBias = draw(4) != 0;
         std::vector<int32_t> b(C);
         for (auto& v : b) v = smallBias();
@@ -658,5 +692,14 @@ int main()
     globalAvgPool<4, 5, 3>("4x5x3");
     globalAvgPool<1, 1, 6>("1x1x6");
     globalAvgPool<16, 16, 2>("16x16x2");
+    // Sums past int32 (since tinymind (C++) #430 defined where they go).
+    gLimit = true;
+    dense32<1, 1>("limit-1x1");
+    dense32<7, 5>("limit-7x5");
+    dense32<300, 3>("limit-300x3");
+    conv32<false, 5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1>("limit-3x3-pad");
+    conv32<true, 9, 9, 4, 9, 9, 1, 1, 2, 0, 0, 0, 0>("limit-324-taps");
+    depthwise32<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1>("limit-3x3-pad");
+    depthwise32<17, 18, 2, 17, 17, 1, 1, 0, 0, 1, 1>("limit-289-taps");
     return 0;
 }
