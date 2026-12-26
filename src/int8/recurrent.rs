@@ -5,8 +5,7 @@ use super::{
     LUT_SIZE, Requantizer, apply_lut, dot_with_zero_point, multiply_by_quantized_multiplier,
 };
 
-// Where the C++ sums would overflow `i32` (outside its contract), these are held
-// at the ends of the range.
+// Sums past the range of `i32` are held at its ends, as in the C++.
 
 /// Zero point of the sigmoid LUTs' output grid, scale 1/256: -128 stands for 0.
 const SIGMOID_ZERO_POINT: i32 = -128;

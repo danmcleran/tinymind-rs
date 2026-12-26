@@ -214,9 +214,21 @@ fn long_softmax_sums_stay_in_range() {
     assert_eq!(run::<{ N - 1 }, 1>(&lut, ends, shifted), [[127, 0]; 3]);
 }
 
-struct Rng(u32);
+/// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
+struct Rng(u32, bool);
 
 impl Rng {
+    /// The C++ `nearEnd`: within 2^0 to 2^(bits - 1) of an end of `i32`.
+    fn near_end(&mut self, bits: u32) -> i32 {
+        let high = self.draw(2) != 0;
+        let below = self.draw(bits);
+        let within = self.draw(1 << below) as i32;
+        if high {
+            i32::MAX - within
+        } else {
+            i32::MIN + within
+        }
+    }
     fn next(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         self.0
@@ -340,7 +352,15 @@ impl<const E: usize, const P: usize> Common<E, P> {
         let weights = core::array::from_fn(|_| {
             core::array::from_fn(|_| core::array::from_fn(|_| rng.i8(-128, 127)))
         });
-        let biases = core::array::from_fn(|_| core::array::from_fn(|_| rng.range(-20000, 20000)));
+        let biases = core::array::from_fn(|_| {
+            core::array::from_fn(|_| {
+                if rng.1 && rng.draw(4) != 0 {
+                    rng.near_end(20)
+                } else {
+                    rng.range(-20000, 20000)
+                }
+            })
+        });
         Common {
             weights,
             biases,
@@ -884,7 +904,7 @@ fn cross_softmax<const DEC: usize, const ENC: usize, const E: usize, const P: us
 
 #[test]
 fn attention_matches_cpp() {
-    let mut rng = Rng(0xA77E_0001);
+    let mut rng = Rng(0xA77E_0001, false);
     let mut out = String::new();
     let r = &mut rng;
     let o = &mut out;
@@ -929,6 +949,19 @@ fn attention_matches_cpp() {
     cross_softmax::<2, 7, 7, 3>(r, o);
     causal_long(true, o);
     causal_long(false, o);
+
+    // Projections whose sums pass the ends of `i32`.
+    r.1 = true;
+    o.push_str("limit\n");
+    linear::<4, 8, 4>(r, o);
+    linear::<8, 16, 8>(r, o);
+    softmax::<4, 4, 4>(r, o);
+    softmax::<16, 8, 8>(r, o);
+    causal_linear::<4, 8, 4>(r, o);
+    causal_softmax::<4, 8, 4, 4>(r, o);
+    mha::<3, 3, 4, 2, 8>(r, o);
+    cross_linear::<4, 6, 8, 4>(r, o);
+    cross_softmax::<4, 6, 4, 4>(r, o);
 
     let golden = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),

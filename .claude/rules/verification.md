@@ -401,8 +401,8 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   k-means, trainer op lists, diag and full Gaussian scores, both builders.
   Contract: float deltas int16/1024, scales (u16+1)/65536, inverses
   (u16+1)/16, rates int16/4096 (finite, so no NaN reaches
-  `QTrainValue<float>::round`'s int32 cast); TTA biases +-2^25, targets and
-  momentum bounded; Gaussian offsets +-2^30, shift % 65. Wide: raw float
+  `QTrainValue<float>::round`'s int32 cast); any TTA bias (since tinymind #433,
+  2026-12-25; before, +-2^25), targets and momentum bounded; Gaussian offsets +-2^30, shift % 65. Wide: raw float
   bits, mask outputs cut short, raw multipliers/shifts, raw TTA targets and
   momentum. 61 seeds; clean 2.37M execs, cov 11,345. Plants 9/9 (TTA
   `frame_mean - mean` Wide panic missed by tta_sweep; Q8.8 `round_product`
@@ -432,7 +432,8 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   point, since tinymind #430 (2026-12-25; before, narrowed so that no sum
   overflowed); SVDF: any time weights, biases and output shift since
   tinymind #404 (2026-12-23; the zero point added before the clamp fails it
-  within 50 s);
+  within 50 s); LSTM: any bias and output shift since tinymind #433 (before,
+  +-2^30 and 0..31);
   int16 softmax multiplier >= 0 (the Rust saturates where the C++ is
   undefined; Wide covers it). 160 seeds; clean 3.72M execs, cov 12,487.
   Plants 7/7; tests miss two (int64 requantizer multiplier threshold

@@ -11,9 +11,21 @@ use std::fmt::Write as _;
 
 use tinymind::int8::{QLstmSequence, QSvdf, SvdfState, multiply_by_quantized_multiplier};
 
-struct Rng(u32);
+/// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
+struct Rng(u32, bool);
 
 impl Rng {
+    /// The C++ `nearEnd`: within 2^0 to 2^(bits - 1) of an end of `i32`.
+    fn near_end(&mut self, bits: u32) -> i32 {
+        let high = self.draw(2) != 0;
+        let below = self.draw(bits);
+        let within = self.draw(1 << below) as i32;
+        if high {
+            i32::MAX - within
+        } else {
+            i32::MIN + within
+        }
+    }
     fn next_u32(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         self.0
@@ -25,6 +37,9 @@ impl Rng {
         lo + self.draw((hi - lo + 1) as u32) as i32
     }
     fn multiplier(&mut self) -> i32 {
+        if self.1 && self.draw(4) == 0 {
+            return i32::MAX; // its rescale reaches the end of `i32` by itself
+        }
         ((1u32 << 30) + (self.draw(1 << 24) << 6)) as i32
     }
 }
@@ -68,19 +83,24 @@ fn lstm_case<const I: usize, const H: usize, const T: usize>(
         *w = rng.range(-127, 127) as i8;
     }
     for v in b.as_flattened_mut() {
-        *v = rng.range(-20000, 20000);
+        *v = if rng.1 && rng.draw(4) != 0 {
+            rng.near_end(24)
+        } else {
+            rng.range(-20000, 20000)
+        };
     }
     let input_zero_point = rng.range(-128, 127) as i8;
     let hidden_zero_point = rng.range(-128, 127) as i8;
+    let lowest = if rng.1 { -31 } else { -1 };
     let mut input_multipliers = [0; 4];
     let mut input_shifts = [0; 4];
     let mut recurrent_multipliers = [0; 4];
     let mut recurrent_shifts = [0; 4];
     for g in 0..4 {
         input_multipliers[g] = rng.multiplier();
-        input_shifts[g] = rng.range(-1, 5);
+        input_shifts[g] = rng.range(lowest, 5);
         recurrent_multipliers[g] = rng.multiplier();
-        recurrent_shifts[g] = rng.range(-1, 5);
+        recurrent_shifts[g] = rng.range(lowest, 5);
     }
     let p = rng.range(-15, -9);
     let forget_cell_multiplier = rng.multiplier();
@@ -94,7 +114,7 @@ fn lstm_case<const I: usize, const H: usize, const T: usize>(
         (3, -left)
     };
     let output_multiplier = rng.multiplier();
-    let output_shift = rng.range(21, 24);
+    let output_shift = rng.range(if rng.1 { -31 } else { 21 }, 24);
     let cell_clip = if trial == 1 {
         rng.range(1000, 20000)
     } else {
@@ -468,7 +488,7 @@ fn svdf_extreme_case<
 
 #[test]
 fn sequence_layers_match_the_cpp_sweep() {
-    let mut rng = Rng(0x5EED_0024);
+    let mut rng = Rng(0x5EED_0024, false);
     let mut out = String::new();
     let mut lstm = Seen::default();
     let mut svdf = Seen::default();
@@ -554,6 +574,13 @@ fn sequence_layers_match_the_cpp_sweep() {
         "SVDF outputs take {} values",
         svdf.0.len()
     );
+
+    rng.1 = true;
+    for trial in 0..6 {
+        lstm_case::<1, 1, 8>(&mut rng, &mut out, &mut lstm, "limit-1x1", trial);
+        lstm_case::<3, 4, 16>(&mut rng, &mut out, &mut lstm, "limit-3x4", trial);
+        lstm_case::<10, 8, 10>(&mut rng, &mut out, &mut lstm, "limit-10x8", trial);
+    }
 
     let golden = include_str!("golden/sequence/stdout.txt");
     for (k, (got, want)) in out.lines().zip(golden.lines()).enumerate() {

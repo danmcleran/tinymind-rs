@@ -20,9 +20,11 @@
 //   affineQuantize / affineDequantize on random grids (half the values
 //   exactly between two steps). Every buffer form is used for half the calls.
 //
-// No int32 sum overflows (undefined in the C++): offsets stay below 2^29,
-// zero points small where a rescale can saturate, floats below 2^30 after
-// scaling. Everything is drawn from one LCG; tests/bridge_sweep.rs draws
+// No int32 sum overflows (offsets stay below 2^29, zero points small where a
+// rescale can saturate, floats below 2^30 after scaling) except in the "limit"
+// lines at the end: batch normalization and the Q -> int8 bridge with offsets,
+// zero points and rescales up to the ends of int32, where the sum is held
+// (since tinymind (C++) #433). Everything is drawn from one LCG; tests/bridge_sweep.rs draws
 // the same values in the same order. tests/golden/bridge/stdout.txt is this
 // program's output.
 #include <cstddef>
@@ -48,6 +50,19 @@ static uint32_t nextU32()
 static uint32_t draw(const uint32_t n)
 {
     return (nextU32() >> 8) % n;
+}
+
+// Set for the "limit" cases at the end: values near the ends of int32 and
+// rescales that reach them, so that sums pass the range. They are held at its
+// ends (defined since tinymind (C++) #433).
+static bool gLimit = false;
+
+// Within 2^0 to 2^(bits - 1) of an end of int32.
+static int32_t nearEnd(const uint32_t bits)
+{
+    const bool high = draw(2) != 0;
+    const int32_t within = static_cast<int32_t>(draw(1u << draw(bits)));
+    return high ? (INT32_MAX - within) : (INT32_MIN + within);
 }
 
 static int32_t range(const int32_t lo, const int32_t hi)
@@ -118,7 +133,8 @@ struct Hash
 // A Q0.31 multiplier in [2^30, 2^31 - 1] with a random sign.
 static int32_t multiplier()
 {
-    const int32_t m = range(1 << 30, 0x7FFFFFFF);
+    // INT32_MAX: its rescale reaches the end of int32 by itself.
+    const int32_t m = (gLimit && draw(4) == 0) ? INT32_MAX : range(1 << 30, 0x7FFFFFFF);
     return (draw(2) == 0) ? m : -m;
 }
 
@@ -146,8 +162,7 @@ static void channelParams(const int trial, const std::size_t channels,
         }
         const float eps = static_cast<float>(range(1, 1000)) / 100000.0f;
         // The input grid finer than the output's, so most outputs land
-        // inside the range (and the built rescale never saturates: the sum
-        // after it would overflow).
+        // inside the range (and the built rescale never saturates).
         const float outScale = static_cast<float>(range(1000, 10000)) / 100000.0f;
         const float inScale = outScale * static_cast<float>(range(10, 60)) / 100.0f;
         buildQBatchNormChannelParams(gamma, beta, mean, variance, eps,
@@ -157,7 +172,12 @@ static void channelParams(const int trial, const std::size_t channels,
     for (std::size_t c = 0; c < channels; ++c)
     {
         params[c].multiplier = multiplier();
-        if (trial == 3)
+        if (gLimit)
+        {
+            params[c].shift = range(-31, 3);
+            params[c].bias_addend = (draw(4) != 0) ? nearEnd(24) : range(-60, 60);
+        }
+        else if (trial == 3)
         {
             params[c].shift = -31;
             params[c].bias_addend = 0;
@@ -183,7 +203,7 @@ static void channelParams(const int trial, const std::size_t channels,
         qmin = static_cast<int8_t>(range(-128, 127));
         qmax = static_cast<int8_t>(range(-128, 127));
     }
-    if (trial == 3)
+    if (trial == 3 && !gLimit)
     {
         zpOut = 0;
     }
@@ -209,7 +229,7 @@ static void report(const char* name, const int trial, const int8_t* out,
 template<std::size_t H, std::size_t W, std::size_t C>
 static void batchNorm2D(const char* name)
 {
-    for (int trial = 0; trial < 4; ++trial)
+    for (int trial = gLimit ? 1 : 0; trial < 4; ++trial)
     {
         QBatchNormChannelParams params[C];
         QBatchNorm2D<int8_t, int8_t, H, W, C> bn;
@@ -228,7 +248,7 @@ static void batchNorm2D(const char* name)
 template<std::size_t L, std::size_t C>
 static void batchNorm1D(const char* name)
 {
-    for (int trial = 0; trial < 4; ++trial)
+    for (int trial = gLimit ? 1 : 0; trial < 4; ++trial)
     {
         QBatchNormChannelParams params[C];
         QBatchNorm1D<int8_t, int8_t, L, C> bn;
@@ -542,6 +562,29 @@ static void affineFloat()
     }
 }
 
+// The Q -> int8 bridge where the rescaled word plus the zero point passes int32.
+template<typename QV>
+static void limitBridge(const char* name)
+{
+    typedef typename QV::FullWidthValueType Raw;
+    for (int i = 0; i < 12; ++i)
+    {
+        QValueToAffineIntParams<QV> toI8;
+        toI8.multiplier = multiplier();
+        toI8.shift = range(-31, 3);
+        toI8.zero_point = (i % 2 == 0) ? nearEnd(24) : range(-1000, 1000);
+        toI8.qmin = -128;
+        toI8.qmax = 127;
+        Hash h;
+        for (int k = 0; k < 500; ++k)
+        {
+            const QV v(static_cast<Raw>(randomWord()));
+            h.add(static_cast<uint32_t>(static_cast<int32_t>(qValueToAffineInt<QV, int8_t>(v, toI8))));
+        }
+        std::printf("%s %d i8=%016llx\n", name, i, static_cast<unsigned long long>(h.h));
+    }
+}
+
 int main()
 {
     batchNorm2D<1, 1, 1>("bn2d 1x1x1");
@@ -559,5 +602,14 @@ int main()
     bridges<QValue<8, 8, true, RoundUpPolicy> >("q8.8r");
     bridges<QValue<16, 16, true, TruncatePolicy, MinMaxSaturatePolicy> >("q16.16s");
     affineFloat();
+
+    // Sums past the ends of int32.
+    gLimit = true;
+    batchNorm2D<2, 3, 4>("limit bn2d 2x3x4");
+    batchNorm2D<5, 5, 16>("limit bn2d 5x5x16");
+    batchNorm1D<8, 3>("limit bn1d 8x3");
+    batchNorm1D<40, 64>("limit bn1d 40x64");
+    limitBridge<QValue<8, 8, true> >("limit q8.8");
+    limitBridge<QValue<16, 16, true> >("limit q16.16");
     return 0;
 }

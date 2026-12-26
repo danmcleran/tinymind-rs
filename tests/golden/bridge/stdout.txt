@@ -362,3 +362,39 @@ affine 26 s=3b0bb571 zp=10 range=-128..127 hash=28c0a61d3aa3b00d
 affine 27 s=3ad5d095 zp=115 range=-128..127 hash=7904222a6c2ffaf5
 affine 28 s=39e3c8a4 zp=-64 range=-128..127 hash=83c4bb4f31e3bc19
 affine 29 s=3b84a0b2 zp=-71 range=-91..-3 hash=4782dbb81e5312cd
+limit bn2d 2x3x4 trial=1 n=24 rails=24 hash=512bdd2c4b5eb62d
+limit bn2d 2x3x4 trial=2 n=24 rails=24 hash=ae7b2eb23eb2e885
+limit bn2d 2x3x4 trial=3 n=24 rails=21 hash=28563701e8c20d4f
+limit bn2d 5x5x16 trial=1 n=400 rails=396 hash=88694223fe4172f9
+limit bn2d 5x5x16 trial=2 n=400 rails=400 hash=d9ee0105fbe8b6cf
+limit bn2d 5x5x16 trial=3 n=400 rails=349 hash=cc5a938cbcff55a8
+limit bn1d 8x3 trial=1 n=24 rails=24 hash=e5de845001397465
+limit bn1d 8x3 trial=2 n=24 rails=24 hash=6801e37d1fb53fa5
+limit bn1d 8x3 trial=3 n=24 rails=24 hash=5443aa9d33e74525
+limit bn1d 40x64 trial=1 n=2560 rails=2476 hash=f31f121856e435e2
+limit bn1d 40x64 trial=2 n=2560 rails=2547 hash=af39749b07cc8315
+limit bn1d 40x64 trial=3 n=2560 rails=2425 hash=55fe7c8bb706611c
+limit q8.8 0 i8=582aabf1ad31473d
+limit q8.8 1 i8=0cfe06df3368c2b9
+limit q8.8 2 i8=36df307dcc0f4a05
+limit q8.8 3 i8=9b8510a7f4094a69
+limit q8.8 4 i8=8c5a114b0b40fa85
+limit q8.8 5 i8=052b0c7c4a8b68e1
+limit q8.8 6 i8=36df307dcc0f4a05
+limit q8.8 7 i8=d2809c562f6966e9
+limit q8.8 8 i8=a8689e2747e0c155
+limit q8.8 9 i8=03b816e11fbd94e1
+limit q8.8 10 i8=8c5a114b0b40fa85
+limit q8.8 11 i8=dd14908eb13e26a5
+limit q16.16 0 i8=93ed48b683d14b51
+limit q16.16 1 i8=926e9b7f099e568d
+limit q16.16 2 i8=36df307dcc0f4a05
+limit q16.16 3 i8=197f74f18acbbc61
+limit q16.16 4 i8=36df307dcc0f4a05
+limit q16.16 5 i8=0ae579be96359aad
+limit q16.16 6 i8=36df307dcc0f4a05
+limit q16.16 7 i8=fbcbae2954312729
+limit q16.16 8 i8=8c5a114b0b40fa85
+limit q16.16 9 i8=e1027fc6d71025d9
+limit q16.16 10 i8=8a6f190730b77125
+limit q16.16 11 i8=b69c823c5144750d

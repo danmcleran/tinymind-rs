@@ -23,9 +23,21 @@ use tinymind::int8::calibration::{
 use tinymind::int8::{QBatchNorm1D, QBatchNorm2D, QBatchNormChannelParams};
 use tinymind::{Q8_8, Q16_16, QFormat, QValue, QValueRoundUp, Saturating};
 
-struct Rng(u32);
+/// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
+struct Rng(u32, bool);
 
 impl Rng {
+    /// The C++ `nearEnd`: within 2^0 to 2^(bits - 1) of an end of `i32`.
+    fn near_end(&mut self, bits: u32) -> i32 {
+        let high = self.draw(2) != 0;
+        let below = self.draw(bits);
+        let within = self.draw(1 << below) as i32;
+        if high {
+            i32::MAX - within
+        } else {
+            i32::MIN + within
+        }
+    }
     fn next(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         self.0
@@ -59,7 +71,11 @@ impl Rng {
     }
     /// A Q0.31 multiplier in [2^30, 2^31 - 1] with a random sign.
     fn multiplier(&mut self) -> i32 {
-        let m = self.range(1 << 30, 0x7FFF_FFFF);
+        let m = if self.1 && self.draw(4) == 0 {
+            i32::MAX // its rescale reaches the end of `i32` by itself
+        } else {
+            self.range(1 << 30, 0x7FFF_FFFF)
+        };
         if self.draw(2) == 0 { m } else { -m }
     }
 }
@@ -155,7 +171,14 @@ fn channel_params<const C: usize>(rng: &mut Rng, trial: i32) -> Channels<C> {
     }
     for p in &mut params {
         p.multiplier = rng.multiplier();
-        if trial == 3 {
+        if rng.1 {
+            p.shift = rng.range(-31, 3);
+            p.bias_addend = if rng.draw(4) != 0 {
+                rng.near_end(24)
+            } else {
+                rng.range(-60, 60)
+            };
+        } else if trial == 3 {
             p.shift = -31;
             p.bias_addend = 0;
         } else if rng.draw(4) == 0 {
@@ -170,7 +193,7 @@ fn channel_params<const C: usize>(rng: &mut Rng, trial: i32) -> Channels<C> {
         qmin = rng.range(-128, 127) as i8;
         qmax = rng.range(-128, 127) as i8;
     }
-    if trial == 3 {
+    if trial == 3 && !rng.1 {
         zp_out = 0;
     }
     Channels {
@@ -205,7 +228,7 @@ fn batch_norm_2d<const H: usize, const W: usize, const C: usize>(
     out: &mut String,
     name: &str,
 ) {
-    for trial in 0..4 {
+    for trial in i32::from(rng.1)..4 {
         let ch = channel_params::<C>(rng, trial);
         let bn = QBatchNorm2D {
             params: &ch.params,
@@ -226,7 +249,7 @@ fn batch_norm_2d<const H: usize, const W: usize, const C: usize>(
 }
 
 fn batch_norm_1d<const L: usize, const C: usize>(rng: &mut Rng, out: &mut String, name: &str) {
-    for trial in 0..4 {
+    for trial in i32::from(rng.1)..4 {
         let ch = channel_params::<C>(rng, trial);
         let bn = QBatchNorm1D {
             params: &ch.params,
@@ -566,9 +589,32 @@ fn affine_float(rng: &mut Rng, out: &mut String) {
     }
 }
 
+/// The C++ `limitBridge`.
+fn limit_bridge<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
+    for i in 0..12 {
+        let params = QValueToAffineIntParams {
+            multiplier: rng.multiplier(),
+            shift: rng.range(-31, 3),
+            zero_point: if i % 2 == 0 {
+                rng.near_end(24)
+            } else {
+                rng.range(-1000, 1000)
+            },
+            qmin: -128,
+            qmax: 127,
+        };
+        let mut h = Hash::new();
+        for _ in 0..500 {
+            let v = Q::new(rng.random_word());
+            h.add_i(i32::from(qvalue_to_affine_int(v, &params)));
+        }
+        writeln!(out, "{name} {i} i8={:016x}", h.0).unwrap();
+    }
+}
+
 #[test]
 fn bridge_sweep_matches_cpp() {
-    let mut rng = Rng(0xB71D_6E01);
+    let mut rng = Rng(0xB71D_6E01, false);
     let mut out = String::new();
     batch_norm_2d::<1, 1, 1>(&mut rng, &mut out, "bn2d 1x1x1");
     batch_norm_2d::<2, 3, 4>(&mut rng, &mut out, "bn2d 2x3x4");
@@ -585,6 +631,15 @@ fn bridge_sweep_matches_cpp() {
     bridges::<QValueRoundUp<i16, 8>>(&mut rng, &mut out, "q8.8r");
     bridges::<Saturating<Q16_16>>(&mut rng, &mut out, "q16.16s");
     affine_float(&mut rng, &mut out);
+
+    // Sums past the ends of `i32`.
+    rng.1 = true;
+    batch_norm_2d::<2, 3, 4>(&mut rng, &mut out, "limit bn2d 2x3x4");
+    batch_norm_2d::<5, 5, 16>(&mut rng, &mut out, "limit bn2d 5x5x16");
+    batch_norm_1d::<8, 3>(&mut rng, &mut out, "limit bn1d 8x3");
+    batch_norm_1d::<40, 64>(&mut rng, &mut out, "limit bn1d 40x64");
+    limit_bridge::<Q8_8>(&mut rng, &mut out, "limit q8.8");
+    limit_bridge::<Q16_16>(&mut rng, &mut out, "limit q16.16");
 
     let golden = include_str!("golden/bridge/stdout.txt");
     for (n, (got, want)) in out.lines().zip(golden.lines()).enumerate() {

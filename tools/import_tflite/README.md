@@ -234,7 +234,9 @@ same way; the importer warns once per model. An `SVDF` with an int8 state whose
 zero point is not 0 can also take a new history entry out of the int8 range,
 even in an ordinary model. The entry is held at the end of the range, where
 TFLite Micro's wraps, so the outputs then differ from TFLite Micro's; the
-importer warns about a model that can reach it.
+importer warns about a model that can reach it. A `QLstmSequence` gate's sum of
+products and bias is held too, where TFLite Micro's wraps; only a bias close to
+2^31 can cause that.
 The ONNX importer does the same for its layers. It also refuses a bias that does
 not fit an `i32` in its layer's grid. Both refuse an int4 layer whose bias,
 larger in the int4 grid, or sum no longer fits; keep that layer int8.

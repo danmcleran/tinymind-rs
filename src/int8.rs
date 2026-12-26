@@ -384,11 +384,11 @@
 //! are tinymind (C++)'s own, not TFLite's integer LSTM kernel). TFLite Micro
 //! rounded twice when rescaling by a multiplier and a shift, as this module
 //! does, until 2026-12-16; it now rounds once by default, so some outputs
-//! differ from it unless it is built with `TFLITE_SINGLE_ROUNDING=0`. Where the
-//! C++ would hit undefined behaviour (a bias that takes an `i32` sum past its
-//! range, a shift out of its documented range), this port holds the sum at the
-//! end of the range and clamps the shift instead, so every function is total
-//! and none panics. A layer whose sums could
+//! differ from it unless it is built with `TFLITE_SINGLE_ROUNDING=0`. A bias, an
+//! offset or a rescaled value that takes a layer's `i32` sum past its range does
+//! not wrap it: both libraries hold the sum at the end of the range. Where the
+//! C++ would hit undefined behaviour (a shift out of its documented range), this
+//! port clamps the shift instead, so every function is total and none panics. A layer whose sums could
 //! overflow by their length alone does not compile: at most 65,793 products of a
 //! weight and an input per sum.
 

@@ -33,7 +33,9 @@
 //   reaches the end of int32 after 33,025 and is held there (tinymind #403).
 //
 // Every other accumulator stays far inside int32 (|x - zp| <= 255, at most 16
-// terms per sum, biases within 2^15), so no C++ sum overflows.
+// terms per sum, biases within 2^15), except behind the "limit" line at the end:
+// most projection biases there lie near an end of int32, and a sum past it is
+// held (since tinymind (C++) #433).
 //
 // Everything is drawn from one LCG; tests/attention_sweep.rs draws the same
 // values in the same order. tests/golden/attention/stdout.txt is this
@@ -68,6 +70,19 @@ static uint32_t nextU32()
 static uint32_t draw(const uint32_t n)
 {
     return (nextU32() >> 8) % n;
+}
+
+// Set for the "limit" cases at the end: values near the ends of int32 and
+// rescales that reach them, so that sums pass the range. They are held at its
+// ends (defined since tinymind (C++) #433).
+static bool gLimit = false;
+
+// Within 2^0 to 2^(bits - 1) of an end of int32.
+static int32_t nearEnd(const uint32_t bits)
+{
+    const bool high = draw(2) != 0;
+    const int32_t within = static_cast<int32_t>(draw(1u << draw(bits)));
+    return high ? (INT32_MAX - within) : (INT32_MIN + within);
 }
 
 static int32_t range(const int32_t lo, const int32_t hi)
@@ -161,7 +176,7 @@ struct Common
         }
         for (std::size_t i = 0; i < 3 * P; ++i)
         {
-            biases[i] = range(-20000, 20000);
+            biases[i] = (gLimit && draw(4) != 0) ? nearEnd(20) : range(-20000, 20000);
         }
         in_zp = i8(-128, 127);
         q_zp = i8(-30, 30);
@@ -818,5 +833,18 @@ int main()
     crossSoftmax<2, 7, 7, 3>();
     causalLong(true);
     causalLong(false);
+
+    // Projections whose sums pass the ends of int32.
+    gLimit = true;
+    std::printf("limit\n");
+    linear<4, 8, 4>();
+    linear<8, 16, 8>();
+    softmax<4, 4, 4>();
+    softmax<16, 8, 8>();
+    causalLinear<4, 8, 4>();
+    causalSoftmax<4, 8, 4, 4>();
+    mha<3, 3, 4, 2>();
+    crossLinear<4, 6, 8, 4>();
+    crossSoftmax<4, 6, 4, 4>();
     return 0;
 }

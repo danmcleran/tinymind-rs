@@ -51,9 +51,9 @@ break the API).
   have been the largest was the smallest. The sum is now held at the end of the
   range. All other results are unchanged. Small dense layers take up to 5% more
   cycles on the boards and most models about 1%; an image grows by up to 4 KB on
-  a Cortex-M4F and about 1 KB on a Cortex-M0+. The dense and convolution layers
-  of tinymind (C++), int4, palettized and 16x8 included, do the same since its
-  #432.
+  a Cortex-M4F and about 1 KB on a Cortex-M0+. tinymind (C++) does the same since
+  its #432 (dense and convolution layers, int4, palettized and 16x8 included)
+  and #433 (the others).
 - Three values that wrapped because TFLite Micro's do are now held at the end of
   the range on their side. **Where one of them does not fit, the output now
   differs from TFLite Micro's**, whose output is wrong there. tinymind (C++) has

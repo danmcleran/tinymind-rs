@@ -808,8 +808,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   to 16 by 16, with and without a cell clip, over whole sequences and step by
   step from a random state; SVDFs with int16 and int8 state and
   ranks 1 to 3, from `reset` and from a random state, the output and state
-  hashed after every frame; and SVDFs with full-scale weights, whose sums pass
-  the ends of the `i32` range or whose outputs reach them.
+  hashed after every frame; and LSTMs with biases near the ends of the `i32`
+  range and SVDFs with full-scale weights, whose sums pass those ends or whose
+  outputs reach them.
 - `tests/parameter_limits.rs` runs the int8 and 16x8 layers on biases, offsets
   and zero points at the ends of their types, against exact sums in 64 bits:
   an output saturates on the right side, where a wrapped sum would flip it.
@@ -818,7 +819,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   both forms with and without the skip, over 1 to 16 channels and 1 to 40
   timesteps, `forward` and `step` (which must agree), outputs and final
   state hashed; and `buildQSSMParams` and `buildQSelectiveGateParams` on 40
-  random sets of coefficients and scales. `tests/state_space_golden.rs`
+  random sets of coefficients and scales; and 36 layers whose state, output or
+  gate passes the ends of the `i32` range. `tests/state_space_golden.rs`
   checks the `state_space_int8` example's three outputs against
   `tests/golden/state_space/`.
 - `tests/bridge_sweep.rs` checks batch normalization and the bridges
@@ -828,7 +830,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   channels and `foldBatchNorm` on six filter banks; for six Q formats (Q8.8,
   Q16.16, Q1.15, Q24.8, Q8.8 rounding up, saturating Q16.16) both integer
   bridges with built and random parameters over every int8 value and 2,000
-  raw words, the float bridges, and the affine quantize and dequantize.
+  raw words, the float bridges, and the affine quantize and dequantize; and
+  batch norms and Q-to-int8 bridges whose sums pass the ends of the `i32` range.
   `tests/mixed_precision_golden.rs` checks the
   `mixed_precision_mlp_int8_qformat` example's three outputs against
   `tests/golden/mixed_precision/`.
@@ -840,7 +843,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   random inputs; 136 random `QLayerNorm1D` layers over ten shapes (constant
   rows, rows at the int8 rails, rows with one outlier that saturate the
   gamma product, epsilons that clamp the denominator, single-value and
-  inverted output ranges); 26 embeddings with and without a requantizer;
+  inverted output ranges) and 32 with offsets near the ends of the `i32` range,
+  whose sums must be held there; 26 embeddings with and without a requantizer;
   18 positional encodings from `buildQAddParams`; and the five builders,
   the sinusoidal table at six shapes hashed bit for bit.
 - `tests/attention_sweep.rs` checks the self-attention layers against
@@ -857,7 +861,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   one more decoder token queried after `forward`, and the causal linear
   layer over 40,000 tokens, past the end of its `i32` sum; the softmax form
   prefills a cache holding stale rows and queries a cache holding only
-  part of the memory, none included.
+  part of the memory, none included. All seven layers run again with biases
+  near the ends of the `i32` range.
 - `tests/elementwise_sweep.rs` checks v24.0's elementwise layers against
   tinymind (C++)'s: `QSub` with `buildQAddParams`'s parameters on every
   pair of int8 inputs and with random parameters, `QSubBroadcast` with the
@@ -900,7 +905,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   adapted requantizers and biases, and the adapted layer's output every
   frame), and every branch of the channel update (dead channels, both scale
   clamps, renormalized multipliers, shifts past their range, saturated
-  biases, statistics far from the running mean).
+  biases, statistics far from the running mean); and all three layers with
+  biases near the ends of the `i32` range.
 - `tests/palette_sweep.rs` checks the palettized layers against
   tinymind (C++)'s `QDensePalettized`, `QConv2DPalettized`,
   `QDepthwiseConv2DPalettized` and `packPaletteIndices`: every index width
@@ -1011,7 +1017,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   `quantize_gate_biases`) against tinymind (C++)'s `QLSTMCell` (int8 and int16
   cell state), `QGRUCell`, `buildQLSTMParams` and `buildQGRUParams`: seven
   LSTM and six GRU shapes, each with calibrated and random integer parameters,
-  hashing the state after every step of 32-step sequences.
+  hashing the state after every step of 32-step sequences, and 44 trials whose
+  sums pass the ends of the `i32` range.
 - `tests/gbdt_golden.rs` checks the GBDT example's three outputs against
   `tests/golden/gbdt/`, and `tests/tree_sweep.rs` checks the trees against
   tinymind (C++)'s `QDecisionTree` and `QGBDT` over 72 random ensembles (int8, uint8

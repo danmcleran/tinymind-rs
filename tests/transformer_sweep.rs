@@ -16,9 +16,21 @@ use tinymind::int8::calibration::{
 };
 use tinymind::int8::{QEmbedding, QLayerNorm1D, QPositionalEncoding1D, Requantizer, inv_sqrt_q30};
 
-struct Rng(u32);
+/// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
+struct Rng(u32, bool);
 
 impl Rng {
+    /// The C++ `nearEnd`: within 2^0 to 2^(bits - 1) of an end of `i32`.
+    fn near_end(&mut self, bits: u32) -> i32 {
+        let high = self.draw(2) != 0;
+        let below = self.draw(bits);
+        let within = self.draw(1 << below) as i32;
+        if high {
+            i32::MAX - within
+        } else {
+            i32::MIN + within
+        }
+    }
     fn next(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         self.0
@@ -93,7 +105,9 @@ fn layer_norm<const R: usize, const F: usize>(
         let mut beta = [0i32; F];
         for i in 0..F {
             gamma[i] = rng.range(-32768, 32767) as i16;
-            beta[i] = if saturating {
+            beta[i] = if rng.1 && rng.draw(4) != 0 {
+                rng.near_end(24)
+            } else if saturating {
                 0
             } else if rng.draw(4) == 0 {
                 rng.range(-(1 << 29) + 1, (1 << 29) - 1)
@@ -108,7 +122,9 @@ fn layer_norm<const R: usize, const F: usize>(
             _ => rng.range(0x7FFF_0000, 0x7FFF_FFFF),
         };
         let output_multiplier = rng.range(1 << 30, 0x7FFF_FFFF);
-        let output_shift = if saturating {
+        let output_shift = if rng.1 {
+            rng.range(-31, 12)
+        } else if saturating {
             rng.range(-3, 0)
         } else if rng.draw(4) == 0 {
             rng.range(1, 31)
@@ -309,7 +325,7 @@ fn builders(rng: &mut Rng, out: &mut String) {
 
 #[test]
 fn transformer_blocks_match_cpp() {
-    let mut rng = Rng(0x7A5F_0C31);
+    let mut rng = Rng(0x7A5F_0C31, false);
     let mut out = String::new();
     inv_sqrt(&mut rng, &mut out);
     layer_norm::<1, 1>(&mut rng, 8, false, &mut out);
@@ -330,6 +346,13 @@ fn transformer_blocks_match_cpp() {
     positional::<1, 1>(&mut rng, 4, &mut out);
     positional::<6, 3>(&mut rng, 6, &mut out);
     builders(&mut rng, &mut out);
+
+    // Sums past the ends of `i32`.
+    rng.1 = true;
+    out.push_str("limit\n");
+    layer_norm::<1, 1>(&mut rng, 6, false, &mut out);
+    layer_norm::<3, 8>(&mut rng, 16, false, &mut out);
+    layer_norm::<2, 32>(&mut rng, 10, false, &mut out);
 
     let golden = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),

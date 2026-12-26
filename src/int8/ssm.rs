@@ -42,8 +42,7 @@ impl<const C: usize> SsmCoefficients<C> {
 /// whatever the sequence length, so a stream of any length runs in `O(C)`
 /// memory. `a` is dimensionless; `b`, `c` and `d` fold the scale ratios in.
 ///
-/// Sums are held at the ends of `i32`, where the C++ would overflow `int32`
-/// (undefined behaviour there). The recurrence is stable for `a` below 1 in
+/// Sums are held at the ends of `i32`. The recurrence is stable for `a` below 1 in
 /// magnitude; at 1 or above, the state grows to the end of the range and stays
 /// there, with its sign.
 ///

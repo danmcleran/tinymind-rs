@@ -4,8 +4,7 @@
 //! A decoder query stream attends to a fixed encoder memory, with no causal
 //! mask. The keys and values depend only on the memory, so they are
 //! prefilled once; each decoder token then costs one query projection and
-//! one attention read. A sum that the C++ would overflow is held at the ends of
-//! the `i32` range; within the C++ contract the results are identical.
+//! one attention read. A sum past the `i32` range is held at the end of it.
 
 use super::Requantizer;
 use super::attention::{

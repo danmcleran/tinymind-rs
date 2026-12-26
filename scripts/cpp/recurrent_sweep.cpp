@@ -8,8 +8,8 @@
 // quantized symmetrically per gate, LUTs built in the cells' fixed output
 // grids) and two direct trials (random int8 weights, int32 biases, multipliers, shifts,
 // LUTs, zero points and output ranges, qmin > qmax included). Shifts stay at
-// -3 or above so no i32 sum overflows: everything stays inside the C++
-// contract (the program is UBSan clean). Trial 0 starts from the zero-point
+// -3 or above so no i32 sum overflows, except in the limit trials at the end,
+// where biases and rescales reach the ends of int32. Trial 0 starts from the zero-point
 // state, trial 1 from a random one. Each trial runs 32 steps on random inputs.
 //
 // Each line prints the parameters and hashes (FNV-1a) the weights, biases,
@@ -45,6 +45,19 @@ static uint32_t draw(const uint32_t n)
     return (nextU32() >> 8) % n;
 }
 
+// Set for the "limit" cases at the end: values near the ends of int32 and
+// rescales that reach them, so that sums pass the range. They are held at its
+// ends (defined since tinymind (C++) #433).
+static bool gLimit = false;
+
+// Within 2^0 to 2^(bits - 1) of an end of int32.
+static int32_t nearEnd(const uint32_t bits)
+{
+    const bool high = draw(2) != 0;
+    const int32_t within = static_cast<int32_t>(draw(1u << draw(bits)));
+    return high ? (INT32_MAX - within) : (INT32_MIN + within);
+}
+
 static int8_t randI8()
 {
     return static_cast<int8_t>(static_cast<int32_t>(draw(256)) - 128);
@@ -77,13 +90,27 @@ static float randReal()
 
 static int32_t randMultiplier()
 {
+    if (gLimit && draw(4) == 0)
+    {
+        return INT32_MAX; // its rescale reaches the end of int32 by itself
+    }
     return static_cast<int32_t>((1u << 30) + (draw(1u << 24) << 6));
 }
 
+static int32_t randBias()
+{
+    return (gLimit && draw(4) != 0) ? nearEnd(24) : (static_cast<int32_t>(draw(8193)) - 4096);
+}
+
 // A quarter of the shifts in -3..1 (left shifts and the requantizer's
-// two-step path), the rest in lo..lo + n - 1.
+// two-step path), the rest in lo..lo + n - 1. In the limit cases half the shifts
+// are -31..-8.
 static int32_t randShift(const int32_t lo, const uint32_t n)
 {
+    if (gLimit && draw(2) == 0)
+    {
+        return static_cast<int32_t>(draw(24)) - 31; // saturates
+    }
     if (draw(4) == 0)
     {
         return static_cast<int32_t>(draw(5)) - 3;
@@ -299,7 +326,7 @@ static void lstm(const char* name, const bool calibrated, const int trial)
         fill(w_rec, 4 * H * H);
         for (std::size_t k = 0; k < 4 * H; ++k)
         {
-            bias[k] = static_cast<int32_t>(draw(8193)) - 4096;
+            bias[k] = randBias();
         }
         randLut(sig);
         randLut(tnh);
@@ -461,7 +488,9 @@ static void gru(const char* name, const bool calibrated, const int trial)
         fill(w_rec, 3 * H * H);
         for (std::size_t k = 0; k < 3 * H; ++k)
         {
-            bias[k] = static_cast<int32_t>(draw(8193)) - 4096;
+            // Odd trials: ordinary biases for the candidate, whose sign then
+            // follows the r * h term rather than a bias near the limit.
+            bias[k] = (trial % 2 == 1 && k >= 2 * H) ? (static_cast<int32_t>(draw(8193)) - 4096) : randBias();
         }
         randLut(sig);
         randLut(tnh);
@@ -480,6 +509,17 @@ static void gru(const char* name, const bool calibrated, const int trial)
         cell.one_minus_z_times_n_shift = randShift(6, 8);
         cell.z_times_h_multiplier = randMultiplier();
         cell.z_times_h_shift = randShift(6, 8);
+        if (gLimit && trial >= 4)
+        {
+            // Rescales that reach the end of int32, so that the zero point
+            // after them passes it.
+            cell.r_times_h_multiplier = INT32_MAX;
+            cell.r_times_h_shift = static_cast<int32_t>(draw(8)) - 31;
+            cell.one_minus_z_times_n_multiplier = INT32_MAX;
+            cell.one_minus_z_times_n_shift = static_cast<int32_t>(draw(8)) - 31;
+            cell.z_times_h_multiplier = INT32_MAX;
+            cell.z_times_h_shift = static_cast<int32_t>(draw(8)) - 31;
+        }
         cell.output_qmin = randI8(); // may exceed qmax: the result is then qmax
         cell.output_qmax = randI8();
         if (draw(2) == 0)
@@ -554,5 +594,22 @@ int main()
     gruShape<8, 16>("8x16");
     gruShape<16, 8>("16x8");
     gruShape<5, 7>("5x7");
+
+    // Sums past the ends of int32.
+    gLimit = true;
+    for (int trial = 0; trial < 4; ++trial)
+    {
+        lstm<int8_t, 3, 4>("limit_3x4_i8", false, trial);
+        lstm<int16_t, 3, 4>("limit_3x4_i16", false, trial);
+        lstm<int16_t, 16, 8>("limit_16x8_i16", false, trial);
+        gru<3, 4>("limit_3x4", false, trial);
+        gru<16, 8>("limit_16x8", false, trial);
+    }
+    for (int trial = 4; trial < 12; ++trial)
+    {
+        lstm<int8_t, 3, 4>("limit_3x4_i8", false, trial);
+        lstm<int16_t, 3, 4>("limit_3x4_i16", false, trial);
+        gru<3, 4>("limit_3x4", false, trial);
+    }
     return 0;
 }

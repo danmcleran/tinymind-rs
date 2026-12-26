@@ -7,7 +7,9 @@
 //   and output ranges (single-value ranges included), random signed
 //   multipliers and shifts. The decay stays below 0.99 in magnitude, the
 //   input drive below 512, the readout below 1 and the skip below 8, so no
-//   int32 sum overflows (undefined in the C++);
+//   int32 sum overflows; behind the "limit" line at the end the decay may grow
+//   the state, the other gains reach 2^31 and the gate's bias lies near the
+//   ends of int32, and every sum is held there (since tinymind (C++) #433);
 //   the gate's bias reaches past both ends of [0, 1] so both clamps are hit.
 //   Each case runs forward(), then step() from a cleared state over the same
 //   sequence, and prints a hash of the outputs and of the final state and
@@ -41,6 +43,19 @@ static uint32_t draw(const uint32_t n)
     return (nextU32() >> 8) % n;
 }
 
+// Set for the "limit" cases at the end: values near the ends of int32 and
+// rescales that reach them, so that sums pass the range. They are held at its
+// ends (defined since tinymind (C++) #433).
+static bool gLimit = false;
+
+// Within 2^0 to 2^(bits - 1) of an end of int32.
+static int32_t nearEnd(const uint32_t bits)
+{
+    const bool high = draw(2) != 0;
+    const int32_t within = static_cast<int32_t>(draw(1u << draw(bits)));
+    return high ? (INT32_MAX - within) : (INT32_MIN + within);
+}
+
 static int32_t range(const int32_t lo, const int32_t hi)
 {
     return lo + static_cast<int32_t>(draw(static_cast<uint32_t>(hi - lo + 1)));
@@ -67,7 +82,8 @@ static constexpr std::size_t kMaxT = 40;
 // with a random sign.
 static int32_t multiplier(const int32_t max)
 {
-    const int32_t m = range(1 << 30, max);
+    // INT32_MAX: its rescale reaches the end of int32 by itself.
+    const int32_t m = (gLimit && draw(4) == 0) ? INT32_MAX : range(1 << 30, max);
     return (draw(2) == 0) ? m : -m;
 }
 
@@ -84,7 +100,7 @@ static void gains(Coefficients& k, const std::size_t c, const int32_t lo)
     for (std::size_t i = 0; i < c; ++i)
     {
         k.m[i] = multiplier(0x7FFFFFFF);
-        k.s[i] = range(lo, 12);
+        k.s[i] = gLimit ? range(-31, 4) : range(lo, 12);
     }
 }
 
@@ -94,7 +110,7 @@ static void decays(Coefficients& k, const std::size_t c)
     for (std::size_t i = 0; i < c; ++i)
     {
         k.m[i] = multiplier(2126008811); // 0.99 * 2^31
-        k.s[i] = range(0, 6);
+        k.s[i] = gLimit ? range(-2, 1) : range(0, 6);
     }
 }
 
@@ -114,8 +130,8 @@ static void runCase(const int index, const bool skip)
     for (std::size_t i = 0; i < C; ++i)
     {
         g.m[i] = multiplier(0x7FFFFFFF);
-        g.s[i] = range(-12, 4);
-        bias[i] = range(-40000, 70000);
+        g.s[i] = gLimit ? range(-31, 4) : range(-12, 4);
+        bias[i] = (gLimit && draw(4) != 0) ? nearEnd(24) : range(-40000, 70000);
     }
 
     Layer layer;
@@ -269,5 +285,12 @@ int main()
     runShape<7, 5>(index);
     runShape<16, 24>(index);
     runBuilders();
+
+    // Sums past the ends of int32.
+    gLimit = true;
+    std::printf("limit\n");
+    runShape<1, 40>(index);
+    runShape<3, 16>(index);
+    runShape<16, 24>(index);
     return 0;
 }

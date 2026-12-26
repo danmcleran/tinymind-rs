@@ -528,3 +528,40 @@ builders 39 skip=0
   g_m 1606454086 -1829233256 2083032417 -1310355233 1278865277 1729593672
   g_s -14 -14 -10 -13 -14 -10
   g_b -48792 45515 -16351 -46596 20972 13271
+limit
+case 84 lti c=1 t=40 skip=1 out=7729eb26ece32ae9 state=5a34b6e56e71bf97 agree=1 first=123 last=119
+case 85 lti c=1 t=40 skip=0 out=d05f34333188fe65 state=a258cbc3fed99078 agree=1 first=-110 last=-110
+case 86 selective c=1 t=40 skip=1 out=a5597547dc82d52c state=4d25767f9dce13f5 agree=1 first=79 last=79
+case 87 selective c=1 t=40 skip=0 out=d3b1bdc3f4e02ca5 state=4d25767f9dce13f5 agree=1 first=114 last=114
+case 88 lti c=1 t=40 skip=1 out=b2fb02cdf6009ca5 state=fa39ec29bd05c5c6 agree=1 first=-72 last=-72
+case 89 lti c=1 t=40 skip=0 out=2f3b5a3d00713d65 state=4d24f67f9dcd3a75 agree=1 first=69 last=4
+case 90 selective c=1 t=40 skip=1 out=6e9032d8f775d71f state=57304e2f7127090e agree=1 first=-38 last=-38
+case 91 selective c=1 t=40 skip=0 out=af6120fc95cb99a5 state=4d25767f9dce13f5 agree=1 first=40 last=40
+case 92 lti c=1 t=40 skip=1 out=7e441e95e5d455ec state=de1f1044540ae22d agree=1 first=104 last=97
+case 93 lti c=1 t=40 skip=0 out=c3c9ce527f6775e5 state=c1f0a6d3b42d080b agree=1 first=-96 last=-96
+case 94 selective c=1 t=40 skip=1 out=199d47a9267d7377 state=d87a153fd2b12ec1 agree=1 first=5 last=87
+case 95 selective c=1 t=40 skip=0 out=e690902333149d25 state=4d25767f9dce13f5 agree=1 first=78 last=78
+case 96 lti c=3 t=16 skip=1 out=918e75d89c7233e5 state=2d09658d0242fe6a agree=1 first=-57 last=-57
+case 97 lti c=3 t=16 skip=0 out=3e124a3a6a86fcb5 state=ab6bbfd2f13f0378 agree=1 first=102 last=102
+case 98 selective c=3 t=16 skip=1 out=eb931dd194276320 state=83e9f6c6c44a9669 agree=1 first=-74 last=35
+case 99 selective c=3 t=16 skip=0 out=81cce482311ddaa5 state=8dcadfad0e753db2 agree=1 first=-8 last=-77
+case 100 lti c=3 t=16 skip=1 out=0e42ac0d550203e5 state=770a4ec7ea9c3806 agree=1 first=112 last=112
+case 101 lti c=3 t=16 skip=0 out=467554857e3e8ac5 state=68c83e713be90e53 agree=1 first=116 last=116
+case 102 selective c=3 t=16 skip=1 out=8bf19b4cf7b37df5 state=463098d9659ed8fb agree=1 first=-9 last=17
+case 103 selective c=3 t=16 skip=0 out=3eb8ff1dddc2215d state=75ccaaab8d000aa2 agree=1 first=-3 last=-3
+case 104 lti c=3 t=16 skip=1 out=0216766e3b3439f5 state=de31770757230652 agree=1 first=90 last=90
+case 105 lti c=3 t=16 skip=0 out=8bc5a4ef547379e5 state=13aacddb2eaa5e9d agree=1 first=61 last=61
+case 106 selective c=3 t=16 skip=1 out=6f03f394ed9b6ebf state=1fe9975e408f82aa agree=1 first=41 last=122
+case 107 selective c=3 t=16 skip=0 out=a0c806c197e29e2d state=df9908544e4010c6 agree=1 first=81 last=89
+case 108 lti c=16 t=24 skip=1 out=497f89f3540d6aa3 state=90c4c40619bb3522 agree=1 first=72 last=110
+case 109 lti c=16 t=24 skip=0 out=ea4b2c362f872924 state=83e9837094c2269b agree=1 first=59 last=59
+case 110 selective c=16 t=24 skip=1 out=d92f95c0415f8805 state=d563c96a4dd289eb agree=1 first=-110 last=-111
+case 111 selective c=16 t=24 skip=0 out=9b8093725f55314d state=fd636230926d2d70 agree=1 first=-39 last=-39
+case 112 lti c=16 t=24 skip=1 out=9b023da47afd2b26 state=de3c40f8e589e527 agree=1 first=102 last=102
+case 113 lti c=16 t=24 skip=0 out=8dca050f7b4c5f26 state=4ca6c795a1ce8110 agree=1 first=-17 last=23
+case 114 selective c=16 t=24 skip=1 out=3e1c44fd94f265d5 state=e1c74ed0ab042177 agree=1 first=34 last=-112
+case 115 selective c=16 t=24 skip=0 out=e71459fc1fcee6c1 state=c845b4bc39f0a3b6 agree=1 first=-75 last=-113
+case 116 lti c=16 t=24 skip=1 out=3f829fd72d6e4906 state=299e3b5132f1d1a3 agree=1 first=89 last=58
+case 117 lti c=16 t=24 skip=0 out=6066d07d5a7e7f25 state=e1caf8a6a4432e75 agree=1 first=85 last=85
+case 118 selective c=16 t=24 skip=1 out=dca41a310d6d519d state=6d486c9461cf3649 agree=1 first=-87 last=-111
+case 119 selective c=16 t=24 skip=0 out=3c606748ab7a4337 state=84f7568f5c76dc41 agree=1 first=74 last=74

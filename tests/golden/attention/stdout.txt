@@ -207,3 +207,39 @@ causal_long up=0 t=39998 state=-2147483648 out=-128
 causal_long up=0 t=39999 state=-2147418623 out=-128
 causal_long up=0 t=40000 state=-2147353598 out=-128
 causal_long up=0 hash=cff5f58eb971b00b
+limit
+linear s=4 e=8 p=4 trial=0 out_rq=1219023761/6/8/-128/127 out0=8 rails=0 hash=910e5aab33782c25 scratch=4ff4d4b0650d68e9
+linear s=4 e=8 p=4 trial=1 out_rq=1075609201/5/-11/-128/127 out0=-128 rails=3 hash=d00bcb0c574b17fa scratch=e80837548dceaff5
+linear s=4 e=8 p=4 trial=2 out_rq=1081471516/15/39/113/-92 out0=-92 rails=0 hash=eda050bedd7a6e65 scratch=62488e98204a8165
+linear s=8 e=16 p=8 trial=0 out_rq=1237194778/7/11/-128/127 out0=127 rails=24 hash=3e54ad68e64a8405 scratch=bdaf64f22b8d78a9
+linear s=8 e=16 p=8 trial=1 out_rq=1521141120/7/-29/-128/127 out0=-20 rails=0 hash=c2e17c3c407bb03c scratch=077e5ad7ff0bc86a
+linear s=8 e=16 p=8 trial=2 out_rq=1086743773/23/-60/-59/-127 out0=-127 rails=0 hash=bffaf27aae525725 scratch=63826ded20e75325
+softmax s=4 e=4 p=4 trial=0 lut=ffc7edd25d0dc8a3 attn0=-64 out0=102 rails=0 hash=ff7cf49b127ee9a5 attn=0857142ae92b48a5 scratch=13085ebf33ff1e9c
+softmax s=4 e=4 p=4 trial=1 lut=d2e40c461d9075bb attn0=-128 out0=-44 rails=8 hash=bebdcc0587cc9b95 attn=99625b7ec2e19635 scratch=8da56c9c9e51a952
+softmax s=4 e=4 p=4 trial=2 lut=4b8f0b60d08133bd attn0=93 out0=-109 rails=0 hash=78ffd95999f66e25 attn=755d3750bcafb5a5 scratch=c764c1b5d1914215
+softmax s=4 e=4 p=4 trial=3 lut=51d88627df287325 attn0=-55 out0=28 rails=0 hash=4d0aa1941b5be325 attn=2e49993507392ea5 scratch=10b76ee4a0daca7c
+softmax s=4 e=4 p=4 trial=4 lut=51d88627df287325 attn0=-46 out0=-126 rails=0 hash=8ab52867927f8da5 attn=f42d918b485e2fa5 scratch=4364a4efdcdc5b88
+softmax s=16 e=8 p=8 trial=0 lut=a135317692356d08 attn0=-112 out0=127 rails=48 hash=27fc955d429927a5 attn=224a842cca0d7b25 scratch=de4493eb9cbdef2c
+softmax s=16 e=8 p=8 trial=1 lut=dbb33720afbf5473 attn0=-127 out0=67 rails=0 hash=b561eabcdc6ee5bc attn=e8c664bec467c3dc scratch=5196ce2e17635c3f
+softmax s=16 e=8 p=8 trial=2 lut=bf8279d6073f2f60 attn0=0 out0=-40 rails=0 hash=1102c69e84582b25 attn=51d88627df287325 scratch=fda2eb93689f54e3
+softmax s=16 e=8 p=8 trial=3 lut=51d88627df287325 attn0=118 out0=30 rails=0 hash=e21dde734ae26b25 attn=8a5d1b7d87407325 scratch=1f69236624e0372c
+softmax s=16 e=8 p=8 trial=4 lut=ef5e401f39a5b160 attn0=-62 out0=-69 rails=0 hash=fdd5d94b33441725 attn=3f551e40c36a7b25 scratch=faf427a08fb3fd24
+causal s=4 e=8 p=4 trial=0 out0=10 rails=0 hash=86e561876e96f525 scratch=d0c00bc36ed9127b state=0bdcd3dcff1f61dd agree=1 extra=b4f183650fd9ef41
+causal s=4 e=8 p=4 trial=1 out0=6 rails=0 hash=9eb33dcf823116b9 scratch=eb970723a9aa0e6b state=840d393cfbb790d5 agree=1 extra=7a1599ea48abe904
+causal s=4 e=8 p=4 trial=2 out0=-33 rails=0 hash=645df153af1761e5 scratch=ad147b0cdc65ed25 state=13c99f1026c77765 agree=1 extra=4ca2571766032855
+causal_softmax s=4 e=8 p=4 max=4 trial=0 out0=-128 rails=9 hash=6352d56a0695cd8d scratch=ecb8eca3f4194371 cache=c4b4a2cd19fd9d3b len=4 agree=1 extra=4d88fca2c09135db len2=4 full=4
+causal_softmax s=4 e=8 p=4 max=4 trial=1 out0=34 rails=0 hash=5bda355f6243d59a scratch=a6ea381013ec2b03 cache=6ab15aab28f5172a len=4 agree=1 extra=ab1d4efd381a02b5 len2=4 full=4
+causal_softmax s=4 e=8 p=4 max=4 trial=2 out0=-113 rails=0 hash=20bc5abc58d92ee5 scratch=0d1cb10e35114255 cache=8e04662dca69cdd5 len=4 agree=1 extra=fe0ac2991443e7b5 len2=4 full=4
+causal_softmax s=4 e=8 p=4 max=4 trial=3 out0=-24 rails=0 hash=9f339f93a75c4b25 scratch=4bbda0e6d18c2e9f cache=dccacb9b0b9a98d2 len=4 agree=1 extra=f5ec470a08dbbaa8 len2=4 full=4
+causal_softmax s=4 e=8 p=4 max=4 trial=4 out0=-122 rails=0 hash=2a4b963b492c5d65 scratch=70df733667f1db21 cache=82ab684f295cfca1 len=4 agree=1 extra=1ef78413164bee81 len2=4 full=4
+mha s=3 e=3 d=4 h=2 trial=0 out0=-128 rails=24 hash=bce23609e2691bb9 scratch=827bbf2e085e001d
+mha s=3 e=3 d=4 h=2 trial=1 out0=54 rails=0 hash=da1ca7ad1b36fd11 scratch=f7b8bc8acfa1c520
+mha s=3 e=3 d=4 h=2 trial=2 out0=24 rails=0 hash=9245fc3a4a746765 scratch=ee2b8208ae169f65
+cross dec=4 enc=6 e=8 p=4 trial=0 out_rq=2122535490/6/17/-128/127 out0=-128 rails=16 hash=81a8a7b120711d35 scratch=cce207502827a772 extra=e4bea07e9cd5caf9
+cross dec=4 enc=6 e=8 p=4 trial=1 out_rq=1520194338/7/23/-128/127 out0=98 rails=1 hash=e12b72d1aef828d1 scratch=82390a8d4519571b extra=7c65ba202f6c8afa
+cross dec=4 enc=6 e=8 p=4 trial=2 out_rq=1076521695/18/96/-53/88 out0=88 rails=0 hash=b045e3dac5ab7525 scratch=8bb7665dd15a3b65 extra=fd6ec25f925cafd7
+cross_softmax dec=4 enc=6 e=4 p=4 trial=0 attn0=127 out0=127 rails=12 hash=9d45a5cd3692fa15 scratch=f2ae8e3ebbaafbcb cache=73833cf478d68143 len=6 part=1 extra=fdc4ea03ee13d51f
+cross_softmax dec=4 enc=6 e=4 p=4 trial=1 attn0=127 out0=17 rails=0 hash=57d5bd69d716f29f scratch=836c2ff5ad808090 cache=7c6f17271a2d3747 len=6 part=1 extra=e085b8914489e296
+cross_softmax dec=4 enc=6 e=4 p=4 trial=2 attn0=-80 out0=-121 rails=0 hash=901ececd92876ce5 scratch=18f4e4c6bf2b31cd cache=ae07f517f208399d len=6 part=2 extra=817018243f7845a9
+cross_softmax dec=4 enc=6 e=4 p=4 trial=3 attn0=33 out0=4 rails=0 hash=ce043181d0bf7625 scratch=772ce14c394cd1a6 cache=2fc2947e343b9f82 len=6 part=5 extra=3e59a39f5fa60f72
+cross_softmax dec=4 enc=6 e=4 p=4 trial=4 attn0=14 out0=-42 rails=0 hash=c3a15cc35b4fed65 scratch=c3098d62244599f1 cache=7de100f5a6b47ea5 len=6 part=4 extra=33a411bc6d647e92

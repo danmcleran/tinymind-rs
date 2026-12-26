@@ -19,6 +19,10 @@
 // shifts left, up to the ends of int32, where the zero point is added. An int16
 // state's zero point is random in every case: it is ignored.
 //
+// The LSTM's limit- lines at the end have biases near the ends of int32 and
+// rescales that reach them: a gate's sum and the output plus its zero point are
+// held there (since tinymind (C++) #433).
+//
 // LSTM lines: the parameters, then the hash (FNV-1a) of forward()'s whole
 // output, then per step the hash of step()'s hidden and cell state from a
 // random starting state. SVDF lines: the parameters, then per frame the hash
@@ -45,6 +49,19 @@ static uint32_t draw(const uint32_t n)
     return (nextU32() >> 8) % n;
 }
 
+// Set for the "limit" cases at the end: values near the ends of int32 and
+// rescales that reach them, so that sums pass the range. They are held at its
+// ends (defined since tinymind (C++) #433).
+static bool gLimit = false;
+
+// Within 2^0 to 2^(bits - 1) of an end of int32.
+static int32_t nearEnd(const uint32_t bits)
+{
+    const bool high = draw(2) != 0;
+    const int32_t within = static_cast<int32_t>(draw(1u << draw(bits)));
+    return high ? (INT32_MAX - within) : (INT32_MIN + within);
+}
+
 static int32_t range(const int32_t lo, const int32_t hi)
 {
     return lo + static_cast<int32_t>(draw(static_cast<uint32_t>(hi - lo + 1)));
@@ -52,6 +69,10 @@ static int32_t range(const int32_t lo, const int32_t hi)
 
 static int32_t randMultiplier()
 {
+    if (gLimit && draw(4) == 0)
+    {
+        return INT32_MAX; // its rescale reaches the end of int32 by itself
+    }
     return static_cast<int32_t>((1u << 30) + (draw(1u << 24) << 6));
 }
 
@@ -93,7 +114,7 @@ static void lstmCase(const char* label, const int trial)
     static int32_t b[4 * H];
     for (std::size_t k = 0; k < 4 * H * I; ++k) wx[k] = static_cast<int8_t>(range(-127, 127));
     for (std::size_t k = 0; k < 4 * H * H; ++k) wh[k] = static_cast<int8_t>(range(-127, 127));
-    for (std::size_t k = 0; k < 4 * H; ++k) b[k] = range(-20000, 20000);
+    for (std::size_t k = 0; k < 4 * H; ++k) b[k] = (gLimit && draw(4) != 0) ? nearEnd(24) : range(-20000, 20000);
 
     Layer layer;
     layer.input_weights = wx;
@@ -104,9 +125,9 @@ static void lstmCase(const char* label, const int trial)
     for (int g = 0; g < 4; ++g)
     {
         layer.input_multiplier[g] = randMultiplier();
-        layer.input_shift[g] = range(-1, 5);
+        layer.input_shift[g] = range(gLimit ? -31 : -1, 5);
         layer.recurrent_multiplier[g] = randMultiplier();
-        layer.recurrent_shift[g] = range(-1, 5);
+        layer.recurrent_shift[g] = range(gLimit ? -31 : -1, 5);
     }
     // Cell scale 2^p: f * c lands on it at 2^-15 (shift 14), i * g at
     // 2^-(30 + p) (shift 29 + p), and tanh reads it as Q3.12.
@@ -119,7 +140,7 @@ static void lstmCase(const char* label, const int trial)
     layer.cell_tanh_multiplier = (left >= 0) ? (3 << left) : 3;
     layer.cell_tanh_shift = (left >= 0) ? 0 : -left;
     layer.output_multiplier = randMultiplier();
-    layer.output_shift = range(21, 24);
+    layer.output_shift = range(gLimit ? -31 : 21, 24);
     layer.cell_clip = (trial == 1) ? range(1000, 20000) : 0;
 
     static int8_t x[T * I];
@@ -298,6 +319,13 @@ int main()
         svdfExtremeCase<int16_t, 7, 3, 3, 4>("7x3x3x4", trial, rail);
         svdfExtremeCase<int8_t, 1, 1, 1, 1>("1x1x1x1", trial, rail);
         svdfExtremeCase<int8_t, 12, 5, 2, 6>("12x5x2x6", trial, rail);
+    }
+    gLimit = true;
+    for (int trial = 0; trial < 6; ++trial)
+    {
+        lstmCase<1, 1, 8>("limit-1x1", trial);
+        lstmCase<3, 4, 16>("limit-3x4", trial);
+        lstmCase<10, 8, 10>("limit-10x8", trial);
     }
     return 0;
 }

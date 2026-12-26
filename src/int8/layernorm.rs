@@ -38,9 +38,8 @@ pub fn inv_sqrt_q30(x: u32) -> u32 {
 /// `quantize_layer_norm_beta`, `quantize_layer_norm_epsilon` and
 /// `build_layer_norm_output_params` (feature `std`).
 ///
-/// Where the C++ sum `rescaled + beta + zero_point` would overflow `i32`
-/// (undefined behaviour), this one is held at the end of the range, so the
-/// output is `qmin` or `qmax`.
+/// A sum `rescaled + beta + zero_point` past the range of `i32` is held at the
+/// end of it, so the output is `qmin` or `qmax`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QLayerNorm1D<'a, const ROWS: usize, const FEATURES: usize> {
     /// Per-feature scale in Q1.14 (`round(gamma * 2^14)`).

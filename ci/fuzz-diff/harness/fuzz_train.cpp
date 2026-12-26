@@ -78,9 +78,9 @@
  * The contract the C++ needs, which the decoding enforces: float deltas,
  * scales and rates bounded as above, so that no product reaches infinity
  * and no NaN reaches the int32 conversion of QTrainValue<float>::round
- * (QValues are total: every raw word is allowed); adaptation biases within
- * 2^25 and targets as above, so that the int32 accumulator and the int64
- * statistics cannot overflow; Gaussian offsets within 2^30 and shifts at
+ * (QValues are total: every raw word is allowed); adaptation targets as
+ * above, so that the int64 statistics cannot overflow (any bias: a sum past
+ * int32 is held, defined since tinymind (C++) #433); Gaussian offsets within 2^30 and shifts at
  * most 64 (both documented); builders given positive, finite fits. Reads
  * past the end return 0.
  *
@@ -106,10 +106,6 @@ typedef tinymind::QValue<16, 16, true> Q16;
 typedef tinymind::QValue<12, 20, true, tinymind::RoundUpPolicy> Q12R;
 typedef tinymind::QValue<8, 8, true> Q8;
 typedef tinymind::Requantizer<int32_t, int8_t> Rq;
-
-// Adaptation biases stay within this, so that the int32 accumulator and the
-// int64 statistics cannot overflow.
-constexpr int32_t kTtaBiasLimit = 1 << 25;
 
 struct ByteReader
 {
@@ -491,8 +487,7 @@ void tta(ByteReader& br)
     int32_t biases[Channels];
     for (int32_t& b : biases)
     {
-        const int32_t v = static_cast<int32_t>(br.u32());
-        b = (v > kTtaBiasLimit) ? kTtaBiasLimit : ((v < -kTtaBiasLimit) ? -kTtaBiasLimit : v);
+        b = static_cast<int32_t>(br.u32());
     }
     static int8_t weights[Weights];
     br.i8s(weights, Weights);

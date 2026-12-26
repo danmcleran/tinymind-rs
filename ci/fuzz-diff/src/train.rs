@@ -9,7 +9,7 @@
 //! Rust half decodes the same bytes again without the C++ contract
 //! (`Mode::Wide`): float deltas, scales and rates as raw bits (NaN and
 //! infinities included), masks over outputs shorter than the deltas,
-//! adaptation biases, targets and momentum shifts over their whole range,
+//! adaptation targets and momentum shifts over their whole range,
 //! requantizer shifts at `i32::MIN` and `i32::MAX`, Gaussian offsets and
 //! shifts and reconstruction multipliers outside their documented range, and
 //! builders given raw doubles.
@@ -564,17 +564,9 @@ fn read_rq(r: &mut Reader, mode: Mode) -> Requantizer {
     }
 }
 
-/// `kTtaBiasLimit` in the C++ harness.
-const TTA_BIAS_LIMIT: i32 = 1 << 25;
-
-fn tta_biases<const N: usize>(r: &mut Reader, mode: Mode) -> [i32; N] {
-    core::array::from_fn(|_| {
-        let b = r.u32() as i32;
-        match mode {
-            Mode::Contract => b.clamp(-TTA_BIAS_LIMIT, TTA_BIAS_LIMIT),
-            Mode::Wide => b,
-        }
-    })
+/// Any `i32`: a sum past the range is held at its end on both sides.
+fn tta_biases<const N: usize>(r: &mut Reader) -> [i32; N] {
+    core::array::from_fn(|_| r.u32() as i32)
 }
 
 /// The calibration frames, the targets and the adapted frames, after the
@@ -669,7 +661,7 @@ macro_rules! tta_conv {
             let zp = r.i8();
             let rqs: [Requantizer; $f] = core::array::from_fn(|_| read_rq(r, mode));
             let use_biases = r.u8() & 1 != 0;
-            let biases = tta_biases::<$f>(r, mode);
+            let biases = tta_biases::<$f>(r);
             let mut weights = [[[[0i8; $c]; $kw]; $kh]; $f];
             r.fill(
                 weights
@@ -698,7 +690,7 @@ macro_rules! tta_depthwise {
             let zp = r.i8();
             let rqs: [Requantizer; $c] = core::array::from_fn(|_| read_rq(r, mode));
             let use_biases = r.u8() & 1 != 0;
-            let biases = tta_biases::<$c>(r, mode);
+            let biases = tta_biases::<$c>(r);
             let mut weights = [[[0i8; $kw]; $kh]; $c];
             r.fill(weights.as_flattened_mut().as_flattened_mut());
             let biases = use_biases.then_some(&biases);
@@ -719,7 +711,7 @@ macro_rules! tta_pointwise {
             let zp = r.i8();
             let rqs: [Requantizer; $f] = core::array::from_fn(|_| read_rq(r, mode));
             let use_biases = r.u8() & 1 != 0;
-            let biases = tta_biases::<$f>(r, mode);
+            let biases = tta_biases::<$f>(r);
             let mut weights = [[0i8; $c]; $f];
             r.fill(weights.as_flattened_mut());
             let biases = use_biases.then_some(&biases);

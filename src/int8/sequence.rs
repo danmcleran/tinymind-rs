@@ -7,8 +7,7 @@
 use super::{dot_with_zero_point, multiply_by_quantized_multiplier};
 use crate::int16x8::{sigmoid_int16, tanh_int16};
 
-// Where the C++ sums would overflow `i32` (outside its contract), these are held
-// at the ends of the range.
+// Sums past the range of `i32` are held at its ends, as in the C++.
 
 mod sealed {
     pub trait Sealed {}
