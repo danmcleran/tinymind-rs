@@ -499,10 +499,8 @@ echo "== attention"
 # cpp/qattention_softmax.hpp, cpp/qcausalattention1d.hpp,
 # cpp/qcausalattention_softmax.hpp, cpp/qkvcache.hpp, cpp/qmha.hpp);
 # tests/attention_sweep.rs checks the Rust ones against the committed golden.
-# GCC 15 takes the limit on the row count in cpp/qcrossattention.hpp for a write
-# past the scores (the address sanitizer finds none), so that is not an error.
 mkdir -p "$TMP/attention"
-g++ -std=c++17 -O3 -Wall -Wextra -Werror -Wno-error=stringop-overflow -Wpedantic -ffp-contract=off -o "$TMP/attention/attention_sweep" \
+g++ -std=c++17 -O3 -Wall -Wextra -Werror -Wpedantic -ffp-contract=off -o "$TMP/attention/attention_sweep" \
   "$ROOT/scripts/cpp/attention_sweep.cpp" \
   -I"$TINYMIND_DIR/cpp" -I"$TINYMIND_DIR/cpp/include" -I"$TINYMIND_DIR/include" \
   -DTINYMIND_ENABLE_FLOAT=1 -DTINYMIND_ENABLE_STD=1 -DTINYMIND_ENABLE_QUANTIZATION=1
