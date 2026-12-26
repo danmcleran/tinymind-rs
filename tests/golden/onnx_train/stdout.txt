@@ -34,3 +34,9 @@ mlp_q16_16 step 1 out=353ffa832515a137 d=ed620c53db621309 2.biases=f6dc181f90726
 mlp_q16_16 step 2 out=56f0e9ef8634d064 d=03ea4d7a5d565c98 2.biases=d25426139f388c4c 2.weights=1f51461a41573052
 mlp_q16_16 step 3 out=e793ef2950bc0119 d=cefe9f6032581f5f 2.biases=102b1f31e63f9464 2.weights=ddaf6e012c3b9dd1
 mlp_q16_16 trained out=26b7802b9c9440ef
+residual_q16_16 arena=12 deltas=12 trained=44 first=0 logits=3
+residual_q16_16 step 0 out=087a0507b52846f7 d=1e22f990332d2459 0.biases=a69f566199134a37 0.weights=4f5f11573a5b7e0c 3.biases=a8c7f832281a39c5 3.weights=9e40656e8cb6e200
+residual_q16_16 step 1 out=08e6b307b5848d81 d=a7b006d564655222 0.biases=ec31e0b8ad30b784 0.weights=19d43ad9bdfd743a 3.biases=a8c7f832281a39c5 3.weights=6eec7a3cd88fbdd7
+residual_q16_16 step 2 out=08e62607b5839dea d=a09d945a1cd8d6e5 0.biases=ec31e0b8ad30b784 0.weights=19d43ad9bdfd743a 3.biases=a8c7f832281a39c5 3.weights=6eec7a3cd88fbdd7
+residual_q16_16 step 3 out=0b0d0307b757e77f d=63d08fd475914f9d 0.biases=37df58492a2b57e8 0.weights=178cadac48219de4 3.biases=a8c7f832281a39c5 3.weights=a4873b070d028e0d
+residual_q16_16 trained out=082c1a07b4e64955

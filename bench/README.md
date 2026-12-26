@@ -111,9 +111,9 @@ Cycle counts are the median of 33 warm runs.
   after one step on each (`gen_tables.cpp`'s `HASH_TRAIN_*`). The trained
   values, deltas and arena live in static RAM (`cortex_m::singleton!`), as
   the C++'s. `train-only-<method>` keeps one method per image, as the C++
-  builds them for the L031; `run.sh` runs `train-bias` (opt 2) and
-  `train-q-bias` (opt 3) there, the only method that fits its 8 KB of RAM
-  (see the results).
+  builds them for the L031; `run.sh` runs `train-bias` and
+  `train-q-bias` (both at opt 2) there, the only method that fits its 8 KB of
+  RAM (see the results).
 - **`head`**: the fine-tuning heads (`tinymind::head`) on a Q16.16 workload
   shared with the host (`tests/sweeps/head_bench.rs`): 32-value embeddings
   for 6 classes, 5 samples each, and a shipped `DenseHead<Q16_16, 32, 6>`,
@@ -751,7 +751,8 @@ need 9.4 to 11.6 KB here (QEMU's M0 with more RAM: stack 5.7 to 6.2 KB,
 mostly the generated `forward`'s, plus 3.7 to 5.4 KB of trained values,
 deltas and arena), where the C++'s need 7.0 to 7.4 KB (its `forward`
 keeps less on the stack). f32 images are built at opt 2, as the C++'s at
-`-O2` (at 3 none of them fits the 32 KB of flash); Q12.20 at 3:
+`-O2` (at 3 none of them fits the 32 KB of flash); the Q12.20 image was built
+at 3 for this table:
 
 | L031 | Rust forward | C++ forward | Rust backward | C++ backward |
 |---|---:|---:|---:|---:|
@@ -760,6 +761,12 @@ keeps less on the stack). f32 images are built at opt 2, as the C++'s at
 
 Images 31,236 / 31,004 B (C++ 25,196 / 28,052), static RAM 2,712 B (3,040),
 stack 4,700 / 5,008 B.
+
+The Q12.20 backward figures here, and the H753's further down, are from
+before 2026-12-26, when each layer
+started to check the size of its deltas, so that sums past the ends of the
+format stop there. That adds about 1.8 KB to the L031's Q12.20 image, which no
+longer fits at opt 3 (32,784 B) and is built at 2 now (27,816 B).
 
 ### Fine-tuning heads
 

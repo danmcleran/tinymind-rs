@@ -3718,8 +3718,9 @@ def _train_parts(layers, train, decls: list, decl_start: list, chunks: list, sha
                 "    " + stmt.replace("{d}", d).replace("{dst}", dst), "}"]
 
     def copy_down(i, j):
-        op = "+=" if target(j) == "true" else "="
-        return split(i, j, f"for (t, &s) in {{dst}}.iter_mut().zip({{d}}) {{ *t {op} s; }}")
+        if target(j) == "true":
+            return split(i, j, "add_deltas({d}, {dst});")
+        return split(i, j, "for (t, &s) in {dst}.iter_mut().zip({d}) { *t = s; }")
 
     def mask(i, lo, hi):
         return f"mask_clamped_deltas({out_flat(i)}, {lo}, {hi}, &mut deltas[{off[i]}..{off[i] + sizes[i]}]);"
@@ -5368,6 +5369,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                  "//! from the model instead."]
     if model_note:
         lines += [f"//! {line}".rstrip() for line in model_note.splitlines()]
+    adds = "add_deltas, " if train is not None and any("add_deltas(" in x for x in trn["backward"]) else ""
     lines += ["//!",
               *([f"//! Integer-only and `no_std`, with every trained value in a weight blob that",
                  "//! `bind_weights` checks and binds into `Params`: int8 input on the grid",
@@ -5389,7 +5391,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                  "#![allow(clippy::incompatible_msrv)]"] if arena else []),
               "",
               "use tinymind::int16x8::*;" if wide else "use tinymind::int8::*;",
-              *(["use tinymind::int8::train::{QTrainScales, mask_clamped_deltas};"]
+              *([f"use tinymind::int8::train::{{QTrainScales, {adds}mask_clamped_deltas}};"]
                 + (["use tinymind::QValueRoundUp;"] if _codegen().train_format(train_value_type) is not None
                    else [])
                 if train is not None else []),

@@ -555,7 +555,7 @@ set.
 | `src/int8/pool.rs` | `cpp/qpool2d.hpp`: int8 max, average and global average pooling, max and average optionally padded (TFLite SAME pooling, ONNX padded pools); an average over a map too large for a 32-bit sum is taken in 64 bits |
 | `src/int8/add.rs` | `cpp/qadd.hpp`: int8 elementwise addition (TFLite ADD), for residual connections, also in place over either input, and with a broadcast scalar or per-channel operand (`QAddBroadcast`); subtraction likewise (`QSub`, `QSubBroadcast`, TFLite SUB, the broadcast operand on either side) |
 | `src/int8/fft.rs` | `cpp/qfft1d.hpp`, `buildQFFTTwiddles` in `cpp/include/qcalibration.hpp`: radix-2 FFT on int16 samples with Q1.15 twiddle tables (forward scaled by 1/N, inverse, bin magnitudes), the real-input FFT `QRFft1D` (`QRFFT1D`: N real samples to N/2 + 1 bins with an N/2-point inner transform, from the same tables), and the twiddle-table builder |
-| `src/int8/train.rs` | `cpp/qtrain.hpp`: on-device training of a frozen int8 network: backward passes of the dense, pointwise, convolution and depthwise layers and the max, average and global average pools, SGD steps written back into the int8 weights and `i32` biases (biases only, every weight, or chosen output channels), and the masks that zero the deltas of clamped outputs; deltas in `f32`, `f64` or a Q format |
+| `src/int8/train.rs` | `cpp/qtrain.hpp`: on-device training of a frozen int8 network: backward passes of the dense, pointwise, convolution and depthwise layers and the max, average and global average pools, SGD steps written back into the int8 weights and `i32` biases (biases only, every weight, or chosen output channels), and the masks that zero the deltas of clamped outputs; deltas in `f32`, `f64` or a Q format, whose sums and steps stop at the ends of the format |
 | `src/int8/detection.rs` | `cpp/qdetection.hpp`: SSD detection post-processing (TFLite's `TFLite_Detection_PostProcess`, TFLite Micro's results): box decoding against anchors from host-built tables, fast and regular non-maximum suppression on the int8 scores, with host-side table, threshold and box-validity builders |
 | `src/int8/fomo.rs` | `cpp/qfomo.hpp`: FOMO centroid detection (`QFomoDecoder`): the cells of a per-cell class map whose best foreground score passes a threshold, grouped by class into 4- or 8-connected objects with a caller-owned work space, each reported with its class, best score, size and score-weighted centroid, the strongest kept first |
 | `src/int8/uncertainty.rs` | `cpp/quncertainty.hpp`: uncertainty gating for int8 and int16 classifiers: the logit margin and largest probability as scores, a score histogram with its split-conformal threshold, a streaming quantile, an abstention gate, integer log2, entropy, Jensen-Shannon divergence, cosine drift and sigmoid, and `QTemporalUncertainty`, a temporal score over a stream (divergence and feature drift at lags 1, 2 and 4, class flips, confidence) through a logistic combiner with Q12 weights |
@@ -647,7 +647,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   autoencoder with v28.0's reconstruction error, int8 and 16x8, and two models
   with ELU, against
   `tests/golden/onnx_layers/`),
-  `tests/onnx_train_golden.rs` for its trainable modules (six cases, four
+  `tests/onnx_train_golden.rs` for its trainable modules (seven cases, four
   training steps each, against `tests/golden/onnx_train/`),
   `tests/onnx_adapt_golden.rs` for its adaptive modules (five cases, clean
   and drifting frames, every adapter's state, against
@@ -791,7 +791,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   `qtrain.hpp`: four masked steps of every backward pass and update (dense,
   pointwise, padded and strided convolutions and depthwise convolutions, max
   and average pools, sparse channel lists, saturating steps) in `f64`, `f32`,
-  Q16.16 and Q12.20 with rounded products, every value as bits; and the
+  Q16.16 and Q12.20 with rounded products, every value as bits; the same in
+  Q8.8 too on values of any size, where sums and steps reach the ends of the
+  format; and the
   rounded multiply and `mul_int` on edge and random words in six formats.
 - `tests/detection_sweep.rs` checks the detection post-processing against
   tinymind (C++)'s `qdetection.hpp` on its TensorFlow Lite Micro golden (11
@@ -1158,7 +1160,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, elman_vowels, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, vibration_faults, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_autoencoder_digits_int8, tflite_eegnet_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (440 checks today, including
+  example does, runs both sides, and compares every output file (441 checks today, including
   that `data/iris.data`, `data/optdigits.*`, `data/ae.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the

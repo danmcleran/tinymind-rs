@@ -17,17 +17,18 @@ the same steps (forward, the logits' deltas, backward) and print the same
 hashes; scripts/compare-with-cpp.sh compares the C++ output with
 tests/golden/onnx_train/stdout.txt. Needs numpy and onnx.
 
-The cases cover every record backward() passes deltas through except Relu
-(which the ONNX models here fuse into their convolutions): padded max pools,
+The cases cover every record backward() passes deltas through: padded max pools,
 a padded average pool over input taps only, an average pool run as a
 depthwise convolution (global average pool), TFLite's MEAN, pointwise, 3x3
 and depthwise convolutions, Dense, a residual Add (a tensor two layers read takes the sum
-of their deltas), a final Softmax (cross_entropy_deltas), every trainable=
+of their deltas), a Relu of its own (the ONNX models here fuse theirs into
+their convolutions), a final Softmax (cross_entropy_deltas), every trainable=
 form (bias, weights, a channel list) and the value types double, float,
 q12.20 and q16.16.
 """
 
 import argparse
+import inspect
 import os
 import subprocess
 import sys
@@ -35,6 +36,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import numpy as np  # noqa: E402
 import tinymind_import_onnx as ti  # noqa: E402
 
 
@@ -86,7 +88,41 @@ def mlp_spec(layers):
     return {layers[2].name: "weights"}
 
 
-# case -> (model path, spec builder, train_value_type, note)
+def residual_layers(ti, np):
+    """first -> relu -> add(relu, first) -> last, built from records: first
+    takes the sum of two layers' deltas, which add_deltas forms. The weights
+    are large (up to 254 in real units), so that sum passes the ends of
+    Q16.16. It runs against this repository's importer
+    and, for --cpp, tinymind (C++)'s (`ti`), whose records have the same
+    fields."""
+    def dense(name, reads, writes, in_scale, out_scale, weight, source):
+        w_scale = 2.0
+        rows, cols = len(weight), len(weight[0])
+        mult, shift = ti.quantize_multiplier(in_scale * w_scale / out_scale)
+        return ti.OnnxQuantizedLayer(
+            op_type="Dense", name=name, input_name=reads, input_scale=in_scale, input_zp=0, output_name=writes,
+            output_scale=out_scale, output_zp=0, weight=np.array(weight, dtype=np.int8), weight_scale=w_scale,
+            weight_scales=[w_scale], bias=np.zeros(rows, dtype=np.int32), bias_scale=in_scale * w_scale,
+            multipliers=[mult], shifts=[shift], geometry={"NumInputs": cols, "NumOutputs": rows}, sources=[source])
+
+    relu = ti.OnnxQuantizedLayer(op_type="Relu", name="relu", input_name="a", input_scale=20.0, input_zp=0,
+                                 output_name="r", output_scale=20.0, output_zp=0, sources=[0])
+    add = ti.OnnxQuantizedLayer(op_type="Add", name="res", input_name="r", input_scale=20.0, input_zp=0,
+                                output_name="s", output_scale=40.0, output_zp=0, input_b_name="a",
+                                input_b_scale=20.0, input_b_zp=0, sources=[1, 0])
+    first = [[90, -40, 25], [-70, 60, 10], [30, 80, -95], [-15, -55, 100]]
+    last = [[127, -90, 60, -20], [-110, 45, 100, 75]]
+    return [dense("first", "x", "a", 0.1, 20.0, first, -1), relu, add,
+            dense("last", "s", "y", 40.0, 16000.0, last, 2)]
+
+
+def residual_spec(layers):
+    """Every value of both Dense layers."""
+    return {"first": "weights", "last": "weights"}
+
+
+# case -> (model path, "tflite" or "residual", spec builder, train_value_type,
+# note)
 CASES = {
     "pools_double": (os.path.join(HERE, "models", "pools.onnx"), pools_spec, "double",
                      "tools/import_onnx/models/pools.onnx (padded max and average pools, pointwise\n"
@@ -105,11 +141,17 @@ CASES = {
     "mlp_q16_16": (os.path.join(HERE, "models", "mlp.onnx"), mlp_spec, "q16.16",
                    "tools/import_onnx/models/mlp.onnx (Linear, Tanh, Linear, Softmax), its last Linear\n"
                    "trained in Q16.16 (round half up) from softmax cross-entropy."),
+    "residual_q16_16": ("residual", residual_spec, "q16.16",
+                        "A residual network built from records (residual_layers in\n"
+                        "tools/import_onnx/example_train.py), trained in Q16.16 (round half up): the\n"
+                        "sum of two layers' deltas passes the ends of the format."),
 }
 
 
 def case_model(case: str) -> str:
     path = CASES[case][0]
+    if path == "residual":
+        return path
     if path == "tflite":
         return tflite_digits_path()
     return path if path is not None else digits_path()
@@ -118,6 +160,8 @@ def case_model(case: str) -> str:
 def case_spec(case: str):
     if CASES[case][0] == "tflite":
         layers = tflite().parse_tflite_model(case_model(case))
+    elif CASES[case][0] == "residual":
+        layers = residual_layers(ti, np)
     else:
         layers = ti.parse_onnx_model(case_model(case))
     return layers, CASES[case][1](layers)
@@ -126,6 +170,8 @@ def case_spec(case: str):
 def write_cpp(case: str, out_dir: str) -> None:
     _, spec = case_spec(case)
     value_type = CASES[case][2]
+    weights = os.path.join(out_dir, f"train_{case}_weights.hpp")
+    model = os.path.join(out_dir, f"train_{case}.hpp")
     if CASES[case][0] == "tflite":
         importer = ("sys.path.insert(0, "
                     f"{os.path.join(tinymind_dir(), 'apps', 'import_tflite')!r})\n"
@@ -133,15 +179,18 @@ def write_cpp(case: str, out_dir: str) -> None:
         call = "cg.import_tflite_model_with_code("
     else:
         importer = "import tinymind_model_codegen as cg\n"
+        if CASES[case][0] == "residual":
+            importer += "import numpy as np\nimport tinymind_import_onnx as ti\n" + inspect.getsource(residual_layers)
         call = "cg.import_onnx_model_with_code("
     script = (
         "import sys\n"
         f"sys.path.insert(0, {os.path.join(tinymind_dir(), 'apps', 'import_onnx')!r})\n"
-        + importer +
-        f"{call}{case_model(case)!r}, "
-        f"{os.path.join(out_dir, f'train_{case}_weights.hpp')!r}, "
-        f"{os.path.join(out_dir, f'train_{case}.hpp')!r}, {('train_' + case)!r}, "
-        f"trainable={spec!r}, train_value_type={value_type!r})\n")
+        + importer
+        + (f"layers = residual_layers(ti, np)\nti.emit_weights_header({weights!r}, {('train_' + case)!r}, layers)\n"
+           f"cg.emit_model_header({model!r}, {('train_' + case)!r}, layers, {os.path.basename(weights)!r}, "
+           if CASES[case][0] == "residual" else
+           f"{call}{case_model(case)!r}, {weights!r}, {model!r}, {('train_' + case)!r}, ")
+        + f"trainable={spec!r}, train_value_type={value_type!r})\n")
     subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True)
 
 
@@ -184,6 +233,10 @@ def main():
                 tflite().import_tflite_model(case_model(case), path, name,
                                              "The importer's trainable test model: " + note,
                                              trainable=spec, train_value_type=value_type)
+            elif CASES[case][0] == "residual":
+                ti.emit_rust_module(path, name, residual_layers(ti, np),
+                                    "The importer's trainable test model: " + note,
+                                    arena=True, trainable=spec, train_value_type=value_type)
             else:
                 ti.import_onnx_model(case_model(case), path, name, "The importer's trainable test model: " + note,
                                      arena=True, trainable=spec, train_value_type=value_type)

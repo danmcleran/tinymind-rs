@@ -10,6 +10,11 @@
 // the mask's clamps and outputs. A step masks the deltas, computes the input
 // deltas, adds them again with accumulate, updates the biases and then the
 // weights of all channels (steps 0 and 3), two (step 1) or one (step 2).
+// The "limit" cases at the end run the same layers in Q16.16, Q12.20 with
+// RoundUpPolicy, Q8.8 and Q8.8 with RoundUpPolicy on deltas, scales and
+// learning rates of any size, where sums, products and steps pass the ends of
+// the format. They are held there (since tinymind (C++) #436), as are the sums
+// of qAddDeltas.
 // Values print as bit patterns (raw words for QValues); arrays as FNV-1a
 // hashes of those bits. Output: tests/golden/qtrain/stdout.txt.
 
@@ -26,6 +31,11 @@ namespace
 {
     typedef tinymind::QValue<16, 16, true> Q16;
     typedef tinymind::QValue<12, 20, true, tinymind::RoundUpPolicy> Q12R;
+    typedef tinymind::QValue<8, 8, true> Q8;
+    typedef tinymind::QValue<8, 8, true, tinymind::RoundUpPolicy> Q8R;
+
+    // Set for the "limit" cases.
+    bool gLimit = false;
 
     struct Lcg
     {
@@ -57,6 +67,24 @@ namespace
         }
     };
 
+    // A raw word for a "limit" case: an end of the storage, or a value of at
+    // most `bits` bits, of either sign.
+    int32_t wideRaw(Lcg& rng, const uint32_t storageBits, const uint32_t bits)
+    {
+        const int64_t largest = (static_cast<int64_t>(1) << (storageBits - 1)) - 1;
+        const uint32_t kind = rng.pick(16);
+        if (kind == 0)
+        {
+            return static_cast<int32_t>(largest);
+        }
+        if (kind == 1)
+        {
+            return static_cast<int32_t>(-largest - 1);
+        }
+        const uint32_t magnitude = rng.next() >> (32u - 1u - rng.pick(bits));
+        return ((kind & 1u) != 0u) ? -static_cast<int32_t>(magnitude) : static_cast<int32_t>(magnitude);
+    }
+
     template<typename V>
     struct Traits;
 
@@ -65,6 +93,7 @@ namespace
     {
         static const char* name() { return "f64"; }
         static double of(const double x) { return x; }
+        static double wide(Lcg&, const uint32_t) { return 0.0; }
         static uint64_t bits(const double v)
         {
             uint64_t b;
@@ -79,6 +108,7 @@ namespace
     {
         static const char* name() { return "f32"; }
         static float of(const double x) { return static_cast<float>(x); }
+        static float wide(Lcg&, const uint32_t) { return 0.0f; }
         static uint64_t bits(const float v)
         {
             uint32_t b;
@@ -95,6 +125,12 @@ namespace
         {
             const double scale = static_cast<double>(1u << Q::NumberOfFractionalBits);
             return Q(static_cast<typename Q::FullWidthFieldType>(static_cast<int32_t>(x * scale)));
+        }
+        // At most bitsLost bits short of the storage's.
+        static Q wide(Lcg& rng, const uint32_t bitsLost)
+        {
+            const uint32_t storageBits = 8u * static_cast<uint32_t>(sizeof(typename Q::FullWidthValueType));
+            return Q(static_cast<typename Q::FullWidthFieldType>(wideRaw(rng, storageBits, storageBits - 1u - bitsLost)));
         }
         static uint64_t bits(const Q v)
         {
@@ -113,6 +149,18 @@ namespace
     struct Traits<Q12R> : QTraits<Q12R>
     {
         static const char* name() { return "q12.20r"; }
+    };
+
+    template<>
+    struct Traits<Q8> : QTraits<Q8>
+    {
+        static const char* name() { return "q8.8"; }
+    };
+
+    template<>
+    struct Traits<Q8R> : QTraits<Q8R>
+    {
+        static const char* name() { return "q8.8r"; }
     };
 
     template<typename V>
@@ -173,6 +221,16 @@ namespace
                 weightScales[c] = Traits<V>::of(s);
                 inverseWeightScales[c] = Traits<V>::of(1.0 / s);
             }
+            if (gLimit)
+            {
+                scales.inputScale = Traits<V>::wide(rng, 4);
+                scales.inverseInputScale = Traits<V>::wide(rng, 2);
+                for (std::size_t c = 0; c < channels; ++c)
+                {
+                    weightScales[c] = Traits<V>::wide(rng, 4);
+                    inverseWeightScales[c] = Traits<V>::wide(rng, 2);
+                }
+            }
             scales.weightScales = weightScales.data();
             scales.inverseWeightScales = inverseWeightScales.data();
             for (std::size_t k = 0; k < weightCount; ++k)
@@ -191,14 +249,20 @@ namespace
     };
 
     // One delta: 0 a quarter of the time, else k / 1024 for k in -2048..2047.
+    // In a "limit" case all of them, in half the draws, lose up to 15 bits.
     template<typename V>
     void drawDeltas(Lcg& rng, std::vector<V>& deltas)
     {
+        const uint32_t bitsLost = (gLimit && rng.pick(2) == 0) ? rng.pick(4u * static_cast<uint32_t>(sizeof(V))) : 0u;
         for (V& d : deltas)
         {
             if (rng.pick(4) == 0)
             {
                 d = Traits<V>::of(0.0);
+            }
+            else if (gLimit)
+            {
+                d = Traits<V>::wide(rng, bitsLost);
             }
             else
             {
@@ -332,10 +396,10 @@ namespace
         static_assert(PixelsMatch<Backward, Pixels>::value, "Pixels must be the layer's output plane.");
         Lcg rng{seed};
         Setup<V> setup(rng, Channels, weightCount, inputCount);
-        const V rate = Traits<V>::of(learningRate);
+        const V rate = gLimit ? Traits<V>::wide(rng, 1) : Traits<V>::of(learningRate);
         std::vector<V> deltas(Pixels * Channels);
         std::vector<V> once(inputCount);
-        for (int step = 0; step < 4; ++step)
+        for (int step = 0; step < (gLimit ? 3 : 4); ++step)
         {
             drawDeltas(rng, deltas);
             if (perTensor)
@@ -441,32 +505,106 @@ namespace
     }
 
     template<typename V>
-    void runLayers()
+    void runLayers(const uint32_t round = 0)
     {
         using namespace tinymind;
         // Dense 12 -> 5 (per-tensor mask) and 7 -> 3 with a large rate, so
         // weights and biases saturate.
-        runLayer<QPointwiseBackward<V, 1, 12, 5>, V, 5, 1>("dense12x5", 0x7124A001u, 60, 12, 0.01, true);
-        runLayer<QPointwiseBackward<V, 1, 7, 3>, V, 3, 1>("dense7x3_big", 0x7124A002u, 21, 7, 4.0, true);
+        runLayer<QPointwiseBackward<V, 1, 12, 5>, V, 5, 1>("dense12x5", 0x7124A001u + round, 60, 12, 0.01, true);
+        runLayer<QPointwiseBackward<V, 1, 7, 3>, V, 3, 1>("dense7x3_big", 0x7124A002u + round, 21, 7, 4.0, true);
         // Pointwise 3x4 pixels, 6 -> 5.
-        runLayer<QPointwiseBackward<V, 12, 6, 5>, V, 5, 12>("pw3x4x6x5", 0x7124A003u, 30, 72, 0.01, false);
+        runLayer<QPointwiseBackward<V, 12, 6, 5>, V, 5, 12>("pw3x4x6x5", 0x7124A003u + round, 30, 72, 0.01, false);
         // Conv 6x7x3, 3x3, stride 1, padding 1: 6x7x4.
-        runLayer<QConv2DBackward<V, 6, 7, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1>, V, 4, 42>("conv6x7x3_k3p1", 0x7124A004u,
+        runLayer<QConv2DBackward<V, 6, 7, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1>, V, 4, 42>("conv6x7x3_k3p1", 0x7124A004u + round,
                                                                                   108, 126, 0.01, false);
         // Conv 7x6x2, 3x2, strides 2x1, padding top 1 right 1: 3x6x3.
-        runLayer<QConv2DBackward<V, 7, 6, 2, 3, 2, 2, 1, 3, 1, 0, 0, 1>, V, 3, 18>("conv7x6x2_k3x2s2x1", 0x7124A005u,
+        runLayer<QConv2DBackward<V, 7, 6, 2, 3, 2, 2, 1, 3, 1, 0, 0, 1>, V, 3, 18>("conv7x6x2_k3x2s2x1", 0x7124A005u + round,
                                                                                   36, 84, 0.02, false);
         // Depthwise 6x5x4, 3x3, padding 1: 6x5x4.
-        runLayer<QDepthwiseBackward<V, 6, 5, 4, 3, 3, 1, 1, 1, 1, 1, 1>, V, 4, 30>("dw6x5x4_k3p1", 0x7124A006u, 36,
+        runLayer<QDepthwiseBackward<V, 6, 5, 4, 3, 3, 1, 1, 1, 1, 1, 1>, V, 4, 30>("dw6x5x4_k3p1", 0x7124A006u + round, 36,
                                                                                   120, 0.01, false);
         // Depthwise 7x7x3, 3x3, stride 2, padding bottom 1 left 1: 3x3x3.
-        runLayer<QDepthwiseBackward<V, 7, 7, 3, 3, 3, 2, 2, 0, 1, 1, 0>, V, 3, 9>("dw7x7x3_k3s2", 0x7124A007u, 27,
+        runLayer<QDepthwiseBackward<V, 7, 7, 3, 3, 3, 2, 2, 0, 1, 1, 0>, V, 3, 9>("dw7x7x3_k3s2", 0x7124A007u + round, 27,
                                                                                   147, 2.0, false);
-        runMaxPool<V, 6, 6, 3, 2, 2, 2, 2, 0, 0, 0, 0>("max6x6x3_k2", 0x7124A008u);
-        runMaxPool<V, 5, 5, 2, 3, 3, 2, 2, 1, 1, 1, 1>("max5x5x2_k3s2p1", 0x7124A009u);
-        runAvgPool<V, 6, 6, 3, 2, 2, 2, 2, 0, 0, 0, 0>("avg6x6x3_k2", 0x7124A00Au);
-        runAvgPool<V, 5, 5, 2, 3, 3, 2, 2, 1, 1, 1, 1>("avg5x5x2_k3s2p1", 0x7124A00Bu);
-        runAvgPool<V, 4, 3, 5, 4, 3, 1, 1, 0, 0, 0, 0>("gap4x3x5", 0x7124A00Cu);
+        runMaxPool<V, 6, 6, 3, 2, 2, 2, 2, 0, 0, 0, 0>("max6x6x3_k2", 0x7124A008u + round);
+        runMaxPool<V, 5, 5, 2, 3, 3, 2, 2, 1, 1, 1, 1>("max5x5x2_k3s2p1", 0x7124A009u + round);
+        runAvgPool<V, 6, 6, 3, 2, 2, 2, 2, 0, 0, 0, 0>("avg6x6x3_k2", 0x7124A00Au + round);
+        runAvgPool<V, 5, 5, 2, 3, 3, 2, 2, 1, 1, 1, 1>("avg5x5x2_k3s2p1", 0x7124A00Bu + round);
+        runAvgPool<V, 4, 3, 5, 4, 3, 1, 1, 0, 0, 0, 0>("gap4x3x5", 0x7124A00Cu + round);
+    }
+
+    // Every weight 127, every weight scale 1 and one delta for all outputs, as
+    // large as an input read by `share` taps could take: with more taps the
+    // sum passes the end of the format. Then a step on weights of 0 from
+    // deltas as large as `share` output pixels could take, every input 255
+    // above the zero point; the scales turn the largest step into 64.
+    template<typename Backward, typename V, std::size_t Channels, std::size_t Pixels>
+    void runEdge(const char* name, const std::size_t weightCount, const std::size_t inputCount)
+    {
+        static_assert(PixelsMatch<Backward, Pixels>::value, "Pixels must be the layer's output plane.");
+        typedef typename V::FullWidthFieldType Field;
+        const int64_t largest = (static_cast<int64_t>(1) << (8 * sizeof(typename V::FullWidthValueType) - 1)) - 1;
+        const V one(static_cast<Field>(static_cast<int64_t>(1) << V::NumberOfFractionalBits));
+        const std::vector<V> weightScales(Channels, one);
+        const std::vector<V> inverseWeightScales(Channels, V(static_cast<Field>(128)));
+        tinymind::QTrainScales<V> scales;
+        scales.inputScale = one;
+        scales.inverseInputScale = one;
+        scales.weightScales = weightScales.data();
+        scales.inverseWeightScales = inverseWeightScales.data();
+        const std::vector<int8_t> input(inputCount, 127);
+        for (int64_t share = 1; share <= 6; ++share)
+        {
+            std::vector<int8_t> weights(weightCount, 127);
+            std::vector<V> deltas(Pixels * Channels, V(static_cast<Field>(largest / 128 / share - 1)));
+            std::vector<V> once(inputCount);
+            Backward::inputDeltas(weights.data(), scales, deltas.data(), once.data());
+            std::vector<V> twice(once);
+            Backward::inputDeltas(weights.data(), scales, deltas.data(), twice.data(), true);
+            weights.assign(weightCount, 0);
+            deltas.assign(Pixels * Channels, V(static_cast<Field>(largest / 255 / share)));
+            Backward::updateWeights(weights.data(), input.data(), -128, scales, deltas.data(), one, nullptr, 0);
+            const std::size_t middle = inputCount / 2;
+            std::printf("edge %s %s share=%d in=%016llx in2=%016llx mid=%d mid2=%d w=%016llx w0=%d\n", name,
+                        Traits<V>::name(), static_cast<int>(share),
+                        static_cast<unsigned long long>(hashValues(once.data(), once.size())),
+                        static_cast<unsigned long long>(hashValues(twice.data(), twice.size())),
+                        static_cast<int>(once[middle].getValue()), static_cast<int>(twice[middle].getValue()),
+                        static_cast<unsigned long long>(hashWeights(weights.data(), weights.size())),
+                        static_cast<int>(weights[0]));
+        }
+    }
+
+    template<typename V>
+    void runEdges()
+    {
+        using namespace tinymind;
+        // 2 pixels of 2 -> 3; 3x3x2 under 2x2 kernels, so that all four taps
+        // read the middle input, with 3 filters and depthwise.
+        runEdge<QPointwiseBackward<V, 2, 2, 3>, V, 3, 2>("pw1x2x2x3", 6, 4);
+        runEdge<QConv2DBackward<V, 3, 3, 2, 2, 2, 1, 1, 3, 0, 0, 0, 0>, V, 3, 4>("conv3x3x2_k2", 24, 18);
+        runEdge<QDepthwiseBackward<V, 3, 3, 2, 2, 2, 1, 1, 0, 0, 0, 0>, V, 2, 4>("dw3x3x2_k2", 8, 18);
+        // One tap per window: each input takes its whole delta, twice.
+        runAvgPool<V, 3, 3, 2, 1, 1, 1, 1, 0, 0, 0, 0>("avg3x3x2_k1", 0x7124A00Du);
+    }
+
+    // Adding deltas to deltas.
+    template<typename V>
+    void runAddDeltas(const uint32_t seed)
+    {
+        Lcg rng{seed};
+        std::vector<V> deltas(64);
+        std::vector<V> sum(64);
+        drawDeltas(rng, sum);
+        for (int step = 0; step < 4; ++step)
+        {
+            drawDeltas(rng, deltas);
+            tinymind::qAddDeltas(deltas.data(), deltas.size(), sum.data());
+            std::printf("add_deltas %s t=%d sum=%016llx s0=%llx sn=%llx\n", Traits<V>::name(), step,
+                        static_cast<unsigned long long>(hashValues(sum.data(), sum.size())),
+                        static_cast<unsigned long long>(Traits<V>::bits(sum[0])),
+                        static_cast<unsigned long long>(Traits<V>::bits(sum[63])));
+        }
     }
 
     // Raw-word products, hashed, with the first eight: edge values first,
@@ -529,5 +667,25 @@ int main()
     runLayers<float>();
     runLayers<Q16>();
     runLayers<Q12R>();
+
+    runAddDeltas<double>(0x7124B001u);
+    runAddDeltas<float>(0x7124B002u);
+    gLimit = true;
+    std::printf("limit\n");
+    for (uint32_t round = 0; round < 3; ++round)
+    {
+        runLayers<Q16>(0x1000u * (4u * round + 1u));
+        runLayers<Q12R>(0x1000u * (4u * round + 2u));
+        runLayers<Q8>(0x1000u * (4u * round + 3u));
+        runLayers<Q8R>(0x1000u * (4u * round + 4u));
+    }
+    runAddDeltas<Q16>(0x7124B003u);
+    runAddDeltas<Q12R>(0x7124B004u);
+    runAddDeltas<Q8>(0x7124B005u);
+    runAddDeltas<Q8R>(0x7124B006u);
+    runEdges<Q16>();
+    runEdges<Q12R>();
+    runEdges<Q8>();
+    runEdges<Q8R>();
     return 0;
 }

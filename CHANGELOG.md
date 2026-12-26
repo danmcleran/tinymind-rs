@@ -7,6 +7,12 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- `int8::train::add_deltas` adds the deltas of one layer to another's, for a
+  tensor that feeds several layers. In a Q format a sum that does not fit is the
+  nearest value that does. The importers' `backward` uses it.
+
 ### Changed
 
 - `int8::QEmbedding::forward` returns a `bool`: whether every token id was in the
@@ -14,6 +20,9 @@ break the API).
   the row is now filled with the code for 0 (the requantizer's zero point, or 0
   without one), as tinymind (C++) does since its commit `d859e89`. Code that uses
   the call as a statement compiles as before.
+- **Can break a build:** `int8::train` in a Q format no longer compiles for a layer with more than
+  2<sup>24</sup> output pixels, where the sum behind a step could overflow 64
+  bits.
 
 ### Fixed
 
@@ -39,6 +48,13 @@ break the API).
   (below about 2<sup>-27</sup>) returned a negative `input_left_shift`, outside
   the field's range. It returns a multiplier and a shift of 0 now; the softmax's
   outputs are the same.
+- `int8::train` with deltas in a Q format: a sum of deltas, a product with a
+  scale or a step that did not fit the format wrapped, so it had the wrong sign
+  and moved the weights and biases away from the target. Each stops at the end
+  of the format now, as in tinymind (C++) since its commit `e0e2a57`. Results
+  that fit are unchanged, and so is training in `f32` and `f64`. Modules that
+  the importers wrote with `trainable=` for a residual network in a Q format
+  should be generated again.
 
 ## [0.5.0] - 2026-12-25
 
@@ -1835,7 +1851,6 @@ break the API).
   own type must implement `Scalar` instead, and paths that name items through
   `Fixed` (`<V as Fixed>::ONE`, `Fixed::div_int(x, 2)`) must name `Scalar`,
   since `Fixed` is now an empty subtrait: this makes the release 0.2.0.
-
 
 ## [0.1.5] - 2026-11-08
 

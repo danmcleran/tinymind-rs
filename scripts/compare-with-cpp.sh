@@ -1099,7 +1099,8 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --features std --test detection
 echo "== qtrain"
 # tinymind v23.0's on-device training (qtrain.hpp: the backward passes,
 # sparse updates and delta masks) in double, float, Q16.16 and Q12.20 with
-# RoundUpPolicy, and qformat.hpp's RoundUpPolicy products and QValue * int;
+# RoundUpPolicy, qformat.hpp's RoundUpPolicy products and QValue * int, and
+# (since tinymind #436) sums and steps past the ends of Q16.16, Q12.20 and Q8.8;
 # tests/qtrain_sweep.rs checks the Rust int8::train and QValueRoundUp against
 # the committed golden.
 mkdir -p "$TMP/qtrain"
@@ -1827,8 +1828,9 @@ echo "== onnx_train (ONNX importer, tinymind v23.0's trainable models)"
 # Needs onnx in PYTHON. The cases of tools/import_onnx/example_train.py (the
 # pools model trained in double and Q12.20, tinymind's digits model, with its
 # residual Add, in float and Q12.20, its TFLite digits model, with MEAN, in
-# double, the MLP's last Linear in Q16.16; the last two from softmax
-# cross-entropy) go through tinymind's own code generator with
+# double, the MLP's last Linear in Q16.16, those two from softmax
+# cross-entropy, and a residual network where a sum of two layers' deltas
+# passes the ends of Q16.16) go through tinymind's own code generator with
 # trainable= into train_<case>.hpp; onnx_train.cpp runs four forward and
 # backward() steps of each and hashes the output, the delta scratch and every
 # trained array. tests/onnx_train_golden.rs runs the Rust modules against the
@@ -1850,7 +1852,7 @@ cargo test -q --manifest-path "$ROOT/Cargo.toml" --test onnx_train_golden >/dev/
   && same "onnx_train Rust vs tests/golden/onnx_train" \
   || { echo "DIFFERENT  onnx_train Rust vs tests/golden/onnx_train"; status=1; }
 TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_onnx/example_train.py" --rust "$TMP/onnx_train/rs" >/dev/null
-for f in pools_double pools_q12_20 digits_float digits_q12_20 tflite_digits_double mlp_q16_16; do
+for f in pools_double pools_q12_20 digits_float digits_q12_20 tflite_digits_double mlp_q16_16 residual_q16_16; do
   if cmp -s "$TMP/onnx_train/rs/$f.rs" "$ROOT/tests/onnx_train/$f.rs"; then
     same "onnx_train tests/onnx_train/$f.rs (regenerated)"
   else

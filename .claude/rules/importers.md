@@ -521,7 +521,7 @@ AvgPool2D backward as `QAvgPool2D<kh,kw,sh,sw,pads>` from geometry (C++
 QAvgPoolBackward); max pool no mask (C++ none). C++ runs Dense as a 1x1
 QPointwiseConv2DPerChannel, ours QDense[PerChannel]: equal.
 
-Check: `example_train.py` (6 cases: pools double / q12.20, onnx digits
+Check: `example_train.py` (7 cases: pools double / q12.20, onnx digits
 (residual Add) float / q12.20, tflite digits (MEAN) double, mlp q16.16
 softmax), `scripts/cpp/onnx_train.cpp` (4 steps; hashes output, whole delta
 scratch, every trained array), `tests/onnx_train_golden.rs`. Matched on the
@@ -532,8 +532,12 @@ mlp's weights round to no change. Plants that fail it: accumulate always
 false, weight-op mask dropped, channel list missing its first entry, softmax
 probability x2, keep ignored in the plan, Mean accumulating onto stale
 deltas. Equivalent on this data: Mean's mask dropped (its output never
-clamps). No standalone Relu record in the test models (ONNX fuses it), so
-the Relu branch is unchecked. 16-bit train types are refused for these
+clamps). `residual_q16_16` (2026-12-26, tinymind #436) is built from records,
+not a model file: `residual_layers(ti, np)`, whose source `--cpp` runs against
+tinymind's importer, first -> Relu -> Add(relu, first) -> last. It is the only
+case with a Relu record of its own and the only one whose `backward` calls
+`add_deltas`; the logit deltas (up to 128) are large enough that a wrapping add
+there fails it (up to 32 was not: found by planting). 16-bit train types are refused for these
 models' scales (< 128 steps), as the C++.
 
 ## int8_on_device_training example (phase H, 2026-12-02, `11e5b82`)

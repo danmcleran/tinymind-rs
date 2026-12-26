@@ -2848,7 +2848,9 @@ mod weight_blob {
 /// products, the format tinymind (C++) generates training code in.
 mod train {
     use crate::QValueRoundUp;
-    use crate::int8::train::QTrainScales;
+    use crate::int8::train::{
+        Direct, Limited, QTrainScales, Sums, delta_limits, deltas_fit, step_limit, steps_fit,
+    };
     use crate::int8::{
         QAvgPool2D, QConv2DPerChannel, QDense, QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D,
     };
@@ -2867,6 +2869,54 @@ mod train {
 
     fn channels<const N: usize>(list: &[u16; N]) -> Option<&[u16]> {
         if kani::any() { Some(list) } else { None }
+    }
+
+    /// Where a layer finds its deltas small enough, summing an input's delta in
+    /// the format gives what the limited sum gives: two taps, any weights,
+    /// scales and, when accumulating, delta to add to.
+    #[kani::proof]
+    fn train_direct_deltas_equal_limited_ones() {
+        let (d, s, w) = ([v(), v()], [v(), v()], [0i8; 2].map(|_| kani::any()));
+        let (before, accumulate) = (v(), kani::any());
+        kani::assume(deltas_fit(
+            &d,
+            &s,
+            &[before],
+            accumulate,
+            delta_limits::<V>(2),
+        ));
+        let (mut direct, mut limited) = if accumulate {
+            (before, before)
+        } else {
+            (V::ZERO, V::ZERO)
+        };
+        for k in 0..2 {
+            let w: i8 = w[k];
+            direct = <Direct as Sums<V>>::add_tap(direct, Direct::scale(d[k], s[k]), w.into());
+            limited = <Limited as Sums<V>>::add_tap(limited, Limited::scale(d[k], s[k]), w.into());
+        }
+        assert_eq!(direct, limited);
+    }
+
+    /// The same for a weight's step: a sum over two outputs, any inputs and
+    /// learning rate.
+    #[kani::proof]
+    fn train_direct_steps_equal_limited_ones() {
+        let (d, rate) = ([v(), v()], v());
+        kani::assume(steps_fit(&d, rate, step_limit::<V>(2)));
+        let mut direct = <Direct as Sums<V>>::EMPTY;
+        let mut limited = <Limited as Sums<V>>::EMPTY;
+        for delta in d {
+            // An input less its zero point.
+            let x: i32 = kani::any();
+            kani::assume((-255..=255).contains(&x));
+            direct = Direct::add(direct, delta, x);
+            limited = <Limited as Sums<V>>::add(limited, delta, x);
+        }
+        assert_eq!(
+            <Direct as Sums<V>>::step(rate, direct),
+            <Limited as Sums<V>>::step(rate, limited)
+        );
     }
 
     /// Dense: every pass, any values, scales and channel lists (listed
@@ -2896,7 +2946,7 @@ mod train {
     /// 2x1 input, 2x1 kernel, one filter, every filter updated. With a
     /// channel list (even a fixed one) `update_weights` took 6 to 8 minutes
     /// and 14 GB, against 16 s without; the list path is `for_each_channel`,
-    /// proven in the dense and depthwise harnesses, and panic-never runs the
+    /// proven in the dense harness, and panic-never runs the
     /// convolution with a list.
     #[kani::proof]
     #[kani::unwind(3)]
@@ -2919,7 +2969,10 @@ mod train {
         Conv::update_weights(&mut w, &input, kani::any(), &scales, &d, v(), None);
     }
 
-    /// A depthwise convolution with the same overhanging window.
+    /// A depthwise convolution with the same overhanging window, every channel
+    /// updated: with a channel list it took 7 minutes and 11 GB. The list path
+    /// is `for_each_channel`, proven in the dense harness, and panic-never runs
+    /// this layer with a list.
     #[kani::proof]
     #[kani::unwind(3)]
     fn train_depthwise_never_panics() {
@@ -2930,7 +2983,6 @@ mod train {
             weight_scales: &ws,
             inverse_weight_scales: &iws,
         };
-        let list: [u16; 2] = kani::any();
         let mut b: [i32; 1] = kani::any();
         type Dw = QDepthwiseConv2D<'static, 1, 2, 1, 1, 1, 1, 0, 0, 0>;
         let mut w: [[[i8; 1]; 2]; 1] = kani::any();
@@ -2939,15 +2991,7 @@ mod train {
         Dw::input_deltas(&w, &scales, &d, &mut id, kani::any());
         Dw::update_biases(&mut b, &scales, &d, v());
         let input: [[[i8; 1]; 1]; 2] = kani::any();
-        Dw::update_weights(
-            &mut w,
-            &input,
-            kani::any(),
-            &scales,
-            &d,
-            v(),
-            channels(&list),
-        );
+        Dw::update_weights(&mut w, &input, kani::any(), &scales, &d, v(), None);
     }
 
     /// Padded max and average pools and the global average pool.
