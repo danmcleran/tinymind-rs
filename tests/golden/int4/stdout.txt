@@ -26,3 +26,13 @@ quantize c=0 scale=3e042492 codes=1,0,6,-1,7,-6,5,-1,6
 quantize c=1 scale=3e026db7 codes=-7,-6,6,3,-6,6,-7,-6,6
 quantize c=2 scale=3f800000 codes=0,0,0,0,0,0,0,0,0
 quantize c=3 scale=3f000000 codes=7,-1,2,-3,5,-7,0,4,-6
+dense limit-7x5 0x07271050 same=1
+dense limit-33x10 0xCC1C6FAA same=1
+# limit-unpack-3x3-pad unpacks=1
+conv limit-unpack-3x3-pad 0x3B0A4CC5 same=1
+# limit-packed-patch unpacks=0
+conv limit-packed-patch 0xF4B1573D same=1
+# limit-packed-rows-odd unpacks=0
+conv limit-packed-rows-odd 0xA0E248CC same=1
+depthwise limit-3x3-pad 0xD90A34A1 same=1
+depthwise limit-large-strided 0x9BA838E5 same=1

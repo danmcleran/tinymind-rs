@@ -23,6 +23,7 @@
 
 #include "qaffine.hpp"
 #include "qconv2d.hpp"
+#include "qdense.hpp"
 #include "qdepthwiseconv2d.hpp"
 #include "qpointwiseconv2d.hpp"
 #include "qpool2d.hpp"
@@ -59,6 +60,23 @@ static std::vector<int8_t> randTensor(const std::size_t n)
     return v;
 }
 
+// Set for the "limit" lines at the end: most biases lie near an end of int32,
+// within 2^0 to 2^23 of it, so that the sum of some outputs passes it and of
+// others does not (defined since tinymind (C++) #432: the exact sum is held at
+// the end), and the requantizers' shifts show where a sum is held.
+static bool gLimit = false;
+
+static int32_t randBias()
+{
+    if (gLimit && draw(4) != 0)
+    {
+        const bool high = draw(2) != 0;
+        const int32_t v = INT32_MAX - static_cast<int32_t>(draw(1u << draw(24)));
+        return high ? v : -v - 1;
+    }
+    return static_cast<int32_t>(draw(1u << 17)) - (1 << 16);
+}
+
 // Biases are always drawn, so the draw order does not depend on whether the
 // layer uses them; the caller passes nullptr for a quarter of the trials.
 static std::vector<int32_t> randBiases(const std::size_t n, bool& use)
@@ -67,7 +85,7 @@ static std::vector<int32_t> randBiases(const std::size_t n, bool& use)
     std::vector<int32_t> v(n);
     for (std::size_t i = 0; i < n; ++i)
     {
-        v[i] = static_cast<int32_t>(draw(1u << 17)) - (1 << 16);
+        v[i] = randBias();
     }
     return v;
 }
@@ -77,7 +95,11 @@ static Rq randRq()
     Rq rq;
     rq.multiplier = static_cast<int32_t>((1u << 30) + (draw(1u << 24) << 6));
     const uint32_t kind = draw(8);
-    if (kind == 0)
+    if (gLimit)
+    {
+        rq.shift = 21 + static_cast<int32_t>(kind); // 21..28
+    }
+    else if (kind == 0)
     {
         rq.shift = static_cast<int32_t>(draw(6)) - 3; // -3..2: the two-step path below 2
     }
@@ -253,6 +275,32 @@ static void avgPool(const char* kind, const char* name)
 #define DEPTHWISE(name, H, W, C, KH, KW, SH, SW, PT, PB, PL, PR) \
     depthwise<tinymind::QDepthwiseConv2D<int8_t, int8_t, int32_t, int8_t, H, W, C, KH, KW, SH, SW, PT, PB, PL, PR>>(name)
 
+// QDense, which the examples and the fuzzer cover with ordinary biases.
+template<std::size_t In, std::size_t Out>
+static void dense(const char* name)
+{
+    gHash = 0x811C9DC5u;
+    for (int t = 0; t < TRIALS; ++t)
+    {
+        const int8_t zp = randI8();
+        int8_t input[In];
+        for (int8_t& v : input) v = randI8();
+        static int8_t weights[In * Out];
+        for (int8_t& v : weights) v = randI8();
+        bool use = false;
+        const std::vector<int32_t> biases = randBiases(Out, use);
+        tinymind::QDense<int8_t, int8_t, int32_t, int8_t, In, Out> layer;
+        layer.weights = weights;
+        layer.biases = use ? biases.data() : nullptr;
+        layer.input_zero_point = zp;
+        layer.requantizer = randRq();
+        int8_t output[Out];
+        layer.forward(input, output);
+        hashBytes(output, Out);
+    }
+    std::printf("dense %s 0x%08X\n", name, static_cast<unsigned>(gHash));
+}
+
 #define POINTWISE(name, H, W, C, F)                                                          \
     conv<tinymind::QPointwiseConv2D<int8_t, int8_t, int32_t, int8_t, H, W, C, F>, false>("pointwise", name); \
     conv<tinymind::QPointwiseConv2DPerChannel<int8_t, int8_t, int32_t, int8_t, H, W, C, F>, true>("pointwise_per_channel", name)
@@ -309,5 +357,20 @@ int main()
     GLOBAL_AVG_POOL("pixel",  1, 1,  3);
     GLOBAL_AVG_POOL("rect",   5, 3, 10);
     GLOBAL_AVG_POOL("odd",   25, 5,  8);
+
+    // Sums past the ends of int32.
+    gLimit = true;
+    CONV("limit_same_3x3",      7,  9,  3, 3, 3, 1, 1, 5, 1, 1, 1, 1);
+    CONV("limit_rows_stride2",  9, 11,  8, 3, 3, 2, 2, 7, 1, 1, 1, 1);
+    CONV("limit_dscnn_stem",   49, 10,  1,10, 4, 2, 2, 8, 4, 5, 1, 2);
+    DEPTHWISE("limit_same_3x3",     13,  5, 12, 3, 3, 1, 1, 1, 1, 1, 1);
+    DEPTHWISE("limit_big_kernel",    6,  6,  5, 5, 5, 1, 1, 0, 0, 0, 0);
+    POINTWISE("limit_pixel",      1, 1, 16, 10);
+    POINTWISE("limit_pixel_wide", 1, 1, 40,  7);
+    POINTWISE("limit_wide",       5, 3, 40,  6);
+    POINTWISE("limit_odd",        3, 3, 33,  5);
+    dense<40, 10>("limit_40x10");
+    dense<33, 5>("limit_33x5");
+    dense<1, 1>("limit_1x1");
     return 0;
 }

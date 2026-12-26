@@ -32,12 +32,9 @@
  * produces. Shift: (byte & 0x7F) % 63 - 31, the whole range the C++
  * requantizer accepts. Range kind % 4: 0 the full int8 range (the kernels'
  * fast requantizer form), 1 a fused ReLU (zero point to 127), else low and
- * high as read (qmin > qmax included). Biases: the int32 read, clamped to
- * +-kBiasLimit = +-(2^31 - 2^24). No shape below sums more than 2^23 in
- * magnitude (144 taps of 255 * 128), nor folds more than 2^22 into the bias
- * (zero point times a filter's weight sum), so the accumulator reaches
- * near the int32 rails, as a real layer's can, but never overflows (UB in
- * the C++; the Rust wraps).
+ * high as read (qmin > qmax included). Biases: the int32 read. A sum that
+ * does not fit int32 is held at its end on both sides (defined since tinymind
+ * (C++) #432).
  * Reads past the end return 0, so a short input gives zero tensors.
  *
  * Copyright (c) 2026 Dan McLeran. MIT (see LICENSE).
@@ -59,8 +56,6 @@
 namespace {
 
 typedef tinymind::Requantizer<int32_t, int8_t> Rq;
-
-constexpr int32_t kBiasLimit = 0x7F000000;
 
 struct ByteReader
 {
@@ -145,8 +140,7 @@ void weighted(ByteReader& br, bool useBiases)
     int32_t biases[Filters];
     for (int32_t& b : biases)
     {
-        const int32_t v = static_cast<int32_t>(br.u32());
-        b = (v > kBiasLimit) ? kBiasLimit : ((v < -kBiasLimit) ? -kBiasLimit : v);
+        b = static_cast<int32_t>(br.u32());
     }
     int8_t weights[Weights];
     br.i8s(weights, Weights);

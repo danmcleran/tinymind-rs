@@ -76,3 +76,18 @@ maxpool 3x2_mixed 1 hash=0xFAE071D5
 avgpool 3x2_mixed 1 range=-128,127 hash=0xF5DFC265
 maxpool 3x2_mixed 2 hash=0x1330C2E5
 avgpool 3x2_mixed 2 range=-20,20 hash=0x1ADEAEA6
+general limit_dilated2 0 hash=0x581497F0
+general limit_dilated2 1 hash=0x93A59664
+general limit_dilated2 2 hash=0xFA86CD55
+general limit_dilated_depthwise 0 hash=0x53B8A630
+general limit_dilated_depthwise 1 hash=0xB81FD2DE
+general limit_dilated_depthwise 2 hash=0x4445903D
+general limit_groups3_strided 0 hash=0xB91A4059
+general limit_groups3_strided 1 hash=0x2A9922C5
+general limit_groups3_strided 2 hash=0x6A1BCAD1
+transpose limit_k3s2p1 0 hash=0x1A9CFC47
+transpose limit_k3s2p1 1 hash=0xE0A3903B
+transpose limit_k3s2p1 2 hash=0x56BD433B
+transpose limit_k3s1p1 0 hash=0xCB2D7DD6
+transpose limit_k3s1p1 1 hash=0x17A39697
+transpose limit_k3s1p1 2 hash=0xB002B440

@@ -7,8 +7,7 @@
 //! After the part both halves share (whose outputs go into the digest), the
 //! Rust half runs the layer again on the same bytes read without the C++
 //! contract: any multiplier, shifts far outside -31..=31 (and `i32::MIN`,
-//! `i32::MAX`), biases over the whole `i32` range, so accumulators overflow.
-//! The C++ is undefined there; the Rust must wrap or saturate and never
+//! `i32::MAX`). The C++ is undefined there; the Rust must wrap or saturate and never
 //! panic (this crate builds with overflow checks on and `panic = "abort"`).
 
 use crate::fuzz_harness::Digest;
@@ -63,18 +62,9 @@ fn requantizers<const N: usize>(r: &mut Reader, mode: Mode) -> [Requantizer; N] 
     core::array::from_fn(|_| requantizer(r, mode))
 }
 
-/// `kBiasLimit` in the C++ harness: accumulators reach near the `i32` rails
-/// without overflowing.
-const BIAS_LIMIT: i32 = 0x7F00_0000;
-
-fn biases<const N: usize>(r: &mut Reader, mode: Mode) -> [i32; N] {
-    core::array::from_fn(|_| {
-        let b = r.u32() as i32;
-        match mode {
-            Mode::Contract => b.clamp(-BIAS_LIMIT, BIAS_LIMIT),
-            Mode::Wide => b,
-        }
-    })
+/// Any `i32`: a sum past the range is held at its end on both sides.
+fn biases<const N: usize>(r: &mut Reader) -> [i32; N] {
+    core::array::from_fn(|_| r.u32() as i32)
 }
 
 fn emit(d: &mut Digest, output: &[i8]) {
@@ -99,7 +89,7 @@ macro_rules! conv {
         |r, use_biases, mode, d| {
             let zp = r.i8();
             let rqs = requantizers::<$n>(r, mode);
-            let b = biases::<$f>(r, mode);
+            let b = biases::<$f>(r);
             let mut weights = [[[[0i8; $c]; $kw]; $kh]; $f];
             r.fill(weights.as_flattened_mut().as_flattened_mut().as_flattened_mut());
             let mut x = [[[0i8; $c]; $w]; $h];
@@ -129,7 +119,7 @@ macro_rules! depthwise {
         |r, use_biases, mode, d| {
             let zp = r.i8();
             let rqs = requantizers::<$c>(r, mode);
-            let b = biases::<$c>(r, mode);
+            let b = biases::<$c>(r);
             let mut weights = [[[0i8; $kw]; $kh]; $c];
             r.fill(weights.as_flattened_mut().as_flattened_mut());
             let mut x = [[[0i8; $c]; $w]; $h];
@@ -153,7 +143,7 @@ macro_rules! pointwise {
         |r, use_biases, mode, d| {
             let zp = r.i8();
             let rqs = requantizers::<$n>(r, mode);
-            let b = biases::<$f>(r, mode);
+            let b = biases::<$f>(r);
             let mut weights = [[0i8; $c]; $f];
             r.fill(weights.as_flattened_mut());
             let mut x = [[[0i8; $c]; $w]; $h];
@@ -176,7 +166,7 @@ macro_rules! dense {
         |r, use_biases, mode, d| {
             let zp = r.i8();
             let rqs = requantizers::<$n>(r, mode);
-            let b = biases::<$out>(r, mode);
+            let b = biases::<$out>(r);
             let mut weights = [[0i8; $in]; $out];
             r.fill(weights.as_flattened_mut());
             let mut x = [0i8; $in];
@@ -198,7 +188,7 @@ macro_rules! general {
         |r, use_biases, mode, d| {
             let zp = r.i8();
             let rqs = requantizers::<$f>(r, mode);
-            let b = biases::<$f>(r, mode);
+            let b = biases::<$f>(r);
             let mut weights = [[[[0i8; $c / $g]; $kw]; $kh]; $f];
             r.fill(
                 weights
@@ -243,7 +233,7 @@ macro_rules! transpose {
         |r, use_biases, mode, d| {
             let zp = r.i8();
             let rqs = requantizers::<$f>(r, mode);
-            let b = biases::<$f>(r, mode);
+            let b = biases::<$f>(r);
             let mut weights = [[[[0i8; $c]; $kw]; $kh]; $f];
             r.fill(
                 weights

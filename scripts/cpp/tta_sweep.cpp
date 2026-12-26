@@ -200,8 +200,9 @@ static void edges()
     {
         w = static_cast<int8_t>(range(-127, 127));
     }
-    // Biases near the rails, but every accumulator stays inside int32 (the
-    // layers' contract: the C++ sum is undefined past it).
+    // Biases near the rails, but every accumulator stays inside int32: the
+    // layers hold a sum past it, but the calibrator adds the same sums up
+    // itself, and there it is undefined in the C++.
     const int32_t biases[4] = {INT32_MAX - (1 << 20), INT32_MIN + (1 << 20), 1000, -1000};
     Rq rqs[4];
     const int32_t multipliers[4] = {INT32_MAX, 1 << 30, 1 << 30, (1 << 30) + ((1 << 30) - (1 << 15))};

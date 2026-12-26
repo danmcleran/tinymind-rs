@@ -20,7 +20,8 @@ pub trait Quantize {
 
 const TRIALS: usize = 3;
 
-struct Lcg(u32);
+/// The state, and the C++ `gLimit`: whether most biases lie near an end of `i32`.
+struct Lcg(u32, bool);
 
 impl Lcg {
     fn draw(&mut self, n: u32) -> u32 {
@@ -47,14 +48,26 @@ impl Lcg {
         let use_them = self.draw(4) != 0;
         let mut b = [0i32; N];
         for v in &mut b {
-            *v = self.draw(1 << 17) as i32 - (1 << 16);
+            *v = self.bias();
         }
         (b, use_them)
+    }
+
+    /// The C++ `randBias`.
+    fn bias(&mut self) -> i32 {
+        if self.1 && self.draw(4) != 0 {
+            let high = self.draw(2) != 0;
+            let below = self.draw(24);
+            let v = i32::MAX - self.draw(1 << below) as i32;
+            return if high { v } else { -v - 1 };
+        }
+        self.draw(1 << 17) as i32 - (1 << 16)
     }
 
     fn requantizer(&mut self) -> Requantizer {
         let multiplier = ((1u32 << 30) + (self.draw(1 << 24) << 6)) as i32;
         let shift = match self.draw(8) {
+            kind if self.1 => 21 + kind as i32,
             0 => self.draw(6) as i32 - 3,
             1 => 20 + self.draw(12) as i32,
             _ => 6 + self.draw(8) as i32,
@@ -299,7 +312,7 @@ fn quantize(out: &mut impl Write, rng: &mut Lcg, cal: &mut impl Quantize) {
 
 /// The whole sweep, in the golden's order.
 pub fn run(out: &mut impl Write, cal: &mut impl Quantize) {
-    let rng = &mut Lcg(0x5EED_0004);
+    let rng = &mut Lcg(0x5EED_0004, false);
     dense::<1, 1, 1>(out, rng, "1x1");
     dense::<3, 2, 3>(out, rng, "3x2");
     dense::<7, 5, 18>(out, rng, "7x5");
@@ -317,4 +330,14 @@ pub fn run(out: &mut impl Write, cal: &mut impl Quantize) {
     depthwise::<8, 8, 40, 5, 6, 2, 2, 2, 2, 3, 2, 4, 4, 600>(out, rng, "large-strided");
     packing(out, rng);
     quantize(out, rng, cal);
+
+    // Sums past the ends of `i32`.
+    rng.1 = true;
+    dense::<7, 5, 18>(out, rng, "limit-7x5");
+    dense::<33, 10, 165>(out, rng, "limit-33x10");
+    conv::<5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1, 5, 6, 54>(out, rng, "limit-unpack-3x3-pad");
+    conv::<6, 6, 8, 3, 3, 1, 1, 16, 1, 1, 1, 1, 6, 6, 576>(out, rng, "limit-packed-patch");
+    conv::<5, 6, 15, 3, 3, 2, 1, 8, 1, 1, 1, 0, 3, 5, 540>(out, rng, "limit-packed-rows-odd");
+    depthwise::<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1, 6, 5, 14>(out, rng, "limit-3x3-pad");
+    depthwise::<8, 8, 40, 5, 6, 2, 2, 2, 2, 3, 2, 4, 4, 600>(out, rng, "limit-large-strided");
 }

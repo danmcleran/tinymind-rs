@@ -193,9 +193,20 @@ impl Lcg {
         }
     }
 
+    /// The C++ `randBias`.
+    fn bias(&mut self) -> i64 {
+        if self.limit {
+            let high = self.draw(2) != 0;
+            let within = (1i64 << self.draw(32)) - 1;
+            let v = i64::MAX - (self.i64() & within);
+            return if high { v } else { -v - 1 };
+        }
+        self.i64() >> 30
+    }
+
     fn biases<const N: usize>(&mut self) -> ([i64; N], bool) {
         let use_them = self.draw(4) != 0;
-        (core::array::from_fn(|_| self.i64() >> 30), use_them)
+        (core::array::from_fn(|_| self.bias()), use_them)
     }
 }
 
@@ -773,7 +784,7 @@ pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
     global_avg_pool::<4, 5, 3>(out, rng, "4x5x3");
     global_avg_pool::<1, 1, 6>(out, rng, "1x1x6");
     global_avg_pool::<16, 16, 2>(out, rng, "16x16x2");
-    // Sums past `i32`, held at its ends.
+    // Sums past `i32`, then past `i64`, held at the ends.
     rng.limit = true;
     dense32::<1, 1>(out, rng, "limit-1x1");
     dense32::<7, 5>(out, rng, "limit-7x5");
@@ -782,4 +793,10 @@ pub fn run(out: &mut impl Write, cal: &mut impl Calibrate) {
     conv32::<true, 9, 9, 4, 9, 9, 1, 1, 2, 0, 0, 0, 0, 1, 1>(out, rng, "limit-324-taps");
     depthwise32::<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1, 6, 5>(out, rng, "limit-3x3-pad");
     depthwise32::<17, 18, 2, 17, 17, 1, 1, 0, 0, 1, 1, 1, 4>(out, rng, "limit-289-taps");
+    dense::<7, 5>(out, rng, "limit-7x5");
+    dense::<300, 3>(out, rng, "limit-300x3");
+    conv::<false, 5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1, 5, 6>(out, rng, "limit-3x3-pad");
+    conv::<true, 5, 6, 3, 3, 3, 1, 1, 4, 1, 1, 1, 1, 5, 6>(out, rng, "limit-3x3-pad");
+    depthwise::<6, 5, 3, 3, 3, 1, 1, 1, 1, 1, 1, 6, 5>(out, rng, "limit-3x3-pad");
+    depthwise::<17, 18, 2, 17, 17, 1, 1, 0, 0, 1, 1, 1, 4>(out, rng, "limit-289-taps");
 }

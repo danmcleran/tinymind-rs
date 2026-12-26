@@ -312,7 +312,8 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   (conv_general sweep's shapes), max/avg pools x9 (5 padded), global x3.
   Requantizer 9 bytes: multiplier (bit 7 of the shift byte: raw i32, else
   2^30 | m >> 2), shift (b & 0x7F) % 63 - 31, range kind (full = the fast
-  form, ReLU, raw lo/hi). Biases clamped to +-(2^31 - 2^24): sums stay
+  form, ReLU, raw lo/hi). Biases: any since tinymind
+  #432 (2026-12-25); before, clamped to +-(2^31 - 2^24): sums stayed
   < 2^23, folds < 2^22, so accumulators get near the rails without
   overflowing. First draft used `bias >> 2` (|acc| < 2^29): the planted
   FastRequantizer zp-term limit 2^30 (could carry out of the nudge's high
@@ -413,8 +414,9 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   bilinear resize, QBatchMatMul (all adj, broadcast), int4 dense/conv
   (every packed path)/depthwise + pack/unpack, palettized dense/conv/
   depthwise (bits 1-7, above the decode limit) + pack/index. Flags byte:
-  bias on, output form (separate, in place over a, over b). Contract: add
-  left shift % 23 and rescaled sum < 2^30; biases +-(2^31-1-65536 taps);
+  bias on, output form (separate, in place over a, over b). Contract: any
+  bias (since tinymind #432; before +-(2^31-1-65536 taps)); add
+  left shift % 23 and rescaled sum < 2^30;
   nearest tables mod extent; palette indices < stride. Wide: raw
   multipliers/shifts/biases, raw resize tables, palette stride from u16,
   per-channel flag flipped, value table cut short. 100 seeds; clean 2.08M

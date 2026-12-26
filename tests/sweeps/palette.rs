@@ -14,7 +14,8 @@ use tinymind::int8::{
 
 const TRIALS: usize = 3;
 
-struct Lcg(u32);
+/// The state, and the C++ `gLimit`: whether most biases lie near an end of `i32`.
+struct Lcg(u32, bool);
 
 impl Lcg {
     fn draw(&mut self, n: u32) -> u32 {
@@ -37,14 +38,26 @@ impl Lcg {
         let use_them = self.draw(4) != 0;
         let mut b = [0i32; N];
         for v in &mut b {
-            *v = self.draw(1 << 17) as i32 - (1 << 16);
+            *v = self.bias();
         }
         (b, use_them)
+    }
+
+    /// The C++ `randBias`.
+    fn bias(&mut self) -> i32 {
+        if self.1 && self.draw(4) != 0 {
+            let high = self.draw(2) != 0;
+            let below = self.draw(24);
+            let v = i32::MAX - self.draw(1 << below) as i32;
+            return if high { v } else { -v - 1 };
+        }
+        self.draw(1 << 17) as i32 - (1 << 16)
     }
 
     fn requantizer(&mut self) -> Requantizer {
         let multiplier = ((1u32 << 30) + (self.draw(1 << 24) << 6)) as i32;
         let shift = match self.draw(8) {
+            kind if self.1 => 21 + kind as i32,
             0 => self.draw(6) as i32 - 3,
             1 => 20 + self.draw(12) as i32,
             _ => 6 + self.draw(8) as i32,
@@ -238,7 +251,7 @@ macro_rules! depthwise {
 
 /// Write the sweep's report (tests/golden/palette/stdout.txt).
 pub fn run(out: &mut impl Write) {
-    let mut rng = Lcg(0x5EED_0023);
+    let mut rng = Lcg(0x5EED_0023, false);
 
     //                                       IN  OUT BITS PC    STRIDE
     dense!(rng, out, "3x2_b1", 3, 2, 1, true, 2);
@@ -414,5 +427,89 @@ pub fn run(out: &mut impl Write) {
         4,
         false,
         13
+    );
+
+    // Sums past the ends of `i32`.
+    rng.1 = true;
+    dense!(rng, out, "limit_16x8_b3", 16, 8, 3, true, 8);
+    dense!(rng, out, "limit_17x5_b3_tensor_s6", 17, 5, 3, false, 6);
+    dense!(rng, out, "limit_1100x2_b2_chunked", 1100, 2, 2, true, 4);
+    conv!(
+        rng,
+        out,
+        "limit_6x6x2_k3_b3",
+        6,
+        6,
+        2,
+        3,
+        3,
+        1,
+        1,
+        4,
+        1,
+        1,
+        1,
+        1,
+        3,
+        true,
+        8
+    );
+    conv!(
+        rng,
+        out,
+        "limit_8x8x16_k3s2_b5_filters",
+        8,
+        8,
+        16,
+        3,
+        3,
+        2,
+        2,
+        8,
+        1,
+        1,
+        1,
+        1,
+        5,
+        true,
+        32
+    );
+    depthwise!(
+        rng,
+        out,
+        "limit_6x6x4_b2",
+        6,
+        6,
+        4,
+        3,
+        3,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        true,
+        4
+    );
+    depthwise!(
+        rng,
+        out,
+        "limit_5x5x130_b3_large",
+        5,
+        5,
+        130,
+        3,
+        3,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        3,
+        true,
+        5
     );
 }

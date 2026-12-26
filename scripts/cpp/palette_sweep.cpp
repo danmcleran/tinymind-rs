@@ -57,6 +57,23 @@ static std::vector<int8_t> randTensor(const std::size_t n)
     return v;
 }
 
+// Set for the "limit" lines at the end: most biases lie near an end of int32,
+// within 2^0 to 2^23 of it, so that the sum of some outputs passes it and of
+// others does not (defined since tinymind (C++) #432: the exact sum is held at
+// the end), and the requantizers' shifts show where a sum is held.
+static bool gLimit = false;
+
+static int32_t randBias()
+{
+    if (gLimit && draw(4) != 0)
+    {
+        const bool high = draw(2) != 0;
+        const int32_t v = INT32_MAX - static_cast<int32_t>(draw(1u << draw(24)));
+        return high ? v : -v - 1;
+    }
+    return static_cast<int32_t>(draw(1u << 17)) - (1 << 16);
+}
+
 // Biases are always drawn, so the draw order does not depend on whether the
 // layer uses them; the caller passes nullptr for a quarter of the trials.
 static std::vector<int32_t> randBiases(const std::size_t n, bool& use)
@@ -65,7 +82,7 @@ static std::vector<int32_t> randBiases(const std::size_t n, bool& use)
     std::vector<int32_t> v(n);
     for (std::size_t i = 0; i < n; ++i)
     {
-        v[i] = static_cast<int32_t>(draw(1u << 17)) - (1 << 16);
+        v[i] = randBias();
     }
     return v;
 }
@@ -75,7 +92,11 @@ static Rq randRq()
     Rq rq;
     rq.multiplier = static_cast<int32_t>((1u << 30) + (draw(1u << 24) << 6));
     const uint32_t kind = draw(8);
-    if (kind == 0)
+    if (gLimit)
+    {
+        rq.shift = 21 + static_cast<int32_t>(kind); // 21..28
+    }
+    else if (kind == 0)
     {
         rq.shift = static_cast<int32_t>(draw(6)) - 3; // -3..2: the two-step path below 2
     }
@@ -257,5 +278,15 @@ int main()
     depthwise<5, 4, 7, 3, 2, 2, 1, 0, 1, 1, 0, 6, false, 50>("5x4x7_b6_tensor");
     depthwise<5, 5, 130, 3, 3, 1, 1, 1, 1, 1, 1, 3, true, 5>("5x5x130_b3_large");
     depthwise<4, 6, 110, 2, 5, 1, 2, 1, 0, 2, 1, 4, false, 13>("4x6x110_k2x5_b4_large");
+
+    // Sums past the ends of int32.
+    gLimit = true;
+    dense<16, 8, 3, true, 8>("limit_16x8_b3");
+    dense<17, 5, 3, false, 6>("limit_17x5_b3_tensor_s6");
+    dense<1100, 2, 2, true, 4>("limit_1100x2_b2_chunked");
+    conv<6, 6, 2, 3, 3, 1, 1, 4, 1, 1, 1, 1, 3, true, 8>("limit_6x6x2_k3_b3");
+    conv<8, 8, 16, 3, 3, 2, 2, 8, 1, 1, 1, 1, 5, true, 32>("limit_8x8x16_k3s2_b5_filters");
+    depthwise<6, 6, 4, 3, 3, 1, 1, 1, 1, 1, 1, 2, true, 4>("limit_6x6x4_b2");
+    depthwise<5, 5, 130, 3, 3, 1, 1, 1, 1, 1, 1, 3, true, 5>("limit_5x5x130_b3_large");
     return 0;
 }

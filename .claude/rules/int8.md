@@ -1823,6 +1823,22 @@ parameters; each saturation, and each call and test of the large-bias paths, was
 put back to wrapping and failed it
 (`dequantize_score` fails its unit test).
 
+tinymind (C++) has the same since #432 (`cpp/qexactsum.hpp`, 2026-12-25): every
+weight layer's `forward` tests its biases and sends the rare layer to one
+64-bit kernel. The `limit` lines at the end of the conv, conv_general, int4,
+palette and int16x8 sweeps compare the two (biases within 2^0 to 2^23, or 2^31
+for `int64_t`, of an end; shifts 21 to 28, so that a held, a wrapped and an exact
+sum differ), and the fuzzers `layers`, `ops` and `int16x8` take any bias. First
+run matched. 20 plants (each saturating add wrapped, each call and test of the
+large-bias paths off, one side of `settle_far_biases`): the sweeps fail on 19;
+`bias_never_overflows` with an eighth of the room needs the largest products,
+which only `parameter_limits.rs` has. A first draft missed the wide one-pixel
+pointwise layer (no such shape) and `settle_far_biases` (biases too far from the
+end), hence `limit_pixel_wide` and the drawn distance. The C++ also computes
+layers of more than 65,793 products exactly; here they do not compile. The other
+layers (recurrent, attention, state-space, normalization) are still undefined
+there.
+
 Host-built values, same file, same day: `QReconstructionError`'s multiplier,
 `QSoftmax`'s shift, the temporal combiner's features and zero points,
 `lround_i32` and `quantize_gate_biases`, `QGbdt`'s scores (its unit test).
