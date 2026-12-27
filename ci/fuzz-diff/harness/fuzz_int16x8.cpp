@@ -47,9 +47,8 @@
  *     31 (scaled inputs no larger than shifted ones, so their sum fits).
  *   - Sigmoid and tanh: multiplier an int16 other than -32768, shift 0 to 30
  *     (x * multiplier plus the rounding term fits int32).
- *   - int16 softmax: multiplier >= 0 (differences rescale to <= 0, inside the
- *     exp table), shift -31 to 31. int8 softmax: multiplier >= 0, left shift
- *     0 to 23 (255 << 23 fits int32), diff_min <= 0.
+ *   - Both softmax layers: any multiplier, shift and radius (what lies outside
+ *     their ranges is limited, defined since tinymind (C++) #435 and #442).
  *   - LSTM: any biases, and every shift but the tanh rescale's -31 to 31 (a
  *     sum past int32 is held, defined since tinymind (C++) #433); the cell's
  *     tanh rescale as the sigmoid's.
@@ -186,6 +185,12 @@ int32_t pairMultiplier(uint32_t m, uint8_t s)
 int32_t pairShift(uint8_t s)
 {
     return static_cast<int32_t>((s & 0x7Fu) % 63u) - 31;
+}
+
+// Every byte value as a shift: -128 to 127, and both int32 extremes.
+int32_t wideShift(uint8_t s)
+{
+    return (s == 0x7Fu) ? INT32_MAX : ((s == 0x80u) ? INT32_MIN : static_cast<int32_t>(static_cast<int8_t>(s)));
 }
 
 template<typename Rq>
@@ -412,8 +417,8 @@ void activations(ByteReader& br)
 template<std::size_t N>
 void softmax16(ByteReader& br)
 {
-    const int32_t multiplier = static_cast<int32_t>(br.u32() & 0x7FFFFFFFu);
-    const int32_t shift = pairShift(br.u8());
+    const int32_t multiplier = static_cast<int32_t>(br.u32());
+    const int32_t shift = wideShift(br.u8());
     const bool micro = (br.u8() & 1u) != 0u;
     int16_t x[N];
     br.i16s(x, N);
@@ -439,11 +444,9 @@ template<std::size_t N>
 void softmax8(ByteReader& br)
 {
     tinymind::QSoftmaxFixedPoint1D<1, N> softmax;
-    softmax.input_multiplier = static_cast<int32_t>(br.u32() & 0x7FFFFFFFu);
-    softmax.input_left_shift = static_cast<int32_t>(br.u8() % 24u);
-    const uint32_t dm = br.u32();
-    softmax.diff_min = ((dm & 0x80000000u) != 0u) ? -static_cast<int32_t>(dm & 0x7FFFFFFFu)
-                                                  : -static_cast<int32_t>(dm & 0x1FFu);
+    softmax.input_multiplier = static_cast<int32_t>(br.u32());
+    softmax.input_left_shift = wideShift(br.u8());
+    softmax.diff_min = static_cast<int32_t>(br.u32());
     int8_t x[N];
     br.i8s(x, N);
     int8_t y[N];

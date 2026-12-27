@@ -9,8 +9,8 @@
 //! Rust half runs the configuration again on the same bytes read without the
 //! C++ contract: raw multipliers, shifts over -128..=127 plus `i32::MIN` and
 //! `i32::MAX`, biases and time weights over their whole range, inputs not
-//! narrowed, zero points of any `i32` where the field is one, negative
-//! softmax multipliers and positive `diff_min`. The C++ is undefined there;
+//! narrowed, and zero points of any `i32` where the field is one. (The
+//! softmax parameters are raw in both.) The C++ is undefined there;
 //! the Rust must wrap or saturate and never panic (this crate builds with
 //! overflow checks on and `panic = "abort"`). `QAdd` runs `forward`,
 //! `forward_in_place` or `forward_in_place_b` as a byte picks, all of which
@@ -441,18 +441,12 @@ fn activations(r: &mut Reader, mode: Mode, d: &mut Digest) {
     }
 }
 
-fn softmax16<const N: usize>(r: &mut Reader, mode: Mode, d: &mut Digest) {
+fn softmax16<const N: usize>(r: &mut Reader, _: Mode, d: &mut Digest) {
     let m = r.u32();
     let s = r.u8();
-    let softmax = match mode {
-        Mode::Contract => QSoftmax {
-            input_multiplier: (m & 0x7FFF_FFFF) as i32,
-            input_shift: pair_shift(s, mode),
-        },
-        Mode::Wide => QSoftmax {
-            input_multiplier: m as i32,
-            input_shift: wide_shift(s),
-        },
+    let softmax = QSoftmax {
+        input_multiplier: m as i32,
+        input_shift: wide_shift(s),
     };
     let micro = r.u8() & 1 != 0;
     let mut x = [0i16; N];
@@ -466,25 +460,14 @@ fn softmax16<const N: usize>(r: &mut Reader, mode: Mode, d: &mut Digest) {
     emit16(d, &y);
 }
 
-fn softmax8<const N: usize>(r: &mut Reader, mode: Mode, d: &mut Digest) {
+fn softmax8<const N: usize>(r: &mut Reader, _: Mode, d: &mut Digest) {
     let m = r.u32();
     let ls = r.u8();
     let dm = r.u32();
-    let softmax = match mode {
-        Mode::Contract => QSoftmax8 {
-            input_multiplier: (m & 0x7FFF_FFFF) as i32,
-            input_left_shift: i32::from(ls % 24),
-            diff_min: if dm & 0x8000_0000 != 0 {
-                -((dm & 0x7FFF_FFFF) as i32)
-            } else {
-                -((dm & 0x1FF) as i32)
-            },
-        },
-        Mode::Wide => QSoftmax8 {
-            input_multiplier: m as i32,
-            input_left_shift: wide_shift(ls),
-            diff_min: dm as i32,
-        },
+    let softmax = QSoftmax8 {
+        input_multiplier: m as i32,
+        input_left_shift: wide_shift(ls),
+        diff_min: dm as i32,
     };
     let mut x = [0i8; N];
     r.fill(&mut x);

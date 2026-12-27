@@ -440,8 +440,8 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   tinymind #404 (2026-12-23; the zero point added before the clamp fails it
   within 50 s); LSTM: any bias and output shift since tinymind #433 (before,
   +-2^30 and 0..31);
-  int16 softmax multiplier >= 0 (the Rust saturates where the C++ is
-  undefined; Wide covers it). 160 seeds; clean 3.72M execs, cov 12,487.
+  both softmax layers: any multiplier, shift and radius since tinymind #442
+  (2026-12-27). 160 seeds; clean 3.72M execs, cov 12,487.
   Plants 7/7; tests miss two (int64 requantizer multiplier threshold
   0x7FFE_0000; SVDF `state_zero_point + v` Wide panic).
   `heads` (34): QDecisionTree x3, QGBDT x4 (balanced and cyclic tables;
