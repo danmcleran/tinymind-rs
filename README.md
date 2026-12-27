@@ -157,7 +157,7 @@ output hash matching, in about half the F411's cycles on most workloads
 (the int8 digits MLP 5,719, the MLPerf DS-CNN 5,159,910), and in fewer cycles
 than tinymind (C++)'s portable build on the same board for most inference
 models (the int8 MLP 24% fewer, the DS-CNN 20%; the digits CNN from
-ONNX is 6% to 26% slower);
+ONNX is 3% to 22% slower);
 the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and method:
 [On-board results](https://danmcleran.github.io/tinymind-rs/benchmarks) and
 `bench/`.
@@ -166,11 +166,11 @@ the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and 
 
 ```toml
 [dependencies]
-tinymind = "0.6.0"
+tinymind = "0.6.1"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.6.0", features = ["std"] }
+# tinymind = { version = "0.6.1", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.6.0", features = ["libm"] }
+# tinymind = { version = "0.6.1", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
@@ -1173,8 +1173,8 @@ the int8 quantization tiers, SIMD backends, and so on.
 - Kani proofs (`src/kani_proofs.rs`) check, for every input, that the
   `QValue` operations match their definitions (division: that it never panics),
   that tanh and sigmoid stay within their tables' range, that the int8
-  requantizer's fast path equals gemmlowp's two-step rounding, and that the
-  requantizer, the int8 dense layers, convolutions (general and transposed
+  requantizer's fast path and the addition's one-rounding form of its inputs
+  equal gemmlowp's two-step rounding, and that the requantizer, the int8 dense layers, convolutions (general and transposed
   too), pooling (padded too), addition and multiplication (broadcast and in
   place too), padding and concatenation (in slices too), the
   tables, the softmax, the int8 LSTM and GRU cells, both FFTs (for any samples

@@ -7,19 +7,23 @@ break the API).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-26
+
 ### Changed
 
 - Int8 convolutions over several input channels (`int8::QConv2D` and
   `QConv2DPerChannel`) and additions (`int8::QAdd`, `QAddBroadcast`, `QSub` and
   `QSubBroadcast`) take fewer cycles on Cortex-M4 and Cortex-M7, with the same
   results. On an STM32F411 the generated training `forward` of the digits CNN
-  takes 23% fewer cycles (243,679), the digits CNN 16% fewer and ResNet-8 21%
-  fewer; on an STM32H753 16%, 5% and 2% fewer. LLVM now turns most of a
-  convolution's products into `SMLAD` instructions without extra options, and
-  an addition rescales its inputs directly instead of building 2 KB of tables
-  on the stack. On a Cortex-M0+ the generated code is about the same as before.
-  One case is slower: ResNet-8 built at `opt-level = "z"` takes 27% more cycles
-  on the STM32H753 (at `"s"` it takes 14% fewer).
+  takes 23% fewer cycles (243,679), the digits CNN 16% fewer (12% with 4-bit or
+  palettized weights, whose convolutions run the same code) and ResNet-8 21%
+  fewer; on an STM32H753 the training `forward` takes 16%, the digits CNN 5%
+  and ResNet-8 2% fewer. LLVM now turns most of a convolution's products into
+  `SMLAD` instructions without extra options, and an addition rescales its
+  inputs directly instead of building 2 KB of tables on the stack. On a
+  Cortex-M0+ the generated code is about the same as before. One case is much
+  slower: ResNet-8 built at `opt-level = "z"` takes 27% more cycles on the
+  STM32H753 (at `"s"` it takes 14% fewer).
 - A build with `-C llvm-args=-arm-parallel-dsp-load-limit=512` now also needs
   `--cfg tinymind_unrolled_rows` to keep the speed that LLVM option gave
   ResNet-8 before (38.6M cycles on an STM32F411; 46.2M without the `cfg`).
@@ -2024,7 +2028,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.12...v0.5.0
 [0.4.12]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.11...v0.4.12

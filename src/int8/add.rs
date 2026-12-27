@@ -89,9 +89,11 @@ const TABLE_MIN_ELEMENTS: usize = 256;
 
 /// Whether to rescale each element with [`FastAddInput`], however many there
 /// are, rather than tabulate from [`TABLE_MIN_ELEMENTS`]: the 64-bit product is
-/// one instruction, except on ARMv6-M, which has no such multiply. It is told
-/// apart as in `conv.rs`. There every form is inlined where it was before this
-/// path existed: 800 bytes more overflow the flash of a 32 KB part.
+/// one instruction on the Cortex-M3 and up, and a library call on ARMv6-M, which
+/// is told apart as in `conv.rs`. (The Cortex-M23, ARMv8-M Baseline, has no such
+/// multiply either but counts with the others: the same results, perhaps more
+/// slowly.) On ARMv6-M every form is inlined where it was before this path
+/// existed: 800 bytes more overflow the flash of a 32 KB part.
 const DIRECT: bool = cfg!(all(target_has_atomic = "32", not(tinymind_armv6m_paths)));
 
 /// One input of [`QAdd`], with its parameters checked once instead of for every
