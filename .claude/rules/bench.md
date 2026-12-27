@@ -753,3 +753,19 @@ of 82. Code alone, against 0.5.0 with 1.100.0: whole models within 2%, training
 `backward` -8% to +10% (+15% with exact input deltas), the L031's Q12.20 training `forward` +16% (opt 2 since
 #280). The F411 training `forward` takes about 1% more than in #280's tables
 (315,978 against 312,701) with either compiler; not investigated.
+
+## Faster multi-channel convolutions and additions (2026-12-26, for 0.6.1)
+
+The F411 training `forward`, 1% slower in 0.6.0 than in 0.5.0: only the image with
+six training methods, and only its Add layer (40,386 -> 43,714 cycles; its
+parameters are not constants there); one method alone took 277,040 in both. The
+fix and the convolution's are in `int8.md` (`FastAddInput`, "SMLAD by default").
+Measured again on the three boards with 1.101.0, all hashes matching: kws,
+digits (all forms), mnv3, tta, train, train-q, mlperf-*, person; the build
+options and `"s"`/`"z"` only for the images whose code changed (ResNet-8, digits
+int8, mnv3). Unchanged to the cycle or within 0.2%: kws, 16x8, mnv3, mlperf-kws,
+mlperf-sww, person. L031: within 0.1%, the weight-blob model +1.0%. The overlap
+table was not measured again. Per layer, F411, one method (C++ in brackets):
+c1 21,784 (26,455), c2 201,064 -> 172,064 with the `zip().take()` form, the final one not profiled (157,498), add 15,634 -> 9,003
+(12,350), maxpool 2,323 (2,066), dw 9,004 (9,020), pw 16,403 (14,120), fc 10,966
+(12,296). What is left in c2 is widening the weights once per output row.

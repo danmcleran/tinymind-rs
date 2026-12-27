@@ -1250,6 +1250,20 @@ fn int8_conv() {
     conv.forward(&input, &mut out);
     black_box(&out);
 
+    // Rows of 15 values: a block of eight products and a rest, in windows inside
+    // the input and in windows clipped at each side.
+    let wide: [[[i8; 5]; 7]; 6] = black_box([[[1; 5]; 7]; 6]);
+    let wide_weights: [[[[i8; 5]; 3]; 3]; 4] = black_box([[[[1; 5]; 3]; 3]; 4]);
+    let conv: QConv2DPerChannel<'_, 5, 3, 3, 4, 1, 1, 1, 1, 1, 1> = QConv2DPerChannel {
+        weights: &wide_weights,
+        biases: bias(),
+        input_zero_point: zp,
+        requantizers: &rqs,
+    };
+    let mut out = [[[0i8; 4]; 7]; 6];
+    conv.forward(&wide, &mut out);
+    black_box(&out);
+
     // One input channel: the gathered-window path, padded on every side,
     // stride 2, an odd number of filters.
     let mono: [[[i8; 1]; 7]; 6] = black_box([[[1; 1]; 7]; 6]);

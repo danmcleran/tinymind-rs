@@ -7,6 +7,23 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- Int8 convolutions over several input channels (`int8::QConv2D` and
+  `QConv2DPerChannel`) and additions (`int8::QAdd`, `QAddBroadcast`, `QSub` and
+  `QSubBroadcast`) take fewer cycles on Cortex-M4 and Cortex-M7, with the same
+  results. On an STM32F411 the generated training `forward` of the digits CNN
+  takes 23% fewer cycles (243,679), the digits CNN 16% fewer and ResNet-8 21%
+  fewer; on an STM32H753 16%, 5% and 2% fewer. LLVM now turns most of a
+  convolution's products into `SMLAD` instructions without extra options, and
+  an addition rescales its inputs directly instead of building 2 KB of tables
+  on the stack. On a Cortex-M0+ the generated code is about the same as before.
+  One case is slower: ResNet-8 built at `opt-level = "z"` takes 27% more cycles
+  on the STM32H753 (at `"s"` it takes 14% fewer).
+- A build with `-C llvm-args=-arm-parallel-dsp-load-limit=512` now also needs
+  `--cfg tinymind_unrolled_rows` to keep the speed that LLVM option gave
+  ResNet-8 before (38.6M cycles on an STM32F411; 46.2M without the `cfg`).
+
 ## [0.6.0] - 2026-12-26
 
 ### Added

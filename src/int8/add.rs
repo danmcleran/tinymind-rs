@@ -83,52 +83,90 @@ pub struct QAdd {
     pub output_requantizer: Requantizer,
 }
 
-/// Elements from which [`QAdd::forward`] tabulates each input's rescaling:
-/// building the two 256-entry tables costs about as much as rescaling 190
-/// elements one by one.
+/// Elements from which each input's rescaling is tabulated, where that is done:
+/// parameters without a [`FastAddInput`], and every layer on ARMv6-M (Cortex-M0+).
 const TABLE_MIN_ELEMENTS: usize = 256;
+
+/// Whether to rescale each element with [`FastAddInput`], however many there
+/// are, rather than tabulate from [`TABLE_MIN_ELEMENTS`]: the 64-bit product is
+/// one instruction, except on ARMv6-M, which has no such multiply. It is told
+/// apart as in `conv.rs`. There every form is inlined where it was before this
+/// path existed: 800 bytes more overflow the flash of a 32 KB part.
+const DIRECT: bool = cfg!(all(target_has_atomic = "32", not(tinymind_armv6m_paths)));
+
+/// One input of [`QAdd`], with its parameters checked once instead of for every
+/// value: `scaled_a` or `scaled_b` as a single 64-bit rounding (C++
+/// `detail::FastAddInput`). With the input doubled the two roundings of
+/// [`multiply_by_quantized_multiplier`] become one floor: the high word of the
+/// sum, shifted right by `shift` (0 included). A Kani proof checks it
+/// against the two-step form for every input and all parameters `new` accepts.
+#[derive(Clone, Copy)]
+pub(crate) struct FastAddInput {
+    zero_point: i32,
+    scale: i32,
+    multiplier: i32,
+    nudge_high: u32,
+    negative_step: u32,
+    shift: u32,
+}
+
+impl FastAddInput {
+    /// `None` where the general path must be taken: a negative multiplier, a
+    /// `shift` that multiplies or is above 31, or a left shift that takes a
+    /// doubled input past 2^30.
+    pub(crate) fn new(
+        zero_point: i8,
+        left_shift: i32,
+        multiplier: i32,
+        shift: i32,
+    ) -> Option<Self> {
+        let left_shift = left_shift.max(0);
+        let zp = i32::from(zero_point);
+        let span = (zp + 128).max(127 - zp);
+        if multiplier < 0
+            || !(0..=31).contains(&shift)
+            || left_shift > 29
+            || span > 1 << (29 - left_shift)
+        {
+            return None;
+        }
+        Some(FastAddInput {
+            zero_point: zp,
+            scale: 1 << (left_shift + 1),
+            multiplier,
+            nudge_high: if shift > 0 { 1 << (shift - 1) } else { 0 },
+            negative_step: u32::from(shift > 0),
+            shift: shift as u32,
+        })
+    }
+
+    /// The input `x`, less its zero point, shifted left and rescaled.
+    #[inline(always)]
+    pub(crate) fn apply(&self, x: i8) -> i32 {
+        let doubled = (i32::from(x) - self.zero_point).wrapping_mul(self.scale);
+        let negative = ((doubled as u32) >> 31) & self.negative_step;
+        let nudge = (u64::from(self.nudge_high.wrapping_sub(negative)) << 32) | 0x8000_0000;
+        let v = nudge.wrapping_add((i64::from(doubled) * i64::from(self.multiplier)) as u64);
+        ((v >> 32) as u32 as i32) >> (self.shift & 31)
+    }
+}
 
 impl QAdd {
     /// `out = a + b` element by element. The three tensors have the same type,
     /// so the same shape: a flat `[i8; N]`, a row `[[i8; C]; W]` or an NHWC
     /// tensor `[[[i8; C]; W]; H]`.
     ///
-    /// From 256 elements, each input's rescaling is tabulated first for all
-    /// 256 int8 values (2 KB of stack), so an element costs two table reads, an
-    /// add and the requantizer: about a ninth of the cycles on a Cortex-M4.
-    /// The table holds the same values the element-wise form computes.
+    /// Inlined, so that the compiler sees the parameters of a constant layer and
+    /// folds the checks and terms that depend on them alone.
+    #[cfg_attr(
+        all(target_has_atomic = "32", not(tinymind_armv6m_paths)),
+        inline(always)
+    )]
     pub fn forward<T: Tensor>(&self, a: &T, b: &T, out: &mut T) {
-        let (a, b, out) = (a.as_flat(), b.as_flat(), out.as_flat_mut());
-        if out.len() < TABLE_MIN_ELEMENTS {
-            for ((o, &x), &y) in out.iter_mut().zip(a).zip(b) {
-                *o = self
-                    .output_requantizer
-                    .apply(self.scaled_a(x).saturating_add(self.scaled_b(y)));
-            }
-            return;
-        }
-        let mut table_a = [0i32; 256];
-        let mut table_b = [0i32; 256];
-        for (i, (ta, tb)) in table_a.iter_mut().zip(table_b.iter_mut()).enumerate() {
-            let x = i as u8 as i8;
-            *ta = self.scaled_a(x);
-            *tb = self.scaled_b(x);
-        }
-        let sums = a.iter().zip(b).map(|(&x, &y)| {
-            table_a[usize::from(x as u8)].saturating_add(table_b[usize::from(y as u8)])
-        });
-        match FastRequantizer::new(&self.output_requantizer) {
-            Some(rq) => {
-                for (o, sum) in out.iter_mut().zip(sums) {
-                    *o = rq.apply(sum);
-                }
-            }
-            None => {
-                for (o, sum) in out.iter_mut().zip(sums) {
-                    *o = self.output_requantizer.apply(sum);
-                }
-            }
-        }
+        let out = out.as_flat_mut();
+        let n = out.len();
+        let triples = out.iter_mut().zip(a.as_flat()).zip(b.as_flat());
+        self.add_elements(n, triples.map(|((o, &x), &y)| (o, x, y)));
     }
 
     /// `a = a + b` element by element: [`forward`](Self::forward) with its
@@ -149,6 +187,10 @@ impl QAdd {
     /// add.forward_in_place(&mut a, &b);
     /// assert_eq!(a, sum);
     /// ```
+    #[cfg_attr(
+        all(target_has_atomic = "32", not(tinymind_armv6m_paths)),
+        inline(always)
+    )]
     pub fn forward_in_place<T: Tensor>(&self, a: &mut T, b: &T) {
         let a = a.as_flat_mut();
         let n = a.len();
@@ -164,6 +206,10 @@ impl QAdd {
     /// `b = a + b` element by element: [`forward`](Self::forward) with its
     /// result written over the second input (see
     /// [`forward_in_place`](Self::forward_in_place)).
+    #[cfg_attr(
+        all(target_has_atomic = "32", not(tinymind_armv6m_paths)),
+        inline(always)
+    )]
     pub fn forward_in_place_b<T: Tensor>(&self, a: &T, b: &mut T) {
         let b = b.as_flat_mut();
         let n = b.len();
@@ -176,20 +222,49 @@ impl QAdd {
         );
     }
 
-    /// The in-place forms' loop over `n` (output slot, a, b) triples: the
-    /// arithmetic of [`forward`](Self::forward), tables included. `forward`
-    /// keeps its own loop over three slices (its code on the boards is
-    /// tuned).
+    /// The loop over `n` (output slot, a, b) triples that the three forms share.
+    #[inline(always)]
     fn add_elements<'o>(&self, n: usize, elements: impl Iterator<Item = (&'o mut i8, i8, i8)>) {
         self.combine_elements(n, elements, i32::saturating_add);
     }
 
     /// The loop over `n` (output slot, a, b) triples shared by addition and
-    /// subtraction: each input rescaled as [`forward`](Self::forward) does
-    /// (tabulated from 256 elements), `combine` applied to the two rescaled
-    /// values, the result requantized.
+    /// subtraction: each input rescaled, `combine` applied to the two rescaled
+    /// values, the result requantized. The usual parameters take the short loop
+    /// here, which callers inline; the rest goes to
+    /// [`combine_general`](Self::combine_general).
     #[inline(always)]
     fn combine_elements<'o>(
+        &self,
+        n: usize,
+        elements: impl Iterator<Item = (&'o mut i8, i8, i8)>,
+        combine: impl Fn(i32, i32) -> i32,
+    ) {
+        if DIRECT {
+            if let (Some((a, b)), Some(rq)) = (
+                self.fast_inputs(),
+                FastRequantizer::new(&self.output_requantizer),
+            ) {
+                for (o, x, y) in elements {
+                    *o = rq.apply(combine(a.apply(x), b.apply(y)));
+                }
+                return;
+            }
+        }
+        self.combine_general(n, elements, combine);
+    }
+
+    /// [`combine_elements`](Self::combine_elements) for any parameters, and the
+    /// tabulated form.
+    #[cfg_attr(
+        all(target_has_atomic = "32", not(tinymind_armv6m_paths)),
+        inline(never)
+    )]
+    #[cfg_attr(
+        not(all(target_has_atomic = "32", not(tinymind_armv6m_paths))),
+        inline(always)
+    )]
+    fn combine_general<'o>(
         &self,
         n: usize,
         elements: impl Iterator<Item = (&'o mut i8, i8, i8)>,
@@ -224,6 +299,25 @@ impl QAdd {
                 }
             }
         }
+    }
+
+    /// Both inputs' fast forms, or `None` if either has none.
+    #[inline(always)]
+    fn fast_inputs(&self) -> Option<(FastAddInput, FastAddInput)> {
+        Some((
+            FastAddInput::new(
+                self.input_a_zero_point,
+                self.left_shift,
+                self.input_a_multiplier,
+                self.input_a_shift,
+            )?,
+            FastAddInput::new(
+                self.input_b_zero_point,
+                self.left_shift,
+                self.input_b_multiplier,
+                self.input_b_shift,
+            )?,
+        ))
     }
 
     /// The first input less its zero point, shifted left and rescaled to the
@@ -332,8 +426,7 @@ impl QAddBroadcast {
     }
 
     /// `out[i] = a[i] + b[i % NB]`. `out` has `a`'s type; `b`'s size must
-    /// divide `a`'s (a compile error otherwise). From 256 elements each
-    /// input's rescaling is tabulated first, as in [`QAdd::forward`].
+    /// divide `a`'s (a compile error otherwise).
     pub fn forward<A: Tensor, B: Tensor>(&self, a: &A, b: &B, out: &mut A) {
         const {
             assert!(
@@ -460,8 +553,7 @@ impl QSub {
     }
 
     /// `out = a - b` element by element; the three tensors have one type, as
-    /// in [`QAdd::forward`]. From 256 elements each input's rescaling is
-    /// tabulated first.
+    /// in [`QAdd::forward`].
     pub fn forward<T: Tensor>(&self, a: &T, b: &T, out: &mut T) {
         let out = out.as_flat_mut();
         let n = out.len();
@@ -474,6 +566,7 @@ impl QSub {
     }
 
     /// `a = a - b`: [`forward`](Self::forward) written over the first input.
+    #[inline]
     pub fn forward_in_place<T: Tensor>(&self, a: &mut T, b: &T) {
         let a = a.as_flat_mut();
         let n = a.len();
@@ -489,6 +582,7 @@ impl QSub {
     }
 
     /// `b = a - b`: [`forward`](Self::forward) written over the second input.
+    #[inline]
     pub fn forward_in_place_b<T: Tensor>(&self, a: &T, b: &mut T) {
         let b = b.as_flat_mut();
         let n = b.len();
@@ -680,10 +774,49 @@ mod tests {
         }
     }
 
-    /// Both in-place forms equal `forward`, on the element-wise path (below
-    /// 256 elements) and the table path, with and without a fast requantizer.
+    /// The one-rounding form of an input equals the two-step one for every
+    /// `i8`, exact ties of both roundings included (the multipliers that are
+    /// powers of two).
     #[test]
-    fn in_place_forms_equal_forward() {
+    fn fast_input_equals_two_steps() {
+        let mut rng = Lcg(3);
+        let mut ties = 0;
+        for shift in 0..=31 {
+            for left_shift in [-1, 0, 1, 8, 20, 21, 22] {
+                for trial in 0..12 {
+                    let multiplier = match trial {
+                        0 => 0,
+                        1 => i32::MAX,
+                        2..=7 => 1 << (23 + trial),
+                        _ => (rng.next() >> 1) as i32,
+                    };
+                    let zero_point = [-128, 0, 127, rng.i8()][trial % 4];
+                    let Some(fast) = FastAddInput::new(zero_point, left_shift, multiplier, shift)
+                    else {
+                        // Only 255 << 22 can be too large here.
+                        assert_eq!(left_shift, 22);
+                        continue;
+                    };
+                    for x in i8::MIN..=i8::MAX {
+                        let shifted = (i32::from(x) - i32::from(zero_point)) << left_shift.max(0);
+                        let product = i64::from(shifted) * i64::from(multiplier);
+                        ties += u32::from(product & ((1 << 31) - 1) == 1 << 30);
+                        assert_eq!(
+                            fast.apply(x),
+                            multiply_by_quantized_multiplier(shifted, multiplier, shift),
+                            "x {x} zp {zero_point} left {left_shift} m {multiplier} shift {shift}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(ties > 1000, "{ties} ties");
+    }
+
+    /// The three forms equal the general path, tabulated from 256 elements on,
+    /// with and without a fast requantizer and fast inputs.
+    #[test]
+    fn every_form_equals_forward() {
         fn check<const N: usize>(rng: &mut Lcg) {
             for trial in 0..8 {
                 let add = QAdd {
@@ -691,7 +824,8 @@ mod tests {
                     input_b_zero_point: rng.i8(),
                     left_shift: 20,
                     input_a_multiplier: (1 << 30) + (rng.next() >> 2) as i32,
-                    input_a_shift: (rng.next() % 4) as i32,
+                    // A shift of -1 has no fast form either.
+                    input_a_shift: (rng.next() % 5) as i32 - 1,
                     input_b_multiplier: (1 << 30) + (rng.next() >> 2) as i32,
                     input_b_shift: (rng.next() % 4) as i32,
                     output_requantizer: Requantizer {
@@ -711,6 +845,14 @@ mod tests {
                 let b: [i8; N] = core::array::from_fn(|_| rng.i8());
                 let mut sum = [0i8; N];
                 add.forward(&a, &b, &mut sum);
+                let mut general = [0i8; N];
+                let triples = general.iter_mut().zip(&a).zip(&b);
+                add.combine_general(
+                    N,
+                    triples.map(|((o, &x), &y)| (o, x, y)),
+                    i32::saturating_add,
+                );
+                assert_eq!(general, sum, "general, N = {N}");
                 let mut in_a = a;
                 add.forward_in_place(&mut in_a, &b);
                 assert_eq!(in_a, sum, "a, N = {N}");

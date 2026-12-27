@@ -2,6 +2,8 @@
 //! `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp` and `cpp/qpointwiseconv2d.hpp`.
 //! Re-exported from [`int8`](super); the conventions are in its module docs.
 
+use core::hint::black_box;
+
 use super::{
     FastRequantizer, Requantizer, bias_never_overflows, dot_with_zero_point, held_total,
     weight_sum_fits,
@@ -239,11 +241,58 @@ fn dot16(mut acc: i32, x: &[i16], w: &[i16]) -> i32 {
     acc
 }
 
+/// Products per pass of [`dot16_blocks`].
+const BLOCK: usize = 8;
+
+/// Whether windows run in [`dot16_blocks`]: everywhere but on ARMv6-M, which has
+/// no `SMLAD`. It is told apart by its lack of 32-bit atomic instructions, the
+/// closest sign stable Rust's `cfg` offers. `--cfg tinymind_armv6m_paths` selects
+/// the ARMv6-M form on any target, so the differential fuzzer can check it on the
+/// host (see `lib.rs`), and `--cfg tinymind_unrolled_rows` selects it for builds
+/// that raise LLVM's load limit (`-C
+/// llvm-args=-arm-parallel-dsp-load-limit=512`), where whole rows pair better.
+const BLOCKS: bool = cfg!(all(
+    target_has_atomic = "32",
+    not(tinymind_armv6m_paths),
+    not(tinymind_unrolled_rows)
+));
+
+/// [`dot16`] of two rows of the same length, eight products at a time, the most
+/// that LLVM's parallel-DSP pass pairs in one basic block (16 loads). LLVM
+/// unrolls the loop, whose length it knows, and would merge the passes into one
+/// block; `blocks`, that length hidden by the caller, keeps a branch between
+/// them, and the empty `black_box` (no instruction) keeps LLVM from moving code
+/// across. A plain index, because at `opt-level = "z"` the iterator adaptors'
+/// `next` stays a call per pass.
+#[inline(always)]
+fn dot16_blocks(mut acc: i32, x: &[i16], w: &[i16], blocks: usize) -> i32 {
+    let p = |x: i16, w: i16| i32::from(x) * i32::from(w);
+    let whole = (x.len() / BLOCK).min(w.len() / BLOCK);
+    let mut b = 0;
+    while b < whole && b < blocks {
+        let at = b * BLOCK..b * BLOCK + BLOCK;
+        let (Some(&[x0, x1, x2, x3, x4, x5, x6, x7]), Some(&[w0, w1, w2, w3, w4, w5, w6, w7])) =
+            (x.get(at.clone()), w.get(at))
+        else {
+            break;
+        };
+        acc = acc.wrapping_add(p(x0, w0)).wrapping_add(p(x1, w1));
+        acc = acc.wrapping_add(p(x2, w2)).wrapping_add(p(x3, w3));
+        acc = acc.wrapping_add(p(x4, w4)).wrapping_add(p(x5, w5));
+        acc = acc.wrapping_add(p(x6, w6)).wrapping_add(p(x7, w7));
+        b += 1;
+        black_box(());
+    }
+    let (x8, w8) = (x.chunks_exact(BLOCK), w.chunks_exact(BLOCK));
+    dot16(acc, x8.remainder(), w8.remainder())
+}
+
 /// The convolution for layers with several input channels, in 16 bits: per output
 /// row, the `KH` input rows it reads are widened once into `band` as `x -
 /// zero_point` (`i16`), and per filter its weights into `wide`; each window
 /// inside the input is then `KH` dot products over contiguous `KW * C`
-/// elements ([`dot16`]). Windows reaching into the padding add tap by tap.
+/// elements ([`dot16`], [`dot16_blocks`]). Windows reaching into the padding add
+/// only the taps inside the input.
 /// Widening costs one pass over the rows and over the weights per output row,
 /// small against the `OW * KH * KW * C` products per filter; the scratch is
 /// `2 * KH * (W + KW) * C` bytes of stack. Same `i32` sums modulo 2^32.
@@ -271,6 +320,7 @@ fn conv2d_band<
     let mut valid = [false; KH];
     let mut wide = [[[0i16; C]; KW]; KH];
     let zp = i16::from(zero_point);
+    let blocks = black_box(KW * C / BLOCK);
     for (oh, out_row) in output.iter_mut().enumerate() {
         let top = oh * window.stride_h;
         for (kh, (band_row, ok)) in band.iter_mut().zip(valid.iter_mut()).enumerate() {
@@ -302,6 +352,7 @@ fn conv2d_band<
                 band: &band,
                 valid: &valid,
                 wide: &wide,
+                blocks,
                 bias: bias_of(biases, f),
                 window,
             };
@@ -318,6 +369,8 @@ struct BandRows<'t, const W: usize, const C: usize, const KH: usize, const KW: u
     band: &'t [[[i16; C]; W]; KH],
     valid: &'t [bool; KH],
     wide: &'t [[[i16; C]; KW]; KH],
+    /// `KW * C / BLOCK`, hidden from LLVM (see [`dot16_blocks`]).
+    blocks: usize,
     bias: i32,
     window: Window,
 }
@@ -339,6 +392,55 @@ impl<const W: usize, const C: usize, const KH: usize, const KW: usize> BandRows<
                 *out = rq.apply(held_total(acc, self.bias));
             }
         }
+    }
+
+    /// `bias + sum over the window` from column `c0`, for windows inside the
+    /// input's columns.
+    #[inline(always)]
+    fn interior(&self, c0: usize) -> i32 {
+        let mut acc = self.bias;
+        for ((band_row, &ok), wide_row) in self.band.iter().zip(self.valid).zip(self.wide) {
+            if let (true, Some(xs)) = (ok, band_row.get(c0..c0 + KW)) {
+                acc = dot16(acc, xs.as_flattened(), wide_row.as_flattened());
+            }
+        }
+        acc
+    }
+
+    /// [`interior`](Self::interior) with [`dot16_blocks`]. Out of line, which
+    /// leaves it the registers.
+    #[inline(never)]
+    fn interior_blocks(&self, c0: usize) -> i32 {
+        let mut acc = self.bias;
+        for ((band_row, &ok), wide_row) in self.band.iter().zip(self.valid).zip(self.wide) {
+            if let (true, Some(xs)) = (ok, band_row.get(c0..c0 + KW)) {
+                let (xs, ws) = (xs.as_flattened(), wide_row.as_flattened());
+                acc = dot16_blocks(acc, xs, ws, self.blocks);
+            }
+        }
+        acc
+    }
+
+    /// [`edge`](Self::edge) with [`dot16_blocks`] over the columns inside the
+    /// input: `columns` of them, the window's first `skip` lying in the padding.
+    /// A function of its own, as with one for both kinds of window the
+    /// interior ones, the most, are slower.
+    #[inline(never)]
+    fn edge_blocks(&self, left: usize) -> i32 {
+        let first = left.saturating_sub(self.window.pad_left);
+        let skip = self.window.pad_left.saturating_sub(left);
+        let columns = KW.saturating_sub(skip).min(W.saturating_sub(first));
+        let mut acc = self.bias;
+        for ((band_row, &ok), wide_row) in self.band.iter().zip(self.valid).zip(self.wide) {
+            if let (true, Some(xs), Some(ws)) = (
+                ok,
+                band_row.get(first..first + columns),
+                wide_row.get(skip..skip + columns),
+            ) {
+                acc = dot16_blocks(acc, xs.as_flattened(), ws.as_flattened(), self.blocks);
+            }
+        }
+        acc
     }
 
     /// `bias + sum over the window` at padded column `left`, tap by tap: for
@@ -372,19 +474,15 @@ impl<const W: usize, const C: usize, const KH: usize, const KW: usize> BandRows<
         let pad_left = self.window.pad_left;
         for (ow, pixel) in out_row.iter_mut().enumerate() {
             let left = ow * self.window.stride_w;
-            let mut acc = self.bias;
             let interior = left
                 .checked_sub(pad_left)
                 .and_then(|c| self.band[0].get(c..c + KW).map(|_| c));
-            if let Some(c0) = interior {
-                for ((band_row, &ok), wide_row) in self.band.iter().zip(self.valid).zip(self.wide) {
-                    if let (true, Some(xs)) = (ok, band_row.get(c0..c0 + KW)) {
-                        acc = dot16(acc, xs.as_flattened(), wide_row.as_flattened());
-                    }
-                }
-            } else {
-                acc = self.edge(left);
-            }
+            let acc = match interior {
+                Some(c0) if BLOCKS && KW * C >= BLOCK => self.interior_blocks(c0),
+                None if BLOCKS && KW * C >= BLOCK => self.edge_blocks(left),
+                Some(c0) => self.interior(c0),
+                None => self.edge(left),
+            };
             if let Some(out) = pixel.get_mut(f) {
                 *out = requantize(acc);
             }
