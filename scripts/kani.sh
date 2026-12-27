@@ -27,6 +27,12 @@ LARGE_2=(
   kani_proofs::int8::sub_and_prelu_never_panic
   kani_proofs::train::train_dense_never_panics
 )
+# Proofs per `cargo kani` run. Kani's own process keeps the solver's output of
+# every proof until the run ends: with all 62 of a part in one run it grew to
+# 16 GB, the whole memory of a CI machine, which then stopped answering
+# (2026-12-26). In runs of 16 it needs up to 9 GB. One proof can take several GB
+# of that by itself, as one of three layers did (9 GB): split such a proof.
+BATCH=16
 # `rest-K` is every REST-th proof of the others.
 REST=4
 PARTS=(large-1 large-2 rest-1 rest-2 rest-3 rest-4)
@@ -72,11 +78,15 @@ scripts/check-counts.sh harnesses "$(wc -l < "$TMP/all")"
 
 for part in "${parts[@]}"; do
   case "$part" in large-*) jobs=2 ;; *) jobs=4 ;; esac
-  args=()
-  while read -r proof; do args+=(--harness "$proof"); done < "$TMP/$part"
-  want=$((${#args[@]} / 2))
-  echo "== $part: $want proofs, $jobs at a time"
-  cargo kani --output-format terse -j "$jobs" --exact "${args[@]}" 2>&1 | tee "$TMP/$part.log"
-  got="$(sed -nE 's/^Complete - ([0-9]+) successfully verified harnesses, 0 failures.*/\1/p' "$TMP/$part.log")"
-  [ "$got" = "$want" ] || { echo "kani.sh: $part: '$got' proofs succeeded, not $want" >&2; exit 1; }
+  mapfile -t proofs < "$TMP/$part"
+  echo "== $part: ${#proofs[@]} proofs, $jobs at a time"
+  for ((first = 0; first < ${#proofs[@]}; first += BATCH)); do
+    batch=("${proofs[@]:first:BATCH}")
+    args=()
+    for proof in "${batch[@]}"; do args+=(--harness "$proof"); done
+    cargo kani --output-format terse -j "$jobs" --exact "${args[@]}" 2>&1 | tee "$TMP/$part.log"
+    got="$(sed -nE 's/^Complete - ([0-9]+) successfully verified harnesses, 0 failures.*/\1/p' "$TMP/$part.log")"
+    [ "$got" = "${#batch[@]}" ] \
+      || { echo "kani.sh: $part: '$got' proofs of a batch succeeded, not ${#batch[@]}" >&2; exit 1; }
+  done
 done

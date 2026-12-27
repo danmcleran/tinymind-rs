@@ -854,7 +854,7 @@ the old row-by-row path (`forward_indexed`). fc 68,181 -> 33,588 (C++
 29,507); per-element `index_at` through the local table was small (628 B)
 but slow (69,326). Sweep plants that fail: group shift order, group byte +1,
 tail start +1, head length (9 - k%8), table offset +1. Kani
-`palette_layers_never_panic` 97 -> 142 s; planted `lut[index * 32]` fails it
+`palette_layers_never_panic` (one proof per layer since 2026-12-26) 97 -> 142 s; planted `lut[index * 32]` fails it
 and the M0+ panic-never link. panic-never gained a 1100-input dense (the
 row-by-row path; planted `table[reader.next() + 64]` fails the link).
 
