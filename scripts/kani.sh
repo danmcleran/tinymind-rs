@@ -30,7 +30,7 @@ LARGE_2=(
 # Proofs per `cargo kani` run. Kani's own process keeps the solver's output of
 # every proof until the run ends: with all 62 of a part in one run it grew to
 # 16 GB, the whole memory of a CI machine, which then stopped answering
-# (2026-12-26). In runs of 16 it needs up to 9 GB. One proof can take several GB
+# (2026-12-26). In runs of 16 it needs up to 12.4 GB. One proof can take several GB
 # of that by itself, as one of three layers did (9 GB): split such a proof.
 BATCH=16
 # `rest-K` is every REST-th proof of the others.

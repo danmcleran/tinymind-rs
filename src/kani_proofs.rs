@@ -840,7 +840,7 @@ mod int8 {
 
     /// Both in-place additions never panic, for any parameters and inputs.
     /// (Their equality with `forward` is the unit test
-    /// `in_place_forms_equal_forward`: a symbolic proof of it ran past 25
+    /// `every_form_equals_forward`: a symbolic proof of it ran past 25
     /// minutes, two copies of the 32x32 multiply.)
     #[kani::proof]
     fn add_in_place_never_panics() {
@@ -1127,11 +1127,12 @@ mod qlearn {
 /// zero points and requantizers, with windows reaching into padding on every
 /// side; the pooling divide rounds half away from zero.
 mod conv {
+    use crate::int8::add::FastAddInput;
     use crate::int8::pool::{rounded_divide, wide_mean};
     use crate::int8::{
         FastRequantizer, QAvgPool2D, QConv2D, QConv2DGeneral, QConv2DPerChannel, QConvTranspose2D,
         QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D, QPointwiseConv2D,
-        QPointwiseConv2DPerChannel, Requantizer,
+        QPointwiseConv2DPerChannel, Requantizer, rounding_divide_by_pot, saturating_shl,
     };
 
     fn any_requantizer() -> Requantizer {
@@ -1358,6 +1359,29 @@ mod conv {
             qmax: kani::any(),
         };
         avg.forward(&input, &mut output);
+    }
+
+    /// The one-rounding form of an input of `QAdd` (tinymind (C++)'s
+    /// `FastAddInput`) gives exactly the two-step rescaling's result, for every
+    /// input and all parameters it accepts. The two steps are written out so
+    /// that their product `x * multiplier` is half the doubled one, which is
+    /// even: two separate multiplications are far harder to compare. (143 s;
+    /// 265 s with the default solver.)
+    #[kani::proof]
+    #[kani::solver(kissat)]
+    fn fast_add_input_matches_two_steps() {
+        let (zero_point, x): (i8, i8) = (kani::any(), kani::any());
+        let (left_shift, multiplier, shift): (i32, i32, i32) =
+            (kani::any(), kani::any(), kani::any());
+        if let Some(fast) = FastAddInput::new(zero_point, left_shift, multiplier, shift) {
+            let difference = i32::from(x) - i32::from(zero_point);
+            let shifted = saturating_shl(difference, left_shift.max(0).unsigned_abs());
+            // The left shift did not saturate, and doubling cannot overflow.
+            assert!(shifted.abs() <= 1 << 29);
+            let product = i64::from(shifted * 2) * i64::from(multiplier) / 2;
+            let high = ((product + (1 << 30)) >> 31) as i32;
+            assert!(fast.apply(x) == rounding_divide_by_pot(high, shift));
+        }
     }
 
     /// The prepared requantizer the conv layers use (tinymind (C++)'s
