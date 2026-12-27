@@ -1933,6 +1933,13 @@ not add "below -31 equals -31" to it: comparing two multiplications ran past
 6 minutes. From tinymind #438 (weight files) nothing applies: no weight-file
 loader is ported, and `build_add_params` has no shift parameter.
 
+Softmax parameters outside their ranges (tinymind #442, 2026-12-27, reported by
+`tinymind-cpp`, found from the conditions of rattle's int8 softmax proof), same
+sweep, `any` lines (300, int8 and int16 with both tables): `diff_min` above 0
+counts as 0 (the sum was 0 and every output -128; undefined in the C++), a
+negative `input_multiplier` as 0 in both. 0.6.1 differs on 243 of the lines. The
+fuzz harness `int16x8` reads all softmax fields raw in both halves now.
+
 Host-built values, same file, same day: `QReconstructionError`'s multiplier,
 `QSoftmax`'s shift, the temporal combiner's features and zero points,
 `round_to_i32` and `quantize_gate_biases`, `QGbdt`'s scores (its unit test).

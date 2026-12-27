@@ -979,12 +979,12 @@ def int16x8_seed(rng, config, kind, variant):
         return bytes(data)
     if head == "softmax16":
         n = kind[1]
-        return (bytes([config]) + struct.pack("<IBB", (1 << 30) + rng.randrange(1 << 30), 31 + rng.randrange(-1, 3),
+        return (bytes([config]) + struct.pack("<IbB", (1 << 30) + rng.randrange(1 << 30), rng.randrange(-1, 3),
                                               variant) + _i16s(rng, n))
     if head == "softmax8":
         n = kind[1]
-        diff_min = rng.randrange(100, 300) if variant == 0 else 0x80000000 | rng.randrange(1 << 31)
-        return (bytes([config]) + struct.pack("<IBI", (1 << 30) + rng.randrange(1 << 30), 20 + rng.randrange(4),
+        diff_min = -rng.randrange(100, 300) if variant == 0 else rng.randrange(1 << 31) - (1 << 31)
+        return (bytes([config]) + struct.pack("<IBi", (1 << 30) + rng.randrange(1 << 30), 20 + rng.randrange(4),
                                               diff_min) + _i8s(rng, n))
     if head == "lstm":
         return _lstm_seed(rng, config, kind[1], kind[2], variant)

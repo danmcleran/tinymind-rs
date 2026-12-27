@@ -1477,7 +1477,8 @@ pub fn tanh_int16(x: i16, multiplier: i32, shift: i32) -> i16 {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QSoftmax {
-    /// Q0.31 multiplier of `input_scale * beta / (10 / 65535)`.
+    /// Q0.31 multiplier of `input_scale * beta / (10 / 65535)`, at least 0; a
+    /// negative one counts as 0, which gives every value the same share.
     pub input_multiplier: i32,
     /// Its shift (positive divides; TFLite's `input_left_shift` is
     /// `-input_shift`).
@@ -1510,13 +1511,11 @@ impl QSoftmax {
     ) {
         const { assert!(N > 0 && N < 65536, "a row of 1 to 65535 values") };
         let max = input.iter().copied().max().map_or(0, i32::from);
+        let multiplier = self.input_multiplier.max(0);
         let mut sum = 0i32;
         for (e, &x) in output.iter_mut().zip(input) {
-            let scaled = multiply_by_quantized_multiplier(
-                i32::from(x) - max,
-                self.input_multiplier,
-                self.input_shift,
-            );
+            let scaled =
+                multiply_by_quantized_multiplier(i32::from(x) - max, multiplier, self.input_shift);
             // x - max <= 0, so scaled <= 0 and adding 32767 cannot overflow.
             let centred = scaled.saturating_add(32767).max(-32768);
             *e = apply_lut(centred as i16, &softmax_tables::EXP);

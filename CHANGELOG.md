@@ -7,6 +7,16 @@ break the API).
 
 ## [Unreleased]
 
+### Fixed
+
+- `int8::QSoftmax` and `int16x8::QSoftmax` with parameters outside their ranges,
+  as in tinymind (C++) since its commit `8f4095f`. In `int8::QSoftmax` a
+  `diff_min` above 0 counts as 0, so the row's maximum keeps its share; every
+  output was -128. In both a negative `input_multiplier` counts as 0, which
+  gives every value the same share (in `int8::QSoftmax` every value within
+  `diff_min` of the maximum). The builders and the importers never make such
+  parameters, and the results for all others are unchanged.
+
 ## [0.6.1] - 2026-12-26
 
 ### Changed

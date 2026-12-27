@@ -1305,6 +1305,48 @@ fn softmax_shifts() {
     }
 }
 
+/// A softmax radius above 0 keeps the row's maximum only, as 0 does.
+#[test]
+fn softmax_radius_above_zero() {
+    for diff_min in [0, 1, 255, i32::MAX] {
+        let softmax = QSoftmax {
+            input_multiplier: 1 << 30,
+            input_left_shift: 20,
+            diff_min,
+        };
+        let y = softmax.forward(&[-128i8, 126, 127, 127]);
+        assert_eq!(y, [-128, -128, 0, 0], "{diff_min}");
+    }
+}
+
+/// A negative softmax multiplier gives every class the same share, as 0 does.
+#[test]
+fn softmax_negative_multipliers() {
+    for input_multiplier in [0, -1, -(1 << 30), -i32::MAX, i32::MIN] {
+        for input_left_shift in [0, 22, 30] {
+            let softmax = QSoftmax {
+                input_multiplier,
+                input_left_shift,
+                diff_min: -1,
+            };
+            let y = softmax.forward(&[126i8, 126, 127, 127]);
+            assert_eq!(y, [-64; 4], "{input_multiplier} {input_left_shift}");
+        }
+        for input_shift in [i32::MIN, -31, -16, 0, 8, 31, i32::MAX] {
+            let softmax = int16x8::QSoftmax {
+                input_multiplier,
+                input_shift,
+            };
+            let x = [32767, -32768, 0, 100];
+            let (mut y, mut micro) = ([1i16; 4], [1i16; 4]);
+            softmax.forward(&x, &mut y);
+            softmax.forward_micro(&x, &mut micro);
+            assert_eq!(y, [8192; 4], "{input_multiplier} {input_shift}");
+            assert_eq!(micro, [8192; 4], "{input_multiplier} {input_shift}");
+        }
+    }
+}
+
 /// The temporal score's features and zero points past their ranges.
 #[test]
 fn temporal_uncertainty_parameters() {

@@ -1,7 +1,8 @@
 // Values outside what tinymind (C++)'s layers used to ask of their callers:
 // token ids outside an embedding's vocabulary, additions and subtractions with
 // any left shift, multiplier and input left shift, the int8 softmax with any
-// shift, any radius and any input scale, and requantizers with any shift.
+// shift, any radius and any input scale, requantizers with any shift, and the
+// int8 and int16 softmax with any multiplier, shift and radius.
 // tests/golden/stated_limits/stdout.txt is the output of
 // scripts/cpp/stated_limits_sweep.cpp, which draws the same inputs from the
 // same generator, in the same order; scripts/compare-with-cpp.sh rebuilds it
@@ -16,7 +17,7 @@ use tinymind::int8::{
     QAdd, QAddBroadcast, QEmbedding, QSoftmax, QSub, QSubBroadcast, Requantizer,
     multiply_by_quantized_multiplier,
 };
-use tinymind::int16x8::Requantizer32;
+use tinymind::int16x8::{QSoftmax as QSoftmax16, Requantizer32};
 
 struct Rng(u32);
 
@@ -289,6 +290,62 @@ fn requantizers(rng: &mut Rng, cases: usize, out: &mut String) {
     }
 }
 
+fn softmax16_rows<const N: usize>(
+    rng: &mut Rng,
+    forward: impl Fn(&[i16; N], &mut [i16; N]),
+    h: u32,
+) -> u32 {
+    (0..4).fold(h, |h, r| {
+        let input: [i16; N] = std::array::from_fn(|_| {
+            if r % 2 == 0 {
+                rng.range(-32768, 32767) as i16
+            } else {
+                rng.range(32000, 32100) as i16
+            }
+        });
+        let mut output = [0; N];
+        forward(&input, &mut output);
+        output
+            .iter()
+            .fold(h, |h, y| fnv(h, &y.to_le_bytes().map(|b| b as i8)))
+    })
+}
+
+fn softmax_any(rng: &mut Rng, cases: usize, out: &mut String) {
+    for c in 0..cases {
+        let input_multiplier = match rng.draw(4) {
+            0 => rng.range(-1, 1),
+            1 => i32::MIN,
+            _ => rng.i32(),
+        };
+        let input_left_shift = rng.shift();
+        let diff_min = match rng.draw(4) {
+            0 => i32::MAX,
+            1 => rng.range(-2, 2),
+            2 => rng.range(-255, 255),
+            _ => rng.i32(),
+        };
+        let softmax = QSoftmax {
+            input_multiplier,
+            input_left_shift,
+            diff_min,
+        };
+        let h = softmax_hash(rng, &softmax);
+        let input_shift = rng.shift();
+        let softmax16 = QSoftmax16 {
+            input_multiplier,
+            input_shift,
+        };
+        let h16 = softmax16_rows::<4>(rng, |x, y| softmax16.forward(x, y), SEED);
+        let h16 = softmax16_rows::<33>(rng, |x, y| softmax16.forward_micro(x, y), h16);
+        writeln!(
+            out,
+            "any {c} fields={input_multiplier},{input_left_shift},{diff_min} hash=0x{h:08X} int16={input_shift},0x{h16:08X}"
+        )
+        .unwrap();
+    }
+}
+
 #[test]
 fn stated_limits_sweep_matches_cpp() {
     let mut rng = Rng(0x1141_7501);
@@ -300,6 +357,7 @@ fn stated_limits_sweep_matches_cpp() {
     softmax_fields(&mut rng, 200, &mut out);
     softmax_scales(&mut rng, &mut out);
     requantizers(&mut rng, 200, &mut out);
+    softmax_any(&mut rng, 300, &mut out);
 
     let golden = include_str!("golden/stated_limits/stdout.txt");
     let differ: Vec<String> = out

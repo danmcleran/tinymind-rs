@@ -1072,13 +1072,14 @@ pub(crate) fn one_over_one_plus_x(a: i32) -> i32 {
 /// scale each term by it. Pure integer arithmetic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QSoftmax {
-    /// Q0.31 multiplier of `input_scale * beta`.
+    /// Q0.31 multiplier of `input_scale * beta`, at least 0; a negative one
+    /// counts as 0, which gives every logit within `diff_min` the same share.
     pub input_multiplier: i32,
     /// Left shift applied with the multiplier, `0..=30`; one outside that range
     /// counts as the nearest end of it.
     pub input_left_shift: i32,
-    /// At most 0: a logit this far or further below the row's maximum gets
-    /// probability 0.
+    /// At most 0: a logit further than this below the row's maximum gets
+    /// probability 0. One above 0 counts as 0, which keeps the maximum only.
     pub diff_min: i32,
 }
 
@@ -1090,16 +1091,18 @@ impl QSoftmax {
         const { assert!(N > 0 && N < 512, "QSoftmax needs 1 to 511 logits per row") };
         const ACCUMULATION_INTEGER_BITS: i32 = 12;
 
+        // A negative multiplier would make the exponent's argument positive.
+        let multiplier = self.input_multiplier.max(0);
         // The shift is limited to the range in which `1 << shift` is positive.
         // A difference that the shift takes out of `i32` counts as below
         // `diff_min`, which from `calibration::build_softmax` is never lower
-        // than this limit.
+        // than this limit. Above 0, not even the maximum would count.
         let left_shift = self.input_left_shift.clamp(0, 30) as u32;
-        let diff_min = self.diff_min.max(-(i32::MAX >> left_shift));
+        let diff_min = self.diff_min.clamp(-(i32::MAX >> left_shift), 0);
         let exp_of = |diff: i32| {
             let scaled = saturating_rounding_doubling_high_mul(
                 diff.wrapping_mul(1 << left_shift),
-                self.input_multiplier,
+                multiplier,
             );
             exp_on_negative_values(scaled)
         };
@@ -1120,8 +1123,7 @@ impl QSoftmax {
         }
 
         // The maximum contributes exactly 1.0, so the sum is at least 2^19:
-        // normalise it to [1, 2) and invert. (A sum of 0, possible only with a
-        // positive diff_min, leaves every output at -128.)
+        // normalise it to [1, 2) and invert.
         let headroom_plus_one = (sum_of_exps as u32).leading_zeros();
         let shifted_sum_minus_one = (sum_of_exps as u32)
             .checked_shl(headroom_plus_one)

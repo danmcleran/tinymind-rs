@@ -11,7 +11,10 @@
 //   buildQSoftmaxFixedPointParams with scales too small to matter, too large,
 //   0, infinite or NaN;
 // - Requantizer (int8 and int16 output) and multiplyByQuantizedMultiplier()
-//   with any shift and any multiplier (tinymind (C++) #437).
+//   with any shift and any multiplier (tinymind (C++) #437);
+// - QSoftmaxFixedPoint1D and QSoftmaxInt16, with both reciprocal tables, with
+//   any multiplier, any shift and any radius, negative multipliers and
+//   radii above 0 included (tinymind (C++) #442).
 //
 // Everything is drawn from one LCG; tests/stated_limits_sweep.rs draws the
 // same values in the same order. tests/golden/stated_limits/stdout.txt is this
@@ -317,6 +320,73 @@ static void requantizers(const int cases)
     }
 }
 
+template<std::size_t N, typename Tables>
+static uint32_t softmax16Rows(const int32_t multiplier, const int32_t shift, uint32_t h)
+{
+    const QSoftmaxInt16<1, N, Tables> softmax = {multiplier, shift};
+    for (int r = 0; r < 4; ++r)
+    {
+        int16_t in[N];
+        int16_t out[N];
+        for (int16_t& logit : in)
+        {
+            // Every other row in a narrow band.
+            logit = static_cast<int16_t>((r % 2 == 0) ? range(-32768, 32767) : range(32000, 32100));
+        }
+        softmax.forward(in, out);
+        for (const int16_t share : out)
+        {
+            const int8_t bytes[2] = {static_cast<int8_t>(share & 0xFF), static_cast<int8_t>(share >> 8)};
+            h = fnv(h, bytes, 2);
+        }
+    }
+    return h;
+}
+
+// Both integer softmax layers with a negative, zero or positive multiplier and
+// a radius on either side of 0.
+static void softmaxAny(const int cases)
+{
+    for (int c = 0; c < cases; ++c)
+    {
+        int32_t p[3];
+        switch (draw(4))
+        {
+        case 0:
+            p[0] = range(-1, 1);
+            break;
+        case 1:
+            p[0] = INT32_MIN;
+            break;
+        default:
+            p[0] = anyI32();
+            break;
+        }
+        p[1] = anyShift();
+        switch (draw(4))
+        {
+        case 0:
+            p[2] = INT32_MAX;
+            break;
+        case 1:
+            p[2] = range(-2, 2);
+            break;
+        case 2:
+            p[2] = range(-255, 255);
+            break;
+        default:
+            p[2] = anyI32();
+            break;
+        }
+        const uint32_t h = softmaxHash(p);
+        const int32_t shift = anyShift();
+        uint32_t h16 = 0x811C9DC5u;
+        h16 = softmax16Rows<4, QSoftmaxInt16TFLiteTables>(p[0], shift, h16);
+        h16 = softmax16Rows<33, QSoftmaxInt16MicroTables>(p[0], shift, h16);
+        std::printf("any %d fields=%d,%d,%d hash=0x%08X int16=%d,0x%08X\n", c, p[0], p[1], p[2], h, shift, h16);
+    }
+}
+
 int main()
 {
     embedding<5, 4>(24);
@@ -326,5 +396,6 @@ int main()
     softmaxFields(200);
     softmaxScales();
     requantizers(200);
+    softmaxAny(300);
     return 0;
 }
