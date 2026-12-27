@@ -179,21 +179,25 @@ Cycle counts are the median of 33 warm runs.
 
 ## Results
 
-Every Rust figure in the tables is for the code of version 0.6.0, measured on
-all three boards on 2026-12-26 with Rust 1.101.0 (LLVM 23.1.8) and the build
-settings below, every hash matching. The exceptions are the overlapped layers
+The Rust figures in the tables were measured on all three boards on 2026-12-26
+with Rust 1.101.0 (LLVM 23.1.8) and the build settings below, every hash
+matching. The convolutional models, test-time adaptation and training are for
+the code of version 0.6.1; the other workloads, whose code it does not change,
+for that of 0.6.0. The exceptions are the overlapped layers
 (2026-12-06) and the detection column with libgcc's routines (2026-12-03).
 The text around the tables tells how the code got there: a figure in it that
 has its own date, or that is given as "before", is of that time.
 
-Against the tables of version 0.5.0 (2026-12-25, Rust 1.100.0), whose code
-and compiler both differ, nearly every figure is within 1% and the largest
-change outside training is 2% (the k-means score on the F411). The
-training `backward` passes take from 8% fewer to 15% more cycles, since they
-now check the size of their deltas (their section has the figures), and
-images differ by at most 1.4 KB, but for the Q12.20 training ones: the F411's
-is 2.7 KB and the H753's 2.9 KB larger, and the L031's, which is now built at
-opt-level 2, 3.1 KB smaller and up to 16% slower.
+Version 0.6.1 made int8 convolutions over several input channels and additions
+faster on the M4F and M7 (the changelog has the gains). Before that, version
+0.6.0 against 0.5.0 (2026-12-25, Rust 1.100.0), whose code and compiler both
+differ: nearly every figure was within 1% and the largest change outside
+training was 2% (the k-means score on the F411). The training `backward`
+passes took from 8% fewer to 15% more cycles, since they check the size of
+their deltas since then (their section has the figures), and images differed
+by at most 1.4 KB, but for the Q12.20 training ones: the F411's was 2.7 KB and
+the H753's 2.9 KB larger, and the L031's, built at opt-level 2 since then,
+3.1 KB smaller and up to 16% slower.
 
 ### Build settings
 
@@ -562,7 +566,7 @@ The int8 model bound at run time from its weight blob (`digits-blob`;
 tinymind (C++)'s blob from `gen_tables.cpp`, 4,316 bytes in flash; `Params`
 892 bytes of RAM on both cores, as the C++'s `ModelParams`). The L031 image
 is 42.6 KB at opt-level 3 (with the weights and requantizers run-time data,
-every layer keeps both requantizer paths), so `run.sh` builds it at 2 (30,404
+every layer keeps both requantizer paths), so `run.sh` builds it at 2 (30,432
 B), beside tinymind (C++)'s `-O2` figures (`raw_blob_*_O2.txt`); the F411 at 3
 (42,460 B).
 
@@ -1007,7 +1011,7 @@ Same method and caveats. Test inputs are 24,576 B.
 | F411, 100 MHz | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
 | **tinymind-rs** | **46,454,727** | **464.5 ms** | **125,032 B** | **57,308 B** |
-| tinymind-rs, long rows (the two options below) | 38,562,411 | 385.6 ms | 123,592 B | 57,428 B |
+| tinymind-rs, whole rows (the two options below) | 38,562,411 | 385.6 ms | 123,592 B | 57,428 B |
 | tinymind (C++), scalar | 49,285,640 | 492.9 ms | 111,388 B | 54,356 B |
 | tinymind (C++), +SMLAD | 26,373,751 | 263.7 ms | 112,884 B | 54,440 B |
 | TFLM int8 (CMSIS-NN) | 37,372,049 | 373.7 ms | 191,212 B | 56,464 B |
@@ -1313,7 +1317,7 @@ four times the clock. Against tinymind (C++)'s portable build (at
 `b082c67`, v26.2: after v26.1 its #388 sped up the dense, pointwise and
 strided depthwise kernels after measuring them on this board against this
 crate, and v26.2 its one-channel stem convolutions) the Rust takes fewer
-cycles on most inference models, on each by more than on the F411: 24% on the
+cycles on most inference models, on each but ResNet-8 by more than on the F411: 24% on the
 MLP (9% more on the F411), 20% on the autoencoder (3% more), 18% on
 the KWS-shaped CNN (7% more on the F411), 20% on the MLPerf DS-CNN (7%), 4%
 and 5% on the streaming wake word's window and step (5% and 17% more on the
@@ -1328,7 +1332,7 @@ model but the KWS-shaped CNN, which the Rust runs in 11% fewer cycles. The
 Rust also takes more cycles than the C++ in these places: the model bound
 from its weight blob (bind 5%, forward 15%), test-time adaptation (forward
 5%, calibrating 38%, adapting while observing 51%, not observing 8%), the
-full-covariance Gaussian score (3%), the 9-feature fault classifier (19%), every training `forward` (4% to 6%),
+full-covariance Gaussian score (3%), the 9-feature fault classifier (19%), every training `forward` (5% to 6%),
 and six of the twelve training `backward` passes (from 2% to 13%
 more; the dense head's the most, 11% with `f32` deltas and 13% with Q12.20).
 
@@ -1392,7 +1396,8 @@ where weights or test data fill the image (the MLP, person detection,
 detection) it changes little. Cycles grow 1.2 to 3.3 times (the KWS-shaped
 CNN the most), while the FFT, detection and the tree walk barely move. At
 `"z"` every workload but the tree walk and the MFCCs is slower again than at `"s"`, for
-little or no less code: the MobileNetV3 and streaming wake word images grow.
+little or no less code: the int8 MLP, MobileNetV3, DS-CNN and streaming wake
+word images grow.
 (ResNet-8 at `"z"` took 60,761,462 cycles before its convolutions ran in
 blocks: there LLVM moves the loads they share into functions of their own,
 called for every block.)
@@ -1431,7 +1436,7 @@ branch prediction is not the difference.
   two M0+ figures are its two flash placements). It has no SMLAD path of its own:
   the Arm DSP intrinsics are nightly-only and `asm!` would break
   `forbid(unsafe_code)`. Only the multi-channel convolutions' 16-bit pairs reach
-  SMLAD, through LLVM, with the opt-in option above.
+  SMLAD, through LLVM.
 - On the M0+ its RAM is about the C++'s (224 B on both).
 
 ## Run

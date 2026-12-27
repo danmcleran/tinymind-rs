@@ -41,7 +41,7 @@ It writes the same files the C++ example writes, byte for byte:
 
 The model bound from the blob gives the same logits as the int8 module on all 1,797 digits; the corrupted update is refused (bad payload CRC) and the intact one binds (model version 2, 97.11%). The int8 model reads 96.99% of the test digits correctly, as the float model and ONNX Runtime do, and gives ONNX Runtime's class on 1,795 of 1,797 digits; on the other two, ONNX Runtime's two highest logits are one step apart. The int4 model reads 97.05% with half the weight bytes; the palettized one reads 97.33%, with slightly fewer weight bytes and no retraining (the same class as the int8 model on 1,770 digits). With int16 activations the logits are 126 times closer to the float-activation ones (mean error 0.0013 against 0.16) for twice the arena, and the 16x8 model agrees with the float model on 1,795 digits (int8: 1,791).
 
-On the boards (tinymind (C++)'s tier1 benchmark digits, [On-board results]({{ site.baseurl }}/benchmarks)), the int8 model takes 283,742 cycles on the Cortex-M4F and 726,581 on the Cortex-M0+, the palettized model 334,870 and 794,478, the 16x8 model 317,503 and 858,766; bound from its blob, 334,371 on the Cortex-M4F, and the bind itself 78,734.
+On the boards (tinymind (C++)'s tier1 benchmark digits, [On-board results]({{ site.baseurl }}/benchmarks)), the int8 model takes 238,543 cycles on the Cortex-M4F and 726,830 on the Cortex-M0+, the palettized model 294,722 and 795,126, the 16x8 model 317,503 and 858,766; bound from its blob, 284,509 on the Cortex-M4F, and the bind itself 78,734.
 
 ## Test-time adaptation under sensor drift
 
