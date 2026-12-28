@@ -1522,12 +1522,13 @@ Some of the host's report is not reproduced on the device:
 The image is large, and the LSTM sweep needs 73 KB of stack, so
 `qemu-bench.sh` gives the microbit 2 MB of flash and 256 KB of RAM (`-global
 nrf51-soc.flash-size`, `sram-size`; `memory-qemu-m0.x`); only the instruction
-set is under test there. On the F411 each half fits only at opt-level s
-(2026-11-25: `sweeps-a` 463,552 B of flash, `sweeps-b` 205,796 B; the two
-together overflow the 512 KB by 71 KB): `OPT=s WORKLOADS="sweeps-a sweeps-b"
-bench/run.sh f411` matches on every sweep, `sweeps-a` in 4,986,218,402 cycles
-(49.9 s) with 73 KB of stack, `sweeps-b` in 136,165,700 (mel 2,299,119,
-16x8 10,349,886, anomaly 110,195,612, int4 13,321,083) with 45 KB. Most of that is the softmax sweep
+set is under test there. The H753 runs both
+halves at opt-level 3 (2026-12-27, 0.6.2: every sweep matches, `sweeps-a` in
+2,831,509,717 cycles, `sweeps-b` in 139,793,445). The F411 has room for
+`sweeps-b` only, at opt-level s (464,984 B of flash, every sweep matches):
+`OPT=s WORKLOADS="sweeps-b" bench/run.sh f411`. `sweeps-a` has outgrown it, by
+141 KB. It still fitted on 2026-11-25, and took 4,986,218,402 cycles (49.9 s)
+with 73 KB of stack. Most of that is the softmax sweep
 (2,854,448,321 cycles) and the LSTM sweep (1,326,788,950); each sweep reports
 its own `<sweep>_cycles=`. The total is summed per sweep in 64 bits: the
 cycle counter is 32 bits wide and wraps every 43 s, and earlier figures here,

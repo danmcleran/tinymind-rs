@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-28
+
 ### Fixed
 
 - `int8::QSoftmax` and `int16x8::QSoftmax` with parameters outside their ranges,
@@ -17,14 +19,15 @@ break the API).
   `diff_min` of the maximum). The builders and the importers never make such
   parameters, and the results for all others are unchanged.
 - `int16x8::sigmoid_int16` and `tanh_int16` with a multiplier above 32,767, which
-  `calibration::build_sigmoid_int16_params`, `build_tanh_int16_params` and the
-  TFLite importer give for an input scale above about 2.67. The multiplier was
-  limited to 32,767, so the results were wrong: with a scale of 4 the sigmoid of
-  the input 1 came out as 0.935, not 0.982. So a 16x8 model with such an input to
-  a sigmoid or tanh did not match TFLite Micro. Any multiplier gives the exact
-  result now, also above a scale of about 5.3, where TFLite Micro's own product
-  overflows, as in tinymind (C++) since its commit `76e5c66`. Results with
-  multipliers from 0 to 32,767 are unchanged.
+  `calibration::build_sigmoid_int16_params` and `build_tanh_int16_params` give
+  for an input scale above about 2.67. The multiplier was limited to 32,767, so
+  the results were wrong: with a scale of 4 the sigmoid of the input 1 came out
+  as 0.935, not 0.982. Any multiplier gives the exact result now, also above a
+  scale of about 5.3, where TFLite Micro's own product overflows, as in
+  tinymind (C++) since its commit `76e5c66`. Results with multipliers from 0 to
+  32,767 are unchanged. Imported models were not affected: the TFLite importer
+  refuses such a scale. `int8::QLstmSequence` with such a `cell_tanh_multiplier`,
+  which the importer never writes, changes in the same way.
 - `int16x8::calibration::build_sigmoid_int16_params` and
   `build_tanh_int16_params` with an infinite scale overflowed: a panic in a debug
   build.
@@ -36,9 +39,9 @@ break the API).
   `build_mul_requantizer` and `build_add` cut the bounds and zero points the same
   way, so a `qmax` of 255 was stored as -1; each is now the nearest value that
   `i8` holds. Results for bounds and zero points within `i8` are unchanged.
-- `int8::QMfcc` with 65,536 bands or more no longer compiles: the largest sum
-  over that many does not fit the `i32` coefficient, which wrapped. The same
-  limit as in tinymind (C++) since its commit `5fd3d75`.
+- **Can break a build:** `int8::QMfcc` with 65,536 bands or more no longer
+  compiles: the largest sum over that many does not fit the `i32` coefficient,
+  which wrapped. The same limit as in tinymind (C++) since its commit `5fd3d75`.
 - `log_spaced_band_edges` in `tools/features/tinymind_features.py` raises a
   `ValueError` for bands that do not exist (none, more than there are bins, a
   first bin of 0, an end bin above 65,535). It gave edges out of order for some of
@@ -2065,7 +2068,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.4.12...v0.5.0
