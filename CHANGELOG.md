@@ -7,6 +7,20 @@ break the API).
 
 ## [Unreleased]
 
+### Fixed
+
+- `int16x8::QAdd` with parameters whose two rescaled inputs add up to more than
+  an `i32` holds: the sum stops at the end of the range, as in tinymind (C++) and
+  in `int8::QAdd`. It wrapped, so two large positive inputs could give a negative
+  result. `calibration::build_add` and the importers never make such parameters,
+  and the results for all others are unchanged.
+- The palettized layers with a `table_stride` so large that a table's position
+  is past the end of `usize`: such a table reads 0, as documented. It read an
+  earlier table.
+- `rand::GlibcRand` on a 32-bit target after about 4.3 billion draws: its
+  position overflowed, which is a panic with overflow checks on and a wrong
+  sequence without them.
+
 ## [0.6.2] - 2026-12-28
 
 ### Fixed

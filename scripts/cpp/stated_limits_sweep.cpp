@@ -21,7 +21,9 @@
 // - QBandEnergies and QLogMelSpectrogram with bands and summary ranges past the
 //   last bin, buildQLogSpacedBandEdges with bins that give no table,
 //   buildQBandEdgesFromHz with edges that are no number or past the last one,
-//   and QMfcc with its largest number of bands (tinymind (C++) #447).
+//   and QMfcc with its largest number of bands (tinymind (C++) #447);
+// - QAdd with int16 storage on 64 values, with any left shift, any input
+//   multiplier and any input shift: the sum stops at the ends of int32.
 //
 // Everything is drawn from one LCG; tests/stated_limits_sweep.rs draws the
 // same values in the same order. tests/golden/stated_limits/stdout.txt is this
@@ -567,6 +569,45 @@ static void mostBands()
     }
 }
 
+static void sums16(const int cases)
+{
+    for (int c = 0; c < cases; ++c)
+    {
+        QAdd<int16_t, int16_t, int16_t, 64> layer;
+        layer.input_a_zero_point = static_cast<int16_t>(range(-32768, 32767));
+        layer.input_b_zero_point = static_cast<int16_t>(range(-32768, 32767));
+        layer.left_shift = (draw(2) == 0) ? range(14, 18) : anyShift();
+        // Normalized, or anything.
+        layer.input_a_multiplier = (draw(2) == 0) ? range(1 << 30, INT32_MAX - 1) : anyI32();
+        layer.input_a_shift = range(-3, 3);
+        layer.input_b_multiplier = (draw(2) == 0) ? range(1 << 30, INT32_MAX - 1) : anyI32();
+        layer.input_b_shift = range(-3, 3);
+        layer.output_requantizer.multiplier = range(1 << 30, INT32_MAX - 1);
+        // Spreads a sum near the ends of int32 over the output.
+        layer.output_requantizer.shift = range(14, 17);
+        layer.output_requantizer.zero_point = 0;
+        layer.output_requantizer.qmin = -32768;
+        layer.output_requantizer.qmax = 32767;
+        int16_t a[64];
+        int16_t b[64];
+        int16_t out[64];
+        for (int i = 0; i < 64; ++i)
+        {
+            a[i] = static_cast<int16_t>(range(-32768, 32767));
+            b[i] = static_cast<int16_t>(range(-32768, 32767));
+        }
+        layer.forward(a, b, out);
+        uint32_t h = 0x811C9DC5u;
+        for (const int16_t v : out)
+        {
+            h = (h ^ static_cast<uint16_t>(v)) * 16777619u;
+        }
+        std::printf("sum16 %d ls=%d a=%d,%d b=%d,%d out=%d,%d,%d,%d hash=0x%08X\n", c, layer.left_shift,
+                    layer.input_a_multiplier, layer.input_a_shift, layer.input_b_multiplier, layer.input_b_shift,
+                    out[0], out[1], out[2], out[3], h);
+    }
+}
+
 int main()
 {
     embedding<5, 4>(24);
@@ -585,5 +626,6 @@ int main()
     hzEdges(64);
     hzEdges(262144);
     mostBands();
+    sums16(400);
     return 0;
 }

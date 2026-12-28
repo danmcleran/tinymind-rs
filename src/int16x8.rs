@@ -1182,7 +1182,7 @@ pub struct QAdd {
     pub input_b_multiplier: i32,
     /// Shift for `input_b_multiplier`.
     pub input_b_shift: i32,
-    /// Rescales the `i32` sum to the output.
+    /// Rescales the `i32` sum, which saturates, to the output.
     pub output_requantizer: Requantizer32,
 }
 
@@ -1262,7 +1262,10 @@ impl QAdd {
         self.add_elements_reference(elements);
     }
 
-    /// TFLite's arithmetic for any parameters.
+    /// TFLite's arithmetic for any parameters. The two rescaled inputs can
+    /// each lie anywhere in `i32`, so their sum stops at its ends, as
+    /// `int8::QAdd`'s does. Inputs with a fast form are within 2^30, and
+    /// their sum always fits.
     fn add_elements_reference<'o>(&self, elements: impl Iterator<Item = (&'o mut i16, i16, i16)>) {
         let shift = self.left_shift.max(0).unsigned_abs();
         let scale = |x: i16, zp: i16, m: i32, s: i32| {
@@ -1285,7 +1288,7 @@ impl QAdd {
                 self.input_b_multiplier,
                 self.input_b_shift,
             );
-            *o = self.output_requantizer.apply(sa.wrapping_add(sb));
+            *o = self.output_requantizer.apply(sa.saturating_add(sb));
         }
     }
 }
@@ -1599,6 +1602,39 @@ mod tests {
             }
         }
         assert!(fast >= 30, "{fast} cases in the fast domain");
+    }
+
+    /// Two rescaled inputs whose sum is past `i32` stop at its end, in all
+    /// three forms; the wrapped sum gave -1 and -12768.
+    #[test]
+    fn add_saturates_the_sum() {
+        let add = QAdd {
+            input_a_zero_point: 0,
+            input_b_zero_point: 0,
+            left_shift: 16,
+            input_a_multiplier: i32::MAX,
+            input_a_shift: 0,
+            input_b_multiplier: i32::MAX,
+            input_b_shift: 0,
+            output_requantizer: Requantizer32 {
+                multiplier: 1 << 30,
+                shift: 16,
+                zero_point: 0,
+                qmin: i16::MIN,
+                qmax: i16::MAX,
+            },
+        };
+        let x = [32767i16, 20000, -32768];
+        let want = [16384i16, 16384, -16384];
+        let mut y = [0i16; 3];
+        add.forward(&x, &x, &mut y);
+        assert_eq!(y, want);
+        let mut a = x;
+        add.forward_in_place(&mut a, &x);
+        assert_eq!(a, want);
+        let mut b = x;
+        add.forward_in_place_b(&x, &mut b);
+        assert_eq!(b, want);
     }
 
     /// The prepared requantizer ([`FastRequantizer`]) equals the 64-bit form
