@@ -846,8 +846,10 @@ the int8 quantization tiers, SIMD backends, and so on.
   embedding's vocabulary, additions and subtractions with any shift and
   multiplier, the int8 softmax with any multiplier, shift, radius and input
   scale, the int16 softmax with any multiplier and shift, requantizers with
-  any shift and multiplier, and output zero points and bounds that `i8` cannot
-  hold, in the requantizer builders, `quantize` and the bridges.
+  any shift and multiplier, output zero points and bounds that `i8` cannot
+  hold, in the requantizer builders, `quantize` and the bridges, frequency
+  bands past a spectrum's last bin, band tables that do not exist, and MFCCs of
+  the most bands.
 - `tests/transformer_examples_golden.rs` checks the six transformer
   examples' three outputs each (report, CSV, golden dump) against
   `tests/golden/<example>/`.

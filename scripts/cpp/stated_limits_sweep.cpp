@@ -17,7 +17,11 @@
 //   radii above 0 included (tinymind (C++) #442);
 // - output zero points and bounds that int8 cannot hold, in buildRequantizer,
 //   buildRescaler, buildQMulRequantizer, quantize, affineQuantize,
-//   qValueToAffine and qValueToAffineInt (tinymind (C++) #446).
+//   qValueToAffine and qValueToAffineInt (tinymind (C++) #446);
+// - QBandEnergies and QLogMelSpectrogram with bands and summary ranges past the
+//   last bin, buildQLogSpacedBandEdges with bins that give no table,
+//   buildQBandEdgesFromHz with edges that are no number or past the last one,
+//   and QMfcc with its largest number of bands (tinymind (C++) #447).
 //
 // Everything is drawn from one LCG; tests/stated_limits_sweep.rs draws the
 // same values in the same order. tests/golden/stated_limits/stdout.txt is this
@@ -32,7 +36,9 @@
 #include "qaffine.hpp"
 #include "qbridge.hpp"
 #include "qembedding.hpp"
+#include "qfeatures.hpp"
 #include "qformat.hpp"
+#include "qmel.hpp"
 #include "qsoftmax_fixedpoint.hpp"
 #include "include/qcalibration.hpp"
 
@@ -448,6 +454,119 @@ static void outputBounds(const int cases)
     }
 }
 
+// A bin number: on the spectrum of 64 samples (0 to 32), just past it, or any.
+static uint16_t anyBin()
+{
+    switch (draw(4))
+    {
+    case 0:
+        return static_cast<uint16_t>(draw(65536));
+    case 1:
+        return static_cast<uint16_t>(range(30, 36));
+    case 2:
+        return 65535;
+    default:
+        return static_cast<uint16_t>(draw(33));
+    }
+}
+
+static void bandsPastTheSpectrum(const int cases)
+{
+    const std::size_t N = 64;
+    const std::size_t Bands = 4;
+    static int16_t window[N], cosTable[N / 2], sinTable[N / 2], frame[N];
+    static uint16_t weights[4 * 400];
+    static QSpectrumWorkspace<N> workspace;
+    buildQFFTTwiddles(N, cosTable, sinTable);
+    for (int c = 0; c < cases; ++c)
+    {
+        for (std::size_t n = 0; n < N; ++n)
+        {
+            window[n] = static_cast<int16_t>(range(-32768, 32767));
+            frame[n] = static_cast<int16_t>(range(-32768, 32767));
+        }
+        for (uint16_t& w : weights)
+        {
+            w = static_cast<uint16_t>(draw(65536));
+        }
+        uint16_t start[Bands], length[Bands], melLength[Bands];
+        for (std::size_t m = 0; m < Bands; ++m)
+        {
+            start[m] = anyBin();
+            length[m] = anyBin();
+            melLength[m] = static_cast<uint16_t>((draw(2) == 0) ? draw(401) : draw(6));
+        }
+        const uint16_t first = anyBin();
+        const uint16_t last = anyBin();
+        const QBandEnergies<N, Bands> bands = {window, cosTable, sinTable, start, length, first, last, -30000};
+        int16_t energy[Bands];
+        QSpectralSummary summary;
+        bands.forward(frame, energy, summary, workspace);
+        std::printf("bins %d start=%u,%u,%u,%u length=%u,%u,%u,%u range=%u,%u bands=%d,%d,%d,%d summary=%d,%u,%u", c,
+                    start[0], start[1], start[2], start[3], length[0], length[1], length[2], length[3], first, last,
+                    energy[0], energy[1], energy[2], energy[3], summary.broadband, summary.peak_bin,
+                    static_cast<unsigned>(summary.centroid));
+        const QLogMelSpectrogram<N, Bands> mel = {window, cosTable, sinTable, start, melLength, weights, 0, -30000};
+        mel.forward(frame, static_cast<int16_t>(0), energy, workspace);
+        std::printf(" mel=%d,%d,%d,%d\n", energy[0], energy[1], energy[2], energy[3]);
+    }
+}
+
+template<std::size_t Bands>
+static void logEdges(const int cases)
+{
+    for (int c = 0; c < cases; ++c)
+    {
+        const bool small = draw(2) == 0;
+        const uint32_t first = small ? draw(8) : draw(65536);
+        const uint32_t end = small ? draw(48) : ((draw(4) == 0) ? 65535u : draw(65536));
+        uint16_t edges[Bands + 1];
+        const bool built = buildQLogSpacedBandEdges(first, end, Bands, edges);
+        std::printf("log %d bands=%d bins=%u,%u edges=", c, static_cast<int>(Bands), first, end);
+        for (std::size_t j = 0; built && (j <= Bands); ++j)
+        {
+            std::printf("%u,", edges[j]);
+        }
+        std::printf(built ? "\n" : "none\n");
+    }
+}
+
+static void hzEdges(const std::size_t fft)
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double hz[9] = {0.0, -0.0, 1.0, -1.0, 65535.0, 1e300, inf, -inf, nan};
+    const double rates[8] = {0.0, 1.0, -1.0, 262144.0, 1e-300, inf, -inf, nan};
+    for (int r = 0; r < 8; ++r)
+    {
+        uint16_t edges[9];
+        buildQBandEdgesFromHz(fft, rates[r], hz, 9, edges);
+        std::printf("hz %d rate=%d edges=", static_cast<int>(fft), r);
+        for (const uint16_t e : edges)
+        {
+            std::printf("%u,", e);
+        }
+        std::printf("\n");
+    }
+}
+
+static void mostBands()
+{
+    static int16_t dct[65535], logMel[65535];
+    const QMfcc<65535, 1> mfcc = {dct};
+    for (int c = 0; c < 4; ++c)
+    {
+        for (std::size_t i = 0; i < 65535u; ++i)
+        {
+            dct[i] = (c == 0) ? static_cast<int16_t>(-32768) : static_cast<int16_t>(range(-32768, (c == 1) ? -32000 : 32767));
+            logMel[i] = (c == 0) ? static_cast<int16_t>(-32768) : static_cast<int16_t>(range(-32768, (c == 1) ? -32000 : 32767));
+        }
+        int32_t out[1];
+        mfcc.forward(logMel, out);
+        std::printf("mfcc %d %d\n", c, out[0]);
+    }
+}
+
 int main()
 {
     embedding<5, 4>(24);
@@ -459,5 +578,12 @@ int main()
     requantizers(200);
     softmaxAny(300);
     outputBounds(300);
+    bandsPastTheSpectrum(200);
+    logEdges<1>(40);
+    logEdges<4>(60);
+    logEdges<33>(60);
+    hzEdges(64);
+    hzEdges(262144);
+    mostBands();
     return 0;
 }
