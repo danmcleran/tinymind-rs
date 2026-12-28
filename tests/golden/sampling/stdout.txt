@@ -24,3 +24,7 @@ lstm decay=3000 step=4200 truths=1440 trained=3740 error=12814 hash=0xF6C64AA4
 lstm decay=3000 step=4800 truths=1440 trained=4283 error=12767 hash=0x643729A3
 lstm decay=3000 step=5400 truths=1440 trained=4824 error=12767 hash=0x3983B0E3
 lstm decay=3000 step=6000 truths=1440 trained=5381 error=12749 hash=0x6DFE5C5A
+long max/1000 truths=998 truths=1000 truths=1000 next_rand=357203723
+long max/1000+1 truths=998 truths=1000 truths=1000 next_rand=357203723
+long max/2 truths=998 truths=1000 truths=1000 next_rand=357203723
+long max truths=998 truths=1000 truths=1000 next_rand=357203723

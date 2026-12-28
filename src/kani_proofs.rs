@@ -1950,11 +1950,11 @@ mod training {
         }
     }
 
-    /// Scheduled sampling never panics for any window and step (the
-    /// threshold's `* 1000` wraps as the C++ `size_t` does), returns one of
-    /// its two inputs, makes no draw once the window is over, and stepping
-    /// never passes the end of the window.
+    /// Scheduled sampling never panics for any window and step, returns one
+    /// of its two inputs, the true one at step 0, makes no draw once the
+    /// window is over, and stepping never passes the end of the window.
     #[kani::proof]
+    #[kani::unwind(11)]
     fn scheduled_sampling_never_panics() {
         let mut s = ScheduledSampling::new(kani::any());
         s.current_step = kani::any();
@@ -1967,6 +1967,7 @@ mod training {
         });
         assert!(picked == 1 || picked == 2);
         assert!(drew == (s.current_step < s.total_decay_steps));
+        assert!(!drew || s.current_step > 0 || picked == 1);
         if !drew {
             assert!(picked == 2);
         }

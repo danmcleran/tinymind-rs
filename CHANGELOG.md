@@ -17,6 +17,11 @@ break the API).
 - The palettized layers with a `table_stride` so large that a table's position
   is past the end of `usize`: such a table reads 0, as documented. It read an
   earlier table.
+- `training::ScheduledSampling` with more than `usize::MAX / 1000` steps
+  (4,294,967 on a 32-bit target), as in tinymind (C++) since its #449: a product
+  wrapped, so `select_input` returned the prediction far too often, even at step
+  0. The threshold is exact for any number of steps now, and unchanged for
+  shorter schedules.
 - `rand::GlibcRand` on a 32-bit target after about 4.3 billion draws: its
   position overflowed, which is a panic with overflow checks on and a wrong
   sequence without them.

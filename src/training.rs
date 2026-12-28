@@ -314,6 +314,43 @@ impl<V> Default for EarlyStopping<V> {
     }
 }
 
+/// `part * 1000 / whole` rounded down, exact for any two counts; 1000 if
+/// `part` is `whole` or more (C++ `ratioInThousandths`).
+///
+/// Where the product does not fit `usize` (on a 32-bit target from a part of
+/// 4,294,968 on), the quotient is built one bit of 1000 at a time from a
+/// remainder below `whole`, with no wider type.
+fn ratio_in_thousandths(part: usize, whole: usize) -> u32 {
+    if part >= whole {
+        return 1000;
+    }
+    if let Some(product) = part.checked_mul(1000) {
+        // `whole` is above `part`, so it is not 0.
+        return product.checked_div(whole).unwrap_or(0) as u32;
+    }
+    // (a + b) mod whole for a and b below whole, and 1 if whole was taken out.
+    let add_modulo = |a: usize, b: usize| {
+        let room = whole.wrapping_sub(b);
+        if a >= room {
+            (a.wrapping_sub(room), 1)
+        } else {
+            (a.wrapping_add(b), 0)
+        }
+    };
+    let (mut quotient, mut remainder) = (0u32, 0usize);
+    for bit in (0..10).rev() {
+        let (doubled, carry) = add_modulo(remainder, remainder);
+        remainder = doubled;
+        quotient = (quotient << 1).wrapping_add(carry);
+        if (1000u32 >> bit) & 1 != 0 {
+            let (sum, carry) = add_modulo(remainder, part);
+            remainder = sum;
+            quotient = quotient.wrapping_add(carry);
+        }
+    }
+    quotient
+}
+
 /// Scheduled sampling for training a recurrent network on its own outputs
 /// (C++ `ScheduledSampling`, `cpp/teacherForcing.hpp`).
 ///
@@ -326,7 +363,8 @@ impl<V> Default for EarlyStopping<V> {
 ///
 /// [`select_input`](Self::select_input) picks one of the two. Inside the
 /// decay window it rolls `draw() % 1000` and returns the true value when the
-/// roll is below `(total - step) * 1000 / total`; from step `total` on it
+/// roll is below `(total - step) * 1000 / total`, rounded down and exact for
+/// any number of steps; from step `total` on it
 /// returns the prediction without calling `draw`. tinymind (C++) rolls with
 /// `rand()`; pass the same generator, for example
 /// `|| rng.next_i32() as u32` with [`GlibcRand`](crate::rand::GlibcRand), to
@@ -373,12 +411,7 @@ impl ScheduledSampling {
             Some(r) if r > 0 => r,
             _ => return prediction,
         };
-        // C++: ((total - step) * 1000U) / total in size_t, then unsigned.
-        let threshold = remaining
-            .wrapping_mul(1000)
-            .checked_div(self.total_decay_steps)
-            .unwrap_or(0) as u32;
-        if draw() % 1000 < threshold {
+        if draw() % 1000 < ratio_in_thousandths(remaining, self.total_decay_steps) {
             ground_truth
         } else {
             prediction
@@ -433,6 +466,56 @@ pub(crate) fn decay_weights<V: Scalar>(connections: &mut [Connection<V>], factor
 mod tests {
     use super::*;
     use crate::{Q8_8, Q16_16};
+
+    /// The threshold equals the 128-bit quotient for every pair of counts
+    /// at the ends of `usize` and around the last one whose product fits.
+    #[test]
+    fn ratio_in_thousandths_is_exact() {
+        let fits = usize::MAX / 1000;
+        let half = usize::MAX / 2;
+        let mut counts = [
+            0,
+            1,
+            2,
+            3,
+            7,
+            999,
+            1000,
+            1001,
+            65_535,
+            fits - 1,
+            fits,
+            fits + 1,
+            fits * 3 + 5,
+            half - 1,
+            half,
+            half + 1,
+            half + 2,
+            usize::MAX / 7 * 5,
+            usize::MAX - 1,
+            usize::MAX,
+        ];
+        counts.sort_unstable();
+        for whole in counts {
+            for part in counts {
+                let want = if part >= whole {
+                    1000
+                } else {
+                    (part as u128 * 1000 / whole as u128) as u32
+                };
+                assert_eq!(ratio_in_thousandths(part, whole), want, "{part} / {whole}");
+            }
+        }
+    }
+
+    /// At step 0 the true value always wins, however long the schedule.
+    #[test]
+    fn long_schedules_start_with_the_truth() {
+        for total in [usize::MAX / 1000, usize::MAX / 1000 + 1, usize::MAX] {
+            let sampler = ScheduledSampling::new(total);
+            assert!((0..1000).all(|roll| sampler.select_input(true, false, || roll)));
+        }
+    }
 
     /// The defaults are tinymind (C++)'s `QFractionLsbs<Q, 9, 10>` with
     /// `StepInterval = 1000`.

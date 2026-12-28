@@ -50,6 +50,26 @@ static void sweep(const unsigned seed, const size_t total)
                 sampler.getTeacherForcingRatio());
 }
 
+// The first 3000 steps of a schedule at or past the longest one whose
+// remaining steps times 1000 fit size_t (tinymind (C++) #449).
+static void sweepLong(const unsigned seed, const char* const name, const size_t total)
+{
+    srand(seed);
+    tinymind::ScheduledSampling<int> sampler(total);
+    std::printf("long %s", name);
+    for (int s = 0; s < 3; ++s)
+    {
+        int truths = 0;
+        for (int i = 0; i < 1000; ++i)
+        {
+            truths += sampler.selectInput(1, 0);
+            sampler.step();
+        }
+        std::printf(" truths=%d", truths);
+    }
+    std::printf(" next_rand=%d\n", rand());
+}
+
 typedef tinymind::QValue<16, 16, true> Q16;
 
 struct QuarterWeights
@@ -156,5 +176,10 @@ int main()
     sweep(5, 1001);
     sweep(13, 4321);
     train(7, 3000, 250);
+    const size_t largest = static_cast<size_t>(-1);
+    sweepLong(7, "max/1000", largest / 1000);
+    sweepLong(7, "max/1000+1", largest / 1000 + 1);
+    sweepLong(7, "max/2", largest / 2);
+    sweepLong(7, "max", largest);
     return 0;
 }
