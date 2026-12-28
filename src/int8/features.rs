@@ -631,7 +631,8 @@ pub struct QBandEnergies<
     pub band_length: &'a [u16; BANDS],
     /// The first bin of the summary range.
     pub first_bin: u16,
-    /// The last bin of the summary range, inclusive, at most `N / 2`.
+    /// The last bin of the summary range, inclusive. Bins past the last one,
+    /// `N / 2`, count as 0.
     pub last_bin: u16,
     /// The smallest log output, in Q(`LOG_FRAC_BITS`).
     pub log_floor: i16,

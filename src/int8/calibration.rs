@@ -976,7 +976,7 @@ pub fn build_band_edges_from_hz<const N: usize, const EDGES: usize>(
 /// `round(first_bin * (end_bin / first_bin)^(j / B))`, pushed up past the
 /// edge before it and then, from the top down, pulled below the edge after
 /// it. `None` if `first_bin` is 0 or there are fewer bins than bands (the C++
-/// leaves both to the caller).
+/// returns `false`).
 ///
 /// ```
 /// use tinymind::int8::calibration::build_log_spaced_band_edges;
