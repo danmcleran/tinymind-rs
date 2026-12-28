@@ -1069,7 +1069,8 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `tests/scheduled_sampling.rs` checks `ScheduledSampling` against
   tinymind (C++)'s on eight decay lengths (how often it picks the true value in
   each quarter of the window, the ratio, and that it draws no random number
-  after the window), and while
+  after the window), on the first 3,000 steps of four schedules up to the
+  longest that `usize` holds, and while
   training an LSTM network on its own predictions, every weight hashed after
   every step.
 - The ONNX importer (`tools/import_onnx`): `scripts/compare-with-cpp.sh` runs

@@ -1941,8 +1941,8 @@ the C++ stops at the ends of `i32` (`limitedSum`, since tinymind #435); the port
 of #435 had covered only the int8 sweep. 0.6.2 differs on 66 of the 400. The fast
 forms need nothing: each input is within 2^30 there. From the same list:
 `Palette::table` saturates (an absurd stride wrapped onto an earlier table) and
-`GlibcRand::pos` stays below 34. Left, because the C++ has it too (its fix comes
-first): `ScheduledSampling::select_input`'s `remaining * 1000` wraps in `usize`.
+`GlibcRand::pos` stays below 34. The list's `ScheduledSampling` wrap is in
+`core.md`.
 Requantizer shifts past 31 (tinymind #437, 2026-12-26), same sweep, `rq` lines: a
 right shift above 31 gives 0 (it counted as 31: +-1 on large values, 57 of the
 200 lines). The C++ tests a layer's shifts once per `forward`

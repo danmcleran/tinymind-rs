@@ -53,6 +53,21 @@ fn sweep(out: &mut String, seed: u32, total: usize) {
     .unwrap();
 }
 
+fn sweep_long(out: &mut String, seed: u32, name: &str, total: usize) {
+    let mut rng = GlibcRand::new(seed);
+    let mut sampler = ScheduledSampling::new(total);
+    write!(out, "long {name}").unwrap();
+    for _ in 0..3 {
+        let mut truths = 0;
+        for _ in 0..1000 {
+            truths += sampler.select_input(1, 0, || rng.next_i32() as u32);
+            sampler.step();
+        }
+        write!(out, " truths={truths}").unwrap();
+    }
+    writeln!(out, " next_rand={}", rng.next_i32()).unwrap();
+}
+
 const HID: usize = 8;
 type Network = LstmNetwork<Q16_16, Tanh, Sigmoid, 1, HID, 1>;
 
@@ -148,6 +163,10 @@ fn scheduled_sampling_matches_cpp_golden() {
     sweep(&mut out, 5, 1001);
     sweep(&mut out, 13, 4321);
     train(&mut out, 7, 3000, 250);
+    sweep_long(&mut out, 7, "max/1000", usize::MAX / 1000);
+    sweep_long(&mut out, 7, "max/1000+1", usize::MAX / 1000 + 1);
+    sweep_long(&mut out, 7, "max/2", usize::MAX / 2);
+    sweep_long(&mut out, 7, "max", usize::MAX);
     let golden = include_str!("golden/sampling/stdout.txt");
     for (i, (a, g)) in out.lines().zip(golden.lines()).enumerate() {
         assert_eq!(a, g, "line {}", i + 1);
