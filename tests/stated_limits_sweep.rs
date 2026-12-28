@@ -1,8 +1,9 @@
 // Values outside what tinymind (C++)'s layers used to ask of their callers:
 // token ids outside an embedding's vocabulary, additions and subtractions with
 // any left shift, multiplier and input left shift, the int8 softmax with any
-// shift, any radius and any input scale, requantizers with any shift, and the
-// int8 and int16 softmax with any multiplier, shift and radius.
+// shift, any radius and any input scale, requantizers with any shift, the
+// int8 and int16 softmax with any multiplier, shift and radius, and output
+// zero points and bounds that `i8` cannot hold.
 // tests/golden/stated_limits/stdout.txt is the output of
 // scripts/cpp/stated_limits_sweep.cpp, which draws the same inputs from the
 // same generator, in the same order; scripts/compare-with-cpp.sh rebuilds it
@@ -12,12 +13,17 @@
 
 use std::fmt::Write as _;
 
-use tinymind::int8::calibration::build_softmax;
+use tinymind::int8::bridge::{affine_quantize, qvalue_to_affine, qvalue_to_affine_int};
+use tinymind::int8::calibration::{
+    build_mul_requantizer, build_qvalue_to_affine_int_params, build_requantizer, build_rescaler,
+    build_softmax, quantize,
+};
 use tinymind::int8::{
     QAdd, QAddBroadcast, QEmbedding, QSoftmax, QSub, QSubBroadcast, Requantizer,
     multiply_by_quantized_multiplier,
 };
 use tinymind::int16x8::{QSoftmax as QSoftmax16, Requantizer32};
+use tinymind::{Q8_8, Q16_16, QFormat};
 
 struct Rng(u32);
 
@@ -43,6 +49,27 @@ impl Rng {
             1 => i32::MIN,
             2 => i32::MAX,
             _ => self.range(-3, 34),
+        }
+    }
+    /// An output zero point or bound: `i8`'s own ends and those of other types,
+    /// near them, or anywhere.
+    fn bound(&mut self) -> i32 {
+        const ENDS: [i32; 10] = [
+            i32::MIN,
+            -32768,
+            -129,
+            -128,
+            0,
+            127,
+            128,
+            255,
+            32767,
+            i32::MAX,
+        ];
+        match self.draw(4) {
+            0 => self.i32(),
+            1 => self.range(-300, 300),
+            _ => ENDS[self.draw(10) as usize],
         }
     }
     fn requantizer(&mut self) -> Requantizer {
@@ -346,6 +373,60 @@ fn softmax_any(rng: &mut Rng, cases: usize, out: &mut String) {
     }
 }
 
+fn bridged_outputs<Q: QFormat>(
+    rng: &mut Rng,
+    out: &mut String,
+    name: &str,
+    from_raw: fn(i32) -> Q,
+    [zp, qmin, qmax]: [i32; 3],
+) {
+    let p = build_qvalue_to_affine_int_params::<Q>(0.25, zp, qmin, qmax);
+    write!(out, " {name}=").unwrap();
+    for _ in 0..4 {
+        let v = from_raw(rng.range(-32768, 32767));
+        let float = qvalue_to_affine(v, 0.25, zp, qmin, qmax);
+        write!(out, "{},{float};", qvalue_to_affine_int(v, &p)).unwrap();
+    }
+}
+
+fn output_bounds(rng: &mut Rng, cases: usize, out: &mut String) {
+    for c in 0..cases {
+        let (zp, qmin, qmax) = (rng.bound(), rng.bound(), rng.bound());
+        write!(out, "bounds {c} in={zp},{qmin},{qmax}").unwrap();
+        for (name, r) in [
+            (
+                "requantizer",
+                build_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax),
+            ),
+            ("rescaler", build_rescaler(0.5, 0.75, zp, qmin, qmax)),
+            (
+                "mul",
+                build_mul_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax),
+            ),
+        ] {
+            write!(
+                out,
+                " {name}={},{},{},{},{}",
+                r.multiplier, r.shift, r.zero_point, r.qmin, r.qmax
+            )
+            .unwrap();
+        }
+        out.push_str(" quantize=");
+        for _ in 0..4 {
+            let x = rng.range(-2000, 2000) as f32 / 8.0;
+            let (q, a) = (
+                quantize(x, 0.5, zp, qmin, qmax),
+                affine_quantize(x, 0.5, zp, qmin, qmax),
+            );
+            write!(out, "{q},{a};").unwrap();
+        }
+        let bounds = [zp, qmin, qmax];
+        bridged_outputs(rng, out, "q8.8", |raw| Q8_8::from_raw(raw as i16), bounds);
+        bridged_outputs(rng, out, "q16.16", Q16_16::from_raw, bounds);
+        out.push('\n');
+    }
+}
+
 #[test]
 fn stated_limits_sweep_matches_cpp() {
     let mut rng = Rng(0x1141_7501);
@@ -358,6 +439,7 @@ fn stated_limits_sweep_matches_cpp() {
     softmax_scales(&mut rng, &mut out);
     requantizers(&mut rng, 200, &mut out);
     softmax_any(&mut rng, 300, &mut out);
+    output_bounds(&mut rng, 300, &mut out);
 
     let golden = include_str!("golden/stated_limits/stdout.txt");
     let differ: Vec<String> = out

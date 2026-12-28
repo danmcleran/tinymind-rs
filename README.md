@@ -845,8 +845,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   what they once asked their callers to avoid: token ids outside an
   embedding's vocabulary, additions and subtractions with any shift and
   multiplier, the int8 softmax with any multiplier, shift, radius and input
-  scale, the int16 softmax with any multiplier and shift, and requantizers with
-  any shift and multiplier.
+  scale, the int16 softmax with any multiplier and shift, requantizers with
+  any shift and multiplier, and output zero points and bounds that `i8` cannot
+  hold, in the requantizer builders, `quantize` and the bridges.
 - `tests/transformer_examples_golden.rs` checks the six transformer
   examples' three outputs each (report, CSV, golden dump) against
   `tests/golden/<example>/`.

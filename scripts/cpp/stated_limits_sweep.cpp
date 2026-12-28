@@ -14,7 +14,10 @@
 //   with any shift and any multiplier (tinymind (C++) #437);
 // - QSoftmaxFixedPoint1D and QSoftmaxInt16, with both reciprocal tables, with
 //   any multiplier, any shift and any radius, negative multipliers and
-//   radii above 0 included (tinymind (C++) #442).
+//   radii above 0 included (tinymind (C++) #442);
+// - output zero points and bounds that int8 cannot hold, in buildRequantizer,
+//   buildRescaler, buildQMulRequantizer, quantize, affineQuantize,
+//   qValueToAffine and qValueToAffineInt (tinymind (C++) #446).
 //
 // Everything is drawn from one LCG; tests/stated_limits_sweep.rs draws the
 // same values in the same order. tests/golden/stated_limits/stdout.txt is this
@@ -27,7 +30,9 @@
 
 #include "qadd.hpp"
 #include "qaffine.hpp"
+#include "qbridge.hpp"
 #include "qembedding.hpp"
+#include "qformat.hpp"
 #include "qsoftmax_fixedpoint.hpp"
 #include "include/qcalibration.hpp"
 
@@ -387,6 +392,62 @@ static void softmaxAny(const int cases)
     }
 }
 
+// An output zero point or bound: int8's own ends and those of other types, near
+// them, or anywhere.
+static int32_t anyBound()
+{
+    static const int32_t ends[] = {INT32_MIN, -32768, -129, -128, 0, 127, 128, 255, 32767, INT32_MAX};
+    switch (draw(4))
+    {
+    case 0:
+        return anyI32();
+    case 1:
+        return range(-300, 300);
+    default:
+        return ends[draw(10)];
+    }
+}
+
+static void printRequantizer(const char* name, const Requantizer<int32_t, int8_t>& r)
+{
+    std::printf(" %s=%d,%d,%d,%d,%d", name, r.multiplier, r.shift, r.zero_point, r.qmin, r.qmax);
+}
+
+template<typename Q>
+static void bridgedOutputs(const char* name, const int32_t zp, const int32_t qmin, const int32_t qmax)
+{
+    const QValueToAffineIntParams<Q> p = buildQValueToAffineIntParams<Q>(0.25f, zp, qmin, qmax);
+    std::printf(" %s=", name);
+    for (int i = 0; i < 4; ++i)
+    {
+        const Q v(static_cast<typename Q::FullWidthValueType>(range(-32768, 32767)));
+        std::printf("%d,%d;", qValueToAffineInt<Q, int8_t>(v, p), qValueToAffine<Q, int8_t>(v, 0.25f, zp, qmin, qmax));
+    }
+}
+
+static void outputBounds(const int cases)
+{
+    for (int c = 0; c < cases; ++c)
+    {
+        const int32_t zp = anyBound();
+        const int32_t qmin = anyBound();
+        const int32_t qmax = anyBound();
+        std::printf("bounds %d in=%d,%d,%d", c, zp, qmin, qmax);
+        printRequantizer("requantizer", buildRequantizer<int8_t>(0.5f, 0.25f, 0.75f, zp, qmin, qmax));
+        printRequantizer("rescaler", buildRescaler<int8_t>(0.5f, 0.75f, zp, qmin, qmax));
+        printRequantizer("mul", buildQMulRequantizer<int8_t>(0.5f, 0.25f, 0.75f, zp, qmin, qmax));
+        std::printf(" quantize=");
+        for (int i = 0; i < 4; ++i)
+        {
+            const float x = static_cast<float>(range(-2000, 2000)) / 8.0f;
+            std::printf("%d,%d;", quantize<int8_t>(x, 0.5f, zp, qmin, qmax), affineQuantize<int8_t>(x, 0.5f, zp, qmin, qmax));
+        }
+        bridgedOutputs<QValue<8, 8, true>>("q8.8", zp, qmin, qmax);
+        bridgedOutputs<QValue<16, 16, true>>("q16.16", zp, qmin, qmax);
+        std::printf("\n");
+    }
+}
+
 int main()
 {
     embedding<5, 4>(24);
@@ -397,5 +458,6 @@ int main()
     softmaxScales();
     requantizers(200);
     softmaxAny(300);
+    outputBounds(300);
     return 0;
 }

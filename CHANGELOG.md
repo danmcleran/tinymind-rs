@@ -28,6 +28,14 @@ break the API).
 - `int16x8::calibration::build_sigmoid_int16_params` and
   `build_tanh_int16_params` with an infinite scale overflowed: a panic in a debug
   build.
+- Output bounds and zero points that `i8` cannot hold, as in tinymind (C++)
+  since its commit `3bec189`. `int8::bridge::qvalue_to_affine_int`,
+  `qvalue_to_affine`, `affine_quantize`, their buffer forms and
+  `int8::calibration::quantize` cut a result to 8 bits, so 200 with a `qmax` of
+  255 came out as -56; it is 127 now. `build_requantizer`, `build_rescaler`,
+  `build_mul_requantizer` and `build_add` cut the bounds and zero points the same
+  way, so a `qmax` of 255 was stored as -1; each is now the nearest value that
+  `i8` holds. Results for bounds and zero points within `i8` are unchanged.
 
 ## [0.6.1] - 2026-12-26
 

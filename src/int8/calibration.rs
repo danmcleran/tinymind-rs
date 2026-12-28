@@ -23,7 +23,7 @@
 //! the C++ ones on the same platform: `exp` and `tanh` come from the system math
 //! library in both.
 
-use super::bridge::{AffineToQValueIntParams, QValueToAffineIntParams};
+use super::bridge::{AffineToQValueIntParams, QValueToAffineIntParams, limited_to_i8};
 use super::{
     LUT_SIZE, QAdd, QBatchNormChannelParams, QReconstructionError, QSoftmax, ReconstructionValue,
     Requantizer, SsmCoefficients,
@@ -109,8 +109,8 @@ pub fn quantize_multiplier(ratio: f64) -> (i32, i32) {
 }
 
 /// Build a [`Requantizer`] for `(input_scale * weight_scale) / output_scale`
-/// (C++ `buildRequantizer<int8_t>`). The zero point and bounds are narrowed to
-/// `i8` as the C++ `static_cast` does.
+/// (C++ `buildRequantizer<int8_t>`). A zero point or bound that `i8` cannot
+/// hold becomes the nearest one it can.
 pub fn build_requantizer(
     input_scale: f32,
     weight_scale: f32,
@@ -124,9 +124,9 @@ pub fn build_requantizer(
     Requantizer {
         multiplier,
         shift,
-        zero_point: output_zero_point as i8,
-        qmin: qmin as i8,
-        qmax: qmax as i8,
+        zero_point: limited_to_i8(output_zero_point),
+        qmin: limited_to_i8(qmin),
+        qmax: limited_to_i8(qmax),
     }
 }
 
@@ -176,9 +176,9 @@ pub fn build_mul_requantizer(
 /// Build a [`QAdd`] for inputs `(scale, zero point)` `input_a` and `input_b`
 /// and output `output` (C++ `buildQAddParams` with its default left shift of 20,
 /// TFLite's). Both inputs are rescaled to twice the larger input scale; ratios
-/// are formed in `f64` from the `f32` scales, as the C++ does. Zero points and
-/// bounds are narrowed to `i8`; raise `qmin` to the output zero point to fuse a
-/// ReLU.
+/// are formed in `f64` from the `f32` scales, as the C++ does. A zero point or
+/// bound that `i8` cannot hold becomes the nearest one it can; raise `qmin` to
+/// the output zero point to fuse a ReLU.
 pub fn build_add(
     input_a: (f32, i32),
     input_b: (f32, i32),
@@ -198,8 +198,8 @@ pub fn build_add(
     let (input_b_multiplier, input_b_shift) = quantize_multiplier(real_b);
     let (multiplier, shift) = quantize_multiplier(real_out);
     QAdd {
-        input_a_zero_point: input_a.1 as i8,
-        input_b_zero_point: input_b.1 as i8,
+        input_a_zero_point: limited_to_i8(input_a.1),
+        input_b_zero_point: limited_to_i8(input_b.1),
         left_shift: LEFT_SHIFT,
         input_a_multiplier,
         input_a_shift,
@@ -208,9 +208,9 @@ pub fn build_add(
         output_requantizer: Requantizer {
             multiplier,
             shift,
-            zero_point: output.1 as i8,
-            qmin: qmin as i8,
-            qmax: qmax as i8,
+            zero_point: limited_to_i8(output.1),
+            qmin: limited_to_i8(qmin),
+            qmax: limited_to_i8(qmax),
         },
     }
 }
@@ -314,11 +314,11 @@ pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
 }
 
 /// Quantize a real value to int8: `round(x / scale) + zero_point`, ties away
-/// from zero (as TFLite), saturated to `[qmin, qmax]` (C++ `quantize<int8_t>`).
-/// A NaN gives 0, saturated the same way.
+/// from zero (as TFLite), saturated to `[qmin, qmax]` and to `i8` (C++
+/// `quantize<int8_t>`). A NaN gives 0, saturated the same way.
 pub fn quantize(x: f32, scale: f32, zero_point: i32, qmin: i32, qmax: i32) -> i8 {
     let q = (f64::from(x) / f64::from(scale)).round() + f64::from(zero_point);
-    round_to_range(q, qmin, qmax) as i8
+    limited_to_i8(round_to_range(q, qmin, qmax))
 }
 
 /// The real value an int8 stands for: `scale * (q - zero_point)` (C++
