@@ -314,5 +314,33 @@ int main()
     randomSoftmax<4>(rng, 40);
     randomSoftmax<10>(rng, 40);
     randomSoftmax<33>(rng, 40);
+
+    // Parameters outside TFLite Micro's domain (tinymind (C++) #444): the
+    // builders' for scales it was not made for, and any multiplier and shift.
+    const uint32_t anyScales[] = {
+        1u, 0x0DA24260u, bitsOf(2.5f), bitsOf(2.7f), bitsOf(4.0f), bitsOf(5.25f), bitsOf(5.5f), bitsOf(174763.0f),
+        0x7F61B1E6u, 0x7F800000u, 0u, bitsOf(-1.0f), 0xFF800000u, 0x7FC00000u};
+    for (uint32_t bits : anyScales)
+    {
+        int32_t sm = 0, ss = 0, tm = 0, ts = 0;
+        tinymind::buildQSigmoidInt16Params(scaleOf(bits), sm, ss);
+        tinymind::buildQTanhInt16Params(scaleOf(bits), tm, ts);
+        std::printf("params scale=0x%08X sigmoid=%d,%d tanh=%d,%d\n", bits, sm, ss, tm, ts);
+        exhaustive("scale", sm, ss);
+    }
+    const int32_t anyShifts[] = {INT32_MIN, -1, 0, 1, 8, 16, 24, 30, 31, 32, INT32_MAX};
+    const int32_t anyMultipliers[] = {INT32_MIN, -INT32_MAX, -32769, -32768, -1, 0, 32767, 32768, 65535, 65536, INT32_MAX};
+    for (int32_t m : anyMultipliers)
+    {
+        exhaustive("any", m, anyShifts[rng.pick(11)]);
+        exhaustive("any", m, 31);
+    }
+    for (int k = 0; k < 24; ++k)
+    {
+        const uint32_t high = rng.pick(1u << 16);
+        const int32_t m = static_cast<int32_t>((high << 16) | rng.pick(1u << 16));
+        const uint32_t down = rng.pick(18);
+        exhaustive("any", m >> down, anyShifts[rng.pick(11)]);
+    }
     return 0;
 }

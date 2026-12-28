@@ -431,7 +431,8 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   `int16x8` (80): Requantizer and Requantizer32 lists, dense (+per channel),
   conv (6 shapes x plain/per channel, 255/256/324 taps), depthwise, int16
   max/avg/global pools, int32-accumulator layers, QAdd (all three forms on
-  the Rust side, C++ `forward`), apply_lut, sigmoid/tanh_int16, int16
+  the Rust side, C++ `forward`), apply_lut, sigmoid/tanh_int16 (any
+  multiplier and shift since tinymind #444, 2026-12-27), int16
   softmax (both tables), int8 QSoftmax (first fuzz coverage), QLstmSequence
   (forward::<3> then step()), QSvdf (i8 and i16 state). Contract: int32
   layers take any input, zero point and bias, and the SVDF any state zero

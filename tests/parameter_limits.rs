@@ -1231,16 +1231,40 @@ fn int16_layers() {
     let mut y = [[[0i16; 2]; 3]; 2];
     conv.forward(&[[[32767; 2]; 3]; 2], &mut y);
     assert_eq!(y, [[[1, 32767]; 3]; 2]);
-    // The table inputs keep their sign for any multiplier and shift.
-    for multiplier in [40_000, 1 << 20, i32::MAX] {
-        for shift in [-1, 0, 8, 31, 99] {
-            // A negative multiplier turns the sign, at the largest product too.
-            assert_eq!(int16x8::sigmoid_int16(-32768, i32::MIN, 31), 16384);
-            for x in [1i16, 300, 32767] {
-                assert!(int16x8::sigmoid_int16(x, multiplier, shift) >= 16384);
-                assert!(int16x8::sigmoid_int16(-x, multiplier, shift) <= 16384);
-                assert!(int16x8::tanh_int16(x, multiplier, shift) >= 0);
-                assert!(int16x8::tanh_int16(-x, multiplier, shift) <= 0);
+}
+
+/// The int16 sigmoid and tanh are those of `x * multiplier >> shift`, where 1 is
+/// 2^9 * 24 steps, for any multiplier, and any shift taken into `0..=31`.
+#[test]
+fn sigmoid_and_tanh_multipliers() {
+    let multipliers = [
+        i32::MIN,
+        -i32::MAX,
+        -32768,
+        -1,
+        0,
+        1,
+        32767,
+        32768,
+        49152,
+        65535,
+        65536,
+        1 << 30,
+        i32::MAX,
+    ];
+    for multiplier in multipliers {
+        for shift in [i32::MIN, -1, 0, 1, 30, 31, 32, i32::MAX] {
+            let down = 0.5f64.powi(shift.clamp(0, 31));
+            for x in [-32768i16, -32767, -100, -1, 0, 1, 100, 32766, 32767] {
+                let real = f64::from(x) * f64::from(multiplier) * down / 12288.0;
+                // 6 steps: the table's error and the input's rounding.
+                let near = |y: i16, want: f64| (f64::from(y) - want * 32768.0).abs() <= 6.0;
+                let sigmoid = int16x8::sigmoid_int16(x, multiplier, shift);
+                let tanh = int16x8::tanh_int16(x, multiplier, shift);
+                assert!(
+                    near(sigmoid, 1.0 / (1.0 + (-real).exp())) && near(tanh, real.tanh()),
+                    "{x} {multiplier} {shift}: {sigmoid} {tanh}"
+                );
             }
         }
     }

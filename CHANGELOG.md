@@ -16,6 +16,18 @@ break the API).
   gives every value the same share (in `int8::QSoftmax` every value within
   `diff_min` of the maximum). The builders and the importers never make such
   parameters, and the results for all others are unchanged.
+- `int16x8::sigmoid_int16` and `tanh_int16` with a multiplier above 32,767, which
+  `calibration::build_sigmoid_int16_params`, `build_tanh_int16_params` and the
+  TFLite importer give for an input scale above about 2.67. The multiplier was
+  limited to 32,767, so the results were wrong: with a scale of 4 the sigmoid of
+  the input 1 came out as 0.935, not 0.982. So a 16x8 model with such an input to
+  a sigmoid or tanh did not match TFLite Micro. Any multiplier gives the exact
+  result now, also above a scale of about 5.3, where TFLite Micro's own product
+  overflows, as in tinymind (C++) since its commit `76e5c66`. Results with
+  multipliers from 0 to 32,767 are unchanged.
+- `int16x8::calibration::build_sigmoid_int16_params` and
+  `build_tanh_int16_params` with an infinite scale overflowed: a panic in a debug
+  build.
 
 ## [0.6.1] - 2026-12-26
 

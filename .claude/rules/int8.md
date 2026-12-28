@@ -915,16 +915,21 @@ extract-luts.py's new `sigmoid16()`), and `QSoftmax::forward_micro` (a
 method, not a new type or a table field: same parameters, and a field would
 break struct literals; both forms share an `#[inline(always)]`
 `forward_with(.., reciprocal_table)`; `RECIPROCAL_MICRO` extracted with the
-other two). Outside TFLM's domain (multiplier 1..=32767, shift 0..=30) the
-product wraps and the shift is clamped to 0..=31 (C++ UB). Builders behind
+other two). Any multiplier gives the exact
+result and the shift is clamped to 0..=31 since tinymind #444 (2026-12-27; found
+from the conditions of rattle's sequence LSTM proof). Before, the multiplier was
+clamped to i16, which was wrong for the builders' own values from an input scale
+of 2.67 up (TFLM's i32 product holds up to 5.33). Multipliers past 32767 go to
+`sigmoid_int16_input_wide`, out of line, so the usual path stays 32-bit. Builders behind
 `std`: `build_sigmoid_int16_params` / `build_tanh_int16_params` (TFLite's
 CheckedLog2 in f32 with `ln`, then the f64 doubling loop),
 `build_sigmoid_int16_table` (f64 exp), `build_softmax_micro_luts`
 (`populate_tflite_lut_f32`, expf). Checked by `tests/int16_micro_sweep.rs`
-(golden from `scripts/cpp/int16_micro_sweep.cpp`, 766 lines, which includes
+(golden from `scripts/cpp/int16_micro_sweep.cpp`, 900 lines, the last 134 the
+#444 cases, which includes
 tinymind's `unit_test/quantization/qint16_micro_golden.hpp` and prints its
 inputs; the test reads them back and asserts the golden says the C++ matched
-TFLM): every int16 input at 22 parameter pairs (hash + 16 samples), 64
+TFLM): every int16 input at 82 parameter pairs (hash + 16 samples), 78
 scales' parameters, 8 TFLM activation cases, 3 TFLM softmax cases (which hit
 reciprocal entries 160/294: TFLite tables miss 11/14/11 outputs), 120 random
 rows. The built softmax tables are not hashed in the golden (expf differs
@@ -933,7 +938,7 @@ after glibc 2.41); the unit tests compare our builders with our constants
 tanh rounding term, micro using TFLite's table, input not rounded, index
 off past 60000, tanh pot shift 0. `<` for `<=` in the parameter loop is
 equivalent (m = 16383.5 needs a scale of 32767 / (3 * 2^k)). Kani
-`sigmoid_tanh_int16_never_panic` (any input and parameters; in domain
+`sigmoid_tanh_int16_never_panic` (any input and parameters:
 sigmoid >= 0, tanh >= -32767) and `softmax16_micro_never_panics` (7.6 s
 together); panic-never calls all three; a planted `table[index]` fails both.
 Not on the device sweeps (host test only).

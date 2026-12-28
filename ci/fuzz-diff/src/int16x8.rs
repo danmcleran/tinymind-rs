@@ -10,8 +10,8 @@
 //! C++ contract: raw multipliers, shifts over -128..=127 plus `i32::MIN` and
 //! `i32::MAX`, biases and time weights over their whole range, inputs not
 //! narrowed, and zero points of any `i32` where the field is one. (The
-//! softmax parameters are raw in both.) The C++ is undefined there;
-//! the Rust must wrap or saturate and never panic (this crate builds with
+//! parameters of the softmax, the sigmoid and tanh are raw in both.) The C++
+//! is undefined there; the Rust must wrap or saturate and never panic (this crate builds with
 //! overflow checks on and `panic = "abort"`). `QAdd` runs `forward`,
 //! `forward_in_place` or `forward_in_place_b` as a byte picks, all of which
 //! the C++'s `forward` must match.
@@ -420,7 +420,7 @@ fn lut(r: &mut Reader, _: Mode, d: &mut Digest) {
     }
 }
 
-fn activations(r: &mut Reader, mode: Mode, d: &mut Digest) {
+fn activations(r: &mut Reader, _: Mode, d: &mut Digest) {
     let n = usize::from(r.u8() % 64) + 1;
     emit_u32(d, n as u32);
     for _ in 0..n {
@@ -428,10 +428,7 @@ fn activations(r: &mut Reader, mode: Mode, d: &mut Digest) {
         let x = r.i16();
         let m = r.u32();
         let s = r.u8();
-        let (multiplier, shift) = match mode {
-            Mode::Contract => (i32::from(m as i16).max(-32767), i32::from(s % 31)),
-            Mode::Wide => (m as i32, wide_shift(s)),
-        };
+        let (multiplier, shift) = (m as i32, wide_shift(s));
         let y = if kind & 1 != 0 {
             tanh_int16(x, multiplier, shift)
         } else {
@@ -510,10 +507,7 @@ fn lstm<const I: usize, const H: usize>(r: &mut Reader, mode: Mode, d: &mut Dige
     let (im, is) = pair();
     let (tm, ts) = pair();
     let (om, os) = pair();
-    let (cell_tanh_multiplier, cell_tanh_shift) = match mode {
-        Mode::Contract => (i32::from(tm as i16).max(-32767), i32::from(ts % 31)),
-        Mode::Wide => (tm as i32, wide_shift(ts)),
-    };
+    let (cell_tanh_multiplier, cell_tanh_shift) = (tm as i32, wide_shift(ts));
     let layer = QLstmSequence::<I, H> {
         input_weights: &wx,
         recurrent_weights: &wh,

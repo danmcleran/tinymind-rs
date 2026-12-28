@@ -45,13 +45,12 @@
  *   - QAdd: left shift % 16, with both zero points 0 at 15 (TFLite's int16
  *     ADD), so (q - zp) << left_shift stays within 2^30; input shifts 0 to
  *     31 (scaled inputs no larger than shifted ones, so their sum fits).
- *   - Sigmoid and tanh: multiplier an int16 other than -32768, shift 0 to 30
- *     (x * multiplier plus the rounding term fits int32).
+ *   - Sigmoid and tanh, the LSTM's rescale of its cell state for tanh too: any
+ *     multiplier and shift (defined since tinymind (C++) #444).
  *   - Both softmax layers: any multiplier, shift and radius (what lies outside
  *     their ranges is limited, defined since tinymind (C++) #435 and #442).
- *   - LSTM: any biases, and every shift but the tanh rescale's -31 to 31 (a
- *     sum past int32 is held, defined since tinymind (C++) #433); the cell's
- *     tanh rescale as the sigmoid's.
+ *   - LSTM: any biases, and every other shift -31 to 31 (a sum past int32 is
+ *     held, defined since tinymind (C++) #433).
  *   - SVDF: any state zero point (ignored by an int16 state, the nearest int8
  *     value for an int8 one) and any sum (both defined since tinymind (C++)
  *     #430), and the shifts from -31 to 31 (since #404).
@@ -405,9 +404,8 @@ void activations(ByteReader& br)
         const int16_t x = br.i16();
         const uint32_t m = br.u32();
         const uint8_t s = br.u8();
-        int32_t multiplier = static_cast<int32_t>(static_cast<int16_t>(m & 0xFFFFu));
-        multiplier = (multiplier == -32768) ? -32767 : multiplier;
-        const int32_t shift = static_cast<int32_t>(s % 31u);
+        const int32_t multiplier = static_cast<int32_t>(m);
+        const int32_t shift = wideShift(s);
         const int16_t y = ((kind & 1u) != 0u) ? tinymind::qTanhInt16(x, multiplier, shift)
                                               : tinymind::qSigmoidInt16(x, multiplier, shift);
         emit16(&y, 1);
@@ -503,9 +501,8 @@ void lstm(ByteReader& br)
     {
         const uint32_t m = br.u32();
         const uint8_t s = br.u8();
-        const int32_t mt = static_cast<int32_t>(static_cast<int16_t>(m & 0xFFFFu));
-        layer.cell_tanh_multiplier = (mt == -32768) ? -32767 : mt;
-        layer.cell_tanh_shift = static_cast<int32_t>(s % 31u);
+        layer.cell_tanh_multiplier = static_cast<int32_t>(m);
+        layer.cell_tanh_shift = wideShift(s);
     }
     {
         const uint32_t m = br.u32();
