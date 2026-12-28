@@ -549,7 +549,7 @@ fn most_bands(rng: &mut Rng, out: &mut String) {
 
 fn sums16(rng: &mut Rng, cases: usize, out: &mut String) {
     for c in 0..cases {
-        let mut multiplier = |rng: &mut Rng| match rng.draw(2) {
+        let multiplier = |rng: &mut Rng| match rng.draw(2) {
             0 => rng.range(1 << 30, i32::MAX - 1),
             _ => rng.i32(),
         };
