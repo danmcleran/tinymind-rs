@@ -24,7 +24,7 @@ use tinymind::int8::{
     QAdd, QAddBroadcast, QBandEnergies, QEmbedding, QLogMelSpectrogram, QMelWorkspace, QMfcc,
     QSoftmax, QSub, QSubBroadcast, Requantizer, multiply_by_quantized_multiplier,
 };
-use tinymind::int16x8::{QSoftmax as QSoftmax16, Requantizer32};
+use tinymind::int16x8::{QAdd as QAdd16, QSoftmax as QSoftmax16, Requantizer32};
 use tinymind::{Q8_8, Q16_16, QFormat};
 
 struct Rng(u32);
@@ -547,6 +547,54 @@ fn most_bands(rng: &mut Rng, out: &mut String) {
     }
 }
 
+fn sums16(rng: &mut Rng, cases: usize, out: &mut String) {
+    for c in 0..cases {
+        let multiplier = |rng: &mut Rng| match rng.draw(2) {
+            0 => rng.range(1 << 30, i32::MAX - 1),
+            _ => rng.i32(),
+        };
+        let input_a_zero_point = rng.range(-32768, 32767) as i16;
+        let input_b_zero_point = rng.range(-32768, 32767) as i16;
+        let left_shift = match rng.draw(2) {
+            0 => rng.range(14, 18),
+            _ => rng.shift(),
+        };
+        let (ma, sa) = (multiplier(rng), rng.range(-3, 3));
+        let (mb, sb) = (multiplier(rng), rng.range(-3, 3));
+        let layer = QAdd16 {
+            input_a_zero_point,
+            input_b_zero_point,
+            left_shift,
+            input_a_multiplier: ma,
+            input_a_shift: sa,
+            input_b_multiplier: mb,
+            input_b_shift: sb,
+            output_requantizer: Requantizer32 {
+                multiplier: rng.range(1 << 30, i32::MAX - 1),
+                shift: rng.range(14, 17),
+                zero_point: 0,
+                qmin: -32768,
+                qmax: 32767,
+            },
+        };
+        let (mut a, mut b, mut y) = ([0i16; 64], [0i16; 64], [0i16; 64]);
+        for (a, b) in a.iter_mut().zip(&mut b) {
+            *a = rng.range(-32768, 32767) as i16;
+            *b = rng.range(-32768, 32767) as i16;
+        }
+        layer.forward(&a, &b, &mut y);
+        let hash = y.iter().fold(0x811C_9DC5u32, |h, &v| {
+            (h ^ u32::from(v as u16)).wrapping_mul(16_777_619)
+        });
+        writeln!(
+            out,
+            "sum16 {c} ls={left_shift} a={ma},{sa} b={mb},{sb} out={},{},{},{} hash=0x{hash:08X}",
+            y[0], y[1], y[2], y[3]
+        )
+        .unwrap();
+    }
+}
+
 #[test]
 fn stated_limits_sweep_matches_cpp() {
     let mut rng = Rng(0x1141_7501);
@@ -567,6 +615,7 @@ fn stated_limits_sweep_matches_cpp() {
     hz_edges::<64>(&mut out);
     hz_edges::<262144>(&mut out);
     most_bands(&mut rng, &mut out);
+    sums16(&mut rng, 400, &mut out);
 
     let golden = include_str!("golden/stated_limits/stdout.txt");
     let differ: Vec<String> = out

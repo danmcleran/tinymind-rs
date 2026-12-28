@@ -142,11 +142,12 @@ pub struct Palette<'a, const BITS: usize, const PACKED: usize> {
 }
 
 impl<const BITS: usize, const PACKED: usize> Palette<'_, BITS, PACKED> {
-    /// The first entry of output channel `channel`'s table.
+    /// The first entry of output channel `channel`'s table. Saturating, so
+    /// that a table past the end of `values` stays past it.
     #[inline]
     fn table(&self, channel: usize) -> usize {
         if self.per_channel {
-            channel.wrapping_mul(self.table_stride)
+            channel.saturating_mul(self.table_stride)
         } else {
             0
         }
@@ -157,7 +158,7 @@ impl<const BITS: usize, const PACKED: usize> Palette<'_, BITS, PACKED> {
     fn weight(&self, channel: usize, k: usize) -> i8 {
         let index = self
             .table(channel)
-            .wrapping_add(index_at(self.indices, BITS, k));
+            .saturating_add(index_at(self.indices, BITS, k));
         self.values.get(index).copied().unwrap_or(0)
     }
 
@@ -671,6 +672,25 @@ mod tests {
         fn next(&mut self) -> u32 {
             self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             self.0 >> 8
+        }
+    }
+
+    /// A table past the end of `values` reads 0, however large the stride:
+    /// the wrapped product gave channel 2 table 0.
+    #[test]
+    fn table_past_the_end_reads_zero() {
+        let palette: Palette<'_, 1, 1> = Palette {
+            indices: &[0b0100_0000],
+            values: &[3, 4],
+            table_stride: 1 << (usize::BITS - 1),
+            per_channel: true,
+        };
+        assert_eq!((palette.weight(0, 0), palette.weight(0, 1)), (3, 4));
+        for channel in 1..5 {
+            assert_eq!(palette.weight(channel, 0), 0);
+            let mut run = [9i8; 2];
+            palette.decode(channel, 0, &mut run);
+            assert_eq!(run, [0, 0]);
         }
     }
 

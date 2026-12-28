@@ -843,8 +843,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   the integer holds.
 - `tests/stated_limits_sweep.rs` checks the layers against tinymind (C++)'s on
   what they once asked their callers to avoid: token ids outside an
-  embedding's vocabulary, additions and subtractions with any shift and
-  multiplier, the int8 softmax with any multiplier, shift, radius and input
+  embedding's vocabulary, int8 additions and subtractions and int16 additions
+  with any shift and multiplier, the int8 softmax with any multiplier, shift, radius and input
   scale, the int16 softmax with any multiplier and shift, requantizers with
   any shift and multiplier, output zero points and bounds that `i8` cannot
   hold, in the requantizer builders, `quantize` and the bridges, frequency

@@ -15,7 +15,7 @@
 pub struct GlibcRand {
     /// Ring buffer holding the last 34 words of the `r[]` sequence.
     ring: [u32; 34],
-    /// Index of the next word to produce, counted from the start of `r[]`.
+    /// Where in the ring the next word goes.
     pos: usize,
 }
 
@@ -42,7 +42,7 @@ impl GlibcRand {
 
         let mut rng = Self {
             ring: r.map(|w| w as u32),
-            pos: 34,
+            pos: 0,
         };
         // glibc discards the first 310 outputs (10 * the degree, 31).
         for _ in 0..310 {
@@ -58,9 +58,11 @@ impl GlibcRand {
 
     fn step(&mut self) -> u32 {
         let i = self.pos;
-        let word = self.ring[(i - 31) % 34].wrapping_add(self.ring[(i - 3) % 34]);
+        // 31 and 3 places back in a ring of 34.
+        let word = self.ring[(i + 3) % 34].wrapping_add(self.ring[(i + 31) % 34]);
         self.ring[i % 34] = word;
-        self.pos += 1;
+        // Kept below 34: a running count would overflow a 32-bit usize.
+        self.pos = (i + 1) % 34;
         word
     }
 }
@@ -68,6 +70,17 @@ impl GlibcRand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The place in the ring stays in the ring, so no number of draws can
+    /// overflow it.
+    #[test]
+    fn position_stays_in_the_ring() {
+        let mut rng = GlibcRand::new(7);
+        for _ in 0..1000 {
+            rng.next_i32();
+            assert!(rng.pos < rng.ring.len());
+        }
+    }
 
     #[test]
     fn matches_glibc_seed_1() {
