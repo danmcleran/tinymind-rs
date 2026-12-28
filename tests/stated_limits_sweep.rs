@@ -3,7 +3,8 @@
 // any left shift, multiplier and input left shift, the int8 softmax with any
 // shift, any radius and any input scale, requantizers with any shift, the
 // int8 and int16 softmax with any multiplier, shift and radius, and output
-// zero points and bounds that `i8` cannot hold.
+// zero points and bounds that `i8` cannot hold; then frequency bands past the
+// last bin, band tables that do not exist, and MFCCs of the most bands.
 // tests/golden/stated_limits/stdout.txt is the output of
 // scripts/cpp/stated_limits_sweep.cpp, which draws the same inputs from the
 // same generator, in the same order; scripts/compare-with-cpp.sh rebuilds it
@@ -15,12 +16,13 @@ use std::fmt::Write as _;
 
 use tinymind::int8::bridge::{affine_quantize, qvalue_to_affine, qvalue_to_affine_int};
 use tinymind::int8::calibration::{
+    build_band_edges_from_hz, build_fft_twiddles, build_log_spaced_band_edges,
     build_mul_requantizer, build_qvalue_to_affine_int_params, build_requantizer, build_rescaler,
     build_softmax, quantize,
 };
 use tinymind::int8::{
-    QAdd, QAddBroadcast, QEmbedding, QSoftmax, QSub, QSubBroadcast, Requantizer,
-    multiply_by_quantized_multiplier,
+    QAdd, QAddBroadcast, QBandEnergies, QEmbedding, QLogMelSpectrogram, QMelWorkspace, QMfcc,
+    QSoftmax, QSub, QSubBroadcast, Requantizer, multiply_by_quantized_multiplier,
 };
 use tinymind::int16x8::{QSoftmax as QSoftmax16, Requantizer32};
 use tinymind::{Q8_8, Q16_16, QFormat};
@@ -70,6 +72,16 @@ impl Rng {
             0 => self.i32(),
             1 => self.range(-300, 300),
             _ => ENDS[self.draw(10) as usize],
+        }
+    }
+    /// A bin number: on the spectrum of 64 samples (0 to 32), just past it, or
+    /// any.
+    fn bin(&mut self) -> u16 {
+        match self.draw(4) {
+            0 => self.draw(65536) as u16,
+            1 => self.range(30, 36) as u16,
+            2 => 65535,
+            _ => self.draw(33) as u16,
         }
     }
     fn requantizer(&mut self) -> Requantizer {
@@ -427,6 +439,114 @@ fn output_bounds(rng: &mut Rng, cases: usize, out: &mut String) {
     }
 }
 
+fn list(values: &[impl std::fmt::Display]) -> String {
+    let words: Vec<String> = values.iter().map(|v| v.to_string()).collect();
+    words.join(",")
+}
+
+fn bands_past_the_spectrum(rng: &mut Rng, cases: usize, out: &mut String) {
+    let (cos, sin) = build_fft_twiddles::<64, 32>();
+    let mut workspace = QMelWorkspace::<64, 33>::new();
+    for c in 0..cases {
+        let (mut window, mut frame) = ([0i16; 64], [0i16; 64]);
+        for (w, x) in window.iter_mut().zip(&mut frame) {
+            *w = rng.range(-32768, 32767) as i16;
+            *x = rng.range(-32768, 32767) as i16;
+        }
+        let weights: Vec<u16> = (0..1600).map(|_| rng.draw(65536) as u16).collect();
+        let (mut start, mut length, mut mel_length) = ([0; 4], [0; 4], [0; 4]);
+        for m in 0..4 {
+            start[m] = rng.bin();
+            length[m] = rng.bin();
+            let most = if rng.draw(2) == 0 { 401 } else { 6 };
+            mel_length[m] = rng.draw(most) as u16;
+        }
+        let (first_bin, last_bin) = (rng.bin(), rng.bin());
+        let bands: QBandEnergies<'_, 64, 32, 4> = QBandEnergies {
+            window: &window,
+            twiddle_cos: &cos,
+            twiddle_sin: &sin,
+            band_start: &start,
+            band_length: &length,
+            first_bin,
+            last_bin,
+            log_floor: -30000,
+        };
+        let mut energy = [0i16; 4];
+        let summary = bands.forward(&frame, &mut energy, &mut workspace);
+        write!(
+            out,
+            "bins {c} start={} length={} range={first_bin},{last_bin} bands={} summary={},{},{}",
+            list(&start),
+            list(&length),
+            list(&energy),
+            summary.broadband,
+            summary.peak_bin,
+            summary.centroid
+        )
+        .unwrap();
+        let mel: QLogMelSpectrogram<'_, 64, 32, 4> = QLogMelSpectrogram {
+            window: &window,
+            twiddle_cos: &cos,
+            twiddle_sin: &sin,
+            band_start: &start,
+            band_length: &mel_length,
+            weights: &weights,
+            preemphasis: 0,
+            log_floor: -30000,
+        };
+        mel.forward(&frame, 0, &mut energy, &mut workspace);
+        writeln!(out, " mel={}", list(&energy)).unwrap();
+    }
+}
+
+fn log_edges<const EDGES: usize>(rng: &mut Rng, cases: usize, out: &mut String) {
+    for c in 0..cases {
+        let small = rng.draw(2) == 0;
+        let first = rng.draw(if small { 8 } else { 65536 });
+        let end = match small {
+            true => rng.draw(48),
+            false if rng.draw(4) == 0 => 65535,
+            false => rng.draw(65536),
+        };
+        let edges = build_log_spaced_band_edges::<EDGES>(first as u16, end as u16)
+            .map_or("none".into(), |edges| list(&edges) + ",");
+        let bands = EDGES - 1;
+        writeln!(
+            out,
+            "log {c} bands={bands} bins={first},{end} edges={edges}"
+        )
+        .unwrap();
+    }
+}
+
+fn hz_edges<const N: usize>(out: &mut String) {
+    let (inf, nan) = (f64::INFINITY, f64::NAN);
+    let hz = [0.0, -0.0, 1.0, -1.0, 65535.0, 1e300, inf, -inf, nan];
+    let rates = [0.0, 1.0, -1.0, 262144.0, 1e-300, inf, -inf, nan];
+    for (r, rate) in rates.into_iter().enumerate() {
+        let edges = build_band_edges_from_hz::<N, 9>(rate, &hz);
+        writeln!(out, "hz {N} rate={r} edges={},", list(&edges)).unwrap();
+    }
+}
+
+fn most_bands(rng: &mut Rng, out: &mut String) {
+    let (mut dct, mut log_mel) = ([[0i16; 65535]], [0i16; 65535]);
+    for c in 0..4 {
+        for (d, v) in dct[0].iter_mut().zip(&mut log_mel) {
+            let mut value = || match c {
+                0 => i16::MIN,
+                1 => rng.range(-32768, -32000) as i16,
+                _ => rng.range(-32768, 32767) as i16,
+            };
+            (*d, *v) = (value(), value());
+        }
+        let mut y = [0];
+        QMfcc { dct: &dct }.forward(&log_mel, &mut y);
+        writeln!(out, "mfcc {c} {}", y[0]).unwrap();
+    }
+}
+
 #[test]
 fn stated_limits_sweep_matches_cpp() {
     let mut rng = Rng(0x1141_7501);
@@ -440,6 +560,13 @@ fn stated_limits_sweep_matches_cpp() {
     requantizers(&mut rng, 200, &mut out);
     softmax_any(&mut rng, 300, &mut out);
     output_bounds(&mut rng, 300, &mut out);
+    bands_past_the_spectrum(&mut rng, 200, &mut out);
+    log_edges::<2>(&mut rng, 40, &mut out);
+    log_edges::<5>(&mut rng, 60, &mut out);
+    log_edges::<34>(&mut rng, 60, &mut out);
+    hz_edges::<64>(&mut out);
+    hz_edges::<262144>(&mut out);
+    most_bands(&mut rng, &mut out);
 
     let golden = include_str!("golden/stated_limits/stdout.txt");
     let differ: Vec<String> = out

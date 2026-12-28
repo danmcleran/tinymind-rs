@@ -159,7 +159,8 @@ pub struct QLogMelSpectrogram<
     pub twiddle_cos: &'a [i16; HALF],
     /// `sin(-2πk/N)` in Q1.15 (`build_fft_twiddles`).
     pub twiddle_sin: &'a [i16; HALF],
-    /// The first FFT bin of each band.
+    /// The first FFT bin of each band. Bins past the last one, `N / 2`, count
+    /// as 0.
     pub band_start: &'a [u16; BANDS],
     /// How many bins each band covers.
     pub band_length: &'a [u16; BANDS],
@@ -280,6 +281,9 @@ impl<const N: usize, const HALF: usize, const BANDS: usize, const LOG_FRAC_BITS:
 /// `calibration::build_dct_matrix` builds the table (torchaudio's `create_dct`
 /// with `norm="ortho"`).
 ///
+/// At most 65,535 bands, whose sum an `i32` coefficient always holds; more do
+/// not compile.
+///
 /// ```
 /// use tinymind::int8::QMfcc;
 ///
@@ -288,6 +292,14 @@ impl<const N: usize, const HALF: usize, const BANDS: usize, const LOG_FRAC_BITS:
 /// let mut out = [0i32; 1];
 /// mfcc.forward(&[256, 256], &mut out);
 /// assert_eq!(out, [362]); // 512 / sqrt(2) = 362.04
+/// ```
+///
+/// ```compile_fail
+/// use tinymind::int8::QMfcc;
+///
+/// static DCT: [[i16; 65_536]; 1] = [[0; 65_536]];
+/// let mfcc: QMfcc<'_, 65_536, 1> = QMfcc { dct: &DCT };
+/// mfcc.forward(&[0; 65_536], &mut [0]);
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QMfcc<'a, const BANDS: usize, const COEFFS: usize> {
@@ -298,7 +310,14 @@ pub struct QMfcc<'a, const BANDS: usize, const COEFFS: usize> {
 impl<const BANDS: usize, const COEFFS: usize> QMfcc<'_, BANDS, COEFFS> {
     /// The `COEFFS` MFCCs of `log_mel` into `mfcc`, rounded to nearest.
     pub fn forward(&self, log_mel: &[i16; BANDS], mfcc: &mut [i32; COEFFS]) {
-        const { assert!(COEFFS > 0 && COEFFS <= BANDS, "1 to BANDS coefficients") };
+        const {
+            assert!(COEFFS > 0 && COEFFS <= BANDS, "1 to BANDS coefficients");
+            // Each product is at most 2^30: 65,536 of them can round to 2^31.
+            assert!(
+                BANDS <= 65535,
+                "an i32 coefficient cannot hold the sum over this many bands"
+            );
+        };
         for (out, row) in mfcc.iter_mut().zip(self.dct) {
             let mut acc = 0i64;
             for (&d, &v) in row.iter().zip(log_mel) {

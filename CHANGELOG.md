@@ -36,6 +36,13 @@ break the API).
   `build_mul_requantizer` and `build_add` cut the bounds and zero points the same
   way, so a `qmax` of 255 was stored as -1; each is now the nearest value that
   `i8` holds. Results for bounds and zero points within `i8` are unchanged.
+- `int8::QMfcc` with 65,536 bands or more no longer compiles: the largest sum
+  over that many does not fit the `i32` coefficient, which wrapped. The same
+  limit as in tinymind (C++) since its commit `5fd3d75`.
+- `log_spaced_band_edges` in `tools/features/tinymind_features.py` raises a
+  `ValueError` for bands that do not exist (none, more than there are bins, a
+  first bin of 0, an end bin above 65,535). It gave edges out of order for some of
+  them. `calibration::build_log_spaced_band_edges` returned `None` already.
 
 ## [0.6.1] - 2026-12-26
 
