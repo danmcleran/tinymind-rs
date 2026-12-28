@@ -335,6 +335,57 @@ fn sweep() -> String {
     random_softmax::<4>(&mut out, &mut rng, 40);
     random_softmax::<10>(&mut out, &mut rng, 40);
     random_softmax::<33>(&mut out, &mut rng, 40);
+
+    let any_scales = [
+        1,
+        0x0DA2_4260,
+        2.5f32.to_bits(),
+        2.7f32.to_bits(),
+        4f32.to_bits(),
+        5.25f32.to_bits(),
+        5.5f32.to_bits(),
+        174_763f32.to_bits(),
+        0x7F61_B1E6,
+        f32::INFINITY.to_bits(),
+        0,
+        (-1f32).to_bits(),
+        f32::NEG_INFINITY.to_bits(),
+        0x7FC0_0000,
+    ];
+    for bits in any_scales {
+        let (sm, ss) = build_sigmoid_int16_params(f32::from_bits(bits));
+        let (tm, ts) = build_tanh_int16_params(f32::from_bits(bits));
+        writeln!(
+            out,
+            "params scale=0x{bits:08X} sigmoid={sm},{ss} tanh={tm},{ts}"
+        )
+        .unwrap();
+        exhaustive(&mut out, "scale", sm, ss);
+    }
+    let any_shifts = [i32::MIN, -1, 0, 1, 8, 16, 24, 30, 31, 32, i32::MAX];
+    let any_multipliers = [
+        i32::MIN,
+        -i32::MAX,
+        -32769,
+        -32768,
+        -1,
+        0,
+        32767,
+        32768,
+        65535,
+        65536,
+        i32::MAX,
+    ];
+    for m in any_multipliers {
+        exhaustive(&mut out, "any", m, any_shifts[rng.pick(11) as usize]);
+        exhaustive(&mut out, "any", m, 31);
+    }
+    for _ in 0..24 {
+        let high = rng.pick(1 << 16);
+        let m = ((high << 16) | rng.pick(1 << 16)) as i32;
+        let m = m >> rng.pick(18);
+        exhaustive(&mut out, "any", m, any_shifts[rng.pick(11) as usize]);
+    }
     out
 }
 

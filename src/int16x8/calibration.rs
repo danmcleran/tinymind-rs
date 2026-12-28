@@ -259,14 +259,18 @@ pub fn build_sigmoid_int16_table() -> [u16; 256] {
 fn checked_log2(x: f32) -> (bool, i32) {
     let x_log2 = x.ln() * (1.0 / 2.0f32.ln());
     let rounded = x_log2.round();
-    ((x_log2 - rounded).abs() < 1e-3, rounded as i32)
+    // The logarithm of 0 or of an infinity is no `i32` (of a NaN it is 0).
+    (
+        (x_log2 - rounded).abs() < 1e-3,
+        rounded.clamp(-1000.0, 1000.0) as i32,
+    )
 }
 
 /// TFLite Micro's int16 LOGISTIC / TANH preparation (C++
 /// `detail::sigmoidInt16Params`): a power-of-two scale whose shift lands in
 /// `0..=max_pot_shift` keeps the exact multiplier `3 << shift`; any other
 /// gets the multiplier that takes the scale to `1 / (3 * 4096)`, doubled
-/// until it exceeds `32767 / 2`.
+/// until it exceeds `32767 / 2` and limited to `i32` (0 for a NaN).
 fn sigmoid_int16_params(input_scale: f32, max_pot_shift: i32) -> (i32, i32) {
     let (pot, log2_rounded) = checked_log2(input_scale);
     let pot_shift = (15 - 3) + log2_rounded;

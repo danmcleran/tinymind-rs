@@ -2617,8 +2617,7 @@ mod int16x8 {
     }
 
     /// TFLite Micro's int16 LOGISTIC and TANH never panic for any input and
-    /// parameters; in TFLite Micro's domain the sigmoid is in [0, 32767] and
-    /// odd inputs give the expected symmetry bounds.
+    /// parameters, the sigmoid is in [0, 32767] and tanh never -32768.
     #[kani::proof]
     fn sigmoid_tanh_int16_never_panic() {
         let x: i16 = kani::any();
@@ -2626,10 +2625,8 @@ mod int16x8 {
         let shift: i32 = kani::any();
         let s = sigmoid_int16(x, multiplier, shift);
         let t = tanh_int16(x, multiplier, shift);
-        if (1..=32767).contains(&multiplier) && (0..=30).contains(&shift) {
-            assert!(s >= 0);
-            assert!(t >= -32767);
-        }
+        assert!(s >= 0);
+        assert!(t >= -32767);
     }
 
     #[kani::proof]

@@ -942,8 +942,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   where their sums pass the ends of the `i32` range.
 - `tests/int16_micro_sweep.rs` checks TFLite Micro's int16 sigmoid and tanh
   (`int16x8::sigmoid_int16`, `tanh_int16`) against tinymind (C++)'s
-  `qSigmoidInt16` and `qTanhInt16` over all 65,536 inputs at 22 parameter
-  pairs and on tinymind (C++)'s TFLite Micro golden, their parameters for 64
+  `qSigmoidInt16` and `qTanhInt16` over all 65,536 inputs at 82 parameter
+  pairs (60 of them with any multiplier and shift, or for scales up to infinity)
+  and on tinymind (C++)'s TFLite Micro golden, their parameters for 78
   input scales, their table's builder, and `QSoftmax::forward_micro` on that
   golden's rows and 120 random ones.
 - `tests/mel_sweep.rs` checks the log-mel spectrogram, the MFCCs and their
