@@ -1924,6 +1924,12 @@ the rest: the borrow checker rules out `QRFFT1D`'s overlapping buffers, states
 and caches have only constructors that start empty, `QArgMax` writes `i8` and
 checks its axis at compile time, and the PINN bridge is not ported. The C++
 before #435 crashes on the sweep's first unknown token.
+Output bounds and zero points past `i8` (tinymind #446, 2026-12-27), same sweep,
+`bounds` lines: `limited_to_i8` in `src/int8/bridge.rs` replaces every `as i8` on
+a caller's `i32` in the bridges and the builders. `build_add` has it too, with no
+C++ counterpart (`buildQAddParams` takes no zero points): `add_builder_bounds` in
+`tests/parameter_limits.rs`. #445 (state-space inputs wider than 16 bits) needs
+nothing here: those layers take `i8`.
 Requantizer shifts past 31 (tinymind #437, 2026-12-26), same sweep, `rq` lines: a
 right shift above 31 gives 0 (it counted as 31: +-1 on large values, 57 of the
 200 lines). The C++ tests a layer's shifts once per `forward`

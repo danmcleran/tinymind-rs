@@ -7,7 +7,7 @@
 //! the host ([`calibration::build_affine_to_qvalue_int_params`] and
 //! [`calibration::build_qvalue_to_affine_int_params`], feature `std`).
 //! Results that leave the target range saturate to it: a Q format's raw
-//! range, or the int8 `qmin..=qmax`. The float bridge goes through `f32`
+//! range, or the int8 `qmin..=qmax` (and `i8` itself). The float bridge goes through `f32`
 //! (no `std` needed), for hosts and cores with a floating-point unit.
 //!
 //! The affine side is `i8` only, and the C++'s fp16 and bf16 bridges are not
@@ -94,10 +94,16 @@ pub(crate) fn saturate_raw<Q: QFormat>(raw: i32) -> Q {
     Q::from_raw_i32(raw)
 }
 
+/// `v`, or the nearest value that `i8` holds (C++ `detail::limitedToStorage`):
+/// for limits and zero points that are passed as `i32`.
+pub(super) fn limited_to_i8(v: i32) -> i8 {
+    v.clamp(-128, 127) as i8
+}
+
 /// A Q-format value onto the int8 grid (C++ `qValueToAffineInt`): the raw
 /// word rescaled, plus the zero point, saturated to `qmin..=qmax` (the C++
-/// clamps low first, then high, so `qmin > qmax` gives `qmax`) and narrowed
-/// to `i8` as the C++ `static_cast` does.
+/// clamps low first, then high, so `qmin > qmax` gives `qmax`) and then to
+/// `i8`.
 pub fn qvalue_to_affine_int<Q: QFormat>(value: Q, params: &QValueToAffineIntParams) -> i8 {
     let scaled = multiply_by_quantized_multiplier(value.raw_i32(), params.multiplier, params.shift);
     let mut q = scaled.saturating_add(params.zero_point);
@@ -107,7 +113,7 @@ pub fn qvalue_to_affine_int<Q: QFormat>(value: Q, params: &QValueToAffineIntPara
     if q > params.qmax {
         q = params.qmax;
     }
-    q as i8
+    limited_to_i8(q)
 }
 
 /// [`affine_to_qvalue_int`] over a buffer (C++ `affineToQValueIntBuffer`);
@@ -162,7 +168,7 @@ pub fn affine_dequantize(q: i8, scale: f32, zero_point: i32) -> f32 {
 
 /// A real number onto the int8 grid (C++ `affineQuantize`): `x * (1 /
 /// scale)` rounded half away from zero, plus the zero point, saturated to
-/// `qmin..=qmax` (low first, then high) and narrowed to `i8`.
+/// `qmin..=qmax` (low first, then high) and then to `i8`.
 pub fn affine_quantize(x: f32, scale: f32, zero_point: i32, qmin: i32, qmax: i32) -> i8 {
     let reciprocal = 1.0 / scale;
     let mut q = round_float_to_int(x * reciprocal).saturating_add(zero_point);
@@ -172,7 +178,7 @@ pub fn affine_quantize(x: f32, scale: f32, zero_point: i32, qmin: i32, qmax: i32
     if q > qmax {
         q = qmax;
     }
-    q as i8
+    limited_to_i8(q)
 }
 
 /// A Q-format value as `f32` (C++ `qValueToFloat`): the raw word times

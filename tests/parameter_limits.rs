@@ -1657,3 +1657,22 @@ fn svdf_i16_state_has_no_zero_point() {
         assert_eq!(run(zero_point), run(0), "zero point {zero_point}");
     }
 }
+
+/// Zero points and bounds of a [`QAdd`] that `i8` cannot hold become the
+/// nearest ones it can.
+#[test]
+#[cfg(feature = "std")]
+fn add_builder_bounds() {
+    let build = |v: i32| calibration::build_add((0.5, v), (0.25, v), (0.75, v), v, v);
+    for v in [i32::MIN, -129, -128, 0, 127, 128, 200, 255, i32::MAX] {
+        let add = build(v);
+        let held = v.clamp(-128, 127) as i8;
+        assert_eq!(
+            (add.input_a_zero_point, add.input_b_zero_point),
+            (held, held)
+        );
+        let r = add.output_requantizer;
+        assert_eq!((r.zero_point, r.qmin, r.qmax), (held, held, held));
+        assert_eq!(add, build(i32::from(held)));
+    }
+}

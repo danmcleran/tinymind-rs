@@ -3977,7 +3977,7 @@ mod bridge {
 
     /// Both integer bridges for one format, every parameter and input
     /// symbolic: neither panics, and the int8 value stays within
-    /// `qmin..=qmax` when that is an ordered int8 range. That the Q value is
+    /// `qmin..=qmax`, each limited to `i8`, when that range is ordered. That the Q value is
     /// clamped, not wrapped, is `saturate_raw_clamps` (with the rescale
     /// spelled out here too, each harness took 240-330 s).
     fn bridges_stay_in_range<Q: QFormat>() {
@@ -3995,8 +3995,9 @@ mod bridge {
             qmax: kani::any(),
         };
         let q = qvalue_to_affine_int(Q::from_raw_i32(kani::any()), &to_i8);
-        if -128 <= to_i8.qmin && to_i8.qmin <= to_i8.qmax && to_i8.qmax <= 127 {
-            assert!(to_i8.qmin <= i32::from(q) && i32::from(q) <= to_i8.qmax);
+        if to_i8.qmin <= to_i8.qmax {
+            let held = |v: i32| v.clamp(-128, 127);
+            assert!(held(to_i8.qmin) <= i32::from(q) && i32::from(q) <= held(to_i8.qmax));
         }
     }
 
