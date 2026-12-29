@@ -6,10 +6,10 @@ nav_order: 2.5
 
 # Proved with Rattle
 
-Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic whose compiler proves programs memory safe, and proves on top of that what most of the functions return. For version 0.6.2:
+Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic whose compiler proves programs memory safe, and proves on top of that what most of the functions return or change. For version 0.6.3:
 
 - **The whole copy is proved memory safe**, the parts of the standard library that it calls included: no input can make it read or write memory that it should not.
-- **About two thirds of the functions have a proved contract on what they return**, for every input that the contract allows, and many layers for any size: the fixed-point arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front ends, decision trees, and the training step of every network.
+- **More than two thirds of the functions have a proved contract on what they return or change**, for every input that the contract allows, and many layers for any size: the fixed-point arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front ends, decision trees, and the training step of every network.
 - **The work on the proofs found twelve faults** that no test, fuzzer or comparison here had found. All are fixed, the last five in 0.6.3.
 
 > The proofs cover a rewritten copy, compiled for x86-64 Linux, and not this crate as rustc compiles it for your target. [What the proofs do not say](#what-the-proofs-do-not-say) has the details, and [what is proved](https://danmcleran.github.io/tinymind-rattle/what-is-proved) on the experiment's own site states every contract.
@@ -33,8 +33,8 @@ Tests check the inputs that someone thought of. A proof covers all of them. [tin
 | Fine-tuning heads | `DenseHead`'s prediction and training step and `PrototypeHead`, for any size (`DenseHead`'s sums for up to 131,071 inputs in Q16.16); the softmax in Q8.8 and Q16.16, up to its class limit, and the output deltas of both losses |
 | Networks | The forward pass and one training step of every network (`MultilayerPerceptron`, `NeuralNetwork` with up to eight layers, `ElmanNetwork`, `LstmNetwork` and `GruNetwork`), with SGD, fixed-point Adam or RMSprop, gradient clipping and weight decay; the predicted class of all of them but `NeuralNetwork`; in the Q formats, the mean squared error that `calculate_error` returns; and that `InferencePerceptron` and `InferenceElman` give the outputs of the networks they were made from (for `InferenceElman`, at every step of a sequence that starts from zeros) |
 | On-device training (`int8::train`) | For any size and every Q format: the deltas handed back, the bias steps and the weight steps of the dense, pointwise, standard and depthwise convolution layers are the exact sums, limited and rounded where the definition says, and so are the deltas of the pools, as long as the deltas that come in lie in the range of their format |
-| Test-time adaptation | The measured statistics and the adapted parameters, in the form of 0.6.2 |
-| Random numbers | glibc's `rand` |
+| Test-time adaptation | The running statistics and the adapted parameters, to the last bit of their definitions, for the three layers that it takes and any size; the measured variance is within 2/256 of the exact one, unless it is too large for an `i64` and held at `i64::MAX`; observing a frame and adapting never panic, for every size that compiles and fits the address space (not that adapting makes a network's answers better) |
+| Random numbers | glibc's `rand`, for any number of draws; the choice that `ScheduledSampling` makes, for a schedule of any length |
 
 Two notes on the table:
 
@@ -66,7 +66,7 @@ Most of the twelve came from writing or reading a contract, not from a proof tha
 
 ## What the proofs do not say
 
-- **They are of version 0.6.2.** They do not cover what 0.6.3 changed: the int16 addition, `ScheduledSampling`, test-time adaptation, the position of a palettized table and `GlibcRand`. The contracts there fit the old code: they describe its wrong results as they were, or ask for settings that avoid them.
+- **They are of version 0.6.3.** They do not cover what changes after it, until the copy moves to a later version.
 - **Returning at all is often not covered.** Most contracts say what a function returns if it returns; about a third of them also say that it never panics, or when it does, or that it ends. In that build an overflow in ordinary arithmetic or a bad index stops the program; code that asks for wrapping still wraps. That no panic is reachable in a release build of this crate, where overflow checks are off, is [checked in its CI]({{ site.baseurl }}/equivalence#how-it-is-checked) for the public functions, at the sizes that its test image builds.
 - **Some contracts state only part of a result.**
 - **They cover a copy.** It is compiled by Rattle for x86-64 Linux, not by rustc for your target. Some loops there were rewritten by hand, and nothing proves that the rewrites keep the behaviour; the same unit tests pass on both.
