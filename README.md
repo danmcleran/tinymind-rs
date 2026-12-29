@@ -13,6 +13,28 @@ surface are byte-identical to the C++ output.
 
 Documentation, including the API reference: <https://danmcleran.github.io/tinymind-rs/>
 
+## Proved with Rattle
+
+[tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of
+this library with [Rattle](https://github.com/anthropics/rattle), a
+research-preview verified language from Anthropic whose compiler proves programs
+memory safe. For version 0.6.2:
+
+- **The whole copy is proved memory safe**, for any input.
+- **About two thirds of its functions have a proved contract on what they
+  return**, for every input that the contract allows: the fixed-point
+  arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front
+  ends, decision trees, and the training step of every network. Many layers are
+  proved for any size.
+- **The work on the proofs found twelve faults** that no test, fuzzer or
+  comparison here had found. All are fixed, the last five in 0.6.3.
+
+The proofs cover a rewritten copy, compiled for x86-64 Linux, not this crate as
+rustc compiles it for your target, and nothing here depends on them. Most say what
+a function returns if it returns, not that it never panics; this crate's CI checks
+that by other means. What they cover, what they found and what they do not say:
+<https://danmcleran.github.io/tinymind-rs/rattle>
+
 ## Status
 
 tinymind-rs is a partial port of tinymind (C++), and every ported path is
@@ -1262,14 +1284,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   the exception: it runs nightly, and on a pull request only for a minute when
   the library or the fuzzer change, without blocking the merge.
 
-Separately from these checks, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle),
-builds a rewritten and annotated copy of version 0.6.2 with
-[Rattle](https://github.com/anthropics/rattle), a research-preview verified
-language from Anthropic, and proves what about half of its functions return,
-among them the fixed-point arithmetic and many of the integer layers. The
-proofs cover that copy on x86-64 Linux, not this crate as rustc compiles it,
-and nothing here depends on them; see
-[the equivalence page](https://danmcleran.github.io/tinymind-rs/equivalence).
+Separately from these checks, the tinymind-rattle experiment proves much of a copy
+of the library: see [Proved with Rattle](#proved-with-rattle).
 
 ## License
 
