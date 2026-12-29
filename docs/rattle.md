@@ -6,7 +6,7 @@ nav_order: 2.5
 
 # Proved with Rattle
 
-Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic whose compiler proves programs memory safe, and proves on top of that what the functions return or change. For commit [`69ca8537`](https://github.com/danmcleran/tinymind-rs/commit/69ca8537), which is version 0.7.0 but for [its last change to two builders](#what-the-proofs-do-not-say):
+Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic whose compiler proves programs memory safe, and proves on top of that what the functions return or change. For version 0.7.0:
 
 - **The whole copy is proved memory safe**, the parts of the standard library that it calls included: no input can make it read or write memory that it should not.
 - **99% of the functions, and every public one, have a proved contract on what they return or change**, for every input that the contract allows, and many layers for any size: the fixed-point arithmetic, the int8 and 16x8 layers and the builders of their settings, attention, the FFTs and audio front ends, decision trees, and the training step of every network. That is 1,326 of the copy's 1,336 functions. The number does not say how much each contract says: some state everything about a result, a few only one property.
@@ -71,7 +71,7 @@ Most of the fifteen came from writing or reading a contract, not from a proof th
 
 ## What the proofs do not say
 
-- **They are of commit [`69ca8537`](https://github.com/danmcleran/tinymind-rs/commit/69ca8537).** Version 0.7.0 differs from it in the library only in two builders: `build_mel_filterbank`, which now refuses spectra of more than 65,535 bins and is proved up to that size, and `build_hann_window` for a window of one sample. The proofs do not cover those two changes, or later ones, until the copy moves on.
+- **They are of version 0.7.0.** They do not cover what changes after it, until the copy moves to a later version.
 - **Returning at all is often not covered.** Most contracts say what a function returns if it returns; about a quarter of them also say that it never panics, or when it does, or that it ends. In that build an overflow in ordinary arithmetic or a bad index stops the program; code that asks for wrapping still wraps. That no panic is reachable in a release build of this crate, where overflow checks are off, is [checked in its CI]({{ site.baseurl }}/equivalence#how-it-is-checked) for the public functions, at the sizes that its test image builds.
 - **Some contracts state only part of a result.**
 - **They cover a copy.** It is compiled by Rattle for x86-64 Linux, not by rustc for your target. Some loops there were rewritten by hand, and nothing proves that the rewrites keep the behaviour; the same unit tests pass on both.

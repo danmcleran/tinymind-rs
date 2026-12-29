@@ -18,8 +18,7 @@ Documentation, including the API reference: <https://danmcleran.github.io/tinymi
 [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of
 this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic, and proves what its functions
-return or change. For version 0.7.0, but for its last change to two calibration
-builders:
+return or change. For version 0.7.0:
 
 - **The work on the proofs found fifteen faults** that no test, fuzzer or
   comparison here had found.
