@@ -69,6 +69,26 @@
 //! reproduced bit for bit. The library is `no_std` and allocation-free, like tinymind (C++)'s
 //! freestanding build.
 //!
+//! # How it is checked
+//!
+//! CI checks this code on every change:
+//!
+//! - **Against the C++.** Every ported path is compared bit for bit with
+//!   tinymind (C++)'s own build, calibration included.
+//! - **By proof.** [Kani](https://github.com/model-checking/kani) harnesses prove,
+//!   for every input at the sizes they use, that the fixed-point operations match
+//!   their definitions (division: that it never panics) and that the layers and
+//!   networks never panic.
+//! - **For panics.** A Cortex-M firmware image that calls every public function of
+//!   the `no_std` library links only if no path to a panic is left in it.
+//!
+//! Separately, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle)
+//! proves what most functions of a rewritten copy of version 0.6.3 return or
+//! change, on x86-64 Linux, with the research-preview language Rattle. That work
+//! found twelve faults, all fixed. The calibration builders and the
+//! floating-point optimizers, among others, are proved memory safe only:
+//! [what is proved, and what is not](https://danmcleran.github.io/tinymind-rs/rattle).
+//!
 //! # Features
 //!
 //! - `std`: host-side calibration (`int8::calibration`,

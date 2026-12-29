@@ -17,23 +17,32 @@ Documentation, including the API reference: <https://danmcleran.github.io/tinymi
 
 [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of
 this library with [Rattle](https://github.com/anthropics/rattle), a
-research-preview verified language from Anthropic whose compiler proves programs
-memory safe. For version 0.6.3:
+research-preview verified language from Anthropic, and proves what most of its
+functions return or change. For version 0.6.3:
 
-- **The whole copy is proved memory safe**, for any input.
+- **The work on the proofs found twelve faults** that no test, fuzzer or
+  comparison here had found.
+  [Most need unusual sizes or settings, two do not](https://danmcleran.github.io/tinymind-rs/rattle#what-the-proofs-found).
+  All are fixed, the last five in 0.6.3.
 - **More than four fifths of its functions have a proved contract on what they
   return or change**, for every input that the contract allows: the fixed-point
   arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front
-  ends, decision trees, and the training step of every network. Many layers are
-  proved for any size.
-- **The work on the proofs found twelve faults** that no test, fuzzer or
-  comparison here had found. All are fixed, the last five in 0.6.3.
+  ends, decision trees, SSD detection, and the training step of every network.
+  Many layers are proved for any size. This counts functions, not how much a
+  contract says: some state everything about a result, a few only one property.
+- **Proved memory safe only**, among others: the calibration builders, which turn
+  a model's real-valued ranges into its int8 and 16x8 settings, most conversions
+  from and to floating point, and Adam and RMSprop in `f32` and `f64`. For what
+  these compute, rely on the tests and on the comparison with tinymind (C++).
+- **The whole copy is proved memory safe**, for any input. This crate forbids
+  `unsafe` code, so Rust already ensures most of that.
 
 The proofs cover a rewritten copy, compiled for x86-64 Linux, not this crate as
 rustc compiles it for your target, and nothing here depends on them. Most say what
-a function returns if it returns, not that it never panics; this crate's CI checks
-release builds for panics by other means. What they cover, what they found and what
-they do not say:
+a function returns if it returns, not that it never panics. The checks on the crate
+itself, its own proofs and the search for panics among them, are in
+[How equivalence is proven](#how-equivalence-is-proven). What the Rattle proofs
+cover, what they found and what they do not say:
 <https://danmcleran.github.io/tinymind-rs/rattle>
 
 ## Status

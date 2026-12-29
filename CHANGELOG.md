@@ -7,6 +7,15 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- The crate docs have a section on how the library is checked: the comparison
+  with tinymind (C++), the Kani proofs, the search for panics and the separate
+  Rattle proofs.
+- The README's section on the Rattle proofs is about version 0.6.3, says what is
+  not proved, and says that the share of functions with a contract does not tell
+  how much each contract says.
+
 ## [0.6.3] - 2026-12-28
 
 ### Fixed
