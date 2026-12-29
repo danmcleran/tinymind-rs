@@ -1,0 +1,79 @@
+---
+title: Proved with Rattle
+layout: default
+nav_order: 2.5
+---
+
+# Proved with Rattle
+
+Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic whose compiler proves programs memory safe, and proves on top of that what most of the functions return. For version 0.6.2:
+
+- **The whole copy is proved memory safe**, the parts of the standard library that it calls included: no input can make it read or write memory that it should not.
+- **About two thirds of the functions have a proved contract on what they return**, for every input that the contract allows, and many layers for any size: the fixed-point arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front ends, decision trees, and the training step of every network.
+- **The work on the proofs found twelve faults** that no test, fuzzer or comparison here had found. All are fixed, the last five in 0.6.3.
+
+> The proofs cover a rewritten copy, compiled for x86-64 Linux, and not this crate as rustc compiles it for your target. [What the proofs do not say](#what-the-proofs-do-not-say) has the details, and [what is proved](https://danmcleran.github.io/tinymind-rattle/what-is-proved) on the experiment's own site states every contract.
+
+1. TOC
+{:toc}
+
+## What is proved
+
+| Area | What the proofs cover |
+|---|---|
+| Fixed point | The Q-format arithmetic and the square root, for any number of fractional bits; `Tanh`, `Sigmoid` and the softmax's exponential, which interpolate between table entries (not that the tables hold the right values); the integer conversions between int8 and the Q formats (`int8::bridge`) |
+| Requantizers | The int8 and int16 ones, for any shift |
+| Int8 layers | Dense, convolution (also with dilation, groups or transposed), pooling, normalization, addition and others, for any size (the average pools up to 2<sup>48</sup> values, far more than any model has); the 4-bit and palettized layers; the token embedding, with what it does for a token outside the vocabulary; the softmax, with each rounding and limit, for any parameters (not how close it is to the true softmax) |
+| 16x8 layers | With 64-bit or 32-bit biases, for any size; the int16 softmax, sigmoid and tanh, for any multiplier and shift, and the interpolated int16 table (not that the tables hold the right values) |
+| Attention | The five int8 self-attention layers (linear, with several heads, softmax, and the causal forms of linear and softmax) and the two cross-attention ones (linear and softmax) |
+| Int8 recurrent and streaming layers | One step of the LSTM (with an int8 or int16 cell state) and GRU cells, for any size, weights and settings (not that the tables hold a sigmoid or tanh); the sequence LSTM, over any number of steps and for any parameters; the SVDF, with its histories; both state-space layers, for any number of channels and steps |
+| Signals and audio | The int8 FFTs, complex and real, to the last bit of their definition, for every length they accept; the log-mel spectrogram, for the same lengths; the MFCCs, for every number of bands that compiles; the band energies with their summary of the spectrum (not how close the logarithm table is to the true logarithm); the micro_speech front end, every step of it, for any settings and samples and every FFT length that is a power of two from 4 on; the statistics of a window of samples in `QTimeStats`, each to nearest, but for the skewness and kurtosis, whose errors before that rounding have proved bounds |
+| After the network | The FOMO decoder, which finds exactly the groups of touching cells of one class and reports the strongest; the anomaly scores and the k-means trainer (not that a score finds what is unusual) |
+| Trees and Q-learning | Decision trees and their ensembles; the Q-learner's best action and its update of a Q value |
+| Fine-tuning heads | `DenseHead`'s prediction and training step and `PrototypeHead`, for any size (`DenseHead`'s sums for up to 131,071 inputs in Q16.16); the softmax in Q8.8 and Q16.16, up to its class limit, and the output deltas of both losses |
+| Networks | The forward pass and one training step of every network (`MultilayerPerceptron`, `NeuralNetwork` with up to eight layers, `ElmanNetwork`, `LstmNetwork` and `GruNetwork`), with SGD, fixed-point Adam or RMSprop, gradient clipping and weight decay; the predicted class of all of them but `NeuralNetwork`; in the Q formats, the mean squared error that `calculate_error` returns; and that `InferencePerceptron` and `InferenceElman` give the outputs of the networks they were made from (for `InferenceElman`, at every step of a sequence that starts from zeros) |
+| On-device training (`int8::train`) | For any size and every Q format: the deltas handed back, the bias steps and the weight steps of the dense, pointwise, standard and depthwise convolution layers are the exact sums, limited and rounded where the definition says, and so are the deltas of the pools, as long as the deltas that come in lie in the range of their format |
+| Test-time adaptation | The measured statistics and the adapted parameters, in the form of 0.6.2 |
+| Random numbers | glibc's `rand` |
+
+Two notes on the table:
+
+- **Sums at the end of their range.** Where a sum stops there, as most do since 0.5.0, that is part of what is proved: a dense, convolution, 4-bit or palettized int8 layer, and a 16x8 layer with 32-bit biases (`int16x8::acc32`, up to 2<sup>40</sup> products in a sum), gives the exact sum plus the bias, held within 32 bits, then rescaled.
+- **Floating point.** The proofs of the networks need no assumption in the Q formats, with `Linear`, `Relu`, `Tanh` or `Sigmoid`. For `f32` and `f64` they assume that the same operands always give the same result.
+
+## What the proofs found
+
+| Fixed in | Fault |
+|---|---|
+| 0.4.9 | The sum of an average pool over a very large window or map could overflow its `i32` and give a wrong average. |
+| 0.4.12 | The fine-tuning head's softmax gave wrong probabilities in a Q format when two logits were further apart than half its range (128 in Q8.8), and training on them moved the weights by wrong amounts. |
+| 0.4.12 | With more than 127 classes in Q8.8, or 32,767 in Q16.16, the sum inside that softmax could wrap. Such a softmax no longer compiles. |
+| 0.5.0 | `PrototypeHead` could pick a far class, since a large squared distance wrapped (in Q8.8 a single difference of 11.4 was enough), and moved a prototype away from an input more than half the format's range apart. |
+| 0.5.0 | In the int8 softmax attention layers a score's sum could wrap with a projection wider than 33,025, and the best match then got the lowest score. |
+| 0.6.2 | `int16x8::sigmoid_int16` and `tanh_int16` gave wrong results for an input scale above about 2.67, because they limited the multiplier to 32,767. |
+| 0.6.2 | The integer conversion from a Q format to int8 cut a result to 8 bits, so with an upper limit above 127, 200 came out as -56. |
+| 0.6.3 | The sum of an int16 addition (`int16x8::QAdd`) could wrap, though only for parameters written by hand. |
+| 0.6.3 | `ScheduledSampling` gave the prediction too often in a schedule of more than `usize::MAX / 1000` steps, which is 4,294,967 on a 32-bit processor. |
+| 0.6.3 | In test-time adaptation the variance of a channel over a frame was 0 if its mean lay 2<sup>20</sup> or more from the value that the code measured from, and could be `i64::MIN` for very large deviations. |
+| 0.6.3 | A palettized layer with a `table_stride` so large that a table's position is past the end of `usize` read an earlier table. |
+| 0.6.3 | `GlibcRand` overflowed its position after about 4.3 billion draws on a 32-bit processor. |
+
+Most of these need unusual sizes or settings. Two do not: the far class of `PrototypeHead`, and the variance of 0 in test-time adaptation, which a layer with 40 inputs can reach.
+
+The proofs also showed that an FFT of more than 2<sup>31</sup> values would leave out its last stages (since 0.5.0 it does not compile), and that a requantizer with a right shift above 31, which only one written by hand can have, gave 1 or -1 where tinymind (C++) gives 0 (0.6.0 gives 0 too).
+
+Most of the twelve came from writing or reading a contract, not from a proof that failed: a contract that holds only for some settings raises the question of what happens for the others. The proofs of 0.6.1 passed with the two faults that 0.6.2 fixes, because one contract left those settings out and the other described the wrong result as it was. A proof shows that the code does what its contract says, not that the contract asks for enough.
+
+## What the proofs do not say
+
+- **They are of version 0.6.2.** They do not cover what 0.6.3 changed: the int16 addition, `ScheduledSampling`, test-time adaptation, the position of a palettized table and `GlibcRand`. The contracts there fit the old code: they describe its wrong results as they were, or ask for settings that avoid them.
+- **Returning at all is often not covered.** Most contracts say what a function returns if it returns; about a third of them also say that it never panics, or when it does, or that it ends. In that build an overflow in ordinary arithmetic or a bad index stops the program; code that asks for wrapping still wraps. That no panic is reachable in a release build of this crate, where overflow checks are off, is [checked in its CI]({{ site.baseurl }}/equivalence#how-it-is-checked) for the public functions, at the sizes that its test image builds.
+- **Some contracts state only part of a result.**
+- **They cover a copy.** It is compiled by Rattle for x86-64 Linux, not by rustc for your target. Some loops there were rewritten by hand, and nothing proves that the rewrites keep the behaviour; the same unit tests pass on both.
+- **The sizes** that this crate checks when it compiles are checked there when the code runs.
+- **Memory safe is not the same as right.** For the functions without a contract, "proved" means only memory safe. This crate forbids `unsafe` code, so rustc already checks most of that.
+- **Some results have no proof yet:** the positional encoding, the detection decoder, the streaming threshold, the drift scores, the entropy and the temporal score of `int8::uncertainty`, the validity check and the readers of a weight blob (its CRC-32 is proved), the validity checks of the trees, Q-learning's random choice of an action and what a `QNetwork` stores, most constructors and the methods that load or draw weights, the calibration builders (`int8::calibration` and `int16x8::calibration`), the `f32` conversions of `int8::bridge`, and the `f32` and `f64` forms of Adam and RMSprop. For some of these, small integer helpers such as square roots and rounded divisions are proved.
+- **Training follows the written formulas.** It is not proved that these are the derivatives of a loss, that training makes a model any better, or that nothing wraps while a head trains.
+- **They rest on Rattle.** Its proofs assume that a [trusted base](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) is correct. It is a research preview, unmaintained and not security audited, and lists known holes of its own. The proofs are not part of this crate's CI, and nothing here depends on them.
+
+This crate has its own proofs too, which do run in its CI on the code as it is: the [Kani harnesses]({{ site.baseurl }}/equivalence#how-it-is-checked). And every ported path is [compared bit for bit with tinymind (C++)]({{ site.baseurl }}/equivalence).

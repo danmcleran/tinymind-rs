@@ -782,4 +782,4 @@ the variance per output grid) and 560 B (the limit loops unrolled into
 first timings that day came from rustc 1.100.0, since the local `stable` was
 behind CI's: run `rustup update stable --no-self-update` before measuring, and
 check `strings <elf> | grep 'rustc version'`. The C++'s H753 figures are of its
-commit 1765d4e.
+commit 4d331b2 (v29.2).

@@ -115,8 +115,11 @@ down that list, findings flow back up.
   above. Don't change either repo's pull requests unless Dan asks.
 - **After a release,** message `rattle` with the tag and what changed in the
   functions it has contracts for (its `docs/what-is-proved.md` lists them). When it
-  has moved to that version, update what README.md, `docs/equivalence.md` and
-  `docs/bit-for-bit.md` say about it.
+  has moved to that version, update what `docs/rattle.md`, README.md ("Proved with
+  Rattle"), `docs/index.md`, `docs/equivalence.md` and `docs/bit-for-bit.md` say about
+  it. Dan wants these proofs up front in the README and on the site (2026-12-28),
+  always with their scope: a rewritten copy, for x86-64, of a named version, and "returns X" is not "never
+  panics". Ask `rattle` to check the text.
 - **A finding from `rattle`:** reproduce it on this crate and check whether tinymind
   has it too. If it does, the fix starts there.
 - **Messages** (`ListAgents`, `SendMessage`) point to a commit, PR or issue, and say
