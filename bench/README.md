@@ -769,6 +769,11 @@ the C++'s at `-O2`: at 3 neither fits the 32 KB of flash (the Q12.20 one by
 Images 31,328 / 27,932 B (C++ 26,980 / 24,800), static RAM 2,712 B (3,040),
 stack 4,700 B.
 
+Version 0.7.0 rounds the `f32` steps to the nearest integer exactly. Measured
+again on 2026-12-29 with it, every hash matches and the `f32` `backward` passes of
+the first two rows take within 0.1% of the cycles above on the F411 and the L031,
+and within 0.8% of those below on the H753 (biases: 32,363).
+
 Each layer checks the size of its deltas, so that a sum that ends past the
 format is held at its end (tinymind (C++) #436 and #440). Against version
 0.5.0, before that check, the Q12.20 `backward` passes take from 8% fewer to
@@ -1411,9 +1416,12 @@ FPU's flags and a move that waits on them: measured as 1,000-step dependent
 chains, that takes 9.0 cycles a step on the M7 and 4.3 on the M4 (a float
 divide 18 and 15, an add 3.0 and 2.2). The generated `quantize_features`
 now takes the rounding's sign from the bits of the value and clamps the
-truncated integer instead, with the same result for every `f32` input
-(checked on the host over all 2^32 of them), and no float comparison: 472
-cycles on the H753, 535 on the F411 and 9,304 on the L031 (was 11,241).
+truncated integer instead, with the same result as the comparisons for
+every `f32` input (checked on the host over all 2^32 of them): 472
+cycles on the H753, 535 on the F411 and 9,304 on the L031 (was 11,241). Since
+0.7.0 it adds the largest value below 0.5 instead of 0.5, which rounds every
+value to the nearest integer; it compiles to as many instructions for the M4 and
+the M7, and has not been timed again.
 
 Small Q8.8 networks gain less (xor 1.42). The M4 and M7 run the same 309
 instructions for xor's `feed_forward`, but they form one dependent chain

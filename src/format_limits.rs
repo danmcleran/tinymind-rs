@@ -1,6 +1,6 @@
 //! Doctests of what does not compile in a format that cannot represent 1.0,
-//! such as Q1.15: the networks, whose bias input is 1.0, the optimizers and
-//! `QLearner`. Each one compiles and runs in Q2.14. In Q1.15 they compiled up
+//! such as Q1.15: networks, whose bias input is 1.0, the derivative of `Relu`, the
+//! fixed-point optimizers and `QLearner`. Each one compiles and runs in Q2.14. In Q1.15 they compiled up
 //! to 0.6.3, with -1.0 in place of 1.0. Compiled for `cargo test --doc` only.
 
 macro_rules! needs_one {
@@ -39,6 +39,12 @@ let n = InferenceElman::<V, Linear, Linear, 1, 1, 1>::new([[v(0)]], [v(0)], [[v(
 assert_eq!(n.feed_forward(&[v(0)], &mut [v(0)]), [v(4096)]);",
     ActivationDerivative: "use tinymind::{Activation, Relu};
 assert_eq!(<Relu as Activation<V>>::derivative(V::from_raw(1)).raw(), 16384);",
+    AdamStep: "use tinymind::{Adam, Linear, MultilayerPerceptron};
+let v = V::from_raw;
+let adam = Adam::new(v(14746), v(16368), v(16));
+let mut n = MultilayerPerceptron::<V, Linear, Linear, 1, 1, 1, Adam<V>>::with_optimizer(|| v(0), adam);
+n.feed_forward(&[v(0)]);
+n.train(&[v(0)]);",
     Learner: "use tinymind::qlearn::{Environment, QLearner};
 struct World;
 impl Environment<2> for World {

@@ -14,7 +14,7 @@ The `iris` example is a port of tinymind (C++)'s [iris example](https://danmcler
 - The 150 samples are shuffled with a fixed seed and split 80/20 into training and test sets. Each feature is z-score normalised with training-set statistics, then divided by 3 to stay well inside Q16.16's range.
 - 30,000 training steps, each on a training sample drawn at random, with SGD and momentum.
 
-ReLU (`max(0, x)`) needs no lookup table, so in this port it works for every value type; its derivative is 1 where the neuron is active and 0 elsewhere.
+ReLU (`max(0, x)`) needs no lookup table, so in this port it works for every value type. Its derivative is 1 where the neuron is active and 0 elsewhere, so it needs a value type that can represent 1 (not Q1.15 or Q1.31).
 
 ## Run it
 
