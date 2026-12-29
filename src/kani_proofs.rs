@@ -3279,7 +3279,9 @@ mod ssm {
 }
 
 mod tta {
-    use crate::int8::tta::{adapt_channel, div_round, scale_q16, shift_round};
+    use crate::int8::tta::{
+        PowerOfTwo, adapt_channel, div_round, mean_and_variance, scale_q16, shift_round,
+    };
     use crate::int8::{
         QPointwiseConv2DPerChannel, QTtaAdapter, QTtaCalibrator, QTtaTargets, Requantizer,
     };
@@ -3325,6 +3327,36 @@ mod tta {
         if 2 * error.abs() == d {
             assert!((r * d).abs() > n.abs());
         }
+    }
+
+    /// A frame's mean and variance, for any sums over 2^0 to 2^31 pixels: no
+    /// step overflows, and the variance is never negative.
+    #[kani::proof]
+    fn mean_and_variance_never_overflow() {
+        let k: u32 = kani::any();
+        kani::assume(k <= 31);
+        let (_, var) = mean_and_variance(kani::any(), kani::any(), kani::any(), PowerOfTwo(k));
+        assert!(var >= 0);
+    }
+
+    /// The same over 3 pixels, a count that is divided by.
+    #[kani::proof]
+    fn mean_and_variance_never_overflow_dividing() {
+        let count = core::num::NonZeroU64::new(3).unwrap();
+        let (_, var) = mean_and_variance(kani::any(), kani::any(), kani::any(), count);
+        assert!(var >= 0);
+    }
+
+    /// Two deviations of the same size and sign have no variance, and the
+    /// mean is theirs, whatever the distance.
+    #[kani::proof]
+    fn equal_deviations_have_no_variance() {
+        let m: u32 = kani::any();
+        let square = u64::from(m) * u64::from(m);
+        let (squares, carry) = square.overflowing_add(square);
+        let sum = 2 * i64::from(m);
+        let (mean, var) = mean_and_variance(sum, squares, u32::from(carry), PowerOfTwo(1));
+        assert_eq!((mean, var), (i64::from(m) * 65536, 0));
     }
 
     /// The adapted scale is 0 exactly for a non-positive target variance and
@@ -3406,6 +3438,9 @@ mod tta {
         tta.observe(&layer, &x);
         tta.update();
         tta.reset();
+        // The targets as the nearest a channel can have.
+        assert!(i32::try_from(tta.mean_q16[0] >> 16).is_ok());
+        assert!(tta.var_q8[0] >= 0);
     }
 }
 

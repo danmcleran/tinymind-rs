@@ -920,8 +920,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   adapted requantizers and biases, and the adapted layer's output every
   frame), and every branch of the channel update (dead channels, both scale
   clamps, renormalized multipliers, shifts past their range, saturated
-  biases, statistics far from the running mean); and all three layers with
-  biases near the ends of the `i32` range.
+  biases, statistics far from the running mean); all three layers with
+  biases near the ends of the `i32` range; and frames with means, variances and
+  targets of every size, up to sums of squares past 2^64.
 - `tests/palette_sweep.rs` checks the palettized layers against
   tinymind (C++)'s `QDensePalettized`, `QConv2DPalettized`,
   `QDepthwiseConv2DPalettized` and `packPaletteIndices`: every index width

@@ -1319,7 +1319,7 @@ limit 30, clamp -30, bias delta sign, bias wrapping, pixel row from OW + 1,
 squared mean truncating, depthwise taps transposed, conv PL for PT,
 calibrator's first center 0, momentum clamp 31, scale num threshold 2^31 and
 mean-square limit 2^54 (each after its case was added: both passed first).
-Equivalent: scale guard `>> 7` (a ratio >= 64 clamps to 8 anyway); squares
+Equivalent then (the statistics were rewritten since, below): scale guard `>> 7` (a ratio >= 64 clamps to 8 anyway); squares
 saturating from 2^31 (with int32 accumulators a deviation >= 2^31 forces the
 mean deviation past 2^20, so the frame variance is 0 either way).
 panic-never `int8_tta()`: three layers, step 2, opaque everything incl.
@@ -1328,7 +1328,32 @@ fails the M0+ link at s. Kani: see verification.md. Functional proofs of
 `div_round` (symbolic 64-bit division, > 10 min) and `sqrt_u64` (u128 spec,
 > 12 min) were dropped: unit test `sqrt_is_the_floor` (every value < 5000,
 edges, 200,000 random values over every bit width) and the sweep cover them.
-No board timings yet (#357's tier1 tta workload; 5b or later).
+Board timings: bench.md.
+**Variance around the frame's own mean** (2026-12-28, tinymind #451/#452,
+`cc0262a`; found by rattle's proofs of 0.6.2). `frame_statistics` squared the
+deviations from `center` and subtracted the squared mean deviation in Q12, which
+gave 0 from a distance of 2^20 on (a calibrator's first center is the bias),
+`i64::MIN` for a mean square past 2^55, and a rounding error of about distance /
+2^12 below that. Now the C++'s `ttaMeanAndVariance`: squares as `u64` plus a carry
+count, moved from 0 to the mean's whole part exactly (`whole * factor`, modulo
+2^64; `wide_quotient` only after a carry), then less `(part / count)^2`. Center
+limited to `i32`, target means too (`limit_mean`, in `new` and `adapt_channel`),
+negative target variances 0, 2^31 samples at most (doctests in `sum_limits.rs`).
+The C++ makes the count a template argument, so divisions by a power of two
+become shifts. Here one copy takes the shift (`PowerOfTwo`) and one divides
+(`NonZeroU64`), chosen in `const`: a copy per output grid, and the limit loops
+unrolled into `new` (964 B in the image's `main`), overflowed the L031's tta image,
+which now has 68 B free. The `onnx_adapt` golden changed too (hashes of variances only; every
+output the same). The sweep grew to 1,166 lines: `statistics` (every size
+of bias, running mean, target and spread) and `rails` (up to 1,024 pixels at both
+ends of `i8`, without which nothing reached the carry count: that plant passed
+until then). Plants, each caught by the sweep, the unit tests or the doctests:
+mean limit off by one or missing in `update`, borrow ignored, carries not counted,
+high product without the low one's carry, limit at 2^54, the rest dropped or
+truncated, the part not subtracted or truncated, center unlimited, negative
+variance kept, count floored, factor without the part, every count taken as a
+power of two, twice the samples. In `rails`, keep the rows short: `vec!` builds
+one row on the test thread's stack.
 
 ## `src/int8/fomo.rs` (re-exported from `int8`): FOMO centroid detection
 
