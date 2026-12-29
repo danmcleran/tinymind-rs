@@ -85,9 +85,8 @@
 //! Separately, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle)
 //! proves what 99% of the functions of a rewritten copy return or change, on
 //! x86-64 Linux, with the research-preview language Rattle. The copy is of version
-//! 0.7.0, but for its last change to two calibration builders. That work found
-//! fifteen faults, all fixed. Some contracts say little, as for int8 training with
-//! floating-point deltas:
+//! 0.7.0. That work found fifteen faults, all fixed. Some contracts say little, as
+//! for int8 training with floating-point deltas:
 //! [what is proved, and what is not](https://danmcleran.github.io/tinymind-rs/rattle).
 //!
 //! # Features
