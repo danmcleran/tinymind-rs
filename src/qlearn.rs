@@ -7,9 +7,11 @@
 //!
 //! The learner keeps a table of Q values, one per (state, action) pair, in
 //! the value type of your choice (`Q16_16`, `Q8_8`, `f32`, `f64`): a 6-state,
-//! 6-action Q16.16 table is 144 bytes. You describe the world through
-//! [`Environment`]: which actions are valid in a state, and a source of random
-//! integers for exploration. The loop that moves through the world is yours:
+//! 6-action Q16.16 table is 144 bytes. The value type must be able to represent
+//! 1.0, the upper limit of the rates, so Q1.15 and Q1.31 do not compile. You
+//! describe the world through [`Environment`]: which actions are valid in a
+//! state, and a source of random integers for exploration. The loop that moves
+//! through the world is yours:
 //! ask the learner for an action, apply it, and report the reward and the new
 //! state.
 //!

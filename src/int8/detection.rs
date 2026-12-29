@@ -212,7 +212,8 @@ fn entry(table: &[f64; 256], v: i8) -> f64 {
 /// column), at most `MAX` detections, the fast (`REGULAR = false`) or
 /// regular form of non-maximum suppression with at most `DPC` per class,
 /// `STRIDE` values per box encoding (at least 4). The sizes are checked at
-/// compile time.
+/// compile time: at most 65,535 anchors and 2^31 classes, and in the regular
+/// form at most 2^32 class scores (`NB * NCB`).
 ///
 /// ```
 /// use tinymind::int8::detection::{QDetectionParams, QDetectionPostProcess, QDetectionScratch, QDetections};

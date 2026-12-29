@@ -66,7 +66,7 @@ place of the C++ header:
 
 * `time_stats`, `BandEnergies` and every table builder against the Rust, bit
   for bit, over noise, tones, impulses, offsets, the int16 rails and constant
-  windows;
+  windows, and Hann windows of 1 to 9 samples;
 * the emitted module compiles without warnings, and its `QBandEnergies` gives
   the mirror's features;
 * `time_stats` against the float definitions (`scipy.stats.skew` and

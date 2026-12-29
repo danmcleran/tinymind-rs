@@ -653,7 +653,8 @@ pub struct QTemporalScores {
 ///
 /// Probabilities are a softmax output as stored (`T` is `i8` or `i16`, with
 /// its zero point); features any layer output of the same type with its
-/// zero point. `C` must be at least 2 (a compile error otherwise).
+/// zero point. `C` must be 2 to 65,536 (a compile error otherwise): the classes
+/// of earlier frames are kept in 16 bits.
 #[derive(Clone, Debug)]
 pub struct QTemporalUncertainty<const C: usize, const F: usize = 0, T: UncertaintyValue = i8> {
     probabilities: [[T; C]; 4],

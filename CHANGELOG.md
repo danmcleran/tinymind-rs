@@ -7,16 +7,19 @@ break the API).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
 ### Fixed
 
-- `int8::bridge::float_to_qvalue`, `float_to_affine` and `affine_to_qvalue_float`,
-  and int8 training with `f32` or `f64` deltas: a value is rounded to the nearest
-  integer, ties away from zero, as documented and as in tinymind (C++) since its
-  #461. The code added 0.5 and dropped the fraction, and that sum is itself
-  rounded: the largest value below 0.5 gave 1, and an odd `f32` between 2^23 and
-  2^24 (an `f64` between 2^52 and 2^53) moved to the next even number. The
-  importers and `tinymind_features.py` had the same fault in `float`; no
-  committed model's integers change.
+- `int8::bridge::float_to_qvalue`, `affine_quantize`, `qvalue_to_affine` and
+  `affine_to_qvalue` (and their `_buffer` forms), and int8 training with `f32` or
+  `f64` deltas: a value is rounded to the nearest integer, ties away from zero, as
+  documented and as in tinymind (C++) since its #461. The code added 0.5 and
+  dropped the fraction, and that sum is itself rounded: the largest value below
+  0.5 gave 1, and an odd `f32` between 2^23 and 2^24 moved to the next even
+  number. The importers and `tinymind_features.py` had the same fault in double
+  precision, where the odd numbers are those between 2^52 and 2^53; no committed
+  model's integers change.
 - The `quantize_features` that the tree importer writes, and its Python reference:
   the same fault, in `f32`, fixed as in tinymind (C++) since its #462. A NaN
   counts as 0 in the reference too. Modules generated before keep the old
@@ -52,9 +55,11 @@ break the API).
 - The crate docs have a section on how the library is checked: the comparison
   with tinymind (C++), the Kani proofs, the search for panics and the separate
   Rattle proofs.
-- The README's section on the Rattle proofs is about version 0.6.3, says what is
-  not proved, and says that the share of functions with a contract does not tell
-  how much each contract says.
+- The README's section and the site's page on the Rattle proofs are about version
+  0.7.0, but for its last change to two calibration builders: 99% of the functions
+  have a contract, and the work found fifteen faults. They say what is not
+  proved, and that the share of functions with a contract does not tell how much
+  each contract says.
 
 ## [0.6.3] - 2026-12-28
 
@@ -2159,7 +2164,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.3...v0.7.0
 [0.6.3]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.0...v0.6.1

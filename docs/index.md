@@ -37,7 +37,7 @@ nav_exclude: true
 - **Fixed point and floating point, as in tinymind (C++).** Both libraries run networks in fixed point and in floating point. The fixed-point value types are Q-format integers (Q16.16 and Q8.8), int8 in the TFLite/CMSIS-NN affine model, and the int8, uint8 or int16 feature grids of the decision trees, so training and inference need no FPU, and activations come from lookup tables. The same networks run on `f32` and `f64`, with tanh and sigmoid from the math library (feature `std`, or `libm` without std); with `std` on a glibc host they train bit for bit like tinymind (C++)'s `float` and `double` networks.
 - **No `unsafe`, no reachable panics.** The library is `#![forbid(unsafe_code)]`, and CI links a Cortex-M firmware image that calls every public function (the training passes of `int8::train` included) and every generated inference example model's `forward` (and the streaming model's `step`), and whose panic handler does not exist: any panic path left after optimisation would fail the build.
 - **Bit-exact with C++.** The port is checked byte for byte against tinymind (C++)'s own C++ build on every pull request. See [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence).
-- **Proved with a verified language.** A copy of version 0.6.3, built with Rattle, a research-preview language from Anthropic, is proved memory safe as a whole, and more than four fifths of its functions have a proved contract on what they return or change, among them the fixed-point arithmetic, most int8 layers and the training step of every network. The work on the proofs found twelve faults that no test here had, all fixed. The proofs cover that copy on x86-64 Linux, not the crate as rustc compiles it. See [Proved with Rattle]({{ site.baseurl }}/rattle).
+- **Proved with a verified language.** A copy of version 0.7.0 (but for its last change to two calibration builders), built with Rattle, a research-preview language from Anthropic, is proved memory safe as a whole, and 99% of its functions have a proved contract on what they return or change, among them the fixed-point arithmetic, the int8 layers and the training step of every network. The work on the proofs found fifteen faults that no test here had, all fixed. The proofs cover that copy on x86-64 Linux, not the crate as rustc compiles it. See [Proved with Rattle]({{ site.baseurl }}/rattle).
 - **Built for microcontrollers, checked on them.** CI builds the library for Cortex-M4F (`thumbv7em-none-eabihf`) and Cortex-M0+ (`thumbv6m-none-eabi`), and it has been run on an STM32F411, an STM32H753 (Cortex-M7) and an STM32L031: int8 inference and on-device training match the C++ bit for bit there, at about tinymind (C++)'s code size. See [On-board results]({{ site.baseurl }}/benchmarks). Minimum Rust version: 1.85 (the `onnx_digits_int8`, `tflite_digits_int8`, `tflite_mobilenet_v3_int8`, `tflite_streaming_int8`, `tflite_fomo_digits_int8`, `tflite_autoencoder_digits_int8`, `tflite_eegnet_int8`, `tflite_micro_speech_int8` and `int8_on_device_training` examples need 1.88).
 
 How the port is checked against the C++ build, and where Rust's safety guarantees helped and where they fell short: see [Bit for bit]({{ site.baseurl }}/bit-for-bit).
@@ -128,11 +128,11 @@ To use the library from another project:
 
 ```toml
 [dependencies]
-tinymind = "0.6.3"
+tinymind = "0.7.0"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.6.3", features = ["std"] }
+# tinymind = { version = "0.7.0", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.6.3", features = ["libm"] }
+# tinymind = { version = "0.7.0", features = ["libm"] }
 ```
 
 The [API reference]({{ site.baseurl }}/api/tinymind/) starts with a complete example that trains XOR; it runs as a test on every build.

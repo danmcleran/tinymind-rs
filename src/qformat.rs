@@ -93,7 +93,8 @@ pub struct QValueRoundUp<S, const FRAC: u32>(S);
 /// [`Sqrt`] and the constants are the inner format's: the C++ policy does not
 /// take part in them either.
 ///
-/// It implements [`Scalar`], so every network runs in it, and
+/// It implements [`Scalar`], so every network runs in it if the format can
+/// represent 1.0 (not Q1.15 or Q1.31), and
 /// [`Tanh`](crate::Tanh) and [`Sigmoid`](crate::Sigmoid) are implemented for
 /// `Saturating<Q16_16>` and `Saturating<Q8_8>` (the lookup's interpolation
 /// runs in saturating arithmetic, as the C++'s does).

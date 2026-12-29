@@ -83,10 +83,11 @@
 //!   the `no_std` library links only if no path to a panic is left in it.
 //!
 //! Separately, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle)
-//! proves what most functions of a rewritten copy of version 0.6.3 return or
-//! change, on x86-64 Linux, with the research-preview language Rattle. That work
-//! found twelve faults, all fixed. The calibration builders and the
-//! floating-point optimizers, among others, are proved memory safe only:
+//! proves what 99% of the functions of a rewritten copy return or change, on
+//! x86-64 Linux, with the research-preview language Rattle. The copy is of version
+//! 0.7.0, but for its last change to two calibration builders. That work found
+//! fifteen faults, all fixed. Some contracts say little, as for int8 training with
+//! floating-point deltas:
 //! [what is proved, and what is not](https://danmcleran.github.io/tinymind-rs/rattle).
 //!
 //! # Features

@@ -3,7 +3,7 @@
 //!
 //! C++ policy classes with static member functions become zero-sized Rust types
 //! implementing a trait. `Relu` and `Linear` need no table and work for every
-//! value type.
+//! value type; their derivatives, which use 1.0, do not compile in Q1.15 and Q1.31.
 //! `Tanh` and `Sigmoid` are implemented for the formats that have lookup
 //! tables (`Q16_16`, `Q8_8`, their round-up forms [`QValueRoundUp<i32, 16>`]
 //! and [`QValueRoundUp<i16, 8>`], and both in [`Saturating`]): asking for `Tanh` on another format is a compile

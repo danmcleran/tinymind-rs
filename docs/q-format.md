@@ -30,6 +30,8 @@ The C++ `QValue<FixedBits, FractionalBits>` chooses its storage type from the bi
 
 Any `FRAC` from 1 to one less than the storage width compiles (an invalid one is a compile-time error), but tanh and sigmoid exist only for the formats this port has lookup tables for (`Q16_16`, `Q8_8`, their round-up forms `QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>`, and both plain formats in `Saturating`), and the `DenseHead` softmax only for plain `Q16_16` and `Q8_8`. Using them on another format is a compile error, as it is in C++ when the matching table is not compiled in.
 
+A format whose only integer bit is the sign (Q1.15, Q1.31) cannot represent 1.0. Its arithmetic works, but `ONE` does not compile, and neither does what needs a 1: the networks, the derivatives of `Linear` and `Relu`, fixed-point `Adam` and `RmsProp`, and `QLearner`. Use Q2.14 for a network. `DenseHead` with `SquaredErrorLoss` does train there, with the largest value as the target of `train_class`.
+
 ## Arithmetic
 
 The port implements tinymind (C++)'s default policies, `TruncatePolicy` and `WrapPolicy`, with exactly the C++ results:
@@ -45,6 +47,7 @@ The port implements tinymind (C++)'s default policies, `TruncatePolicy` and `Wra
 | `a.div_int(n)` | Division by a whole number, computed in `i64`; not the same as `a / QValue::from_int(n)` |
 | `a.mul_int(n)` | Exact product in `i64`, wrapped to the storage type (C++ `QValue * int`) |
 | `QValue::from_int(n)` | `n` truncated to the integer bits: in Q8.8, 200 becomes -56 |
+| `QValue::pow2_neg(n)` | `2^-n`; 0 below the resolution; for `n = 0` in Q1.15 and Q1.31, the largest value |
 | comparisons | On the raw integer |
 | `a.sqrt()` (trait `Sqrt`) | Floor of the exact root: integer Newton iteration on `raw << FRAC` in the wide type; 0 for zero and negative values |
 
@@ -54,7 +57,7 @@ The port implements tinymind (C++)'s default policies, `TruncatePolicy` and `Wra
 
 ## Saturating arithmetic
 
-`Saturating<Q>` wraps a `QValue` or `QValueRoundUp` and gives tinymind (C++)'s `MinMaxSaturatePolicy`: every result that would leave the storage range is clamped to its minimum or maximum instead of wrapping. It works like `std::num::Saturating`: build one as `Saturating(Q8_8::from_int(3))` and read the inner value as `.0`. It implements `Scalar`, so the networks, the optimizers (built with `new`: their `Default` values are for the plain formats), `PrototypeHead`, and `DenseHead` with `SquaredErrorLoss` take it as their value type. The softmax head and `int8::train`'s deltas do not.
+`Saturating<Q>` wraps a `QValue` or `QValueRoundUp` and gives tinymind (C++)'s `MinMaxSaturatePolicy`: every result that would leave the storage range is clamped to its minimum or maximum instead of wrapping. It works like `std::num::Saturating`: build one as `Saturating(Q8_8::from_int(3))` and read the inner value as `.0`. It implements `Scalar`, so in a format that can represent 1.0 the networks, the optimizers (built with `new`: their `Default` values are for the plain formats), `PrototypeHead`, and `DenseHead` with `SquaredErrorLoss` take it as their value type. The softmax head and `int8::train`'s deltas do not.
 
 | Operation | Behaviour |
 |---|---|

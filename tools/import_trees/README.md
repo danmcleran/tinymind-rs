@@ -77,7 +77,7 @@ length, for turning the raw sum into scikit-learn's anomaly score).
 These are tinymind (C++)'s rules (see its README for the details):
 
 - **Features** go onto a per-feature integer grid, `q = round(x / scale) + zero_point`
-  (ties away from zero, clamped), in `int8`, `uint8` or `int16`.
+  (ties away from zero, clamped), in `int8`, `uint8` or `int16`. A NaN counts as 0.
   `FeatureQuant.integer(n)` is for features that already are integers (ADC
   counts, pixels, bins): scale 1, and every split is reproduced exactly.
   `FeatureQuant.from_data(X, dtype)` calibrates each feature's min/max onto
@@ -119,7 +119,9 @@ cargo run --release --example imported_trees
   Then tinymind (C++)'s header is compiled with g++ and run under its three
   evaluation policies, and the Rust module is built with cargo and run in all
   three forms; each must equal the shared integer reference on every sample,
-  including `quantize_features`. Planted defects in the Rust generator (`<` for
+  including `quantize_features`. Both importers' feature quantizers, in Python
+  and compiled, must also round the values where adding 0.5 in `f32` goes wrong
+  (next to a half, and odd numbers from 2^23 on). Planted defects in the Rust generator (`<` for
   `<=`, swapped children, a rounding change) each fail it. The packed trees
   must equal tinymind (C++)'s `QTreeCompactEval` tables, which a C++ program
   built on each header prints, for every model and for synthetic trees that

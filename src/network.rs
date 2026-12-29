@@ -55,7 +55,9 @@
 //! layers, its weights only, with [`NeuralNetwork::to_inference`] (and back with
 //! [`NeuralNetwork::set_weights`]); that form can be a `static` in flash.
 //!
-//! The value type is any [`Scalar`]: a Q format, `f32` or `f64`.
+//! The value type is any [`Scalar`] that can represent 1.0, the bias input:
+//! `f32`, `f64`, or a Q format with an integer bit besides the sign (so not Q1.15
+//! or Q1.31).
 //! ReLU and linear layers need nothing more; [`Tanh`](crate::Tanh) and
 //! [`Sigmoid`](crate::Sigmoid) on floats need the `std` or `libm` feature.
 //!

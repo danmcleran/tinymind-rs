@@ -17,23 +17,26 @@ Documentation, including the API reference: <https://danmcleran.github.io/tinymi
 
 [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of
 this library with [Rattle](https://github.com/anthropics/rattle), a
-research-preview verified language from Anthropic, and proves what most of its
-functions return or change. For version 0.6.3:
+research-preview verified language from Anthropic, and proves what its functions
+return or change. For version 0.7.0, but for its last change to two calibration
+builders:
 
-- **The work on the proofs found twelve faults** that no test, fuzzer or
+- **The work on the proofs found fifteen faults** that no test, fuzzer or
   comparison here had found.
-  [Most need unusual sizes or settings, two do not](https://danmcleran.github.io/tinymind-rs/rattle#what-the-proofs-found).
-  All are fixed, the last five in 0.6.3.
-- **More than four fifths of its functions have a proved contract on what they
-  return or change**, for every input that the contract allows: the fixed-point
-  arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front
-  ends, decision trees, SSD detection, and the training step of every network.
-  Many layers are proved for any size. This counts functions, not how much a
-  contract says: some state everything about a result, a few only one property.
-- **Proved memory safe only**, among others: the calibration builders, which turn
-  a model's real-valued ranges into its int8 and 16x8 settings, most conversions
-  from and to floating point, and Adam and RMSprop in `f32` and `f64`. For what
-  these compute, rely on the tests and on the comparison with tinymind (C++).
+  [Most need unusual sizes, settings or values, two do not](https://danmcleran.github.io/tinymind-rs/rattle#what-the-proofs-found).
+  All are fixed, the last three in 0.7.0.
+- **99% of its functions, and every public one, have a proved contract on what
+  they return or change**, for every input that the contract allows: the
+  fixed-point arithmetic, the int8 and 16x8 layers, the builders that turn a
+  model's real-valued ranges into their settings, attention, the FFTs and audio
+  front ends, decision trees, SSD detection, and the training step of every
+  network. Many layers are proved for any size. This counts functions, not how
+  much a contract says: some state everything about a result, a few only one
+  property.
+- **Where the contracts say little:** int8 training with `f32` or `f64` deltas is
+  proved only in its arithmetic, not as whole steps, and little is proved about
+  the weights that are drawn. No contract says that a model is accurate or that
+  training makes it better.
 - **The whole copy is proved memory safe**, for any input. This crate forbids
   `unsafe` code, so Rust already ensures most of that.
 
@@ -198,11 +201,11 @@ the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and 
 
 ```toml
 [dependencies]
-tinymind = "0.6.3"
+tinymind = "0.7.0"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.6.3", features = ["std"] }
+# tinymind = { version = "0.7.0", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.6.3", features = ["libm"] }
+# tinymind = { version = "0.7.0", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
@@ -823,7 +826,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   Q16.16 and Q12.20 with rounded products, every value as bits; the same in
   Q8.8 too on values of any size, where sums and steps reach the ends of the
   format, on pools whose windows overlap, and on sums that leave the format
-  and come back; and the
+  and come back; bias steps in `f32` and `f64` where adding 0.5 rounds wrongly,
+  infinity and NaN included; and the
   rounded multiply and `mul_int` on edge and random words in six formats.
 - `tests/detection_sweep.rs` checks the detection post-processing against
   tinymind (C++)'s `qdetection.hpp` on its TensorFlow Lite Micro golden (11
@@ -863,7 +867,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   channels and `foldBatchNorm` on six filter banks; for six Q formats (Q8.8,
   Q16.16, Q1.15, Q24.8, Q8.8 rounding up, saturating Q16.16) both integer
   bridges with built and random parameters over every int8 value and 2,000
-  raw words, the float bridges, and the affine quantize and dequantize; and
+  raw words, the float bridges, and the affine quantize and dequantize; the
+  floats where adding 0.5 rounds wrongly, in Q16.16, Q24.8 and int8; and
   batch norms and Q-to-int8 bridges whose sums pass the ends of the `i32` range.
   `tests/mixed_precision_golden.rs` checks the
   `mixed_precision_mlp_int8_qformat` example's three outputs against
@@ -1255,7 +1260,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   and positional encoding, the attention layers, batch normalization and the
   bridges to and from the Q formats, subtraction, PReLU, resizing, batched
   products and the test-time adapter never panic (the integer bridges' int8
-  output stays in range and their Q-format clamp saturates), that a slice copies its
+  output stays in range and their Q-format clamp saturates), that
+  `bridge::float_to_qvalue` rounds every `f32` to the nearest integer, ties away from
+  zero, and saturates (for Q31.1), that a slice copies its
   window, a transpose moves every element to its place, the reductions and
   MAXIMUM / MINIMUM pick the right values and bilinear resizing keeps a
   constant map constant, that an SVDF's output saturates for every rescaled
@@ -1288,7 +1295,7 @@ the int8 quantization tiers, SIMD backends, and so on.
   calibrated parameters and twiddle tables from the goldens, since
   calibration needs `std`; built tables stay on the host) and the int8
   LSTM/GRU sweep's direct-parameter trials, whose reports must equal tinymind (C++)'s
-  goldens byte for byte, and the qformat oracle's default sample (551,317
+  goldens byte for byte, and the qformat oracle's default sample (551,313
   checks, saturating arithmetic included). CI runs it on every pull request; the boards themselves are still
   needed for timings.
 - `scripts/extract-luts.py` generates `src/lut.rs` from tinymind (C++)'s
