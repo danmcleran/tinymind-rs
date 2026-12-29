@@ -6,10 +6,10 @@ nav_order: 2.5
 
 # Proved with Rattle
 
-Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic whose compiler proves programs memory safe, and proves on top of that what most of the functions return. For version 0.6.3:
+Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic whose compiler proves programs memory safe, and proves on top of that what most of the functions return or change. For version 0.6.3:
 
 - **The whole copy is proved memory safe**, the parts of the standard library that it calls included: no input can make it read or write memory that it should not.
-- **More than two thirds of the functions have a proved contract on what they return**, for every input that the contract allows, and many layers for any size: the fixed-point arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front ends, decision trees, and the training step of every network.
+- **More than two thirds of the functions have a proved contract on what they return or change**, for every input that the contract allows, and many layers for any size: the fixed-point arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front ends, decision trees, and the training step of every network.
 - **The work on the proofs found twelve faults** that no test, fuzzer or comparison here had found. All are fixed, the last five in 0.6.3.
 
 > The proofs cover a rewritten copy, compiled for x86-64 Linux, and not this crate as rustc compiles it for your target. [What the proofs do not say](#what-the-proofs-do-not-say) has the details, and [what is proved](https://danmcleran.github.io/tinymind-rattle/what-is-proved) on the experiment's own site states every contract.
