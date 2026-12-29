@@ -57,7 +57,7 @@ One thing Kani could not do: prove that 64-bit fixed-point division truncates to
 
 Every new test or gate in the repository has been shown to fail on a planted defect before it was trusted: a rounding multiply instead of a flooring one, a table lookup without its index clamp, two Newton-Raphson steps instead of three in the softmax.
 
-Separately, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle), proves a rewritten copy of version 0.6.3 memory safe, and what more than two thirds of its functions return or change. The work on those proofs found twelve faults that none of the checks above had, all fixed by now. Most came from asking what a contract leaves out: a sum that wraps for a very large map, a sigmoid that is wrong for a large input scale, a schedule of more than four million steps. [Proved with Rattle]({{ site.baseurl }}/rattle) lists them, and says what the proofs cover and what they don't.
+Separately, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle), proves a rewritten copy of version 0.6.3 memory safe, and what more than four fifths of its functions return or change. The work on those proofs found twelve faults that none of the checks above had, all fixed by now. Most came from asking what a contract leaves out: a sum that wraps for a very large map, a sigmoid that is wrong for a large input scale, a schedule of more than four million steps. [Proved with Rattle]({{ site.baseurl }}/rattle) lists them, and says what the proofs cover and what they don't.
 
 ## What Rust bought, and what it did not
 

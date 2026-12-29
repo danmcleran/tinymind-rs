@@ -21,7 +21,7 @@ research-preview verified language from Anthropic whose compiler proves programs
 memory safe. For version 0.6.3:
 
 - **The whole copy is proved memory safe**, for any input.
-- **More than two thirds of its functions have a proved contract on what they
+- **More than four fifths of its functions have a proved contract on what they
   return or change**, for every input that the contract allows: the fixed-point
   arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front
   ends, decision trees, and the training step of every network. Many layers are
