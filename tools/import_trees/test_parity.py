@@ -13,7 +13,9 @@ references and two runtimes that each match theirs make the Rust and the C++
 bit-identical. The packed trees (QTreeCompactEval's tables, which the Rust
 importer packs itself) must equal the C++ build's, read from a program
 compiled against each header, and from a header of synthetic trees that reach
-every type choice and a node shared by two parents.
+every type choice and a node shared by two parents. Last, both quantizers round
+the values where adding 0.5 in f32 is wrong: next to a half, and odd numbers
+from 2^23 on.
 
   python3 -I -B tools/import_trees/test_parity.py
 
@@ -198,6 +200,29 @@ def synthetic_header(path, name, trees):
         fh.write("".join(rows))
 
 
+def rounding_matches(tmp, target, cxx_inc):
+    """Both quantizers, in Python and compiled, on values where `v + 0.5` rounds."""
+    from sklearn.tree import DecisionTreeRegressor
+    grid = np.arange(40.0).reshape(-1, 1)
+    model = DecisionTreeRegressor(max_depth=2, random_state=0).fit(grid, grid[:, 0])
+    below = float(np.nextafter(np.float32(0.5), np.float32(0.0)))
+    for zp, x, want in (
+            (0, [below, -below, 0.5, -0.5, 1.5, -2.5, 1e30, -1e30], [0, 0, 1, -1, 2, -3, 32767, -32768]),
+            (-8388609, [8388609.0, 8388611.0, 8388610.0], [0, 2, 1]),
+            (8388609, [-8388609.0, -8388611.0, -8388610.0], [0, -2, -1])):
+        X = np.array(x).reshape(-1, 1)
+        for tool, ext, kw in ((CPP, "hpp", {"include_dirs": cxx_inc}), (RS, "rs", {"target_dir": target})):
+            quant = tool.FeatureQuant(np.array([1.0], np.float32), np.array([zp]), "int16")
+            got = [int(v) for v in quant.quantize(X)[:, 0]]
+            assert got == want, "%s: %s, not %s" % (tool.__name__, got, want)
+            exported = tool.export_trees(model, grid, os.path.join(tmp, "edges." + ext), "edges", quant=quant)
+            exported.verify(X, **kw)
+    for tool in (CPP, RS):
+        quant = tool.FeatureQuant(np.array([1.0], np.float32), np.array([3]), "int16")
+        got = [int(v) for v in quant.quantize(np.array([[np.nan], [np.inf], [-np.inf]]))[:, 0]]
+        assert got == [3, 32767, -32768], "%s: %s" % (tool.__name__, got)
+
+
 def main():
     failures = 0
     cases = 0
@@ -246,6 +271,12 @@ def main():
         except Exception as e:
             failures += 1
             print("case       %-40s DIFFERENT: %s" % ("synthetic packed trees", e))
+        try:
+            rounding_matches(tmp, target, cxx_inc)
+            print("rounding of the feature quantizers               IDENTICAL")
+        except Exception as e:
+            failures += 1
+            print("rounding of the feature quantizers               DIFFERENT: %s" % e)
     print("%d models identical, %d different" % (cases, failures))
     return 1 if failures else 0
 
