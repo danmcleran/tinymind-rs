@@ -27,14 +27,13 @@ functions return or change. For version 0.6.3:
 - **More than four fifths of its functions have a proved contract on what they
   return or change**, for every input that the contract allows: the fixed-point
   arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front
-  ends, decision trees, and the training step of every network. Many layers are
-  proved for any size. This counts functions, not how much a contract says: some
-  state everything about a result, a few only one property.
+  ends, decision trees, SSD detection, and the training step of every network.
+  Many layers are proved for any size. This counts functions, not how much a
+  contract says: some state everything about a result, a few only one property.
 - **Proved memory safe only**, among others: the calibration builders, which turn
-  a model's real-valued ranges into its int8 and 16x8 settings, the detection
-  decoder, the conversions from and to floating point, and Adam and RMSprop in
-  `f32` and `f64`. For what these compute, rely on the tests and on the
-  comparison with tinymind (C++).
+  a model's real-valued ranges into its int8 and 16x8 settings, most conversions
+  from and to floating point, and Adam and RMSprop in `f32` and `f64`. For what
+  these compute, rely on the tests and on the comparison with tinymind (C++).
 - **The whole copy is proved memory safe**, for any input. This crate forbids
   `unsafe` code, so Rust already ensures most of that.
 
