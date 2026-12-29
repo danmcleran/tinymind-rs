@@ -1591,7 +1591,7 @@ C++ source: `cpp/qlayernorm.hpp` (`qInvSqrtQ30`, `QLayerNorm1D`),
 `cpp/qembedding.hpp` (`QEmbedding`), `cpp/qpositional.hpp`
 (`QPositionalEncoding1D`), `quantizeLayerNormGamma`, `quantizeLayerNormBeta`,
 `buildQLayerNormOutputParams`, `quantizeLayerNormEpsilon`,
-`buildSinusoidalPositionalTable` in `cpp/include/qcalibration.hpp`
+in `cpp/include/qcalibration.hpp`; `sinusoidalPositionalTable` in `cpp/qpositional.hpp`
 
 2026-12-18 at `b082c67`, step 2a of the slice Dan approved that day. Only
 the int8 instantiations (the only ones tinymind uses). `inv_sqrt_q30(x)` =
