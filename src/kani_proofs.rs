@@ -140,8 +140,9 @@ macro_rules! format_proofs {
                 ));
             }
 
-            /// `pow2_neg(n)` is 2^-n in the format: 2^(FRAC - n) raw, wrapped, or
-            /// zero once 2^-n is below the resolution.
+            /// `pow2_neg(n)` is 2^-n in the format: 2^(FRAC - n) raw, zero once
+            /// 2^-n is below the resolution, and the largest value for a 2^0
+            /// that does not fit (Q1.15, Q1.31).
             #[kani::proof]
             fn pow2_neg_is_exact_or_zero() {
                 let n: u32 = kani::any();
@@ -149,7 +150,7 @@ macro_rules! format_proofs {
                 if n > FRAC {
                     assert!(r == 0);
                 } else {
-                    assert!(congruent(r << n, 1i64 << FRAC, BITS + n));
+                    assert!(r == (1i64 << (FRAC - n)).min(i64::from(<$s>::MAX)));
                 }
             }
 
@@ -4004,7 +4005,7 @@ mod attention {
 
 mod bridge {
     use crate::int8::bridge::{
-        AffineToQValueIntParams, QValueToAffineIntParams, affine_to_qvalue_int,
+        AffineToQValueIntParams, QValueToAffineIntParams, affine_to_qvalue_int, float_to_qvalue,
         qvalue_to_affine_int, saturate_raw,
     };
     use crate::int8::{QBatchNorm1D, QBatchNorm2D, QBatchNormChannelParams};
@@ -4046,6 +4047,31 @@ mod bridge {
         assert!(v.raw_i32() == raw.clamp(Q8_8::MIN_RAW, Q8_8::MAX_RAW));
         let w: QValue<i16, 15> = saturate_raw(raw);
         assert!(w.raw_i32() == raw.clamp(-32768, 32767));
+    }
+
+    /// `f32` to Q31.1 for every float: the nearest integer to `2x`, ties away
+    /// from zero, limited to the format, and 0 for a NaN. In `f64` every
+    /// comparison here is exact.
+    #[kani::proof]
+    fn float_to_qvalue_rounds_to_nearest() {
+        let x: f32 = kani::any();
+        let raw = float_to_qvalue::<QValue<i32, 1>>(x).raw();
+        let exact = f64::from(x) * 2.0;
+        if x.is_nan() {
+            assert!(raw == 0);
+        } else if exact >= 2_147_483_648.0 {
+            assert!(raw == i32::MAX);
+        } else if exact <= -2_147_483_648.0 {
+            assert!(raw == i32::MIN);
+        } else {
+            let past = f64::from(raw) - exact;
+            // A tie is rounded away from zero, so `raw` lies past it there.
+            assert!(if exact >= 0.0 {
+                -0.5 < past && past <= 0.5
+            } else {
+                -0.5 <= past && past < 0.5
+            });
+        }
     }
 
     #[kani::proof]

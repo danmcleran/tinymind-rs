@@ -140,14 +140,18 @@ pub fn qvalue_to_affine_int_buffer<Q: QFormat>(
     }
 }
 
-/// Round half away from zero in `f32`, then truncate (C++
-/// `roundFloatToRange` over `int32_t`). Out of the `i32` range the conversion
-/// saturates; NaN gives 0.
+/// The nearest integer, ties away from zero (C++ `roundFloatToRange` over
+/// `int32_t`). Out of the `i32` range the conversion saturates; NaN gives 0.
 fn round_float_to_int(x: f32) -> i32 {
+    // The sum is itself rounded. Adding 0.5 would take the largest value below
+    // 0.5 to 1 and move each odd number from 2^23 to 2^24 by one. With the
+    // largest value below 0.5, a half still reaches the next integer and
+    // nothing below a half does (C++ `roundWithLargestBelowHalf`).
+    const BELOW_HALF: f32 = 0.5 - f32::EPSILON / 4.0;
     if x >= 0.0 {
-        (x + 0.5) as i32
+        (x + BELOW_HALF) as i32
     } else {
-        (x - 0.5) as i32
+        (x - BELOW_HALF) as i32
     }
 }
 

@@ -683,7 +683,12 @@ impl<const C: usize, const F: usize, T: UncertaintyValue> QTemporalUncertainty<C
     /// An empty tracker for probabilities and features on these zero
     /// points, with the default combiner (weights 2, bias -4).
     pub const fn new(probability_zero_point: i32, feature_zero_point: i32) -> Self {
-        const { assert!(C >= 2, "QTemporalUncertainty needs at least two classes") };
+        const {
+            assert!(
+                C >= 2 && C <= 65536,
+                "QTemporalUncertainty needs 2 to 65536 classes (indices are 16-bit)"
+            )
+        };
         Self {
             probabilities: [[T::ZERO; C]; 4],
             features: [[T::ZERO; F]; 4],

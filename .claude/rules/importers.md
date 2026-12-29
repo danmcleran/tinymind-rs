@@ -1165,3 +1165,14 @@ weight (`Params<'a>` would not use its lifetime), so those add a dense copy
 layer. Plants that fail them: always `i32`, no doubling, a wrapping `i32` sum
 inside `mean_wide`, the check not called, its limit one input too high, a pool
 weight of 64 at any size.
+
+## Rounding (tinymind #461, 2026-12-29)
+
+`lround` in the importers added 0.5 and floored; the sum rounds, so
+0.49999999999999994 gave 1 and odd values from 2^52 moved by one. Now adds
+the largest double below 0.5, as tinymind's. `tools/test_rounding.py` checks all
+five helpers against libm's `llround` (4,161 values; the four old ones fail 12
+each); `tinymind_qat.py`'s torch form is not checked. No generated module
+changed. Still open, in tinymind too: the tree importer's generated
+`quantize_features` adds 0.5 in `f32`, and tinymind's reference and its
+`quantizeFeatures` do the same, so both sides agree.

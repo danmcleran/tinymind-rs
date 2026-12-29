@@ -1484,8 +1484,8 @@ not fit the F411 or (since its goldens passed 2 MB) the H753, which runs each ha
 line, as it is written, with the committed golden from tinymind (C++)'s
 program (no buffer: the goldens are in flash), and prints `<sweep>_match=1`,
 or the first golden line that differs. The oracle checks itself against exact
-arithmetic and must also run all of its default sample (141,178 checks on
-16-bit storage, 179,520 on 32-bit, and 230,619 for Q8.8 and Q16.16 under
+arithmetic and must also run all of its default sample (141,176 checks on
+16-bit storage, 179,518 on 32-bit, and 230,619 for Q8.8 and Q16.16 under
 RoundUp and the two saturating policies; the host runs those three on all
 nine formats).
 

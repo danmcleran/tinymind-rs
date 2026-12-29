@@ -147,6 +147,8 @@
 extern crate std;
 
 pub mod activation;
+#[cfg(doctest)]
+mod format_limits;
 pub mod head;
 pub mod int16x8;
 pub mod int8;

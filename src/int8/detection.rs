@@ -276,10 +276,18 @@ impl<
             NB > 0 && NB <= 65535,
             "1 to 65535 anchors (indices are 16-bit)"
         );
-        assert!(NC > 0, "at least one class");
+        assert!(
+            NC > 0 && NC as u64 <= 1 << 31,
+            "1 to 2^31 classes (indices are 32-bit)"
+        );
         assert!(
             NCB >= NC && NCB - NC <= 1,
             "the class scores hold the classes and at most one background column"
+        );
+        // Divided, because the product itself could wrap.
+        assert!(
+            !REGULAR || NCB as u64 <= (1 << 32) / NB as u64,
+            "the regular form takes at most 2^32 class scores (indices are 32-bit)"
         );
         assert!(MAX > 0, "at least one detection");
         assert!(DPC > 0, "at least one detection per class");

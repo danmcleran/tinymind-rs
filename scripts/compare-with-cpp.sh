@@ -1223,6 +1223,15 @@ else
   status=1
 fi
 
+# The tools' rounding helpers against the C library's lround (tinymind #461).
+if "$PYTHON" -I -B "$ROOT/tools/test_rounding.py" > "$TMP/qfeatures/rounding.txt" 2>&1; then
+  same "rounding helpers of the importers and the feature mirror (vs lround)"
+else
+  echo "DIFFERENT  rounding helpers of the importers and the feature mirror (see below)"
+  cat "$TMP/qfeatures/rounding.txt"
+  status=1
+fi
+
 echo "== head"
 # tinymind's DenseHead and PrototypeHead (Q16.16, Q8.8, f64, f32);
 # tests/head_sweep.rs checks the Rust heads against the committed golden, so the

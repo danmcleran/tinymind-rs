@@ -30,6 +30,6 @@ state_space 1611e56780f55c8f
 batch_norm f8fc14491baffed4
 gaussian_means c1e9cd41c99cfc1f
 q8.8 762645dcfc0f6bdb
-q16.16 094743ec28e20c20
+q16.16 37a6a218b6a3223e
 q1.15 14ad15b757a068bf
-q24.8 a862c957b96af460
+q24.8 a56d86cc07e55af8

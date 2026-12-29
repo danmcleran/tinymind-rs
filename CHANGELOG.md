@@ -7,8 +7,35 @@ break the API).
 
 ## [Unreleased]
 
+### Fixed
+
+- `int8::bridge::float_to_qvalue`, `float_to_affine` and `affine_to_qvalue_float`,
+  and int8 training with `f32` or `f64` deltas: a value is rounded to the nearest
+  integer, ties away from zero, as documented and as in tinymind (C++) since its
+  #461. The code added 0.5 and dropped the fraction, and that sum is itself
+  rounded: the largest value below 0.5 gave 1, and an odd `f32` between 2^23 and
+  2^24 (an `f64` between 2^52 and 2^53) moved to the next even number. The
+  importers and `tinymind_features.py` had the same fault in `float`; none of the
+  committed models changes.
+- `Scalar::pow2_neg(0)` in a format that cannot represent 1.0 (Q1.15, Q1.31)
+  gives the largest value. It gave -1.0. `head::DenseHead::train_class` uses it
+  for its target, so a head in such a format still trains.
+
 ### Changed
 
+- **Can break a build:** `ONE` of a `QValue`, `QValueRoundUp` or `Saturating`
+  format that cannot represent 1.0 (Q1.15, Q1.31) no longer compiles, and neither
+  does what uses it in such a format: the networks (whose bias input is 1.0), the
+  derivatives of `Linear` and `Relu`, fixed-point `Adam` and `RmsProp`, and
+  `QLearner`. `ONE` was -1.0 there, so a network added its biases with the wrong
+  sign and `QLearner` ignored every learning rate and discount. Use a format with
+  an integer bit besides the sign, such as Q2.14. tinymind (C++) refuses the same
+  formats since its #460.
+- **Can break a build:** `int8::uncertainty::QTemporalUncertainty` with more than
+  65,536 classes no longer compiles: it keeps classes in 16 bits, so it counted a
+  class above 65,535 as a change on every frame. Nor does
+  `int8::detection::QDetectionPostProcess` with more than 2^31 classes or, in its
+  regular form, more than 2^32 class scores. As in tinymind (C++) since its #458.
 - The crate docs have a section on how the library is checked: the comparison
   with tinymind (C++), the Kani proofs, the search for panics and the separate
   Rattle proofs.

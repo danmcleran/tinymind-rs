@@ -927,6 +927,53 @@ macro_rules! run_multiply {
     }};
 }
 
+/// A bias step of `-x`, with every scale 1: `x` rounded to the nearest
+/// integer, as the C++ `runRounding`.
+macro_rules! run_rounding {
+    ($out:expr, $v:ty) => {{
+        let rounded_step = |x: $v| {
+            let scales = QTrainScales {
+                input_scale: 1.0,
+                inverse_input_scale: 1.0,
+                weight_scales: &[1.0; 1],
+                inverse_weight_scales: &[1.0; 1],
+            };
+            let mut bias = [0];
+            QDense::<1, 1>::update_biases::<$v>(&mut bias, &scales, &[-x], 1.0);
+            bias[0]
+        };
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        for whole in (0..1 << 24).step_by(4093) {
+            let half = whole as $v + 0.5;
+            let below = <$v>::from_bits(half.to_bits() - 1);
+            let above = <$v>::from_bits(half.to_bits() + 1);
+            for sign in [1.0, -1.0] {
+                for x in [whole as $v, half, below, above] {
+                    for byte in rounded_step(sign * x).to_le_bytes() {
+                        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+                    }
+                }
+            }
+        }
+        write!($out, "rounding {} hash={hash:016x} edges", <$v>::NAME).unwrap();
+        let below_half = <$v>::from_bits((0.5 as $v).to_bits() - 1);
+        for x in [
+            below_half,
+            0.5,
+            1.5,
+            8_388_607.0,
+            8_388_609.0,
+            16_777_215.0,
+            1e20,
+            <$v>::INFINITY,
+            <$v>::NAN,
+        ] {
+            write!($out, " {} {}", rounded_step(x), rounded_step(-x)).unwrap();
+        }
+        writeln!($out).unwrap();
+    }};
+}
+
 fn sweep() -> String {
     let mut out = String::new();
     run_multiply!(out, "q12.20r", 0x5EED_0101, QValueRoundUp<i32, 20>, i32, 20);
@@ -969,6 +1016,8 @@ fn sweep() -> String {
     run_backs!(&mut out, Q8_8);
     run_backs!(&mut out, Q8R);
     run_backs!(&mut out, Q28);
+    run_rounding!(&mut out, f64);
+    run_rounding!(&mut out, f32);
     out
 }
 

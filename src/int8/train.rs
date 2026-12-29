@@ -201,10 +201,13 @@ macro_rules! impl_train_float {
                 if value <= -limit {
                     return -(1 << 30);
                 }
+                // Not 0.5, since the sum is itself rounded: see
+                // `round_float_to_int` in `bridge.rs`.
+                let below_half = 0.5 - <$t>::EPSILON / 4.0;
                 if value >= 0.0 {
-                    i64::from((value + 0.5) as i32)
+                    i64::from((value + below_half) as i32)
                 } else {
-                    -i64::from((0.5 - value) as i32)
+                    -i64::from((below_half - value) as i32)
                 }
             }
         }
