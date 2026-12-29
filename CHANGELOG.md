@@ -25,6 +25,24 @@ break the API).
 - `rand::GlibcRand` on a 32-bit target after about 4.3 billion draws: its
   position overflowed, which is a panic with overflow checks on and a wrong
   sequence without them.
+- `int8::QTtaCalibrator` and `int8::QTtaAdapter` with a frame whose mean is far
+  from the value its deviations are measured from, as in tinymind (C++) since its
+  commit `cc0262a`. That value is the channel's bias on a calibrator's first frame
+  and the running mean after it. From a distance of 2^20 on, the frame's variance
+  came out as 0. A layer with 40 inputs can reach that, and after one calibration
+  frame the adapter took the channel for a dead one and never adapted it; after n
+  frames the target was too low by up to 1/n. Closer, the variance had an error
+  that grew with the distance, which matters for nearly constant channels. The
+  variance is taken around the frame's own mean now and is right for any
+  accumulators. One that does not fit is `i64::MAX`; it could be `i64::MIN`. The
+  low bits of `var_q8` can differ from before. **Calibrate again** if a target
+  variance is 0 for a channel that is not constant, or if the targets come from
+  only a few frames.
+- `int8::QTtaAdapter` takes a target mean outside `i32` as the nearest end of
+  it, and a negative target variance as 0. A calibrator never makes either.
+- **Can break a build:** `int8::QTtaCalibrator` and `int8::QTtaAdapter` that
+  sample more than 2^31 output pixels no longer compile, since a sum over that
+  many might not fit. The same limit as in tinymind (C++).
 
 ## [0.6.2] - 2026-12-28
 

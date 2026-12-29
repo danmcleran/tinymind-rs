@@ -3,7 +3,8 @@
 //! sum, every one at its largest (`-128 * (-128 - 127)`), and must give the
 //! output's largest value, which a wrapped sum would not; one input more must
 //! not compile. The convolutions split the products over `K` kernel rows, so
-//! that no single row is over the limit. The int4 layers follow with `i4` weights. Compiled for `cargo test --doc` only.
+//! that no single row is over the limit. The int4 layers follow with `i4` weights,
+//! and the limit on the pixels test-time adaptation samples. Compiled for `cargo test --doc` only.
 
 macro_rules! sum_limit {
     ($name:ident, $code:expr) => {
@@ -366,3 +367,36 @@ assert_eq!(d.forward(&X), [127]);\n```"
 #[doc = dense_int4_limit!("1 << 20", "compile_fail")]
 #[allow(dead_code)]
 struct DenseInt4;
+
+macro_rules! sampled_pixels_limit {
+    ($type:literal, $rows:literal, $step:literal, $new:literal, $fence:literal) => {
+        concat!(
+            "```",
+            $fence,
+            "\nuse tinymind::int8::*;
+const RQ: Requantizer = Requantizer {
+    multiplier: 1 << 30, shift: 0, zero_point: 0, qmin: -128, qmax: 127,
+};
+static TARGETS: QTtaTargets<1> = QTtaTargets::new();
+let _ = ",
+            $type,
+            "::<1, 65536, ",
+            $rows,
+            ", ",
+            $step,
+            ">::",
+            $new,
+            ";\n```"
+        )
+    };
+}
+/// Test-time adaptation samples at most 2^31 output pixels, so that the sum of
+/// their deviations fits an `i64`.
+#[cfg(target_pointer_width = "64")]
+#[doc = sampled_pixels_limit!("QTtaCalibrator", "32768", "1", "new()", "")]
+#[doc = sampled_pixels_limit!("QTtaCalibrator", "32769", "2", "new()", "")]
+#[doc = sampled_pixels_limit!("QTtaCalibrator", "32769", "1", "new()", "compile_fail")]
+#[doc = sampled_pixels_limit!("QTtaAdapter", "32768", "1", "new(&[RQ], None, &TARGETS, 7)", "")]
+#[doc = sampled_pixels_limit!("QTtaAdapter", "32769", "1", "new(&[RQ], None, &TARGETS, 7)", "compile_fail")]
+#[allow(dead_code)]
+struct TtaSamples;

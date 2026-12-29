@@ -769,3 +769,12 @@ table was not measured again. Per layer, F411, one method (C++ in brackets):
 c1 21,784 (26,455), c2 201,064 -> 172,064 with the `zip().take()` form, the final one not profiled (157,498), add 15,634 -> 9,003
 (12,350), maxpool 2,323 (2,066), dw 9,004 (9,020), pw 16,403 (14,120), fc 10,966
 (12,296). What is left in c2 is widening the weights once per output row.
+
+## Test-time adaptation's variance fix (2026-12-28, for 0.6.3)
+
+`tta` before (`e18f36c8`) and after, same day, hashes match: observing F411
+513,898 -> 512,737, L031 1,370,476 -> 1,390,526, H753 305,824 -> 290,706;
+`calibrate` F411 455,885 -> 454,526, H753 265,780 -> 252,032; the rest within
+0.2%. The L031 image fits by 68 B (32,700): the first forms overflowed it by 744 B
+(a copy of the variance per output grid) and 560 B (the limit loops unrolled into
+`QTtaAdapter::new`). Library growth or another compiler can overflow it.

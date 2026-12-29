@@ -268,16 +268,16 @@ The int8 model's code bound at run time from its weight blob in flash (tinymind 
 
 Bound from the blob the model takes 19% more cycles than its int8 module on the M4F, 7% more on the M0+ and 17% more on the M7 (the C++: 5%, 8% and 4% more): its weights and requantizers are run-time data, which the compiler can no longer fold into the code. That also grows the code: the L031 image is 42.6 KB at `opt-level = 3`, more than its 32 KB, so it is built at 2 (29.7 KB), against tinymind (C++)'s `-O2` figures, and the int8 row beside it is built the same way.
 
-Test-time adaptation (`int8::QTtaAdapter`, the importers' `adapt=`): the int8 model with its four convolutions adapted to a drifting sensor, as tinymind (C++)'s on-board benchmark runs it. The F411 calibrates on 8 clean digits and gets the host's targets; both boards then adapt to a drifted copy of the digits and give tinymind (C++)'s outputs. The L031 holds `forward_adapted` alone, as the C++'s, and only at `opt-level = 2` (32,640 bytes), so it is compared with tinymind (C++)'s `-O2` figures.
+Test-time adaptation (`int8::QTtaAdapter`, the importers' `adapt=`): the int8 model with its four convolutions adapted to a drifting sensor, as tinymind (C++)'s on-board benchmark runs it. The F411 calibrates on 8 clean digits and gets the host's targets; both boards then adapt to a drifted copy of the digits and give tinymind (C++)'s outputs. The L031 holds `forward_adapted` alone, as the C++'s, and only at `opt-level = 2` (32,700 bytes), so it is compared with tinymind (C++)'s `-O2` figures.
 
 | Median cycles | F411 Rust, opt 3 | F411 C++ `-O3` | L031 Rust, opt 2 | L031 C++ `-O2` | H753 Rust, opt 3 | H753 C++ `-O3` |
 |---|---:|---:|---:|---:|---:|---:|
-| `forward` | 241,224 | **232,269** | | | 134,359 | **128,503** |
-| `calibrate`, a clean frame | 455,814 | **332,358** | | | 264,873 | **191,371** |
-| `forward_adapted`, observing the frame | 513,843 | **354,570** | 1,373,370 | **1,157,707** | 305,020 | **202,076** |
-| `forward_adapted`, not observing | 253,762 | **232,912** | 828,721 | **784,522** | 141,556 | **131,204** |
+| `forward` | 241,252 | **235,234** | | | 134,611 | **128,503** |
+| `calibrate`, a clean frame | 454,526 | **333,218** | | | 252,032 | **191,371** |
+| `forward_adapted`, observing the frame | 512,737 | **366,294** | 1,390,526 | **1,185,569** | 290,706 | **202,076** |
+| `forward_adapted`, not observing | 253,772 | **234,249** | 827,544 | **784,853** | 141,787 | **131,204** |
 
-The adapted parameters and statistics take 1,344 bytes, the targets 640, the calibration 672, as tinymind (C++)'s. Observing a frame (each adapted layer's statistics at every fourth output pixel, then new requantizers and biases) costs 260k cycles on the M4F against the C++'s 122k, so with every frame observed the Rust takes 45% more cycles there (51% more on the M7); observe one frame in N to spread it. tinymind (C++)'s DSP build runs `forward_adapted` in 282,668 cycles observing and 160,073 not.
+The adapted parameters and statistics take 1,344 bytes, the targets 640, the calibration 672, as tinymind (C++)'s. Observing a frame (each adapted layer's statistics at every fourth output pixel, then new requantizers and biases) costs 259k cycles on the M4F against the C++'s 132k, so with every frame observed the Rust takes 40% more cycles there (44% more on the M7); observe one frame in N to spread it. tinymind (C++)'s DSP build runs `forward_adapted` in 292,963 cycles observing and 161,498 not. Both were measured again after a fix of the statistics (tinymind (C++) #451), except the C++ on the H753, whose figures are from before it.
 
 The palettized model's weights take 1,678 bytes against 3,408 in int8. Each convolution decodes its weights onto the stack and runs the int8 kernel, and the dense layer decodes one row at a time; with weights that are run-time data rather than constants the compiler can fold in, the convolutions take a little longer than the int8 model's. The MobileNetV3 image is 100,044 bytes on the F411 (tinymind (C++)'s, 70,768), 21,738 of them weights; at more than 32 KB neither fits the L031.
 

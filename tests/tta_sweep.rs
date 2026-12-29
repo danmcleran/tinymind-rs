@@ -76,6 +76,106 @@ fn print_adapter<const CH: usize, const OH: usize, const OW: usize, const STEP: 
     }
 }
 
+/// The C++ `anySize`: up to 2^bits in magnitude, either sign, every bit width
+/// alike.
+fn any_size(rng: &mut Rng, bits: u32) -> i64 {
+    let width = rng.draw(bits + 1);
+    let high = rng.next_u32();
+    let low = rng.next_u32();
+    let word = (u64::from(high) << 32) | u64::from(low);
+    let magnitude = (word >> (63 - width) >> 1) as i64;
+    if rng.draw(2) != 0 {
+        -magnitude
+    } else {
+        magnitude
+    }
+}
+
+/// The C++ `statistics`: accumulators and running means anywhere in `i32`,
+/// targets beyond it.
+fn statistics<const H: usize, const W: usize, const C: usize, const STEP: usize>(
+    rng: &mut Rng,
+    out: &mut String,
+    trials: u32,
+) {
+    let weights = [[127i8; C]];
+    let rqs = [Requantizer {
+        multiplier: 1 << 30,
+        shift: 10,
+        zero_point: 0,
+        qmin: -128,
+        qmax: 127,
+    }];
+    writeln!(out, "== statistics {H}x{W}x{C} step={STEP}").unwrap();
+    let mut x = vec![[[0i8; C]; W]; H];
+    let x: &mut [[[i8; C]; W]; H] = x.as_mut_slice().try_into().unwrap();
+    for _ in 0..trials {
+        let bias = any_size(rng, 32).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        let biases = [bias];
+        let layer = QPointwiseConv2DPerChannel::<C, 1> {
+            weights: &weights,
+            biases: Some(&biases),
+            input_zero_point: rng.range(-128, 127) as i8,
+            requantizers: &rqs,
+        };
+        let center = rng.range(-128, 127);
+        let spread = rng.draw(256) as i32;
+        for pixel in x.as_flattened_mut() {
+            *pixel = [clamp8(center + rng.range(-spread, spread)); C];
+        }
+        let mut calib = QTtaCalibrator::<1, H, W, STEP>::new();
+        calib.observe(&layer, x);
+        writeln!(
+            out,
+            "calib mean={} var={}",
+            calib.targets.mean_q16[0], calib.targets.var_q8[0]
+        )
+        .unwrap();
+        let mean = any_size(rng, 62);
+        let targets = QTtaTargets {
+            mean_q16: [mean],
+            var_q8: [any_size(rng, 62)],
+        };
+        let mut tta = QTtaAdapter::<1, H, W, STEP>::new(&rqs, Some(&biases), &targets, 0);
+        print_adapter(out, "statistics", "init", &tta);
+        tta.observe(&layer, x);
+        tta.update();
+        print_adapter(out, "statistics", "observed", &tta);
+    }
+}
+
+/// The C++ `rails`: the sum of the squared deviations is past 2^64 even around
+/// their mean.
+fn rails<const H: usize, const W: usize, const C: usize>(out: &mut String) {
+    let weights = [[127i8; C]];
+    let rqs = [Requantizer {
+        multiplier: 1 << 30,
+        shift: 10,
+        zero_point: 0,
+        qmin: -128,
+        qmax: 127,
+    }];
+    let layer = QPointwiseConv2DPerChannel::<C, 1> {
+        weights: &weights,
+        biases: None,
+        input_zero_point: 0,
+        requantizers: &rqs,
+    };
+    let mut x = vec![[[127i8; C]; W]; H];
+    let x: &mut [[[i8; C]; W]; H] = x.as_mut_slice().try_into().unwrap();
+    for pixel in x.as_flattened_mut().iter_mut().skip(1).step_by(2) {
+        *pixel = [-128; C];
+    }
+    let mut calib = QTtaCalibrator::<1, H, W>::new();
+    calib.observe(&layer, x);
+    writeln!(
+        out,
+        "rails {H}x{W}x{C} mean={} var={}",
+        calib.targets.mean_q16[0], calib.targets.var_q8[0]
+    )
+    .unwrap();
+}
+
 /// A frame around the zero point: noise in [-spread, spread], times
 /// gain4 / 4 (truncated), plus offset.
 fn frame(rng: &mut Rng, x: &mut [i8], zp: i8, spread: i32, gain4: i32, offset: i32) {
@@ -387,7 +487,7 @@ fn edges(rng: &mut Rng, out: &mut String) {
     keep.update();
     print_adapter(out, "edge", "nonpositive", &keep);
 
-    // Statistics far from the running mean: the squared deviations saturate.
+    // Statistics far from the running mean, which is limited to `i32`.
     let mut x = [[[0i8; 3]; 2]; 2];
     for v in x.as_flattened_mut().as_flattened_mut() {
         *v = rng.range(-128, 127) as i8;
@@ -480,6 +580,18 @@ fn sweep() -> String {
         case("limit_depthwise", 3, -15, 4, true),
     );
     pointwise::<6, 5, 5, 4, 1>(rng, out, case("limit_pointwise", 5, -50, 5, true));
+
+    // Means and variances of every size (tinymind (C++) #451).
+    statistics::<1, 2, 40, 1>(rng, out, 40);
+    statistics::<1, 3, 6200, 1>(rng, out, 40);
+    statistics::<2, 2, 13000, 1>(rng, out, 40);
+    statistics::<5, 7, 700, 1>(rng, out, 40);
+    statistics::<6, 6, 9000, 5>(rng, out, 30);
+    statistics::<16, 16, 3, 2>(rng, out, 30);
+    rails::<512, 2, 11000>(out);
+    rails::<279, 3, 11500>(out);
+    rails::<7, 1, 60000>(out);
+    rails::<65, 1, 60000>(out);
     std::mem::take(out)
 }
 

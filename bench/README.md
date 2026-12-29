@@ -585,25 +585,26 @@ figures in `docs/int8.md`).
 Test-time adaptation (`tta`; tinymind (C++) #357). The F411 image calibrates
 on the board and reproduces the host's targets; the L031's (`tta-small`,
 `forward_adapted` alone, as the C++'s) overflows its flash at opt-level 3 and
-is 32,640 B at 2, so it runs at 2 beside tinymind (C++)'s `-O2` figures
+is 32,700 B at 2, so it runs at 2 beside tinymind (C++)'s `-O2` figures
 (`raw_tta_l031_O2.txt`; it has no `-O3` L031 run). Arena and frames are
 statics, as the C++'s: on the stack the L031 image needed 9,080 B.
 
 | Median cycles | F411 Rust 3 | F411 C++ -O3 | F411 C++ -O3 +SMLAD | L031 Rust 2 | L031 C++ -O2 |
 |---|---:|---:|---:|---:|---:|
-| `forward` (drifted digit) | 241,224 | 232,269 | **161,524** | | |
-| `calibrate` (clean digit) | 455,814 | 332,358 | **262,541** | | |
-| `forward_adapted`, observing | 513,843 | 354,570 | **282,668** | 1,373,370 | **1,157,707** |
-| `forward_adapted`, not observing | 253,762 | 232,912 | **160,073** | 828,721 | **784,522** |
+| `forward` (drifted digit) | 241,252 | 235,234 | **162,412** | | |
+| `calibrate` (clean digit) | 454,526 | 333,218 | **259,282** | | |
+| `forward_adapted`, observing | 512,737 | 366,294 | **292,963** | 1,390,526 | **1,185,569** |
+| `forward_adapted`, not observing | 253,772 | 234,249 | **161,498** | 827,544 | **784,853** |
 
 RAM: `Adaptation` 1,344 B, targets 640 B, `Calibration` 672 B, each equal to
-the C++'s. F411 static 2,060 B, stack 5,388 B; L031 1,548 B and 5,656 B (C++
-4,848 / 688 and 4,180 / 1,444 above its harness). Text: F411 51,632 B (C++
-58,020), L031 32,640 B (29,420). Observing a frame costs 260,081 cycles on the
-M4F and 544,649 on the M0+, against the C++'s 121,658 and 373,185: the
+the C++'s. F411 static 2,060 B, stack 5,524 B; L031 1,548 B and 5,928 B (C++
+4,848 / 584 and 4,180 / 1,508 above its harness). Text: F411 52,260 B (C++
+51,052), L031 32,700 B (32,156). Observing a frame costs 258,965 cycles on the
+M4F and 562,982 on the M0+, against the C++'s 132,045 and 400,716: the
 observing pass (the four layers' accumulators
-recomputed at every fourth output pixel) is 2.1x and 1.5x the C++'s; not
-tuned yet.
+recomputed at every fourth output pixel) is 2.0x and 1.4x the C++'s; not
+tuned yet. Measured 2026-12-28, after the variance fix (tinymind (C++) #451);
+the same day without it, an observed frame took 513,898 and 1,370,476 cycles.
 
 The MobileNetV3's 21,738 weight bytes and its requantizer and table data
 were 34.4 KB of the F411 image on 2026-12-01; its `forward`, every layer inlined, 37.4 KB.
@@ -1274,8 +1275,8 @@ Gaussian score 1.1% more, with the library unchanged.
 | Digits CNN, int4 / palettized / 16x8 | 156,499 / 179,151 / 155,980 | **142,328** / **147,226** / **147,345** | 104,724 / 114,026 / 108,384 | 263,662 / 294,722 / 317,503 | 1.68 / 1.65 / 2.04 |
 | Digits CNN bound from its weight blob: bind / forward | 60,420 / 157,018 | **57,428** / **136,212** | 57,440 / 103,149 | 78,734 / 284,509 | 1.30 / 1.81 |
 | MobileNetV3 | **652,811** | 786,761 | 563,631 | 1,239,478 | 1.90 |
-| Test-time adaptation: forward / calibrate | 134,359 / 264,873 | **128,503** / **191,371** | 98,163 / 162,684 | 241,224 / 455,814 | 1.80 / 1.72 |
-| Test-time adaptation: adapting, observing / not observing | 305,020 / 141,556 | **202,076** / **131,204** | 169,682 / 98,834 | 513,843 / 253,762 | 1.68 / 1.79 |
+| Test-time adaptation: forward / calibrate | 134,611 / 252,032 | **128,503** / **191,371** | 98,163 / 162,684 | 241,252 / 454,526 | 1.79 / 1.80 |
+| Test-time adaptation: adapting, observing / not observing | 290,706 / 141,787 | **202,076** / **131,204** | 169,682 / 98,834 | 512,737 / 253,772 | 1.76 / 1.79 |
 | MLPerf DS-CNN | **5,159,910** | 6,454,845 | 4,567,546 | 10,793,119 | 2.09 |
 | MLPerf ResNet-8 | **25,773,163** | 26,941,550 | 17,140,872 | 46,454,727 | 1.80 |
 | MLPerf streaming wake word: `forward` / `step` | **1,546,397** / **140,862** | 1,613,956 / 147,976 | 1,280,122 / 105,810 | 3,429,497 / 275,640 | 2.22 / 1.96 |

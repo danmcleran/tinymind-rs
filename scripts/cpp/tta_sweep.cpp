@@ -14,7 +14,9 @@
 // past 31, shifts clamped at -31, non-positive multipliers, saturated biases,
 // and statistics taken far from the running mean (the saturating sums). The
 // limit_ cases at the end have biases near the ends of int32: a sum past them is
-// held, in the layer and in its statistics (since tinymind (C++) #433).
+// held, in the layer and in its statistics (since tinymind (C++) #433). The
+// statistics cases take accumulators, running means and targets of every size
+// (any mean and any variance since tinymind (C++) #451).
 //
 // Values are kept where the C++ is defined (built with ASan + UBSan in
 // scripts/compare-with-cpp.sh's checks of this golden).
@@ -302,7 +304,7 @@ static void edges()
     keep.update();
     printAdapter<4>("edge", "nonpositive", keep);
 
-    // Statistics far from the running mean: the squared deviations saturate.
+    // Statistics far from the running mean, which is limited to int32.
     std::vector<int8_t> x(EdgeLayer::InputSize);
     for (auto& v : x)
     {
@@ -363,6 +365,116 @@ static void edges()
     printAdapter<1>("edge", "wide", wideTta);
 }
 
+/** A value of up to 2^bits in magnitude, either sign, every bit width alike. */
+static int64_t anySize(const uint32_t bits)
+{
+    const uint32_t width = draw(bits + 1);
+    const uint32_t high = nextU32();
+    const uint32_t low = nextU32();
+    const uint64_t word = (static_cast<uint64_t>(high) << 32) | low;
+    const int64_t magnitude = static_cast<int64_t>(word >> (63 - width) >> 1);
+    const bool negative = draw(2) != 0;
+    return negative ? -magnitude : magnitude;
+}
+
+/**
+ * Statistics of frames with the accumulators and the running mean anywhere in
+ * int32, and of the running mean and the targets beyond it: one channel,
+ * weights of 127, whole pixels of one value each. Momentum 2^0, so the running
+ * statistics are the frame's.
+ */
+template<std::size_t H, std::size_t W, std::size_t C, std::size_t Step>
+static void statistics(const int trials)
+{
+    typedef tinymind::QPointwiseConv2DPerChannel<int8_t, int8_t, int32_t, int8_t, H, W, C, 1> Layer;
+    static int8_t weights[C];
+    static int8_t x[H * W * C];
+    for (auto& w : weights)
+    {
+        w = 127;
+    }
+    Rq rq;
+    rq.multiplier = 1 << 30;
+    rq.shift = 10;
+    rq.zero_point = 0;
+    rq.qmin = -128;
+    rq.qmax = 127;
+    int32_t bias = 0;
+    Layer layer;
+    layer.weights = weights;
+    layer.biases = &bias;
+    layer.requantizers = &rq;
+    std::printf("== statistics %ux%ux%u step=%u\n", static_cast<unsigned>(H), static_cast<unsigned>(W),
+                static_cast<unsigned>(C), static_cast<unsigned>(Step));
+    for (int t = 0; t < trials; ++t)
+    {
+        const int64_t drawnBias = anySize(32);
+        bias = drawnBias > INT32_MAX ? INT32_MAX : (drawnBias < INT32_MIN ? INT32_MIN : static_cast<int32_t>(drawnBias));
+        layer.input_zero_point = static_cast<int8_t>(range(-128, 127));
+        const int32_t center = range(-128, 127);
+        const int32_t spread = static_cast<int32_t>(draw(256));
+        for (std::size_t p = 0; p < H * W; ++p)
+        {
+            const int8_t v = clamp8(center + range(-spread, spread));
+            for (std::size_t c = 0; c < C; ++c)
+            {
+                x[p * C + c] = v;
+            }
+        }
+        tinymind::QTTACalibrator<Layer, Step> calib;
+        calib.reset();
+        calib.observe(layer, x);
+        std::printf("calib mean=%lld var=%lld\n", static_cast<long long>(calib.targets.mean_q16[0]),
+                    static_cast<long long>(calib.targets.var_q8[0]));
+
+        tinymind::QTTATargets<1> targets;
+        targets.mean_q16[0] = anySize(62);
+        targets.var_q8[0] = anySize(62);
+        tinymind::QTTAAdapter<Layer, Step> tta;
+        tta.init(layer, targets, 0);
+        printAdapter<1>("statistics", "init", tta);
+        tta.observe(layer, x);
+        tta.update();
+        printAdapter<1>("statistics", "observed", tta);
+    }
+}
+
+/**
+ * Pixels in turn at either end of int8, C inputs of weight 127: the sum of
+ * the squared deviations is past 2^64 even around their mean.
+ */
+template<std::size_t H, std::size_t W, std::size_t C>
+static void rails()
+{
+    typedef tinymind::QPointwiseConv2DPerChannel<int8_t, int8_t, int32_t, int8_t, H, W, C, 1> Layer;
+    std::vector<int8_t> weights(C, 127);
+    std::vector<int8_t> x(H * W * C);
+    for (std::size_t p = 0; p < H * W; ++p)
+    {
+        for (std::size_t c = 0; c < C; ++c)
+        {
+            x[p * C + c] = (p % 2 == 0) ? 127 : -128;
+        }
+    }
+    Rq rq;
+    rq.multiplier = 1 << 30;
+    rq.shift = 10;
+    rq.zero_point = 0;
+    rq.qmin = -128;
+    rq.qmax = 127;
+    Layer layer;
+    layer.weights = weights.data();
+    layer.biases = nullptr;
+    layer.input_zero_point = 0;
+    layer.requantizers = &rq;
+    tinymind::QTTACalibrator<Layer, 1> calib;
+    calib.reset();
+    calib.observe(layer, x.data());
+    std::printf("rails %ux%ux%u mean=%lld var=%lld\n", static_cast<unsigned>(H), static_cast<unsigned>(W),
+                static_cast<unsigned>(C), static_cast<long long>(calib.targets.mean_q16[0]),
+                static_cast<long long>(calib.targets.var_q8[0]));
+}
+
 int main()
 {
     using tinymind::QConv2DPerChannel;
@@ -392,5 +504,17 @@ int main()
         "limit_depthwise", 3, -15, 4, true);
     tta<QPointwiseConv2DPerChannel<int8_t, int8_t, int32_t, int8_t, 5, 4, 6, 5>, 1>(
         "limit_pointwise", 5, -50, 5, true);
+
+    // Means and variances of every size (tinymind (C++) #451).
+    statistics<1, 2, 40, 1>(40);
+    statistics<1, 3, 6200, 1>(40);
+    statistics<2, 2, 13000, 1>(40);
+    statistics<5, 7, 700, 1>(40);
+    statistics<6, 6, 9000, 5>(30);
+    statistics<16, 16, 3, 2>(30);
+    rails<512, 2, 11000>();
+    rails<279, 3, 11500>();
+    rails<7, 1, 60000>();
+    rails<65, 1, 60000>();
     return 0;
 }
