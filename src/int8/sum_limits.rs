@@ -4,7 +4,8 @@
 //! output's largest value, which a wrapped sum would not; one input more must
 //! not compile. The convolutions split the products over `K` kernel rows, so
 //! that no single row is over the limit. The int4 layers follow with `i4` weights,
-//! and the limit on the pixels test-time adaptation samples. Compiled for `cargo test --doc` only.
+//! the limit on the pixels test-time adaptation samples, and those on the
+//! classes of the detection decoder and the temporal uncertainty. Compiled for `cargo test --doc` only.
 
 macro_rules! sum_limit {
     ($name:ident, $code:expr) => {
@@ -400,3 +401,33 @@ let _ = ",
 #[doc = sampled_pixels_limit!("QTtaAdapter", "32769", "1", "new(&[RQ], None, &TARGETS, 7)", "compile_fail")]
 #[allow(dead_code)]
 struct TtaSamples;
+
+macro_rules! class_limit {
+    ($name:ident, $code:expr, $most:literal, $past:literal) => {
+        #[doc = concat!("```\nconst C: usize = ", $most, ";\n", $code, "\n```")]
+        #[doc = concat!("```compile_fail,E0080\nconst C: usize = ", $past, ";\n", $code, "\n```")]
+        #[allow(dead_code)]
+        struct $name;
+    };
+}
+// Taking a function's address is enough to check it, so no tensor of that size
+// is made. Class indices are 16-bit here, and 32-bit in the detection decoder.
+class_limit!(
+    TemporalClasses,
+    "let _ = tinymind::int8::uncertainty::QTemporalUncertainty::<C, 1>::new as *const ();",
+    "65536",
+    "65537"
+);
+class_limit!(
+    DetectionClasses,
+    "let _ = tinymind::int8::detection::QDetectionPostProcess::<'_, 1, C, C, 1, false>::forward as *const ();",
+    "1 << 31",
+    "(1 << 31) + 1"
+);
+// The regular form numbers every class score of every box.
+class_limit!(
+    RegularDetectionScores,
+    "let _ = tinymind::int8::detection::QDetectionPostProcess::<'_, 4, C, C, 1, true>::forward as *const ();",
+    "1 << 30",
+    "(1 << 30) + 1"
+);

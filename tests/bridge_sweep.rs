@@ -612,6 +612,51 @@ fn limit_bridge<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
     }
 }
 
+/// `x` and the floats next to it.
+fn neighbour(x: f32, step: i32) -> f32 {
+    f32::from_bits(x.to_bits().wrapping_add_signed(step))
+}
+
+/// Rounding to the nearest integer, as the C++ `rounding`: whole numbers up to
+/// 2^24, the halves above them, the floats next to those halves and the
+/// negatives of all.
+fn rounding<Q: Format>(out: &mut String, name: &str) {
+    let step = 1.0 / (1u32 << Q::FRAC_BITS) as f32;
+    let (mut to_q, mut to_i8) = (Hash::new(), Hash::new());
+    for whole in (0..1 << 24).step_by(4093) {
+        let half = whole as f32 + 0.5;
+        for (sign, zp) in [(1.0, -whole), (-1.0, whole)] {
+            for x in [whole as f32, half, neighbour(half, -1), neighbour(half, 1)] {
+                let x = sign * x;
+                to_q.add_i(float_to_qvalue::<Q>(x * step).word());
+                to_i8.add_i(i32::from(affine_quantize(x, 1.0, zp, -128, 127)));
+            }
+        }
+    }
+    let edges = [
+        neighbour(0.5, -1),
+        0.5,
+        1.5,
+        neighbour(1.5, -1),
+        8_388_607.0,
+        8_388_609.0,
+        16_777_215.0,
+    ];
+    let e: Vec<String> = edges
+        .iter()
+        .flat_map(|&x| [x, -x])
+        .map(|x| float_to_qvalue::<Q>(x * step).word().to_string())
+        .collect();
+    writeln!(
+        out,
+        "rounding {name} q={:016x} i8={:016x} edges={}",
+        to_q.0,
+        to_i8.0,
+        e.join(",")
+    )
+    .unwrap();
+}
+
 #[test]
 fn bridge_sweep_matches_cpp() {
     let mut rng = Rng(0xB71D_6E01, false);
@@ -640,6 +685,9 @@ fn bridge_sweep_matches_cpp() {
     batch_norm_1d::<40, 64>(&mut rng, &mut out, "limit bn1d 40x64");
     limit_bridge::<Q8_8>(&mut rng, &mut out, "limit q8.8");
     limit_bridge::<Q16_16>(&mut rng, &mut out, "limit q16.16");
+
+    rounding::<Q16_16>(&mut out, "q16.16");
+    rounding::<QValue<i32, 8>>(&mut out, "q24.8");
 
     let golden = include_str!("golden/bridge/stdout.txt");
     for (n, (got, want)) in out.lines().zip(golden.lines()).enumerate() {

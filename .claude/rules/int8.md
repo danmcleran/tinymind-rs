@@ -179,6 +179,12 @@ Kani `dot_rows4_is_four_dot_products` and `dense_four_rows_never_panics` (47 s,
 18 s). Plants that fail: a row's weights from another row, one bias for four
 rows, the remainder's rows from the start. Pointwise layers on one pixel have
 their own four-row loop (`pointwise_pixel`, from 32 channels).
+Rows per pass, F411, Rust 1.101.0, -O3 (2026-12-29, a reader's question):
+the whole digit autoencoder with 1 / 2 / 4 / 8 rows takes 54,398 / 42,010 /
+38,490 / 45,410 cycles, every hash matching. Eight rows run out of registers:
+per 32 MACs, 97-106 instructions with 11-15 stack loads and 9-13 stores,
+against 86-89 with 1-3 and 0-1 for four. With a zero point known only at run
+time two rows beat four slightly. M7 and L031 not measured.
 
 ## `src/int8/conv.rs`, `src/int8/pool.rs` (re-exported from `int8`)
 

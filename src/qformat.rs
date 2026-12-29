@@ -43,6 +43,15 @@ use core::ops::{Add, AddAssign, Div, Mul, Sub};
 /// let x = tinymind::QValue::<i32, 40>::default();
 /// let _ = x.to_f64();
 /// ```
+///
+/// A format without an integer bit besides the sign, such as Q1.15
+/// (`QValue<i16, 15>`), holds values from -1.0 to just below 1.0. It works for
+/// arithmetic, but not where a 1.0 is needed, as for the bias of a network or
+/// the limit of a learning rate:
+///
+/// ```compile_fail
+/// let one = tinymind::QValue::<i16, 15>::ONE;
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct QValue<S, const FRAC: u32>(S);
 
@@ -155,9 +164,10 @@ pub trait Scalar:
 {
     /// 0.0
     const ZERO: Self;
-    /// 1.0
+    /// 1.0. Using it does not compile in a Q format that cannot represent 1.0
+    /// (Q1.15, Q1.31).
     const ONE: Self;
-    /// `2^-n`
+    /// `2^-n`. For `n = 0` in a Q format that cannot represent 1.0, the largest value.
     fn pow2_neg(n: u32) -> Self;
     /// Divide by a whole number (C++ `operator/=(int)`).
     fn div_int(self, n: i32) -> Self;
@@ -366,10 +376,19 @@ macro_rules! impl_qvalue {
             pub const FIXED_BITS: u32 = <$s>::BITS - FRAC;
             /// 0.0
             pub const ZERO: Self = Self::from_raw(0);
-            /// 1.0. When `FRAC` is one less than the storage width (Q1.15, Q1.31)
-            /// there are no integer bits besides the sign, 1.0 is not
-            /// representable, and this wraps to -1.0 (the storage type's minimum).
-            pub const ONE: Self = Self::from_int(1);
+            /// 1.0. Using it does not compile when `FRAC` is one less than the
+            /// storage width (Q1.15, Q1.31): there are no integer bits besides
+            /// the sign, and the bit pattern of 1.0 is -1.0. The networks, the
+            /// optimizers and [`QLearner`](crate::qlearn::QLearner) use it, so
+            /// they do not compile in such a format either (C++
+            /// `Constants<ValueType>::one()`).
+            pub const ONE: Self = {
+                assert!(
+                    FRAC + 1 < <$s>::BITS,
+                    "this Q format cannot represent 1: it needs an integer bit besides the sign"
+                );
+                Self::from_int(1)
+            };
 
             /// Build from raw LSBs (C++ `QValue(FullWidthFieldType)` / `setValue(raw)`).
             pub const fn from_raw(raw: $s) -> Self {
@@ -390,11 +409,14 @@ macro_rules! impl_qvalue {
             ///
             /// For `n > FRAC`, `2^-n` is below the format's resolution and the result
             /// is [`ZERO`](Self::ZERO): the value truncated to the format, as
-            /// TruncatePolicy rounds every other result. `pow2_neg(0)` is
-            /// [`ONE`](Self::ONE), with the same caveat for formats without integer bits.
+            /// TruncatePolicy rounds every other result. `pow2_neg(0)` is 1.0, or
+            /// the largest value in a format that cannot represent 1.0 (Q1.15, Q1.31).
             pub const fn pow2_neg(n: u32) -> Self {
                 if n > FRAC {
                     return Self::from_raw(0);
+                }
+                if n == 0 && FRAC + 1 == <$s>::BITS {
+                    return Self::from_raw(<$s>::MAX);
                 }
                 Self::from_raw((1 as $s) << (FRAC - n))
             }
@@ -721,8 +743,8 @@ macro_rules! impl_qvalue {
         impl<const FRAC: u32> Saturating<$name<$s, FRAC>> {
             /// 0.0
             pub const ZERO: Self = Saturating($name::<$s, FRAC>::ZERO);
-            /// 1.0, the inner format's [`ONE`]($name::ONE) (which wraps for
-            /// Q1.15 and Q1.31, as the C++ constant does under either policy).
+            /// 1.0, the inner format's [`ONE`]($name::ONE), which does not
+            /// compile in Q1.15 and Q1.31.
             pub const ONE: Self = Saturating($name::<$s, FRAC>::ONE);
 
             /// An exact product clamped to the format's bounds scaled by
@@ -1138,6 +1160,11 @@ mod tests {
         assert_eq!(Q16_16::pow2_neg(16).raw(), 1);
         assert_eq!(Q16_16::pow2_neg(0), Q16_16::ONE);
         assert_eq!(Q8_8::pow2_neg(8).raw(), 1);
+        // 1.0 does not fit in Q1.15 and Q1.31: the largest value, not -1.0.
+        assert_eq!(QValue::<i16, 15>::pow2_neg(0).raw(), i16::MAX);
+        assert_eq!(QValue::<i32, 31>::pow2_neg(0).raw(), i32::MAX);
+        assert_eq!(QValue::<i16, 15>::pow2_neg(1).raw(), 1 << 14);
+        assert_eq!(QValue::<i16, 14>::pow2_neg(0).raw(), 1 << 14);
     }
 
     #[test]

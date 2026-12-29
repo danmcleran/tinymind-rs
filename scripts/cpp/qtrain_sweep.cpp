@@ -20,10 +20,12 @@
 // Values print as bit patterns (raw words for QValues); arrays as FNV-1a
 // hashes of those bits. Output: tests/golden/qtrain/stdout.txt.
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 #include "qformat.hpp"
@@ -648,6 +650,55 @@ namespace
         printBack(name, once, twice);
     }
 
+    // A bias step of -x, with every scale 1: x rounded to the nearest integer
+    // (tinymind #459). The same values as the bridge sweep's `rounding`, with
+    // their neighbours in V, then the ends of a step and a NaN.
+    template<typename V>
+    int32_t roundedStep(const V x)
+    {
+        const V one = static_cast<V>(1);
+        tinymind::QTrainScales<V> scales;
+        scales.inputScale = one;
+        scales.inverseInputScale = one;
+        scales.weightScales = &one;
+        scales.inverseWeightScales = &one;
+        int32_t bias = 0;
+        const V delta = -x;
+        tinymind::QPointwiseBackward<V, 1, 1, 1>::updateBiases(&bias, scales, &delta, one);
+        return bias;
+    }
+
+    template<typename V>
+    void runRounding()
+    {
+        uint64_t hash = 0xcbf29ce484222325ull;
+        for (int32_t whole = 0; whole < (1 << 24); whole += 4093)
+        {
+            const V half = static_cast<V>(whole) + static_cast<V>(0.5);
+            const V xs[4] = {static_cast<V>(whole), half, std::nextafter(half, static_cast<V>(-1)),
+                             std::nextafter(half, static_cast<V>(1e9))};
+            for (int k = 0; k < 8; ++k)
+            {
+                const uint32_t y = static_cast<uint32_t>(roundedStep((k < 4) ? xs[k] : -xs[k - 4]));
+                for (int i = 0; i < 4; ++i)
+                {
+                    hash = (hash ^ ((y >> (8 * i)) & 0xFFu)) * 0x100000001b3ull;
+                }
+            }
+        }
+        std::printf("rounding %s hash=%016llx edges", Traits<V>::name(), static_cast<unsigned long long>(hash));
+        const V inf = std::numeric_limits<V>::infinity();
+        const V edges[] = {std::nextafter(static_cast<V>(0.5), static_cast<V>(0)), static_cast<V>(0.5),
+                           static_cast<V>(1.5), static_cast<V>(8388607), static_cast<V>(8388609),
+                           static_cast<V>(16777215), static_cast<V>(1e20), inf,
+                           std::numeric_limits<V>::quiet_NaN()};
+        for (const V x : edges)
+        {
+            std::printf(" %d %d", static_cast<int>(roundedStep(x)), static_cast<int>(roundedStep(-x)));
+        }
+        std::printf("\n");
+    }
+
     template<typename V>
     void runBacks()
     {
@@ -817,5 +868,7 @@ int main()
     runBacks<Q8>();
     runBacks<Q8R>();
     runBacks<Q28>();
+    runRounding<double>();
+    runRounding<float>();
     return 0;
 }

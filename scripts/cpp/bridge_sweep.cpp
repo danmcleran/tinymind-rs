@@ -585,6 +585,48 @@ static void limitBridge(const char* name)
     }
 }
 
+static float neighbour(const float x, const int32_t step)
+{
+    uint32_t b = bits(x);
+    b += static_cast<uint32_t>(step);
+    float y;
+    std::memcpy(&y, &b, sizeof(y));
+    return y;
+}
+
+// Rounding to the nearest integer (tinymind #459): every 4093rd whole number
+// up to 2^24, the half above it and the floats on both sides of that half,
+// with their negatives. Before, the largest float below 0.5 gave 1 and the odd
+// numbers from 2^23 on moved by one. The int8 grid is moved onto each value by
+// its zero point.
+template<typename QV>
+static void rounding(const char* name)
+{
+    const float step = 1.0f / static_cast<float>(1u << QV::NumberOfFractionalBits);
+    Hash toQ, toI8;
+    for (int32_t whole = 0; whole < (1 << 24); whole += 4093)
+    {
+        const float half = static_cast<float>(whole) + 0.5f;
+        const float xs[4] = {static_cast<float>(whole), half, neighbour(half, -1), neighbour(half, 1)};
+        for (int k = 0; k < 8; ++k)
+        {
+            const float x = (k < 4) ? xs[k] : -xs[k - 4];
+            const int32_t zp = (k < 4) ? -whole : whole;
+            toQ.add(static_cast<uint32_t>(static_cast<int32_t>(floatToQValue<QV>(x * step).getValue())));
+            toI8.add(static_cast<uint32_t>(static_cast<int32_t>(affineQuantize<int8_t>(x, 1.0f, zp, -128, 127))));
+        }
+    }
+    std::printf("rounding %s q=%016llx i8=%016llx edges=", name, static_cast<unsigned long long>(toQ.h),
+                static_cast<unsigned long long>(toI8.h));
+    const float edges[] = {neighbour(0.5f, -1), 0.5f, 1.5f, neighbour(1.5f, -1), 8388607.0f, 8388609.0f, 16777215.0f};
+    for (std::size_t k = 0; k < sizeof edges / sizeof edges[0]; ++k)
+    {
+        std::printf("%s%d,%d", (k == 0) ? "" : ",", static_cast<int>(floatToQValue<QV>(edges[k] * step).getValue()),
+                    static_cast<int>(floatToQValue<QV>(-edges[k] * step).getValue()));
+    }
+    std::printf("\n");
+}
+
 int main()
 {
     batchNorm2D<1, 1, 1>("bn2d 1x1x1");
@@ -611,5 +653,7 @@ int main()
     batchNorm1D<40, 64>("limit bn1d 40x64");
     limitBridge<QValue<8, 8, true> >("limit q8.8");
     limitBridge<QValue<16, 16, true> >("limit q16.16");
+    rounding<QValue<16, 16, true> >("q16.16");
+    rounding<QValue<24, 8, true> >("q24.8");
     return 0;
 }

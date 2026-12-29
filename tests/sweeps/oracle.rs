@@ -421,24 +421,24 @@ impl Tally {
 
 /// Checks in the default sample (seed 0, scale 1), pinned so the device and
 /// the host prove they ran all of it.
-pub const CHECKS_16BIT: u64 = 141_178;
-pub const CHECKS_32BIT: u64 = 179_520;
+pub const CHECKS_16BIT: u64 = 141_176;
+pub const CHECKS_32BIT: u64 = 179_518;
 /// The default sample of [`run_16bit_policies`] (seed 0, scale 1).
 #[cfg_attr(target_os = "none", allow(dead_code))]
-pub const CHECKS_16BIT_POLICIES: u64 = 423_534;
+pub const CHECKS_16BIT_POLICIES: u64 = 423_528;
 /// The default sample of [`run_32bit_policies`] (seed 0, scale 1).
 #[cfg_attr(target_os = "none", allow(dead_code))]
-pub const CHECKS_32BIT_POLICIES: u64 = 538_560;
+pub const CHECKS_32BIT_POLICIES: u64 = 538_554;
 /// The default sample of [`run_device_policies`] (seed 0, scale 1).
 pub const CHECKS_DEVICE_POLICIES: u64 = 230_619;
 
 /// The 16-bit storage formats: Q8.8, Q1.15, Q7.9, Q15.1.
 pub fn run_16bit(seed: u64, scale: u64) -> Tally {
     let mut t = Tally::default();
-    t.merge(run_format::<QValue<i16, 8>>(seed, scale));
+    t.merge(run_format_with_one::<QValue<i16, 8>>(seed, scale));
     t.merge(run_format::<QValue<i16, 15>>(seed, scale));
-    t.merge(run_format::<QValue<i16, 9>>(seed, scale));
-    t.merge(run_format::<QValue<i16, 1>>(seed, scale));
+    t.merge(run_format_with_one::<QValue<i16, 9>>(seed, scale));
+    t.merge(run_format_with_one::<QValue<i16, 1>>(seed, scale));
     t
 }
 
@@ -448,10 +448,10 @@ pub fn run_16bit(seed: u64, scale: u64) -> Tally {
 #[cfg_attr(target_os = "none", allow(dead_code))]
 pub fn run_16bit_policies(seed: u64, scale: u64) -> Tally {
     let mut t = Tally::default();
-    t.merge(run_policies::<i16, 8>(seed, scale));
+    t.merge(run_policies_with_one::<i16, 8>(seed, scale));
     t.merge(run_policies::<i16, 15>(seed, scale));
-    t.merge(run_policies::<i16, 9>(seed, scale));
-    t.merge(run_policies::<i16, 1>(seed, scale));
+    t.merge(run_policies_with_one::<i16, 9>(seed, scale));
+    t.merge(run_policies_with_one::<i16, 1>(seed, scale));
     t
 }
 
@@ -459,19 +459,19 @@ pub fn run_16bit_policies(seed: u64, scale: u64) -> Tally {
 #[cfg_attr(target_os = "none", allow(dead_code))]
 pub fn run_32bit_policies(seed: u64, scale: u64) -> Tally {
     let mut t = Tally::default();
-    t.merge(run_policies::<i32, 16>(seed, scale));
-    t.merge(run_policies::<i32, 8>(seed, scale));
-    t.merge(run_policies::<i32, 24>(seed, scale));
+    t.merge(run_policies_with_one::<i32, 16>(seed, scale));
+    t.merge(run_policies_with_one::<i32, 8>(seed, scale));
+    t.merge(run_policies_with_one::<i32, 24>(seed, scale));
     t.merge(run_policies::<i32, 31>(seed, scale));
-    t.merge(run_policies::<i32, 1>(seed, scale));
+    t.merge(run_policies_with_one::<i32, 1>(seed, scale));
     t
 }
 
 /// Q8.8 and Q16.16, the formats with activation tables, under the other three
 /// policy pairs: what the device sweeps run.
 pub fn run_device_policies(seed: u64, scale: u64) -> Tally {
-    let mut t = run_policies::<i16, 8>(seed, scale);
-    t.merge(run_policies::<i32, 16>(seed, scale));
+    let mut t = run_policies_with_one::<i16, 8>(seed, scale);
+    t.merge(run_policies_with_one::<i32, 16>(seed, scale));
     t
 }
 
@@ -491,14 +491,28 @@ where
     t
 }
 
+/// [`run_policies`] and the checks of `ONE`.
+fn run_policies_with_one<S, const FRAC: u32>(seed: u64, scale: u64) -> Tally
+where
+    QValueRoundUp<S, FRAC>: Oracle,
+    Saturating<QValue<S, FRAC>>: Oracle,
+    Saturating<QValueRoundUp<S, FRAC>>: Oracle,
+{
+    let mut t = run_policies::<S, FRAC>(seed, scale);
+    check_one::<QValueRoundUp<S, FRAC>>(&mut t);
+    check_one::<Saturating<QValue<S, FRAC>>>(&mut t);
+    check_one::<Saturating<QValueRoundUp<S, FRAC>>>(&mut t);
+    t
+}
+
 /// The 32-bit storage formats: Q16.16, Q24.8, Q8.24, Q1.31, Q31.1.
 pub fn run_32bit(seed: u64, scale: u64) -> Tally {
     let mut t = Tally::default();
-    t.merge(run_format::<QValue<i32, 16>>(seed, scale));
-    t.merge(run_format::<QValue<i32, 8>>(seed, scale));
-    t.merge(run_format::<QValue<i32, 24>>(seed, scale));
+    t.merge(run_format_with_one::<QValue<i32, 16>>(seed, scale));
+    t.merge(run_format_with_one::<QValue<i32, 8>>(seed, scale));
+    t.merge(run_format_with_one::<QValue<i32, 24>>(seed, scale));
     t.merge(run_format::<QValue<i32, 31>>(seed, scale));
-    t.merge(run_format::<QValue<i32, 1>>(seed, scale));
+    t.merge(run_format_with_one::<QValue<i32, 1>>(seed, scale));
     t
 }
 
@@ -729,18 +743,24 @@ pub fn check_value<Q: Oracle>(t: &mut Tally, a: Wide) {
     );
 }
 
-fn check_representation<Q: Oracle>(t: &mut Tally, rng: &mut Rng, scale: u64) {
+/// `ONE`, for the formats that can represent it. It does not compile in the
+/// others (Q1.15, Q1.31).
+fn check_one<Q: Oracle>(t: &mut Tally) {
     let f = Q::FORMAT;
-    t.check(f, "ZERO", &[], Q::q_zero().to_wide(), 0);
-    t.check(f, "Scalar::ZERO", &[], <Q as Scalar>::ZERO.to_wide(), 0);
-    t.check(f, "ONE", &[], Q::q_one().to_wide(), f.int_value(1));
+    t.check(f, "ONE", &[], Q::q_one().to_wide(), 1i64 << f.frac_bits);
     t.check(
         f,
         "Scalar::ONE",
         &[],
         <Q as Scalar>::ONE.to_wide(),
-        f.int_value(1),
+        1i64 << f.frac_bits,
     );
+}
+
+fn check_representation<Q: Oracle>(t: &mut Tally, rng: &mut Rng, scale: u64) {
+    let f = Q::FORMAT;
+    t.check(f, "ZERO", &[], Q::q_zero().to_wide(), 0);
+    t.check(f, "Scalar::ZERO", &[], <Q as Scalar>::ZERO.to_wide(), 0);
     t.check(f, "default", &[], Q::default().to_wide(), 0);
     // Beyond FRAC, 2^-n truncates to zero.
     let beyond = [
@@ -757,7 +777,8 @@ fn check_representation<Q: Oracle>(t: &mut Tally, rng: &mut Rng, scale: u64) {
         let expected = if n > f.frac_bits {
             0
         } else {
-            f.wrap(1i64 << (f.frac_bits - n))
+            // 2^0 in a format without an integer bit is its largest value.
+            f.clamp(1i64 << (f.frac_bits - n))
         };
         t.check(
             f,
@@ -803,6 +824,13 @@ fn check_chain<Q: Oracle>(t: &mut Tally, rng: &mut Rng) {
         t.check(f, op, &[a, b, n], actual, expected);
         a = actual;
     }
+}
+
+/// [`run_format`] and the checks of `ONE`.
+fn run_format_with_one<Q: Oracle>(seed: u64, scale: u64) -> Tally {
+    let mut t = run_format::<Q>(seed, scale);
+    check_one::<Q>(&mut t);
+    t
 }
 
 /// Every check of one format, for a seed and scale (the soak's knobs; 0 and 1

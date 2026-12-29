@@ -450,13 +450,8 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L: HeadLoss<V>> DenseHead<V, 
         learning_rate: V,
         input_deltas: Option<&mut [V; IN]>,
     ) -> usize {
-        // Where 1.0 does not fit, `ONE` wrapped to -1.0, and 0 - -1.0 is
-        // limited to the largest value.
-        let one = if V::ONE < V::ZERO {
-            V::ZERO.limited_difference(V::ONE)
-        } else {
-            V::ONE
-        };
+        // `2^0`, and not `ONE`, which does not compile where 1.0 does not fit.
+        let one = V::pow2_neg(0);
         let targets = core::array::from_fn(|o| if o == class { one } else { V::ZERO });
         self.train(input, &targets, learning_rate, input_deltas)
     }
