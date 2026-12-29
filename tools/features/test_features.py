@@ -155,6 +155,15 @@ fn main() {
         "tables 256" => print_tables::<256, 128, 17>(1, 128),
         "tables 1024" => print_tables::<1024, 512, 25>(2, 400),
         "tables 64" => print_tables::<64, 32, 4>(1, 33),
+        "hann" => {
+            macro_rules! windows {
+                ($($n:literal)*) => {$(
+                    line(build_hann_window::<$n>(false).map(i64::from));
+                    line(build_hann_window::<$n>(true).map(i64::from));
+                )*};
+            }
+            windows!(1 2 3 4 5 6 7 8 9);
+        }
         "module" => {
             let count = input.next();
             frames::<128, 64, 6, 9, 65>(count, &mut input, &tables::VIBE_BANDS);
@@ -266,6 +275,11 @@ class MirrorTest(unittest.TestCase):
                 self.assertEqual(twiddles, np.column_stack([c, s]).ravel().tolist())
                 self.assertEqual(edges, tf.log_spaced_band_edges(first, end, bands).tolist())
                 self.assertEqual(hz_edges, tf.band_edges_from_hz(n, 3200.0, HZ_EDGES).tolist())
+
+    def test_short_hann_windows_bit_exact(self):
+        want = [tf.hann_window(n, periodic).tolist() for n in range(1, 10) for periodic in (False, True)]
+        self.assertEqual(run(self.exe, "hann", ""), want)
+        self.assertEqual(want[:2], [[32767], [32767]])  # as torch.hann_window(1)
 
     def test_emitted_module_gives_the_mirrors_features(self):
         frames = random_windows(np.random.default_rng(4), 70, 128)
