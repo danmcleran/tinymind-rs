@@ -7,22 +7,6 @@ break the API).
 
 ## [Unreleased]
 
-## [0.6.4] - 2026-12-29
-
-Documentation only: the library code is the same as in 0.6.3.
-
-### Changed
-
-- The README says what the [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle)
-  proofs cover now. They are of version 0.6.3, where the README of 0.6.3 still
-  said 0.6.2, and more than four fifths of the functions have a proved contract
-  on what they return or change, up from about two thirds. The site's
-  [Proved with Rattle](https://danmcleran.github.io/tinymind-rs/rattle) page lists
-  what is new: among others test-time adaptation as fixed in 0.6.3, the
-  positional encoding, the uncertainty scores over a stream, weight blobs, the
-  validity checks of the trees and the methods that set weights.
-- The README names the C++ function `sinusoidalPositionalTable` correctly.
-
 ## [0.6.3] - 2026-12-28
 
 ### Fixed
@@ -2126,8 +2110,7 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.4...HEAD
-[0.6.4]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.3...v0.6.4
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.3...HEAD
 [0.6.3]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.0...v0.6.1

@@ -67,7 +67,7 @@ Most of the twelve came from writing or reading a contract, not from a proof tha
 
 ## What the proofs do not say
 
-- **They are of version 0.6.3.** 0.6.4 changed only the documentation, so its library code is the same. What changes in the code after that is not covered until the copy moves to a later version.
+- **They are of version 0.6.3.** They do not cover what changes after it, until the copy moves to a later version.
 - **Returning at all is often not covered.** Most contracts say what a function returns if it returns; fewer than a third of them also say that it never panics, or when it does, or that it ends. In that build an overflow in ordinary arithmetic or a bad index stops the program; code that asks for wrapping still wraps. That no panic is reachable in a release build of this crate, where overflow checks are off, is [checked in its CI]({{ site.baseurl }}/equivalence#how-it-is-checked) for the public functions, at the sizes that its test image builds.
 - **Some contracts state only part of a result.**
 - **They cover a copy.** It is compiled by Rattle for x86-64 Linux, not by rustc for your target. Some loops there were rewritten by hand, and nothing proves that the rewrites keep the behaviour; the same unit tests pass on both.

@@ -18,7 +18,7 @@ Documentation, including the API reference: <https://danmcleran.github.io/tinymi
 [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of
 this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic whose compiler proves programs
-memory safe. For version 0.6.3, whose library code 0.6.4 leaves unchanged:
+memory safe. For version 0.6.3:
 
 - **The whole copy is proved memory safe**, for any input.
 - **More than four fifths of its functions have a proved contract on what they
@@ -189,11 +189,11 @@ the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and 
 
 ```toml
 [dependencies]
-tinymind = "0.6.4"
+tinymind = "0.6.3"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.6.4", features = ["std"] }
+# tinymind = { version = "0.6.3", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.6.4", features = ["libm"] }
+# tinymind = { version = "0.6.3", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
