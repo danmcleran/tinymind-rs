@@ -990,7 +990,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   lengths 4, 16, 64, 128, 256, 512 and 1024 and output formats Q0, Q8 and Q14: ten integer test signals
   (silence, a one-LSB impulse, noise of a few LSB, full-scale noise and rails,
   a sawtooth, a quiet square wave, DC, a pre-emphasis step) with pre-emphasis
-  off and on, through the built tables and through random ones.
+  off and on, through the built tables and through random ones; and Hann windows
+  of one to three samples and the filter tables at the largest FFT they can hold.
 - `tests/qfeatures_sweep.rs` checks the sensor features against tinymind (C++)'s
   `QTimeStats`, `QBandEnergies` and their band-table builders: every statistic of
   windows of 2 to 16,384 samples in Q0 to Q14 (silence, quiet and full-scale

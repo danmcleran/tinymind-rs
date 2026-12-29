@@ -774,7 +774,8 @@ pub fn build_signal_rfft_twiddles<const HALF: usize, const QUARTER: usize>()
 
 /// Hann window of `N` values in Q1.15, 1.0 stored as 32767 (C++
 /// `buildQHannWindow`), for [`QLogMelSpectrogram`]. `periodic` (as
-/// `torch.hann_window`'s default) divides by `N`; symmetric by `N - 1`.
+/// `torch.hann_window`'s default) divides by `N`; symmetric by `N - 1`. A window
+/// of one sample is 1.0 either way, as in torch.
 ///
 /// ```
 /// use tinymind::int8::calibration::build_hann_window;
@@ -782,6 +783,9 @@ pub fn build_signal_rfft_twiddles<const HALF: usize, const QUARTER: usize>()
 /// assert_eq!(build_hann_window::<4>(true), [0, 16384, 32767, 16384]);
 /// ```
 pub fn build_hann_window<const N: usize>(periodic: bool) -> [i16; N] {
+    if N == 1 {
+        return [32767; N];
+    }
     let denominator = if periodic { N } else { N.wrapping_sub(1) } as f64;
     core::array::from_fn(|i| {
         let w = 0.5 - 0.5 * (2.0 * core::f64::consts::PI * i as f64 / denominator).cos();
@@ -873,6 +877,10 @@ impl<const BANDS: usize, const CAP: usize> MelFilterbank<BANDS, CAP> {
 /// `CAP` entries (`2 * (N / 2 + 1)` always suffices: each bin lies in at most
 /// two bands).
 ///
+/// The starts and lengths are 16-bit, so an FFT of more than 65,535 bins
+/// (`N / 2 + 1`) does not compile, as with [`QLogMelSpectrogram`] (the C++
+/// returns 0).
+///
 /// ```
 /// use tinymind::int8::calibration::build_mel_filterbank;
 ///
@@ -880,11 +888,25 @@ impl<const BANDS: usize, const CAP: usize> MelFilterbank<BANDS, CAP> {
 /// let fb = build_mel_filterbank::<256, 32, 258>(16000.0, 20.0, 8000.0).unwrap();
 /// assert_eq!(fb.weights().len(), fb.band_length.iter().map(|&l| usize::from(l)).sum::<usize>());
 /// ```
+///
+/// One bin more than the tables hold:
+///
+/// ```compile_fail,E0080
+/// use tinymind::int8::calibration::build_mel_filterbank;
+///
+/// let fb = build_mel_filterbank::<131070, 1, 1>(16000.0, 0.0, 16000.0);
+/// ```
 pub fn build_mel_filterbank<const N: usize, const BANDS: usize, const CAP: usize>(
     sample_rate: f64,
     f_min: f64,
     f_max: f64,
 ) -> Option<MelFilterbank<BANDS, CAP>> {
+    const {
+        assert!(
+            N / 2 < 65535,
+            "at most 65535 bins (N / 2 + 1): the band tables are 16-bit"
+        )
+    };
     let bins = N / 2 + 1;
     let weight = |m: usize, k: usize| {
         (mel_filter_weight(N, sample_rate, BANDS, f_min, f_max, m, k) * 65536.0).round() as i64

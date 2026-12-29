@@ -24,6 +24,10 @@ break the API).
 - `Scalar::pow2_neg(0)` in a format that cannot represent 1.0 (Q1.15, Q1.31)
   gives the largest value. It gave -1.0. `head::DenseHead::train_class` uses it
   for its target, so a head in such a format still trains.
+- `int8::calibration::build_hann_window::<1>(true)`, the periodic window of one
+  sample, gives 1.0 (32767), as `torch.hann_window` does and tinymind (C++) since
+  its #464. It gave 0. The feature mirror `tinymind_features.py` has the same
+  change.
 
 ### Changed
 
@@ -40,6 +44,11 @@ break the API).
   class above 65,535 as a change on every frame. Nor does
   `int8::detection::QDetectionPostProcess` with more than 2^31 classes or, in its
   regular form, more than 2^32 class scores. As in tinymind (C++) since its #458.
+- **Can break a build:** `int8::calibration::build_mel_filterbank` with an FFT of
+  more than 65,535 bins (131,070 points or more) no longer compiles. It cut the
+  bands' starts and lengths to 16 bits, so the tables could be wrong without a
+  sign of it. `QLogMelSpectrogram` refused those sizes already. tinymind (C++)
+  returns 0 for them since its #464.
 - The crate docs have a section on how the library is checked: the comparison
   with tinymind (C++), the Kani proofs, the search for panics and the separate
   Rattle proofs.

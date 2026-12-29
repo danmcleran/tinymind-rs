@@ -203,6 +203,34 @@ static void randomTables(const char* name)
     runFrames<N, Bands, Frac, Bands>(name, mel, mfcc, true);
 }
 
+static void shortWindow(std::size_t n)
+{
+    int16_t periodic[3];
+    int16_t symmetric[3];
+    tinymind::buildQHannWindow(n, periodic, true);
+    tinymind::buildQHannWindow(n, symmetric, false);
+    std::printf("hann %zu:", n);
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        std::printf(" %d,%d", periodic[i], symmetric[i]);
+    }
+    std::printf("\n");
+}
+
+// 131,069 points give 65,535 bins, the most that the uint16 tables describe.
+template<std::size_t Bands>
+static void largestFilterbank(double fMin, double fMax)
+{
+    static uint16_t bandStart[Bands];
+    static uint16_t bandLength[Bands];
+    static uint16_t weights[2 * 65535];
+    const std::size_t used = tinymind::buildQMelFilterbank(131069, 16000.0, Bands, fMin, fMax, bandStart, bandLength,
+                                                           weights, 2 * 65535);
+    std::printf("largest %zu used=%zu last=%d,%d start=%08x length=%08x weights=%08x\n", Bands, used,
+                bandStart[Bands - 1], bandLength[Bands - 1], hashBytes(bandStart, sizeof(bandStart)),
+                hashBytes(bandLength, sizeof(bandLength)), hashBytes(weights, used * sizeof(uint16_t)));
+}
+
 int main()
 {
     built<4, 2, 8, 1>("n4", 8.0, 0.0, 4.0, -32768, true, true);
@@ -214,5 +242,10 @@ int main()
     built<1024, 40, 8, 20>("n1024", 48000.0, 0.0, 24000.0, 32767, true, false);
     randomTables<16, 5, 8>("rand16");
     randomTables<64, 7, 14>("rand64");
+    shortWindow(1);
+    shortWindow(2);
+    shortWindow(3);
+    largestFilterbank<1>(0.0, 16000.0);
+    largestFilterbank<8>(20.0, 8000.0);
     return 0;
 }

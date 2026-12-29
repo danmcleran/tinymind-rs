@@ -8,7 +8,8 @@ what to port next, and update it when a step is done.
 - **After v29.2 (2026-12-29; `e57aa5c`):** #458 (class limits), #460 (no `ONE`
   in Q1.15 and Q1.31) and #461 (exact float rounding), ported (core.md,
   importers.md "Rounding"). `ONE` can break a build, so the next release is a
-  minor bump. #462 (`a7fe419`), the same rounding in the tree importer, ported
+  minor bump. #462 (`a7fe419`), the same rounding in the tree importer, and #464
+  (mel filter tables past 65,535 bins, a one-sample Hann window), ported
   after it.
 - **After v28.0 (2026-12-22):** tinymind #399 (`86708c4`), average pools past
   32 bits, ported (int8.md "Average pools past 32 bits"), and Kani harnesses

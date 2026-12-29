@@ -507,7 +507,11 @@ which panics if min > max). Builders in `calibration` (std):
 `qmelFilterWeight`), `build_mel_filterbank::<N, BANDS, CAP>(sr, fmin, fmax) ->
 Option<MelFilterbank>` (C++ returns 0 used when out of room; here None; tables
 + `weight_storage: [u16; CAP]` + `len`, `weights()` slice),
-`build_dct_matrix::<BANDS, COEFFS>()`. `10f64.powf`/`log10`/`cos` reach glibc
+`build_dct_matrix::<BANDS, COEFFS>()`. Since tinymind #464 (2026-12-29, its
+#463, found by tinymind-rattle) a one-sample Hann window is 32767, and more than
+65,535 bins are refused: there 0, here a `const` assert, since `N` is a const
+parameter. The sweep covers windows of 1 to 3 and the largest FFT (131,069).
+`10f64.powf`/`log10`/`cos` reach glibc
 like the C++: matched on the first run. Checked by `tests/mel_sweep.rs`
 (golden from `scripts/cpp/mel_sweep.cpp`, 269 lines, UBSan+ASan clean,
 identical at -O1/-O3): N 4/64/128/256/512/1024, bands leaving 7 empty

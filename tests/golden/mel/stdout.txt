@@ -267,3 +267,8 @@ mel rand64 signal=9 pre=0 prev=-32768 out=32767,32767,32767,32767 hash=53cbabf1 
 mel rand64 signal=9 pre=31785 prev=-32768 out=32767,32767,32767,32767 hash=53cbabf1 mfcc=84504,-5857 hash=048d058c
 mel rand64 signal=9 pre=-32768 prev=32767 out=32767,32767,32767,32767 hash=53cbabf1 mfcc=84504,-5857 hash=048d058c
 mel rand64 signal=9 pre=1 prev=1 out=32767,32767,32767,32767 hash=53cbabf1 mfcc=84504,-5857 hash=048d058c
+hann 1: 32767,32767
+hann 2: 0,0 32767,0
+hann 3: 0,0 24576,32767 24576,0
+largest 1 used=65534 last=1,65534 start=eb741d64 length=d11f683a weights=0b043e16
+largest 8 used=111624 last=35231,30304 start=fbd3cb76 length=8a2ac182 weights=f3bc4c43
