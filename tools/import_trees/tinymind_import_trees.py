@@ -204,10 +204,11 @@ class FeatureQuant:
                 raise ValueError("FeatureQuant.integer: features outside the %s range" % self.dtype)
             return Xi.astype(np.int64)
         v = X.astype(np.float32) / self.scale
-        half = np.float32(0.5)
-        r = np.where(v >= 0, v + half, v - half).astype(np.float32)
-        r = np.clip(r, np.float32(-1.0e9), np.float32(1.0e9))
-        q = np.trunc(r).astype(np.int64) + self.zero_point
+        v = np.clip(np.where(np.isnan(v), np.float32(0.0), v), np.float32(-1.0e9), np.float32(1.0e9))
+        # The fraction, which is exact, against one half: v + 0.5 would itself round.
+        whole = np.trunc(v)
+        rest = v - whole
+        q = whole.astype(np.int64) + (rest >= 0.5) - (rest <= -0.5) + self.zero_point
         return np.clip(q, self.qmin, self.qmax)
 
     def threshold(self, feature: int, t: float, strict: bool, calib=None):
@@ -1006,18 +1007,19 @@ def _render(m: ExportedModel, model_name: str, classes) -> str:
     w("/// Each feature's zero point.\npub const FEATURE_ZERO_POINT: [i32; NUM_FEATURES] = %s;\n\n"
       % _rust_array(q.zero_point))
     w("""/// Quantize one float sample onto the feature grids (`quantizeFeatures` in
-/// tinymind (C++)), bit for bit as the importer's reference does.
+/// tinymind (C++)), bit for bit as the importer's reference does. A NaN counts
+/// as 0.
 pub fn quantize_features(x: &[f32; NUM_FEATURES]) -> [InputType; NUM_FEATURES] {
     let mut q = [0; NUM_FEATURES];
     let grid = FEATURE_SCALE.iter().zip(&FEATURE_ZERO_POINT);
     for ((q, &x), (&scale, &zero_point)) in q.iter_mut().zip(x).zip(grid) {
         let v = x / scale;
-        // `v + 0.5` or `v - 0.5` by the sign of `v`, then the clamp to +-1e9
-        // done on the truncated integer (`as` saturates, NaN gives 0): the
-        // same result for every `v` as the float `if` and clamp, without a
-        // float compare (each costs a flags transfer, about 9 cycles on the
-        // Cortex-M7).
-        let half = f32::from_bits(0.5f32.to_bits() | (v.to_bits() & 0x8000_0000));
+        // The nearest integer, ties away from zero: add the largest value below
+        // 0.5, with the sign of `v`, and truncate. The sum is itself rounded, so
+        // 0.5 would take the value just below a half to 1. Then the clamp to
+        // +-1e9, on the integer (`as` saturates, NaN gives 0). No float compare:
+        // each costs a flags transfer, about 9 cycles on the Cortex-M7.
+        let half = f32::from_bits((0.5f32.to_bits() - 1) | (v.to_bits() & 0x8000_0000));
         let i = ((v + half) as i32).clamp(-1_000_000_000, 1_000_000_000) + zero_point;
         *q = i.clamp(%d, %d) as InputType;
     }

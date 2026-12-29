@@ -1173,6 +1173,11 @@ weight of 64 at any size.
 the largest double below 0.5, as tinymind's. `tools/test_rounding.py` checks all
 five helpers against libm's `llround` (4,161 values; the four old ones fail 12
 each); `tinymind_qat.py`'s torch form is not checked. No generated module
-changed. Still open, in tinymind too: the tree importer's generated
-`quantize_features` adds 0.5 in `f32`, and tinymind's reference and its
-`quantizeFeatures` do the same, so both sides agree.
+changed.
+The tree importer followed in #462 (`a7fe419`, reported here): the Python
+reference takes the fraction off and compares it with a half, as tinymind's; the
+generated `quantize_features` keeps its form without a float compare and adds the
+largest `f32` below 0.5 (equal to the C++'s for all 2^32 `f32`, NaN included; the
+old one differed on 8,388,610). `test_parity.py` `rounding_matches` runs the edges
+through both importers' references and both compiled quantizers; the old
+rounding planted in either of ours fails it.

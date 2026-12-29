@@ -8,8 +8,8 @@ what to port next, and update it when a step is done.
 - **After v29.2 (2026-12-29; `e57aa5c`):** #458 (class limits), #460 (no `ONE`
   in Q1.15 and Q1.31) and #461 (exact float rounding), ported (core.md,
   importers.md "Rounding"). `ONE` can break a build, so the next release is a
-  minor bump. The tree importer's generated `quantize_features` still adds 0.5
-  in `f32`, in both repositories: reported to tinymind.
+  minor bump. #462 (`a7fe419`), the same rounding in the tree importer, ported
+  after it.
 - **After v28.0 (2026-12-22):** tinymind #399 (`86708c4`), average pools past
   32 bits, ported (int8.md "Average pools past 32 bits"), and Kani harnesses
   for `tta::div_round` and `wide_mean`; #400 (`992785e`), docs only: which

@@ -15,8 +15,12 @@ break the API).
   #461. The code added 0.5 and dropped the fraction, and that sum is itself
   rounded: the largest value below 0.5 gave 1, and an odd `f32` between 2^23 and
   2^24 (an `f64` between 2^52 and 2^53) moved to the next even number. The
-  importers and `tinymind_features.py` had the same fault in `float`; none of the
-  committed models changes.
+  importers and `tinymind_features.py` had the same fault in `float`; no
+  committed model's integers change.
+- The `quantize_features` that the tree importer writes, and its Python reference:
+  the same fault, in `f32`, fixed as in tinymind (C++) since its #462. A NaN
+  counts as 0 in the reference too. Modules generated before keep the old
+  rounding until they are generated again.
 - `Scalar::pow2_neg(0)` in a format that cannot represent 1.0 (Q1.15, Q1.31)
   gives the largest value. It gave -1.0. `head::DenseHead::train_class` uses it
   for its target, so a head in such a format still trains.

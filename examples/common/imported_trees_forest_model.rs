@@ -52,18 +52,19 @@ pub const FEATURE_ZERO_POINT: [i32; NUM_FEATURES] = [
 ];
 
 /// Quantize one float sample onto the feature grids (`quantizeFeatures` in
-/// tinymind (C++)), bit for bit as the importer's reference does.
+/// tinymind (C++)), bit for bit as the importer's reference does. A NaN counts
+/// as 0.
 pub fn quantize_features(x: &[f32; NUM_FEATURES]) -> [InputType; NUM_FEATURES] {
     let mut q = [0; NUM_FEATURES];
     let grid = FEATURE_SCALE.iter().zip(&FEATURE_ZERO_POINT);
     for ((q, &x), (&scale, &zero_point)) in q.iter_mut().zip(x).zip(grid) {
         let v = x / scale;
-        // `v + 0.5` or `v - 0.5` by the sign of `v`, then the clamp to +-1e9
-        // done on the truncated integer (`as` saturates, NaN gives 0): the
-        // same result for every `v` as the float `if` and clamp, without a
-        // float compare (each costs a flags transfer, about 9 cycles on the
-        // Cortex-M7).
-        let half = f32::from_bits(0.5f32.to_bits() | (v.to_bits() & 0x8000_0000));
+        // The nearest integer, ties away from zero: add the largest value below
+        // 0.5, with the sign of `v`, and truncate. The sum is itself rounded, so
+        // 0.5 would take the value just below a half to 1. Then the clamp to
+        // +-1e9, on the integer (`as` saturates, NaN gives 0). No float compare:
+        // each costs a flags transfer, about 9 cycles on the Cortex-M7.
+        let half = f32::from_bits((0.5f32.to_bits() - 1) | (v.to_bits() & 0x8000_0000));
         let i = ((v + half) as i32).clamp(-1_000_000_000, 1_000_000_000) + zero_point;
         *q = i.clamp(-32768, 32767) as InputType;
     }
