@@ -21,6 +21,7 @@ Documentation only: the library code is the same as in 0.6.3.
   what is new: among others test-time adaptation as fixed in 0.6.3, the
   positional encoding, the uncertainty scores over a stream, weight blobs, the
   validity checks of the trees and the methods that set weights.
+- The README names the C++ function `sinusoidalPositionalTable` correctly.
 
 ## [0.6.3] - 2026-12-28
 
