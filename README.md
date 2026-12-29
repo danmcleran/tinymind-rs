@@ -18,7 +18,7 @@ Documentation, including the API reference: <https://danmcleran.github.io/tinymi
 [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of
 this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic, and proves what most of its
-functions compute. For version 0.6.3:
+functions return or change. For version 0.6.3:
 
 - **The work on the proofs found twelve faults** that no test, fuzzer or
   comparison here had found.
@@ -30,10 +30,11 @@ functions compute. For version 0.6.3:
   ends, decision trees, and the training step of every network. Many layers are
   proved for any size. This counts functions, not how much a contract says: some
   state everything about a result, a few only one property.
-- **Not proved**, among others: the calibration builders, which turn a model's
-  real-valued ranges into its int8 and 16x8 settings, the detection decoder, the
-  conversions from and to floating point, and Adam and RMSprop in `f32` and
-  `f64`. For these, rely on the tests and on the comparison with tinymind (C++).
+- **Proved memory safe only**, among others: the calibration builders, which turn
+  a model's real-valued ranges into its int8 and 16x8 settings, the detection
+  decoder, the conversions from and to floating point, and Adam and RMSprop in
+  `f32` and `f64`. For what these compute, rely on the tests and on the
+  comparison with tinymind (C++).
 - **The whole copy is proved memory safe**, for any input. This crate forbids
   `unsafe` code, so Rust already ensures most of that.
 

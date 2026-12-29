@@ -85,8 +85,9 @@
 //! Separately, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle)
 //! proves what most functions of a rewritten copy of version 0.6.3 return or
 //! change, on x86-64 Linux, with the research-preview language Rattle. That work
-//! found twelve faults, all fixed. It does not cover the calibration builders,
-//! detection post-processing or the floating-point optimizers, among others:
+//! found twelve faults, all fixed. The calibration builders, detection
+//! post-processing and the floating-point optimizers, among others, are proved
+//! memory safe only:
 //! [what is proved, and what is not](https://danmcleran.github.io/tinymind-rs/rattle).
 //!
 //! # Features
