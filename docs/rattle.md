@@ -67,7 +67,7 @@ Most of the twelve came from writing or reading a contract, not from a proof tha
 ## What the proofs do not say
 
 - **They are of version 0.6.2.** They do not cover what 0.6.3 changed: the int16 addition, `ScheduledSampling`, test-time adaptation, the position of a palettized table and `GlibcRand`. The contracts there fit the old code: they describe its wrong results as they were, or ask for settings that avoid them.
-- **Returning at all is often not covered.** Most contracts say what a function returns if it returns; about a third of them also say that it never panics, or when it does, or that it ends. In that build an overflow or a bad index stops the program, so it cannot give a wrong result silently. That this crate has no reachable panic is [checked in its CI]({{ site.baseurl }}/equivalence#how-it-is-checked), by other means.
+- **Returning at all is often not covered.** Most contracts say what a function returns if it returns; about a third of them also say that it never panics, or when it does, or that it ends. In that build an overflow in ordinary arithmetic or a bad index stops the program; code that asks for wrapping still wraps. That no panic is reachable in a release build of this crate, where overflow checks are off, is [checked in its CI]({{ site.baseurl }}/equivalence#how-it-is-checked) for the public functions, at the sizes that its test image builds.
 - **Some contracts state only part of a result.**
 - **They cover a copy.** It is compiled by Rattle for x86-64 Linux, not by rustc for your target. Some loops there were rewritten by hand, and nothing proves that the rewrites keep the behaviour; the same unit tests pass on both.
 - **The sizes** that this crate checks when it compiles are checked there when the code runs.

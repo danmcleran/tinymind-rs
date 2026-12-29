@@ -32,7 +32,8 @@ memory safe. For version 0.6.2:
 The proofs cover a rewritten copy, compiled for x86-64 Linux, not this crate as
 rustc compiles it for your target, and nothing here depends on them. Most say what
 a function returns if it returns, not that it never panics; this crate's CI checks
-that by other means. What they cover, what they found and what they do not say:
+release builds for panics by other means. What they cover, what they found and what
+they do not say:
 <https://danmcleran.github.io/tinymind-rs/rattle>
 
 ## Status
