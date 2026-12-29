@@ -55,7 +55,7 @@ run_image() { # board target cfg serial features name
   # too, so that is the comparison.
   [ -z "${OPT:-}" ] && [ "$board-$name" = l031-digits-blob ] && opt=2
   # The L031's test-time adaptation image (forward_adapted alone, as the
-  # C++'s TTA_BOARD_SMALL) overflows its flash at 3 and fits at 2 (32,744
+  # C++'s TTA_BOARD_SMALL) overflows its flash at 3 and fits at 2 (32,700
   # B), the level tinymind (C++)'s tier1 measured it at.
   [ -z "${OPT:-}" ] && [ "$board-$name" = l031-tta ] && opt=2
   # The L031's training images fit its flash at 2 only, as the C++'s float

@@ -181,9 +181,10 @@ Cycle counts are the median of 33 warm runs.
 
 The Rust figures in the tables were measured on all three boards on 2026-12-26
 with Rust 1.101.0 (LLVM 23.1.8) and the build settings below, every hash
-matching. The convolutional models, test-time adaptation and training are for
+matching. The convolutional models and training are for
 the code of version 0.6.1; the other workloads, whose code it does not change,
-for that of 0.6.0. The exceptions are the overlapped layers
+for that of 0.6.0. The exceptions are test-time adaptation
+(2026-12-28, version 0.6.3, the same compiler), the overlapped layers
 (2026-12-06) and the detection column with libgcc's routines (2026-12-03).
 The text around the tables tells how the code got there: a figure in it that
 has its own date, or that is given as "before", is of that time.
@@ -591,20 +592,20 @@ statics, as the C++'s: on the stack the L031 image needed 9,080 B.
 
 | Median cycles | F411 Rust 3 | F411 C++ -O3 | F411 C++ -O3 +SMLAD | L031 Rust 2 | L031 C++ -O2 |
 |---|---:|---:|---:|---:|---:|
-| `forward` (drifted digit) | 241,252 | 235,234 | **162,412** | | |
-| `calibrate` (clean digit) | 454,526 | 333,218 | **259,282** | | |
-| `forward_adapted`, observing | 512,737 | 366,294 | **292,963** | 1,390,526 | **1,185,569** |
-| `forward_adapted`, not observing | 253,772 | 234,249 | **161,498** | 827,544 | **784,853** |
+| `forward` (drifted digit) | 241,224 | 235,234 | **162,412** | | |
+| `calibrate` (clean digit) | 454,476 | 333,218 | **259,282** | | |
+| `forward_adapted`, observing | 512,721 | 366,294 | **292,963** | 1,393,188 | **1,185,569** |
+| `forward_adapted`, not observing | 253,762 | 234,249 | **161,498** | 829,836 | **784,853** |
 
 RAM: `Adaptation` 1,344 B, targets 640 B, `Calibration` 672 B, each equal to
 the C++'s. F411 static 2,060 B, stack 5,524 B; L031 1,548 B and 5,928 B (C++
-4,848 / 584 and 4,180 / 1,508 above its harness). Text: F411 52,260 B (C++
-51,052), L031 32,700 B (32,156). Observing a frame costs 258,965 cycles on the
-M4F and 562,982 on the M0+, against the C++'s 132,045 and 400,716: the
+4,848 / 584 and 4,180 / 1,508 above its harness). Text: F411 52,256 B (C++
+51,052), L031 32,700 B (32,156). Observing a frame costs 258,959 cycles on the
+M4F and 563,352 on the M0+, against the C++'s 132,045 and 400,716: the
 observing pass (the four layers' accumulators
 recomputed at every fourth output pixel) is 2.0x and 1.4x the C++'s; not
 tuned yet. Measured 2026-12-28, after the variance fix (tinymind (C++) #451);
-the same day without it, an observed frame took 513,898 and 1,370,476 cycles.
+without it, an observed frame took 513,843 and 1,373,370 cycles.
 
 The MobileNetV3's 21,738 weight bytes and its requantizer and table data
 were 34.4 KB of the F411 image on 2026-12-01; its `forward`, every layer inlined, 37.4 KB.
@@ -1275,8 +1276,8 @@ Gaussian score 1.1% more, with the library unchanged.
 | Digits CNN, int4 / palettized / 16x8 | 156,499 / 179,151 / 155,980 | **142,328** / **147,226** / **147,345** | 104,724 / 114,026 / 108,384 | 263,662 / 294,722 / 317,503 | 1.68 / 1.65 / 2.04 |
 | Digits CNN bound from its weight blob: bind / forward | 60,420 / 157,018 | **57,428** / **136,212** | 57,440 / 103,149 | 78,734 / 284,509 | 1.30 / 1.81 |
 | MobileNetV3 | **652,811** | 786,761 | 563,631 | 1,239,478 | 1.90 |
-| Test-time adaptation: forward / calibrate | 134,611 / 252,032 | **128,503** / **191,371** | 98,163 / 162,684 | 241,252 / 454,526 | 1.79 / 1.80 |
-| Test-time adaptation: adapting, observing / not observing | 290,706 / 141,787 | **202,076** / **131,204** | 169,682 / 98,834 | 512,737 / 253,772 | 1.76 / 1.79 |
+| Test-time adaptation: forward / calibrate | 134,366 / 251,514 | **130,547** / **185,958** | 98,611 / 154,579 | 241,224 / 454,476 | 1.80 / 1.81 |
+| Test-time adaptation: adapting, observing / not observing | 290,008 / 141,530 | **208,257** / **131,460** | 176,398 / 99,422 | 512,721 / 253,762 | 1.77 / 1.79 |
 | MLPerf DS-CNN | **5,159,910** | 6,454,845 | 4,567,546 | 10,793,119 | 2.09 |
 | MLPerf ResNet-8 | **25,773,163** | 26,941,550 | 17,140,872 | 46,454,727 | 1.80 |
 | MLPerf streaming wake word: `forward` / `step` | **1,546,397** / **140,862** | 1,613,956 / 147,976 | 1,280,122 / 105,810 | 3,429,497 / 275,640 | 2.22 / 1.96 |
@@ -1332,7 +1333,7 @@ cost the Rust on the F411 are gone. The C++'s SMLAD build is faster on every
 model but the KWS-shaped CNN, which the Rust runs in 11% fewer cycles. The
 Rust also takes more cycles than the C++ in these places: the model bound
 from its weight blob (bind 5%, forward 15%), test-time adaptation (forward
-5%, calibrating 38%, adapting while observing 51%, not observing 8%), the
+3%, calibrating 35%, adapting while observing 39%, not observing 8%), the
 full-covariance Gaussian score (3%), the 9-feature fault classifier (19%), every training `forward` (5% to 6%),
 and six of the twelve training `backward` passes (from 2% to 13%
 more; the dense head's the most, 11% with `f32` deltas and 13% with Q12.20).

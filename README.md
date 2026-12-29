@@ -166,11 +166,11 @@ the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and 
 
 ```toml
 [dependencies]
-tinymind = "0.6.2"
+tinymind = "0.6.3"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.6.2", features = ["std"] }
+# tinymind = { version = "0.6.3", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.6.2", features = ["libm"] }
+# tinymind = { version = "0.6.3", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).
@@ -843,8 +843,9 @@ the int8 quantization tiers, SIMD backends, and so on.
   the integer holds.
 - `tests/stated_limits_sweep.rs` checks the layers against tinymind (C++)'s on
   what they once asked their callers to avoid: token ids outside an
-  embedding's vocabulary, int8 additions and subtractions and int16 additions
-  with any shift and multiplier, the int8 softmax with any multiplier, shift, radius and input
+  embedding's vocabulary, int8 additions and subtractions
+  with any shift and multiplier, int16 additions with any left shift and
+  multiplier, the int8 softmax with any multiplier, shift, radius and input
   scale, the int16 softmax with any multiplier and shift, requantizers with
   any shift and multiplier, output zero points and bounds that `i8` cannot
   hold, in the requantizer builders, `quantize` and the bridges, frequency
@@ -1192,9 +1193,11 @@ the int8 quantization tiers, SIMD backends, and so on.
   at or below -6, that its probabilities of any two Q8.8 logits stay in [0, 1], that pooling's divide rounds half away from zero,
   that the 64-bit average of a large pool (on a small map)
   and the test-time calibrator's division (32-bit dividends,
-  16-bit divisors) round half away from zero, that the FFT's
+  16-bit divisors) round half away from zero, that its variances never overflow
+  and are never negative (for 3 pixels and for powers of two), that the FFT's
   Q1.15 multiply floors and its magnitudes saturate only where they must,
-  that the learning-rate schedule, early stopping and scheduled sampling never panic and weight
+  that the learning-rate schedule, early stopping and scheduled sampling never panic, that
+  scheduled sampling starts with the true value unless it has no steps, that weight
   decay with lambda 0 changes no weight, that the FFT's saturation skip on
   cores without a saturating instruction changes no output, and that the int4,
   palettized and 16x8 layers (the 16x8 requantizer's 32-bit form included), the in-place

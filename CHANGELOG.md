@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-28
+
 ### Fixed
 
 - `int16x8::QAdd` with parameters whose two rescaled inputs add up to more than
@@ -31,15 +33,18 @@ break the API).
   and the running mean after it. From a distance of 2^20 on, the frame's variance
   came out as 0. A layer with 40 inputs can reach that, and after one calibration
   frame the adapter took the channel for a dead one and never adapted it; after n
-  frames the target was too low by up to 1/n. Closer, the variance had an error
+  similar frames the target was too low by about 1/n, and by more if the first
+  frame varied more than the others. Closer, the variance had an error
   that grew with the distance, which matters for nearly constant channels. The
   variance is taken around the frame's own mean now and is right for any
   accumulators. One that does not fit is `i64::MAX`; it could be `i64::MIN`. The
-  low bits of `var_q8` can differ from before. **Calibrate again** if a target
-  variance is 0 for a channel that is not constant, or if the targets come from
-  only a few frames.
+  low bits of `var_q8` can differ from before. **Calibrate again** if a layer
+  adds up 33 products or more per output, since a mean can then lie that far from
+  the bias, or if a target variance is negative, or 0 for a channel that is not
+  constant.
 - `int8::QTtaAdapter` takes a target mean outside `i32` as the nearest end of
-  it, and a negative target variance as 0. A calibrator never makes either.
+  it, and a negative target variance as 0. The calibrator makes neither now; up to
+  0.6.2 it could make a variance of `i64::MIN`.
 - **Can break a build:** `int8::QTtaCalibrator` and `int8::QTtaAdapter` that
   sample more than 2^31 output pixels no longer compile, since a sum over that
   many might not fit. The same limit as in tinymind (C++).
@@ -2105,7 +2110,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.5.0...v0.6.0
