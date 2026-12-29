@@ -18,10 +18,10 @@ Documentation, including the API reference: <https://danmcleran.github.io/tinymi
 [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of
 this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic whose compiler proves programs
-memory safe. For version 0.6.2:
+memory safe. For version 0.6.3:
 
 - **The whole copy is proved memory safe**, for any input.
-- **About two thirds of its functions have a proved contract on what they
+- **More than two thirds of its functions have a proved contract on what they
   return**, for every input that the contract allows: the fixed-point
   arithmetic, most int8 and 16x8 layers, attention, the FFTs and audio front
   ends, decision trees, and the training step of every network. Many layers are
