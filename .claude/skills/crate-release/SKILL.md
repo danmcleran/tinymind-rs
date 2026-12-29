@@ -51,6 +51,7 @@ stays stale on crates.io until the next release.
 ### 1. Version and state
 
 ```bash
+rustup update stable --no-self-update                 # CI's compiler: it installs the latest stable
 git fetch --tags -q && git checkout master && git pull -q
 git describe --tags --abbrev=0                       # last release, vLAST
 git log --oneline vLAST..master                      # what ships

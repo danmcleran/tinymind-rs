@@ -656,6 +656,8 @@ pub(crate) fn adapt_channel(
 /// source requantizers and biases; [`targets`](Self::targets) then holds the
 /// averages over every frame seen. `CH` is the layer's output channel count,
 /// `OH` x `OW` its output grid and `STEP` the pixel step, the adapter's.
+/// Unless `STEP` samples from 2 to 2^31 of the output pixels, it does not
+/// compile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QTtaCalibrator<const CH: usize, const OH: usize, const OW: usize, const STEP: usize = 1>
 {
@@ -739,7 +741,8 @@ impl<const CH: usize, const OH: usize, const OW: usize, const STEP: usize> Defau
 /// Forward-Only Test-Time Adaptation for Integer-Only Vision Models on
 /// Microcontrollers", TMLR 2026), entirely in integer arithmetic. `CH` is the
 /// layer's output channel count, `OH` x `OW` its output grid and `STEP` the
-/// pixel step.
+/// pixel step. Unless `STEP` samples from 2 to 2^31 of the output pixels, it
+/// does not compile.
 ///
 /// A convolution whose batch normalization was folded into it no longer
 /// renormalizes its output when the input distribution moves (a sensor's

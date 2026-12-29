@@ -23,7 +23,7 @@
 //   buildQBandEdgesFromHz with edges that are no number or past the last one,
 //   and QMfcc with its largest number of bands (tinymind (C++) #447);
 // - QAdd with int16 storage on 64 values, with any left shift, any input
-//   multiplier and any input shift: the sum stops at the ends of int32.
+//   multiplier: the sum stops at the ends of int32.
 //
 // Everything is drawn from one LCG; tests/stated_limits_sweep.rs draws the
 // same values in the same order. tests/golden/stated_limits/stdout.txt is this

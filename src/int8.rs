@@ -393,7 +393,8 @@
 //! none panics. A layer whose sums could overflow by their length
 //! alone does not compile: at most 65,793 products of an `i8` weight and an
 //! input per sum (fewer than 2^20 in a [`QDenseInt4`], at most 33,025 products
-//! of two `i8` inputs in a [`QBatchMatMul`]).
+//! of two `i8` inputs in a [`QBatchMatMul`]). Test-time adaptation samples from 2 to
+//! 2^31 output pixels.
 
 pub(crate) mod add;
 pub(crate) mod anomaly;
