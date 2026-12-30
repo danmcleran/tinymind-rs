@@ -1,0 +1,23 @@
+name: Feature request
+description: A layer, an operator, a board or anything else you miss
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: The network, the device or the task, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: >-
+        If tinymind (C++) or another library has it, a link is useful.
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I would like to work on this myself.

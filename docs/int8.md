@@ -87,6 +87,16 @@ A layer borrows its weights (`&[[i8; IN]; OUT]`, row-major as PyTorch and TFLite
 
 Define the layers as `const` or `static` items, as the importers generate them: the compiler then knows every weight and requantizer and builds the loops around them. A layer filled in at run time, for example from a model read out of a flash partition, gives the same results but runs slower. On the F411 (2026-11-12) the keyword-spotting shaped network's convolution over one input channel took 2.1 times as long, its pointwise and depthwise layers 10% and 5% longer, and the int8 MLP 1% longer.
 
+## Check the sensor first
+
+A stuck or saturated sensor gives samples that every layer computes on correctly, and an answer that means nothing. Check each window before the model sees it:
+
+- **Stuck**: the standard deviation from `QTimeStats` is near 0.
+- **Saturated**: count the samples at the sensor's limits. Light clipping may change neither the statistics nor an anomaly score enough to notice, and the limits are the sensor's own (0 and 4095 for a 12-bit converter), so the library cannot count them for you.
+- **Adapting at test time**: do not let `QTtaAdapter` observe a frame that fails the check, or it adapts to the fault. In an imported model, pass `observe = false` to `forward_adapted`.
+
+The documentation of [`QTimeStats`]({{ site.baseurl }}/api/tinymind/int8/struct.QTimeStats.html) has such a check in code.
+
 ## 16x8: int16 activations
 
 The `int16x8` module runs TFLite's 16x8 scheme: int16 activations with twice int8's resolution, for twice the activation RAM, with the weights still int8 and the biases and accumulators int64 (or int32, in `int16x8::acc32`). Its dense, convolution, depthwise, pooling and addition layers have the int8 layers' names, shapes and conventions (a pointwise convolution is a 1x1 `QConv2D` or `QConv2DPerChannel`), so such an int8 model becomes a 16x8 one by changing the activation type, the bias type and the requantizers, with no recalibration of the weights. TFLite requires int16 tensors to have zero point 0; these layers accept any.

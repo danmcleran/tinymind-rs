@@ -429,7 +429,9 @@ on every merge. The hand-written prose does not, so every PR that adds or change
 public API, an example or a check updates, in the same PR:
 
 - `README.md` (what crates.io shows): Status, Quick start, the "What is ported"
-  table, "How equivalence is proven".
+  table, "How equivalence is proven". Keep it to short sentences and tables (Dan,
+  2026-12-30): what a suite covers goes in `tests/README.md`, an example's
+  arguments and results in its source header and on its page.
 - `src/lib.rs` crate docs (the docs.rs front page) and the module docs of any
   module it touches.
 - The site: `docs/index.md` status table and quick start, `docs/equivalence.md`
@@ -466,7 +468,7 @@ release. That is why the audit gates the release, not just each PR.
 - **In user-facing text the C++ library is "tinymind (C++)"**, never a bare
   "tinymind" (Dan's call, 2026-11-08: readers could not tell the C++ library from
   this crate, which is also named `tinymind`). The project is "tinymind-rs", the
-  crate `tinymind` in backticks. Covers README.md, CHANGELOG.md, docs/, the tool
+  crate `tinymind` in backticks. Covers README.md, CHANGELOG.md, CONTRIBUTING.md, docs/, the tool
   and bench READMEs, doc comments in src/ and examples/, and what the importers
   generate. `scripts/cpp-name.py` checks it in CI (`check-docs.sh`) and `--fix`
   rewrites bare mentions. One exception: "tinymind for Rust" names this project; it is the

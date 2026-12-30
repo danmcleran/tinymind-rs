@@ -72,7 +72,7 @@ top-level public item is not named in the CHANGELOG.
 
 a. **Mechanical:** `scripts/check-docs.sh` prints `check-docs: ok`. It checks
    examples (both quick starts, the README table, a site page), public modules
-   (README table, crate docs), test suites and tools (README), site links,
+   (README table, crate docs), test suites (`tests/README.md`), tools (README), site links,
    nav order, data attribution, new public items in the CHANGELOG,
    lowercase project names, and the README/site dependency lines asking for
    the Cargo.toml version. The two counts the docs quote are checked where
