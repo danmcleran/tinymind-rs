@@ -11,6 +11,10 @@ tinymind (C++), it is free, open source software under the MIT license. The libr
 against the C++ build (floating point: with `std` on a glibc host): the XOR example's weights, training log and decision
 surface are byte-identical to the C++ output.
 
+It is most useful on microcontrollers, but it is not only for them: it needs no
+operating system, no heap and no other crate, so it runs almost anywhere Rust
+compiles, desktops and servers included.
+
 Documentation, including the API reference: <https://danmcleran.github.io/tinymind-rs/>
 
 ## Proved with Rattle
