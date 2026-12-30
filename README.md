@@ -46,9 +46,10 @@ For version 0.8.0:
   `unsafe` code, so Rust already ensures most of that.
 
 The proofs cover that adapted copy, compiled for x86-64 Linux, not this crate as
-rustc compiles it for your target, and nothing here depends on them. Most say what
-a function returns if it returns, not that it never panics. The checks on the crate
-itself, its own proofs and the search for panics among them, are in
+rustc compiles it for your target, and nothing here depends on them. For many
+functions, most layers' `forward` among them, they say what the function returns if
+it returns, not that it never panics. The checks on the crate itself, its own proofs
+and the search for panics among them, are in
 [How equivalence is proven](#how-equivalence-is-proven). What the Rattle proofs
 cover, what they found and what they do not say:
 <https://danmcleran.github.io/tinymind-rs/rattle>
