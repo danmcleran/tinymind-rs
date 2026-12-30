@@ -31,8 +31,9 @@ what fits, which rules are firm, and how to get a change merged.
   find a wrong result, open an issue here, and we will find out which side it
   belongs to.
 - **Expected outputs come from the C++ build, or from the definition** of what is
-  computed, never from this crate's own output. The files in `tests/golden/`
-  come from the C++ build.
+  computed, not from this crate's own output. The files in `tests/golden/` come
+  from the C++ build, except the one for the anomaly demo, which has no C++
+  counterpart.
 - **No `unsafe`** in the library, not even behind a feature. It is
   `#![forbid(unsafe_code)]`.
 - **`no_std` and no allocation** in the library. Code that needs `std` goes behind
