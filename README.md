@@ -18,12 +18,12 @@ Documentation, including the API reference: <https://danmcleran.github.io/tinymi
 [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of
 this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic, and proves what its functions
-return or change. For version 0.7.0:
+return or change. For version 0.8.0:
 
-- **The work on the proofs found fifteen faults** that no test, fuzzer or
+- **The work on the proofs found sixteen faults** that no test, fuzzer or
   comparison here had found.
   [Most need unusual sizes, settings or values, two do not](https://danmcleran.github.io/tinymind-rs/rattle#what-the-proofs-found).
-  All are fixed, the last three in 0.7.0.
+  All are fixed, the last one in 0.8.0.
 - **99% of its functions, and every public one, have a proved contract on what
   they return or change**, for every input that the contract allows: the
   fixed-point arithmetic, the int8 and 16x8 layers, the builders that turn a
@@ -200,11 +200,11 @@ the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and 
 
 ```toml
 [dependencies]
-tinymind = "0.7.0"
+tinymind = "0.8.0"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.7.0", features = ["std"] }
+# tinymind = { version = "0.8.0", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.7.0", features = ["libm"] }
+# tinymind = { version = "0.8.0", features = ["libm"] }
 ```
 
 The API reference is on [docs.rs](https://docs.rs/tinymind).

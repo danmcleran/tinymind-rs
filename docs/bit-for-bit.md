@@ -12,7 +12,7 @@ The port has one rule that shapes everything else: **every ported path produces 
 
 ## What is in the crate
 
-As of 0.7.0:
+As of 0.8.0:
 
 - Q16.16 and Q8.8 fixed-point arithmetic (`QValue<i32, 16>`, `QValue<i16, 8>`), wrapping or saturating (`Saturating`, tinymind (C++)'s `MinMaxSaturatePolicy`), with products floored or rounded half up (`QValueRoundUp`, which reads the same tables), with ReLU, linear, and lookup-table tanh and sigmoid activations; the same networks also run on `f32` and `f64`.
 - Networks that train on the device with SGD and momentum, Adam or RMSprop (optionally with gradient clipping; for `f32`/`f64` also tinymind (C++)'s floating-point Adam and RMSprop, `AdamFloat` and `RmsPropFloat`): up to seven hidden layers (`NeuralNetwork` over `Dense` layers), and a one-hidden-layer perceptron (`MultilayerPerceptron`), each with an inference-only version that holds nothing but its weights (`InferenceNetwork`, `InferencePerceptron`). The trainable networks pick a class from the output logits (`predicted_class`), not from the saturating sigmoid outputs.
@@ -57,7 +57,7 @@ One thing Kani could not do: prove that 64-bit fixed-point division truncates to
 
 Every new test or gate in the repository has been shown to fail on a planted defect before it was trusted: a rounding multiply instead of a flooring one, a table lookup without its index clamp, two Newton-Raphson steps instead of three in the softmax.
 
-Separately, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle), proves a rewritten copy of this library memory safe, and what 99% of its functions return or change. The work on those proofs found fifteen faults that none of the checks above had, all fixed by now. Most came from asking what a contract leaves out: a sum that wraps for a very large map, a sigmoid that is wrong for a large input scale, a number just below a half that rounds up. [Proved with Rattle]({{ site.baseurl }}/rattle) lists them, and says what the proofs cover and what they don't.
+Separately, an experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle), proves a rewritten copy of this library memory safe, and what 99% of its functions return or change. The work on those proofs found sixteen faults that none of the checks above had, all fixed by now. Most came from asking what a contract leaves out: a sum that wraps for a very large map, a sigmoid that is wrong for a large input scale, a number just below a half that rounds up. [Proved with Rattle]({{ site.baseurl }}/rattle) lists them, and says what the proofs cover and what they don't.
 
 ## What Rust bought, and what it did not
 

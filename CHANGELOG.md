@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
 ### Fixed
 
 - `int8::detection::QDetectionPostProcess::boxes_always_valid` could return
@@ -29,7 +31,12 @@ break the API).
 - **Breaking:** `int8::calibration::build_diag_gaussian_anomaly` returns an
   `Option`, and `None` for the same kinds of fit: such a scale, weight or mean, a
   floored variance that is not a positive finite number, or a floor that is a NaN.
-  The tables of every other fit are unchanged.
+  The tables of every other fit are unchanged. Code that cannot get such a fit adds
+  `.unwrap()`.
+- The README, the crate docs and the site say what the separate Rattle proofs cover
+  now, for this version: also the whole int8 training steps with `f32` and `f64`
+  deltas, which weights a new network draws, what `boxes_always_valid` promises,
+  and which fits the two Gaussian builders refuse.
 
 ## [0.7.0] - 2026-12-29
 
@@ -2188,7 +2195,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.3...v0.7.0
 [0.6.3]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.1...v0.6.2
