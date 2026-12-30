@@ -267,9 +267,9 @@ static void trainers(const char* name)
 template<std::size_t F, std::size_t K>
 static void gaussians(const char* name)
 {
-    int8_t means[K][F];
-    uint32_t precision[K][F];
-    int32_t bias[K];
+    int8_t means[K][F] = {};
+    uint32_t precision[K][F] = {};
+    int32_t bias[K] = {};
     for (int trial = 0; trial < 6; ++trial)
     {
         if (trial < 3)
