@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/danmcleran/tinymind-rs/security/advisories/new
+    about: Please report it privately. SECURITY.md says how.

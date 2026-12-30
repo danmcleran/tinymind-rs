@@ -1316,6 +1316,13 @@ the int8 quantization tiers, SIMD backends, and so on.
 Separately from these checks, the tinymind-rattle experiment proves much of a copy
 of the library: see [Proved with Rattle](#proved-with-rattle).
 
+## Contributing
+
+Contributions are welcome: bug reports, documentation, tests, timings on other
+boards, and code.
+[CONTRIBUTING.md](https://github.com/danmcleran/tinymind-rs/blob/master/CONTRIBUTING.md)
+says what fits, which rules are firm and how to run the checks.
+
 ## License
 
 MIT. See `LICENSE` and `NOTICE`.
