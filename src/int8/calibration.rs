@@ -1112,8 +1112,8 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
 /// `None` if a regularized covariance is not positive definite and finite, a
 /// whitening matrix needs a scale below 2^4 (a variance below about 2^-22
 /// LSB^2), `input_scale` is not a positive finite number, a weight is negative,
-/// infinite or a NaN, or a mean is not finite on the grid. A weight of 0 gives a
-/// component that never wins.
+/// infinite or a NaN, or a mean is not finite on the grid or makes an offset
+/// overflow an `f64`. A weight of 0 gives a component that never wins.
 ///
 /// - `means`: per component and feature, in the features' real units
 ///   (scikit-learn: `means_` with `covariance_type="full"`)

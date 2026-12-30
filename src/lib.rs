@@ -83,11 +83,12 @@
 //!   the `no_std` library links only if no path to a panic is left in it.
 //!
 //! Separately, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle)
-//! proves what 99% of the functions of a rewritten copy return or change, on
+//! proves what 99% of the functions of an adapted copy return or change, on
 //! x86-64 Linux, with the research-preview language Rattle. The copy is of version
-//! 0.7.0. That work found fifteen faults, all fixed. Some contracts say only
-//! part of it: for training in `f32` and `f64` they give the operations and their
-//! order, not how near a result is to the exact one:
+//! 0.8.0, with more than 90% of its lines of code unchanged. That work found sixteen
+//! faults, all fixed. Some contracts say only part of it: for training in `f32` and
+//! `f64` they give the operations and their order, not how near a result is to the
+//! exact one:
 //! [what is proved, and what is not](https://danmcleran.github.io/tinymind-rs/rattle).
 //!
 //! # Features

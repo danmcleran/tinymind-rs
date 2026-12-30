@@ -23,7 +23,7 @@ because that name is taken on crates.io.
 
 **Publishing:** `tinymind` is on crates.io (owner `danmcleran`; docs on docs.rs).
 Releases, each with a tag `vX.Y.Z` and a GitHub release (contents in `CHANGELOG.md`):
-0.1.0, 0.1.1, 0.1.2, 0.1.3, 0.1.4, 0.1.5, 0.2.0, 0.3.0, 0.3.1 (2026-11-11), 0.3.2, 0.3.3 (2026-11-12), 0.3.4 (2026-11-13), 0.3.5, 0.3.6 (2026-11-14), 0.3.7 (2026-11-15), 0.3.8 (2026-11-20), 0.3.9 (2026-11-25), 0.3.10 (2026-11-28), 0.3.11 (2026-12-01), 0.3.12 (2026-12-02), 0.3.13 (2026-12-03), 0.4.0 (2026-12-06), 0.4.1 (2026-12-10), 0.4.2 (2026-12-12), 0.4.3 (2026-12-13), 0.4.4 (2026-12-16), 0.4.5 (2026-12-17), 0.4.6 (2026-12-18), 0.4.7 (2026-12-19), 0.4.8 (2026-12-20), 0.4.9, 0.4.10 (2026-12-23), 0.4.11, 0.4.12 (2026-12-24), 0.5.0 (2026-12-25), 0.6.0, 0.6.1 (2026-12-26), 0.6.2, 0.6.3 (2026-12-28), 0.7.0 (2026-12-29). Agents run the
+0.1.0, 0.1.1, 0.1.2, 0.1.3, 0.1.4, 0.1.5, 0.2.0, 0.3.0, 0.3.1 (2026-11-11), 0.3.2, 0.3.3 (2026-11-12), 0.3.4 (2026-11-13), 0.3.5, 0.3.6 (2026-11-14), 0.3.7 (2026-11-15), 0.3.8 (2026-11-20), 0.3.9 (2026-11-25), 0.3.10 (2026-11-28), 0.3.11 (2026-12-01), 0.3.12 (2026-12-02), 0.3.13 (2026-12-03), 0.4.0 (2026-12-06), 0.4.1 (2026-12-10), 0.4.2 (2026-12-12), 0.4.3 (2026-12-13), 0.4.4 (2026-12-16), 0.4.5 (2026-12-17), 0.4.6 (2026-12-18), 0.4.7 (2026-12-19), 0.4.8 (2026-12-20), 0.4.9, 0.4.10 (2026-12-23), 0.4.11, 0.4.12 (2026-12-24), 0.5.0 (2026-12-25), 0.6.0, 0.6.1 (2026-12-26), 0.6.2, 0.6.3 (2026-12-28), 0.7.0 (2026-12-29), 0.8.0 (2026-12-30). Agents run the
 whole release in a session, including `cargo publish` (Dan's preference,
 2026-11-07), but only after Dan's explicit go-ahead for that release: a version
 cannot be deleted, only yanked. Semver applies: before 1.0 a minor bump may break
@@ -108,7 +108,7 @@ sessions.
 
 Three repos, each changed only by its own Claude Code session: `../tinymind`
 (session `tinymind-cpp`), this one (`tinymind-rs`) and `../tinymind-rattle`
-(`rattle`), which proves a rewritten copy of this crate's releases. Changes flow
+(`rattle`), which proves an adapted copy of this crate (more than 90% of its code lines unchanged). Changes flow
 down that list, findings flow back up.
 
 - **tinymind-rattle is read-only from here too**, under the same rules as tinymind
@@ -118,7 +118,7 @@ down that list, findings flow back up.
   has moved to that version, update what `docs/rattle.md`, README.md ("Proved with
   Rattle"), the crate docs in `src/lib.rs` ("How it is checked"), `docs/index.md`, `docs/equivalence.md` and `docs/bit-for-bit.md` say about
   it. Dan wants these proofs up front in the README and on the site (2026-12-28),
-  always with their scope: a rewritten copy, for x86-64, of a named version, and "returns X" is not "never
+  always with their scope: an adapted copy, for x86-64, of a named version, and "returns X" is not "never
   panics". Ask `rattle` to check the text.
 - **A finding from `rattle`:** reproduce it on this crate and check whether tinymind
   has it too. If it does, the fix starts there.
