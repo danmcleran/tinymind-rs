@@ -640,10 +640,12 @@ impl<
     /// Whether no int8 box encoding decodes to an empty or non-finite box
     /// for any anchor, and the IoU threshold is in (0, 1] (C++
     /// `qDetectionBoxesAlwaysValid`): then TFLite Micro never fails the
-    /// operator and [`forward`](Self::forward) need not check. Decoding is
-    /// increasing in each encoding, so the narrowest half size is checked
-    /// against the `f32` spacing at the largest center magnitude. `false` may
-    /// be conservative. Run it on the host.
+    /// operator and [`forward`](Self::forward) need not check. The tables must
+    /// be the ones that [`calibration`](super::calibration) builds: they rise
+    /// or, with a negative scale, fall, so only their two ends are read. The
+    /// narrowest half size is checked against the `f32` spacing at the largest
+    /// center magnitude. An anchor or a table's end that is a NaN or infinite
+    /// gives `false`, which may also be conservative. Run it on the host.
     // `!(a > b)` is true for NaN too, as the C++ tests it.
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     pub fn boxes_always_valid(&self) -> bool {
@@ -661,21 +663,31 @@ impl<
                 let (Some(&size), Some(&center)) = (a.get(2 + axis), a.get(axis)) else {
                     return false;
                 };
-                let narrowest = (table[0] * f64::from(size)) as f32;
-                let widest = (table[255] * f64::from(size)) as f32;
+                let first = (table[0] * f64::from(size)) as f32;
+                let last = (table[255] * f64::from(size)) as f32;
+                if !first.is_finite() || !last.is_finite() {
+                    return false;
+                }
+                let (narrowest, widest) = if first < last {
+                    (first, last)
+                } else {
+                    (last, first)
+                };
                 let mut largest = 0.0f32;
                 for c in [centers[0], centers[255]] {
                     let c = (c * f64::from(size) + f64::from(center)) as f32;
+                    // Tested here, since a NaN fails the comparison below and
+                    // would leave `largest` at 0.
+                    if !c.is_finite() {
+                        return false;
+                    }
                     let magnitude = f32::from_bits(c.to_bits() & 0x7FFF_FFFF);
                     if magnitude > largest {
                         largest = magnitude;
                     }
                 }
                 let spacing = next_up(largest) - largest;
-                if !(narrowest > 0.0)
-                    || !(narrowest >= spacing)
-                    || !widest.is_finite()
-                    || !(largest + widest).is_finite()
+                if !(narrowest > 0.0) || !(narrowest >= spacing) || !(largest + widest).is_finite()
                 {
                     return false;
                 }
@@ -698,6 +710,57 @@ fn next_up(x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `boxes_always_valid` for one anchor, center tables from -1.28 to 1.27
+    /// and half-size tables from `first` to `last`.
+    fn valid(anchor: [f32; 4], first: f64, last: f64) -> bool {
+        let center: [f64; 256] = core::array::from_fn(|k| (k as f64 - 128.0) / 100.0);
+        let mut half = [0.5f64; 256];
+        half[0] = first;
+        half[255] = last;
+        let anchors = [anchor];
+        QDetectionPostProcess::<1, 1, 1, 1, false> {
+            params: QDetectionParams {
+                y_center_table: &center,
+                x_center_table: &center,
+                h_half_size_table: &half,
+                w_half_size_table: &half,
+                anchors: &anchors,
+                score_scale: 1.0 / 256.0,
+                score_zero_point: -128,
+                score_threshold: -51,
+                iou_threshold: 0.5,
+            },
+        }
+        .boxes_always_valid()
+    }
+
+    // tinymind #466: a NaN center passed the comparison that finds the largest
+    // center magnitude.
+    #[test]
+    fn an_anchor_that_is_not_finite_is_not_always_valid() {
+        let good = [0.5, 0.5, 0.2, 0.2];
+        assert!(valid(good, 0.1, 2.0));
+        for field in 0..4 {
+            for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                let mut anchor = good;
+                anchor[field] = value;
+                assert!(!valid(anchor, 0.1, 2.0), "field {field} = {value}");
+            }
+        }
+    }
+
+    // tinymind #466: with a negative `h_scale` or `w_scale` the table falls, and
+    // its last entry is the narrowest.
+    #[test]
+    fn a_half_size_table_that_falls_is_checked_at_its_narrow_end() {
+        let anchor = [0.5, 0.5, 0.2, 0.2];
+        assert!(valid(anchor, 2.0, 0.1));
+        assert!(!valid(anchor, 2.0, 0.0));
+        assert!(!valid(anchor, 2.0, 1e-9)); // below the f32 spacing at the center
+        assert!(!valid(anchor, f64::INFINITY, 0.1));
+        assert!(!valid(anchor, 0.1, f64::NAN));
+    }
 
     // Found by the differential fuzzer (ci/fuzz-diff, postprocess): a zero
     // point near the rails overflowed the subtraction, a panic with overflow

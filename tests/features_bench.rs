@@ -118,7 +118,8 @@ fn features_tables_and_hashes_match_cpp() {
         1.0,
         0,
         0.25,
-    );
+    )
+    .unwrap();
     same(&header, "kGaussMeans", g_means.as_flattened());
     same(&header, "kGaussPrecision", g_precision.as_flattened());
     same(&header, "kGaussBias", &g_bias);

@@ -1037,6 +1037,39 @@ def detection_checks(tmp: str) -> int:
     return bad
 
 
+def detection_refusals(tmp: str) -> int:
+    """Anchors and scales with which some int8 encoding gives an empty box or
+    one that is not finite, each refused with the first such anchor."""
+    def broken(index: int, field: int, value: float):
+        out = anchors.copy()
+        out[index, field] = value
+        return out
+    _, _, _, anchors = ssd(41, 1, 3, True)
+    cases = [(f"anchor field {field} = {value}", broken(7, field, value), {}, 7)
+             for field in range(4) for value in (np.nan, np.inf, -np.inf)]
+    cases.append(("a zero height", broken(5, 2, 0.0), {}, 5))
+    # A negative h_scale puts the narrowest box at encoding 127; a scale of 0,
+    # or one that takes exp past a double, gives no finite box.
+    cases += [(f"scales {scales}", anchors, dict(scales=scales), 0) for scales in (
+        (10.0, 10.0, -1e-6, 5.0), (10.0, 10.0, 1e-7, 5.0), (10.0, 10.0, 5.0, 0.0), (0.0, 10.0, 5.0, 5.0))]
+    bad = 0
+    for name, a, extra, index in cases:
+        g, boxes, scores, _ = ssd(41, 1, 3, True)
+        path = os.path.join(tmp, "detection_refused.tflite")
+        with open(path, "wb") as f:
+            f.write(g.build(g.detection(boxes, scores, a, **detection_options(3, 100, **extra))))
+        try:
+            tt.import_tflite_model(path, os.path.join(tmp, "detection_refused.rs"), "detection_refused")
+            said = "NOT refused"
+        except Exception as e:  # a ZeroDivisionError or an OverflowError is a failure too
+            said = f"{type(e).__name__}: {e}"
+        if not (said.startswith("ValueError") and f"anchor {index} can decode to an empty" in said):
+            print(f"detection with {name}: {said}")
+            bad += 1
+    print(f"detection refusals: {len(cases) - bad} of {len(cases)}")
+    return bad
+
+
 def fomo_checks(tmp: str, outputs: list) -> int:
     """The fomo model imported with fomo=3: its FomoDecoder type and the C++
     importer's ModelFomoDecoder; the decoder on every output (the main check
@@ -1996,6 +2029,7 @@ def main():
         got = run_rust(modules, tmp)
         cpp = run_cpp(cpp_models, tmp)
         bad += detection_checks(tmp)
+        bad += detection_refusals(tmp)
         bad += fomo_checks(tmp, got["fomo"])
         bad += uncertainty_checks(tmp, got)
         bad += reconstruction_checks(tmp)

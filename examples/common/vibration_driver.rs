@@ -308,8 +308,14 @@ pub fn run(out_dir: &Path, seed: u32, stdout: &mut impl Write) -> io::Result<()>
                         scale * scale * (sum_products[m][j] / lf - (sum[m] / lf) * (sum[j] / lf));
                 }
             }
-            (gauss_means, gauss_precision, gauss_bias) =
-                build_diag_gaussian_anomaly(&means, &variances, &[1.0], scale as f32, 0, 0.25);
+            let Some(diagonal) =
+                build_diag_gaussian_anomaly(&means, &variances, &[1.0], scale as f32, 0, 0.25)
+            else {
+                return Err(io::Error::other(
+                    "the diagonal Gaussian's fit is not finite",
+                ));
+            };
+            (gauss_means, gauss_precision, gauss_bias) = diagonal;
             // The features sum to about zero (the frame's mean band is
             // subtracted), so the covariance is nearly singular: the
             // regularization of 0.01 LSB^2 keeps that direction finite.

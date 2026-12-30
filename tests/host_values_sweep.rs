@@ -16,11 +16,13 @@ use tinymind::int8::bridge::{
 };
 use tinymind::int8::calibration::{
     affine_params_asymmetric, build_affine_to_qvalue_int_params, build_batch_norm_params,
-    build_diag_gaussian_anomaly, build_layer_norm_output_params, build_qvalue_to_affine_int_params,
-    build_requantizer, build_selective_gate_params, build_sigmoid_lut, build_ssm_params,
-    build_tanh_lut, dequantize, quantize, quantize_gate_biases, quantize_layer_norm_beta,
+    build_diag_gaussian_anomaly, build_gaussian_anomaly, build_layer_norm_output_params,
+    build_qvalue_to_affine_int_params, build_requantizer, build_selective_gate_params,
+    build_sigmoid_lut, build_softmax_exp_lut, build_ssm_params, build_tanh_lut, dequantize,
+    quantize, quantize_gate_biases, quantize_int4_per_channel, quantize_layer_norm_beta,
     quantize_layer_norm_epsilon, quantize_layer_norm_gamma, quantize_multiplier,
 };
+use tinymind::int16x8::calibration::build_lut;
 use tinymind::{Q8_8, Q16_16, QFormat, QValue};
 
 const SPECIAL: [f32; 12] = [
@@ -323,7 +325,7 @@ fn layers(rng: &mut Rng, out: &mut String) {
         let means: [f32; 4] = rng.wide_reals();
         let scale = rng.range(1, 200_000) as f32 / 100_000.0;
         let zp = rng.range(-128, 127);
-        let (means, _, _) = build_diag_gaussian_anomaly(
+        let built = build_diag_gaussian_anomaly(
             &[means.map(f64::from)],
             &[[1.0; 4]],
             &[1.0],
@@ -331,7 +333,8 @@ fn layers(rng: &mut Rng, out: &mut String) {
             zp,
             0.25,
         );
-        for v in means[0] {
+        h.add(u32::from(built.is_some()));
+        for v in built.iter().flat_map(|(means, _, _)| means[0]) {
             h.add_i(v);
         }
     }
@@ -383,6 +386,157 @@ fn formats<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
     h.print(out, name);
 }
 
+/// The C++ `diagFit`.
+fn diag_fit(v: &[f64; 12], h: &mut Hash) -> bool {
+    let built = build_diag_gaussian_anomaly(
+        &[[v[0], v[1]], [v[2], v[3]]],
+        &[[v[4], v[5]], [v[6], v[7]]],
+        &[v[8], v[9]],
+        v[10] as f32,
+        3,
+        v[11],
+    );
+    h.add(u32::from(built.is_some()));
+    let Some((means, precision, bias)) = built else {
+        return false;
+    };
+    for (&m, &p) in means.as_flattened().iter().zip(precision.as_flattened()) {
+        h.add_i(m);
+        h.add(p);
+    }
+    for b in bias {
+        h.add_i(b);
+    }
+    true
+}
+
+/// The C++ `fullFit`.
+fn full_fit(v: &[f64; 16], h: &mut Hash) -> bool {
+    let built = build_gaussian_anomaly::<2, 2, 3>(
+        &[[v[0], v[1]], [v[2], v[3]]],
+        &[[[v[4], v[5]], [v[6], v[7]]], [[v[8], v[9]], [v[10], v[11]]]],
+        &[v[12], v[13]],
+        v[14] as f32,
+        3,
+        v[15],
+    );
+    h.add(u32::from(built.is_some()));
+    let Some((whitening, offset, shift, bias)) = built else {
+        return false;
+    };
+    for &w in whitening.as_flattened() {
+        h.add_i(w);
+    }
+    for &o in offset.as_flattened() {
+        h.add_i(o);
+    }
+    for (s, b) in shift.into_iter().zip(bias) {
+        h.add(u32::from(s));
+        h.add_i(b);
+    }
+    true
+}
+
+/// The C++ `fits`: each place of a good fit with each special value, then
+/// random fits with a few wide values.
+fn fits<const N: usize>(
+    rng: &mut Rng,
+    out: &mut String,
+    name: &str,
+    good: [f64; N],
+    build: fn(&[f64; N], &mut Hash) -> bool,
+) {
+    let special = [
+        0.0,
+        -0.0,
+        -1.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+        1e30,
+        -1e30,
+        1e300,
+        1e-9,
+        1e-30,
+        1e-300,
+    ];
+    for i in 0..N {
+        let mut h = Hash::new();
+        write!(out, "{name} place {i} accepts ").unwrap();
+        for s in special {
+            let mut v = good;
+            v[i] = s;
+            write!(out, "{}", u8::from(build(&v, &mut h))).unwrap();
+        }
+        writeln!(out, " {:016x}", h.0).unwrap();
+    }
+    let mut h = Hash::new();
+    let mut accepted = 0;
+    for _ in 0..4000 {
+        let v = good.map(|g| {
+            let factor = f64::from(rng.range(50, 150)) / 100.0;
+            if rng.draw(16) == 0 {
+                f64::from(rng.wide_real())
+            } else {
+                g * factor
+            }
+        });
+        accepted += u32::from(build(&v, &mut h));
+    }
+    writeln!(out, "{name} random accepted={accepted} {:016x}", h.0).unwrap();
+}
+
+fn builders(rng: &mut Rng, out: &mut String) {
+    let diag = [
+        0.5, -1.0, 2.0, 0.0, 0.04, 0.09, 0.25, 1.0, 0.4, 0.6, 0.1, 0.25,
+    ];
+    fits(rng, out, "diag_gaussian", diag, diag_fit);
+    let full = [
+        0.5, -1.0, 2.0, 0.0, 0.04, 0.01, 0.01, 0.09, 0.25, -0.1, -0.1, 1.0, 0.4, 0.6, 0.1, 0.01,
+    ];
+    fits(rng, out, "gaussian", full, full_fit);
+
+    let mut h = Hash::new();
+    for _ in 0..1000 {
+        let w: [[f32; 4]; 2] = core::array::from_fn(|_| {
+            core::array::from_fn(|_| {
+                if rng.draw(2) == 0 {
+                    rng.wide_real()
+                } else {
+                    rng.range(-1000, 1000) as f32 / 256.0
+                }
+            })
+        });
+        let (codes, scales) = quantize_int4_per_channel(&w);
+        for &c in codes.as_flattened() {
+            h.add_i(c);
+        }
+        for s in scales {
+            h.add(bits(s));
+        }
+    }
+    h.print(out, "int4");
+
+    let mut h = Hash::new();
+    for _ in 0..200 {
+        for v in build_softmax_exp_lut(rng.wide_real()) {
+            h.add_i(v);
+        }
+    }
+    h.print(out, "softmax_exp");
+
+    let mut h = Hash::new();
+    for _ in 0..200 {
+        let input = f64::from(rng.wide_real());
+        let zp = rng.range(-32768, 32767);
+        let output = f64::from(rng.wide_real());
+        for v in build_lut(input, zp, output, |x| x) {
+            h.add_i(v);
+        }
+    }
+    h.print(out, "lut16");
+}
+
 #[test]
 fn host_values_sweep_matches_cpp() {
     let mut rng = Rng(0x4057_17A1);
@@ -394,6 +548,7 @@ fn host_values_sweep_matches_cpp() {
     formats::<Q16_16>(&mut rng, &mut out, "q16.16");
     formats::<QValue<i16, 15>>(&mut rng, &mut out, "q1.15");
     formats::<QValue<i32, 8>>(&mut rng, &mut out, "q24.8");
+    builders(&mut rng, &mut out);
 
     let golden = include_str!("golden/host_values/stdout.txt");
     let differing: Vec<_> = out

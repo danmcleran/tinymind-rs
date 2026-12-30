@@ -5,6 +5,10 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **After v29.3 (2026-12-29; `f938cfb`):** #467 (NaNs and falling tables that
+  host-side checks let pass), ported (int8.md "Host-side checks and NaN").
+  `build_diag_gaussian_anomaly` returns an `Option`, so the next release is a
+  minor bump.
 - **After v29.2 (2026-12-29; `e57aa5c`):** #458 (class limits), #460 (no `ONE`
   in Q1.15 and Q1.31) and #461 (exact float rounding), ported (core.md,
   importers.md "Rounding"). `ONE` can break a build, so the next release is a

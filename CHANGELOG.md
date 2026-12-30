@@ -7,6 +7,30 @@ break the API).
 
 ## [Unreleased]
 
+### Fixed
+
+- `int8::detection::QDetectionPostProcess::boxes_always_valid` could return
+  `true` although some int8 encoding gives an empty box or one that is not finite:
+  for an anchor whose center is a NaN, and for a negative (or -0.0) `h_scale` or
+  `w_scale`, since the table of half sizes then falls and its widest entry was
+  taken for the narrowest. Both are checked now, as in tinymind (C++) since its
+  #467. `forward` does not check the boxes itself, so such a model passed unseen.
+  The TFLite importer has the same change, and refuses a scale of 0, or one so
+  small that a box size overflows, with its own message instead of a Python
+  arithmetic error.
+- `int8::calibration::build_gaussian_anomaly` returns `None` for a fit that has no
+  usable tables, as in tinymind (C++) since its #467: a scale that is not a
+  positive finite number, a weight that is negative, infinite or a NaN, a mean that
+  is not finite on the grid, or a covariance that makes the factorization infinite.
+  It built tables from them; a NaN weight, for one, gave its component a bias of 0.
+
+### Changed
+
+- **Breaking:** `int8::calibration::build_diag_gaussian_anomaly` returns an
+  `Option`, and `None` for the same kinds of fit: such a scale, weight or mean, a
+  floored variance that is not a positive finite number, or a floor that is a NaN.
+  The tables of every other fit are unchanged.
+
 ## [0.7.0] - 2026-12-29
 
 ### Fixed

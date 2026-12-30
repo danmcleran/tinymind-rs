@@ -872,8 +872,11 @@ fn diag_build<const F: usize, const K: usize>(r: &mut Reader, mode: Mode, d: &mu
         *v = fit_value(r, mode, false, 1024.0);
     }
     let (weights, scale, zero_point, floor) = fit_tail::<K>(r, mode, 64.0);
-    let (means_out, precision, bias) =
-        build_diag_gaussian_anomaly(&means, &variances, &weights, scale, zero_point, floor);
+    let Some((means_out, precision, bias)) =
+        build_diag_gaussian_anomaly(&means, &variances, &weights, scale, zero_point, floor)
+    else {
+        return;
+    };
     emit_i8s(d, means_out.as_flattened());
     for &p in precision.as_flattened() {
         emit_u32(d, p);

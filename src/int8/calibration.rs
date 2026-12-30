@@ -1032,7 +1032,11 @@ pub fn build_log_spaced_band_edges<const EDGES: usize>(
 }
 
 /// Build [`QDiagGaussianAnomaly`] tables from a float fit (C++
-/// `buildQDiagGaussianAnomaly`). Returns `(means, precision, bias)`.
+/// `buildQDiagGaussianAnomaly`). Returns `(means, precision, bias)`, or `None`
+/// if the fit has no usable tables: `input_scale` is not a positive finite
+/// number, a weight is negative, infinite or a NaN, a mean is not finite on the
+/// grid, a floored variance is not a positive finite number, or
+/// `min_variance_lsb2` is a NaN. A weight of 0 gives a component that never wins.
 ///
 /// - `means`, `variances`: per component and feature, in the features' real
 ///   units (scikit-learn: `means_` and `covariances_` with
@@ -1052,12 +1056,15 @@ pub fn build_log_spaced_band_edges<const EDGES: usize>(
 /// use tinymind::int8::calibration::build_diag_gaussian_anomaly;
 ///
 /// let (means, precision, bias) =
-///     build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[1.0], 0.1, 0, 0.25);
+///     build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[1.0], 0.1, 0, 0.25).unwrap();
 /// assert_eq!(means, [[5]]);
 /// assert_eq!(precision, [[8388608]]); // variance 1 LSB^2
 /// let model = QDiagGaussianAnomaly { means: &means, precision: &precision, bias: &bias };
 /// assert_eq!(model.score(&[5]) - model.score(&[7]), -2 * 256);
+/// // A fit that failed:
+/// assert!(build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[f64::NAN], 0.1, 0, 0.25).is_none());
 /// ```
+#[allow(clippy::type_complexity)]
 pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
     means: &[[f64; F]; K],
     variances: &[[f64; F]; K],
@@ -1065,42 +1072,53 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
     input_scale: f32,
     input_zero_point: i32,
     min_variance_lsb2: f64,
-) -> ([[i8; F]; K], [[u32; F]; K], [i32; K]) {
+) -> Option<([[i8; F]; K], [[u32; F]; K], [i32; K])> {
     let pi = core::f64::consts::PI;
     let scale = f64::from(input_scale);
+    if !(scale > 0.0 && scale.is_finite()) || min_variance_lsb2.is_nan() {
+        return None;
+    }
     let mut means_out = [[0i8; F]; K];
     let mut precision_out = [[0u32; F]; K];
     let mut bias_out = [0i32; K];
     for k in 0..K {
+        if !(weights[k] >= 0.0 && weights[k].is_finite()) {
+            return None;
+        }
         let mut b = -weights[k].ln();
         for f in 0..F {
-            let q = (means[k][f] / scale).round() + f64::from(input_zero_point);
-            means_out[k][f] = round_to_range(q, -128, 127) as i8;
-
+            let mean_lsb = means[k][f] / scale;
             let mut variance_lsb = variances[k][f] / (scale * scale);
             if variance_lsb < min_variance_lsb2 {
                 variance_lsb = min_variance_lsb2;
             }
+            if !(mean_lsb.is_finite() && variance_lsb > 0.0 && variance_lsb.is_finite()) {
+                return None;
+            }
+            let q = mean_lsb.round() + f64::from(input_zero_point);
+            means_out[k][f] = round_to_range(q, -128, 127) as i8;
             let p = (16_777_216.0 / (2.0 * variance_lsb)).round();
             precision_out[k][f] = p.clamp(1.0, 4_294_967_295.0) as u32;
 
             b += 0.5 * (2.0 * pi * variance_lsb * scale * scale).ln();
         }
-        bias_out[k] = (b * 256.0).round().clamp(-2_147_483_648.0, 2_147_483_647.0) as i32;
+        bias_out[k] = round_to_i32(b * 256.0);
     }
-    (means_out, precision_out, bias_out)
+    Some((means_out, precision_out, bias_out))
 }
 
 /// Build [`QGaussianAnomaly`] tables from a float fit (C++
 /// `buildQGaussianAnomaly`). Returns `(whitening, offset, shift, bias)`, or
-/// `None` if a regularized covariance is not positive definite or a
+/// `None` if a regularized covariance is not positive definite and finite, a
 /// whitening matrix needs a scale below 2^4 (a variance below about 2^-22
-/// LSB^2).
+/// LSB^2), `input_scale` is not a positive finite number, a weight is negative,
+/// infinite or a NaN, or a mean is not finite on the grid. A weight of 0 gives a
+/// component that never wins.
 ///
 /// - `means`: per component and feature, in the features' real units
 ///   (scikit-learn: `means_` with `covariance_type="full"`)
 /// - `covariances`: per component, the `F x F` covariance matrix in real
-///   units squared (`covariances_`)
+///   units squared (`covariances_`); only the lower triangles are read
 /// - `weights`: the mixture weights `pi_k` (`weights_`)
 /// - `input_scale`, `input_zero_point`: the features' int8 grid,
 ///   `real = scale * (q - zero_point)`
@@ -1146,6 +1164,9 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
     const { assert!(W == F * (F + 1) / 2, "W must be F * (F + 1) / 2") };
     let pi = core::f64::consts::PI;
     let scale = f64::from(input_scale);
+    if !(scale > 0.0 && scale.is_finite()) {
+        return None;
+    }
     let at = |i: usize, j: usize| i * (i + 1) / 2 + j;
     let pow2 = |s: i32| f64::from_bits(((1023 + s) as u64) << 52);
     let mut whitening_out = [[0i16; W]; K];
@@ -1156,6 +1177,9 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
     let mut l = [0f64; W];
     let mut inv = [0f64; W];
     for k in 0..K {
+        if !(weights[k] >= 0.0 && weights[k].is_finite()) {
+            return None;
+        }
         let sigma = &covariances[k];
         // Cholesky, Sigma / scale^2 + reg I = L L^T.
         let mut log_determinant = 0.0; // of the covariance in real units
@@ -1169,8 +1193,7 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
                     v -= l[at(i, m)] * l[at(j, m)];
                 }
                 if i == j {
-                    // Also refuses NaN.
-                    if v.partial_cmp(&0.0) != Some(core::cmp::Ordering::Greater) {
+                    if !(v > 0.0 && v.is_finite()) {
                         return None;
                     }
                     l[at(i, i)] = v.sqrt();
@@ -1213,12 +1236,17 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
                 whitening_out[k][at(i, j)] = q as i16;
                 o += q * (means[k][j] / scale + f64::from(input_zero_point));
             }
-            let limit = 1_073_741_824.0; // 2^30
-            offset_out[k][i] = o.round().clamp(-limit, limit) as i32;
+            // Every mean enters the row of its own feature, whose diagonal
+            // entry may have rounded to 0: 0 times infinity is a NaN.
+            if !o.is_finite() {
+                return None;
+            }
+            let limit = 1 << 30;
+            offset_out[k][i] = round_to_range(o, -limit, limit);
         }
         shift_out[k] = (2 * s - 7) as u8;
         let b = -weights[k].ln() + 0.5 * (F as f64 * (2.0 * pi).ln() + log_determinant);
-        bias_out[k] = (b * 256.0).round().clamp(-2_147_483_648.0, 2_147_483_647.0) as i32;
+        bias_out[k] = round_to_i32(b * 256.0);
     }
     Some((whitening_out, offset_out, shift_out, bias_out))
 }
