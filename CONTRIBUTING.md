@@ -38,7 +38,9 @@ what fits, which rules are firm, and how to get a change merged.
   `#![forbid(unsafe_code)]`.
 - **`no_std` and no allocation** in the library. Code that needs `std` goes behind
   the `std` feature.
-- **No new dependencies** without a very good reason.
+- **No new dependencies** in `Cargo.toml`, for the library, the examples or the
+  tests. The only one is `libm`, which is optional and off by default. If you see
+  no way around another one, open an issue before you write the code.
 - **Public functions don't panic** and have doc comments. If a value or a size has
   to be within limits, the code checks it, at compile time where possible. A
   comment that states the limit is not enough.
