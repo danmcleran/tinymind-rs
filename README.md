@@ -55,152 +55,72 @@ cover, what they found and what they do not say:
 
 ## Status
 
-tinymind-rs is a partial port of tinymind (C++), and every ported path is
-checked bit for bit against it. The API is not stable yet: before 1.0, a minor version may
-break it. What it covers:
+tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit
+for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
 
-- **Arithmetic and activations:** Q16.16 and Q8.8 fixed point, wrapping or
-  saturating (`Saturating`); ReLU, linear, and lookup-table tanh and sigmoid.
-- **Networks and training:** trainable networks with up to seven hidden layers
-  (SGD with momentum, Adam or RMSprop; optional gradient clipping, L2 weight
-  decay and a step-decay learning-rate schedule; early stopping and scheduled
-  sampling for the training loop), inference-only networks of the same depths
-  that are just their weights, and floating-point (`f32`, `f64`) networks
-  trained with SGD or tinymind (C++)'s floating-point Adam and RMSprop (tanh,
-  sigmoid, `pow` and `sqrt` from the math library: feature `std`, or `libm`
-  without std).
-- **Int8 inference** in the TFLite/CMSIS-NN affine model: the requantizer and
-  dense layers; 2D convolution (standard, depthwise and pointwise; dilated,
-  grouped or with a depth multiplier; transposed, for upsampling); pooling
-  (also padded); elementwise addition (for residual connections), subtraction,
-  multiplication, maximum and minimum, also with a broadcast scalar or
-  per-channel operand; PReLU, padding (along the channels too), concatenation
-  of any number of inputs, slices, transposes, nearest and bilinear resizing
-  and batched matrix products; the maximum and arg-max along an axis;
-  quantized ReLU, activation tables and a softmax bit-exact with TFLite's;
-  LSTM and GRU cells, TFLite's integer LSTM over a whole sequence and SVDF;
-  diagonal state-space layers (S4-style, also input-gated) that stream in
-  fixed memory; standalone batch normalization; integer and float bridges
-  between the int8 grid and the Q formats, for models that run part int8,
-  part fixed point; transformer building blocks (layer normalization, token
-  embeddings, positional encodings), self-attention (linear and softmax,
-  causal with a KV state or cache for token-by-token decoding, multi-head)
-  and encoder-decoder cross-attention; radix-2 FFTs on 16-bit samples, complex or real-input.
-- **Compact weights:** int4 weights packed two per byte, palettized weights
-  (1- to 7-bit indices into int8 tables, as TFLite Micro's LUT compression),
-  and weight blobs (a generated model's trained values bound at run time,
-  tinymind (C++)'s format).
-- **16x8 inference:** TFLite's scheme with int16 activations and int8 weights
-  (dense, convolution and depthwise layers with `i64` or `i32` biases, max
-  and average pooling, addition, activation tables, softmax, and TFLite
-  Micro's int16 sigmoid, tanh and softmax).
-- **Audio front ends:** a fixed-point log-mel spectrogram and MFCCs, and
-  TensorFlow Lite Micro's micro_speech front end (its features bit for bit).
-- **Sensor features:** log energies in any bands of FFT bins with the spectral
-  centroid and peak, and a window's mean, RMS, crest factor, skewness, kurtosis
-  and zero crossings, for vibration and IMU models.
-- **Post-processing:** SSD detection (TFLite's, with TFLite Micro's results),
-  FOMO centroid detection, and uncertainty gating for int8 and int16
-  classifiers (margin and probability scores, conformal and streaming
-  thresholds, an abstention gate, and a temporal score over a stream).
-- **Learning on the device:** training a frozen int8 network (backward passes,
-  sparse SGD in `f32`, `f64` or fixed point), test-time adaptation of int8
-  convolutions to a drifting input (integer only), head-only fine-tuning (a
-  trainable dense head and a nearest-class-mean head), and int8 anomaly scores
-  (k-means with an on-device trainer, Gaussian mixtures with diagonal or full
-  covariance matrices, an autoencoder's reconstruction error).
-- **Other models:** quantized decision trees and gradient-boosted ensembles
-  (over a node pool, or packed as tinymind (C++)'s compact policy packs them),
-  Q-learning (tabular or with a deep Q-network), and recurrent networks: LSTM,
-  GRU and Elman (in Q16.16, Q8.8, `f32` or `f64`), the Elman network also as
-  its weights alone, for inference.
+| Area | What it covers |
+|---|---|
+| **Arithmetic** | Q16.16 and Q8.8 fixed point, wrapping or saturating; `f32` and `f64` |
+| **Networks and training** | Up to seven hidden layers; SGD with momentum, Adam or RMSprop; gradient clipping, weight decay, learning-rate schedule, early stopping. Inference-only networks that are just their weights |
+| **Recurrent networks** | LSTM, GRU and Elman, trained on the device |
+| **Int8 inference** | The layers of TFLite's int8 model: dense, convolution, pooling, elementwise, softmax, resizing, LSTM, SVDF and more. Also GRU, state-space layers, layer and batch normalization, and bridges to the Q formats |
+| **Transformers** | Int8 self-attention and cross-attention: linear or softmax, causal with a cache, multi-head |
+| **16x8 inference** | TFLite's scheme with int16 activations and int8 weights |
+| **Compact weights** | Int4, palettized (1 to 7 bits), and weight files bound at run time |
+| **Audio and sensors** | FFTs, log-mel spectrogram and MFCCs, TFLite Micro's micro_speech front end, vibration and IMU features |
+| **After the model** | SSD and FOMO detection, uncertainty scores and an abstention gate |
+| **Learning on the device** | Int8 training, test-time adaptation, fine-tuning of the last layer, anomaly scores |
+| **Other models** | Decision trees, gradient-boosted trees, Q-learning with a table or a deep Q-network |
+| **Importers** | PyTorch, ONNX, TensorFlow Lite, scikit-learn, XGBoost and LightGBM models to Rust modules |
 
-The library is `no_std` by default. The `std` feature adds host-side calibration
-helpers (`int8::calibration`, `int16x8::calibration`) that turn float scales into
-the integer parameters the int8 and 16x8 layers use, and the math (`tanh`, `exp`, `pow`, `sqrt`) of the
-floating-point activations, optimizers and fine-tuning head's softmax; the optional `libm` feature provides
-that math without `std`, from the `libm` crate (not bit-identical to glibc).
+[What is ported](#what-is-ported) lists every type with its C++ source, and the
+[site's status table](https://danmcleran.github.io/tinymind-rs/#status) what is not
+ported yet.
 
-The minimum supported Rust version is 1.85; the `onnx_digits_int8`,
-`tflite_digits_int8`, `tflite_mobilenet_v3_int8`, `tflite_streaming_int8`, `tflite_fomo_digits_int8`, `tflite_autoencoder_digits_int8`, `tflite_eegnet_int8`, `tflite_micro_speech_int8` and `int8_on_device_training` examples need 1.88 (their generated modules use the
-importers' activation arena). CI builds the library for Cortex-M4F
-(`thumbv7em-none-eabihf`) and Cortex-M0+ (`thumbv6m-none-eabi`).
+### Requirements
 
-It has also run on three boards, an STM32F411 (Cortex-M4F, 100 MHz), an
-STM32H753 (Cortex-M7, 400 MHz, figures in `bench/README.md`) and an
-STM32L031 (Cortex-M0+, 32 MHz, 32 KB flash, 8 KB RAM), next to tinymind (C++)
-built for the same boards with the same models, inputs and compiler settings:
+- **Rust 1.85** or later. A few examples need 1.88; the tables in
+  [Quick start](#quick-start) mark them.
+- **No `std`, no heap.** CI builds the library for Cortex-M4F and Cortex-M0+.
+- **`std` feature** (optional): calibration helpers for the host, which turn float
+  scales into integer parameters, and the math that floating-point networks need.
+- **`libm` feature** (optional): that math without `std`. Its results are not
+  bit-identical to glibc's.
 
-- tinymind (C++)'s int8 digits classifier: the Rust build gives the same output
-  hash as the C++ build, in 146 µs per inference on the M4F (C++: 135 µs) and
-  1.13 ms on the M0+ (C++: 1.02 ms).
-- tinymind (C++)'s KWS-shaped convolutional network: the same output hash, in
-  1.91 ms on the M4F and 20.4 ms on the M0+: 7% more cycles than the C++'s
-  portable build on the M4F, whose stem convolution computes four outputs at a
-  time since its v26.2, and 8% fewer on the M0+.
-- On the F411, the MLPerf Tiny keyword-spotting and image-classification
-  (ResNet-8) models, translated from TFLite: the C++'s output hashes, in 108 ms
-  and 465 ms: 7% and 6% fewer cycles than the C++'s portable build.
-- A 256-point 16-bit FFT (`int8::QFft1D`) gives tinymind (C++)'s spectrum hash, in 41,989 cycles
-  on the M4F and 91,428 on the M0+: 16% and 1% fewer than the C++'s
-  `-O3` build. The real-input FFT of 256 real samples takes 23,083 and
-  55,956, 4% fewer and 14% more.
-- XOR trained on the board reproduces the desktop weight trajectory bit for bit.
-- Head-only fine-tuning: a `DenseHead` adapts to 30 labelled samples (30
-  epochs) in 100 ms on the M4F and 1.66 s on the M0+, with tinymind (C++)'s
-  results.
-- The anomaly example trains on the chip in 0.27 s on the M4F and 4.5 s on the
-  M0+.
-- tinymind (C++)'s residual digits CNN generated from ONNX (`onnx_digits_int8`):
-  its output hashes in int8, int4, palettized and 16x8. In int8, 238,543 cycles
-  on the M4F and 726,830 on the M0+: 2% more than the C++'s portable build
-  on the M4F and 2% fewer on the M0+; palettized, 19% more and 3% fewer; in
-  16x8, 29% and 27% more.
-- On the F411, tinymind (C++)'s 30-layer MobileNetV3 generated from TFLite
-  (`tflite_mobilenet_v3_int8`): TFLite Micro's output hash, in 1,239,478
-  cycles (12.4 ms), 2% more than the C++'s portable build.
-- The autoencoder of `tflite_autoencoder_digits_int8` (four dense layers, 6,912
-  weights): tinymind (C++)'s output hash, in 38,490 cycles on the M4F and
-  93,008 on the M0+, 3% more and 1% fewer than the C++; scoring the copy takes
-  1,015 and 2,244.
-- A 256-sample log-mel frame with 32 bands: 43,634 cycles on the M4F and
-  157,666 on the M0+, 12% and 20% more than the C++.
-- On the F411, the MLPerf Tiny streaming wake word model imported from
-  TFLite: the C++'s output hash both ways, 3,429,497 cycles over a whole
-  window and 275,640 per frame with `step`, 5% and 17% more than the
-  C++'s portable build.
-- Detection post-processing (192 anchors, fast NMS): the C++'s hash in
-  106,741 cycles on the M4F and 653,836 on the M0+, 42% and 6% more than the
-  C++. On the M4F its double arithmetic runs in Rust's software routines,
-  about half as fast as the C++ toolchain's; linked with the toolchain's
-  (libgcc's) instead, the Rust takes 79,937 cycles, 6% more.
-- On-device training of the digits CNN (`int8_on_device_training`'s
-  models): the C++'s hashes, `forward` in 243,679 cycles on the M4F (4%
-  more than the C++'s) and `backward` in 42,592 (biases, Q12.20) to 282,651;
-  on the M0+ only the biases-only method fits the 8 KB of RAM.
-- On the F411, TFLite Micro's person detection model imported from TFLite:
-  tinymind (C++)'s hash under all three of its arena plans, 32,631,812 cycles
-  (326 ms) with the default plan, 6% more than the C++'s portable build;
-  row-streamed, in 21,776 B of RAM, a quarter of TFLite Micro's, for 10%
-  more cycles.
+### On real boards
 
-On the M4F, tinymind (C++)'s build with the Cortex-M4's DSP instructions (SMLAD)
-is faster than the Rust on every inference model measured (the digits CNN in int8:
-162,063 cycles). Compiler settings matter
-on the M4F: tuning for the core (`-C target-cpu=cortex-m4`, set by your
-application) makes the int8 networks up to a third faster but small Q16.16
-networks such as the anomaly demo about a third slower, through an LLVM
-scheduler issue ([llvm/llvm-project#241851](https://github.com/llvm/llvm-project/issues/241851));
-the results page lists the settings to measure. A third board, an STM32H753
-(Cortex-M7, 400 MHz), runs the same images built for the Cortex-M7 with every
-output hash matching, in about half the F411's cycles on most workloads
-(the int8 digits MLP 5,719, the MLPerf DS-CNN 5,159,910), and in fewer cycles
-than tinymind (C++)'s portable build on the same board for most inference
-models (the int8 MLP 24% fewer, the DS-CNN 20%; the digits CNN from
-ONNX is 3% to 22% slower);
-the C++ SMLAD build stays faster on all but the KWS-shaped network. Results and method:
-[On-board results](https://danmcleran.github.io/tinymind-rs/benchmarks) and
-`bench/`.
+The crate has run on three STM32 boards next to tinymind (C++), with the same models,
+inputs and matching compiler settings. **Every output hash matches.** Times are for one
+run; in brackets, the difference in cycles from the C++'s portable build (minus:
+the Rust is faster):
+
+| Workload | STM32F411, Cortex-M4F, 100 MHz | STM32L031, Cortex-M0+, 32 MHz | STM32H753, Cortex-M7, 400 MHz |
+|---|---:|---:|---:|
+| [Int8 digits classifier (dense)](https://danmcleran.github.io/tinymind-rs/benchmarks#int8-mlp) | 146 µs (+9%) | 1.13 ms (+10%) | 14.3 µs (−24%) |
+| [Keyword-spotting shaped CNN](https://danmcleran.github.io/tinymind-rs/benchmarks#int8-convolutions-a-kws-shaped-cnn) | 1.91 ms (+7%) | 20.4 ms (−8%) | 234 µs (−18%) |
+| [Digits CNN from ONNX](https://danmcleran.github.io/tinymind-rs/benchmarks#digits-model-from-onnx-mobilenetv3-from-tflite) | 2.39 ms (+2%) | 22.7 ms (−2%) | 336 µs (+3%) |
+| [MobileNetV3 from TFLite](https://danmcleran.github.io/tinymind-rs/benchmarks#digits-model-from-onnx-mobilenetv3-from-tflite) | 12.4 ms (+2%) | does not fit | 1.63 ms (−17%) |
+| [MLPerf Tiny keyword spotting](https://danmcleran.github.io/tinymind-rs/benchmarks#mlperf-tiny-keyword-spotting-ds-cnn) | 108 ms (−7%) | does not fit | 12.9 ms (−20%) |
+| [MLPerf Tiny image classification](https://danmcleran.github.io/tinymind-rs/benchmarks#mlperf-tiny-image-classification-resnet-8) | 465 ms (−6%) | does not fit | 64.4 ms (−4%) |
+| [Person detection from TFLite](https://danmcleran.github.io/tinymind-rs/benchmarks#person-detection-three-arena-plans) | 326 ms (+6%) | does not fit | 40.5 ms (−3%) |
+| [256-point FFT](https://danmcleran.github.io/tinymind-rs/benchmarks#quantized-fft) | 420 µs (−16%) | 2.86 ms (−1%) | 63.3 µs (−7%) |
+| [SSD box decoding, 192 anchors](https://danmcleran.github.io/tinymind-rs/benchmarks#detection-post-processing-and-on-device-training) | 1.07 ms (+42%) | 20.4 ms (+6%) | 120 µs (−1%) |
+
+- **The C++ can be faster still.** Its build with the Cortex-M4 and M7's DSP instructions
+  beats the Rust on every model measured on the F411, and on all but the keyword-spotting
+  shaped CNN on the H753.
+- **Box decoding is 42% slower on the F411** because it uses `double` arithmetic, which that
+  chip does in software, and Rust's routines are about half as fast as the C++
+  toolchain's.
+- **It also trains on the chip.** The anomaly example trains in 0.27 s on the F411 and
+  4.5 s on the L031, and XOR training gives the desktop's weights bit for bit.
+- **Measure your compiler settings.** On a Cortex-M4F, `-C target-cpu=cortex-m4` makes
+  int8 networks up to a third faster, but small Q16.16 networks about a third slower,
+  through an LLVM scheduler issue
+  ([llvm/llvm-project#241851](https://github.com/llvm/llvm-project/issues/241851)).
+
+[On-board results](https://danmcleran.github.io/tinymind-rs/benchmarks) has every workload, the memory used, the method and the settings
+to try.
 
 ## Use it
 
