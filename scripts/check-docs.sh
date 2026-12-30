@@ -102,13 +102,13 @@ else
 fi
 
 # 10. Project names are lowercase in prose ("tinymind", "tinymind-rs").
-for f in $(grep -rlE 'TinyMind|Tinymind' README.md CHANGELOG.md docs src tools examples --include=*.md --include=*.rs --include=*.py || true); do
+for f in $(grep -rlE 'TinyMind|Tinymind' README.md CHANGELOG.md CONTRIBUTING.md docs src tools examples --include=*.md --include=*.rs --include=*.py || true); do
   fail "camel-case project name in $f"
 done
 
 # 11. The C++ library is "tinymind (C++)" in user-facing prose, never a bare
 #     "tinymind", which readers confuse with this crate (see scripts/cpp-name.py).
-python3 -I scripts/cpp-name.py --check README.md CHANGELOG.md SECURITY.md docs/*.md docs/_config.yml tools/*/README.md \
+python3 -I scripts/cpp-name.py --check README.md CHANGELOG.md SECURITY.md CONTRIBUTING.md docs/*.md docs/_config.yml tools/*/README.md \
   bench/README.md starter/*/README.md starter/*/src/*.rs src/*.rs src/*/*.rs examples/*.rs examples/common/*.rs >&2 \
   || fail "bare 'tinymind' in prose: run python3 -I scripts/cpp-name.py --fix on those files"
 
