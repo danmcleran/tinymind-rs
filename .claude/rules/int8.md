@@ -1364,6 +1364,10 @@ truncated, the part not subtracted or truncated, center unlimited, negative
 variance kept, count floored, factor without the part, every count taken as a
 power of two, twice the samples. In `rails`, keep the rows short: `vec!` builds
 one row on the test thread's stack.
+`an_offset_does_not_change_the_variance` (same file, suggested by Emanuel
+Martinez) states its expected values instead of comparing with the C++: channels
+alternating `k`, `k + 2` against a constant `k + 1`, `k` over almost all of
+`i32`, and which of them is adapted. It fails on 0.6.2 from `k` = 1,068,705.
 
 ## `src/int8/fomo.rs` (re-exported from `int8`): FOMO centroid detection
 
