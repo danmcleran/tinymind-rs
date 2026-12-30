@@ -32,10 +32,10 @@ return or change. For version 0.7.0:
   network. Many layers are proved for any size. This counts functions, not how
   much a contract says: some state everything about a result, a few only one
   property.
-- **Where the contracts say little:** little is proved about the weights that are
-  drawn, and for `f32` and `f64` the contracts of the training steps give the
-  operations and their order, not how near a result is to the exact one. No
-  contract says that a model is accurate or that training makes it better.
+- **Where the contracts say little:** for `f32` and `f64`, the contracts of the
+  training steps give the operations and their order, not how near a result is to
+  the exact one. No contract says that a model is accurate or that training makes
+  it better.
 - **The whole copy is proved memory safe**, for any input. This crate forbids
   `unsafe` code, so Rust already ensures most of that.
 
