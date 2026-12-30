@@ -491,6 +491,29 @@ pub(crate) fn sum_fourths<const N: usize, const NARROW: bool>(x: &[i16; N]) -> u
 /// assert!(stats.crest > 9 << 8 && stats.kurtosis > 90 << 8);
 /// ```
 ///
+/// Check the sensor before trusting what is computed from it. A stuck sensor
+/// has a standard deviation near 0. A saturated one may not show in these
+/// statistics while only a few samples are clipped, so count the samples at
+/// the limits of the sensor, which are often not the limits of `i16`:
+///
+/// ```
+/// use tinymind::int8::QTimeStats;
+///
+/// /// For a 12-bit converter that reads 0 to 4095.
+/// fn sensor_is_healthy(window: &[i16; 8]) -> bool {
+///     let clipped = window.iter().filter(|&&x| x <= 0 || x >= 4095).count();
+///     // At least one step of standard deviation (Q8); choose the limit from
+///     // the noise of your own sensor.
+///     clipped == 0 && QTimeStats::<8>::forward(window).stddev >= 1 << 8
+/// }
+///
+/// assert!(sensor_is_healthy(&[2048, 3000, 3400, 3000, 2048, 1100, 700, 1100]));
+/// // Stuck, with one step of noise.
+/// assert!(!sensor_is_healthy(&[1234, 1235, 1234, 1234, 1235, 1234, 1235, 1234]));
+/// // Clipped at the top.
+/// assert!(!sensor_is_healthy(&[2048, 3700, 4095, 3700, 2048, 400, 100, 400]));
+/// ```
+///
 /// A window length outside the range does not compile:
 ///
 /// ```compile_fail
