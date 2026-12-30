@@ -108,7 +108,7 @@ sessions.
 
 Three repos, each changed only by its own Claude Code session: `../tinymind`
 (session `tinymind-cpp`), this one (`tinymind-rs`) and `../tinymind-rattle`
-(`rattle`), which proves an adapted copy of this crate (about 93% of its code lines unchanged). Changes flow
+(`rattle`), which proves an adapted copy of this crate (more than 90% of its code lines unchanged). Changes flow
 down that list, findings flow back up.
 
 - **tinymind-rattle is read-only from here too**, under the same rules as tinymind

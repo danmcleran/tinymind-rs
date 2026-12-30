@@ -23,8 +23,8 @@ Documentation, including the API reference: <https://danmcleran.github.io/tinymi
 this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic, and proves what its functions
 return or change. Rattle accepted almost all of the crate unchanged: the copy keeps
-about 93% of its lines of code as they are, and adds the contracts and proofs. For
-version 0.8.0:
+more than 90% of its lines of code as they are, and adds the contracts and proofs.
+For version 0.8.0:
 
 - **The work on the proofs found sixteen faults** that no test, fuzzer or
   comparison here had found.
