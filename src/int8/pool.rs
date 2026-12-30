@@ -52,17 +52,17 @@ fn saturate_low_first(v: i32, qmin: i8, qmax: i8) -> i8 {
     }
 }
 
-/// Whether a pool's padding is valid: each side below the window's extent
-/// on its axis, so every window holds an input tap (the C++ asserts it).
+/// Whether every window of a pool holds an input tap: the input has rows and
+/// columns, and the padding of each side is below the window's extent on its
+/// axis (the C++ asserts both). `padding_h` is (top, bottom), `padding_w` is
+/// (left, right).
 pub(crate) const fn padding_fits(
-    ph: usize,
-    pw: usize,
-    pt: usize,
-    pb: usize,
-    pl: usize,
-    pr: usize,
+    (h, w): (usize, usize),
+    (ph, pw): (usize, usize),
+    padding_h: (usize, usize),
+    padding_w: (usize, usize),
 ) -> bool {
-    pt < ph && pb < ph && pl < pw && pr < pw
+    h > 0 && w > 0 && padding_h.0 < ph && padding_h.1 < ph && padding_w.0 < pw && padding_w.1 < pw
 }
 
 /// The input rows `first..last` under output position `o` of a padded pool:
@@ -135,7 +135,7 @@ impl<
         const {
             assert!(
                 C > 0
-                    && padding_fits(PH, PW, PT, PB, PL, PR)
+                    && padding_fits((H, W), (PH, PW), (PT, PB), (PL, PR))
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
                 "QMaxPool2D: the output size does not match the input, window, strides and padding, or the layer is invalid"
@@ -300,7 +300,7 @@ impl<
         const {
             assert!(
                 C > 0
-                    && padding_fits(PH, PW, PT, PB, PL, PR)
+                    && padding_fits((H, W), (PH, PW), (PT, PB), (PL, PR))
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
                 "QAvgPool2D: the output size does not match the input, window, strides and padding, or the layer is invalid"

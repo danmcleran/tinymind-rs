@@ -5,6 +5,10 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **After v29.4 (2026-12-30; `3c7bf92`):** #474 (pools refuse a map without rows or
+  columns) ported; #472 (the error bound in `qLog2Q16`'s comment) was already right
+  here since #330. The pool check refuses code that compiled, so the next release is
+  a minor one.
 - **After v29.3 (2026-12-29; `f938cfb`):** #467 (NaNs and falling tables that
   host-side checks let pass), ported (int8.md "Host-side checks and NaN").
   `build_diag_gaussian_anomaly` returns an `Option`, so the next release is a

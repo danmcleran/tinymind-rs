@@ -7,6 +7,14 @@ break the API).
 
 ## [Unreleased]
 
+### Changed
+
+- `QMaxPool2D` and `QAvgPool2D` (`int8` and `int16x8`, `forward` and the int8
+  training passes) no longer compile for an input without rows or columns, as in
+  tinymind (C++) since its #474. With padding such an input was accepted, although
+  no window held an input value; the output was -128 or 0. No other layer or
+  result changes.
+
 ## [0.8.0] - 2026-12-30
 
 ### Fixed
