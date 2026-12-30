@@ -1474,7 +1474,7 @@ the differential fuzzer found it again on its own (2026-12-15), also via
 `reset()`'s zero-filled feature history against a far zero point, so its
 harness keeps features and the feature zero point within
 isqrt((2^31-1)/F) (verification.md). Also the qLog2Q16 comment says
-error < 3 LSB; measured max 3.09 (our doc says < 4). When the fix lands,
+error < 3 LSB; it reaches 3.51 over all u32 inputs, at 2230839295 (our doc says < 4, proved by rattle; tinymind #470). When the fix lands,
 regenerate the golden. Checked by `tests/uncertainty_sweep.rs` (golden from
 `scripts/cpp/uncertainty_sweep.cpp`, seed 0x5EED002A, 609 lines,
 ASan+UBSan clean, -O1 = -O3): scores i8 x120 / i16 x80, histograms
