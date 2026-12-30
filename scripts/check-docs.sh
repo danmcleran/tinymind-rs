@@ -23,13 +23,14 @@ status=0
 fail() { echo "check-docs: $*" >&2; status=1; }
 pages() { ls docs/*.md | grep -v '^docs/index.md$'; }
 
-# 1. Every example is in the README's and the site's quick start, has a row in
-#    the README's "What is ported" table, and is explained on a site page.
+# 1. Every example is in a table of the README's "Quick start" and in the site's
+#    quick start, has a row in the README's "What is ported" table, and is
+#    explained on a site page.
+quick_start="$(awk '/^## /{p=0} /^## Quick start$/{p=1} p' README.md)"
 for f in examples/*.rs; do
   name="$(basename "$f" .rs)"
-  for doc in README.md docs/index.md; do
-    grep -q -- "--example $name\b" "$doc" || fail "$doc has no 'cargo run ... --example $name' line"
-  done
+  grep -qF "| [\`$name\`](" <<<"$quick_start" || fail "README.md 'Quick start' has no table row for $name"
+  grep -q -- "--example $name\b" docs/index.md || fail "docs/index.md has no 'cargo run ... --example $name' line"
   grep -q "examples/$name.rs" README.md || fail "README.md 'What is ported' has no row for examples/$name.rs"
   grep -qw "$name" $(pages) || fail "no site page (docs/*.md other than index.md) mentions the $name example"
 done
@@ -77,9 +78,10 @@ for m in $(sed -n 's/^pub mod \([a-z0-9_]*\);/\1/p' src/lib.rs); do
   [ -n "$found" ] || fail "the crate docs (src/lib.rs) mention neither the $m module nor any item it defines"
 done
 
-# 7. Every test suite is named in README.md ("How equivalence is proven").
+# 7. Every test suite is described in tests/README.md.
 for f in tests/*.rs; do
-  grep -q "tests/$(basename "$f")" README.md || fail "README.md does not mention tests/$(basename "$f")"
+  name="$(basename "$f" .rs)"
+  grep -qE "\`(tests/)?$name(\.rs)?\`" tests/README.md || fail "tests/README.md does not describe $name"
 done
 
 # 8. Every tool has a README and is named in README.md.
@@ -102,13 +104,13 @@ else
 fi
 
 # 10. Project names are lowercase in prose ("tinymind", "tinymind-rs").
-for f in $(grep -rlE 'TinyMind|Tinymind' README.md CHANGELOG.md CONTRIBUTING.md docs src tools examples --include=*.md --include=*.rs --include=*.py || true); do
+for f in $(grep -rlE 'TinyMind|Tinymind' README.md CHANGELOG.md CONTRIBUTING.md tests/README.md docs src tools examples --include=*.md --include=*.rs --include=*.py || true); do
   fail "camel-case project name in $f"
 done
 
 # 11. The C++ library is "tinymind (C++)" in user-facing prose, never a bare
 #     "tinymind", which readers confuse with this crate (see scripts/cpp-name.py).
-python3 -I scripts/cpp-name.py --check README.md CHANGELOG.md SECURITY.md CONTRIBUTING.md docs/*.md docs/_config.yml tools/*/README.md \
+python3 -I scripts/cpp-name.py --check README.md CHANGELOG.md SECURITY.md CONTRIBUTING.md tests/README.md docs/*.md docs/_config.yml tools/*/README.md \
   bench/README.md starter/*/README.md starter/*/src/*.rs src/*.rs src/*/*.rs examples/*.rs examples/common/*.rs >&2 \
   || fail "bare 'tinymind' in prose: run python3 -I scripts/cpp-name.py --fix on those files"
 

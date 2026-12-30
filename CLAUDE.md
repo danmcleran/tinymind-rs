@@ -429,7 +429,9 @@ on every merge. The hand-written prose does not, so every PR that adds or change
 public API, an example or a check updates, in the same PR:
 
 - `README.md` (what crates.io shows): Status, Quick start, the "What is ported"
-  table, "How equivalence is proven".
+  table, "How equivalence is proven". Keep it to short sentences and tables (Dan,
+  2026-12-30): what a suite covers goes in `tests/README.md`, an example's
+  arguments and results in its source header and on its page.
 - `src/lib.rs` crate docs (the docs.rs front page) and the module docs of any
   module it touches.
 - The site: `docs/index.md` status table and quick start, `docs/equivalence.md`
