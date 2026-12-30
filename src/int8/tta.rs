@@ -805,6 +805,15 @@ impl<const CH: usize, const OH: usize, const OW: usize, const STEP: usize> Defau
 /// hurt a stream that has not shifted; FORGE gates it on whether it raises
 /// the classifier's mean confidence over a first window of frames.
 ///
+/// Do not observe frames from a faulty sensor. The adapter cannot tell a stuck
+/// or saturated sensor from one that has drifted: it folds the bad frames into
+/// its running statistics and adapts to them, and the first good frames
+/// afterwards run on those parameters, until enough of them have been observed.
+/// Check the frame first ([`QTimeStats`](super::QTimeStats) shows how for a
+/// window of samples) and skip [`observe`](Self::observe) and
+/// [`update`](Self::update) when it fails; the statistics and parameters then
+/// stay as they are. [`reset`](Self::reset) returns to the source parameters.
+///
 /// Numeric range: the accumulators may take any `i32` value, whatever the
 /// channel's running mean. A variance of 2^55 or more, a standard deviation
 /// of about 1.9 * 10^8, does not fit `var_q8` and is held at `i64::MAX`. A
