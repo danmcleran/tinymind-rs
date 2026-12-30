@@ -215,7 +215,7 @@ impl Baselines {
             model::INPUT_SCALE,
             zero_point,
             0.25,
-        );
+        )?;
         let (whitening, offset, shift, full_bias) = build_gaussian_anomaly(
             &mu,
             &sigma,

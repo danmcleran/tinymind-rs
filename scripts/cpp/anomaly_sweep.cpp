@@ -267,9 +267,9 @@ static void trainers(const char* name)
 template<std::size_t F, std::size_t K>
 static void gaussians(const char* name)
 {
-    int8_t means[K][F];
-    uint32_t precision[K][F];
-    int32_t bias[K];
+    int8_t means[K][F] = {};
+    uint32_t precision[K][F] = {};
+    int32_t bias[K] = {};
     for (int trial = 0; trial < 6; ++trial)
     {
         if (trial < 3)
@@ -313,8 +313,11 @@ static void gaussians(const char* name)
                 fw[k] /= total;
             }
             const double floorLsb2 = (trial == 5) ? 0.0001 : 0.25;
-            tinymind::buildQDiagGaussianAnomaly(K, F, &fm[0][0], &fv[0][0], fw, scale, zp, floorLsb2,
-                                                &means[0][0], &precision[0][0], bias);
+            if (!tinymind::buildQDiagGaussianAnomaly(K, F, &fm[0][0], &fv[0][0], fw, scale, zp, floorLsb2,
+                                                     &means[0][0], &precision[0][0], bias))
+            {
+                std::printf("gaussian %s trial=%d refused\n", name, trial); // never: every fit is finite
+            }
             std::printf("gaussian %s trial=%d built means=%08x precision=%08x bias=", name, trial,
                         hashBytes(means, sizeof(means)), hashBytes(precision, sizeof(precision)));
             for (std::size_t k = 0; k < K; ++k)

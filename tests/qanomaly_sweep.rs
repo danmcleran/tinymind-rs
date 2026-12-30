@@ -54,9 +54,7 @@ impl qanomaly::Calibrate for Host {
         zero_point: i32,
         floor: f64,
     ) -> Option<qanomaly::Gaussian<F, K>> {
-        Some(build_diag_gaussian_anomaly(
-            means, variances, weights, scale, zero_point, floor,
-        ))
+        build_diag_gaussian_anomaly(means, variances, weights, scale, zero_point, floor)
     }
 }
 

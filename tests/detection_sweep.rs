@@ -6,7 +6,8 @@
 // anchors and inputs the C++ program prints and this test reads back (the
 // golden also says how many of the C++ values differ from TFLite Micro's,
 // which must be 0), and random cases whose inputs both sides draw from the
-// same generator. Every output slot is compared as float bits.
+// same generator. Every output slot is compared as float bits. Then what
+// `boxes_always_valid` says of anchors and scales with special values.
 #![cfg(feature = "std")]
 
 mod common;
@@ -299,6 +300,80 @@ fn random_case<
     });
 }
 
+/// The C++ `valid`: one anchor and the scales y, x, h, w; box scale 0.05,
+/// zero point 0.
+fn valid(v: &[f32; 8]) -> bool {
+    let y = build_detection_center_table(0.05, 0, v[4]);
+    let x = build_detection_center_table(0.05, 0, v[5]);
+    let h = build_detection_half_size_table(0.05, 0, v[6]);
+    let w = build_detection_half_size_table(0.05, 0, v[7]);
+    let anchors = [[v[0], v[1], v[2], v[3]]];
+    QDetectionPostProcess::<1, 1, 1, 1, false> {
+        params: QDetectionParams {
+            y_center_table: &y,
+            x_center_table: &x,
+            h_half_size_table: &h,
+            w_half_size_table: &w,
+            anchors: &anchors,
+            score_scale: 1.0 / 256.0,
+            score_zero_point: -128,
+            score_threshold: 0,
+            iou_threshold: 0.5,
+        },
+    }
+    .boxes_always_valid()
+}
+
+/// The C++ `validity`.
+fn validity(out: &mut String, rng: &mut Lcg) {
+    let good = [0.5f32, 0.5, 0.2, 0.2, 10.0, 10.0, 5.0, 5.0];
+    let special = [
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        0.0,
+        -0.0,
+        1e30,
+        -1e30,
+        1e-30,
+        -1e-30,
+        -5.0,
+        -0.05,
+        1e-5,
+        1e6,
+        -1e6,
+    ];
+    let names = [
+        "y", "x", "h", "w", "y_scale", "x_scale", "h_scale", "w_scale",
+    ];
+    for (i, name) in names.into_iter().enumerate() {
+        write!(out, "valid {name} ").unwrap();
+        for s in special {
+            let mut v = good;
+            v[i] = s;
+            write!(out, "{}", u8::from(valid(&v))).unwrap();
+        }
+        writeln!(out).unwrap();
+    }
+    for _ in 0..16 {
+        write!(out, "valid random ").unwrap();
+        for _ in 0..64 {
+            let v = good.map(|g| {
+                let kind = rng.pick(8);
+                let word = rng.next();
+                let exponent = 95 + rng.pick(64);
+                match kind {
+                    0 => special[(word % 14) as usize],
+                    1 => f32::from_bits((word & 0x807F_FFFF) | (exponent << 23)),
+                    _ => g,
+                }
+            });
+            write!(out, "{}", u8::from(valid(&v))).unwrap();
+        }
+        writeln!(out).unwrap();
+    }
+}
+
 fn sweep() -> String {
     let mut out = String::new();
     // NB, NCB, NC, MAX, REGULAR, DPC, STRIDE as the C++ program's list.
@@ -337,6 +412,7 @@ fn sweep() -> String {
     random_case::<200, 6, 5, 25, true, 4, 4>(&mut out, "regular_200x6", &mut rng, &a, 6);
     random_case::<300, 1, 1, 300, false, 100, 4>(&mut out, "fast_300x1", &mut rng, &b, 6);
     random_case::<120, 4, 3, 16, true, 100, 5>(&mut out, "regular_120x4", &mut rng, &b, 6);
+    validity(&mut out, &mut rng);
     out
 }
 

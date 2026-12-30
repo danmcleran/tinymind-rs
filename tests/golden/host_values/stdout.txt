@@ -28,8 +28,41 @@ gate_biases 53d4bdf2eb336fa9
 layer_norm 5db6aabadd5e9060
 state_space 1611e56780f55c8f
 batch_norm f8fc14491baffed4
-gaussian_means c1e9cd41c99cfc1f
+gaussian_means e3320e3781a57bc5
 q8.8 762645dcfc0f6bdb
 q16.16 37a6a218b6a3223e
 q1.15 14ad15b757a068bf
 q24.8 a56d86cc07e55af8
+diag_gaussian place 0 accepts 111000111111 a23099f71ce35012
+diag_gaussian place 1 accepts 111000111111 12075762c8d3fe30
+diag_gaussian place 2 accepts 111000111111 d727dc2cadca7275
+diag_gaussian place 3 accepts 111000111111 a051da7ba62794fd
+diag_gaussian place 4 accepts 111010111111 6d62577c6d0416f9
+diag_gaussian place 5 accepts 111010111111 60dbe94ecae884b8
+diag_gaussian place 6 accepts 111010111111 f169e87a997c18d3
+diag_gaussian place 7 accepts 111010111111 e994ab02390dd870
+diag_gaussian place 8 accepts 110000101111 7eb6b5ac355bcbc1
+diag_gaussian place 9 accepts 110000101111 3ded9030e1d0fbcc
+diag_gaussian place 10 accepts 000000100110 471eb06bf6302bf0
+diag_gaussian place 11 accepts 111010111111 bd5f8ffca5646cee
+diag_gaussian random accepted=3576 46afa345ef0bc9dc
+gaussian place 0 accepts 111000111111 7de81cb16943a258
+gaussian place 1 accepts 111000111111 389c7c183cd208ea
+gaussian place 2 accepts 111000111111 17729420bec6c51b
+gaussian place 3 accepts 111000111111 ac9176389bb67dd8
+gaussian place 4 accepts 000000101000 b3a6dbb5c14a8af1
+gaussian place 5 accepts 111111111111 47f3505dc536a815
+gaussian place 6 accepts 110000000111 3f0c4b111bd4b3f1
+gaussian place 7 accepts 000000101000 cc7996166df733dd
+gaussian place 8 accepts 000000101000 99b992452d9c0e1f
+gaussian place 9 accepts 111111111111 47f3505dc536a815
+gaussian place 10 accepts 110000000111 4f61ea5885683ea2
+gaussian place 11 accepts 000000101000 1c21e4ddb5f76fc0
+gaussian place 12 accepts 110000101111 f4eab68142d7332d
+gaussian place 13 accepts 110000101111 470872b12426e5da
+gaussian place 14 accepts 000000100110 4c77a78e317f29f4
+gaussian place 15 accepts 111000101111 9aefedf89a97fdb2
+gaussian random accepted=2693 d2bc46720d6abe9a
+int4 09651f43cd1fdf78
+softmax_exp 1339f1a146430530
+lut16 084028b13cb3860b

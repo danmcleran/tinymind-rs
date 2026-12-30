@@ -10,6 +10,9 @@
 // - the biases of the LSTM and GRU cells, layer normalization's gamma, beta,
 //   epsilon and output parameters, the state-space coefficients and gate,
 //   batch normalization, and the means of the diagonal Gaussian score;
+// - both Gaussian builders on fits that they refuse (since tinymind (C++)
+//   #467): a special value in each place, then random ones;
+// - the int4 codes, the softmax's exp table and the interpolated int16 table;
 // - affineQuantize, affineDequantize, floatToQValue and both integer bridges
 //   in four Q formats, and ValueConverter from double.
 //
@@ -30,6 +33,7 @@
 #include "qbatchnorm.hpp"
 #include "qbridge.hpp"
 #include "qformat.hpp"
+#include "qint4.hpp"
 #include "qlayernorm.hpp"
 #include "include/nnproperties.hpp"
 #include "include/qcalibration.hpp"
@@ -391,8 +395,10 @@ static void layers()
         int8_t meansOut[4];
         uint32_t precision[4];
         int32_t bias = 0;
-        buildQDiagGaussianAnomaly(1, 4, means, variances, &weight, scale, zp, 0.25, meansOut, precision, &bias);
-        for (int k = 0; k < 4; ++k)
+        const bool built =
+            buildQDiagGaussianAnomaly(1, 4, means, variances, &weight, scale, zp, 0.25, meansOut, precision, &bias);
+        h.add(built ? 1u : 0u);
+        for (int k = 0; built && k < 4; ++k)
         {
             h.addI(meansOut[k]);
         }
@@ -428,6 +434,151 @@ static void formats(const char* name)
     print(name, h);
 }
 
+// A fit of two components on two features, every number in one array:
+// [0, 4) means, [4, 8) variances or [4, 12) covariances, then the two weights,
+// the scale and the variance floor or the regularization.
+static bool diagFit(const double (&v)[12], Hash& h)
+{
+    int8_t means[4];
+    uint32_t precision[4];
+    int32_t bias[2];
+    const bool built = buildQDiagGaussianAnomaly(2, 2, v, v + 4, v + 8, static_cast<float>(v[10]), 3, v[11], means,
+                                                 precision, bias);
+    h.add(built ? 1u : 0u);
+    for (int i = 0; built && i < 4; ++i)
+    {
+        h.addI(means[i]);
+        h.add(precision[i]);
+    }
+    for (int k = 0; built && k < 2; ++k)
+    {
+        h.addI(bias[k]);
+    }
+    return built;
+}
+
+static bool fullFit(const double (&v)[16], Hash& h)
+{
+    double workspace[6];
+    int16_t whitening[6];
+    int32_t offset[4];
+    uint8_t shift[2];
+    int32_t bias[2];
+    const bool built = buildQGaussianAnomaly(2, 2, v, v + 4, v + 12, static_cast<float>(v[14]), 3, v[15], workspace,
+                                             whitening, offset, shift, bias);
+    h.add(built ? 1u : 0u);
+    for (int i = 0; built && i < 6; ++i)
+    {
+        h.addI(whitening[i]);
+    }
+    for (int i = 0; built && i < 4; ++i)
+    {
+        h.addI(offset[i]);
+    }
+    for (int k = 0; built && k < 2; ++k)
+    {
+        h.add(shift[k]);
+        h.addI(bias[k]);
+    }
+    return built;
+}
+
+// Each place of a good fit with each special value (one digit per value: 1 if
+// the builder accepts it), then random fits with a few wide values.
+template<std::size_t N>
+static void fits(const char* name, const double (&good)[N], bool (*build)(const double (&)[N], Hash&))
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    const double special[12] = {0.0,  -0.0,  -1.0,  inf,  -inf,  std::numeric_limits<double>::quiet_NaN(),
+                                1e30, -1e30, 1e300, 1e-9, 1e-30, 1e-300};
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        Hash h;
+        std::printf("%s place %zu accepts ", name, i);
+        for (int s = 0; s < 12; ++s)
+        {
+            double v[N];
+            std::memcpy(v, good, sizeof v);
+            v[i] = special[s];
+            std::printf("%d", build(v, h) ? 1 : 0);
+        }
+        std::printf(" %016llx\n", static_cast<unsigned long long>(h.h));
+    }
+    Hash h;
+    int accepted = 0;
+    for (int trial = 0; trial < 4000; ++trial)
+    {
+        double v[N];
+        for (std::size_t i = 0; i < N; ++i)
+        {
+            const double factor = static_cast<double>(range(50, 150)) / 100.0;
+            v[i] = (draw(16) == 0) ? static_cast<double>(wideReal()) : good[i] * factor;
+        }
+        accepted += build(v, h) ? 1 : 0;
+    }
+    std::printf("%s random accepted=%d %016llx\n", name, accepted, static_cast<unsigned long long>(h.h));
+}
+
+static double same(const double x)
+{
+    return x;
+}
+
+static void builders()
+{
+    const double diag[12] = {0.5, -1.0, 2.0, 0.0, 0.04, 0.09, 0.25, 1.0, 0.4, 0.6, 0.1, 0.25};
+    fits("diag_gaussian", diag, diagFit);
+    const double full[16] = {0.5, -1.0, 2.0, 0.0, 0.04, 0.01, 0.01, 0.09, 0.25, -0.1, -0.1, 1.0, 0.4, 0.6, 0.1, 0.01};
+    fits("gaussian", full, fullFit);
+
+    Hash h;
+    for (int i = 0; i < 1000; ++i)
+    {
+        float w[2][4];
+        for (int k = 0; k < 8; ++k)
+        {
+            w[k / 4][k % 4] = (draw(2) == 0) ? wideReal() : static_cast<float>(range(-1000, 1000)) / 256.0f;
+        }
+        int8_t codes[8];
+        float scales[2];
+        quantizeInt4PerChannel(&w[0][0], 2, 4, codes, scales);
+        for (int k = 0; k < 8; ++k)
+        {
+            h.addI(codes[k]);
+        }
+        h.add(bits(scales[0]));
+        h.add(bits(scales[1]));
+    }
+    print("int4", h);
+
+    h = Hash();
+    for (int i = 0; i < 200; ++i)
+    {
+        int32_t table[kQSoftmaxExpLUTSize];
+        buildQSoftmaxExpLUT(wideReal(), table);
+        for (std::size_t k = 0; k < kQSoftmaxExpLUTSize; ++k)
+        {
+            h.addI(table[k]);
+        }
+    }
+    print("softmax_exp", h);
+
+    h = Hash();
+    for (int i = 0; i < 200; ++i)
+    {
+        const double input = static_cast<double>(wideReal());
+        const int32_t zp = range(-32768, 32767);
+        const double output = static_cast<double>(wideReal());
+        int16_t table[kQActivationLUT16Size];
+        buildQLUT16(input, zp, output, same, table);
+        for (std::size_t k = 0; k < kQActivationLUT16Size; ++k)
+        {
+            h.addI(table[k]);
+        }
+    }
+    print("lut16", h);
+}
+
 int main()
 {
     edges();
@@ -437,5 +588,6 @@ int main()
     formats<QValue<16, 16, true> >("q16.16");
     formats<QValue<1, 15, true> >("q1.15");
     formats<QValue<24, 8, true> >("q24.8");
+    builders();
     return 0;
 }

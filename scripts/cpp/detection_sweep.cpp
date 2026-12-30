@@ -6,7 +6,9 @@
 // and prints each case's parameters, anchors and inputs, which the Rust test
 // reads back, every output slot as float bits, and how many values differ
 // from TFLite Micro's (0, or the golden would be wrong); then random cases
-// (inputs from an LCG both sides draw) with their outputs only. Output:
+// (inputs from an LCG both sides draw) with their outputs only; then what
+// qDetectionBoxesAlwaysValid says of anchors and scales with special values
+// (a NaN center and a table that falls passed before tinymind (C++) #467). Output:
 // tests/golden/detection/stdout.txt.
 
 #include <cstddef>
@@ -220,6 +222,69 @@ namespace
             r.run(enc.data(), scores.data(), out);
         }
     }
+
+    // One anchor and the scales y, x, h, w; box scale 0.05, zero point 0.
+    bool valid(const float (&v)[8])
+    {
+        double y[256];
+        double x[256];
+        double h[256];
+        double w[256];
+        tinymind::buildQDetectionCenterTable(0.05f, 0, v[4], y);
+        tinymind::buildQDetectionCenterTable(0.05f, 0, v[5], x);
+        tinymind::buildQDetectionHalfSizeTable(0.05f, 0, v[6], h);
+        tinymind::buildQDetectionHalfSizeTable(0.05f, 0, v[7], w);
+        tinymind::QDetectionPostProcess<1, 1, 1, 1, false> post{};
+        post.params.yCenterTable = y;
+        post.params.xCenterTable = x;
+        post.params.hHalfSizeTable = h;
+        post.params.wHalfSizeTable = w;
+        post.params.anchors = v;
+        post.params.scoreScale = 1.0f / 256.0f;
+        post.params.scoreZeroPoint = -128;
+        post.params.iouThreshold = 0.5f;
+        return tinymind::qDetectionBoxesAlwaysValid(post);
+    }
+
+    void validity(Lcg& rng)
+    {
+        const float good[8] = {0.5f, 0.5f, 0.2f, 0.2f, 10.0f, 10.0f, 5.0f, 5.0f};
+        const float special[14] = {floatOf(0x7FC00000u), floatOf(0x7F800000u), floatOf(0xFF800000u), 0.0f, -0.0f,
+                                   1e30f, -1e30f, 1e-30f, -1e-30f, -5.0f, -0.05f, 1e-5f, 1e6f, -1e6f};
+        const char* const names[8] = {"y", "x", "h", "w", "y_scale", "x_scale", "h_scale", "w_scale"};
+        for (int i = 0; i < 8; ++i)
+        {
+            std::printf("valid %s ", names[i]);
+            for (const float s : special)
+            {
+                float v[8];
+                std::memcpy(v, good, sizeof(v));
+                v[i] = s;
+                std::printf("%d", valid(v) ? 1 : 0);
+            }
+            std::printf("\n");
+        }
+        // Random: a special value in one place of four, else any float within
+        // 2^-32 to 2^31 of either sign.
+        for (int row = 0; row < 16; ++row)
+        {
+            std::printf("valid random ");
+            for (int trial = 0; trial < 64; ++trial)
+            {
+                float v[8];
+                for (int i = 0; i < 8; ++i)
+                {
+                    const uint32_t kind = rng.pick(8);
+                    const uint32_t word = rng.next();
+                    const uint32_t exponent = 95u + rng.pick(64);
+                    v[i] = (kind == 0) ? special[word % 14u]
+                                       : ((kind == 1) ? floatOf((word & 0x807FFFFFu) | (exponent << 23)) : good[i]);
+                }
+                std::printf("%d", valid(v) ? 1 : 0);
+            }
+            std::printf("\n");
+        }
+    }
 }
 
 #define GOLDEN(NAME, STRIDE, ...)                                                                                     \
@@ -257,5 +322,6 @@ int main()
     randomCase<QDetectionPostProcess<200, 6, 5, 25, true, 4, 4>, 4>("regular_200x6", rng, a, 6);
     randomCase<QDetectionPostProcess<300, 1, 1, 300, false, 100, 4>, 4>("fast_300x1", rng, b, 6);
     randomCase<QDetectionPostProcess<120, 4, 3, 16, true, 100, 5>, 5>("regular_120x4", rng, b, 6);
+    validity(rng);
     return 0;
 }

@@ -703,8 +703,11 @@ void diagBuild(ByteReader& br)
     int8_t meansOut[K * F];
     uint32_t precision[K * F];
     int32_t bias[K];
-    tinymind::buildQDiagGaussianAnomaly(K, F, means, variances, weights, scale, zeroPoint, floor, meansOut, precision,
-                                        bias);
+    if (!tinymind::buildQDiagGaussianAnomaly(K, F, means, variances, weights, scale, zeroPoint, floor, meansOut,
+                                             precision, bias))
+    {
+        return;
+    }
     emitI8s(meansOut, K * F);
     for (const uint32_t p : precision)
     {

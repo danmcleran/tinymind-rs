@@ -581,8 +581,8 @@ does in unsigned wrap (`wrapping_add`); UB made total: `rounded_divide` b <= 0
 -> 0 and saturating on i32::MIN; a calibration count wrapped to 0 leaves the
 radius (checked_div); freeze's `numerator*256 + d/2` wraps as the C++
 unsigned. Host builder `calibration::build_diag_gaussian_anomaly(&[[f64; F];
-K], &[[f64; F]; K], &[f64; K], scale: f32, zp, floor) -> (means, precision,
-bias)` (lround -> `round() as i64`, saturating where the C++ is UB). Checked by
+K], &[[f64; F]; K], &[f64; K], scale: f32, zp, floor) -> Option<(means, precision,
+bias)>` (lround -> `round() as i64`, saturating where the C++ is UB). Checked by
 `tests/qanomaly_sweep.rs` (golden from `scripts/cpp/anomaly_sweep.cpp`, 138
 lines, UBSan+ASan clean, -O1 = -O3): direct k-means (inv 0 / MAX / small <
 1024 so d2 > 2^32 still scores below MAX / any; weights null or random or
@@ -2008,3 +2008,19 @@ C++ defines them, until it changes (reported 2026-12-25): `QFft1D::inverse`
 negates -32768 to itself, `fomo_to_pixels` wraps in `u32`, and
 `QKMeansAnomalyTrainer`'s sums and counts wrap after 2^32 samples (fewer with
 many features).
+
+Host-side checks and NaN (tinymind #467, 2026-12-29, its #466; found by rattle's
+contract for `boxes_always_valid`, the falling table by `tinymind-cpp`):
+`boxes_always_valid` said true for a NaN center (`magnitude > largest` is false for
+it) and for a table that falls (`h_scale` or `w_scale` negative or -0.0), because it
+took entry 0 for the narrowest. Checked by the `valid` lines of the detection sweep
+(8 places x 14 special values, 1,024 random cases). Both Gaussian builders refuse a
+fit without usable tables; `build_diag_gaussian_anomaly` returned a tuple and is an
+`Option` now. Checked by the `diag_gaussian` and `gaussian` lines of
+`tests/host_values_sweep.rs` (12 special values in every place of a fit, then 4,000
+random ones each). Twelve plants fail there. Removing the test of the two end half
+sizes does not: the later checks refuse the same values, here and in the C++. The
+table builders that #467 changed (`int4`, `softmax_exp`, `lut16` lines) needed
+nothing here, since `as` gives 0 for a NaN. The importer's helpers are compared with
+tinymind's in `compare-with-cpp.sh`, and `detection_refusals` in
+`test_import_tflite.py` covers what it refuses.

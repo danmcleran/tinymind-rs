@@ -1926,6 +1926,16 @@ else
   echo "DIFFERENT  import_onnx code generator helpers (tinymind's planner, int4, 16x8 and palette, verbatim)"
   status=1
 fi
+# So are the detection tables and the check of the anchors.
+cg_detection() { awk '/^def _dequantized_quotients/{p=1} p{print} /^def detection_invalid_anchor/{q=1} q && /^    return None/{exit}' "$1"; }
+if [ "$(cg_detection "$ROOT/tools/import_onnx/tinymind_model_codegen.py" | grep -c '^def ')" = 6 ] \
+   && cmp -s <(cg_detection "$TINYMIND_DIR/apps/import_onnx/tinymind_model_codegen.py") \
+             <(cg_detection "$ROOT/tools/import_onnx/tinymind_model_codegen.py"); then
+  same "import_onnx detection helpers (tinymind's tables and anchor check, verbatim)"
+else
+  echo "DIFFERENT  import_onnx detection helpers (tinymind's tables and anchor check, verbatim)"
+  status=1
+fi
 # tinymind's int4 quantization-aware training helper, copied whole.
 if cmp -s "$TINYMIND_DIR/apps/import_onnx/tinymind_qat.py" "$ROOT/tools/import_onnx/tinymind_qat.py"; then
   same "import_onnx tinymind_qat.py (tinymind's int4 QAT, verbatim)"

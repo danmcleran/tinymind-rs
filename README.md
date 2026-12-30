@@ -32,10 +32,10 @@ return or change. For version 0.7.0:
   network. Many layers are proved for any size. This counts functions, not how
   much a contract says: some state everything about a result, a few only one
   property.
-- **Where the contracts say little:** little is proved about the weights that are
-  drawn, and for `f32` and `f64` the contracts of the training steps give the
-  operations and their order, not how near a result is to the exact one. No
-  contract says that a model is accurate or that training makes it better.
+- **Where the contracts say little:** for `f32` and `f64`, the contracts of the
+  training steps give the operations and their order, not how near a result is to
+  the exact one. No contract says that a model is accurate or that training makes
+  it better.
 - **The whole copy is proved memory safe**, for any input. This crate forbids
   `unsafe` code, so Rust already ensures most of that.
 
@@ -833,7 +833,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   cases, 44 input sets, 1,287 detections: fast and regular forms, with and
   without a background class, ties, duplicate boxes, scores at the
   threshold, asymmetric scales) and four random cases, every output slot as
-  float bits.
+  float bits; and `boxes_always_valid` on anchors and scales that are zero,
+  negative, very large, very small, infinite or NaN.
 - `tests/weight_blob_sweep.rs` checks the weight-blob runtime against
   tinymind (C++)'s `qweightblob.hpp`: CRC-32 of random data, `checkWeightBlob`
   on 300 valid and damaged blobs (flipped bits, cut short, another layout,
@@ -876,7 +877,8 @@ the int8 quantization tiers, SIMD backends, and so on.
   bridges against tinymind (C++)'s on real values that the integer they are
   converted to cannot hold: large values, infinities, NaNs, scales of 0 and
   zero points anywhere in the `i32` range. Each result is the nearest value
-  the integer holds.
+  the integer holds. It also checks which fits the two Gaussian anomaly builders
+  refuse, with such values in every place of a fit.
 - `tests/stated_limits_sweep.rs` checks the layers against tinymind (C++)'s on
   what they once asked their callers to avoid: token ids outside an
   embedding's vocabulary, int8 additions and subtractions
@@ -1208,7 +1210,7 @@ the int8 quantization tiers, SIMD backends, and so on.
 - `scripts/compare-with-cpp.sh` builds the C++ examples from a tinymind (C++) checkout
   (xor in both formats, iris, optical digits, energy efficiency, maze, dqn_maze, har_activity, air_quality, elman_temporal_xor, elman_vowels, gru_xor, lstm_sinusoid, lstm_sinusoid_float, mixed_precision_mlp_int8_qformat, gas_sensor_drift, logmel_vibration, vibration_anomaly, vibration_faults, onnx_digits_int8, tflite_digits_int8, tflite_mobilenet_v3_int8, tflite_streaming_int8, tflite_fomo_digits_int8, tflite_autoencoder_digits_int8, tflite_eegnet_int8, tflite_micro_speech_int8, int8_on_device_training, int8 xor, GBDT, state_space_int8 and the six transformer examples) with the flags their
   Makefiles use, plus the C++ programs in `scripts/cpp/` that exercise what no
-  example does, runs both sides, and compares every output file (442 checks today, including
+  example does, runs both sides, and compares every output file (443 checks today, including
   that `data/iris.data`, `data/optdigits.*`, `data/ae.*` and `data/ENB2012_data.csv` are still tinymind (C++)'s files). It exits nonzero if anything differs.
 - `tests/glibc_rand.rs` checks the crate's glibc `rand()` re-implementation
   against the real `srand`/`rand` (through FFI, Linux only) for 212 seeds; the
