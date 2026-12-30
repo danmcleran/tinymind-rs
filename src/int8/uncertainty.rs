@@ -440,8 +440,7 @@ const SIGMOID_Q16: [u16; 33] = [
 
 /// `log2(x)` in Q16 for `x >= 1` (0 for 0): the exponent from the leading
 /// bit and the mantissa by linear interpolation in a 65-entry table (C++
-/// `qLog2Q16`). The error is below 4 in Q16 (the C++ comment says 3; it
-/// reaches 3.09).
+/// `qLog2Q16`). The error is below 4 in Q16 (6.2e-5 in log2).
 pub fn log2_q16(x: u64) -> u32 {
     if x <= 1 {
         return 0;

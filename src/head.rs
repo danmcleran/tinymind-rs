@@ -151,6 +151,11 @@ pub trait HeadLoss<V> {
 /// behind the largest gets probability 0 (see [`SoftmaxExp`]), also one so far
 /// behind that the difference does not fit the format.
 ///
+/// With many classes this makes the probabilities less exact, because the small
+/// ones that count as 0 can add up. The largest errors seen in Q16.16 are 0.02
+/// with 10 classes and 0.2 with 100, when nearly all of them are about 6 behind
+/// the largest. The predicted class does not change: it is taken from the logits.
+///
 /// # Limit on the number of classes
 ///
 /// The `exp`s are added up in the format itself, up to 1 per class, so there
