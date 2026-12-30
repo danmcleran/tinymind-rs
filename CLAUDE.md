@@ -108,7 +108,7 @@ sessions.
 
 Three repos, each changed only by its own Claude Code session: `../tinymind`
 (session `tinymind-cpp`), this one (`tinymind-rs`) and `../tinymind-rattle`
-(`rattle`), which proves a rewritten copy of this crate's releases. Changes flow
+(`rattle`), which proves an adapted copy of this crate (about 93% of its code lines unchanged). Changes flow
 down that list, findings flow back up.
 
 - **tinymind-rattle is read-only from here too**, under the same rules as tinymind
@@ -118,7 +118,7 @@ down that list, findings flow back up.
   has moved to that version, update what `docs/rattle.md`, README.md ("Proved with
   Rattle"), the crate docs in `src/lib.rs` ("How it is checked"), `docs/index.md`, `docs/equivalence.md` and `docs/bit-for-bit.md` say about
   it. Dan wants these proofs up front in the README and on the site (2026-12-28),
-  always with their scope: a rewritten copy, for x86-64, of a named version, and "returns X" is not "never
+  always with their scope: an adapted copy, for x86-64, of a named version, and "returns X" is not "never
   panics". Ask `rattle` to check the text.
 - **A finding from `rattle`:** reproduce it on this crate and check whether tinymind
   has it too. If it does, the fix starts there.

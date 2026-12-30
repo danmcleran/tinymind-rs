@@ -22,7 +22,9 @@ Documentation, including the API reference: <https://danmcleran.github.io/tinymi
 [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of
 this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic, and proves what its functions
-return or change. For version 0.8.0:
+return or change. Rattle accepted almost all of the crate unchanged: the copy keeps
+about 93% of its lines of code as they are, and adds the contracts and proofs. For
+version 0.8.0:
 
 - **The work on the proofs found sixteen faults** that no test, fuzzer or
   comparison here had found.
@@ -43,7 +45,7 @@ return or change. For version 0.8.0:
 - **The whole copy is proved memory safe**, for any input. This crate forbids
   `unsafe` code, so Rust already ensures most of that.
 
-The proofs cover a rewritten copy, compiled for x86-64 Linux, not this crate as
+The proofs cover that adapted copy, compiled for x86-64 Linux, not this crate as
 rustc compiles it for your target, and nothing here depends on them. Most say what
 a function returns if it returns, not that it never panics. The checks on the crate
 itself, its own proofs and the search for panics among them, are in
