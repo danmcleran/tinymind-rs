@@ -199,8 +199,9 @@ the arena, which safe Rust cannot, so `ARENA_BYTES` here leaves it out.
 Heads joined along the anchors (a `CONCATENATION` along axis 1 of two
 feature maps' heads) are supported. The importer refuses, as the C++ one
 does, a model with more than one class per detection in the fast form, or an
-anchor that some int8 box encoding would decode to an empty box (which TFLite
-Micro rejects); detection needs the arena form and int8 activations.
+anchor that some int8 box encoding would decode to an empty or non-finite box,
+because of the anchor or of the operator's scales (which TFLite Micro rejects);
+detection needs the arena form and int8 activations.
 
 A **FOMO model** (tinymind (C++) v25.0), whose last layer is a softmax over
 the classes of each cell of a feature map (background first), is imported
@@ -406,6 +407,8 @@ softmax covers more than one frame.
   to find boxes and none to fill the output, and checks `forward_layer` and
   `forward_with_hook` against `forward`. Planted defects (the x center table
   read for y, the score zero point one off, the heads swapped) each fail it.
+  It also checks that 17 models with an anchor or a scale that gives an empty or
+  non-finite box are refused, each naming the first such anchor.
 - The ONNX importer's `tests/onnx_train_golden.rs` checks trainable modules
   against tinymind (C++)'s generated `backward()`, one of them this
   importer's, of `examples/tflite_digits_int8`'s model (an addition, a max
