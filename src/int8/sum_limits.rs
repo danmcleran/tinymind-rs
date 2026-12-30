@@ -5,7 +5,8 @@
 //! not compile. The convolutions split the products over `K` kernel rows, so
 //! that no single row is over the limit. The int4 layers follow with `i4` weights,
 //! the limit on the pixels test-time adaptation samples, and those on the
-//! classes of the detection decoder and the temporal uncertainty. Compiled for `cargo test --doc` only.
+//! classes of the detection decoder and the temporal uncertainty, and the pools'
+//! need of an input with rows and columns. Compiled for `cargo test --doc` only.
 
 macro_rules! sum_limit {
     ($name:ident, $code:expr) => {
@@ -431,3 +432,22 @@ class_limit!(
     "1 << 30",
     "(1 << 30) + 1"
 );
+
+/// A padded pool over a map without rows or columns would have windows that hold
+/// no input tap. The smallest input, one row or one column, still compiles.
+macro_rules! pool_needs_pixels {
+    ($name:ident, $pool:literal, $pass:literal) => {
+        #[doc = concat!("```\nlet _ = tinymind::", $pool, "::<2, 2, 1, 1, 1, 1, 0, 0>::", $pass, "1, 2, 1, 2, 1> as *const ();\n```")]
+        #[doc = concat!("```compile_fail,E0080\nlet _ = tinymind::", $pool, "::<2, 2, 1, 1, 1, 1, 0, 0>::", $pass, "0, 2, 1, 1, 1> as *const ();\n```")]
+        #[doc = concat!("```\nlet _ = tinymind::", $pool, "::<2, 2, 1, 1, 0, 0, 1, 1>::", $pass, "2, 1, 1, 1, 2> as *const ();\n```")]
+        #[doc = concat!("```compile_fail,E0080\nlet _ = tinymind::", $pool, "::<2, 2, 1, 1, 0, 0, 1, 1>::", $pass, "2, 0, 1, 1, 1> as *const ();\n```")]
+        #[allow(dead_code)]
+        struct $name;
+    };
+}
+pool_needs_pixels!(MaxPool, "int8::QMaxPool2D", "forward::<");
+pool_needs_pixels!(AvgPool, "int8::QAvgPool2D", "forward::<");
+pool_needs_pixels!(MaxPool16, "int16x8::QMaxPool2D", "forward::<");
+pool_needs_pixels!(AvgPool16, "int16x8::QAvgPool2D", "forward::<");
+pool_needs_pixels!(MaxPoolTraining, "int8::QMaxPool2D", "input_deltas::<f32, ");
+pool_needs_pixels!(AvgPoolTraining, "int8::QAvgPool2D", "input_deltas::<f32, ");

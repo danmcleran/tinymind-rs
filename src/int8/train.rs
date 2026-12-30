@@ -1403,7 +1403,7 @@ impl<
     ) {
         const {
             assert!(
-                padding_fits(PH, PW, PT, PB, PL, PR)
+                padding_fits((H, W), (PH, PW), (PT, PB), (PL, PR))
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
                 "QMaxPool2D: the output size does not match the input, window, strides and padding"
@@ -1591,7 +1591,7 @@ impl<
     ) {
         const {
             assert!(
-                padding_fits(PH, PW, PT, PB, PL, PR)
+                padding_fits((H, W), (PH, PW), (PT, PB), (PL, PR))
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
                 "QAvgPool2D: the output size does not match the input, window, strides and padding"

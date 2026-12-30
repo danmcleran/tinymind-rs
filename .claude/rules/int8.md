@@ -1004,6 +1004,13 @@ sums in `i64` past it and clamps once (`N` decides at compile time). Checked by
 `long_sequences_hold_the_kv_sum_in_range`, and the Kani causal harness, which
 now states the sum.
 
+**Pools need rows and columns** (2026-12-30, tinymind #473/#474, found by rattle's
+proof that every window holds a tap): a padded pool took an input of 0 rows or 0
+columns. The check is in `padding_fits`, which the four `forward`s and the two
+training passes share; `pool_needs_pixels!` in `sum_limits.rs` (12 `compile_fail`
+doctests, all fail without it). The convolutions still accept such an input, as in
+the C++: the output is the bias.
+
 **Average pools past 32 bits** (2026-12-22, found by the tinymind-rattle
 proofs; tinymind #399, `86708c4`): the pools summed in `i32` with nothing
 bounding the tap count, so large pools wrapped (int16 512x512 of 10000 ->
