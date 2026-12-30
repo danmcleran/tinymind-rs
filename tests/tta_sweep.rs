@@ -605,3 +605,70 @@ fn tta_matches_the_cpp_sweep() {
     .unwrap();
     common::assert_same("tta stdout.txt", out.as_bytes(), &golden);
 }
+
+/// Accumulators that alternate between `k` and `k + 2`, against a constant
+/// `k + 1`, for `k` over almost all of `i32` (suggested by Emanuel Martinez).
+/// The two channels have the same mean, so only the variance tells them
+/// apart: it is 1 and 0 whatever `k` is, and only the first one is adapted.
+/// The expected values are stated here, not taken from the C++: up to 0.6.2
+/// both libraries measured a variance of 0 for a large `k`, and agreed.
+#[test]
+fn an_offset_does_not_change_the_variance() {
+    /// Enough inputs of 255 times 127 to come near the ends of `i32`.
+    const C: usize = 66_000;
+    type Row = [[i8; C]; 40];
+    const SOURCE: [Requantizer; 1] = [Requantizer {
+        multiplier: 1 << 30,
+        shift: 3,
+        zero_point: 0,
+        qmin: -128,
+        qmax: 127,
+    }];
+
+    /// The first `n` inputs of a pixel add up to `k`; the last one, of weight
+    /// 1, adds `even` or `odd`.
+    fn fill(row: &mut Row, n: usize, even: i8, odd: i8) {
+        for (p, pixel) in row.iter_mut().enumerate() {
+            pixel[..n].fill(127);
+            pixel[C - 1] = -128 + if p % 2 == 0 { even } else { odd };
+        }
+    }
+
+    // On the heap: 2.6 MB, more than a test thread's stack.
+    let mut row: Box<Row> = vec![[-128i8; C]; 40].into_boxed_slice().try_into().unwrap();
+    let counts = [0, 1, 2, 7, 31, 32, 33, 34, 40, 64, 100, 257, 1000]
+        .into_iter()
+        .chain((2000..C).step_by(8000))
+        .chain([C - 1]);
+    for n in counts {
+        for sign in [1i8, -1] {
+            let mut weights = [[127 * sign; C]; 1];
+            weights[0][C - 1] = 1;
+            let layer = QPointwiseConv2DPerChannel::<C, 1> {
+                weights: &weights,
+                biases: None,
+                input_zero_point: -128,
+                requantizers: &SOURCE,
+            };
+            let k = 255 * 127 * n as i64 * i64::from(sign);
+
+            // 1 is 256 in Q8. A frame with twice the deviations, seen by an
+            // adapter on these targets, halves the channel's scale.
+            for (even, odd, variance, scale) in [(0, 2, 256, 32768), (1, 1, 0, 0)] {
+                let mut clean = QTtaCalibrator::<1, 1, 40>::new();
+                fill(&mut row, n, even, odd);
+                clean.observe(&layer, std::array::from_ref(&*row));
+                assert_eq!(clean.targets.mean_q16, [(k + 1) << 16], "mean at {k}");
+                assert_eq!(clean.targets.var_q8, [variance], "variance at {k}");
+
+                let mut tta = QTtaAdapter::<1, 1, 40>::new(&SOURCE, None, &clean.targets, 0);
+                fill(&mut row, n, 0, 4);
+                tta.observe(&layer, std::array::from_ref(&*row));
+                tta.update();
+                assert_eq!(tta.var_q8, [1024], "running variance at {k}");
+                assert_eq!(tta.scale_q16(0), scale, "scale at {k}");
+                assert_eq!(tta.requantizers != SOURCE, variance > 0, "adapted at {k}");
+            }
+        }
+    }
+}
