@@ -369,11 +369,11 @@ pub(crate) use requantize::multiply_as;
 #[cfg(kani)]
 pub(crate) use requantize::rounding_high_mul_divide_by_pot;
 pub(crate) use requantize::{
-    FastRequantizer, bias_never_overflows, held_total, rescale_common, saturating_shl,
-    weight_sum_fits,
+    FastRequantizer, bias_never_overflows, held_total, multiply_by_quantized_multiplier,
+    rescale_common, saturating_shl, weight_sum_fits,
 };
 pub use requantize::{
-    Requantizer, SINGLE_ROUNDING, multiply_by_quantized_multiplier, rounding_divide_by_pot,
+    Multiplier, Requantizer, SINGLE_ROUNDING, rounding_divide_by_pot,
     saturating_rounding_doubling_high_mul,
 };
 pub use softmax::QSoftmax;

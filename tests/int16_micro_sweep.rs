@@ -17,7 +17,7 @@ use std::fmt::Write;
 use tinymind::int16x8::calibration::{
     build_sigmoid_int16_params, build_sigmoid_int16_table, build_softmax, build_tanh_int16_params,
 };
-use tinymind::int16x8::{QSoftmax, sigmoid_int16, tanh_int16};
+use tinymind::int16x8::{InputRescale, QSoftmax, sigmoid_int16, tanh_int16};
 
 const GOLDEN: &str = include_str!("golden/int16_micro/stdout.txt");
 
@@ -92,11 +92,15 @@ fn tflm_case(name: &str) -> Case {
     }
 }
 
-fn exhaustive(out: &mut String, name: &str, m: i32, s: i32) {
+fn exhaustive(out: &mut String, name: &str, rescale: InputRescale) {
+    let InputRescale {
+        multiplier: m,
+        shift: s,
+    } = rescale;
     let (mut hs, mut ht) = (FNV_BASIS, FNV_BASIS);
     for v in i16::MIN..=i16::MAX {
-        hs = fnv(hs, sigmoid_int16(v, m, s));
-        ht = fnv(ht, tanh_int16(v, m, s));
+        hs = fnv(hs, sigmoid_int16(v, rescale));
+        ht = fnv(ht, tanh_int16(v, rescale));
     }
     writeln!(
         out,
@@ -112,8 +116,8 @@ fn exhaustive(out: &mut String, name: &str, m: i32, s: i32) {
         write!(
             out,
             " {x}:{}/{}",
-            sigmoid_int16(x, m, s),
-            tanh_int16(x, m, s)
+            sigmoid_int16(x, rescale),
+            tanh_int16(x, rescale)
         )
         .unwrap();
     }
@@ -123,11 +127,15 @@ fn exhaustive(out: &mut String, name: &str, m: i32, s: i32) {
 fn activation_case(out: &mut String, name: &str, sigmoid: bool) {
     let case = tflm_case(name);
     let scale = f32::from_bits(case.scale_bits);
-    let (m, s) = if sigmoid {
+    let rescale = if sigmoid {
         build_sigmoid_int16_params(scale).unwrap()
     } else {
         build_tanh_int16_params(scale).unwrap()
     };
+    let InputRescale {
+        multiplier: m,
+        shift: s,
+    } = rescale;
     let n = case.inputs.len();
     writeln!(
         out,
@@ -137,9 +145,9 @@ fn activation_case(out: &mut String, name: &str, sigmoid: bool) {
     .unwrap();
     for (i, &x) in case.inputs.iter().enumerate() {
         let got = if sigmoid {
-            sigmoid_int16(x, m, s)
+            sigmoid_int16(x, rescale)
         } else {
-            tanh_int16(x, m, s)
+            tanh_int16(x, rescale)
         };
         write!(out, "{}{x}:{got}", if i % 16 == 0 { "  " } else { " " }).unwrap();
         if i % 16 == 15 || i + 1 == n {
@@ -291,8 +299,14 @@ fn sweep() -> String {
     }
     for &bits in &scales {
         let scale = f32::from_bits(bits);
-        let (sm, ss) = build_sigmoid_int16_params(scale).unwrap();
-        let (tm, ts) = build_tanh_int16_params(scale).unwrap();
+        let InputRescale {
+            multiplier: sm,
+            shift: ss,
+        } = build_sigmoid_int16_params(scale).unwrap();
+        let InputRescale {
+            multiplier: tm,
+            shift: ts,
+        } = build_tanh_int16_params(scale).unwrap();
         writeln!(
             out,
             "params scale=0x{bits:08X} sigmoid={sm},{ss} tanh={tm},{ts}"
@@ -312,13 +326,16 @@ fn sweep() -> String {
         (32767, 0),
         (1, 30),
     ];
-    for (m, s) in forms {
-        exhaustive(&mut out, "form", m, s);
+    for (multiplier, shift) in forms {
+        let rescale = InputRescale { multiplier, shift };
+        exhaustive(&mut out, "form", rescale);
     }
     for _ in 0..12 {
-        let m = 1 + rng.pick(32767) as i32;
-        let s = rng.pick(31) as i32;
-        exhaustive(&mut out, "random", m, s);
+        let rescale = InputRescale {
+            multiplier: 1 + rng.pick(32767) as i32,
+            shift: rng.pick(31) as i32,
+        };
+        exhaustive(&mut out, "random", rescale);
     }
 
     for name in &golden_cases[..4] {
@@ -356,16 +373,17 @@ fn sweep() -> String {
         let sigmoid = build_sigmoid_int16_params(f32::from_bits(bits));
         let tanh = build_tanh_int16_params(f32::from_bits(bits));
         assert_eq!(sigmoid.is_err(), tanh.is_err());
-        let (Ok((sm, ss)), Ok((tm, ts))) = (sigmoid, tanh) else {
+        let (Ok(sigmoid), Ok(tanh)) = (sigmoid, tanh) else {
             writeln!(out, "params scale=0x{bits:08X} refused").unwrap();
             continue;
         };
         writeln!(
             out,
-            "params scale=0x{bits:08X} sigmoid={sm},{ss} tanh={tm},{ts}"
+            "params scale=0x{bits:08X} sigmoid={},{} tanh={},{}",
+            sigmoid.multiplier, sigmoid.shift, tanh.multiplier, tanh.shift
         )
         .unwrap();
-        exhaustive(&mut out, "scale", sm, ss);
+        exhaustive(&mut out, "scale", sigmoid);
     }
     let any_shifts = [i32::MIN, -1, 0, 1, 8, 16, 24, 30, 31, 32, i32::MAX];
     let any_multipliers = [
@@ -382,14 +400,35 @@ fn sweep() -> String {
         i32::MAX,
     ];
     for m in any_multipliers {
-        exhaustive(&mut out, "any", m, any_shifts[rng.pick(11) as usize]);
-        exhaustive(&mut out, "any", m, 31);
+        exhaustive(
+            &mut out,
+            "any",
+            InputRescale {
+                multiplier: m,
+                shift: any_shifts[rng.pick(11) as usize],
+            },
+        );
+        exhaustive(
+            &mut out,
+            "any",
+            InputRescale {
+                multiplier: m,
+                shift: 31,
+            },
+        );
     }
     for _ in 0..24 {
         let high = rng.pick(1 << 16);
         let m = ((high << 16) | rng.pick(1 << 16)) as i32;
         let m = m >> rng.pick(18);
-        exhaustive(&mut out, "any", m, any_shifts[rng.pick(11) as usize]);
+        exhaustive(
+            &mut out,
+            "any",
+            InputRescale {
+                multiplier: m,
+                shift: any_shifts[rng.pick(11) as usize],
+            },
+        );
     }
     out
 }

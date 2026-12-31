@@ -3,7 +3,7 @@
 //! layers in int8 and others in a Q format such as Q8.8.
 //!
 //! The integer bridge needs no floating point at run time: each direction is
-//! one [`multiply_by_quantized_multiplier`] with parameters built once on
+//! one [`Multiplier::apply`](super::Multiplier::apply) with parameters built once on
 //! the host ([`calibration::build_affine_to_qvalue_int_params`] and
 //! [`calibration::build_qvalue_to_affine_int_params`], feature `std`).
 //! Results that leave the target range saturate to it: a Q format's raw

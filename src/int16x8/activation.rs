@@ -37,13 +37,29 @@ pub fn apply_lut(x: i16, lut: &[i16; LUT_SIZE]) -> i16 {
     wrap16(base + delta) as i16
 }
 
+/// What [`sigmoid_int16`] and [`tanh_int16`] multiply their input by, `multiplier * 2^-shift`,
+/// to bring it to their tables' grid. It comes from
+/// `calibration::build_sigmoid_int16_params` or `build_tanh_int16_params`.
+///
+/// This is not an [`int8::Multiplier`](crate::int8::Multiplier): there the multiplier is a
+/// fraction, here it is an integer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputRescale {
+    /// The integer factor.
+    pub multiplier: i32,
+    /// How many times the product is halved, from 0 to 31. One outside counts as the nearer
+    /// end.
+    pub shift: i32,
+}
+
 /// The rescaled input of [`sigmoid_int16`] and [`tanh_int16`] (C++
 /// `detail::sigmoidInt16Input`): `x * multiplier`, rounded half up and
 /// shifted right by `shift`, where a shift outside `0..=31` counts as the nearer
 /// end. The product of an `i16` and a multiplier below 2^15 fits an `i32`, with
 /// the rounding term of any such shift; other multipliers take 64 bits.
 #[inline]
-fn sigmoid_int16_input(x: i16, multiplier: i32, shift: i32) -> i32 {
+fn sigmoid_int16_input(x: i16, rescale: InputRescale) -> i32 {
+    let InputRescale { multiplier, shift } = rescale;
     if !(0..=32767).contains(&multiplier) || !(0..=31).contains(&shift) {
         return sigmoid_int16_input_wide(x, multiplier, shift);
     }
@@ -67,23 +83,24 @@ fn sigmoid_int16_input_wide(x: i16, multiplier: i32, shift: i32) -> i32 {
 /// int16 sigmoid, bit-exact with TFLite Micro's int16 LOGISTIC
 /// (`reference_integer_ops::Logistic`; C++ `qSigmoidInt16`): input zero
 /// point 0, output scale 2^-15 and zero point 0. The input is rescaled by
-/// (`multiplier`, `shift`) so that 2^9 steps are 1/24, its magnitude
+/// `rescale` so that 2^9 steps are 1/24, its magnitude
 /// interpolated in a 256-entry sigmoid table with the low 9 bits, and the
-/// sign folded back in. `multiplier` and `shift` come from
+/// sign folded back in. `rescale` comes from
 /// `calibration::build_sigmoid_int16_params`. Any multiplier works, also one
 /// whose product with `x` overflows TFLite Micro's `i32` (an input scale above
 /// about 5.3); a shift outside `0..=31` counts as the nearer end.
 ///
 /// ```
-/// use tinymind::int16x8::sigmoid_int16;
+/// use tinymind::int16x8::{InputRescale, sigmoid_int16};
 ///
-/// // Input scale 2^-12 (8 / 32768), TFLite Micro's exact form: multiplier 3, shift 0.
-/// assert_eq!(sigmoid_int16(0, 3, 0), 16384); // sigmoid(0) = 1/2
-/// assert_eq!(sigmoid_int16(32767, 3, 0), 32757); // sigmoid(8) = 0.99966
-/// assert_eq!(sigmoid_int16(-32768, 3, 0), 11); // sigmoid(-8) = 0.00034
+/// // Input scale 2^-12 (8 / 32768), TFLite Micro's exact form.
+/// let rescale = InputRescale { multiplier: 3, shift: 0 };
+/// assert_eq!(sigmoid_int16(0, rescale), 16384); // sigmoid(0) = 1/2
+/// assert_eq!(sigmoid_int16(32767, rescale), 32757); // sigmoid(8) = 0.99966
+/// assert_eq!(sigmoid_int16(-32768, rescale), 11); // sigmoid(-8) = 0.00034
 /// ```
-pub fn sigmoid_int16(x: i16, multiplier: i32, shift: i32) -> i16 {
-    let input = sigmoid_int16_input(x, multiplier, shift);
+pub fn sigmoid_int16(x: i16, rescale: InputRescale) -> i16 {
+    let input = sigmoid_int16_input(x, rescale);
     let magnitude = input.unsigned_abs();
     let index = (magnitude >> 9) as usize;
     let table = &sigmoid_table::SIGMOID_INT16;
@@ -105,19 +122,20 @@ pub fn sigmoid_int16(x: i16, multiplier: i32, shift: i32) -> i16 {
 /// int16 tanh, bit-exact with TFLite Micro's int16 TANH
 /// (`reference_integer_ops::Tanh`; C++ `qTanhInt16`), from
 /// [`sigmoid_int16`]'s table through `tanh(x) = 2 sigmoid(2x) - 1`: input zero
-/// point 0, output scale 2^-15 and zero point 0, (`multiplier`, `shift`) from
+/// point 0, output scale 2^-15 and zero point 0, `rescale` from
 /// `calibration::build_tanh_int16_params`, with [`sigmoid_int16`]'s range.
 ///
 /// ```
-/// use tinymind::int16x8::tanh_int16;
+/// use tinymind::int16x8::{InputRescale, tanh_int16};
 ///
-/// // Input scale 2^-11, TFLite Micro's exact form for TANH: multiplier 6, shift 0.
-/// assert_eq!(tanh_int16(0, 6, 0), 0);
-/// assert_eq!(tanh_int16(-32768, 6, 0), -32767); // tanh(-16)
-/// assert_eq!(tanh_int16(1, 6, 0), 16); // tanh(2^-11) = 2^-11
+/// // Input scale 2^-11, TFLite Micro's exact form for TANH.
+/// let rescale = InputRescale { multiplier: 6, shift: 0 };
+/// assert_eq!(tanh_int16(0, rescale), 0);
+/// assert_eq!(tanh_int16(-32768, rescale), -32767); // tanh(-16)
+/// assert_eq!(tanh_int16(1, rescale), 16); // tanh(2^-11) = 2^-11
 /// ```
-pub fn tanh_int16(x: i16, multiplier: i32, shift: i32) -> i16 {
-    let input = sigmoid_int16_input(x, multiplier, shift);
+pub fn tanh_int16(x: i16, rescale: InputRescale) -> i16 {
+    let input = sigmoid_int16_input(x, rescale);
     let magnitude = input.unsigned_abs();
     let index = (magnitude >> 8) as usize;
     let table = &sigmoid_table::SIGMOID_INT16;

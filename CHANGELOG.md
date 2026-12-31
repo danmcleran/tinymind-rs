@@ -8,13 +8,16 @@ break the API).
 ## [Unreleased]
 
 Entries marked **Breaking** need a change in code that uses the item. The layers and
-their fields stay as they are, so a module that an importer wrote needs no change for the
-entries below.
+their fields stay as they are, so a module that an importer wrote works as before, with one
+exception: import a 16x8 model with a `LOGISTIC` or a `TANH` again.
 
 ### Added
 
 - `int8::Quantization` holds a tensor's scale and its zero point, which used to be two
   arguments or a pair.
+- `int8::Multiplier` and `int16x8::InputRescale` name the two numbers of a rescaling. They
+  are two types because `sigmoid_int16` and `tanh_int16` multiply by an integer, and
+  everything else by a fraction with 31 bits.
 
 ### Changed
 
@@ -37,6 +40,12 @@ entries below.
 - **Breaking:** `build_reconstruction_error` no longer learns from its arguments whether the
   tensors are `i8` or `i16`: write `build_reconstruction_error::<i8>(input, output)`. It
   refuses a zero point that the type cannot hold.
+- **Breaking:** `quantize_multiplier` and `build_layer_norm_output_params` return a
+  `Multiplier` instead of a pair: `let Multiplier { multiplier, shift } = ...`.
+- **Breaking:** `multiply_by_quantized_multiplier(x, multiplier, shift)` is now
+  `Multiplier { multiplier, shift }.apply(x)`.
+- **Breaking:** `sigmoid_int16` and `tanh_int16` take an `InputRescale` instead of two
+  numbers, and `build_sigmoid_int16_params` and `build_tanh_int16_params` return one.
 - A `CalibrationError` calls the scale of such a grid by the grid's name, for example
   `"output scale"`, and limits in the wrong order `"the range's start"`.
 

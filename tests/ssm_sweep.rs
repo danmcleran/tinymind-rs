@@ -181,11 +181,13 @@ fn run_case<const C: usize, const T: usize>(
         for xt in &x {
             for (ch, &xq) in xt.iter().enumerate() {
                 let xv = i32::from(xq) - i32::from(input_zero_point);
-                let pre = i64::from(tinymind::int8::multiply_by_quantized_multiplier(
-                    xv,
-                    g.multiplier[ch],
-                    g.shift[ch],
-                )) + i64::from(bias[ch]);
+                let pre = i64::from(
+                    tinymind::int8::Multiplier {
+                        multiplier: g.multiplier[ch],
+                        shift: g.shift[ch],
+                    }
+                    .apply(xv),
+                ) + i64::from(bias[ch]);
                 reached.gate_low |= pre < 0;
                 reached.gate_high |= pre > 32767;
             }

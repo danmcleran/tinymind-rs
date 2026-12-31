@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use tinymind::int8::{QLstmSequence, QSvdf, SvdfState, multiply_by_quantized_multiplier};
+use tinymind::int8::{Multiplier, QLstmSequence, QSvdf, SvdfState};
 
 /// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
 struct Rng(u32, bool);
@@ -257,11 +257,11 @@ fn check_svdf<
             let acc = products
                 .map(|(&x, &w)| (i32::from(x) - i32::from(layer.input_zero_point)) * i32::from(w))
                 .sum();
-            let v = multiply_by_quantized_multiplier(
-                acc,
-                layer.feature_multiplier,
-                layer.feature_shift,
-            );
+            let v = Multiplier {
+                multiplier: layer.feature_multiplier,
+                shift: layer.feature_shift,
+            }
+            .apply(acc);
             let entry = v.clamp(low, high) + state_zero_point;
             let newest: i32 = state[f][M - 1].into();
             assert_eq!(newest, entry.clamp(low, high), "filter {f}'s new entry");
@@ -274,11 +274,11 @@ fn check_svdf<
             }
         }
         let held = sum.clamp(i64::from(i32::MIN), i64::from(i32::MAX));
-        let scaled = multiply_by_quantized_multiplier(
-            held as i32,
-            layer.output_multiplier,
-            layer.output_shift,
-        );
+        let scaled = Multiplier {
+            multiplier: layer.output_multiplier,
+            shift: layer.output_shift,
+        }
+        .apply(held as i32);
         let want = i64::from(scaled) + i64::from(layer.output_zero_point);
         assert_eq!(i64::from(*y), want.clamp(-128, 127), "unit {u}");
         if held == sum {

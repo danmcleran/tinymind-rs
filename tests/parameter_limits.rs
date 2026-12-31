@@ -4,6 +4,7 @@
 //! wrapped one. The references here add up in `i64` or `i128`.
 
 use tinymind::Q8_8;
+use tinymind::int8::Multiplier;
 use tinymind::int8::bridge::{
     AffineToQValueIntParams, QValueToAffineIntParams, affine_quantize, affine_to_qvalue_int,
     qvalue_to_affine_int,
@@ -13,6 +14,7 @@ use tinymind::int8::uncertainty::{
 };
 use tinymind::int8::*;
 use tinymind::int16x8;
+use tinymind::int16x8::InputRescale;
 
 struct Lcg(u32);
 
@@ -654,7 +656,11 @@ fn elementwise_offsets() {
                     qmax: 127,
                 }
                 .forward(&[[x]], core::array::from_mut(&mut y));
-                let scaled = multiply_by_quantized_multiplier(x.into(), HALF, shift);
+                let scaled = Multiplier {
+                    multiplier: HALF,
+                    shift,
+                }
+                .apply(x.into());
                 let want = i64::from(scaled) + i64::from(addend) + 7;
                 assert_eq!(
                     i64::from(y[0]),
@@ -670,7 +676,11 @@ fn elementwise_offsets() {
             };
             let got: Q8_8 = affine_to_qvalue_int(x, &to_q);
             let (difference, _) = held(i64::from(x) - i64::from(addend));
-            let want = multiply_by_quantized_multiplier(difference, HALF, 16);
+            let want = Multiplier {
+                multiplier: HALF,
+                shift: 16,
+            }
+            .apply(difference);
             assert_eq!(i32::from(got.raw()), want.clamp(-32768, 32767));
             let from_q = QValueToAffineIntParams {
                 multiplier: HALF,
@@ -680,7 +690,11 @@ fn elementwise_offsets() {
                 qmax: 127,
             };
             let raw = i16::from(x) * 256;
-            let scaled = multiply_by_quantized_multiplier(raw.into(), HALF, -16);
+            let scaled = Multiplier {
+                multiplier: HALF,
+                shift: -16,
+            }
+            .apply(raw.into());
             let want = (i64::from(scaled) + i64::from(addend)).clamp(-128, 127);
             assert_eq!(
                 i64::from(qvalue_to_affine_int(Q8_8::from_raw(raw), &from_q)),
@@ -743,7 +757,13 @@ fn add_and_subtract() {
         qmin: -128,
         qmax: 127,
     };
-    let scaled = |x: i8| multiply_by_quantized_multiplier(i32::from(x) << 23, i32::MAX, 0);
+    let scaled = |x: i8| {
+        Multiplier {
+            multiplier: i32::MAX,
+            shift: 0,
+        }
+        .apply(i32::from(x) << 23)
+    };
     fn check<const N: usize>(rq: Requantizer, scaled: impl Fn(i8) -> i32) {
         let mut rng = Lcg(7);
         let a: [i8; N] = core::array::from_fn(|_| rng.large_int8());
@@ -944,11 +964,13 @@ fn recurrent_gates() {
         for h0 in [-128i8, 127] {
             for bias in [i32::MIN, -300, 0, 300, i32::MAX] {
                 let term = |v: i8| {
-                    i64::from(multiply_by_quantized_multiplier(
-                        i32::from(v) * 127,
-                        HALF,
-                        -30,
-                    ))
+                    i64::from(
+                        Multiplier {
+                            multiplier: HALF,
+                            shift: -30,
+                        }
+                        .apply(i32::from(v) * 127),
+                    )
                 };
                 let gate = (term(x) + term(h0) + i64::from(bias)).clamp(-128, 127);
                 // GRU with r and z forced: h' = n when z is shut (sigmoid -128).
@@ -1278,8 +1300,8 @@ fn sigmoid_and_tanh_multipliers() {
                 let real = f64::from(x) * f64::from(multiplier) * down / 12288.0;
                 // 6 steps: the table's error and the input's rounding.
                 let near = |y: i16, want: f64| (f64::from(y) - want * 32768.0).abs() <= 6.0;
-                let sigmoid = int16x8::sigmoid_int16(x, multiplier, shift);
-                let tanh = int16x8::tanh_int16(x, multiplier, shift);
+                let sigmoid = int16x8::sigmoid_int16(x, InputRescale { multiplier, shift });
+                let tanh = int16x8::tanh_int16(x, InputRescale { multiplier, shift });
                 assert!(
                     near(sigmoid, 1.0 / (1.0 + (-real).exp())) && near(tanh, real.tanh()),
                     "{x} {multiplier} {shift}: {sigmoid} {tanh}"

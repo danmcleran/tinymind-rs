@@ -20,7 +20,7 @@ use crate::fuzz_harness::Digest;
 use crate::reader::{Mode, Reader};
 use tinymind::int8::{QLstmSequence, QSoftmax as QSoftmax8, QSvdf};
 use tinymind::int16x8::{
-    LUT_SIZE, QAdd, QAvgPool2D, QConv2D, QConv2DPerChannel, QDense, QDensePerChannel,
+    InputRescale, LUT_SIZE, QAdd, QAvgPool2D, QConv2D, QConv2DPerChannel, QDense, QDensePerChannel,
     QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D, QSoftmax, Requantizer, Requantizer32, acc32,
     apply_lut, sigmoid_int16, tanh_int16,
 };
@@ -436,11 +436,14 @@ fn activations(r: &mut Reader, _: Mode, d: &mut Digest) {
         let x = r.i16();
         let m = r.u32();
         let s = r.u8();
-        let (multiplier, shift) = (m as i32, wide_shift(s));
+        let rescale = InputRescale {
+            multiplier: m as i32,
+            shift: wide_shift(s),
+        };
         let y = if kind & 1 != 0 {
-            tanh_int16(x, multiplier, shift)
+            tanh_int16(x, rescale)
         } else {
-            sigmoid_int16(x, multiplier, shift)
+            sigmoid_int16(x, rescale)
         };
         emit16(d, &[y]);
     }

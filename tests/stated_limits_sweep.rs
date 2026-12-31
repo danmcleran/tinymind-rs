@@ -21,8 +21,8 @@ use tinymind::int8::calibration::{
     build_requantizer, build_rescaler, build_softmax, quantize,
 };
 use tinymind::int8::{
-    QAdd, QAddBroadcast, QBandEnergies, QEmbedding, QLogMelSpectrogram, QMelWorkspace, QMfcc,
-    QSoftmax, QSub, QSubBroadcast, Quantization, Requantizer, multiply_by_quantized_multiplier,
+    Multiplier, QAdd, QAddBroadcast, QBandEnergies, QEmbedding, QLogMelSpectrogram, QMelWorkspace,
+    QMfcc, QSoftmax, QSub, QSubBroadcast, Quantization, Requantizer,
 };
 use tinymind::int16x8::{QAdd as QAdd16, QSoftmax as QSoftmax16, Requantizer32};
 use tinymind::{Q8_8, Q16_16, QFormat};
@@ -334,7 +334,7 @@ fn requantizers(rng: &mut Rng, cases: usize, out: &mut String) {
             write!(
                 out,
                 " {},{},{}",
-                multiply_by_quantized_multiplier(acc, multiplier, shift),
+                Multiplier { multiplier, shift }.apply(acc),
                 rq.apply(acc),
                 rq16.apply(acc)
             )

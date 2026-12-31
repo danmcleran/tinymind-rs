@@ -9,6 +9,7 @@
 #![cfg(feature = "std")]
 
 use std::fmt::Write as _;
+use tinymind::int8::Multiplier;
 use tinymind::int8::Quantization;
 
 use tinymind::int8::bridge::{
@@ -147,7 +148,10 @@ fn edges(out: &mut String) {
         1e-300,
     ];
     for (i, ratio) in ratios.into_iter().enumerate() {
-        let (m, s) = quantize_multiplier(ratio);
+        let Multiplier {
+            multiplier: m,
+            shift: s,
+        } = quantize_multiplier(ratio);
         writeln!(out, "edge multiplier {i} {m} {s}").unwrap();
     }
     for (i, x) in SPECIAL.into_iter().enumerate() {
@@ -184,7 +188,10 @@ fn grids(rng: &mut Rng, out: &mut String) {
             1 => wide * wide,
             _ => f64::from(a),
         };
-        let (m, s) = quantize_multiplier(ratio);
+        let Multiplier {
+            multiplier: m,
+            shift: s,
+        } = quantize_multiplier(ratio);
         h.add_i(m);
         h.add_i(s);
     }
@@ -340,7 +347,11 @@ fn layers(rng: &mut Rng, out: &mut String) {
         } else {
             h.refuse();
         }
-        if let Ok((m, s)) = build_layer_norm_output_params(scale) {
+        if let Ok(Multiplier {
+            multiplier: m,
+            shift: s,
+        }) = build_layer_norm_output_params(scale)
+        {
             h.add_i(m);
             h.add_i(s);
         } else {

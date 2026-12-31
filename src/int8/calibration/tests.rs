@@ -1,5 +1,6 @@
 use super::scales::frexp;
 use super::*;
+use crate::int8::Multiplier;
 use crate::int8::Quantization;
 use crate::int8::Requantizer;
 use crate::int16x8::calibration as wide;
@@ -578,26 +579,27 @@ fn zero_points_at_the_ends_of_i32() {
 // Known answers from tinymind unit_test/quantization.
 #[test]
 fn quantize_multiplier_cases() {
-    assert_eq!(quantize_multiplier(0.0), (0, 0));
+    let quantized = |ratio| {
+        let Multiplier { multiplier, shift } = quantize_multiplier(ratio);
+        (multiplier, shift)
+    };
+    assert_eq!(quantized(0.0), (0, 0));
     // frexp(1.0) = 0.5 * 2^1.
-    assert_eq!(quantize_multiplier(1.0), (1 << 30, -1));
-    assert_eq!(quantize_multiplier(0.5), (1 << 30, 0));
+    assert_eq!(quantized(1.0), (1 << 30, -1));
+    assert_eq!(quantized(0.5), (1 << 30, 0));
     // A mantissa that rounds up to 2^31 is renormalised.
-    assert_eq!(quantize_multiplier(1.0 - 1e-10), (1 << 30, -1));
+    assert_eq!(quantized(1.0 - 1e-10), (1 << 30, -1));
     // The shift stays in -31..=31; values from the C++.
-    assert_eq!(quantize_multiplier(2f64.powi(-31)), (1 << 30, 30));
-    assert_eq!(quantize_multiplier(2f64.powi(-32)), (1 << 30, 31));
-    assert_eq!(quantize_multiplier(0.75 * 2f64.powi(-32)), (0, 0));
-    assert_eq!(quantize_multiplier(2f64.powi(-40)), (0, 0));
-    assert_eq!(quantize_multiplier(1e-12), (0, 0));
-    assert_eq!(quantize_multiplier(2f64.powi(30)), (1 << 30, -31));
-    assert_eq!(quantize_multiplier(2f64.powi(31)), (1 << 30, -31));
-    assert_eq!(
-        quantize_multiplier(0.75 * 2f64.powi(32)),
-        (1_610_612_736, -31)
-    );
-    assert_eq!(quantize_multiplier(2f64.powi(40)), (1 << 30, -31));
-    assert_eq!(quantize_multiplier(1e15), (1_907_348_633, -31));
+    assert_eq!(quantized(2f64.powi(-31)), (1 << 30, 30));
+    assert_eq!(quantized(2f64.powi(-32)), (1 << 30, 31));
+    assert_eq!(quantized(0.75 * 2f64.powi(-32)), (0, 0));
+    assert_eq!(quantized(2f64.powi(-40)), (0, 0));
+    assert_eq!(quantized(1e-12), (0, 0));
+    assert_eq!(quantized(2f64.powi(30)), (1 << 30, -31));
+    assert_eq!(quantized(2f64.powi(31)), (1 << 30, -31));
+    assert_eq!(quantized(0.75 * 2f64.powi(32)), (1_610_612_736, -31));
+    assert_eq!(quantized(2f64.powi(40)), (1 << 30, -31));
+    assert_eq!(quantized(1e15), (1_907_348_633, -31));
     // A ratio below 2^-32 rounds every accumulator to 0, so the output is
     // the zero point; a left shift past 31 saturates exactly as 31 does.
     let rq = |(multiplier, shift)| Requantizer {
@@ -608,7 +610,7 @@ fn quantize_multiplier_cases() {
         qmax: 127,
     };
     for acc in [i32::MIN, -1 << 20, -2, -1, 0, 1, 2, 1 << 20, i32::MAX] {
-        assert_eq!(rq(quantize_multiplier(2f64.powi(-40))).apply(acc), 3);
+        assert_eq!(rq(quantized(2f64.powi(-40))).apply(acc), 3);
         assert_eq!(rq((1 << 30, -41)).apply(acc), rq((1 << 30, -31)).apply(acc));
     }
     let unity = build_requantizer(1.0, 1.0, Quantization::new(1.0, 0), -128..=127).unwrap();

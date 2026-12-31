@@ -2,6 +2,7 @@
 
 use super::error::{CalibrationError, check_finite, check_scale};
 use super::scales::{quantize_multiplier, round_to_i32, round_to_range};
+use crate::int8::Multiplier;
 #[cfg(doc)]
 use crate::int8::{QLayerNorm1D, QPositionalEncoding1D};
 
@@ -33,13 +34,13 @@ pub fn quantize_layer_norm_beta(
     Ok(())
 }
 
-/// A [`QLayerNorm1D`]'s `(output_multiplier, output_shift)`: [`quantize_multiplier`] of
+/// A [`QLayerNorm1D`]'s `output_multiplier` and `output_shift`: [`quantize_multiplier`] of
 /// `1 / (2^28 * output_scale)`, which undoes the Q?.28 of the normalized value times
 /// `gamma`.
 ///
 /// An error for a scale that is not finite and above zero.
 #[doc(alias = "buildQLayerNormOutputParams")]
-pub fn build_layer_norm_output_params(output_scale: f32) -> Result<(i32, i32), CalibrationError> {
+pub fn build_layer_norm_output_params(output_scale: f32) -> Result<Multiplier, CalibrationError> {
     check_scale("output_scale", output_scale)?;
     Ok(quantize_multiplier(
         1.0 / (f64::from(1u32 << 28) * f64::from(output_scale)),

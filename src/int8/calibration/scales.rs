@@ -2,7 +2,7 @@
 
 use super::error::{CalibrationError, check_finite, check_scale, range_ends};
 use crate::int8::bridge::limited_to_i8;
-use crate::int8::{QAdd, Quantization, Requantizer};
+use crate::int8::{Multiplier, QAdd, Quantization, Requantizer};
 use core::ops::RangeInclusive;
 
 /// C `frexp`: `x = mantissa * 2^exponent` with `|mantissa|` in `[0.5, 1)`.
@@ -46,22 +46,27 @@ pub(super) fn offset_from(q: i32, zero_point: i32) -> f32 {
     (i64::from(q) - i64::from(zero_point)) as f32
 }
 
-/// Decompose a positive real scale ratio into a Q0.31 multiplier and a shift. Returns
-/// `(multiplier, shift)`: `shift < 0` for a ratio above 1, `shift > 0` below 1. A zero
-/// ratio gives `(0, 0)`.
+/// The [`Multiplier`] nearest to a real ratio of scales. Its shift is negative for a ratio
+/// of 1 or more. A ratio of 0 gives 0, as does a NaN.
 ///
-/// The shift always lies in `-31..=31`. A ratio
-/// below 2^-32 rounds every `i32` accumulator to 0 and comes back as `(0, 0)`;
-/// a ratio of 2^31 or more gets shift -31, which already saturates every
-/// non-zero accumulator. An infinite ratio gets the largest multiplier, with its
-/// sign, and that shift; a NaN gives `(0, 0)`.
+/// The shift always lies in `-31..=31`. A ratio below 2^-32 rounds every `i32` accumulator
+/// to 0 and gives the multiplier 0 and the shift 0. A ratio of 2^31 or more gets shift -31,
+/// which already saturates every non-zero accumulator. An infinite ratio gets the largest
+/// multiplier, with its sign, and that shift.
 #[doc(alias = "quantizeMultiplier")]
-pub fn quantize_multiplier(ratio: f64) -> (i32, i32) {
+pub fn quantize_multiplier(ratio: f64) -> Multiplier {
+    let zero = Multiplier {
+        multiplier: 0,
+        shift: 0,
+    };
     if ratio == 0.0 || ratio.is_nan() {
-        return (0, 0);
+        return zero;
     }
     if ratio.is_infinite() {
-        return (if ratio > 0.0 { i32::MAX } else { -i32::MAX }, -31);
+        return Multiplier {
+            multiplier: if ratio > 0.0 { i32::MAX } else { -i32::MAX },
+            shift: -31,
+        };
     }
     let (mantissa, mut exponent) = frexp(ratio);
     // C++ llround: round half away from zero, as f64::round does.
@@ -73,9 +78,12 @@ pub fn quantize_multiplier(ratio: f64) -> (i32, i32) {
     }
     let shift = -exponent;
     if shift > 31 {
-        (0, 0)
+        zero
     } else {
-        (q as i32, shift.max(-31))
+        Multiplier {
+            multiplier: q as i32,
+            shift: shift.max(-31),
+        }
     }
 }
 
@@ -108,7 +116,7 @@ pub fn build_requantizer(
     check_scale("output scale", output.scale)?;
     let (qmin, qmax) = range_ends(range)?;
     let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output.scale);
-    let (multiplier, shift) = quantize_multiplier(ratio);
+    let Multiplier { multiplier, shift } = quantize_multiplier(ratio);
     Ok(Requantizer {
         multiplier,
         shift,
@@ -176,9 +184,15 @@ pub fn build_add(
     let real_a = f64::from(a_scale) / twice_max;
     let real_b = f64::from(b_scale) / twice_max;
     let real_out = twice_max / ((1i64 << LEFT_SHIFT) as f64 * f64::from(output.scale));
-    let (input_a_multiplier, input_a_shift) = quantize_multiplier(real_a);
-    let (input_b_multiplier, input_b_shift) = quantize_multiplier(real_b);
-    let (multiplier, shift) = quantize_multiplier(real_out);
+    let Multiplier {
+        multiplier: input_a_multiplier,
+        shift: input_a_shift,
+    } = quantize_multiplier(real_a);
+    let Multiplier {
+        multiplier: input_b_multiplier,
+        shift: input_b_shift,
+    } = quantize_multiplier(real_b);
+    let Multiplier { multiplier, shift } = quantize_multiplier(real_out);
     Ok(QAdd {
         input_a_zero_point: limited_to_i8(input_a.zero_point),
         input_b_zero_point: limited_to_i8(input_b.zero_point),
@@ -407,12 +421,14 @@ pub fn quantize_int4_per_channel<const C: usize, const N: usize>(
     (codes, scales)
 }
 
-/// [`quantize_multiplier`] for a ratio of either sign: the magnitude's pair
-/// with the multiplier negated for a negative ratio (C++
-/// `signedQuantizeMultiplier`).
-pub(super) fn signed_quantize_multiplier(ratio: f64) -> (i32, i32) {
+/// [`quantize_multiplier`] for a ratio of either sign: the magnitude's, with the multiplier
+/// negated for a negative ratio (C++ `signedQuantizeMultiplier`).
+pub(super) fn signed_quantize_multiplier(ratio: f64) -> Multiplier {
     let magnitude = if ratio < 0.0 { -ratio } else { ratio };
-    let (m, shift) = quantize_multiplier(magnitude);
-    // quantize_multiplier's multiplier is 0 or at least 2^30: no overflow.
-    (if ratio < 0.0 { m.wrapping_neg() } else { m }, shift)
+    let mut scaled = quantize_multiplier(magnitude);
+    if ratio < 0.0 {
+        // The multiplier is 0 or at least 2^30: no overflow.
+        scaled.multiplier = scaled.multiplier.wrapping_neg();
+    }
+    scaled
 }

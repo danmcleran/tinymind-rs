@@ -23,9 +23,9 @@ use tinymind::int8::calibration::{
     sinusoidal_positional_table,
 };
 use tinymind::int8::{
-    QAdd, QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch, QDense,
-    QEmbedding, QLayerNorm1D, QPositionalEncoding1D, Quantization, Requantizer,
-    SOFTMAX_EXP_LUT_SIZE, qrelu,
+    Multiplier, QAdd, QAttention1D, QAttentionScratch, QAttentionSoftmax1D,
+    QAttentionSoftmaxScratch, QDense, QEmbedding, QLayerNorm1D, QPositionalEncoding1D,
+    Quantization, Requantizer, SOFTMAX_EXP_LUT_SIZE, qrelu,
 };
 
 #[path = "transformer_parts.rs"]
@@ -256,7 +256,7 @@ impl<'a> QBlock<'a> {
                 let score_scale = sym_scale(last);
                 let ratio = (f64::from(qs) * f64::from(ks)) / f64::from(score_scale)
                     * attention_inv_sqrt(E);
-                let (multiplier, shift) = quantize_multiplier(ratio);
+                let Multiplier { multiplier, shift } = quantize_multiplier(ratio);
                 QAttn::Softmax(QAttentionSoftmax1D {
                     weights: &t.attn.weights,
                     biases: Some(&ATTN_BIASES),

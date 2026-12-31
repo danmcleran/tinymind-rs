@@ -34,9 +34,9 @@ use tinymind::int8::calibration::{
     quantize_gate_biases, quantize_layer_norm_beta, quantize_layer_norm_gamma, quantize_multiplier,
 };
 use tinymind::int8::{
-    CellStorage, QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
-    QFft1D, QGruCell, QLayerNorm1D, QLstmCell, QMultiHeadLinearAttention1D, QRFft1D, Quantization,
-    Requantizer,
+    CellStorage, Multiplier, QAttention1D, QAttentionScratch, QAttentionSoftmax1D,
+    QAttentionSoftmaxScratch, QFft1D, QGruCell, QLayerNorm1D, QLstmCell,
+    QMultiHeadLinearAttention1D, QRFft1D, Quantization, Requantizer,
 };
 
 /// `tinymind_fuzz::emit`: FNV-1a over the raw bytes of each output, reset
@@ -390,7 +390,10 @@ fn layer_norm<const R: usize, const F: usize>(r: &mut Reader, d: &mut Digest) {
     let mut beta = [0i32; F];
     quantize_layer_norm_gamma(&gamma_real, &mut gamma);
     quantize_layer_norm_beta(&beta_real, output_scale, &mut beta).unwrap();
-    let (output_multiplier, output_shift) = build_layer_norm_output_params(output_scale).unwrap();
+    let Multiplier {
+        multiplier: output_multiplier,
+        shift: output_shift,
+    } = build_layer_norm_output_params(output_scale).unwrap();
     let ln = QLayerNorm1D::<'_, R, F> {
         gamma: &gamma,
         beta: &beta,
@@ -478,7 +481,7 @@ fn attention_softmax<const S: usize, const E: usize, const P: usize>(
     let inv_sqrt_p = attention_inv_sqrt(P);
     let score_scale =
         (f64::from(q_scale) * f64::from(k_scale) * inv_sqrt_p * f64::from(r.f(0.5, 128.0))) as f32;
-    let (multiplier, shift) = quantize_multiplier(
+    let Multiplier { multiplier, shift } = quantize_multiplier(
         f64::from(q_scale) * f64::from(k_scale) * inv_sqrt_p / f64::from(score_scale),
     );
     let score_requantizer = Requantizer {

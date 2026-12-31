@@ -3,7 +3,7 @@
 use super::activation::{SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE};
 use super::error::{CalibrationError, check_finite, check_scale, check_scales};
 use super::scales::{quantize_multiplier, round_to_i32, signed_quantize_multiplier};
-use crate::int8::{GruParams, LstmParams, SsmCoefficients};
+use crate::int8::{GruParams, LstmParams, Multiplier, SsmCoefficients};
 #[cfg(doc)]
 use crate::int8::{QGruCell, QLstmCell};
 
@@ -39,9 +39,15 @@ fn gate_rescales<const G: usize>(
     let lut = f64::from(lut_input_scale);
     for g in 0..G {
         let r_in = f64::from(input_scale) * f64::from(input_weight_scales[g]) / lut;
-        (out.0[g], out.1[g]) = quantize_multiplier(r_in);
+        Multiplier {
+            multiplier: out.0[g],
+            shift: out.1[g],
+        } = quantize_multiplier(r_in);
         let r_rec = f64::from(hidden_scale) * f64::from(recurrent_weight_scales[g]) / lut;
-        (out.2[g], out.3[g]) = quantize_multiplier(r_rec);
+        Multiplier {
+            multiplier: out.2[g],
+            shift: out.3[g],
+        } = quantize_multiplier(r_rec);
     }
     out
 }
@@ -125,11 +131,22 @@ pub fn build_lstm_params(scales: &LstmScales) -> Result<LstmParams, CalibrationE
     let tanh = f64::from(TANH_LUT_OUTPUT_SCALE);
     let c = f64::from(scales.cell_scale);
     let h = f64::from(scales.hidden_scale);
-    let (f_times_c_multiplier, f_times_c_shift) = quantize_multiplier(sig * c / c);
-    let (i_times_g_multiplier, i_times_g_shift) = quantize_multiplier(sig * tanh / c);
-    let (cell_to_tanh_multiplier, cell_to_tanh_shift) =
-        quantize_multiplier(c / f64::from(scales.lut_input_scale));
-    let (output_multiplier, output_shift) = quantize_multiplier(sig * tanh / h);
+    let Multiplier {
+        multiplier: f_times_c_multiplier,
+        shift: f_times_c_shift,
+    } = quantize_multiplier(sig * c / c);
+    let Multiplier {
+        multiplier: i_times_g_multiplier,
+        shift: i_times_g_shift,
+    } = quantize_multiplier(sig * tanh / c);
+    let Multiplier {
+        multiplier: cell_to_tanh_multiplier,
+        shift: cell_to_tanh_shift,
+    } = quantize_multiplier(c / f64::from(scales.lut_input_scale));
+    let Multiplier {
+        multiplier: output_multiplier,
+        shift: output_shift,
+    } = quantize_multiplier(sig * tanh / h);
     Ok(LstmParams {
         input_to_lut_multiplier: in_m,
         input_to_lut_shift: in_s,
@@ -183,10 +200,18 @@ pub fn build_gru_params(scales: &GruScales) -> Result<GruParams, CalibrationErro
     let sig = f64::from(SIGMOID_LUT_OUTPUT_SCALE);
     let tanh = f64::from(TANH_LUT_OUTPUT_SCALE);
     let h = f64::from(scales.hidden_scale);
-    let (r_times_h_multiplier, r_times_h_shift) = quantize_multiplier(sig);
-    let (one_minus_z_times_n_multiplier, one_minus_z_times_n_shift) =
-        quantize_multiplier(sig * tanh / h);
-    let (z_times_h_multiplier, z_times_h_shift) = quantize_multiplier(sig);
+    let Multiplier {
+        multiplier: r_times_h_multiplier,
+        shift: r_times_h_shift,
+    } = quantize_multiplier(sig);
+    let Multiplier {
+        multiplier: one_minus_z_times_n_multiplier,
+        shift: one_minus_z_times_n_shift,
+    } = quantize_multiplier(sig * tanh / h);
+    let Multiplier {
+        multiplier: z_times_h_multiplier,
+        shift: z_times_h_shift,
+    } = quantize_multiplier(sig);
     Ok(GruParams {
         input_to_lut_multiplier: in_m,
         input_to_lut_shift: in_s,
@@ -272,7 +297,10 @@ pub fn build_ssm_params<const C: usize>(
             shift: [0; C],
         };
         for ((&r, m), sh) in real.iter().zip(&mut k.multiplier).zip(&mut k.shift) {
-            (*m, *sh) = signed_quantize_multiplier(ratio(f64::from(r)));
+            Multiplier {
+                multiplier: *m,
+                shift: *sh,
+            } = signed_quantize_multiplier(ratio(f64::from(r)));
         }
         k
     };
@@ -320,7 +348,10 @@ pub fn build_selective_gate_params<const C: usize>(
         .zip(gate.multiplier.iter_mut().zip(&mut gate.shift))
         .zip(&mut bias)
     {
-        (*m, *sh) = signed_quantize_multiplier(f64::from(w) * f64::from(x_scale) * Q15);
+        Multiplier {
+            multiplier: *m,
+            shift: *sh,
+        } = signed_quantize_multiplier(f64::from(w) * f64::from(x_scale) * Q15);
         *out = round_to_i32(f64::from(b) * Q15);
     }
     Ok((gate, bias))

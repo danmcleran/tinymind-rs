@@ -2132,6 +2132,12 @@ them, for 16x8 too. The C++ keeps its loose arguments. Read a range only with `s
 scales are `f64` as in the C++ (`f32` would change their tables). Tests write
 `low..=high` with variables where the range is reversed: clippy refuses the literal.
 
+`int8::Multiplier` (Q0.31 and a shift, `apply` = the C++'s `multiplyByQuantizedMultiplier`;
+the free function of three `i32` is crate-private, for the layers' own fields) and
+`int16x8::InputRescale` (an integer and a right shift, for `sigmoid_int16` and
+`tanh_int16`) are two types on purpose: the numbers mean different things. Imported 16x8
+modules with LOGISTIC or TANH write the second one.
+
 Ranges and rates that describe nothing (2026-12-31, from the sixth review; the same in
 tinymind since its #479):
 `affine_params_asymmetric` refuses `fmin > fmax` unless an end is exactly 0 (what a ReLU makes of

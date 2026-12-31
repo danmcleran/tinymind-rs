@@ -5,7 +5,7 @@ use super::multiply_by_quantized_multiplier;
 
 /// One per-channel coefficient of a state-space layer: a Q0.31 multiplier
 /// and a power-of-two shift per channel, applied with
-/// [`multiply_by_quantized_multiplier`] (a negative shift scales up). The
+/// [`Multiplier::apply`](super::Multiplier::apply) (a negative shift scales up). The
 /// multiplier carries the coefficient's sign. Built host-side by
 /// `calibration::build_ssm_params` and `build_selective_gate_params` (feature
 /// `std`).

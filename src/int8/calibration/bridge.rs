@@ -3,7 +3,7 @@
 use super::error::{CalibrationError, check_finite, check_scale, range_ends};
 use super::scales::{quantize_multiplier, round_to_i32};
 use crate::int8::bridge::{AffineToQValueIntParams, QValueToAffineIntParams};
-use crate::int8::{QBatchNormChannelParams, Quantization};
+use crate::int8::{Multiplier, QBatchNormChannelParams, Quantization};
 use crate::qformat::QFormat;
 use core::ops::RangeInclusive;
 
@@ -39,7 +39,7 @@ pub fn build_batch_norm_params<const C: usize>(
     for (c, out) in params.iter_mut().enumerate() {
         let scale = batch_norm_scale(gamma[c], variance[c], epsilon);
         let ratio = f64::from(scale) * f64::from(input_scale) / f64::from(output_scale);
-        let (multiplier, shift) = quantize_multiplier(ratio);
+        let Multiplier { multiplier, shift } = quantize_multiplier(ratio);
         let offset = beta[c] - scale * mean[c];
         check_finite("a channel's gamma / sqrt(variance + epsilon)", &[scale])?;
         check_finite("a channel's offset", &[offset])?;
@@ -95,7 +95,7 @@ pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
 ) -> Result<AffineToQValueIntParams, CalibrationError> {
     check_scale("grid scale", grid.scale)?;
     let frac = (1u64 << Q::FRAC) as f64;
-    let (multiplier, shift) = quantize_multiplier(f64::from(grid.scale) * frac);
+    let Multiplier { multiplier, shift } = quantize_multiplier(f64::from(grid.scale) * frac);
     Ok(AffineToQValueIntParams {
         multiplier,
         shift,
@@ -116,7 +116,8 @@ pub fn build_qvalue_to_affine_int_params<Q: QFormat>(
     check_scale("grid scale", grid.scale)?;
     let (qmin, qmax) = range_ends(range)?;
     let frac = (1u64 << Q::FRAC) as f64;
-    let (multiplier, shift) = quantize_multiplier(1.0 / (f64::from(grid.scale) * frac));
+    let Multiplier { multiplier, shift } =
+        quantize_multiplier(1.0 / (f64::from(grid.scale) * frac));
     Ok(QValueToAffineIntParams {
         multiplier,
         shift,

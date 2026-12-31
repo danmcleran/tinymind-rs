@@ -3,8 +3,9 @@
 use crate::int16x8::dense::{dot, dot32};
 use crate::int16x8::requantize::{LayerRequantizer, held};
 use crate::int16x8::{
-    LUT_SIZE, QAdd, QAvgPool2D, QConv2DPerChannel, QDense, QDepthwiseConv2D, QGlobalAvgPool2D,
-    QMaxPool2D, QSoftmax, Requantizer, Requantizer32, acc32, apply_lut, sigmoid_int16, tanh_int16,
+    InputRescale, LUT_SIZE, QAdd, QAvgPool2D, QConv2DPerChannel, QDense, QDepthwiseConv2D,
+    QGlobalAvgPool2D, QMaxPool2D, QSoftmax, Requantizer, Requantizer32, acc32, apply_lut,
+    sigmoid_int16, tanh_int16,
 };
 
 /// The 16x8 max pool never panics for any input, unpadded or with padding
@@ -207,10 +208,12 @@ fn softmax16_micro_never_panics() {
 #[kani::proof]
 fn sigmoid_tanh_int16_never_panic() {
     let x: i16 = kani::any();
-    let multiplier: i32 = kani::any();
-    let shift: i32 = kani::any();
-    let s = sigmoid_int16(x, multiplier, shift);
-    let t = tanh_int16(x, multiplier, shift);
+    let rescale = InputRescale {
+        multiplier: kani::any(),
+        shift: kani::any(),
+    };
+    let s = sigmoid_int16(x, rescale);
+    let t = tanh_int16(x, rescale);
     assert!(s >= 0);
     assert!(t >= -32767);
 }

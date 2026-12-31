@@ -17,7 +17,7 @@
 //! | Convolution | [`QConv2D`], [`QConv2DPerChannel`], [`QDepthwiseConv2D`]; a pointwise one is a 1x1 [`QConv2D`] or [`QConv2DPerChannel`] |
 //! | Pooling | [`QMaxPool2D`], [`QAvgPool2D`], [`QGlobalAvgPool2D`] |
 //! | Addition | [`QAdd`] (TFLite's int16 ADD), with [`Requantizer32`] |
-//! | Sigmoid and tanh | [`sigmoid_int16`] and [`tanh_int16`] (TFLite Micro's), or a 513-entry interpolated table with [`apply_lut`] (TFLite's) |
+//! | Sigmoid and tanh | [`sigmoid_int16`] and [`tanh_int16`], whose input scale is an [`InputRescale`] (TFLite Micro's), or a 513-entry interpolated table with [`apply_lut`] (TFLite's) |
 //! | Softmax | [`QSoftmax::forward`] (TFLite's) or [`QSoftmax::forward_micro`] (TFLite Micro's), bit for bit |
 //! | A model file with int32 biases | [`acc32`]: the same weight layers with `i32` biases and sums |
 //! | Parameters from real scales, on the host | `calibration` (feature `std`) |
@@ -49,7 +49,7 @@ pub mod calibration;
 mod sigmoid_table;
 mod softmax_tables;
 
-pub use activation::{LUT_SIZE, QSoftmax, apply_lut, sigmoid_int16, tanh_int16};
+pub use activation::{InputRescale, LUT_SIZE, QSoftmax, apply_lut, sigmoid_int16, tanh_int16};
 pub use add::{QAdd, Tensor};
 pub use conv::{QConv2D, QConv2DPerChannel, QDepthwiseConv2D};
 pub use dense::{QDense, QDensePerChannel};
