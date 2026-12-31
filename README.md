@@ -271,7 +271,8 @@ The script builds tinymind (C++), runs both sides and compares every file. It ne
 - a Python with numpy and scikit-learn; set `PYTHON` to it, for example to a virtual
   environment's interpreter
 
-These packages add more comparisons:
+A full run also needs these packages. Without `xgboost`, `lightgbm` or `tflite-micro`
+the script skips their comparisons; without one of the others it fails:
 
 | Package | What it adds |
 |---|---|

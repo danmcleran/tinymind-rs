@@ -441,7 +441,8 @@ Each suite runs an example and compares what it writes, stdout included, with th
   clamps, renormalized multipliers, shifts past their range, saturated
   biases, statistics far from the running mean); all three layers with
   biases near the ends of the `i32` range; and frames with means, variances and
-  targets of every size, up to sums of squares past 2^64.
+  targets of every size, up to sums of squares past 2^64. Without the C++: that
+  an offset added to a channel does not change its variance.
 
 - `tests/tta_bench.rs` runs tinymind (C++)'s on-board test-time adaptation
   benchmark on the host: calibrating the adaptive digits model on

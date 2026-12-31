@@ -858,9 +858,9 @@ impl<
 > QMaxPool2D<PH, PW, SH, SW, PT, PB, PL, PR>
 {
     /// One forward pass: `output` is `[(H + PT + PB - PH) / SH + 1][(W + PL +
-    /// PR - PW) / SW + 1][C]`, or the call does not compile. Each padding must
-    /// be below the window's extent on its axis, so every window holds an
-    /// input tap.
+    /// PR - PW) / SW + 1][C]`, or the call does not compile. The input must
+    /// have rows and columns, and each padding must be below the window's
+    /// extent on its axis, so every window holds an input tap.
     pub fn forward<
         const H: usize,
         const W: usize,
@@ -877,7 +877,7 @@ impl<
                 padding_fits((H, W), (PH, PW), (PT, PB), (PL, PR))
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
-                "QMaxPool2D: the output size does not match the input, window, strides and padding, or the padding is not below the window"
+                "QMaxPool2D: the output size does not match the input, window, strides and padding, the padding is not below the window, or the input is empty"
             )
         };
         for (oh, row) in output.iter_mut().enumerate() {

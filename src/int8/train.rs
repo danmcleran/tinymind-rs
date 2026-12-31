@@ -1406,7 +1406,7 @@ impl<
                 padding_fits((H, W), (PH, PW), (PT, PB), (PL, PR))
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
-                "QMaxPool2D: the output size does not match the input, window, strides and padding"
+                "QMaxPool2D: the output size does not match the input, window, strides and padding, or the input is empty"
             )
         };
         let windows = const { windows_per_input((PH, PW), (SH, SW), (OH, OW)) };
@@ -1594,7 +1594,7 @@ impl<
                 padding_fits((H, W), (PH, PW), (PT, PB), (PL, PR))
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
-                "QAvgPool2D: the output size does not match the input, window, strides and padding"
+                "QAvgPool2D: the output size does not match the input, window, strides and padding, or the input is empty"
             )
         };
         avg_pool_input_deltas(
