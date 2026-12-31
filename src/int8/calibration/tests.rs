@@ -103,17 +103,18 @@ fn unusable_scales_are_refused() {
         scales.iter().copied().chain(each).collect::<Vec<_>>()
     };
     let io = ["input_scale", "output_scale"];
-    let layer = ["input_scale", "weight_scale", "output_scale"];
+    let layer = ["input_scale", "weight_scale", "output scale"];
     let add = ["input_a scale", "input_b scale", "output scale"];
+    let grids = ["input scale", "output scale"];
     let softmax = ["input_scale", "beta"];
     // What the error has to call each scale, builder by builder.
     let names: [&[&str]; 25] = [
         &layer,
-        &io,
-        &["input_a_scale", "input_b_scale", "output_scale"],
+        &["input_scale", "output scale"],
+        &["input_a_scale", "input_b_scale", "output scale"],
         &add,
-        &io,
-        &io,
+        &grids,
+        &grids,
         &softmax,
         &gated(
             &[
@@ -125,17 +126,17 @@ fn unusable_scales_are_refused() {
             4,
         ),
         &gated(&["input_scale", "hidden_scale", "lut_input_scale"], 3),
-        &["box_scale", "size_scale"],
-        &["box_scale", "center_scale"],
+        &["boxes scale", "size_scale"],
+        &["boxes scale", "center_scale"],
         &["x_scale", "s_scale", "y_scale"],
         &["x_scale"],
         &["output_scale"],
         &["input_scale"],
         &io,
-        &["scale"],
-        &["scale"],
-        &["input scale", "output scale"],
-        &io,
+        &["grid scale"],
+        &["grid scale"],
+        &grids,
+        &grids,
         &layer,
         &add,
         &io,
