@@ -26,7 +26,7 @@ body:
     attributes:
       label: Version
       description: The version of the `tinymind` crate, or the commit.
-      placeholder: "0.9.0"
+      placeholder: "0.8.0"
     validations:
       required: true
   - type: input
