@@ -1,12 +1,13 @@
 ---
 title: FOMO from TensorFlow Lite
 layout: default
-nav_order: 27
+parent: Run a trained model
+nav_order: 30.05
 ---
 
 # FOMO from TensorFlow Lite: digits found as centroids, bit for bit
 
-The `tflite_fomo_digits_int8` example is a port of tinymind (C++)'s [TFLite FOMO example](https://danmcleran.github.io/tinymind/examples/tflite_fomo_digits_int8.html): an object detector in the FOMO style (Faster Objects, More Objects), which finds each object as a centroid instead of a box. It was trained in Keras, converted to an int8 TensorFlow Lite model by TFLiteConverter, and runs from a Rust module that the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) generated from that `.tflite` file with `fomo=10` (`tools/import_tflite/example_fomo.py`).
+The `tflite_fomo_digits_int8` example is a port of tinymind (C++)'s [TFLite FOMO example](https://danmcleran.github.io/tinymind/examples/tflite_fomo_digits_int8.html): an object detector in the FOMO style (Faster Objects, More Objects), which finds each object as a centroid instead of a box. It was trained in Keras, converted to an int8 TensorFlow Lite model by TFLiteConverter, and runs from a Rust module that the [TFLite importer]({{ site.baseurl }}/import#importing-a-tensorflow-lite-model) generated from that `.tflite` file with `fomo=10` (`tools/import_tflite/example_fomo.py`).
 
 ## How it works
 
@@ -33,7 +34,7 @@ It writes the same files the C++ example writes, byte for byte, and exits with s
 
 ![Twelve test scenes with each digit's box and the detected centroids, and precision and recall over the score threshold]({{ site.baseurl }}/assets/plots/tflite_fomo_digits_int8.png)
 
-The outputs of all 600 scenes equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)). At probability 1/2 the decoder finds 1,453 of the 1,522 digits with 56 false detections: precision 0.963, recall 0.955, F1 0.959. A found digit's centroid lies 1.66 pixels from its centre on average.
+The outputs of all 600 scenes equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/import#which-tflite-micro-build)). At probability 1/2 the decoder finds 1,453 of the 1,522 digits with 56 false detections: precision 0.963, recall 0.955, F1 0.959. A found digit's centroid lies 1.66 pixels from its centre on average.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 

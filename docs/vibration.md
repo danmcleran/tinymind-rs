@@ -1,7 +1,8 @@
 ---
 title: Vibration anomaly detection
 layout: default
-nav_order: 18
+parent: Watch a sensor, adapt on the device
+nav_order: 20.02
 ---
 
 # Vibration anomaly detection example

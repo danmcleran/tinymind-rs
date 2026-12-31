@@ -1,7 +1,8 @@
 ---
 title: Iris example
 layout: default
-nav_order: 4
+parent: Train a network
+nav_order: 10.02
 ---
 
 # Iris example

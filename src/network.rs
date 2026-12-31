@@ -153,6 +153,41 @@ impl<V: Copy, A, const IN: usize, const OUT: usize> Dense<V, A, IN, OUT> {
     }
 }
 
+impl<V: Scalar, A, const IN: usize, const OUT: usize> Dense<V, A, IN, OUT> {
+    /// The neurons' sums before the activation, for this input. Nothing is stored.
+    ///
+    /// The range of these sums is what the lookup table of an int8 tanh or sigmoid
+    /// layer needs (`int8::calibration::build_tanh_lut`).
+    ///
+    /// ```
+    /// use tinymind::{Dense, Tanh};
+    ///
+    /// let mut layer = Dense::<f64, Tanh, 2, 1>::default();
+    /// layer.set_weights(&[[2.0], [-1.0]]);
+    /// layer.set_bias_weights(&[0.5]);
+    /// assert_eq!(layer.pre_activations(&[1.0, 4.0]), [-1.5]);
+    /// ```
+    pub fn pre_activations(&self, input: &[V; IN]) -> [V; OUT] {
+        core::array::from_fn(|o| self.pre_activation(input, o))
+    }
+
+    /// Neuron `o`'s sum before the activation, `1 * bias[o] + (0 + in[0] *
+    /// w[0][o] + ...)`. Shared by the forward pass and
+    /// [`NeuralNetwork::output_pre_activations`], so the two agree bit for bit.
+    fn pre_activation(&self, input: &[V; IN], o: usize) -> V {
+        // Callers pass o < OUT; the lookups are total anyway so that no
+        // bounds-check panic survives when this is not inlined.
+        let weight = |c: Option<&Connection<V>>| c.map_or(V::ZERO, |c| c.weight);
+        let mut sum = V::ONE * weight(self.bias.get(o));
+        let mut layer_sum = V::ZERO;
+        for (&x, row) in input.iter().zip(&self.weights) {
+            layer_sum += x * weight(row.get(o));
+        }
+        sum += layer_sum;
+        sum
+    }
+}
+
 impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> Dense<V, A, IN, OUT> {
     /// C++ `initializeWeights` for this layer's sources: each input's outgoing
     /// connections in order (one random draw each, then the delta weights
@@ -181,22 +216,6 @@ impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> Dense<V, A,
                 *out = A::activate(sum);
             }
         }
-    }
-
-    /// Neuron `o`'s sum before the activation, `1 * bias[o] + (0 + in[0] *
-    /// w[0][o] + ...)`. Shared by [`forward`](Self::forward) and
-    /// [`NeuralNetwork::output_pre_activations`], so the two agree bit for bit.
-    fn pre_activation(&self, input: &[V; IN], o: usize) -> V {
-        // Callers pass o < OUT; the lookups are total anyway so that no
-        // bounds-check panic survives when this is not inlined.
-        let weight = |c: Option<&Connection<V>>| c.map_or(V::ZERO, |c| c.weight);
-        let mut sum = V::ONE * weight(self.bias.get(o));
-        let mut layer_sum = V::ZERO;
-        for (&x, row) in input.iter().zip(&self.weights) {
-            layer_sum += x * weight(row.get(o));
-        }
-        sum += layer_sum;
-        sum
     }
 
     /// Output-layer deltas: `(target - out) * A'(out)`.

@@ -1,7 +1,8 @@
 ---
 title: Handwritten digits
 layout: default
-nav_order: 5
+parent: Train a network
+nav_order: 10.03
 ---
 
 # Handwritten digits example

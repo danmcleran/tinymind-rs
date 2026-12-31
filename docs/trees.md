@@ -1,7 +1,8 @@
 ---
 title: Decision trees
 layout: default
-nav_order: 8
+parent: Run a trained model
+nav_order: 30.09
 ---
 
 # Decision trees and gradient boosting

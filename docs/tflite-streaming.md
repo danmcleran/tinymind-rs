@@ -1,12 +1,13 @@
 ---
 title: Streaming from TensorFlow Lite
 layout: default
-nav_order: 26
+parent: Run a trained model
+nav_order: 30.04
 ---
 
 # Streaming from TensorFlow Lite: one frame per call, bit for bit
 
-The `tflite_streaming_int8` example is a port of tinymind (C++)'s [TFLite streaming example](https://danmcleran.github.io/tinymind/examples/tflite_streaming_int8.html): a 1D CNN that detects a bearing fault in a machine's vibration, trained in Keras, converted to an int8 TensorFlow Lite model by TFLiteConverter, and run from two Rust modules that the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) generated from that one `.tflite` file (`tools/import_tflite/example_streaming.py` writes both).
+The `tflite_streaming_int8` example is a port of tinymind (C++)'s [TFLite streaming example](https://danmcleran.github.io/tinymind/examples/tflite_streaming_int8.html): a 1D CNN that detects a bearing fault in a machine's vibration, trained in Keras, converted to an int8 TensorFlow Lite model by TFLiteConverter, and run from two Rust modules that the [TFLite importer]({{ site.baseurl }}/import#importing-a-tensorflow-lite-model) generated from that one `.tflite` file (`tools/import_tflite/example_streaming.py` writes both).
 
 ## How it works
 
@@ -32,7 +33,7 @@ It writes the same files the C++ example writes, byte for byte, and exits with s
 
 ![Band energies of the test recording, the fault probability from step() against the fault's severity, and the RAM of forward() and step()]({{ site.baseurl }}/assets/plots/tflite_streaming_int8.png)
 
-All 1,536 outputs of `step` and of `forward` (768 windows, two outputs each) equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)). The model raises no alarm on the 269 healthy windows and flags 415 of the 499 faulty ones; the first alarm comes at 6.04 s (severity 1%), and the first alarm that holds for half a second at 8.16 s (severity 27%). `forward` needs a 512-byte window and an 896-byte arena; `step` a 16-byte frame, a 24-byte arena and 560 bytes of state. Both read the same 1,936 bytes of weights.
+All 1,536 outputs of `step` and of `forward` (768 windows, two outputs each) equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/import#which-tflite-micro-build)). The model raises no alarm on the 269 healthy windows and flags 415 of the 499 faulty ones; the first alarm comes at 6.04 s (severity 1%), and the first alarm that holds for half a second at 8.16 s (severity 27%). `forward` needs a 512-byte window and an 896-byte arena; `step` a 16-byte frame, a 24-byte arena and 560 bytes of state. Both read the same 1,936 bytes of weights.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 

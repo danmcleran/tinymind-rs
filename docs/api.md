@@ -1,7 +1,8 @@
 ---
 title: API reference
 layout: default
-nav_order: 36
+parent: Reference
+nav_order: 60.04
 ---
 
 # API reference

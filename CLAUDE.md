@@ -66,7 +66,7 @@ New detail goes in those files, not here. Keep this file short.
 
 Every ported example and layer is checked bit for bit against the C++ build at
 the tinymind commit in `TINYMIND_REF`. What is ported: the layout table below
-(README.md's "What is ported" is the public statement). Latest release: see
+(`docs/ported.md` is the public statement). Latest release: see
 Publishing above.
 
 ## Pull model: how work arrives here
@@ -147,6 +147,7 @@ cargo run --release --features std --example vibration_faults   # args: [out_dir
 cargo run --release --features std --example state_space_int8   # args: [--golden] [out_dir]
 cargo run --release --features std --example mixed_precision_mlp_int8_qformat   # args: [--golden] [out_dir]
 cargo run --release --features std --example transformer_encoder_int8   # also _stack_int8, _stack_softmax_int8, seq2seq_int8, seq2seq_softmax_int8, tiny_generate_int8; args: [--golden] [out_dir]
+cargo run --release --features std --example float_to_int8   # args: [out_dir] [data dir, default data/]; no C++ counterpart; docs/float-to-int8.md quotes its output
 cargo run --release --example onnx_digits_int8   # args: [out_dir] [test set, default data/optdigits.tes]; needs Rust 1.88
 cargo run --release --example onnx_digits_int8 -- --drift  # args: [out_dir] [train set] [test set]; TTA under sensor drift (~15 s; 8 min in debug)
 cargo run --release --example tflite_digits_int8 # args as onnx_digits_int8; exits 1 if any output differs from TFLite Micro's
@@ -270,6 +271,7 @@ The third column is the notes file in `.claude/rules/`.
 | `examples/vibration_faults.rs`, `examples/common/vibration_faults_driver.rs`, `tests/vibration_faults_golden.rs`; `tests/sweeps/faults_bench.rs`, `bench/src/faults.rs` | `examples/vibration_faults/vibration_faults.cpp`; `benchmarks/tier1_onboard` `IMG=faults` (v27.0) | `int8.md`, `bench.md` |
 | `examples/energy_efficiency.rs`, `examples/common/energy_driver.rs`, `data/ENB2012_data.csv` | `examples/energy_efficiency/energy_efficiency.cpp`, `ENB2012_data.csv` | `core.md` |
 | `examples/anomaly.rs`, `examples/common/anomaly_demo.rs`, `bench/src/anomaly.rs` | (none) | `core.md` |
+| `examples/float_to_int8.rs`, `examples/common/float_to_int8_model.rs`, `tests/float_to_int8_golden.rs`, `calibration::build_dense` | (none) | `int8.md` |
 | `src/tree.rs`, `bench/src/trees_compact.rs` | `cpp/qtree.hpp` (`QTreeNode`, `walkQTree`, `QDecisionTree`, `QGBDT`; `QTreeCompactEval`'s table as `QCompactTree`, packed by the tree importer) | `trees.md` |
 | `examples/gbdt_tabular_int8.rs`, `examples/common/gbdt_driver.rs` | `examples/gbdt_tabular_int8/gbdt_tabular_int8.cpp` | `trees.md` |
 | `src/int8/ssm.rs` (re-exported from `int8`), `examples/state_space_int8.rs`, `examples/common/state_space_driver.rs`, `tests/ssm_sweep.rs`, `scripts/cpp/ssm_sweep.cpp`, `tests/state_space_golden.rs` | `cpp/qssm.hpp` (`QStateSpace1D`, `QSelectiveStateSpace1D`), `buildQSSMParams`/`buildQSelectiveGateParams` in `cpp/include/qcalibration.hpp`, `examples/state_space_int8` | `int8.md` |
@@ -373,7 +375,8 @@ everything measured: `.claude/rules/bench.md`.
 
 A project users copy, so it depends on the published crate and nothing outside
 its directory. `src/model.rs` and `src/samples.rs` are generated
-(`scripts/starter-files.py --write`; `check-docs.sh` checks them). CI builds it
+(`scripts/starter-files.py --write`; `check-docs.sh` checks them), and so is
+`examples/float_to_int8/model.rs`, the second program's network. CI builds it
 on the published crate and on this tree. After a release that breaks the API
 (a minor bump before 1.0), move its `tinymind` version and lockfile. To run it on Dan's board:
 `STLINK=0667FF3833584B3043112826 cargo run --release` there; its README and
@@ -428,21 +431,24 @@ rendered output updates itself: docs.rs builds each crates.io release, and
 on every merge. The hand-written prose does not, so every PR that adds or changes
 public API, an example or a check updates, in the same PR:
 
-- `README.md` (what crates.io shows): Status, Quick start, the "What is ported"
-  table, "How equivalence is proven". Keep it to short sentences and tables (Dan,
+- `README.md` (what crates.io shows): Status, Quick start,
+  "How equivalence is proven"; the file-by-file table is `docs/ported.md`. Keep it to short sentences and tables (Dan,
   2026-12-30): what a suite covers goes in `tests/README.md`, an example's
   arguments and results in its source header and on its page.
 - `src/lib.rs` crate docs (the docs.rs front page) and the module docs of any
   module it touches.
-- The site: `docs/index.md` status table and quick start, `docs/equivalence.md`
+- The site: `docs/index.md` status table, the example's group page (`docs/train.md`,
+  `sensors.md`, `trained-models.md` or `int8-layers.md`: the README's table and the
+  command), `docs/equivalence.md`
   ("What is compared", "How it is checked"), the example's page (each example
   has one, with a plot from `scripts/plot-examples.py`), `docs/int8.md` for int8
   API, and `docs/bit-for-bit.md` when its "As of" version or its counts change.
 - `CHANGELOG.md` `[Unreleased]`.
 
 `scripts/check-docs.sh` (CI, `rust` job) catches the mechanical part: every
-example in both quick starts, the README table and on a site page; every public
-module in the README table and the crate docs; every test suite and tool named
+example in the README's quick start and table, on a group page and on a site page;
+a menu for every page; every public
+module in the table of docs/ported.md and the crate docs; every test suite and tool named
 in the README; site links; distinct `nav_order`; a CHANGELOG entry for the
 version and for every top-level public item added since the last tag; data
 attribution; lowercase project names; the `tinymind = "X.Y.Z"` lines in README.md

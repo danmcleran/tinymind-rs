@@ -2141,6 +2141,12 @@ for f in stdout.txt tflite_digits_int8.csv tflite_digits_int8_plan.csv tflite_di
     status=1
   fi
 done
+if cmp -s "$ROOT/data/digits_int8.tflite" "$TINYMIND_DIR/examples/tflite_digits_int8/models/digits_int8.tflite"; then
+  same "data/digits_int8.tflite (the model to try the importer on)"
+else
+  echo "DIFFERENT  data/digits_int8.tflite"
+  status=1
+fi
 mkdir -p "$TMP/tflite_digits/gen"
 TINYMIND_DIR="$TINYMIND_DIR" "$PYTHON" -I -B "$ROOT/tools/import_tflite/example_digits.py" "$TMP/tflite_digits/gen" >/dev/null
 for f in tflite_digits_model.rs tflite_digits_reference.rs; do

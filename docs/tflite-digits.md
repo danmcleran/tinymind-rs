@@ -1,7 +1,8 @@
 ---
 title: Digits from TensorFlow Lite
 layout: default
-nav_order: 24
+parent: Run a trained model
+nav_order: 30.02
 ---
 
 # Digits from TensorFlow Lite: TFLite Micro's outputs, bit for bit
@@ -11,7 +12,7 @@ The `tflite_digits_int8` example is a port of tinymind (C++)'s [TFLite digits ex
 ## How it works
 
 - The network: Conv 3x3 (8 filters) + ReLU, a residual block (depthwise Conv 3x3 + ReLU6, pointwise Conv 1x1, added back to its input), MaxPool 2x2, Conv 3x3 (16) + ReLU, global average pooling (which the converter writes as a MEAN), a dense layer to 10 logits, and a softmax.
-- The model is the `.tflite` file tinymind (C++)'s example commits. `tools/import_tflite/example_digits.py` turns it into a Rust module with the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model), a port of tinymind (C++)'s, which reads the flatbuffer with numpy alone (no TensorFlow) and derives every constant the way TFLite Micro's kernels derive it: requantizer multipliers, the fused ReLU and ReLU6 clamps, MEAN's multiplier with 1/area folded in.
+- The model is the `.tflite` file tinymind (C++)'s example commits. `tools/import_tflite/example_digits.py` turns it into a Rust module with the [TFLite importer]({{ site.baseurl }}/import#importing-a-tensorflow-lite-model), a port of tinymind (C++)'s, which reads the flatbuffer with numpy alone (no TensorFlow) and derives every constant the way TFLite Micro's kernels derive it: requantizer multipliers, the fused ReLU and ReLU6 clamps, MEAN's multiplier with 1/area folded in.
 - The module runs in one activation arena that the caller passes to `forward`. tinymind (C++)'s planner places each layer's output in it: the residual addition writes its sum over the first convolution's output, so the nine layers fit in 1,536 bytes, against 2,460 for a buffer per output. The weights take 1,520 bytes. The arena form of the importer needs Rust 1.88.
 - For each of the 1,797 test digits, the program maps the pixels onto the input grid, runs the model, and compares all 10 outputs with TFLite Micro's (from the C++ example's `reference.hpp`) and its class with the label and with the float Keras model's class.
 
@@ -33,7 +34,7 @@ It writes the same files the C++ example writes, byte for byte, and exits with s
 
 ![Arena plan and test confusion matrix of the model generated from the .tflite file]({{ site.baseurl }}/assets/plots/tflite_digits_int8.png)
 
-All 17,970 outputs equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)). The model reads 96.10% of the test digits correctly, as TFLite Micro and the float Keras model do, and gives the Keras model's class on 1,788 of 1,797 digits.
+All 17,970 outputs equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/import#which-tflite-micro-build)). The model reads 96.10% of the test digits correctly, as TFLite Micro and the float Keras model do, and gives the Keras model's class on 1,788 of 1,797 digits.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 

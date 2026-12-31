@@ -1,7 +1,7 @@
 ---
 title: On-board results
 layout: default
-nav_order: 34
+nav_order: 55
 ---
 
 # On-board results
@@ -72,7 +72,7 @@ On this core `target-cpu=cortex-m7` beats every other setting measured, the sche
 
 ## int8 MLP
 
-Cycles are the median of 33 warm inferences; code + weights excludes the harness and the test data; RAM is static data plus peak stack above the harness's own. Every tinymind (C++) and TFLM figure on this page is from tinymind (C++)'s `-O3` builds, from its results at commit `b082c67` (v26.2; the sensor-feature and fault-classifier figures at `d122c96`, v27.0, the autoencoder's at `e341404`, v28.0, the on-device training's at `49b64ea`, v29.0). Its TFLM is from 2026-10-12, when TFLM still [rounded twice by default]({{ site.baseurl }}/int8#which-tflite-micro-build). v26.2 re-measured every board after faster one-channel stem convolutions; since v26.1 its #388 had also sped up the portable dense, pointwise and strided depthwise kernels. The L031's training is at `-O2`, as tinymind (C++) measures it. Its summary reports list RAM as the larger of its `-O2` and `-O3` builds, so the RAM figures here are recomputed from the `-O3` raw results.
+Cycles are the median of 33 warm inferences; code + weights excludes the harness and the test data; RAM is static data plus peak stack above the harness's own. Every tinymind (C++) and TFLM figure on this page is from tinymind (C++)'s `-O3` builds, from its results at commit `b082c67` (v26.2; the sensor-feature and fault-classifier figures at `d122c96`, v27.0, the autoencoder's at `e341404`, v28.0, the on-device training's at `49b64ea`, v29.0). Its TFLM is from 2026-10-12, when TFLM still [rounded twice by default]({{ site.baseurl }}/import#which-tflite-micro-build). v26.2 re-measured every board after faster one-channel stem convolutions; since v26.1 its #388 had also sped up the portable dense, pointwise and strided depthwise kernels. The L031's training is at `-O2`, as tinymind (C++) measures it. Its summary reports list RAM as the larger of its `-O2` and `-O3` builds, so the RAM figures here are recomputed from the `-O3` raw results.
 
 **Cortex-M4F (F411, 360 test samples, 96.11% accuracy)**
 
@@ -311,7 +311,7 @@ ResNet-8 needs 24% less RAM in all (arena and stack) for 3.8% more cycles and 18
 
 ## Person detection, three arena plans
 
-TFLite Micro's person detection model (MobileNet v1, 96x96x1 input, 2 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) under the three arena plans of tinymind (C++) v26.0's person benchmark, one image each: the default plan, `overlap="all"`, and `row_stream=True`, which runs the first 12 layers as one row-streamed stage whose inner activations only ever exist as windows of rows. Every plan gives tinymind (C++)'s output hash on 4 seeded random inputs, on the F411 and the H753. RAM is static plus stack over the baseline image's, as tinymind (C++) counts it. C++ and TFLM figures are tinymind (C++)'s results at `b082c67` (v26.2).
+TFLite Micro's person detection model (MobileNet v1, 96x96x1 input, 2 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/import#importing-a-tensorflow-lite-model) under the three arena plans of tinymind (C++) v26.0's person benchmark, one image each: the default plan, `overlap="all"`, and `row_stream=True`, which runs the first 12 layers as one row-streamed stage whose inner activations only ever exist as windows of rows. Every plan gives tinymind (C++)'s output hash on 4 seeded random inputs, on the F411 and the H753. RAM is static plus stack over the baseline image's, as tinymind (C++) counts it. C++ and TFLM figures are tinymind (C++)'s results at `b082c67` (v26.2).
 
 | F411, 100 MHz | Median cycles | RAM |
 |---|---:|---:|
@@ -333,7 +333,7 @@ The Rust takes 6% more cycles than tinymind (C++)'s portable build on the F411 a
 
 ## MLPerf Tiny streaming wake word
 
-The MLPerf Tiny v1.3 streaming wake word reference model (a 1D DS-CNN over 30 frames of 40 log-mel values, 3 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) twice, as tinymind (C++)'s benchmark does: `forward` over the whole window, which the reference firmware reruns every 32 ms, and `step`, which takes one new frame per call and keeps the frames each layer still needs in its state. Timed as tinymind (C++)'s benchmark times it: `forward` on 8 windows of seeded quiet frames, `step` on each window's newest frame after an untimed replay of the frames before it. Both give tinymind (C++)'s output hash. Same caveats as above. C++ and TFLM figures are tinymind (C++)'s results at `d5311e3`.
+The MLPerf Tiny v1.3 streaming wake word reference model (a 1D DS-CNN over 30 frames of 40 log-mel values, 3 classes), imported from its int8 `.tflite` by the [TFLite importer]({{ site.baseurl }}/import#importing-a-tensorflow-lite-model) twice, as tinymind (C++)'s benchmark does: `forward` over the whole window, which the reference firmware reruns every 32 ms, and `step`, which takes one new frame per call and keeps the frames each layer still needs in its state. Timed as tinymind (C++)'s benchmark times it: `forward` on 8 windows of seeded quiet frames, `step` on each window's newest frame after an untimed replay of the frames before it. Both give tinymind (C++)'s output hash. Same caveats as above. C++ and TFLM figures are tinymind (C++)'s results at `d5311e3`.
 
 | F411, 100 MHz, cycles | `forward`, one window | `step`, one frame |
 |---|---:|---:|

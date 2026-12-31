@@ -23,15 +23,16 @@ status=0
 fail() { echo "check-docs: $*" >&2; status=1; }
 pages() { ls docs/*.md | grep -v '^docs/index.md$'; }
 
-# 1. Every example is in a table of the README's "Quick start" and in the site's
-#    quick start, has a row in the README's "What is ported" table, and is
+# 1. Every example is in a table of the README's "Quick start" and on one of the
+#    site's group pages, has a row in the table of docs/ported.md, and is
 #    explained on a site page.
 quick_start="$(awk '/^## /{p=0} /^## Quick start$/{p=1} p' README.md)"
 for f in examples/*.rs; do
   name="$(basename "$f" .rs)"
   grep -qF "| [\`$name\`](" <<<"$quick_start" || fail "README.md 'Quick start' has no table row for $name"
-  grep -q -- "--example $name\b" docs/index.md || fail "docs/index.md has no 'cargo run ... --example $name' line"
-  grep -q "examples/$name.rs" README.md || fail "README.md 'What is ported' has no row for examples/$name.rs"
+  grep -q -- "--example $name\b" docs/train.md docs/sensors.md docs/trained-models.md docs/int8-layers.md \
+    || fail "no group page (docs/train.md, sensors.md, trained-models.md, int8-layers.md) has a 'cargo run ... --example $name' line"
+  grep -q "examples/$name.rs" docs/ported.md || fail "docs/ported.md has no row for examples/$name.rs"
   grep -qw "$name" $(pages) || fail "no site page (docs/*.md other than index.md) mentions the $name example"
 done
 
@@ -50,6 +51,12 @@ done < <(grep -ohE '\{\{ site\.baseurl \}\}(/[^) "]*)' docs/*.md | sed -E 's/\{\
 # 3. Every page in the site nav has a distinct nav_order.
 dups="$(grep -h '^nav_order:' docs/*.md | sort | uniq -d)"
 [ -z "$dups" ] || fail "duplicate nav_order in docs/: $dups"
+#    A page's parent is the title of a page that has children: a page with any
+#    other parent is in no menu.
+while IFS= read -r parent; do
+  page="$(grep -lxF "title: $parent" docs/*.md || true)"
+  { [ -n "$page" ] && grep -qx 'has_children: true' $page; } || fail "docs/: no page with children is titled '$parent'"
+done < <(sed -n 's/^parent: //p' docs/*.md | sort -u)
 
 # 4. The CHANGELOG has an [Unreleased] section and an entry for the crate's
 #    current version.
@@ -65,10 +72,10 @@ for f in data/*; do
   grep -q "$base" data/README.md || fail "data/README.md does not mention $base"
 done
 
-# 6. Every public module is in the README's "What is ported" table and linked
+# 6. Every public module is in the table of docs/ported.md and linked
 #    from the crate docs (docs.rs's front page).
 for m in $(sed -n 's/^pub mod \([a-z0-9_]*\);/\1/p' src/lib.rs); do
-  grep -q "src/$m.rs" README.md || fail "README.md 'What is ported' has no row for src/$m.rs"
+  grep -q "src/$m.rs" docs/ported.md || fail "docs/ported.md has no row for src/$m.rs"
   # The module itself, or one of the items it defines, re-exported at the root.
   names="$m $(sed -nE 's/^pub (struct|enum|trait|type) ([A-Za-z0-9_]+).*/\2/p' "src/$m.rs" | tr '\n' ' ')"
   found=""
@@ -129,6 +136,19 @@ done
 # 13. The starter firmware's model and samples are the generated ones.
 python3 -I scripts/starter-files.py || fail "starter/nucleo-f411re/src is stale"
 
+# 14. The Rust on the tutorial page is the example's and the board program's, but for
+#     its indentation, so it cannot fall behind them.
+python3 -I - <<'EOF' || fail "docs/float-to-int8.md shows code that its programs do not have"
+import re
+squeeze = lambda text: re.sub(r"\n\s*", "\n", text).strip()
+sources = "".join(squeeze(open(path).read()) for path in (
+    "examples/float_to_int8.rs", "starter/nucleo-f411re/examples/float_to_int8/main.rs"))
+blocks = re.findall(r"```rust\n(.*?)```", open("docs/float-to-int8.md").read(), re.S)
+bad = [b for b in blocks if any(part and squeeze(part) not in sources for part in b.split("\n\n"))]
+print("\n".join(bad), end="")
+raise SystemExit(1 if bad or not blocks else 0)
+EOF
+
 # Release mode: the release PR must leave nothing pointing at the old version.
 if [ -n "$release" ]; then
   [ "$version" = "$release" ] || fail "Cargo.toml version is $version, not $release"
@@ -143,6 +163,9 @@ if [ -n "$release" ]; then
   for lock in Cargo.lock ci/panic-never/Cargo.lock ci/fuzz-diff/Cargo.lock bench/Cargo.lock; do
     grep -A1 '^name = "tinymind"$' "$lock" | grep -q "^version = \"$release\"$" \
       || fail "$lock does not pin tinymind $release (cargo update -p tinymind there)"
+  done
+  for note in $(grep -l "Until the next release" README.md docs/*.md src/*.rs src/*/*.rs || true); do
+    fail "$note still says 'Until the next release'"
   done
   grep -q "^As of $release:" docs/bit-for-bit.md || fail "docs/bit-for-bit.md is not 'As of $release:'"
   grep -q "$release" CLAUDE.md || fail "CLAUDE.md's release list does not mention $release"

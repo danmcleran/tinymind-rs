@@ -72,6 +72,10 @@ If several ST-LINK boards are plugged in, name this one's:
    value `x` becomes `x / INPUT_SCALE + INPUT_ZERO_POINT`, rounded, with both
    constants in `model.rs`. A PyTorch model that starts with a dense layer has no
    `Input` type: its input is a `[i8; model::NUM_INPUTS]`.
+   A network trained with the `tinymind` crate itself needs no importer:
+   [From a trained network to int8](https://danmcleran.github.io/tinymind-rs/float-to-int8)
+   shows the steps, and `cargo run --release --example float_to_int8` runs the result
+   on the board.
 3. Replace `samples.rs`, or read a sensor through
    [`stm32f4xx-hal`](https://docs.rs/stm32f4xx-hal), which already sets up the
    clock and the serial port here.
@@ -91,6 +95,7 @@ lines there. The network itself does not change.
 | `src/main.rs` | Sets up the board, runs the network, prints the results |
 | `src/model.rs` | The network, written by the TensorFlow Lite importer |
 | `src/samples.rs` | Ten test digits and TensorFlow Lite Micro's outputs for them |
+| `examples/float_to_int8/` | A second program and network: one trained with the `tinymind` crate |
 | `memory.x`, `build.rs` | The chip's memory, for the linker |
 | `flash.sh` | Flashes the board; `cargo run` calls it |
 

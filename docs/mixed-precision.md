@@ -1,7 +1,8 @@
 ---
 title: Mixed precision (int8 + Q8.8)
 layout: default
-nav_order: 21
+parent: Build with the int8 layers
+nav_order: 40.02
 ---
 
 # Mixed precision: int8 layers around a Q8.8 layer

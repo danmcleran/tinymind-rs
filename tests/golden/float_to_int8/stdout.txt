@@ -1,0 +1,8 @@
+3823 training images, 1797 test images
+
+network  correct  weights
+f32      95.94%   9472 bytes
+int8     95.88%   2368 bytes
+
+both read the same digit in 99.94% of the test images
+largest difference of an output for the right digit: 0.018 (one int8 step is 0.007)

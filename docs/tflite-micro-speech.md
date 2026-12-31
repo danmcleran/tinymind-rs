@@ -1,12 +1,13 @@
 ---
 title: micro_speech from TensorFlow Lite
 layout: default
-nav_order: 30
+parent: Run a trained model
+nav_order: 30.08
 ---
 
 # micro_speech from TensorFlow Lite: keyword spotting from raw audio, bit for bit
 
-The `tflite_micro_speech_int8` example is a port of tinymind (C++)'s [TFLite micro_speech example](https://danmcleran.github.io/tinymind/examples/tflite_micro_speech_int8.html): TensorFlow Lite for Microcontrollers' (TFLite Micro's) own micro_speech keyword spotter, from 16 kHz audio to "yes" or "no". Both halves come from TFLite Micro's `.tflite` files: the audio front end from its audio preprocessor model, through the audio front end importer (`tools/import_tflite/tinymind_import_frontend.py`), and the keyword model from `micro_speech_quantized.tflite`, through the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) (`tools/import_tflite/example_micro_speech.py` writes both modules).
+The `tflite_micro_speech_int8` example is a port of tinymind (C++)'s [TFLite micro_speech example](https://danmcleran.github.io/tinymind/examples/tflite_micro_speech_int8.html): TensorFlow Lite for Microcontrollers' (TFLite Micro's) own micro_speech keyword spotter, from 16 kHz audio to "yes" or "no". Both halves come from TFLite Micro's `.tflite` files: the audio front end from its audio preprocessor model, through the audio front end importer (`tools/import_tflite/tinymind_import_frontend.py`), and the keyword model from `micro_speech_quantized.tflite`, through the [TFLite importer]({{ site.baseurl }}/import#importing-a-tensorflow-lite-model) (`tools/import_tflite/example_micro_speech.py` writes both modules).
 
 ## How it works
 
@@ -31,7 +32,7 @@ It reads the recordings from this repository's `data/` (they are not in the publ
 
 ![The int8 features of the four recordings, and the four scores along the five-second stream]({{ site.baseurl }}/assets/plots/tflite_micro_speech_int8.png)
 
-Every feature and every score equals TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)): the four recordings (the features hashed, the scores compared) and all 101 windows of the stream. "yes" scores 0.996 for yes, "no" 0.945 for no, and the noise recording 0.969 for silence; the silent recording is the closest call, 0.336 for silence. Along the stream, "yes" takes over once the word is inside the scored second and "no" likewise, with "unknown" between them while the noise passes.
+Every feature and every score equals TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/import#which-tflite-micro-build)): the four recordings (the features hashed, the scores compared) and all 101 windows of the stream. "yes" scores 0.996 for yes, "no" 0.945 for no, and the noise recording 0.969 for silence; the silent recording is the closest call, 0.336 for silence. Along the stream, "yes" takes over once the word is inside the scored second and "no" likewise, with "unknown" between them while the noise passes.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 
