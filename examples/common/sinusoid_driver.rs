@@ -129,10 +129,11 @@ where
 pub fn run(out_dir: &Path, out: &mut impl Write) -> io::Result<()> {
     let mut init = GlibcRand::new(WEIGHT_INIT_SEED);
     let mut net = Lstm::<Value>::new(|| random_weight(&mut init));
-    net.set_learning_rate(Value::from_raw(6554)); // 0.1 in Q16.16
-    net.set_momentum_rate(Value::ZERO);
-    net.set_acceleration_rate(Value::ZERO);
-    net.set_gradient_clip(Some((Value::ZERO - Value::ONE, Value::ONE))); // GradientClipByValue
+    net.set_learning_rate(Value::from_raw(6554)).unwrap(); // 0.1 in Q16.16
+    net.set_momentum_rate(Value::ZERO).unwrap();
+    net.set_acceleration_rate(Value::ZERO).unwrap();
+    net.set_gradient_clip(Some((Value::ZERO - Value::ONE, Value::ONE)))
+        .unwrap(); // GradientClipByValue
     // The C++ seeds rand() here; nothing below draws from it.
 
     let samples: [Value; SAMPLES_PER_PERIOD] = core::array::from_fn(|i| to_q(true_sample(i, 0.0)));
@@ -214,9 +215,9 @@ where
     Tanh: tinymind::Activation<V>,
     Sigmoid: tinymind::Activation<V>,
 {
-    net.set_learning_rate(to_val(0.2));
-    net.set_momentum_rate(to_val(0.0));
-    net.set_acceleration_rate(to_val(0.0));
+    net.set_learning_rate(to_val(0.2)).unwrap();
+    net.set_momentum_rate(to_val(0.0)).unwrap();
+    net.set_acceleration_rate(to_val(0.0)).unwrap();
     let samples: [V; SAMPLES_PER_PERIOD] = core::array::from_fn(|i| to_val(true_sample(i, 0.0)));
     train(net, &samples, |_, _| {});
     evaluate(net, 0.0, to_val, to_real)
@@ -233,7 +234,9 @@ pub fn run_float(out_dir: &Path, out: &mut impl Write) -> io::Result<()> {
     )?;
     let mut rng = GlibcRand::new(RANDOM_SEED);
     let mut q_net = Lstm::<Value>::new(|| random_weight(&mut rng));
-    q_net.set_gradient_clip(Some((Value::ZERO - Value::ONE, Value::ONE)));
+    q_net
+        .set_gradient_clip(Some((Value::ZERO - Value::ONE, Value::ONE)))
+        .unwrap();
     let (q_one_step, q_free_run) = train_and_evaluate(&mut q_net, to_q, from_q);
 
     writeln!(out, "Training double LSTM on sinusoid...")?;

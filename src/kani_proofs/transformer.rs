@@ -5,7 +5,7 @@
 //! of bounds there).
 
 use crate::int8::{
-    QAdd, QEmbedding, QLayerNorm1D, QPositionalEncoding1D, Requantizer, inv_sqrt_q30,
+    QAdd, QEmbedding, QLayerNorm1D, QPositionalEncoding1D, Requantizer, UnknownToken, inv_sqrt_q30,
 };
 
 /// In range for every input, saturated at 0; the value itself is checked
@@ -59,8 +59,7 @@ fn layer_norm_never_panics() {
 }
 
 /// Any tokens (negative and past the table too) with or without a
-/// requantizer, of which every one is in the table exactly when `forward`
-/// says so, and a positional encoding with any adder.
+/// requantizer, of which `forward` names the first that is not in the table, and a positional encoding with any adder.
 #[kani::proof]
 #[kani::unwind(6)]
 fn embedding_and_positional_never_panic() {
@@ -75,8 +74,16 @@ fn embedding_and_positional_never_panic() {
     };
     let tokens: [i32; 3] = kani::any();
     let mut rows = [[0i8; 2]; 2];
-    let known = emb.forward(&tokens, &mut rows);
-    assert_eq!(known, tokens[..2].iter().all(|&t| t == 0 || t == 1));
+    let unknown = |position: usize| UnknownToken {
+        position,
+        token: tokens[position],
+    };
+    let expected = match [0, 1].map(|position| (0..2).contains(&tokens[position])) {
+        [true, true] => Ok(()),
+        [true, false] => Err(unknown(1)),
+        [false, _] => Err(unknown(0)),
+    };
+    assert_eq!(emb.forward(&tokens, &mut rows), expected);
 
     let pe = QPositionalEncoding1D {
         table: &table,

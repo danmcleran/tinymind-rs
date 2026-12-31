@@ -102,6 +102,7 @@ use crate::connection::{Connection, Neuron};
 use crate::network::argmax;
 use crate::optimizer::{Optimizer, Sgd, update_all};
 use crate::qformat::Scalar;
+use crate::setting::{self, SettingError};
 use crate::training::decay_weights;
 
 mod cells;
@@ -162,8 +163,8 @@ pub type LstmNetwork<V, H, O, const IN: usize, const HID: usize, const OUT: usiz
 ///     seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
 ///     Q::from_raw((seed >> 8) as i32 % 65_537 - 32_768) // [-0.5, 0.5]
 /// });
-/// nn.set_learning_rate(Q::ONE / Q::from_int(2));
-/// nn.set_gradient_clip(Some((Q::from_int(-1), Q::ONE)));
+/// nn.set_learning_rate(Q::ONE / Q::from_int(2))?;
+/// nn.set_gradient_clip(Some((Q::from_int(-1), Q::ONE)))?;
 /// let mut bits = 7u32;
 /// for _ in 0..20_000 {
 ///     bits = bits.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -180,6 +181,7 @@ pub type LstmNetwork<V, H, O, const IN: usize, const HID: usize, const OUT: usiz
 ///     let [output] = nn.feed_forward(&[Q::from_int(x), Q::from_int(y)]);
 ///     assert_eq!(output > Q::ONE / Q::from_int(2), x != y, "{x} ^ {y}");
 /// }
+/// # Ok::<(), tinymind::SettingError>(())
 /// ```
 pub type GruNetwork<V, O, const IN: usize, const HID: usize, const OUT: usize, Opt = Sgd> =
     RecurrentNetwork<V, Gru, O, IN, HID, OUT, GRU_GATES, Opt>;
@@ -214,8 +216,8 @@ pub type GruNetwork<V, O, const IN: usize, const HID: usize, const OUT: usize, O
 ///     seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
 ///     Q::from_raw((seed >> 8) as i32 % 65_537 - 32_768) // [-0.5, 0.5]
 /// });
-/// nn.set_learning_rate(Q::from_raw(6_553)); // 0.1
-/// nn.set_gradient_clip(Some((Q::from_int(-1), Q::ONE)));
+/// nn.set_learning_rate(Q::from_raw(6_553))?; // 0.1
+/// nn.set_gradient_clip(Some((Q::from_int(-1), Q::ONE)))?;
 /// let mut bits = 1u32;
 /// let mut next_bit = || {
 ///     bits = bits.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -240,6 +242,7 @@ pub type GruNetwork<V, O, const IN: usize, const HID: usize, const OUT: usize, O
 ///     previous = bit;
 /// }
 /// assert!(correct > 190, "{correct} of 200");
+/// # Ok::<(), tinymind::SettingError>(())
 /// ```
 pub type ElmanNetwork<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt = Sgd> =
     RecurrentNetwork<V, Elman<H>, O, IN, HID, OUT, 1, Opt>;

@@ -29,6 +29,7 @@
 
 use crate::connection::{Connection, clip_gradient, update_connection};
 use crate::qformat::{Scalar, Sqrt};
+use crate::setting::{self, SettingError};
 
 /// Stochastic gradient descent with momentum and acceleration (the default;
 /// C++ `NullOptimizerPolicy`). The rates are the network's
@@ -46,29 +47,37 @@ pub struct Sgd;
 macro_rules! training_settings {
     ($v:ty) => {
         /// Replace the learning rate (default `2^-2`, tinymind (C++)'s
-        /// `DefaultNetworkInitializer`).
-        pub fn set_learning_rate(&mut self, rate: $v) {
-            self.learning_rate = rate;
+        /// `DefaultNetworkInitializer`). One that is negative, infinite or a NaN is an error
+        /// and changes nothing.
+        pub fn set_learning_rate(&mut self, rate: $v) -> Result<(), SettingError> {
+            self.learning_rate = setting::at_least_zero(rate, SettingError::LearningRate)?;
+            Ok(())
         }
 
-        /// Replace the momentum rate (default `2^-1`).
-        pub fn set_momentum_rate(&mut self, rate: $v) {
-            self.momentum_rate = rate;
+        /// Replace the momentum rate (default `2^-1`). One outside `0..=1` is an error and
+        /// changes nothing.
+        pub fn set_momentum_rate(&mut self, rate: $v) -> Result<(), SettingError> {
+            self.momentum_rate = setting::in_unit_interval(rate, SettingError::MomentumRate)?;
+            Ok(())
         }
 
         /// Replace the acceleration rate, the weight on the delta weight from two
-        /// steps back (default `2^-4`).
-        pub fn set_acceleration_rate(&mut self, rate: $v) {
-            self.acceleration_rate = rate;
+        /// steps back (default `2^-4`). One outside `0..=1` is an error and changes nothing.
+        pub fn set_acceleration_rate(&mut self, rate: $v) -> Result<(), SettingError> {
+            self.acceleration_rate =
+                setting::in_unit_interval(rate, SettingError::AccelerationRate)?;
+            Ok(())
         }
 
         /// Clip each weight's and bias weight's gradient to `[min, max]` before
         /// the update, or `None` (the default) to leave gradients alone. C++
         /// `GradientClipByValue<ValueType, I, F>` is `Some((-b, b))` with `b =
         /// QValue(I, F)`, so the default `GradientClipByValue<ValueType>` is
-        /// `Some((-1.0, 1.0))`.
-        pub fn set_gradient_clip(&mut self, range: Option<($v, $v)>) {
-            self.gradient_clip = range;
+        /// `Some((-1.0, 1.0))`. A range that starts above its end, or has a NaN for an end,
+        /// is an error and changes nothing.
+        pub fn set_gradient_clip(&mut self, range: Option<($v, $v)>) -> Result<(), SettingError> {
+            self.gradient_clip = setting::clip(range)?;
+            Ok(())
         }
 
         /// The learning rate the next training step will use: the one set with
@@ -95,20 +104,46 @@ pub(crate) use training_settings;
 #[doc(alias = "AdamOptimizer")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Adam<V> {
-    /// Decay of the first moment.
-    pub beta1: V,
-    /// Decay of the second moment.
-    pub beta2: V,
-    /// Added to the root of the second moment.
-    pub epsilon: V,
+    beta1: V,
+    beta2: V,
+    epsilon: V,
     timestep: usize,
     /// `(beta1^t, beta2^t)`; `None` at step 0, where both are 1.
     powers: Option<(V, V)>,
 }
 
+impl<V: Scalar> Adam<V> {
+    /// Adam with these hyperparameters, at step 0: the decays of the first and the second
+    /// moment, and what is added to the root of the second one.
+    ///
+    /// An error unless both decays are at least 0 and below 1, and `epsilon` is finite and
+    /// above 0.
+    pub fn new(beta1: V, beta2: V, epsilon: V) -> Result<Self, SettingError> {
+        Ok(Self::at_step_0(
+            setting::share(beta1, SettingError::Beta1)?,
+            setting::share(beta2, SettingError::Beta2)?,
+            setting::above_zero(epsilon, SettingError::Epsilon)?,
+        ))
+    }
+
+    /// Decay of the first moment.
+    pub fn beta1(&self) -> V {
+        self.beta1
+    }
+
+    /// Decay of the second moment.
+    pub fn beta2(&self) -> V {
+        self.beta2
+    }
+
+    /// Added to the root of the second moment.
+    pub fn epsilon(&self) -> V {
+        self.epsilon
+    }
+}
+
 impl<V> Adam<V> {
-    /// Adam with these hyperparameters, at step 0.
-    pub const fn new(beta1: V, beta2: V, epsilon: V) -> Self {
+    const fn at_step_0(beta1: V, beta2: V, epsilon: V) -> Self {
         Self {
             beta1,
             beta2,
@@ -129,7 +164,7 @@ impl Default for Adam<crate::Q16_16> {
     /// 64881/65536, epsilon 2560/65536 (0.039).
     fn default() -> Self {
         use crate::Q16_16;
-        Self::new(
+        Self::at_step_0(
             Q16_16::from_raw(58_982),
             Q16_16::from_raw(64_881),
             Q16_16::from_raw(2_560),
@@ -142,7 +177,7 @@ impl Default for Adam<crate::Q8_8> {
     /// epsilon 160/256 (0.625).
     fn default() -> Self {
         use crate::Q8_8;
-        Self::new(
+        Self::at_step_0(
             Q8_8::from_raw(230),
             Q8_8::from_raw(253),
             Q8_8::from_raw(160),
@@ -162,16 +197,30 @@ impl Default for Adam<crate::Q8_8> {
 #[doc(alias = "RmsPropOptimizer")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RmsProp<V> {
-    /// Decay of the running mean of squared gradients.
-    pub decay: V,
-    /// Added to the root of that mean.
-    pub epsilon: V,
+    decay: V,
+    epsilon: V,
 }
 
-impl<V> RmsProp<V> {
-    /// RMSprop with these hyperparameters.
-    pub const fn new(decay: V, epsilon: V) -> Self {
-        Self { decay, epsilon }
+impl<V: Scalar> RmsProp<V> {
+    /// RMSprop with these hyperparameters: the decay of the running mean of squared
+    /// gradients, and what is added to the root of that mean.
+    ///
+    /// An error unless `decay` is at least 0 and below 1, and `epsilon` is finite and above 0.
+    pub fn new(decay: V, epsilon: V) -> Result<Self, SettingError> {
+        Ok(Self {
+            decay: setting::share(decay, SettingError::Decay)?,
+            epsilon: setting::above_zero(epsilon, SettingError::Epsilon)?,
+        })
+    }
+
+    /// Decay of the running mean of squared gradients.
+    pub fn decay(&self) -> V {
+        self.decay
+    }
+
+    /// Added to the root of that mean.
+    pub fn epsilon(&self) -> V {
+        self.epsilon
     }
 }
 
@@ -180,7 +229,10 @@ impl Default for RmsProp<crate::Q16_16> {
     /// (0.039).
     fn default() -> Self {
         use crate::Q16_16;
-        Self::new(Q16_16::from_raw(58_982), Q16_16::from_raw(2_560))
+        Self {
+            decay: Q16_16::from_raw(58_982),
+            epsilon: Q16_16::from_raw(2_560),
+        }
     }
 }
 
@@ -188,7 +240,10 @@ impl Default for RmsProp<crate::Q8_8> {
     /// tinymind (C++)'s Q8.8 defaults: decay 230/256, epsilon 160/256 (0.625).
     fn default() -> Self {
         use crate::Q8_8;
-        Self::new(Q8_8::from_raw(230), Q8_8::from_raw(160))
+        Self {
+            decay: Q8_8::from_raw(230),
+            epsilon: Q8_8::from_raw(160),
+        }
     }
 }
 
@@ -336,12 +391,9 @@ impl<V: Scalar + Sqrt> sealed::OptimizerImpl<V> for RmsProp<V> {
 #[cfg(any(feature = "std", feature = "libm"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdamFloat {
-    /// Decay of the first moment (C++ default 0.9).
-    pub beta1: f64,
-    /// Decay of the second moment (C++ default 0.999).
-    pub beta2: f64,
-    /// Added to the root of the second moment (C++ default 1e-8).
-    pub epsilon: f64,
+    beta1: f64,
+    beta2: f64,
+    epsilon: f64,
     timestep: usize,
     beta1_power: f64,
     beta2_power: f64,
@@ -351,14 +403,43 @@ pub struct AdamFloat {
 impl Default for AdamFloat {
     /// tinymind (C++)'s values: 0.9, 0.999, 1e-8.
     fn default() -> Self {
-        Self::new(0.9, 0.999, 1e-8)
+        Self::at_step_0(0.9, 0.999, 1e-8)
     }
 }
 
 #[cfg(any(feature = "std", feature = "libm"))]
 impl AdamFloat {
-    /// Adam with these hyperparameters, at step 0.
-    pub const fn new(beta1: f64, beta2: f64, epsilon: f64) -> Self {
+    /// Adam with these hyperparameters, at step 0: the decays of the first and the second
+    /// moment, and what is added to the root of the second one (0.9, 0.999 and 1e-8 in the
+    /// [`default`](Self::default)).
+    ///
+    /// An error unless both decays are at least 0 and below 1, and `epsilon` is finite and
+    /// above 0. An `epsilon` that an `f32` rounds to 0 or to infinity is refused too, since an
+    /// `f32` network computes with that.
+    pub fn new(beta1: f64, beta2: f64, epsilon: f64) -> Result<Self, SettingError> {
+        Ok(Self::at_step_0(
+            setting::share(beta1, SettingError::Beta1)?,
+            setting::share(beta2, SettingError::Beta2)?,
+            float_epsilon(epsilon)?,
+        ))
+    }
+
+    /// Decay of the first moment.
+    pub fn beta1(&self) -> f64 {
+        self.beta1
+    }
+
+    /// Decay of the second moment.
+    pub fn beta2(&self) -> f64 {
+        self.beta2
+    }
+
+    /// Added to the root of the second moment.
+    pub fn epsilon(&self) -> f64 {
+        self.epsilon
+    }
+
+    const fn at_step_0(beta1: f64, beta2: f64, epsilon: f64) -> Self {
         Self {
             beta1,
             beta2,
@@ -383,26 +464,52 @@ impl AdamFloat {
 #[cfg(any(feature = "std", feature = "libm"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RmsPropFloat {
-    /// Decay of the running mean of squared gradients (C++ default 0.9).
-    pub decay: f64,
-    /// Added to the root of that mean (C++ default 1e-8).
-    pub epsilon: f64,
+    decay: f64,
+    epsilon: f64,
 }
 
 #[cfg(any(feature = "std", feature = "libm"))]
 impl Default for RmsPropFloat {
     /// tinymind (C++)'s values: 0.9, 1e-8.
     fn default() -> Self {
-        Self::new(0.9, 1e-8)
+        Self {
+            decay: 0.9,
+            epsilon: 1e-8,
+        }
     }
 }
 
 #[cfg(any(feature = "std", feature = "libm"))]
 impl RmsPropFloat {
-    /// RMSprop with these hyperparameters.
-    pub const fn new(decay: f64, epsilon: f64) -> Self {
-        Self { decay, epsilon }
+    /// RMSprop with these hyperparameters: the decay of the running mean of squared
+    /// gradients, and what is added to the root of that mean (0.9 and 1e-8 in the
+    /// [`default`](Self::default)).
+    ///
+    /// An error unless `decay` is at least 0 and below 1, and `epsilon` is finite and above
+    /// 0. As in [`AdamFloat::new`], that has to hold for `epsilon` in `f32`.
+    pub fn new(decay: f64, epsilon: f64) -> Result<Self, SettingError> {
+        Ok(Self {
+            decay: setting::share(decay, SettingError::Decay)?,
+            epsilon: float_epsilon(epsilon)?,
+        })
     }
+
+    /// Decay of the running mean of squared gradients.
+    pub fn decay(&self) -> f64 {
+        self.decay
+    }
+
+    /// Added to the root of that mean.
+    pub fn epsilon(&self) -> f64 {
+        self.epsilon
+    }
+}
+
+/// `epsilon`, if it is finite and above 0 in `f32` too.
+#[cfg(any(feature = "std", feature = "libm"))]
+fn float_epsilon(epsilon: f64) -> Result<f64, SettingError> {
+    setting::above_zero(epsilon as f32, SettingError::Epsilon)?;
+    Ok(epsilon)
 }
 
 /// `sqrt(x)` in `f64`: the platform's with `std`, the `libm` crate's without.

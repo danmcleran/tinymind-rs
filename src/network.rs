@@ -76,13 +76,14 @@
 //!     seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
 //!     f64::from(seed >> 16) / 65_536.0 - 0.5
 //! });
-//! nn.set_learning_rate(0.05);
+//! nn.set_learning_rate(0.05)?;
 //! for step in 0..4000 {
 //!     let (a, b) = (f64::from(step % 7) / 7.0, f64::from(step % 5) / 5.0);
 //!     nn.feed_forward(&[a, b]);
 //!     nn.train(&[a - b]);
 //! }
 //! assert!((nn.feed_forward(&[0.8, 0.2])[0] - 0.6).abs() < 0.1);
+//! # Ok::<(), tinymind::SettingError>(())
 //! ```
 
 use core::fmt::{self, Debug, Formatter};
@@ -92,6 +93,7 @@ use crate::activation::Activation;
 use crate::connection::Connection;
 use crate::optimizer::{Optimizer, Sgd};
 use crate::qformat::Scalar;
+use crate::setting::{self, SettingError};
 use crate::training::decay_weights;
 
 /// A fully connected layer: `IN` inputs (plus a bias) to `OUT` neurons with

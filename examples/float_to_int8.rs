@@ -74,9 +74,9 @@ impl Int8Network {
 fn train(images: &[Image]) -> Network {
     let mut weights = GlibcRand::new(1);
     let mut network = Network::new(|| weights.next_i32() as f32 / i32::MAX as f32 * 0.4 - 0.2);
-    network.set_learning_rate(0.01);
-    network.set_momentum_rate(0.5);
-    network.set_acceleration_rate(0.0);
+    network.set_learning_rate(0.01).unwrap();
+    network.set_momentum_rate(0.5).unwrap();
+    network.set_acceleration_rate(0.0).unwrap();
 
     let mut order = GlibcRand::new(7);
     for _ in 0..TRAINING_STEPS {

@@ -46,7 +46,7 @@ where
         || from(unit(&mut weights) - 0.5),
         optimizer,
     );
-    network.set_learning_rate(from(learning_rate));
+    network.set_learning_rate(from(learning_rate)).unwrap();
     let mut points = GlibcRand::new(seed + 100);
     let mut point = || [(); 2].map(|()| 2.0 * unit(&mut points) - 1.0);
     for _ in 0..40_000 {

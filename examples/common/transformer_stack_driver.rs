@@ -448,8 +448,7 @@ pub fn run(
     let mut worst_err = 0.0f32;
     for (s, seq) in tokens.iter().enumerate() {
         let mut q_emb = [[0i8; E]; S];
-        let known = qembed.forward(seq, &mut q_emb);
-        assert!(known, "a token outside the vocabulary");
+        qembed.forward(seq, &mut q_emb).unwrap();
         let mut q_x = [[0i8; E]; S];
         qpos.forward(&q_emb, &mut q_x);
         for qb in &qblocks {

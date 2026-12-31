@@ -169,8 +169,8 @@ macro_rules! run_regression {
             || Q16_16::from_raw_i32(rng.next_i32() % (2 * half + 1) - half),
             $opt,
         );
-        nn.set_learning_rate(Q16_16::from_raw(one / 64));
-        nn.set_gradient_clip(Some($clip));
+        nn.set_learning_rate(Q16_16::from_raw(one / 64)).unwrap();
+        nn.set_gradient_clip(Some($clip)).unwrap();
         let mut lcg = Lcg($seed);
         let mut hash: u32 = 0x811C_9DC5;
         for step in 1..=$steps {
@@ -201,7 +201,7 @@ macro_rules! run_saturation {
         let mut nn = NeuralNetwork::<$layers>::new(|| {
             <$v>::from_raw_i32(rng.next_i32() % (2 * half + 1) - half)
         });
-        nn.set_learning_rate(<$v>::from_raw_i32(one / 64));
+        nn.set_learning_rate(<$v>::from_raw_i32(one / 64)).unwrap();
         let mut lcg = Lcg($seed);
         let mut hash: u32 = 0x811C_9DC5;
         for step in 1..=$steps {
@@ -233,7 +233,7 @@ macro_rules! run_adaptive {
             || <$v>::from_raw_i32(rng.next_i32() % (2 * half + 1) - half),
             $opt,
         );
-        nn.set_learning_rate(<$v>::from_raw_i32($lr));
+        nn.set_learning_rate(<$v>::from_raw_i32($lr)).unwrap();
         let mut lcg = Lcg($seed);
         let mut hash: u32 = 0x811C_9DC5;
         for step in 1..=$steps {
@@ -258,14 +258,14 @@ macro_rules! run_policies {
         let half = one / 2;
         let mut rng = GlibcRand::new($seed);
         let optimizer = Scheduled::new(
-            WeightDecay::new($opt, <$v>::from_raw_i32($lambda)),
-            StepDecay::new($interval, <$v>::from_raw_i32($factor)),
+            WeightDecay::new($opt, <$v>::from_raw_i32($lambda)).unwrap(),
+            StepDecay::new($interval, <$v>::from_raw_i32($factor)).unwrap(),
         );
         let mut nn = NeuralNetwork::<$layers, _>::with_optimizer(
             || <$v>::from_raw_i32(rng.next_i32() % (2 * half + 1) - half),
             optimizer,
         );
-        nn.set_learning_rate(<$v>::from_raw_i32($lr));
+        nn.set_learning_rate(<$v>::from_raw_i32($lr)).unwrap();
         let mut stopper = EarlyStopping::new(150);
         let (mut first_stop, mut stop_count) = (0, 0);
         let mut lcg = Lcg($seed);
@@ -393,9 +393,10 @@ fn deep_mlp_matches_cpp() {
         Q16_16::from_raw(58982),
         Q16_16::from_raw(65470),
         Q16_16::from_raw(16),
-    );
+    )
+    .unwrap();
     let rmsprop8 = RmsProp::<Q8_8>::default();
-    let rmsprop16 = RmsProp::new(Q16_16::from_raw(58982), Q16_16::from_raw(16));
+    let rmsprop16 = RmsProp::new(Q16_16::from_raw(58982), Q16_16::from_raw(16)).unwrap();
     run_adaptive!(
         out,
         "q8.8 2-4-4-1 adam",
@@ -626,7 +627,7 @@ fn one_hidden_adam(out: &mut String, adam: Adam<Q16_16>) {
         || Q16_16::from_raw(rng.next_i32() % (2 * half + 1) - half),
         adam,
     );
-    nn.set_learning_rate(Q16_16::from_raw(1 << 11));
+    nn.set_learning_rate(Q16_16::from_raw(1 << 11)).unwrap();
     let mut lcg = Lcg(12);
     let mut hash: u32 = 0x811C_9DC5;
     for step in 1..=2000 {
@@ -669,14 +670,15 @@ fn one_hidden_policies(out: &mut String) {
     let mut rng = GlibcRand::new(16);
     // Schedule outside, decay inside: the other nesting from run_policies!.
     let optimizer = WeightDecay::new(
-        Scheduled::new(Sgd, StepDecay::new(200, Q16_16::from_raw(62259))),
+        Scheduled::new(Sgd, StepDecay::new(200, Q16_16::from_raw(62259)).unwrap()),
         Q16_16::from_raw(1311),
-    );
+    )
+    .unwrap();
     let mut nn = MultilayerPerceptron::<Q16_16, Tanh, Sigmoid, 2, 4, 1, _>::with_optimizer(
         || Q16_16::from_raw(rng.next_i32() % (2 * half + 1) - half),
         optimizer,
     );
-    nn.set_learning_rate(Q16_16::from_raw(1 << 14));
+    nn.set_learning_rate(Q16_16::from_raw(1 << 14)).unwrap();
     let mut stopper = EarlyStopping::new(150);
     let (mut first_stop, mut stop_count) = (0, 0);
     let mut lcg = Lcg(16);

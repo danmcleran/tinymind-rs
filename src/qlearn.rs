@@ -70,7 +70,7 @@
 //! for cell in 0..3 {
 //!     assert_eq!(learner.take_action(cell), Some(1));
 //! }
-//! # Ok::<(), tinymind::qlearn::SettingError>(())
+//! # Ok::<(), tinymind::SettingError>(())
 //! ```
 //!
 //! # Deep Q-network
@@ -94,6 +94,9 @@ use crate::activation::Activation;
 use crate::network::{InferencePerceptron, MultilayerPerceptron};
 use crate::optimizer::{Optimizer, Sgd};
 use crate::qformat::Scalar;
+#[doc(no_inline)]
+pub use crate::setting::SettingError;
+use crate::setting::in_unit_interval;
 
 /// The world a [`QLearner`] acts in: tinymind (C++)'s environment (the
 /// `getValidActionsForState` an example environment defines, and its random
@@ -311,30 +314,6 @@ where
     }
 }
 
-/// A setting that a [`QLearner`] refuses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum SettingError {
-    /// The learning rate is not in `0..=1`.
-    LearningRate,
-    /// The discount factor is not in `0..=1`.
-    DiscountFactor,
-    /// The exploration percentage is above 100.
-    RandomActionPercent,
-}
-
-impl core::fmt::Display for SettingError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(match self {
-            Self::LearningRate => "the learning rate must be between 0 and 1",
-            Self::DiscountFactor => "the discount factor must be between 0 and 1",
-            Self::RandomActionPercent => "the exploration percentage must be at most 100",
-        })
-    }
-}
-
-impl core::error::Error for SettingError {}
-
 /// One step's outcome, reported to [`QLearner::update_from_experience`].
 #[doc(alias = "experience_t")]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -454,10 +433,7 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
 
     /// Sets the learning rate. One outside `0..=1` is an error and changes nothing.
     pub fn set_learning_rate(&mut self, rate: V) -> Result<(), SettingError> {
-        if !is_in_unit_interval(rate) {
-            return Err(SettingError::LearningRate);
-        }
-        self.learning_rate = rate;
+        self.learning_rate = in_unit_interval(rate, SettingError::LearningRate)?;
         Ok(())
     }
 
@@ -468,10 +444,7 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
 
     /// Sets the discount factor. One outside `0..=1` is an error and changes nothing.
     pub fn set_discount_factor(&mut self, factor: V) -> Result<(), SettingError> {
-        if !is_in_unit_interval(factor) {
-            return Err(SettingError::DiscountFactor);
-        }
-        self.discount_factor = factor;
+        self.discount_factor = in_unit_interval(factor, SettingError::DiscountFactor)?;
         Ok(())
     }
 
@@ -632,11 +605,6 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
             }
         }
     }
-}
-
-/// Whether a rate is usable. A NaN is not.
-fn is_in_unit_interval<V: Scalar>(value: V) -> bool {
-    V::ZERO <= value && value <= V::ONE
 }
 
 #[cfg(test)]

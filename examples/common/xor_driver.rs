@@ -121,10 +121,12 @@ where
     let mut nn = NeuralNetwork::<V>::new(|| V::random_weight(init_rng.next_i32()));
     let mut rng = GlibcRand::new(RANDOM_SEED);
     if let Some(lr) = learning_rate {
-        nn.set_learning_rate(V::from_f64_trunc(lr));
+        nn.set_learning_rate(V::from_f64_trunc(lr))
+            .map_err(io::Error::other)?;
     }
     if let Some(m) = momentum {
-        nn.set_momentum_rate(V::from_f64_trunc(m));
+        nn.set_momentum_rate(V::from_f64_trunc(m))
+            .map_err(io::Error::other)?;
     }
 
     let mut results = BufWriter::new(File::create(out_dir.join("nn_fixed_xor.txt"))?);

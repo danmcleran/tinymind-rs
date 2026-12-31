@@ -85,10 +85,11 @@ pub fn run(out_dir: &Path, data_path: &Path, stdout: &mut dyn Write) -> io::Resu
     // A modest learning rate, no momentum or acceleration, and gradients
     // clipped to [-1, 1] (C++ GradientClipByValue<ValueType>): a linear output's
     // unbounded gradient otherwise saturates Q16.16.
-    nn.set_learning_rate(to_q(0.02));
-    nn.set_momentum_rate(to_q(0.0));
-    nn.set_acceleration_rate(to_q(0.0));
-    nn.set_gradient_clip(Some((Q16_16::from_int(-1), Q16_16::ONE)));
+    nn.set_learning_rate(to_q(0.02)).unwrap();
+    nn.set_momentum_rate(to_q(0.0)).unwrap();
+    nn.set_acceleration_rate(to_q(0.0)).unwrap();
+    nn.set_gradient_clip(Some((Q16_16::from_int(-1), Q16_16::ONE)))
+        .unwrap();
 
     // ---- Training ----
     let mut loss_csv = BufWriter::new(File::create(out_dir.join("energy_loss.csv"))?);

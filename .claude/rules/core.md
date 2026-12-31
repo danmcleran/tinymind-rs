@@ -10,6 +10,7 @@ paths:
   - "src/network.rs"
   - "src/optimizer.rs"
   - "src/training.rs"
+  - "src/setting.rs"
   - "tests/scheduled_sampling.rs"
   - "scripts/cpp/scheduled_sampling.cpp"
   - "src/rand.rs"
@@ -113,6 +114,14 @@ Checks: `tests/output_error_sweep.rs` (golden from `scripts/cpp/output_error_swe
 ## `src/optimizer.rs`
 
 C++ source: `cpp/adam.hpp`, `cpp/rmsprop.hpp` (`SquareRootApproximation` -> `qformat::Sqrt`; `AdamOptimizerFloat`/`RmsPropOptimizerFloat` -> `AdamFloat`/`RmsPropFloat`, see Floating point below)
+
+**Settings are checked** (2026-12-31, breaking): `src/setting.rs` has the one `SettingError`
+and the checks. The networks' setters, `Adam`, `RmsProp`, their floating-point forms,
+`WeightDecay`, `StepDecay`, `QLearner` and the gates of `int8::uncertainty` use it. The C++
+takes any value. The hyperparameters are private with getters of the same names, so nobody
+can write one that `new` refuses. A learning rate above 1 is allowed in a network, not in a
+`QLearner`. `fuzz_heads.cpp` gives both sides the size of the rate that it reads, since this
+crate refuses one below 0.
 
 `RmsProp`'s default epsilon was one LSB until tinymind #475 (`b348f54`, 2026-12-30; found by
 the clean-slate review here) and did not learn in Q16.16 (36% to 78% where 96% is

@@ -181,9 +181,9 @@ fn run_with<V, L, O, const IN: usize, const OUT: usize>(
         opt,
     );
     // tinymind (C++)'s floating-point transfer-function bundle.
-    nn.set_learning_rate(V::from_f64(lr));
-    nn.set_momentum_rate(V::from_f64(0.5));
-    nn.set_acceleration_rate(V::from_f64(0.1));
+    nn.set_learning_rate(V::from_f64(lr)).unwrap();
+    nn.set_momentum_rate(V::from_f64(0.5)).unwrap();
+    nn.set_acceleration_rate(V::from_f64(0.1)).unwrap();
     let mut g = Lcg(seed);
     let mut hash = 0x811C_9DC5u32;
     for step in 1..=steps {
@@ -239,9 +239,9 @@ macro_rules! impl_recurrent {
             Opt: Optimizer<V>,
         {
             fn set_rates(&mut self, learning: V, momentum: V, acceleration: V) {
-                self.set_learning_rate(learning);
-                self.set_momentum_rate(momentum);
-                self.set_acceleration_rate(acceleration);
+                self.set_learning_rate(learning).unwrap();
+                self.set_momentum_rate(momentum).unwrap();
+                self.set_acceleration_rate(acceleration).unwrap();
             }
             fn reset_state(&mut self) {
                 $net::reset_state(self);

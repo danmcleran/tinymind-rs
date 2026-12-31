@@ -15,11 +15,11 @@ fn any_q8_8() -> Q8_8 {
 #[kani::unwind(6)]
 fn lstm_never_panics() {
     let mut nn = LstmNetwork::<Q8_8, Tanh, Sigmoid, 1, 1, 1>::new(any_q8_8);
-    nn.set_learning_rate(any_q8_8());
-    nn.set_momentum_rate(any_q8_8());
-    nn.set_acceleration_rate(any_q8_8());
+    let _ = nn.set_learning_rate(any_q8_8());
+    let _ = nn.set_momentum_rate(any_q8_8());
+    let _ = nn.set_acceleration_rate(any_q8_8());
     if kani::any() {
-        nn.set_gradient_clip(Some((any_q8_8(), any_q8_8())));
+        let _ = nn.set_gradient_clip(Some((any_q8_8(), any_q8_8())));
     }
     nn.feed_forward(&[any_q8_8()]);
     nn.train(&[any_q8_8()]);
@@ -38,11 +38,11 @@ where
     Sigmoid: crate::activation::Activation<V>,
 {
     let mut nn = ElmanNetwork::<V, Tanh, Sigmoid, 1, 1, 1>::new(any);
-    nn.set_learning_rate(any());
-    nn.set_momentum_rate(any());
-    nn.set_acceleration_rate(any());
+    let _ = nn.set_learning_rate(any());
+    let _ = nn.set_momentum_rate(any());
+    let _ = nn.set_acceleration_rate(any());
     if kani::any() {
-        nn.set_gradient_clip(Some((any(), any())));
+        let _ = nn.set_gradient_clip(Some((any(), any())));
     }
     nn.feed_forward(&[any()]);
     nn.train(&[any()]);
@@ -73,11 +73,11 @@ where
     Sigmoid: crate::activation::Activation<V>,
 {
     let mut nn = GruNetwork::<V, Sigmoid, 1, 1, 1>::new(any);
-    nn.set_learning_rate(any());
-    nn.set_momentum_rate(any());
-    nn.set_acceleration_rate(any());
+    let _ = nn.set_learning_rate(any());
+    let _ = nn.set_momentum_rate(any());
+    let _ = nn.set_acceleration_rate(any());
     if kani::any() {
-        nn.set_gradient_clip(Some((any(), any())));
+        let _ = nn.set_gradient_clip(Some((any(), any())));
     }
     nn.feed_forward(&[any()]);
     nn.train(&[any()]);

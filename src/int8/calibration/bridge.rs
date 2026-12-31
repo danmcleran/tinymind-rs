@@ -56,9 +56,11 @@ pub fn build_batch_norm_params<const C: usize>(
 /// `s = gamma / sqrt(variance + epsilon)` per filter, every weight of filter `f` becomes
 /// `w * s` and its bias `(b - mean) * s + beta`, all in `f32`. `weights` holds the `F`
 /// filters one after another (OHWI, the layout of the int8 convolutions), so its length
-/// must be a multiple of `F`; otherwise nothing changes and the result is `false`. Pass
-/// zero biases for a convolution without them. The folded float weights and biases are then
-/// quantized as any others.
+/// must be a multiple of `F`. Pass zero biases for a convolution without them. The folded
+/// float weights and biases are then quantized as any others.
+///
+/// An error for another length, and for a filter whose `s`, `mean` or `beta` is not finite;
+/// a negative variance gives such an `s`. Then nothing has changed.
 #[doc(alias = "foldBatchNorm")]
 pub fn fold_batch_norm<const F: usize>(
     weights: &mut [f32],
@@ -68,13 +70,22 @@ pub fn fold_batch_norm<const F: usize>(
     mean: &[f32; F],
     variance: &[f32; F],
     epsilon: f32,
-) -> bool {
-    let per_filter = match weights.len().checked_div(F) {
-        Some(n) if n * F == weights.len() => n,
-        _ => return false,
+) -> Result<(), CalibrationError> {
+    let length = weights.len();
+    let per_filter = match length.checked_div(F) {
+        Some(n) if n * F == length => n,
+        _ => {
+            let must_be = "a multiple of the number of filters";
+            let argument = "the number of weights";
+            return Err(CalibrationError::new(argument, length as f64, must_be));
+        }
     };
-    for f in 0..F {
-        let scale = batch_norm_scale(gamma[f], variance[f], epsilon);
+    let scales: [f32; F] =
+        core::array::from_fn(|f| batch_norm_scale(gamma[f], variance[f], epsilon));
+    check_finite("a filter's gamma / sqrt(variance + epsilon)", &scales)?;
+    check_finite("a filter's mean", mean)?;
+    check_finite("a filter's beta", beta)?;
+    for (f, &scale) in scales.iter().enumerate() {
         if let Some(filter) = weights.get_mut(f * per_filter..(f + 1) * per_filter) {
             for w in filter {
                 *w *= scale;
@@ -82,7 +93,7 @@ pub fn fold_batch_norm<const F: usize>(
         }
         biases[f] = (biases[f] - mean[f]) * scale + beta[f];
     }
-    true
+    Ok(())
 }
 
 /// Parameters of the integer bridge from an int8 `grid` into the Q

@@ -3,6 +3,28 @@
 //! [`int8`](super).
 
 use super::{QAdd, Requantizer};
+use core::fmt;
+
+/// A token that [`QEmbedding::forward`] found no row for: the first one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnknownToken {
+    /// Its position in the sequence.
+    pub position: usize,
+    /// The token.
+    pub token: i32,
+}
+
+impl fmt::Display for UnknownToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { position, token } = self;
+        write!(
+            f,
+            "token {token} at position {position} is not in the vocabulary"
+        )
+    }
+}
+
+impl core::error::Error for UnknownToken {}
 
 /// Token embedding lookup (C++ `QEmbedding<int8_t, int8_t, VOCAB, DIM>`): the
 /// first layer of a transformer, gathering one row of `table` per token id,
@@ -19,34 +41,35 @@ pub struct QEmbedding<'a, const VOCAB: usize, const DIM: usize> {
 
 impl<const VOCAB: usize, const DIM: usize> QEmbedding<'_, VOCAB, DIM> {
     /// Write the embedding of `tokens[t]` into `output[t]`, for as many
-    /// tokens as both slices hold, and return whether every one of them was
-    /// in `0..VOCAB`. One that is not names no row of the table: its output
-    /// row is filled with the code for 0 (the requantizer's zero point, or 0
-    /// without one), and the other tokens are looked up as usual.
+    /// tokens as both slices hold.
+    ///
+    /// A token outside `0..VOCAB` names no row of the table. Its output row is filled with
+    /// the code for 0 (the requantizer's zero point, or 0 without one), the other tokens
+    /// are looked up as usual, and the result is an error that names the first such token.
     ///
     /// ```
-    /// use tinymind::int8::QEmbedding;
+    /// use tinymind::int8::{QEmbedding, UnknownToken};
     ///
     /// let table = [[1i8, 2], [3, 4]];
     /// let embedding = QEmbedding { table: &table, requantizer: None };
     /// let mut rows = [[0i8; 2]; 3];
-    /// assert!(embedding.forward(&[1, 0, 1], &mut rows));
+    /// assert_eq!(embedding.forward(&[1, 0, 1], &mut rows), Ok(()));
     /// assert_eq!(rows, [[3, 4], [1, 2], [3, 4]]);
     /// // The vocabulary holds two tokens, so 2 is not one of them.
-    /// assert!(!embedding.forward(&[1, 2, 0], &mut rows));
-    /// assert_eq!(rows, [[3, 4], [0, 0], [1, 2]]);
+    /// let unknown = UnknownToken { position: 0, token: 2 }; // the first of the two
+    /// assert_eq!(embedding.forward(&[2, 1, -1], &mut rows), Err(unknown));
+    /// assert_eq!(rows, [[0, 0], [3, 4], [0, 0]]);
     /// ```
-    #[must_use = "`false` means that a token was not in the vocabulary"]
-    pub fn forward(&self, tokens: &[i32], output: &mut [[i8; DIM]]) -> bool {
+    pub fn forward(&self, tokens: &[i32], output: &mut [[i8; DIM]]) -> Result<(), UnknownToken> {
         let zero = self.requantizer.as_ref().map_or(0, |rq| rq.zero_point);
-        let mut known = true;
-        for (&token, out) in tokens.iter().zip(output.iter_mut()) {
+        let mut result = Ok(());
+        for (position, (&token, out)) in tokens.iter().zip(output.iter_mut()).enumerate() {
             let Some(row) = usize::try_from(token)
                 .ok()
                 .and_then(|id| self.table.get(id))
             else {
                 *out = [zero; DIM];
-                known = false;
+                result = result.and(Err(UnknownToken { position, token }));
                 continue;
             };
             match &self.requantizer {
@@ -58,7 +81,7 @@ impl<const VOCAB: usize, const DIM: usize> QEmbedding<'_, VOCAB, DIM> {
                 None => *out = *row,
             }
         }
-        known
+        result
     }
 }
 

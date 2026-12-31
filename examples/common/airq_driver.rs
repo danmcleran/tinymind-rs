@@ -61,9 +61,11 @@ pub fn run(
     let mut nn = Network::new(|| Q16_16::from_raw(init_rng.next_i32() % (2 * half + 1) - half));
     // GradientClipByValue<ValueType>: [-1, 1]. Momentum and acceleration keep
     // tinymind (C++)'s defaults.
-    nn.set_gradient_clip(Some((Q16_16::from_int(-1), Q16_16::ONE)));
+    nn.set_gradient_clip(Some((Q16_16::from_int(-1), Q16_16::ONE)))
+        .unwrap();
     let mut rng = GlibcRand::new(RANDOM_SEED);
-    nn.set_learning_rate(to_q(learning_rate));
+    nn.set_learning_rate(to_q(learning_rate))
+        .map_err(io::Error::other)?;
 
     let raw = match load_real_series(data_path) {
         Some(raw) => {

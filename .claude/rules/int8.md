@@ -139,7 +139,8 @@ older forms):
   build with -128 to 127 and set inverted bounds on the result, on both sides.
 - The attention layers have no `q_zero_point` and so on: the requantizer has it. The C++ has
   both, and the sweep's C++ gives them the same value.
-- `QStreamingQuantile::new` and `QAbstentionGate::new` return an `Option` (C++ `init` -> bool).
+- `QStreamingQuantile::new` and `QAbstentionGate::new` return a `Result` with a `SettingError`
+  (C++ `init` -> bool), and `QEmbedding::forward` one with the first `UnknownToken`.
 - Test outputs start from 0x55, not 0, so a layer that reads its output fails its golden.
   Zeros only where a layer leaves some elements alone (`QConcatSlice`, unused token rows).
 - After a change of what an importer writes, `scripts/regenerate-models.sh` rewrites every
@@ -1875,9 +1876,9 @@ n). Float bridges (core only): `affine_quantize` multiplies by `1/scale`
 `saturate_raw`. fp16/bf16 bridges not ported (no f16 type on stable).
 Builders (std): `build_batch_norm_params` (ratio in f64 from f32 scale,
 offset `beta - s*mean` in f32, bias `lround(f64(offset)/f64(out))`),
-`fold_batch_norm(&mut weights, &mut biases, ..) -> bool` (false when the
-weights are not a multiple of the filters; C++ takes a nullable bias, here
-zeros), the two bridge builders (ratio `f64(scale) * 2^FRAC`, and its
+`fold_batch_norm(&mut weights, &mut biases, ..)` (an error, and nothing changed, when the
+weights are not a multiple of the filters or a filter's scale, mean or beta is not finite,
+which the C++ takes; C++ takes a nullable bias, here zeros), the two bridge builders (ratio `f64(scale) * 2^FRAC`, and its
 reciprocal). Checked by `tests/bridge_sweep.rs` (golden
 `scripts/cpp/bridge_sweep.cpp`, seed 0xB71D6E01, 364 lines, ASan+UBSan
 identical, -O1 = -O3; one LCG draw per statement via `shiftedRange`,

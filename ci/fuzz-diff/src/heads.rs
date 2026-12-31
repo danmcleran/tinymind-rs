@@ -434,7 +434,7 @@ fn schedule<V: QRaw, const INTERVAL: u32, const FACTOR: i32, const PATIENCE: u32
         Mode::Wide => (r.u32(), r.u32()),
     };
     let factor = V::from_raw_i32(FACTOR);
-    let mut decay = StepDecay::new(interval, factor);
+    let mut decay = StepDecay::new(interval, factor).unwrap();
     let mut stopper = EarlyStopping::new(patience);
     for _ in 0..r.u8() % 64 {
         match r.u8() % 4 {
@@ -449,7 +449,7 @@ fn schedule<V: QRaw, const INTERVAL: u32, const FACTOR: i32, const PATIENCE: u32
             _ => {
                 // C++ initialize(rate): the rate is read and not used.
                 V::read(r, false);
-                decay = StepDecay::new(interval, factor);
+                decay = StepDecay::new(interval, factor).unwrap();
             }
         }
     }
@@ -511,14 +511,16 @@ macro_rules! mlp {
                 return;
             }
             let optimizer = Scheduled::new(
-                WeightDecay::new($opt, <$v>::from_raw_i32($lambda)),
-                StepDecay::new($interval, <$v>::from_raw_i32($factor)),
+                WeightDecay::new($opt, <$v>::from_raw_i32($lambda)).unwrap(),
+                StepDecay::new($interval, <$v>::from_raw_i32($factor)).unwrap(),
             );
             let mut nn = NeuralNetwork::<$layers, _>::with_optimizer(
                 || <$v as Val>::read(r, false),
                 optimizer,
             );
-            nn.set_learning_rate(<$v as Val>::read(r, false));
+            // This crate refuses a rate below 0: its size, and 0 for the lowest value.
+            let rate = <$v as Val>::read(r, false).raw().checked_abs().unwrap_or(0);
+            nn.set_learning_rate(<$v>::from_raw(rate)).unwrap();
             for _ in 0..r.u8() % 6 + 1 {
                 let x: [$v; $in] = read_values(r, false);
                 let t: [$v; $out] = read_values(r, false);
@@ -558,6 +560,7 @@ fn adam16() -> Adam<Q16_16> {
         Q16_16::from_raw(65470),
         Q16_16::from_raw(16),
     )
+    .unwrap()
 }
 
 // L2WeightDecay<Q8>'s default lambda is 1/1000 of one, raw 1.
@@ -593,7 +596,7 @@ mlp!(
     1,
     Xor16,
     [0, 1, 2],
-    RmsProp::new(Q16_16::from_raw(58982), Q16_16::from_raw(16)),
+    RmsProp::new(Q16_16::from_raw(58982), Q16_16::from_raw(16)).unwrap(),
     655,
     4,
     52429
@@ -630,7 +633,7 @@ const CONFIGS: &[Config] = &[
     //         V   INTERVAL FACTOR (raw) PATIENCE
     schedule::<Q16_16, 3, 52429, 3>,
     schedule::<Q8_8, 2, 192, 0>,
-    schedule::<Q16_16, 0, { (1 << 16) + 6554 }, 5>,
+    schedule::<Q16_16, 0, 6554, 5>,
     schedule::<Q16_16, 1, 58982, 1>,
     schedule::<Q8_8, 1000, 230, 100>,
     //         V  PATIENCE

@@ -435,7 +435,7 @@ pub use conv_general::{QConv2DGeneral, QConvTranspose2D};
 pub use cross_attention::{
     QCrossAttention1D, QCrossAttentionScratch, QCrossAttentionSoftmax1D, QCrossSoftmaxScratch,
 };
-pub use embedding::{QEmbedding, QPositionalEncoding1D};
+pub use embedding::{QEmbedding, QPositionalEncoding1D, UnknownToken};
 pub use features::{
     BandTable, QBandEnergies, QSpectralSummary, QTimeStats, QTimeStatsResult, bands_from_edges,
 };

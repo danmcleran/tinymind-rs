@@ -58,14 +58,14 @@ fn gates_stay_in_range() {
     assert!(hist.conformal_threshold(kani::any()) <= 4);
 
     let max_score: u32 = kani::any();
-    if let Some(mut q) = QStreamingQuantile::new(kani::any(), kani::any(), kani::any(), max_score) {
+    if let Ok(mut q) = QStreamingQuantile::new(kani::any(), kani::any(), kani::any(), max_score) {
         q.update(kani::any());
         q.update(kani::any());
         assert!(q.estimate_q8() >= 0);
         assert!(q.threshold() <= max_score);
     }
 
-    if let Some(mut gate) = QAbstentionGate::new(kani::any(), kani::any(), kani::any()) {
+    if let Ok(mut gate) = QAbstentionGate::new(kani::any(), kani::any(), kani::any()) {
         let _ = gate.abstain(kani::any());
         let _ = gate.abstain(kani::any());
         assert!(gate.rate_q16() <= 65536);
