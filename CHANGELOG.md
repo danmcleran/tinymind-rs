@@ -23,6 +23,9 @@ break the API).
   the separate Rattle proofs cover now: also that every layer's `forward` and every
   training step of a network or head returns without a panic, under stated
   conditions.
+- The docs of `RmsProp` say to set a larger epsilon than its default in fixed
+  point, with a value that works: with the default, `Q16_16` networks learned
+  little or nothing in our tests. The default itself has not changed.
 
 ## [0.8.0] - 2026-12-30
 

@@ -65,7 +65,7 @@ The C++ library is checked with sanitizers, fuzzing and CBMC proofs. The Rust po
 
 But "no undefined behaviour" is not "no crash". On a microcontroller, a panic is a crash, and safe Rust panics readily: an out-of-bounds index, an `unwrap`, `clamp` with `min > max`, arithmetic overflow in a debug build.
 
-So the crate has a second guarantee, checked at link time. CI builds a `no_std` Cortex-M firmware image that calls every public function with opaque inputs, and whose panic handler calls a function that does not exist. If any panic path survives optimisation, the image fails to link. It is built for Cortex-M0+ and Cortex-M4F at three optimisation levels.
+So the crate has a second guarantee, checked at link time. CI builds a `no_std` Cortex-M firmware image that calls every public function that runs on a device with opaque inputs, and whose panic handler calls a function that does not exist. If any panic path survives optimisation, the image fails to link. It is built for Cortex-M0+ and Cortex-M4F at three optimisation levels.
 
 Keeping that gate green changed the API in small ways:
 
