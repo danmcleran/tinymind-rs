@@ -4,8 +4,9 @@
   python3 -I scripts/starter-files.py           check that they are current
   python3 -I scripts/starter-files.py --write   write them
 
-model.rs is examples/common/tflite_digits_model.rs, the TFLite importer's
-output, unchanged. samples.rs holds the first test digit of each class from
+src/model.rs is examples/common/tflite_digits_model.rs, the TFLite importer's
+output, unchanged, and examples/float_to_int8/model.rs is what the crate's
+float_to_int8 example writes. samples.rs holds the first test digit of each class from
 data/optdigits.tes, the input grid and TensorFlow Lite Micro's outputs for
 those digits (both from examples/common/tflite_digits_reference.rs).
 scripts/check-docs.sh runs the check.
@@ -17,7 +18,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMMON = os.path.join(ROOT, "examples", "common")
-OUT = os.path.join(ROOT, "starter", "nucleo-f411re", "src")
+OUT = os.path.join(ROOT, "starter", "nucleo-f411re")
 
 
 def read(path):
@@ -91,7 +92,9 @@ pub static SAMPLES: [Sample; 10] = [
 
 
 def main():
-    files = {"model.rs": read(os.path.join(COMMON, "tflite_digits_model.rs")), "samples.rs": samples()}
+    files = {"src/model.rs": read(os.path.join(COMMON, "tflite_digits_model.rs")),
+             "src/samples.rs": samples(),
+             "examples/float_to_int8/model.rs": read(os.path.join(COMMON, "float_to_int8_model.rs"))}
     stale = 0
     for name, text in files.items():
         path = os.path.join(OUT, name)

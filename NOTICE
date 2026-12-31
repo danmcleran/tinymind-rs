@@ -81,6 +81,11 @@ this crate's MIT license.
 
 ---
 
+data/digits_int8.tflite is the model of tinymind's examples/tflite_digits_int8
+(its models/digits_int8.tflite, byte for byte). It is tinymind's (MIT, the notice
+above); it was trained on the Optical Recognition of Handwritten Digits dataset
+(CC BY 4.0, see above).
+
 data/digits_int8.bin and data/digits_qat_int8.bin are the weight blobs of
 tinymind's examples/onnx_digits_int8 (its models/digits_int8.bin and
 models/digits_qat_int8.bin, byte for byte): the trained int8 weights of that

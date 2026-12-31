@@ -9,7 +9,7 @@ nav_order: 30.06
 
 The `tflite_autoencoder_digits_int8` example is a port of tinymind (C++)'s [autoencoder example](https://github.com/danmcleran/tinymind/tree/master/examples/tflite_autoencoder_digits_int8): anomaly detection with an int8 neural network. The network learns to copy normal images, here the handwritten digits 0 to 4, through a layer of eight values. It has never learned to copy anything else, so the distance between an image and its copy is an anomaly score. Training needs no example of an anomaly.
 
-The model was trained offline in Keras, converted to an int8 TensorFlow Lite model by TFLiteConverter, and runs from a Rust module that the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) generated from that `.tflite` file with `reconstruction=True` (`tools/import_tflite/example_autoencoder.py`). The [anomaly detection example]({{ site.baseurl }}/anomaly) is the other way round: its small fixed-point autoencoder is trained on the microcontroller itself.
+The model was trained offline in Keras, converted to an int8 TensorFlow Lite model by TFLiteConverter, and runs from a Rust module that the [TFLite importer]({{ site.baseurl }}/import#importing-a-tensorflow-lite-model) generated from that `.tflite` file with `reconstruction=True` (`tools/import_tflite/example_autoencoder.py`). The [anomaly detection example]({{ site.baseurl }}/anomaly) is the other way round: its small fixed-point autoencoder is trained on the microcontroller itself.
 
 ## How it works
 
@@ -47,7 +47,7 @@ It writes the same files the C++ example writes, byte for byte, and exits with s
 
 ![Three images of each set beside the model's copies, the score distributions with the alarm threshold, the AUROC of the three detectors, and the alarm rate over a stream]({{ site.baseurl }}/assets/plots/tflite_autoencoder_digits_int8.png)
 
-The outputs of all 4,500 images equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)). AUROC is the chance that an anomaly scores above a normal image:
+The outputs of all 4,500 images equal TFLite Micro's (TFLite Micro [built with double rounding]({{ site.baseurl }}/import#which-tflite-micro-build)). AUROC is the chance that an anomaly scores above a normal image:
 
 | AUROC | unseen digit | lost columns | inverted patch | pixel noise |
 |---|---:|---:|---:|---:|

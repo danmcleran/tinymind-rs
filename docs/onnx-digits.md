@@ -12,7 +12,7 @@ The `onnx_digits_int8` example is a port of tinymind (C++)'s [ONNX digits exampl
 ## How it works
 
 - The network: Conv 3x3 (8 filters) + ReLU, Conv 3x3 + ReLU added to its input (a residual connection), MaxPool 2x2, depthwise Conv 3x3 + ReLU, pointwise Conv (16) + ReLU, and a dense layer to 10 logits.
-- The models are the `.onnx` files tinymind (C++)'s example commits. `tools/import_onnx/example_digits.py` turns them into five Rust modules with the [ONNX importer]({{ site.baseurl }}/int8#importing-an-onnx-model):
+- The models are the `.onnx` files tinymind (C++)'s example commits. `tools/import_onnx/example_digits.py` turns them into five Rust modules with the [ONNX importer]({{ site.baseurl }}/import#importing-an-onnx-model):
   - **int8**: the model as ONNX Runtime quantized it (3,408 weight bytes);
   - **int4**: the model fine-tuned with int4 quantization-aware training, every weight layer on packed per-channel int4 weights (1,704 weight bytes);
   - **palettized**: the int8 model with every weight layer on palettized weights, each output channel's int8 weights clustered after training into at most 8 values, stored as 3-bit indices into a per-channel table (TFLite Micro's LUT compression); no retraining, the int8 model's biases and requantizers (1,678 weight bytes: 1,278 of indices, 400 of tables);

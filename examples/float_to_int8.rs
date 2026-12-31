@@ -108,24 +108,14 @@ fn to_int8(network: &mut Network, images: &[Image]) -> Option<Int8Network> {
     let (input, hidden, output) = (grid(&input)?, grid(&hidden)?, grid(&output)?);
 
     let (first, second) = network.layers();
+    let (weights, biases) = (first.weights(), first.bias_weights());
+    // A ReLU gives nothing below zero, which is `hidden.1` on the output's grid.
+    let hidden_layer = build_dense(&weights, &biases, input, hidden, hidden.1, 127)?;
+    let (weights, biases) = (second.weights(), second.bias_weights());
+    let output_layer = build_dense(&weights, &biases, hidden, output, -128, 127)?;
     Some(Int8Network {
-        // The hidden layer's ReLU: no output below the grid's zero.
-        hidden: build_dense(
-            &first.weights(),
-            &first.bias_weights(),
-            input,
-            hidden,
-            hidden.1,
-            127,
-        )?,
-        output: build_dense(
-            &second.weights(),
-            &second.bias_weights(),
-            hidden,
-            output,
-            -128,
-            127,
-        )?,
+        hidden: hidden_layer,
+        output: output_layer,
         input_grid: input,
         output_grid: output,
     })
@@ -134,31 +124,6 @@ fn to_int8(network: &mut Network, images: &[Image]) -> Option<Int8Network> {
 /// The index of the largest value, the first one of equals.
 fn largest<T: PartialOrd>(values: &[T; DIGITS]) -> usize {
     (1..DIGITS).fold(0, |best, i| if values[i] > values[best] { i } else { best })
-}
-
-/// One layer as Rust source.
-fn layer_source<const IN: usize, const OUT: usize>(
-    name: &str,
-    layer: &DenseParams<IN, OUT>,
-) -> String {
-    let mut s = String::new();
-    let _ = writeln!(s, "\n#[rustfmt::skip]");
-    let _ = writeln!(
-        s,
-        "static {name}: QDensePerChannel<'static, {IN}, {OUT}> = QDensePerChannel {{"
-    );
-    let _ = writeln!(s, "    weights: &[");
-    for row in &layer.weights {
-        let _ = writeln!(s, "        {row:?},");
-    }
-    let _ = writeln!(s, "    ],\n    biases: Some(&{:?}),", layer.biases);
-    let _ = writeln!(s, "    input_zero_point: {},", layer.input_zero_point);
-    let _ = writeln!(s, "    requantizers: &[");
-    for requantizer in &layer.requantizers {
-        let _ = writeln!(s, "        {requantizer:?},");
-    }
-    let _ = writeln!(s, "    ],\n}};");
-    s
 }
 
 /// Step 4: the network as a module.
@@ -183,8 +148,8 @@ pub const OUTPUT_ZERO_POINT: i8 = {};
 ",
         network.input_grid.0, network.input_grid.1, network.output_grid.0, network.output_grid.1
     );
-    s += &layer_source("HIDDEN", &network.hidden);
-    s += &layer_source("OUTPUT", &network.output);
+    s = s + "\n" + &network.hidden.rust_source("HIDDEN");
+    s = s + "\n" + &network.output.rust_source("OUTPUT");
     s += "
 /// Run the network.
 pub fn forward(input: &Input) -> Output {

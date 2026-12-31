@@ -28,6 +28,11 @@
   copy of tinymind (C++)'s `examples/energy_efficiency/ENB2012_data.csv` (CRLF line
   endings, kept by `.gitattributes`), which the `energy_efficiency` example
   reads; `scripts/compare-with-cpp.sh` checks that the two copies still match.
+- `digits_int8.tflite`: a small model to try the TensorFlow Lite importer on, the one of
+  the `tflite_digits_int8` example. It is a byte-for-byte copy of tinymind (C++)'s
+  `examples/tflite_digits_int8/models/digits_int8.tflite` (MIT; see `NOTICE`), trained
+  on the digits dataset above; `scripts/compare-with-cpp.sh` checks that the two copies
+  still match. Left out of the published crate.
 - `digits_int8.bin`, `digits_qat_int8.bin`: the weight blobs of tinymind (C++)'s
   `examples/onnx_digits_int8` (its `models/*.bin`): the trained weights of that
   example's int8 and QAT models in tinymind (C++)'s weight-blob format, which the

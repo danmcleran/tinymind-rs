@@ -9,7 +9,7 @@ nav_order: 30.07
 
 The `tflite_eegnet_int8` example is a port of tinymind (C++)'s [EEGNet example](https://github.com/danmcleran/tinymind/tree/master/examples/tflite_eegnet_int8). EEGNet is a small convolutional network for EEG, the electrical activity of the brain measured on the scalp. This one reads 2 seconds of it from 38 electrodes and says which of four things the person was doing: imagining moving the left fist, the right fist or both feet, or resting. That is a standard benchmark for brain-computer interfaces (BCI).
 
-The network was trained offline in Keras on recordings of 84 of the dataset's people (21 others were kept for testing), converted to int8 TensorFlow Lite models by TFLiteConverter, and runs from Rust modules that the [TFLite importer]({{ site.baseurl }}/int8#importing-a-tensorflow-lite-model) generated from those `.tflite` files (`tools/import_tflite/example_eegnet.py`).
+The network was trained offline in Keras on recordings of 84 of the dataset's people (21 others were kept for testing), converted to int8 TensorFlow Lite models by TFLiteConverter, and runs from Rust modules that the [TFLite importer]({{ site.baseurl }}/import#importing-a-tensorflow-lite-model) generated from those `.tflite` files (`tools/import_tflite/example_eegnet.py`).
 
 This is a benchmark task from the research literature. It is not a usable brain-computer interface, and it is not a medical device: it is wrong on about two trials in five from people it was not trained on.
 
@@ -44,7 +44,7 @@ It runs both models on 20 trials, the first of each class for five people, and e
 
 ![The EEG of one trial, the scores of the 20 trials, and the memory of the two layer orders]({{ site.baseurl }}/assets/plots/tflite_eegnet_int8.png)
 
-All 160 outputs equal TFLite Micro's ([built with double rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)). The two orders name the same class for 18 of the 20 trials.
+All 160 outputs equal TFLite Micro's ([built with double rounding]({{ site.baseurl }}/import#which-tflite-micro-build)). The two orders name the same class for 18 of the 20 trials.
 
 20 trials say little about accuracy. `--test-set FILE` runs a larger set from a file that tinymind (C++)'s `train.py` writes, which is not in either repository. On the 1,764 test trials of the committed models, from 21 people the network was not trained on, all 14,112 outputs equal TFLite Micro's, and the port gets the same accuracy as the C++:
 

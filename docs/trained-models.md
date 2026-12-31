@@ -14,10 +14,10 @@ These examples run models trained elsewhere, or with this crate, in integer arit
 |---|---|---|
 | [`float_to_int8`]({{ site.baseurl }}/float-to-int8) | A digit classifier trained in `f32` with this crate, turned into int8 and written as a Rust module | `std` |
 | [`int8_xor`]({{ site.baseurl }}/int8#example-a-pytorch-trained-xor-network) | A small int8 network trained in PyTorch | `std` |
-| [`imported_mlp`]({{ site.baseurl }}/int8#importing-a-pytorch-model) | Two dense models from the PyTorch importer | `std` |
-| [`imported_cnn`]({{ site.baseurl }}/int8#importing-a-pytorch-model) | Three convolutional models from the PyTorch importer | `std` |
-| [`imported_lstm`]({{ site.baseurl }}/int8#importing-a-pytorch-model) | Two LSTM models from the PyTorch importer | `std` |
-| [`imported_onnx`]({{ site.baseurl }}/int8#importing-an-onnx-model) | Five int8 models quantized by ONNX Runtime, and four int4 or 16x8 variants |  |
+| [`imported_mlp`]({{ site.baseurl }}/import#importing-a-pytorch-model) | Two dense models from the PyTorch importer | `std` |
+| [`imported_cnn`]({{ site.baseurl }}/import#importing-a-pytorch-model) | Three convolutional models from the PyTorch importer | `std` |
+| [`imported_lstm`]({{ site.baseurl }}/import#importing-a-pytorch-model) | Two LSTM models from the PyTorch importer | `std` |
+| [`imported_onnx`]({{ site.baseurl }}/import#importing-an-onnx-model) | Five int8 models quantized by ONNX Runtime, and four int4 or 16x8 variants |  |
 | [`onnx_digits_int8`]({{ site.baseurl }}/onnx-digits) | A residual digit classifier in int8, int4, 3-bit palettized and 16x8 | 1.88 |
 | [`tflite_digits_int8`]({{ site.baseurl }}/tflite-digits) | A Keras digit classifier in a 1,536-byte arena | 1.88 |
 | [`tflite_mobilenet_v3_int8`]({{ site.baseurl }}/tflite-mobilenet-v3) | A scaled-down MobileNetV3 with 30 layers | 1.88 |
@@ -32,7 +32,7 @@ In the last column, `std` means that the example needs `--features std`, and 1.8
 
 The seven `tflite_*` examples give TFLite Micro's outputs bit for bit, those of a
 build with double rounding, its default until 2026-12-16 (see
-[Rounding]({{ site.baseurl }}/int8#which-tflite-micro-build)).
+[Rounding]({{ site.baseurl }}/import#which-tflite-micro-build)).
 
 `onnx_digits_int8` also has two studies: `--drift` measures test-time adaptation to a
 drifting sensor, and `--uncertainty` how well three scores flag wrong predictions.

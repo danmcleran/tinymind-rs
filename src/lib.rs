@@ -15,7 +15,8 @@
 //! | Train a deeper one, with up to seven hidden layers | [`NeuralNetwork`] |
 //! | Learn from sequences | [`recurrent::LstmNetwork`], [`recurrent::GruNetwork`] or [`recurrent::ElmanNetwork`] |
 //! | Only run a trained network | [`InferencePerceptron`], [`InferenceNetwork`] or [`recurrent::InferenceElman`]: the weights alone |
-//! | Run a model from PyTorch, ONNX or TensorFlow Lite | [`int8`], or [`int16x8`] from ONNX and TensorFlow Lite, with the [importers](https://danmcleran.github.io/tinymind-rs/int8), which write the Rust code |
+//! | Run a model from PyTorch, ONNX or TensorFlow Lite | [`int8`], or [`int16x8`] from ONNX and TensorFlow Lite, with the [importers](https://danmcleran.github.io/tinymind-rs/import), which write the Rust code |
+//! | Turn a network trained with this crate into int8 | `int8::calibration::build_dense` (feature `std`), in [four steps](https://danmcleran.github.io/tinymind-rs/float-to-int8) |
 //! | Run a scikit-learn, XGBoost or LightGBM tree model | [`tree`], with its [importer](https://danmcleran.github.io/tinymind-rs/trees) |
 //! | Adapt a shipped model on the device | [`head`], [`int8::train`] or [`int8::QTtaAdapter`] |
 //! | Learn by trial and error | [`qlearn`] |

@@ -40,7 +40,7 @@ The digits are the first of each class in the test set. The network misreads two
 
 ## Run your own network
 
-The project's [README](https://github.com/danmcleran/tinymind-rs/blob/master/starter/nucleo-f411re/README.md) says how to replace the network with one of your own from TensorFlow Lite, ONNX or PyTorch, and what to change for another board. The model is the one of the [digits from TensorFlow Lite]({{ site.baseurl }}/tflite-digits) example.
+The project's [README](https://github.com/danmcleran/tinymind-rs/blob/master/starter/nucleo-f411re/README.md) says how to replace the network with one of your own from TensorFlow Lite, ONNX or PyTorch, and what to change for another board. For a network trained with this crate, the project has a second program, `cargo run --release --example float_to_int8`, explained in [From a trained network to int8]({{ site.baseurl }}/float-to-int8). The model is the one of the [digits from TensorFlow Lite]({{ site.baseurl }}/tflite-digits) example.
 
 ## How it is checked
 
