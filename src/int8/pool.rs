@@ -25,30 +25,64 @@ pub(crate) fn rounded_divide(numerator: i32, denominator: i32) -> i32 {
     biased.checked_div(denominator).unwrap_or(0)
 }
 
-/// Clamp to `[qmin, qmax]` with two separate tests, as the C++ does: with
-/// `qmin > qmax` the result is `qmax` (and `clamp` would panic).
-fn saturate(v: i32, qmin: i8, qmax: i8) -> i8 {
-    let mut v = v;
-    if v < i32::from(qmin) {
-        v = i32::from(qmin);
+/// A value the pools take: `i8`, or `i16` for the pools of [`int16x8`](crate::int16x8).
+pub(crate) trait PoolValue: Copy + Ord + Into<i32> + Into<i64> {
+    /// The lowest value.
+    const LOWEST: Self;
+    /// The most taps whose sum, with half of their count added to round it, always fits an
+    /// `i32`: `n * |lowest| + n / 2 <= i32::MAX`.
+    const MAX_TAPS: u32;
+
+    /// `v`, cut to this type.
+    fn truncate(v: i32) -> Self;
+
+    /// Clamp to `[qmin, qmax]` with two separate tests, as the C++ does: with
+    /// `qmin > qmax` the result is `qmax` (and `clamp` would panic).
+    #[inline]
+    fn saturate(v: i32, (qmin, qmax): (Self, Self)) -> Self {
+        let mut v = v;
+        if v < qmin.into() {
+            v = qmin.into();
+        }
+        if v > qmax.into() {
+            v = qmax.into();
+        }
+        Self::truncate(v)
     }
-    if v > i32::from(qmax) {
-        v = i32::from(qmax);
+
+    /// Clamp to `[qmin, qmax]` as the C++ padded pool does, `v < qmin ? qmin :
+    /// (v > qmax ? qmax : v)`: with `qmin > qmax` a value below `qmin` gives
+    /// `qmin`, where [`saturate`](Self::saturate) (the unpadded pools') gives `qmax`.
+    /// Results differ only for such an empty range.
+    #[inline]
+    fn saturate_low_first(v: i32, (qmin, qmax): (Self, Self)) -> Self {
+        if v < qmin.into() {
+            qmin
+        } else if v > qmax.into() {
+            qmax
+        } else {
+            Self::truncate(v)
+        }
     }
-    v as i8
 }
 
-/// Clamp to `[qmin, qmax]` as the C++ padded pool does, `v < qmin ? qmin :
-/// (v > qmax ? qmax : v)`: with `qmin > qmax` a value below `qmin` gives
-/// `qmin`, where [`saturate`] (the unpadded pools') gives `qmax`. Results
-/// differ only for such an empty range.
-fn saturate_low_first(v: i32, qmin: i8, qmax: i8) -> i8 {
-    if v < i32::from(qmin) {
-        qmin
-    } else if v > i32::from(qmax) {
-        qmax
-    } else {
+impl PoolValue for i8 {
+    const LOWEST: Self = i8::MIN;
+    const MAX_TAPS: u32 = 16_711_935;
+
+    #[inline]
+    fn truncate(v: i32) -> Self {
         v as i8
+    }
+}
+
+impl PoolValue for i16 {
+    const LOWEST: Self = i16::MIN;
+    const MAX_TAPS: u32 = 65_535;
+
+    #[inline]
+    fn truncate(v: i32) -> Self {
+        v as i16
     }
 }
 
@@ -132,6 +166,21 @@ impl<
         input: &[[[i8; C]; W]; H],
         output: &mut [[[i8; C]; OW]; OH],
     ) {
+        Self::pool(input, output);
+    }
+
+    /// The pass, for the int16 pool too.
+    pub(crate) fn pool<
+        T: PoolValue,
+        const H: usize,
+        const W: usize,
+        const C: usize,
+        const OH: usize,
+        const OW: usize,
+    >(
+        input: &[[[T; C]; W]; H],
+        output: &mut [[[T; C]; OW]; OH],
+    ) {
         const {
             assert!(
                 C > 0
@@ -148,7 +197,7 @@ impl<
         for (oh, out_row) in output.iter_mut().enumerate() {
             for (ow, out_pixel) in out_row.iter_mut().enumerate() {
                 for (c, out) in out_pixel.iter_mut().enumerate() {
-                    let mut max = i8::MIN;
+                    let mut max = T::LOWEST;
                     for kh in 0..PH {
                         for kw in 0..PW {
                             let x = tap(input, oh * SH + kh, ow * SW + kw, 0, 0);
@@ -164,24 +213,25 @@ impl<
     }
 
     /// The padded layer: each window clipped to the input. Starting from
-    /// `i8::MIN` instead of the C++'s first tap gives the same maximum, as
+    /// the lowest value instead of the C++'s first tap gives the same maximum, as
     /// every window holds a tap.
     fn forward_padded<
+        T: PoolValue,
         const H: usize,
         const W: usize,
         const C: usize,
         const OH: usize,
         const OW: usize,
     >(
-        input: &[[[i8; C]; W]; H],
-        output: &mut [[[i8; C]; OW]; OH],
+        input: &[[[T; C]; W]; H],
+        output: &mut [[[T; C]; OW]; OH],
     ) {
         for (oh, out_row) in output.iter_mut().enumerate() {
             let (ih0, ih1) = pool_window(oh, SH, PT, PH, H);
             let rows = input.get(ih0..ih1).unwrap_or(&[]);
             for (ow, out_pixel) in out_row.iter_mut().enumerate() {
                 let (iw0, iw1) = pool_window(ow, SW, PL, PW, W);
-                *out_pixel = [i8::MIN; C];
+                *out_pixel = [T::LOWEST; C];
                 for row in rows {
                     for pixel in row.get(iw0..iw1).unwrap_or(&[]) {
                         for (out, &x) in out_pixel.iter_mut().zip(pixel) {
@@ -193,10 +243,6 @@ impl<
         }
     }
 }
-
-/// The most taps whose int8 sum, with half of their count added to round it,
-/// always fits an `i32`: `n * 128 + n / 2 <= i32::MAX`.
-const MAX_TAPS: u32 = 16_711_935;
 
 /// Whether a `ph` x `pw` window over an `h` x `w` input averages at most `max`
 /// taps, so in 32 bits (C++ `detail::PoolSum`). A padded window can be larger
@@ -297,6 +343,22 @@ impl<
         input: &[[[i8; C]; W]; H],
         output: &mut [[[i8; C]; OW]; OH],
     ) {
+        Self::average(input, output, (self.qmin, self.qmax));
+    }
+
+    /// The pass, for the int16 pool too: `range` is the lowest and the highest output.
+    pub(crate) fn average<
+        T: PoolValue,
+        const H: usize,
+        const W: usize,
+        const C: usize,
+        const OH: usize,
+        const OW: usize,
+    >(
+        input: &[[[T; C]; W]; H],
+        output: &mut [[[T; C]; OW]; OH],
+        range: (T, T),
+    ) {
         const {
             assert!(
                 C > 0
@@ -306,12 +368,12 @@ impl<
                 "QAvgPool2D: the output size does not match the input, window, strides and padding, or the layer is invalid"
             )
         };
-        if const { !averages_in_32_bits(PH, H, PW, W, MAX_TAPS) } {
-            self.forward_wide(input, output);
+        if const { !averages_in_32_bits(PH, H, PW, W, T::MAX_TAPS) } {
+            Self::forward_wide(input, output, range);
             return;
         }
         if PT | PB | PL | PR != 0 {
-            self.forward_padded(input, output);
+            Self::forward_padded(input, output, range);
             return;
         }
         // As the C++ casts the window area to int32_t.
@@ -324,11 +386,11 @@ impl<
                         for kw in 0..PW {
                             let x = tap(input, oh * SH + kh, ow * SW + kw, 0, 0);
                             if let Some(&x) = x.and_then(|p| p.get(c)) {
-                                sum = sum.wrapping_add(i32::from(x));
+                                sum = sum.wrapping_add(x.into());
                             }
                         }
                     }
-                    *out = saturate(rounded_divide(sum, area), self.qmin, self.qmax);
+                    *out = T::saturate(rounded_divide(sum, area), range);
                 }
             }
         }
@@ -337,15 +399,16 @@ impl<
     /// The padded layer: each window clipped to the input and divided by its
     /// own tap count.
     fn forward_padded<
+        T: PoolValue,
         const H: usize,
         const W: usize,
         const C: usize,
         const OH: usize,
         const OW: usize,
     >(
-        &self,
-        input: &[[[i8; C]; W]; H],
-        output: &mut [[[i8; C]; OW]; OH],
+        input: &[[[T; C]; W]; H],
+        output: &mut [[[T; C]; OW]; OH],
+        range: (T, T),
     ) {
         for (oh, out_row) in output.iter_mut().enumerate() {
             let (ih0, ih1) = pool_window(oh, SH, PT, PH, H);
@@ -358,12 +421,12 @@ impl<
                 for row in rows {
                     for pixel in row.get(iw0..iw1).unwrap_or(&[]) {
                         for (sum, &x) in sums.iter_mut().zip(pixel) {
-                            *sum = sum.wrapping_add(i32::from(x));
+                            *sum = sum.wrapping_add(x.into());
                         }
                     }
                 }
                 for (out, &sum) in out_pixel.iter_mut().zip(&sums) {
-                    *out = saturate_low_first(rounded_divide(sum, count), self.qmin, self.qmax);
+                    *out = T::saturate_low_first(rounded_divide(sum, count), range);
                 }
             }
         }
@@ -372,15 +435,16 @@ impl<
     /// Windows too large to average in 32 bits, clamped as the padded or the
     /// unpadded layer clamps.
     fn forward_wide<
+        T: PoolValue,
         const H: usize,
         const W: usize,
         const C: usize,
         const OH: usize,
         const OW: usize,
     >(
-        &self,
-        input: &[[[i8; C]; W]; H],
-        output: &mut [[[i8; C]; OW]; OH],
+        input: &[[[T; C]; W]; H],
+        output: &mut [[[T; C]; OW]; OH],
+        range: (T, T),
     ) {
         for (oh, out_row) in output.iter_mut().enumerate() {
             // Unpadded, the window lies inside the input (window_fits).
@@ -391,9 +455,9 @@ impl<
                 for (c, out) in out_pixel.iter_mut().enumerate() {
                     let avg = wide_mean(rows, cols, c);
                     *out = if PT | PB | PL | PR != 0 {
-                        saturate_low_first(avg, self.qmin, self.qmax)
+                        T::saturate_low_first(avg, range)
                     } else {
-                        saturate(avg, self.qmin, self.qmax)
+                        T::saturate(avg, range)
                     };
                 }
             }
@@ -419,30 +483,38 @@ impl QGlobalAvgPool2D {
         &self,
         input: &[[[i8; C]; W]; H],
     ) -> [i8; C] {
+        Self::average(input, (self.qmin, self.qmax))
+    }
+
+    /// The pass, for the int16 pool too: `range` is the lowest and the highest output.
+    pub(crate) fn average<T: PoolValue, const H: usize, const W: usize, const C: usize>(
+        input: &[[[T; C]; W]; H],
+        range: (T, T),
+    ) -> [T; C] {
         const {
             assert!(
                 H > 0 && W > 0 && C > 0,
                 "QGlobalAvgPool2D: every size must be above zero"
             )
         };
-        if const { !averages_in_32_bits(H, H, W, W, MAX_TAPS) } {
-            let mut output = [0i8; C];
+        if const { !averages_in_32_bits(H, H, W, W, T::MAX_TAPS) } {
+            let mut output = [T::LOWEST; C];
             for (c, out) in output.iter_mut().enumerate() {
-                *out = saturate(wide_mean(input, (0, W), c), self.qmin, self.qmax);
+                *out = T::saturate(wide_mean(input, (0, W), c), range);
             }
             return output;
         }
         let area = const { H.wrapping_mul(W) as i32 };
         // Channel by channel, as the C++ runs it, so no per-channel sums are
         // kept on the stack.
-        let mut output = [0i8; C];
+        let mut output = [T::LOWEST; C];
         for (c, out) in output.iter_mut().enumerate() {
             let sum = input
                 .iter()
                 .flatten()
                 .filter_map(|pixel| pixel.get(c))
-                .fold(0i32, |sum, &x| sum.wrapping_add(i32::from(x)));
-            *out = saturate(rounded_divide(sum, area), self.qmin, self.qmax);
+                .fold(0i32, |sum, &x| sum.wrapping_add(x.into()));
+            *out = T::saturate(rounded_divide(sum, area), range);
         }
         output
     }
