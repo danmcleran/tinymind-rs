@@ -38,20 +38,16 @@ type Trained = ElmanNetwork<f64, Tanh, Sigmoid, NUM_FEATURES, HIDDEN_NEURONS, NU
 type Deployed<V> = InferenceElman<V, Tanh, Sigmoid, NUM_FEATURES, HIDDEN_NEURONS, NUM_CLASSES>;
 type Confusion = [[u32; NUM_CLASSES]; NUM_CLASSES];
 
-/// The C++ `ValueIO`: `f64` to a network's value type and back.
+/// The C++ `ValueIO`: `f64` to a network's value type.
 trait Value: Scalar {
     /// `v`, rounded to nearest (ties away from zero) and saturated, and
     /// whether it was out of range.
     fn from_real(v: f64) -> (Self, bool);
-    fn to_f64(self) -> f64;
 }
 
 impl Value for f64 {
     fn from_real(v: f64) -> (Self, bool) {
         (v, false)
-    }
-    fn to_f64(self) -> f64 {
-        self
     }
 }
 
@@ -62,9 +58,6 @@ macro_rules! impl_value {
                 let raw = (v * $one).round();
                 let clipped = raw > f64::from(<$storage>::MAX) || raw < f64::from(<$storage>::MIN);
                 (Self::from_raw(raw as $storage), clipped) // `as` saturates
-            }
-            fn to_f64(self) -> f64 {
-                f64::from(self.raw()) / $one
             }
         }
     };

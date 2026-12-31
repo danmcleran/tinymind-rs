@@ -71,7 +71,7 @@ impl Sweep {
     ) {
         let mut x = [0i8; N];
         self.rng.fill(&mut x);
-        let mut y = [0i8; N];
+        let mut y = [0x55i8; N];
         QTranspose::<D0, D1, D2, D3, P0, P1, P2, P3>.forward(&x, &mut y);
         writeln!(
             self.out,
@@ -94,7 +94,7 @@ impl Sweep {
         for c in &mut columns {
             *c = self.rng.draw(W as u32) as u16;
         }
-        let mut y = [[[0i8; C]; OW]; OH];
+        let mut y = [[[0x55i8; C]; OW]; OH];
         QResizeNearest2D {
             rows: &rows,
             columns: &columns,
@@ -123,7 +123,7 @@ impl Sweep {
     ) {
         let mut x = [[[0i8; C]; W]; H];
         self.rng.fill(x.as_flattened_mut().as_flattened_mut());
-        let mut y = [[[0i8; C]; OW]; OH];
+        let mut y = [[[0x55i8; C]; OW]; OH];
         QResizeBilinear2D::<ALIGN, HALF>.forward(&x, &mut y);
         let flat = y.as_flattened().as_flattened();
         self.seen[1].extend(flat);
@@ -198,7 +198,7 @@ impl Sweep {
         self.rng.fill(lhs.as_flattened_mut().as_flattened_mut());
         let mut rhs = [[[0i8; RI]; RO]; RB];
         self.rng.fill(rhs.as_flattened_mut().as_flattened_mut());
-        let mut y = [[[0i8; N]; M]; B];
+        let mut y = [[[0x55i8; N]; M]; B];
         layer.forward(&lhs, &rhs, &mut y);
         let flat = y.as_flattened().as_flattened();
         self.seen[2].extend(flat);

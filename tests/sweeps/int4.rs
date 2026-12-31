@@ -108,9 +108,9 @@ impl Hash {
     }
 }
 
-/// What `run` writes into an array of zeros.
-fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
-    let mut output = [T::default(); N];
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
     run(&mut output);
     output
 }
@@ -196,7 +196,7 @@ fn conv<
             input_zero_point: zp,
             requantizers: &rqs,
         };
-        let mut y = [[[0i8; F]; OW]; OH];
+        let mut y = [[[0x55i8; F]; OW]; OH];
         layer.forward(&x, &mut y);
         hash.add(y.iter().flatten().flatten().copied());
         let mut weights = [[[[0i8; C]; KW]; KH]; F];
@@ -265,7 +265,7 @@ fn depthwise<
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-        let mut y = [[[0i8; C]; OW]; OH];
+        let mut y = [[[0x55i8; C]; OW]; OH];
         layer.forward(&x, &mut y);
         hash.add(y.iter().flatten().flatten().copied());
         let mut weights = [[[0i8; KW]; KH]; C];

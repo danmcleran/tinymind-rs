@@ -54,14 +54,14 @@ impl recurrent_int8::Calibrate for Calibrate {
             input_weight_scales: core::array::from_fn(|g| absmax_scale(&wf_in[g])),
             recurrent_weight_scales: core::array::from_fn(|g| absmax_scale(&wf_rec[g])),
         };
-        let p = build_lstm_params(&scales, 0).unwrap();
+        let p = build_lstm_params(&scales).unwrap();
         Some(LstmCalibration {
             input_to_lut: (p.input_to_lut_multiplier, p.input_to_lut_shift),
             recurrent_to_lut: (p.recurrent_to_lut_multiplier, p.recurrent_to_lut_shift),
             f_times_c: (p.f_times_c_multiplier, p.f_times_c_shift),
             i_times_g: (p.i_times_g_multiplier, p.i_times_g_shift),
             cell_to_tanh: (p.cell_to_tanh_multiplier, p.cell_to_tanh_shift),
-            output: (p.output_requantizer.multiplier, p.output_requantizer.shift),
+            output: (p.output_multiplier, p.output_shift),
             input_weights: core::array::from_fn(|g| {
                 quantize_weights(&wf_in[g], scales.input_weight_scales[g])
             }),

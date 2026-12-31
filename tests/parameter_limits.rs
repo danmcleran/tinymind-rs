@@ -69,9 +69,9 @@ impl Lcg {
     }
 }
 
-/// What `run` writes into an array of zeros.
-fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
-    let mut output = [T::default(); N];
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
     run(&mut output);
     output
 }
@@ -101,7 +101,7 @@ fn conv_reference<
     pad: usize,
     left_range: &mut u32,
 ) -> [[[i8; F]; OW]; OH] {
-    let mut out = [[[0i8; F]; OW]; OH];
+    let mut out = [[[0x55i8; F]; OW]; OH];
     for (oh, row) in out.iter_mut().enumerate() {
         for (ow, pixel) in row.iter_mut().enumerate() {
             for (f, y) in pixel.iter_mut().enumerate() {
@@ -649,7 +649,7 @@ fn elementwise_offsets() {
                     shift,
                     bias_addend: addend,
                 }];
-                let mut y = [0i8; 1];
+                let mut y = [0x55i8; 1];
                 QBatchNorm1D {
                     params: &params,
                     input_zero_point: 0,
@@ -710,7 +710,7 @@ fn layer_norm_beta() {
         (i32::MAX - 9, 100),
         (i32::MAX, 0),
     ] {
-        let mut y = [[0i8; 4]; 1];
+        let mut y = [[0x55i8; 4]; 1];
         QLayerNorm1D {
             gamma: &[i16::MAX; 4],
             beta: &[beta; 4],
@@ -817,7 +817,7 @@ fn add_and_subtract() {
         output_requantizer: rq,
     };
     let (a, b) = ([127i8, -128], [-128i8, 127]);
-    let mut y = [0i8; 2];
+    let mut y = [0x55i8; 2];
     sub.forward(&a, &b, &mut y);
     assert_eq!(y, [127, -128]);
     y = a;
@@ -1000,22 +1000,19 @@ fn recurrent_gates() {
                         f_times_c_multiplier: HALF,
                         f_times_c_shift: 0,
                         i_times_g_multiplier: HALF,
-                        i_times_g_shift: -1,
+                        i_times_g_shift: -1, // i * g, times 255
                         cell_to_tanh_multiplier: HALF,
                         cell_to_tanh_shift: 0,
-                        output_requantizer: Requantizer {
-                            multiplier: HALF,
-                            shift: 7,
-                            zero_point: 0,
-                            qmin: -128,
-                            qmax: 127,
-                        },
+                        output_multiplier: HALF,
+                        output_shift: 7,
                     },
                     sigmoid_lut: &identity,
-                    tanh_lut: &identity, // i * g, times 255
+                    tanh_lut: &identity,
                     cell_qmin: i16::MIN,
                     cell_qmax: i16::MAX,
                     tanh_cell_lut: &identity,
+                    output_qmin: -128,
+                    output_qmax: 127,
                 }
                 .step(&[x], &mut h, &mut c);
                 assert_eq!(i64::from(c[0]), gate * 255, "LSTM {x} {h0} {bias}");
@@ -1081,19 +1078,16 @@ fn recurrent_states() {
                     i_times_g_shift: RAIL.1,
                     cell_to_tanh_multiplier: 0,
                     cell_to_tanh_shift: 0,
-                    output_requantizer: Requantizer {
-                        multiplier: 0,
-                        shift: 0,
-                        zero_point: 0,
-                        qmin: -128,
-                        qmax: 127,
-                    },
+                    output_multiplier: 0,
+                    output_shift: 0,
                 },
                 sigmoid_lut: &open,
                 tanh_lut: &tanh,
                 cell_qmin: -128,
                 cell_qmax: 127,
                 tanh_cell_lut: &open,
+                output_qmin: -128,
+                output_qmax: 127,
             }
             .step(&[0], &mut h, &mut c);
             assert_eq!(c, [end], "LSTM cell state");
@@ -1194,7 +1188,7 @@ fn int16_layers() {
                 input_zero_point: zp,
                 requantizers: &[RQ; 3],
             };
-            let mut y = [[[0i16; 3]; 3]; 1];
+            let mut y = [[[0x55i16; 3]; 3]; 1];
             conv.forward(&[[[x; 2]; 3]; 1], &mut y);
             assert_eq!(y, [[[want; 3]; 3]; 1]);
         }
@@ -1205,7 +1199,7 @@ fn int16_layers() {
             input_zero_point: 0,
             requantizer: RQ,
         };
-        let mut y = [[[0i16; 1]; 1]; 1];
+        let mut y = [[[0x55i16; 1]; 1]; 1];
         conv.forward(&[[[x; 300]; 1]; 1], &mut y);
         assert_eq!(y, [[[want]]]);
         let biases = [bias; 2];
@@ -1215,7 +1209,7 @@ fn int16_layers() {
             input_zero_point: 0,
             requantizers: &[RQ; 2],
         };
-        let mut y = [[[0i16; 2]; 1]; 1];
+        let mut y = [[[0x55i16; 2]; 1]; 1];
         depthwise.forward(&[[[x; 2]; 2]; 2], &mut y);
         assert_eq!(y, [[[want; 2]]]);
         let biases = [bias; 1];
@@ -1225,7 +1219,7 @@ fn int16_layers() {
             input_zero_point: 0,
             requantizers: &[RQ; 1],
         };
-        let mut y = [[[0i16; 1]; 1]; 1];
+        let mut y = [[[0x55i16; 1]; 1]; 1];
         depthwise.forward(&[[[x; 1]; 17]; 17], &mut y);
         assert_eq!(y, [[[want]]]);
     }
@@ -1253,7 +1247,7 @@ fn int16_layers() {
         input_zero_point: 0,
         requantizer: RQ,
     };
-    let mut y = [[[0i16; 2]; 3]; 2];
+    let mut y = [[[0x55i16; 2]; 3]; 2];
     conv.forward(&[[[32767; 2]; 3]; 2], &mut y);
     assert_eq!(y, [[[1, 32767]; 3]; 2]);
 }
@@ -1548,7 +1542,7 @@ fn int16_layers_with_i32_sums() {
         let input: [[[i16; 1]; KW]; KH] =
             core::array::from_fn(|r| core::array::from_fn(|c| [flat[r * KW + c]]));
         let taps = grid.map(|k| k.map(|r| r.map(|w| [w])));
-        let mut y = [[[0i16; 2]; 1]; 1];
+        let mut y = [[[0x55i16; 2]; 1]; 1];
         let conv = QConv2D::<1, KH, KW, 2> {
             weights: &taps,
             biases,
@@ -1605,7 +1599,7 @@ fn svdf_history_sum() {
         };
         // The oldest entry leaves and a 0 joins: five entries count.
         let mut state = [[32767i16; 6]];
-        let mut y = [0i8; 1];
+        let mut y = [0x55i8; 1];
         svdf.step(&[0], &mut state, &mut y);
         y[0]
     };
@@ -1641,7 +1635,7 @@ fn svdf_history_entries() {
         let mut state = [[0i8; 2]; 1];
         svdf.reset(&mut state);
         let initial = state[0][0];
-        let mut y = [0i8; 1];
+        let mut y = [0x55i8; 1];
         svdf.step(&[x], &mut state, &mut y);
         assert_eq!(state[0][0], initial);
         (initial, state[0][1], y[0])
@@ -1676,7 +1670,7 @@ fn svdf_i16_state_has_no_zero_point() {
         };
         let mut state = [[0i16; 2]; 1];
         svdf.reset(&mut state);
-        let mut y = [0i8; 1];
+        let mut y = [0x55i8; 1];
         svdf.step(&[10], &mut state, &mut y);
         svdf.step(&[20], &mut state, &mut y);
         (state, y)

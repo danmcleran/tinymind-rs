@@ -103,7 +103,7 @@ macro_rules! concat {
             let mut b = [[[0i8; $cb]; $w]; $h];
             $rng.fill(a.as_flattened_mut().as_flattened_mut());
             $rng.fill(b.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $ca + $cb]; $w]; $h];
+            let mut y = [[[0x55i8; $ca + $cb]; $w]; $h];
             layer.forward(&a, &b, &mut y);
             writeln!(
                 $out,
@@ -132,7 +132,7 @@ macro_rules! pad {
             };
             let mut x = [[[0i8; $c]; $w]; $h];
             $rng.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $c]; $w + $pl + $pr]; $h + $pt + $pb];
+            let mut y = [[[0x55i8; $c]; $w + $pl + $pr]; $h + $pt + $pb];
             layer.forward(&x, &mut y);
             writeln!(
                 $out,
@@ -166,7 +166,7 @@ pub fn report(out: &mut impl Write, cal: &mut impl Calibrate) {
             *v = (j as i32 - 128) as i8;
         }
         let mut h = 0x811C_9DC5;
-        let mut y = [0i8; 256];
+        let mut y = [0x55i8; 256];
         for i in 0..256 {
             mul.forward(&[(i - 128) as i8; 256], &b, &mut y);
             h = fnv(h, &y);
@@ -208,7 +208,7 @@ pub fn report(out: &mut impl Write, cal: &mut impl Calibrate) {
         let (mut a, mut b) = ([0i8; 256], [0i8; 256]);
         rng.fill(&mut a);
         rng.fill(&mut b);
-        let mut y = [0i8; 256];
+        let mut y = [0x55i8; 256];
         mul.forward(&a, &b, &mut y);
         writeln!(
             out,

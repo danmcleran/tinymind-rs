@@ -233,13 +233,16 @@ fn lstm_step<C: crate::int8::CellStorage + kani::Arbitrary + PartialOrd>() {
             i_times_g_shift: kani::any(),
             cell_to_tanh_multiplier: kani::any(),
             cell_to_tanh_shift: kani::any(),
-            output_requantizer: any_requantizer(),
+            output_multiplier: kani::any(),
+            output_shift: kani::any(),
         },
         sigmoid_lut: &sigmoid,
         tanh_lut: &tanh,
         cell_qmin: kani::any(),
         cell_qmax: kani::any(),
         tanh_cell_lut: &tanh_cell,
+        output_qmin: kani::any(),
+        output_qmax: kani::any(),
     };
     let x: [i8; 1] = kani::any();
     let mut h: [i8; 2] = kani::any();

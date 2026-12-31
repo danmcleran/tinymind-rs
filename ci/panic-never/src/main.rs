@@ -73,7 +73,7 @@ fn arithmetic() {
     black_box((
         a.is_within_zero_tolerance(),
         a.to_f64(),
-        Q16_16::from_f64(black_box(0.5)),
+        Q16_16::from_f64_trunc(black_box(0.5)),
     ));
     let mut c = a;
     c += b;
@@ -103,7 +103,7 @@ fn arithmetic() {
     black_box((
         a.is_within_zero_tolerance(),
         a.to_f64(),
-        Q8_8::from_f64(black_box(0.5)),
+        Q8_8::from_f64_trunc(black_box(0.5)),
     ));
 }
 
@@ -1747,13 +1747,16 @@ fn int8_recurrent<C: int8::CellStorage, const IN: usize, const HID: usize>(cell_
             i_times_g_shift: black_box(7),
             cell_to_tanh_multiplier: black_box(1 << 30),
             cell_to_tanh_shift: black_box(0),
-            output_requantizer: rq,
+            output_multiplier: black_box(1 << 30),
+            output_shift: black_box(8),
         },
         sigmoid_lut: &lut,
         tanh_lut: &lut,
         cell_qmin: black_box(cell_value),
         cell_qmax: black_box(cell_value),
         tanh_cell_lut: &lut,
+        output_qmin: black_box(-128),
+        output_qmax: black_box(127),
     };
     let x = black_box([2i8; IN]);
     let mut h = black_box([3i8; HID]);

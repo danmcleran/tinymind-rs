@@ -28,7 +28,9 @@ impl CalibrationError {
         }
     }
 
-    /// The argument that was refused, by its name in the function's signature.
+    /// What was refused: an argument or a field of one, by its name; `"input scale"` for
+    /// the scale of an `input` that is a `(scale, zero_point)` pair; or a value computed
+    /// from the arguments, such as `"the range's scale"`, when each of them is usable.
     pub const fn argument(&self) -> &'static str {
         self.argument
     }

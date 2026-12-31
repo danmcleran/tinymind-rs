@@ -379,8 +379,9 @@ A project users copy, so it depends on the published crate and nothing outside
 its directory. `src/model.rs` and `src/samples.rs` are generated
 (`scripts/starter-files.py --write`; `check-docs.sh` checks them), and so is
 `examples/float_to_int8/model.rs`, the second program's network. CI builds it
-on the published crate and on this tree. After a release that breaks the API
-(a minor bump before 1.0), move its `tinymind` version and lockfile. To run it on Dan's board:
+on this tree, and on the published crate unless `CHANGELOG.md` has a breaking
+change after the version it asks for. A release that breaks the API (a minor
+bump before 1.0) moves its `tinymind` version, and the PR after it the lockfile. To run it on Dan's board:
 `STLINK=0667FF3833584B3043112826 cargo run --release` there; its README and
 docs/starter.md quote the output, times included.
 

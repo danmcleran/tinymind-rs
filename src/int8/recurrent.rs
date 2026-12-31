@@ -99,9 +99,10 @@ pub struct LstmParams {
     pub cell_to_tanh_multiplier: i32,
     /// Shift for `cell_to_tanh_multiplier`.
     pub cell_to_tanh_shift: i32,
-    /// Rescales `o * tanh(c)` to the hidden state's grid, adds its zero point
-    /// and saturates.
-    pub output_requantizer: Requantizer,
+    /// Multiplier rescaling `o * tanh(c)` to the hidden grid.
+    pub output_multiplier: i32,
+    /// Shift for `output_multiplier`.
+    pub output_shift: i32,
 }
 
 /// One time step of a quantized LSTM cell with `IN` int8 inputs and `HID`
@@ -121,8 +122,8 @@ pub struct LstmParams {
 /// point 0. Then
 ///
 /// - `c = clamp(rescale(f * (c_prev - c_zp)) + rescale(i * g) + c_zp, cell_qmin, cell_qmax)`
-/// - `h = output_requantizer(o * tanh(c))`, with `tanh(c)` from
-///   `tanh_cell_lut` after rescaling `c - c_zp` to its input grid.
+/// - `h = clamp(rescale(o * tanh(c)) + h_zp, output_qmin, output_qmax)`, with `tanh(c)`
+///   from `tanh_cell_lut` after rescaling `c - c_zp` to its input grid.
 ///
 /// Build the multipliers and shifts from float scales with
 /// `calibration::build_lstm_params`, the biases with
@@ -131,7 +132,7 @@ pub struct LstmParams {
 /// write the integers out as constants.
 ///
 /// ```
-/// use tinymind::int8::{LstmParams, QLstmCell, Requantizer};
+/// use tinymind::int8::{LstmParams, QLstmCell};
 ///
 /// // With zero weights and biases every gate sees 0: with these LUTs each
 /// // sigmoid gate is 0.5 (0 in its grid) and the cell input g is 0. Each step
@@ -156,13 +157,16 @@ pub struct LstmParams {
 ///         i_times_g_shift: 7,
 ///         cell_to_tanh_multiplier: 1 << 30,
 ///         cell_to_tanh_shift: 0,
-///         output_requantizer: Requantizer { multiplier: 1 << 30, shift: 7, zero_point: 0, qmin: -128, qmax: 127 },
+///         output_multiplier: 1 << 30,
+///         output_shift: 7,
 ///     },
 ///     sigmoid_lut: &ZERO_LUT,
 ///     tanh_lut: &ZERO_LUT,
 ///     cell_qmin: -127,
 ///     cell_qmax: 127,
 ///     tanh_cell_lut: &ZERO_LUT,
+///     output_qmin: -128,
+///     output_qmax: 127,
 /// };
 /// let mut hidden = [5i8, -5, 0];
 /// let mut state = [100i8, -60, 7];
@@ -180,7 +184,7 @@ pub struct QLstmCell<'a, const IN: usize, const HID: usize, C: CellStorage = i8>
     pub biases: &'a [[i32; HID]; 4],
     /// The input tensor's zero point.
     pub input_zero_point: i8,
-    /// The hidden state's zero point (also the output requantizer's).
+    /// The hidden state's zero point.
     pub hidden_zero_point: i8,
     /// The cell state's zero point.
     pub cell_zero_point: C,
@@ -196,6 +200,11 @@ pub struct QLstmCell<'a, const IN: usize, const HID: usize, C: CellStorage = i8>
     pub cell_qmax: C,
     /// Tanh table for the cell state (output scale 1/128, zero point 0).
     pub tanh_cell_lut: &'a [i8; LUT_SIZE],
+    /// Lowest hidden state. If `output_qmin > output_qmax` the hidden state is
+    /// `output_qmax`.
+    pub output_qmin: i8,
+    /// Highest hidden state.
+    pub output_qmax: i8,
 }
 
 impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C> {
@@ -228,6 +237,13 @@ impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C
         let cell_zp: i32 = self.cell_zero_point.into();
         let cell_lo: i32 = self.cell_qmin.into();
         let cell_hi: i32 = self.cell_qmax.into();
+        let output = Requantizer {
+            multiplier: self.params.output_multiplier,
+            shift: self.params.output_shift,
+            zero_point: self.hidden_zero_point,
+            qmin: self.output_qmin,
+            qmax: self.output_qmax,
+        };
         let units = hidden.iter_mut().zip(cell.iter_mut());
         let gates = pre_i.iter().zip(pre_f).zip(pre_g).zip(pre_o);
         for ((h, c), (((&pi, &pf), &pg), &po)) in units.zip(gates) {
@@ -265,7 +281,7 @@ impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C
                 self.params.cell_to_tanh_shift,
             ));
             let tanh_c = i32::from(apply_lut(tanh_index, self.tanh_cell_lut));
-            *h = self.params.output_requantizer.apply(o * tanh_c);
+            *h = output.apply(o * tanh_c);
         }
     }
 }

@@ -243,8 +243,9 @@ params: LstmParams {
     f_times_c_multiplier: 1 << 30, f_times_c_shift: 0,
     i_times_g_multiplier: 1 << 30, i_times_g_shift: 0,
     cell_to_tanh_multiplier: 1 << 30, cell_to_tanh_shift: 0,
-    output_requantizer: RQ,},
+    output_multiplier: RQ.multiplier, output_shift: RQ.shift,},
     sigmoid_lut: &lut, tanh_lut: &lut, cell_qmin: -128, cell_qmax: 127, tanh_cell_lut: &lut,
+    output_qmin: -128, output_qmax: 127,
 };
 let (mut h, mut c) = ([0i8; 1], [0i8; 1]);
 cell.step(&X, &mut h, &mut c);

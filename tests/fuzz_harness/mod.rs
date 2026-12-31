@@ -250,12 +250,14 @@ fn lstm<const IN: usize, const HID: usize, C: FuzzCell>(r: &mut Reader, d: &mut 
         input_zero_point,
         hidden_zero_point,
         cell_zero_point,
-        params: build_lstm_params(&scales, hidden_zero_point).unwrap(),
+        params: build_lstm_params(&scales).unwrap(),
         sigmoid_lut: &sigmoid_lut,
         tanh_lut: &tanh_lut,
         cell_qmin: C::from_i32(C::LO),
         cell_qmax: C::from_i32(C::HI),
         tanh_cell_lut: &tanh_lut,
+        output_qmin: -128,
+        output_qmax: 127,
     };
 
     let mut hidden: [i8; HID] = r.i8_array();
@@ -390,7 +392,7 @@ fn layer_norm<const R: usize, const F: usize>(r: &mut Reader, d: &mut Digest) {
             row.fill(first);
         }
     }
-    let mut output = [[0i8; F]; R];
+    let mut output = [[0x55i8; F]; R];
     ln.forward(&input, &mut output);
     d.i8s(output.as_flattened());
 }
@@ -495,7 +497,7 @@ fn attention_softmax<const S: usize, const E: usize, const P: usize>(
         output_requantizer,
     };
     let mut scratch = QAttentionSoftmaxScratch::<S, P>::new();
-    let mut output = [[0i8; P]; S];
+    let mut output = [[0x55i8; P]; S];
     att.forward(&input, &mut scratch, &mut output);
     d.i8s(output.as_flattened());
 }
@@ -581,7 +583,7 @@ fn mha<const S: usize, const E: usize, const D: usize, const NH: usize, const TO
     };
     let mut scratch = QAttentionScratch::<S, D>::new();
     let mut head_output = [[0i8; D]; S];
-    let mut output = [[0i8; TOTAL]; S];
+    let mut output = [[0x55i8; TOTAL]; S];
     mha.forward(&input, &mut scratch, &mut head_output, &mut output);
     d.i8s(output.as_flattened());
 }

@@ -329,7 +329,7 @@ fn conv<
             biases: Some(b),
             ..layer
         };
-        let mut y = [[[0i8; F]; OW]; OH];
+        let mut y = [[[0x55i8; F]; OW]; OH];
         adapted.forward(x, &mut y);
         fnv(y.as_flattened().as_flattened())
     });
@@ -375,7 +375,7 @@ fn depthwise<
             biases: Some(b),
             ..layer
         };
-        let mut y = [[[0i8; C]; OW]; OH];
+        let mut y = [[[0x55i8; C]; OW]; OH];
         adapted.forward(x, &mut y);
         fnv(y.as_flattened().as_flattened())
     });
@@ -405,7 +405,7 @@ fn pointwise<const C: usize, const F: usize, const H: usize, const W: usize, con
             biases: Some(b),
             ..layer
         };
-        let mut y = [[[0i8; F]; W]; H];
+        let mut y = [[[0x55i8; F]; W]; H];
         adapted.forward(x, &mut y);
         fnv(y.as_flattened().as_flattened())
     });

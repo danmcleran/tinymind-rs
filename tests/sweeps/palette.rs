@@ -93,9 +93,9 @@ impl Lcg {
     }
 }
 
-/// What `run` writes into an array of zeros.
-fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
-    let mut output = [T::default(); N];
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
     run(&mut output);
     output
 }

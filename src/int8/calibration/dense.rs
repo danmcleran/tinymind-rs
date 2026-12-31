@@ -2,8 +2,7 @@
 
 #[cfg(doc)]
 use super::activation::{build_sigmoid_lut, build_tanh_lut};
-use super::error::{CalibrationError, check_finite, check_scale};
-#[cfg(doc)]
+use super::error::{CalibrationError, check_finite, check_scale, usable};
 #[cfg(doc)]
 use super::scales::affine_params_asymmetric;
 use super::scales::{build_requantizer, quantize, round_to_i32};
@@ -144,6 +143,10 @@ pub fn build_dense<const IN: usize, const OUT: usize>(
         let mut scale = (largest / 127.0).max(for_bias as f32);
         if scale == 0.0 {
             scale = 1.0;
+        }
+        if !usable(scale) {
+            let must_be = "small enough for the input's scale";
+            return Err(CalibrationError::new("biases", biases[o].into(), must_be));
         }
         *requantizer = build_requantizer(input.0, scale, output.0, output.1, qmin, qmax)?;
         for (q, w) in row.iter_mut().zip(column()) {

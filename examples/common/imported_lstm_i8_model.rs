@@ -151,19 +151,16 @@ pub static LSTM1: QLstmCell<'static, 2, 5, i8> = QLstmCell {
         i_times_g_shift: 9,
         cell_to_tanh_multiplier: 1557784419,
         cell_to_tanh_shift: 1,
-        output_requantizer: Requantizer {
-            multiplier: 1355650566,
-            shift: 7,
-            zero_point: 0,
-            qmin: -128,
-            qmax: 127,
-        },
+        output_multiplier: 1355650566,
+        output_shift: 7,
     },
     sigmoid_lut: &LSTM1_SIGMOID_LUT,
     tanh_lut: &LSTM1_TANH_LUT,
     cell_qmin: -128,
     cell_qmax: 127,
     tanh_cell_lut: &LSTM1_TANH_LUT,
+    output_qmin: -128,
+    output_qmax: 127,
 };
 
 /// `fc1` int8 weights, `[output][input]` (weight scale 0.007874016).

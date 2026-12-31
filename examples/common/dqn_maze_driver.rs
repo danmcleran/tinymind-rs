@@ -169,7 +169,7 @@ pub fn new_learner() -> Learner {
     // generator afterwards, so building only the online network here gives
     // the same weights.
     let mut generator = MinstdRand0::new(u64::from(RANDOM_SEED));
-    let network = Network::new(|| Q16_16::from_f64(generator.uniform(-1.0, 1.0)));
+    let network = Network::new(|| Q16_16::from_f64_trunc(generator.uniform(-1.0, 1.0)));
     let q_values = QNetwork::new(network, one_hot, TARGET_UPDATE_INTERVAL);
     // dqn_mazelearner.cpp: LEARNING_RATE 1/5, DISCOUNT_FACTOR 8/10, explore 100%.
     let learning_rate = Q16_16::from_int(1) / Q16_16::from_int(5);

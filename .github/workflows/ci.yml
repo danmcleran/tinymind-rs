@@ -189,22 +189,35 @@ jobs:
           for pid in "${pids[@]}"; do wait "$pid" || status=1; done
           cat "$RUNNER_TEMP"/thumbv*.log
           exit "$status"
-      # The starter firmware people copy (starter/): as it stands, on the
-      # published crate, then on this tree, so a change that would break it
-      # shows here before a release does.
-      - name: Starter firmware (published crate, then this tree)
+      # The starter firmware people copy (starter/): on this tree, so a change
+      # that would break it shows here before a release does, and as it stands,
+      # on the published crate. Its generated modules fit this tree, so the second
+      # waits for a release when CHANGELOG.md has a breaking change after the version
+      # the starter asks for, or when that version is not in its lockfile yet (a
+      # release's own PR). The step says so.
+      - name: Starter firmware (this tree, then the published crate)
         if: success() || failure()
         working-directory: starter/nucleo-f411re
         run: |
           cargo fmt --check
-          cargo clippy --release --locked --bins --examples -- -D warnings
-          cargo build --release --locked --bins --examples
           # A copy whose dependency is this tree, whatever version it has.
           cp -r . "$RUNNER_TEMP/starter"
-          cd "$RUNNER_TEMP/starter"
-          sed -i "s|^tinymind = .*|tinymind = { path = \"$GITHUB_WORKSPACE\" }|" Cargo.toml
-          cargo build --release --bins --examples
-          cargo tree --depth 1 | grep "tinymind v.*($GITHUB_WORKSPACE)"
+          (
+            cd "$RUNNER_TEMP/starter"
+            sed -i "s|^tinymind = .*|tinymind = { path = \"$GITHUB_WORKSPACE\" }|" Cargo.toml
+            cargo clippy --release --bins --examples -- -D warnings
+            cargo build --release --bins --examples
+            cargo tree --depth 1 | grep "tinymind v.*($GITHUB_WORKSPACE)"
+          )
+          version="$(sed -n 's/^tinymind = "\(.*\)"$/\1/p' Cargo.toml)"
+          locked="$(sed -n '/^name = "tinymind"$/{n;s/^version = "\(.*\)"$/\1/p}' Cargo.lock)"
+          breaking="$(sed "/^## \[$version\]/q" "$GITHUB_WORKSPACE/CHANGELOG.md" | grep -c '^- \*\*Breaking:\*\*' || true)"
+          if [ "$locked" != "$version" ] || [ "$breaking" -gt 0 ]; then
+            echo "::notice::not built on tinymind $version: locked to $locked, $breaking breaking changes since"
+          else
+            cargo clippy --release --locked --bins --examples -- -D warnings
+            cargo build --release --locked --bins --examples
+          fi
 
   # Required by branch protection. It runs even when a job it needs failed,
   # because a skipped job would count as passed.

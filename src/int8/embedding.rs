@@ -36,6 +36,7 @@ impl<const VOCAB: usize, const DIM: usize> QEmbedding<'_, VOCAB, DIM> {
     /// assert!(!embedding.forward(&[1, 2, 0], &mut rows));
     /// assert_eq!(rows, [[3, 4], [0, 0], [1, 2]]);
     /// ```
+    #[must_use = "`false` means that a token was not in the vocabulary"]
     pub fn forward(&self, tokens: &[i32], output: &mut [[i8; DIM]]) -> bool {
         let zero = self.requantizer.as_ref().map_or(0, |rq| rq.zero_point);
         let mut known = true;

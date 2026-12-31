@@ -58,8 +58,8 @@ fn print_cell<const IN: usize, const HID: usize, C: CellStorage>(
         cell.params.i_times_g_shift,
         cell.params.cell_to_tanh_multiplier,
         cell.params.cell_to_tanh_shift,
-        cell.params.output_requantizer.multiplier,
-        cell.params.output_requantizer.shift,
+        cell.params.output_multiplier,
+        cell.params.output_shift,
         cell.cell_qmin.into(),
         cell.cell_qmax.into(),
     )?;

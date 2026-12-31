@@ -145,7 +145,7 @@ fn lstm_case<const I: usize, const H: usize, const T: usize>(
     for v in x.as_flattened_mut() {
         *v = rng.range(-128, 127) as i8;
     }
-    let mut y = [[0i8; H]; T];
+    let mut y = [[0x55i8; H]; T];
     layer.forward(&x, &mut y);
     seen.0.extend(y.as_flattened());
 
@@ -375,7 +375,7 @@ fn svdf_case<
     )
     .unwrap();
     let mut x = [0i8; I];
-    let mut y = [0i8; U];
+    let mut y = [0x55i8; U];
     for _ in 0..20 {
         for v in &mut x {
             *v = rng.range(-128, 127) as i8;
@@ -469,7 +469,7 @@ fn svdf_extreme_case<
     )
     .unwrap();
     let mut x = [0i8; I];
-    let mut y = [0i8; U];
+    let mut y = [0x55i8; U];
     for f in 0..20 {
         let v = rng.range(-128, 127) as i8;
         for x in &mut x {

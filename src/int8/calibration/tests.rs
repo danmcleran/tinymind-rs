@@ -1,19 +1,21 @@
 use super::scales::frexp;
 use super::*;
 use crate::int8::Requantizer;
+use crate::int16x8::calibration as wide;
+use std::vec::Vec;
 
 /// Scales that no grid can have.
 const UNUSABLE: [f32; 5] = [0.0, -0.5, f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
 
-/// What `run` writes into an array of zeros.
-fn written<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
-    let mut output = [T::default(); N];
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn written<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
     run(&mut output);
     output
 }
 
 /// Every builder, with 0.5 for each scale but the one numbered `bad`: its
-/// error if it refused. The order is that of the list in `unusable_scales_are_refused`.
+/// error if it refused. The order is that of the names in `unusable_scales_are_refused`.
 fn refusal(builder: usize, bad: usize, value: f32) -> Result<(), CalibrationError> {
     let s = |k: usize| if k == bad { value } else { 0.5 };
     let four = |k: usize| core::array::from_fn(|g| s(k + g));
@@ -27,17 +29,14 @@ fn refusal(builder: usize, bad: usize, value: f32) -> Result<(), CalibrationErro
         4 => build_sigmoid_lut(s(0), 0, s(1), 0).map(|_| ()),
         5 => build_tanh_lut(s(0), 0, s(1), 0).map(|_| ()),
         6 => build_softmax(f64::from(s(0)), f64::from(s(1))).map(|_| ()),
-        7 => build_lstm_params(
-            &LstmScales {
-                input_scale: s(0),
-                hidden_scale: s(1),
-                cell_scale: s(2),
-                lut_input_scale: s(3),
-                input_weight_scales: four(4),
-                recurrent_weight_scales: four(8),
-            },
-            0,
-        )
+        7 => build_lstm_params(&LstmScales {
+            input_scale: s(0),
+            hidden_scale: s(1),
+            cell_scale: s(2),
+            lut_input_scale: s(3),
+            input_weight_scales: four(4),
+            recurrent_weight_scales: four(8),
+        })
         .map(|_| ()),
         8 => build_gru_params(&GruScales {
             input_scale: s(0),
@@ -55,31 +54,104 @@ fn refusal(builder: usize, bad: usize, value: f32) -> Result<(), CalibrationErro
         14 => build_softmax_exp_lut(s(0)).map(|_| ()),
         15 => build_batch_norm_params(&one, &one, &one, &one, 0.001, s(0), s(1)).map(|_| ()),
         16 => build_affine_to_qvalue_int_params::<crate::Q8_8>(s(0), 0).map(|_| ()),
-        _ => build_qvalue_to_affine_int_params::<crate::Q8_8>(s(0), 0, -128, 127).map(|_| ()),
+        17 => build_qvalue_to_affine_int_params::<crate::Q8_8>(s(0), 0, -128, 127).map(|_| ()),
+        18 => build_dense(&[[0.5]], &one, (s(0), 0), (s(1), 0), -128, 127).map(|_| ()),
+        19 => build_reconstruction_error(s(0), 0i8, s(1), 0).map(|_| ()),
+        20 => wide::build_requantizer(s(0), s(1), s(2), 0, -128, 127).map(|_| ()),
+        21 => wide::build_add((s(0), 0), (s(1), 0), (s(2), 0), -128, 127).map(|_| ()),
+        22 => wide::build_sigmoid_lut(s(0).into(), 0, s(1).into()).map(|_| ()),
+        23 => wide::build_tanh_lut(s(0).into(), 0, s(1).into()).map(|_| ()),
+        _ => wide::build_softmax(s(0).into(), s(1).into()).map(|_| ()),
     }
 }
 
 #[test]
 fn unusable_scales_are_refused() {
-    // How many scales each builder takes.
-    let scales = [3, 2, 3, 3, 2, 2, 2, 12, 9, 2, 2, 3, 1, 1, 1, 2, 1, 1];
-    for (builder, count) in scales.into_iter().enumerate() {
+    let gated = |scales: &[&'static str], gates| {
+        let weights = ["input_weight_scales", "recurrent_weight_scales"];
+        let each = weights.into_iter().flat_map(|name| [name].repeat(gates));
+        scales.iter().copied().chain(each).collect::<Vec<_>>()
+    };
+    let io = ["input_scale", "output_scale"];
+    let layer = ["input_scale", "weight_scale", "output_scale"];
+    let add = ["input_a scale", "input_b scale", "output scale"];
+    let softmax = ["input_scale", "beta"];
+    // What the error has to call each scale, builder by builder.
+    let names: [&[&str]; 25] = [
+        &layer,
+        &io,
+        &["input_a_scale", "input_b_scale", "output_scale"],
+        &add,
+        &io,
+        &io,
+        &softmax,
+        &gated(
+            &[
+                "input_scale",
+                "hidden_scale",
+                "cell_scale",
+                "lut_input_scale",
+            ],
+            4,
+        ),
+        &gated(&["input_scale", "hidden_scale", "lut_input_scale"], 3),
+        &["box_scale", "size_scale"],
+        &["box_scale", "center_scale"],
+        &["x_scale", "s_scale", "y_scale"],
+        &["x_scale"],
+        &["output_scale"],
+        &["input_scale"],
+        &io,
+        &["scale"],
+        &["scale"],
+        &["input scale", "output scale"],
+        &io,
+        &layer,
+        &add,
+        &io,
+        &io,
+        &softmax,
+    ];
+    for (builder, names) in names.into_iter().enumerate() {
         assert_eq!(
             refusal(builder, usize::MAX, 0.0),
             Ok(()),
             "builder {builder}"
         );
-        for bad in 0..count {
+        for (bad, &name) in names.iter().enumerate() {
             for value in UNUSABLE {
                 let error = refusal(builder, bad, value).unwrap_err();
-                let named = error.argument().contains("scale") || error.argument() == "beta";
-                assert!(named, "builder {builder}, scale {bad}: {error}");
+                assert_eq!(error.argument(), name, "builder {builder}, scale {bad}");
                 let same = error.value() == f64::from(value) || value.is_nan();
                 assert!(same, "builder {builder}, scale {bad} = {value}: {error}");
             }
-            assert_eq!(refusal(builder, bad, f32::MAX), Ok(()), "builder {builder}");
         }
     }
+}
+
+/// The other things that are refused, by the name the error gives them.
+#[test]
+fn errors_name_the_argument() {
+    let good = (0.5, 3);
+    let dense = |weights, biases, input, output, qmin| {
+        let error = build_dense(&[[weights]], &[biases], input, output, qmin, 4).unwrap_err();
+        error.argument()
+    };
+    assert_eq!(dense(f32::NAN, 0.0, good, good, 0), "weights");
+    assert_eq!(dense(0.5, f32::NAN, good, good, 0), "biases");
+    assert_eq!(dense(0.5, f32::MAX, (1e-30, 0), (1e36, 0), 0), "biases");
+    assert_eq!(dense(0.5, 0.0, (0.5, 128), good, 0), "input zero point");
+    assert_eq!(dense(0.5, 0.0, good, (0.5, -129), 0), "output zero point");
+    assert_eq!(dense(0.5, 0.0, good, good, 5), "qmin");
+
+    let range = |fmin, fmax, qmax| {
+        let error = affine_params_asymmetric(fmin, fmax, -128, qmax).unwrap_err();
+        error.argument()
+    };
+    assert_eq!(range(f32::NAN, 1.0, 127), "fmin");
+    assert_eq!(range(0.0, f32::INFINITY, 127), "fmax");
+    assert_eq!(range(0.0, 1.0, -129), "qmax");
+    assert_eq!(range(-f32::MAX, f32::MAX, 127), "the range's scale");
 }
 
 /// The int8 layer against the real one, over inputs of the whole range: the largest

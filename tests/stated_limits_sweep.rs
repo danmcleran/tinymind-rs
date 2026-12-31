@@ -95,9 +95,9 @@ impl Rng {
     }
 }
 
-/// What `run` writes into an array of zeros.
-fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
-    let mut output = [T::default(); N];
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
     run(&mut output);
     output
 }
@@ -185,7 +185,7 @@ fn sums(rng: &mut Rng, cases: usize, out: &mut String) {
         let wide_b: &[i8; 8] = b[..8].try_into().unwrap();
         macro_rules! hash {
             ($n:literal, $layer:expr, $a:expr, $b:expr) => {{
-                let mut y = [0i8; $n];
+                let mut y = [0x55i8; $n];
                 $layer.forward($a, $b, &mut y);
                 fnv(SEED, &y)
             }};

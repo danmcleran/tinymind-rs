@@ -47,7 +47,7 @@ fn causal_long(up: bool, out: &mut String) {
     };
     let mut state = QLinearKvState::new();
     let mut scratch = QAttentionScratch::new();
-    let mut y = [0i8; 1];
+    let mut y = [0x55i8; 1];
     let mut h = Hash::new();
     let up = i32::from(up);
     for t in 1..=40_000 {
@@ -420,7 +420,7 @@ fn linear<const S: usize, const E: usize, const P: usize>(rng: &mut Rng, out: &m
         let a = linear_layer::<S, E, P>(rng, &c, trial);
         let input: [[i8; E]; S] = first(&rng.rows::<E>(S));
         let mut scratch = QAttentionScratch::<S, P>::new();
-        let mut y = [[0i8; P]; S];
+        let mut y = [[0x55i8; P]; S];
         a.forward(&input, &mut scratch, &mut y);
         let mut h = Hash::new();
         h.bytes(y.iter().flatten());
@@ -509,7 +509,7 @@ fn softmax<const S: usize, const E: usize, const P: usize>(rng: &mut Rng, out: &
         };
         let input: [[i8; E]; S] = first(&rng.rows::<E>(S));
         let mut scratch = QAttentionSoftmaxScratch::<S, P>::new();
-        let mut y = [[0i8; P]; S];
+        let mut y = [[0x55i8; P]; S];
         a.forward(&input, &mut scratch, &mut y);
         let (mut h, mut hs, mut ha, mut hl) = (Hash::new(), Hash::new(), Hash::new(), Hash::new());
         h.bytes(y.iter().flatten());
@@ -560,7 +560,7 @@ fn causal_linear<const S: usize, const E: usize, const P: usize>(rng: &mut Rng, 
             }),
         };
         let mut scratch = QAttentionScratch::<S, P>::new();
-        let mut y = [[0i8; P]; S];
+        let mut y = [[0x55i8; P]; S];
         a.forward(&first(&rows), &mut state, &mut scratch, &mut y);
         let (mut h, mut hs, mut hst) = (Hash::new(), Hash::new(), Hash::new());
         h.bytes(y.iter().flatten());
@@ -634,7 +634,7 @@ fn causal_softmax<const S: usize, const E: usize, const P: usize, const MAX: usi
             let _ = cache.append(&k, &v);
         }
         let mut scratch = QCausalSoftmaxScratch::<S, P, MAX>::new();
-        let mut y = [[0i8; P]; S];
+        let mut y = [[0x55i8; P]; S];
         a.forward(&first(&rows), &mut cache, &mut scratch, &mut y);
         let (mut h, mut hs, mut hc) = (Hash::new(), Hash::new(), Hash::new());
         h.bytes(y.iter().flatten());
@@ -727,7 +727,7 @@ fn mha<const S: usize, const E: usize, const D: usize, const H: usize, const TOT
         let input: [[i8; E]; S] = first(&rng.rows::<E>(S));
         let mut scratch = QAttentionScratch::<S, D>::new();
         let mut head_out = [[0i8; D]; S];
-        let mut y = [[0i8; TOTAL]; S];
+        let mut y = [[0x55i8; TOTAL]; S];
         m.forward(&input, &mut scratch, &mut head_out, &mut y);
         let (mut h, mut hs) = (Hash::new(), Hash::new());
         h.bytes(y.iter().flatten());
@@ -805,7 +805,7 @@ fn cross_linear<const DEC: usize, const ENC: usize, const E: usize, const P: usi
         let dec = rng.rows::<E>(DEC + 1);
         let memory: [[i8; E]; ENC] = first(&rng.rows::<E>(ENC));
         let mut scratch = QCrossAttentionScratch::<DEC, ENC, P>::new();
-        let mut y = [[0i8; P]; DEC];
+        let mut y = [[0x55i8; P]; DEC];
         a.forward(&first(&dec), &memory, &mut scratch, &mut y);
         let (mut q1, mut o1) = ([0i8; P], [0i8; P]);
         a.query(&dec[DEC], &scratch.kv, &mut q1, &mut o1);
@@ -867,7 +867,7 @@ fn cross_softmax<const DEC: usize, const ENC: usize, const E: usize, const P: us
             let _ = cache.append(&k, &v);
         }
         let mut scratch = QCrossSoftmaxScratch::<DEC, ENC, P>::new();
-        let mut y = [[0i8; P]; DEC];
+        let mut y = [[0x55i8; P]; DEC];
         a.forward(&first(&dec), &memory, &mut cache, &mut scratch, &mut y);
         let (mut h, mut hs, mut hc) = (Hash::new(), Hash::new(), Hash::new());
         h.bytes(y.iter().flatten());

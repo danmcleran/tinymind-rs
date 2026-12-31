@@ -308,6 +308,10 @@ pub fn affine_params_asymmetric(
     if fmax == fmin || qrange == 0.0 {
         return Ok((1.0, qmin));
     }
+    if qmax < qmin {
+        let must_be = "at least qmin";
+        return Err(CalibrationError::new("qmax", f64::from(qmax), must_be));
+    }
     let scale = (fmax - fmin) / qrange;
     check_scale(RANGE_SCALE, scale)?;
     let zp = f64::from(qmin) - f64::from(fmin) / f64::from(scale);

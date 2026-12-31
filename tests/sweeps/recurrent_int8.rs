@@ -364,7 +364,7 @@ fn lstm<C: Cell, const I: usize, const H: usize>(
         };
         let multiplier = r.multiplier();
         let shift = r.shift(6, 8);
-        let zero_point = r.i8();
+        r.i8(); // unused, as in the C++
         let (mut qmin, mut qmax) = (r.i8(), r.i8());
         if r.draw(2) == 0 {
             (qmin, qmax) = (-128, 127);
@@ -372,7 +372,7 @@ fn lstm<C: Cell, const I: usize, const H: usize>(
         output_requantizer = Requantizer {
             multiplier,
             shift,
-            zero_point,
+            zero_point: hidden_zero_point,
             qmin,
             qmax,
         };
@@ -396,13 +396,16 @@ fn lstm<C: Cell, const I: usize, const H: usize>(
             i_times_g_shift: ig.1,
             cell_to_tanh_multiplier: ct.0,
             cell_to_tanh_shift: ct.1,
-            output_requantizer,
+            output_multiplier: output_requantizer.multiplier,
+            output_shift: output_requantizer.shift,
         },
         sigmoid_lut: &sig,
         tanh_lut: &tanh,
         cell_qmin,
         cell_qmax,
         tanh_cell_lut: &tanh_c,
+        output_qmin: output_requantizer.qmin,
+        output_qmax: output_requantizer.qmax,
     };
 
     rescales(out, "in", &in_m, &in_s);

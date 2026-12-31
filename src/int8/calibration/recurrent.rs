@@ -3,7 +3,7 @@
 use super::activation::{SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE};
 use super::error::{CalibrationError, check_finite, check_scale, check_scales};
 use super::scales::{quantize_multiplier, round_to_i32, signed_quantize_multiplier};
-use crate::int8::{GruParams, LstmParams, Requantizer, SsmCoefficients};
+use crate::int8::{GruParams, LstmParams, SsmCoefficients};
 #[cfg(doc)]
 use crate::int8::{QGruCell, QLstmCell};
 
@@ -90,12 +90,14 @@ fn gate_rescales<const G: usize>(
 ///     input_zero_point: 0,
 ///     hidden_zero_point: 0,
 ///     cell_zero_point: 0,
-///     params: build_lstm_params(&scales, 0).unwrap(),
+///     params: build_lstm_params(&scales).unwrap(),
 ///     sigmoid_lut: &sigmoid,
 ///     tanh_lut: &tanh,
 ///     cell_qmin: -127,
 ///     cell_qmax: 127,
 ///     tanh_cell_lut: &tanh,
+///     output_qmin: -128,
+///     output_qmax: 127,
 /// };
 /// let (mut h, mut c) = ([0i8; 2], [0i8; 2]);
 /// for x in [0.5f32, -0.3, 0.7] {
@@ -103,10 +105,7 @@ fn gate_rescales<const G: usize>(
 /// }
 /// println!("h = {:?}", h.map(|v| f32::from(v) * scales.hidden_scale));
 /// ```
-pub fn build_lstm_params(
-    scales: &LstmScales,
-    hidden_zero_point: i8,
-) -> Result<LstmParams, CalibrationError> {
+pub fn build_lstm_params(scales: &LstmScales) -> Result<LstmParams, CalibrationError> {
     check_scale("input_scale", scales.input_scale)?;
     check_scale("hidden_scale", scales.hidden_scale)?;
     check_scale("cell_scale", scales.cell_scale)?;
@@ -140,13 +139,8 @@ pub fn build_lstm_params(
         i_times_g_shift,
         cell_to_tanh_multiplier,
         cell_to_tanh_shift,
-        output_requantizer: Requantizer {
-            multiplier: output_multiplier,
-            shift: output_shift,
-            zero_point: hidden_zero_point,
-            qmin: -128,
-            qmax: 127,
-        },
+        output_multiplier,
+        output_shift,
     })
 }
 

@@ -1218,16 +1218,17 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
                       "recurrent_to_lut_multiplier", "recurrent_to_lut_shift"):
                 out.append(f"        {k}: {arr(k)},")
             for k in ("f_times_c_multiplier", "f_times_c_shift", "i_times_g_multiplier",
-                      "i_times_g_shift", "cell_to_tanh_multiplier", "cell_to_tanh_shift"):
+                      "i_times_g_shift", "cell_to_tanh_multiplier", "cell_to_tanh_shift",
+                      "output_multiplier", "output_shift"):
                 out.append(f"        {k}: {p[k]},")
-            out.append(f"        output_requantizer: Requantizer {{ multiplier: {p['output_multiplier']}, "
-                       f"shift: {p['output_shift']}, zero_point: {int(h_zp)}, qmin: -128, qmax: 127 }},")
             out.append("    },")
             out.append(f"    sigmoid_lut: &{ident}_SIGMOID_LUT,")
             out.append(f"    tanh_lut: &{ident}_TANH_LUT,")
             out.append(f"    cell_qmin: {cell_lo},")
             out.append(f"    cell_qmax: {cell_hi},")
             out.append(f"    tanh_cell_lut: &{ident}_TANH_LUT,")
+            out.append("    output_qmin: -128,")
+            out.append("    output_qmax: 127,")
             out.append("};")
             out.append("")
             lstm_info = {"ident": ident, "hid": hid, "cell_ty": cell_ty}

@@ -40,8 +40,22 @@
 //! | [Mixing with the Q formats](#batch-normalization-and-the-q-format-bridges) | [`bridge`] |
 //! | Replacing a model's weights | [`weight_blob`] |
 //!
-//! The README's [table](https://github.com/danmcleran/tinymind-rs#what-is-ported)
+//! [What is ported](https://danmcleran.github.io/tinymind-rs/ported)
 //! names the tinymind (C++) header that each part is ported from.
+//!
+//! # How a layer is called
+//!
+//! | Method | Of | What it does |
+//! |---|---|---|
+//! | `forward(&input, &mut output)` | Every layer | Computes the output into an array of yours, which it never reads |
+//! | `step(&input, &mut state, ..)` | Layers that work through a sequence | One time step. The state is yours and carries over to the next call |
+//!
+//! Some take more: attention needs an array to work in. The FFTs of [`QFft1D`] work in place,
+//! and features and anomaly scores, which are a few numbers, are returned.
+//!
+//! A layer is a plain struct with public fields and changes nothing in itself. Those that
+//! learn have methods of their own ([`train`], [`QTtaAdapter`]). The networks of the Q formats,
+//! `f32` and `f64` return their output instead, from `feed_forward`.
 //!
 //! # Speed
 //!

@@ -379,7 +379,7 @@ fn layers(rng: &mut Rng, out: &mut String) {
 /// What the sweep needs of a format beside [`QFormat`].
 trait Format: QFormat {
     fn word(self) -> i32;
-    fn from_f64(x: f64) -> Self;
+    fn from_f64_trunc(x: f64) -> Self;
 }
 
 macro_rules! impl_format {
@@ -388,8 +388,8 @@ macro_rules! impl_format {
             fn word(self) -> i32 {
                 i32::from(self.raw())
             }
-            fn from_f64(x: f64) -> Self {
-                Self::from_f64(x)
+            fn from_f64_trunc(x: f64) -> Self {
+                Self::from_f64_trunc(x)
             }
         }
     )*};
@@ -408,7 +408,7 @@ fn formats<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
         h.add_i(v.word());
         h.add_i(affine_to_qvalue::<Q>(q, scale, zp).word());
         h.add_i(qvalue_to_affine(v, scale, zp, -128, 127));
-        h.add_i(Q::from_f64(f64::from(x) * f64::from(scale)).word());
+        h.add_i(Q::from_f64_trunc(f64::from(x) * f64::from(scale)).word());
         let to_q = build_affine_to_qvalue_int_params::<Q>(scale, zp);
         let to_i8 = build_qvalue_to_affine_int_params::<Q>(scale, zp, -128, 127);
         assert_eq!(to_q.is_err(), to_i8.is_err());

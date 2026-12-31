@@ -20,6 +20,9 @@ break the API).
   [its page](https://danmcleran.github.io/tinymind-rs/float-to-int8) runs that module on
   a board, with a second program of the starter project.
 
+- `QValue::from_f64` and `QValueRoundUp::from_f64` give the nearest value of the format.
+  `from_f64_trunc`, which cuts the rest off as tinymind (C++) does, stays.
+
 ### Changed
 
 - `QMaxPool2D` and `QAvgPool2D` (`int8` and `int16x8`, `forward` and the int8
@@ -36,23 +39,32 @@ break the API).
   that returned an `Option` (`build_mel_filterbank`, `build_log_spaced_band_edges` and the
   anomaly detectors' builders) return the same `Result`. Add `?` or `.unwrap()` to a call; the
   results are the same as before for every other value.
-- **Breaking:** every integer layer has one form of `forward`: it writes into an output that
-  the caller owns, `layer.forward(&input, &mut output)`. `QDense`, `QDensePerChannel`,
-  `QDenseInt4`, `QDensePalettized` and the 16x8 layers, among others, returned an array
-  before. A layer that keeps a state from one call to the next has `step` instead:
-  `QLstmCell`, `QGruCell` and `QSvdf`, whose `forward` it replaces. `QGbdt::forward` is now
-  `scores`. The layers of the networks in fixed point or `f32` and `f64`, which return their
-  output, call it `feed_forward` as the networks do: `InferenceDense` and `DenseHead`.
+- **Breaking:** an integer layer whose output is an array writes it into one that the
+  caller owns, and one that keeps a state from one call to the next has `step` instead of
+  `forward`:
+
+  | Before | Now |
+  |---|---|
+  | `let y = layer.forward(&x)` for `QDense`, `QDensePerChannel`, `QDenseInt4`, `QDensePalettized`, `QSoftmax` and the dense layers of `int16x8` | `layer.forward(&x, &mut y)` |
+  | `forward` of `QLstmCell`, `QGruCell` and `QSvdf` | `step` |
+  | `QGbdt::forward` | `scores` |
+  | `forward` of `InferenceDense` and `DenseHead` (Q formats, `f32`, `f64`) | `feed_forward`, as the networks |
+
 - **Breaking:** `QLstmCell` and `QGruCell` have one field, `params`, for their multipliers and
   shifts: the `LstmParams` or `GruParams` that `build_lstm_params` or `build_gru_params`
   returns. These two types moved from `int8::calibration` to `int8`, so they need no `std`.
-  `build_lstm_params` also takes the zero point of the hidden state.
+  `QLstmCell::output_requantizer` is gone: its multiplier and shift are in `params`, its
+  bounds are the cell's `output_qmin` and `output_qmax`, as in `QGruCell`, and its zero point
+  was always that of the hidden state.
 - **Breaking:** the modules that the importers write use these forms, so import a model again
   with the importer of this version.
 - **Different results:** a `QValue`, `QValueRoundUp` or `Saturating` prints as the number it
-  holds: `1.5`, no longer the stored integer `384` in Q8.8. Print `raw()` for that.
-- `from_f64_trunc` of these types is now called `from_f64`. The old name still works, with a
-  deprecation warning.
+  holds, `1.5`, no longer as the stored integer, `384` in Q8.8. Print `raw()` for that. Every
+  digit is printed, with integers alone; precision, width and sign work as for an `f64`.
+  `{:?}` gives `QValue(1.5)`.
+- **Breaking:** `Scalar`, the trait of a network's value type, has two more functions, so
+  code that is generic over it can convert: `from_f64` and `to_f64`. Only a type of your own
+  that implements `Scalar` needs a change.
 - A NaN among the values of a `RangeObserver`, or among the weights that
   `per_channel_symmetric_scales` reads, is no longer left out: it makes the range or
   the channel's scale NaN, which the functions above refuse. `quantize_int4_per_channel`

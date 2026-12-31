@@ -52,6 +52,8 @@ git clone https://github.com/danmcleran/tinymind-rs && cd tinymind-rs
 python3 tools/import_tflite/tinymind_import_tflite.py data/digits_int8.tflite src/model.rs model
 ```
 
+Until the next release, this page describes `master`, which is newer than the published crate. With a clone of it, use the crate from there too: `tinymind = { git = "https://github.com/danmcleran/tinymind-rs" }`.
+
 A network trained with this crate needs no Python: [From a trained network to int8]({{ site.baseurl }}/float-to-int8).
 
 ### Train on the device

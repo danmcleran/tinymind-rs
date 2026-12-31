@@ -117,7 +117,7 @@ macro_rules! impl_val_q {
             const NAME: &'static str = $name;
             const BYTES: usize = 4;
             fn of(x: f64) -> Self {
-                <$q>::from_f64(x)
+                <$q>::from_f64_trunc(x)
             }
             fn bits(self) -> u64 {
                 u64::from(i32::from(self.raw()) as u32)
@@ -258,7 +258,7 @@ fn draw_requantizer(rng: &mut Lcg) -> Requantizer {
 
 fn mask_per_channel<V: Val, const CH: usize>(rng: &mut Lcg, deltas: &mut [[V; CH]]) {
     let rqs: [Requantizer; CH] = core::array::from_fn(|_| draw_requantizer(rng));
-    let mut output = vec![[0i8; CH]; deltas.len()];
+    let mut output = vec![[0x55i8; CH]; deltas.len()];
     for pixel in &mut output {
         for (y, rq) in pixel.iter_mut().zip(&rqs) {
             *y = draw_output(rng, rq.qmin, rq.qmax);
@@ -481,7 +481,7 @@ fn run_max_pool<
     for x in input.flat_mut() {
         *x = (rng.pick(8) as i32 - 4) as i8;
     }
-    let mut output = [[[0i8; C]; OW]; OH];
+    let mut output = [[[0x55i8; C]; OW]; OH];
     for (oh, row) in output.iter_mut().enumerate() {
         let (ih0, ih1) = pool_window(oh, SH, PT, KH, H);
         for (ow, pixel) in row.iter_mut().enumerate() {
@@ -660,7 +660,7 @@ fn run_layers<V: Val>(out: &mut String, round: (bool, u32)) {
 macro_rules! run_edge {
     ($out:expr, $name:literal, $v:ty, $layer:ty, $channels:literal, $w:expr, $x:expr, $id:expr, $d:expr) => {{
         type V = $v;
-        let largest = i64::from(V::from_f64(1e9).raw());
+        let largest = i64::from(V::from_f64_trunc(1e9).raw());
         let raw = |r: i64| V::from_raw(r.try_into().unwrap());
         let scales = QTrainScales {
             input_scale: V::ONE,
@@ -775,7 +775,7 @@ macro_rules! run_backs {
     ($out:expr, $v:ty) => {{
         type V = $v;
         let raw = |r: i64| V::from_raw(r.try_into().unwrap());
-        let largest = i64::from(V::from_f64(1e30).raw());
+        let largest = i64::from(V::from_f64_trunc(1e30).raw());
         let (smallest, one) = (-largest - 1, i64::from(V::ONE.raw()));
         let large = largest / 4 * 3;
         let (back, ends) = ([large, large, -large], [smallest, smallest / 2, 1]);

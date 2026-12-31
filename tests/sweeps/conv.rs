@@ -1,7 +1,7 @@
 // The int8 convolution and pooling sweep, shared by tests/conv_sweep.rs (on
 // the host, against tinymind (C++)'s output) and bench/src/sweeps.rs (on
 // Cortex-M, against the same golden). no_std and allocation-free on the
-// device: see `zeroed`.
+// device: see `filled`.
 
 use core::fmt::Write;
 
@@ -130,24 +130,24 @@ impl Hash {
     }
 }
 
-/// What `run` writes into an array of zeros.
-fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
-    let mut output = [T::default(); N];
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
     run(&mut output);
     output
 }
 
-/// Zeroed nested array. On the host it is heap-allocated: the larger tensors
+/// A nested array of `value`. On the host it is heap-allocated: the larger tensors
 /// would crowd a test thread's stack in a debug build. On the device (no heap)
 /// it lives on the stack, which optimised builds share between the shapes.
 #[cfg(not(target_os = "none"))]
-fn zeroed<T: AsMutBytes + Copy, const N: usize>(zero: T) -> Box<[T; N]> {
-    Box::new([zero; N])
+fn filled<T: AsMutBytes + Copy, const N: usize>(value: T) -> Box<[T; N]> {
+    Box::new([value; N])
 }
 
 #[cfg(target_os = "none")]
-fn zeroed<T: AsMutBytes + Copy, const N: usize>(zero: T) -> OnStack<[T; N]> {
-    OnStack([zero; N])
+fn filled<T: AsMutBytes + Copy, const N: usize>(value: T) -> OnStack<[T; N]> {
+    OnStack([value; N])
 }
 
 /// A value that dereferences like the host's `Box`, so the call sites are the
@@ -180,13 +180,13 @@ macro_rules! conv {
             let mut hash = Hash::new();
             for _ in 0..TRIALS {
                 let zp = r.i8();
-                let mut input = zeroed::<[[i8; $c]; $w], $h>([[0; $c]; $w]);
+                let mut input = filled::<[[i8; $c]; $w], $h>([[0; $c]; $w]);
                 r.fill(&mut *input);
-                let mut weights = zeroed::<[[[i8; $c]; $kw]; $kh], $f>([[[0; $c]; $kw]; $kh]);
+                let mut weights = filled::<[[[i8; $c]; $kw]; $kh], $f>([[[0; $c]; $kw]; $kh]);
                 r.fill(&mut *weights);
                 let (biases, use_biases) = r.biases::<$f>();
                 let biases = use_biases.then_some(&biases);
-                let mut output = zeroed::<[[i8; $f]; OW], OH>([[0; $f]; OW]);
+                let mut output = filled::<[[i8; $f]; OW], OH>([[0x55; $f]; OW]);
                 if per_channel {
                     let rqs = r.requantizers::<$f>();
                     let layer: QConv2DPerChannel<
@@ -240,7 +240,7 @@ macro_rules! depthwise {
         let mut hash = Hash::new();
         for _ in 0..TRIALS {
             let zp = r.i8();
-            let mut input = zeroed::<[[i8; $c]; $w], $h>([[0; $c]; $w]);
+            let mut input = filled::<[[i8; $c]; $w], $h>([[0; $c]; $w]);
             r.fill(&mut *input);
             let mut weights = [[[0i8; $kw]; $kh]; $c];
             r.fill(&mut weights);
@@ -254,7 +254,7 @@ macro_rules! depthwise {
                     input_zero_point: zp,
                     requantizers: &rqs,
                 };
-            let mut output = zeroed::<[[i8; $c]; OW], OH>([[0; $c]; OW]);
+            let mut output = filled::<[[i8; $c]; OW], OH>([[0x55; $c]; OW]);
             layer.forward(&input, &mut output);
             hash.add(*output);
         }
@@ -269,13 +269,13 @@ macro_rules! pointwise {
             let mut hash = Hash::new();
             for _ in 0..TRIALS {
                 let zp = r.i8();
-                let mut input = zeroed::<[[i8; $c]; $w], $h>([[0; $c]; $w]);
+                let mut input = filled::<[[i8; $c]; $w], $h>([[0; $c]; $w]);
                 r.fill(&mut *input);
                 let mut weights = [[0i8; $c]; $f];
                 r.fill(&mut weights);
                 let (biases, use_biases) = r.biases::<$f>();
                 let biases = use_biases.then_some(&biases);
-                let mut output = zeroed::<[[i8; $f]; $w], $h>([[0; $f]; $w]);
+                let mut output = filled::<[[i8; $f]; $w], $h>([[0x55; $f]; $w]);
                 if per_channel {
                     let rqs = r.requantizers::<$f>();
                     let layer = QPointwiseConv2DPerChannel {
@@ -338,7 +338,7 @@ macro_rules! pool {
         for _ in 0..TRIALS {
             let mut input = [[[0i8; $c]; $w]; $h];
             r.fill(&mut input);
-            let mut output = [[[0i8; $c]; OW]; OH];
+            let mut output = [[[0x55i8; $c]; OW]; OH];
             QMaxPool2D::<$ph, $pw, $sh, $sw>.forward(&input, &mut output);
             hash.add(output);
         }
@@ -349,7 +349,7 @@ macro_rules! pool {
             let mut input = [[[0i8; $c]; $w]; $h];
             r.fill(&mut input);
             let (qmin, qmax) = r.range();
-            let mut output = [[[0i8; $c]; OW]; OH];
+            let mut output = [[[0x55i8; $c]; OW]; OH];
             QAvgPool2D::<$ph, $pw, $sh, $sw> { qmin, qmax }.forward(&input, &mut output);
             hash.add(output);
         }
