@@ -1,5 +1,5 @@
 //! Detection post-processing for an SSD-style int8 detector, ported from
-//! tinymind (C++) v22.0's `cpp/qdetection.hpp`: box decoding against anchors
+//! tinymind (C++)'s `cpp/qdetection.hpp`: box decoding against anchors
 //! and non-maximum suppression, the work of TensorFlow Lite's
 //! `TFLite_Detection_PostProcess` operator, with TensorFlow Lite Micro's
 //! results bit for bit.
@@ -733,8 +733,8 @@ mod tests {
         .boxes_always_valid()
     }
 
-    // tinymind #466: a NaN center passed the comparison that finds the largest
-    // center magnitude.
+    // A NaN center would pass the comparison that finds the largest center
+    // magnitude.
     #[test]
     fn an_anchor_that_is_not_finite_is_not_always_valid() {
         let good = [0.5, 0.5, 0.2, 0.2];
@@ -748,8 +748,8 @@ mod tests {
         }
     }
 
-    // tinymind #466: with a negative `h_scale` or `w_scale` the table falls, and
-    // its last entry is the narrowest.
+    // With a negative `h_scale` or `w_scale` the table falls, and its last entry
+    // is the narrowest.
     #[test]
     fn a_half_size_table_that_falls_is_checked_at_its_narrow_end() {
         let anchor = [0.5, 0.5, 0.2, 0.2];

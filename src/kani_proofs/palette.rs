@@ -1,4 +1,4 @@
-//! Palettized weights (tinymind (C++) v21.0's `qpalette.hpp`).
+//! Palettized weights.
 
 use crate::int8::{
     Palette, QConv2DPalettized, QDensePalettized, QDepthwiseConv2DPalettized, Requantizer,

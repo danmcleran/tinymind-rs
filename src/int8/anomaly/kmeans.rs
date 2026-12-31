@@ -59,7 +59,7 @@ pub(crate) fn learn_square_as<const IN_32_BITS: bool>(d: i32) -> u64 {
         let m = d.unsigned_abs();
         u64::from(m.wrapping_mul(m))
     } else {
-        // One 32x32 -> 64 multiply (`smull`/`smlal`), as tinymind (C++) #383.
+        // One 32x32 -> 64 multiply (`smull`/`smlal`).
         (i64::from(d) * i64::from(d)) as u64
     }
 }

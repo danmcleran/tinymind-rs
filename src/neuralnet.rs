@@ -675,10 +675,9 @@ pub(crate) fn update_connection<V: Scalar>(
         Some(range) => clip_gradient(c.gradient, range),
         None => c.gradient,
     };
-    // The step rounds to nearest (C++ `multiplyRoundNearest`, since tinymind
-    // (C++) #267), so steps below one LSB do not drift one way; the momentum
-    // terms round toward zero (C++ `multiplyRoundTowardZero`, since #266), so
-    // an undriven delta weight decays to 0.
+    // The step rounds to nearest, so steps below one LSB do not drift one way;
+    // the momentum terms round toward zero, so an undriven delta weight decays
+    // to 0.
     let new_delta_weight = lr.mul_round_nearest(gradient)
         + momentum.mul_round_toward_zero(c.delta_weight)
         + acceleration.mul_round_toward_zero(c.previous_delta_weight);

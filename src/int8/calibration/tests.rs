@@ -390,7 +390,7 @@ fn quantize_multiplier_cases() {
     assert_eq!(quantize_multiplier(0.5), (1 << 30, 0));
     // A mantissa that rounds up to 2^31 is renormalised.
     assert_eq!(quantize_multiplier(1.0 - 1e-10), (1 << 30, -1));
-    // The shift stays in -31..=31 (tinymind #247); values from the C++.
+    // The shift stays in -31..=31; values from the C++.
     assert_eq!(quantize_multiplier(2f64.powi(-31)), (1 << 30, 30));
     assert_eq!(quantize_multiplier(2f64.powi(-32)), (1 << 30, 31));
     assert_eq!(quantize_multiplier(0.75 * 2f64.powi(-32)), (0, 0));

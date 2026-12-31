@@ -208,7 +208,7 @@ all almost zero next to it.
 - The `cnn` example folds two batch norms (after a convolution and after a
   depthwise one), so the parity and C++ checks cover the fold. The fused layer's
   float forward runs the convolution and then the batch norm, so calibration
-  measures the range after the batch norm (tinymind (C++) #256); with the
+  measures the range after the batch norm; with the
   convolution's own forward instead, the parity check fails.
 - The softmax parameters equal tinymind (C++)'s `buildQSoftmaxFixedPointParams`
   on 504 calibrations (`test_parity.py`).

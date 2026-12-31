@@ -88,7 +88,7 @@ pub(super) fn pointwise<'r, const H: usize, const W: usize, const C: usize, cons
 /// point is widened once for every filter and four filters run per pass, so
 /// each widened value serves four rows: a streaming model's `step` is mostly
 /// such layers (the MLPerf Tiny streaming wake word model's 128-channel ones
-/// went from 7.4 to 4.7 cycles per product on the F411, 2026-11-28). Shorter
+/// went from 7.4 to 4.7 cycles per product on the F411). Shorter
 /// rows keep the per-output loop: on the KWS-shaped network's 16-input dense
 /// head the widened form took 27% more cycles on the F411 and 13% on the L031.
 #[inline(always)]
@@ -149,7 +149,7 @@ fn pointwise_pixel<'r, const C: usize, const F: usize>(
 }
 
 /// Shortest input row for which [`pointwise`] runs filters in pairs. Measured
-/// on the F411 (2026-11-11): with 8 channels pairs made the KWS-shaped
+/// on the F411: with 8 channels pairs made the KWS-shaped
 /// network's pointwise layer 28% slower (L031 9%); with 64 they made the
 /// MLPerf DS-CNN 9% faster. Rows of 16 to 32 were not measured, nor 64 on the
 /// M0+.

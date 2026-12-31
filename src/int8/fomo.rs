@@ -1,5 +1,5 @@
-//! Centroid detection from a per-cell class map, ported from tinymind (C++)
-//! v25.0's `cpp/qfomo.hpp`: the decoder of a FOMO model (Edge Impulse's
+//! Centroid detection from a per-cell class map, ported from tinymind (C++)'s
+//! `cpp/qfomo.hpp`: the decoder of a FOMO model (Edge Impulse's
 //! "Faster Objects, More Objects"). Re-exported from [`int8`](super).
 //!
 //! A FOMO network ends in a softmax over the classes of every cell of a

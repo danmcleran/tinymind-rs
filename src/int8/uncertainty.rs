@@ -1,5 +1,5 @@
 //! Uncertainty gating for int8 and int16 classifiers, ported from
-//! tinymind (C++) v25.0's `cpp/quncertainty.hpp`: decide from a model's own output
+//! tinymind (C++)'s `cpp/quncertainty.hpp`: decide from a model's own output
 //! whether to act on a prediction or to abstain. Integer arithmetic,
 //! constant memory, no allocation.
 //!

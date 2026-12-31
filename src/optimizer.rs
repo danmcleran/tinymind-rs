@@ -202,8 +202,7 @@ pub(crate) mod sealed {
         /// moves (`beginTrainingStep`).
         fn begin_step(&mut self);
         /// Update one weight or bias weight from its gradient (clipped by
-        /// `clip` if set). Since tinymind (C++) #264 every optimizer updates
-        /// bias weights by the same rule as the other weights.
+        /// `clip` if set): the same rule for both.
         fn update_weight(&self, c: &mut Connection<V>, rates: (V, V, V), clip: Option<(V, V)>);
         /// L2 weight-decay lambda (C++ `WeightDecayPolicy`), or `None` for
         /// none (`NullWeightDecayPolicy`, every optimizer but
@@ -238,9 +237,8 @@ impl<V: Scalar> sealed::OptimizerImpl<V> for Sgd {
     }
 }
 
-/// One optimizer step on every connection of `connections` (weights or bias
-/// weights: since tinymind (C++) #264 both follow the same rule). Never
-/// inlined, so a network has one copy of the update code per optimizer
+/// One optimizer step on every connection of `connections`, weights or bias
+/// weights. Never inlined, so a network has one copy of the update code per optimizer
 /// however many layers call it: with the code inlined at every weight and
 /// bias loop the Cortex-M0+ anomaly image no longer fit its 32 KB of flash,
 /// and a single chained-iterator loop instead cost the Cortex-M4 32% more

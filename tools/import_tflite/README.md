@@ -78,7 +78,7 @@ bands of `--overlap-band-rows N` output rows (see the ONNX importer's README,
 "One planned arena"). `--row-stream [N]` (`row_stream=`) runs the first `N`
 layers, or with no `N` the stage length whose arena is smallest, as one
 row-streamed stage whose inner activations live only in windows of rows
-(tinymind (C++) v26.0; same README, same section); the importer prints the
+(same README, same section); the importer prints the
 stage and its window sizes.
 `--uncertainty` (`uncertainty=True`) also writes `model_uncertainty(&output)
 -> (score, class)`, the prediction's uncertainty score, as tinymind (C++)'s
@@ -145,7 +145,7 @@ packed indices into value tables, with a `TFLM_DECODE` operator that rebuilds
 it in TFLite Micro's arena before the layer that reads it. The importer
 decodes every `TFLM_DECODE` output on the host, as TFLite Micro's
 `DecodeStateLut` does (1- to 7-bit indices, a table per channel or one per
-tensor, biases included), as tinymind (C++) v25.0's importer does. A
+tensor, biases included), as tinymind (C++)'s importer does. A
 `CONV_2D`, `DEPTHWISE_CONV_2D` or `FULLY_CONNECTED` whose weights were
 compressed runs palettized (`QConv2DPalettized`, `QDepthwiseConv2DPalettized`,
 `QDensePalettized`) at the tool's index width, one table per output channel
@@ -171,7 +171,7 @@ These layers run in the arena form only.
 A **16x8 model** (TFLite's
 `EXPERIMENTAL_TFLITE_BUILTINS_ACTIVATIONS_INT16_WEIGHTS_INT8`: int16
 activations with zero point 0, int8 weights, int64 biases, or int32 ones) is
-imported as such, as tinymind (C++) v22.0's importer does, and matches TFLite
+imported as such, as tinymind (C++)'s importer does, and matches TFLite
 Micro bit for bit (with int32 biases, unless a sum overflows 32 bits in TFLite
 Micro, which the importer warns about; here it is held at the end of the
 range): the module uses `tinymind::int16x8` with the model's own
@@ -188,7 +188,7 @@ and streaming in a 16x8 model.
 An **SSD detector** that ends in TensorFlow Lite's
 `TFLite_Detection_PostProcess` (a box head and a class head, each behind a
 `DEQUANTIZE`, and the float anchors; fast or regular non-maximum
-suppression) is imported as tinymind (C++) v22.0's importer imports it, and
+suppression) is imported as tinymind (C++)'s importer imports it, and
 matches TFLite Micro bit for bit: the last layer is a
 `tinymind::int8::detection::QDetectionPostProcess` with the anchors and the
 box-decoding tables as constants, and `forward(&input, &mut arena, &mut
@@ -203,7 +203,7 @@ anchor that some int8 box encoding would decode to an empty or non-finite box,
 because of the anchor or of the operator's scales (which TFLite Micro rejects);
 detection needs the arena form and int8 activations.
 
-A **FOMO model** (tinymind (C++) v25.0), whose last layer is a softmax over
+A **FOMO model**, whose last layer is a softmax over
 the classes of each cell of a feature map (background first), is imported
 with that softmax run cell by cell. `--fomo N` (`fomo=N`) also writes
 `FomoDecoder`, a `tinymind::int8::QFomoDecoder` for the model's grid and
@@ -362,7 +362,7 @@ softmax covers more than one frame.
   blob must be the bytes tinymind (C++)'s importer writes, and the module
   bound from it must give every layer's output of tinymind (C++)'s blob
   model. A planted zero point in the blob form's MEAN or RELU fails it.
-- `test_import_tflite.py` also checks tinymind (C++) v24.0's operators
+- `test_import_tflite.py` also checks tinymind (C++)'s operators
   against tinymind (C++)'s importer and TFLite Micro: two LSTM models
   (stacked Keras LSTMs with the slices around them; a clipped cell) and five
   SVDF models (int8 and int16 state, ranks 1 to 3, a chain of two), run as
@@ -377,7 +377,7 @@ softmax covers more than one frame.
   model's outputs; nine bad `row_stream=` options must be refused with
   tinymind (C++)'s message, `row_stream=True` on a model with nothing to
   stream must leave it without a stage on both sides, and the option without
-  the arena must be refused (tinymind (C++) v26.0). Planted
+  the arena must be refused. Planted
   mistakes (the LSTM's cell clip ignored, no `reset`, a PReLU's requantizers swapped, a pad's
   front and back swapped, a resize's half-pixel flag dropped, an overlapped
   band's input split one row late) each fail it.
@@ -393,7 +393,7 @@ softmax covers more than one frame.
   table per channel where the tool wrote one per tensor, `lut_palettes=False`
   ignored) each fail it. This part needs tflite-micro.
 - The ONNX importer's `tests/onnx_layers_golden.rs` checks the back end's
-  records of tinymind (C++) v21.0 to v24.0 (general and transposed
+  records of tinymind (C++) (general and transposed
   convolutions, padded pools, broadcast operations, concatenation,
   hard-swish, GELU, and v24.0's elementwise and layout operators), which the
   TFLite front end shares.
@@ -423,7 +423,7 @@ softmax covers more than one frame.
   tinymind (C++)'s hash (`0x9D79D229`); the board benchmark's `mlperf-sww`
   workload times both. `mlperf.py person` imports TFLite Micro's person
   detection model under the default, `overlap="all"` and `row_stream=True`
-  arena plans (tinymind (C++) v26.0's person benchmark), and each must give
+  arena plans, and each must give
   tinymind (C++)'s `TM_PERSON_HASH` (`0x9602DBF1`); the board benchmark's
   `person`, `person-all` and `person-rows` workloads time them.
 - `example_digits.py`, `example_mobilenet_v3.py`, `example_streaming.py`,
