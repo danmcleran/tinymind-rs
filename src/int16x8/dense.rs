@@ -50,14 +50,17 @@ pub(crate) fn bias_of<B: Copy + Default, const N: usize>(biases: Option<&[B; N]>
 
 /// The pass of both dense layers: `requantizers` holds one per output, or a single one
 /// for all.
+///
+/// `requantizer` returns a copy, where the convolutions' returns a reference. Each form was
+/// the faster and smaller one in its place on a Cortex-M0+ and a Cortex-M4.
 #[inline]
-fn dense<'r, const IN: usize, const OUT: usize, R: LayerRequantizer + 'r>(
+fn dense<const IN: usize, const OUT: usize, R: LayerRequantizer>(
     input: &[i16; IN],
     weights: &[[i8; IN]; OUT],
     biases: Option<&[R::Bias; OUT]>,
     input_zero_point: i16,
     requantizers: &[R],
-    requantizer: impl Fn(usize) -> Option<&'r R>,
+    requantizer: impl Fn(usize) -> Option<R>,
 ) -> [i16; OUT] {
     let zp = i32::from(input_zero_point);
     let mut out = [0i16; OUT];
@@ -110,7 +113,7 @@ impl<const IN: usize, const OUT: usize, R: LayerRequantizer> QDense<'_, IN, OUT,
             self.biases,
             self.input_zero_point,
             core::slice::from_ref(&self.requantizer),
-            |_| Some(&self.requantizer),
+            |_| Some(self.requantizer),
         )
     }
 }
@@ -143,7 +146,7 @@ impl<const IN: usize, const OUT: usize, R: LayerRequantizer> QDensePerChannel<'_
             self.biases,
             self.input_zero_point,
             self.requantizers,
-            |o| self.requantizers.get(o),
+            |o| self.requantizers.get(o).copied(),
         )
     }
 }
