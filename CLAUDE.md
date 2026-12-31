@@ -160,6 +160,7 @@ cargo test --all-features           # unit tests + golden tests against the C++ 
 cargo clippy --all-targets --all-features -- -D warnings
 cargo fmt --check
 PYTHON=<python with numpy> scripts/compare-with-cpp.sh   # all C++ comparisons; the importer checks need numpy, scikit-learn, xgboost, lightgbm (CI pins them; here: a venv)
+PYTHON=<same python> scripts/regenerate-models.sh   # rewrites every committed module that an importer writes, after a change of an importer
 python3 -I scripts/extract-luts.py  # regenerates src/lut.rs from ../tinymind's lookupTables.cpp
 CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true cargo test --release --test qformat_oracle -- --ignored  # every Q8.8 pair, four policy pairs (~70 s)
 scripts/upstream-changes.sh         # tinymind commits since TINYMIND_REF touching ported sources

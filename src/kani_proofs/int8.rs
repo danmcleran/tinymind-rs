@@ -573,7 +573,15 @@ fn dense_four_rows_never_panics() {
     let biases: [i32; 5] = kani::any();
     let input: [i8; 16] = kani::any();
     let biases = if kani::any() { Some(&biases) } else { None };
-    let _ = dense_outputs::<true, 16, 5>(&input, &weights, biases, kani::any(), |_, acc| acc as i8);
+    let mut output = [0; 5];
+    dense_outputs::<true, 16, 5>(
+        &input,
+        &weights,
+        biases,
+        kani::any(),
+        |_, acc| acc as i8,
+        &mut output,
+    );
 }
 
 /// The softmax's exponential and reciprocal never panic, for any input,

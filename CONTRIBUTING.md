@@ -69,7 +69,10 @@ git -C ../tinymind checkout "$(cat TINYMIND_REF)"
 PYTHON=/path/to/venv/bin/python scripts/compare-with-cpp.sh
 ```
 
-You don't have to run that one, the
+If you changed what an importer in `tools/` writes, `scripts/regenerate-models.sh` (same
+`PYTHON`) rewrites the committed modules.
+
+You don't have to run the comparison, the
 [Kani](https://github.com/model-checking/kani) proofs or the firmware under QEMU:
 CI does, on every pull request. No board is needed either.
 
