@@ -71,8 +71,10 @@ fn infer(x: &Input) -> [i8; 10] {
         PW.forward(&dw, &mut pw);
         pw
     };
+    let mut mean = [[[0i8; 16]; 1]; 1];
+    GAP.forward(&mixed, &mut mean[0][0]);
     let mut out = [[[0i8; 10]; 1]; 1];
-    D.forward(&[[GAP.forward(&mixed)]], &mut out);
+    D.forward(&mean, &mut out);
     out[0][0]
 }
 
