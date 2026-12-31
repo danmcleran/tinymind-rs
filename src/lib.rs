@@ -82,6 +82,10 @@
 //! - **For panics.** A Cortex-M firmware image that calls every public function of
 //!   the `no_std` library links only if no path to a panic is left in it.
 //!
+//! Every night, CI also fuzzes the two libraries against each other: fourteen
+//! libFuzzer harnesses fail if the results differ, the Rust panics or an input
+//! hangs.
+//!
 //! Separately, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle)
 //! proves things about an adapted copy, on x86-64 Linux, with the research-preview
 //! language Rattle: what 99% of its functions return or change, and that every

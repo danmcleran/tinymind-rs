@@ -3,6 +3,7 @@
 [![crates.io](https://img.shields.io/crates/v/tinymind.svg)](https://crates.io/crates/tinymind)
 [![docs.rs](https://docs.rs/tinymind/badge.svg)](https://docs.rs/tinymind)
 [![CI](https://github.com/danmcleran/tinymind-rs/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/danmcleran/tinymind-rs/actions/workflows/ci.yml)
+[![Differential fuzz](https://github.com/danmcleran/tinymind-rs/actions/workflows/fuzz-diff.yml/badge.svg?branch=master&event=schedule)](https://github.com/danmcleran/tinymind-rs/actions/workflows/fuzz-diff.yml)
 
 tinymind-rs (crate `tinymind`) brings [tinymind (C++)](https://github.com/danmcleran/tinymind),
 a header-only C++ library for neural networks on embedded systems, to Rust. Like
@@ -399,11 +400,24 @@ they pass:
 | **Cortex-M in QEMU** | The board workloads and most sweeps give the same results on a Cortex-M4 and a Cortex-M0 (`scripts/qemu-bench.sh`) |
 | **Lookup tables** | `src/lut.rs` is what `scripts/extract-luts.py` generates from the C++ source |
 
-A **differential fuzzer** (`scripts/fuzz-diff.sh`) also searches every night for an input
-on which the two libraries differ. A random search must not block unrelated work, so it
-does not decide whether a pull request can be merged.
+### Fuzzing in CI
 
-Three rules keep the checks honest:
+CI also fuzzes this crate against tinymind (C++). Fourteen libFuzzer harnesses give both
+libraries the same input and fail if the results differ, a sanitizer finds an error in
+the C++, the Rust panics, or an input hangs.
+
+| When | How long, for each harness |
+|---|---|
+| Every night | 30 minutes, three hours on Sundays |
+| Pull requests that change the library | One minute |
+
+The harnesses cover most int8 and 16x8 layers, the audio front ends, on-device training,
+the fine-tuning heads and the decision trees. The inputs found so far are kept from run to
+run, and replayed in 32-bit builds. A random search must not block unrelated work, so it
+does not decide whether a pull request can be merged. To run one yourself:
+`scripts/fuzz-diff.sh layers 60`.
+
+### Rules that keep the checks honest
 
 - **Goldens come from the C++ build**, never from this crate's output. The one exception
   is the `anomaly` example, which has no C++ counterpart.
