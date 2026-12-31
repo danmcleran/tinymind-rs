@@ -15,6 +15,8 @@ break the API).
   TensorFlow Lite Micro does by default since 2026-12-16. Its int8 outputs then equal
   those of such a TensorFlow Lite Micro. Without the flag nothing changes: this crate
   rounds twice. `int8::SINGLE_ROUNDING` tells which way the program was compiled.
+  [Which TFLite Micro build](https://danmcleran.github.io/tinymind-rs/import#which-tflite-micro-build)
+  says when to use it.
   - The flag also applies to 16x8 additions, 16x8 layers with 32-bit biases, a 16x8
     softmax with a very small input scale, the ties of `QResizeBilinear2D` and the
     multiplier that `calibration::build_softmax` makes for a large input scale.
@@ -23,8 +25,6 @@ break the API).
     or an int8 softmax whose input scale, times its beta, is 16 or more.
   - Without a blob, a model with one of these two layers has to be imported again before
     the flag is set.
-  [Which TFLite Micro build](https://danmcleran.github.io/tinymind-rs/import#which-tflite-micro-build)
-  says when to use it.
 
 ## [0.9.0] - 2026-12-31
 
