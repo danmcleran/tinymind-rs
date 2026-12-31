@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export TINYMIND_DIR
 TINYMIND_DIR="$(cd "${TINYMIND_DIR:-$ROOT/../tinymind}" && pwd)"
 PYTHON="${PYTHON:-python3}"
-ALL=(examples networks int8_blocks int8_layers int8_signal pytorch onnx onnx_examples tflite trees)
+ALL=(examples networks int8_blocks int8_layers int8_signal single_rounding pytorch onnx onnx_examples tflite trees)
 GROUPS_TO_RUN=("$@")
 [ $# -gt 0 ] || GROUPS_TO_RUN=("${ALL[@]}")
 for group in "${GROUPS_TO_RUN[@]}"; do

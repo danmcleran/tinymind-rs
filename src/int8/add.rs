@@ -2,7 +2,9 @@
 //! `cpp/qadd.hpp`.
 //! Re-exported from [`int8`](super).
 
-use super::{FastRequantizer, Requantizer, multiply_by_quantized_multiplier, saturating_shl};
+use super::{
+    FastRequantizer, Requantizer, SINGLE_ROUNDING, multiply_by_quantized_multiplier, saturating_shl,
+};
 
 // The sum of the two rescaled inputs is held at the ends of `i32`, where the C++
 // sum would overflow (outside its contract).
@@ -145,9 +147,20 @@ impl FastAddInput {
     /// The input `x`, less its zero point, shifted left and rescaled.
     #[inline(always)]
     pub(crate) fn apply(&self, x: i8) -> i32 {
+        self.apply_as::<SINGLE_ROUNDING>(x)
+    }
+
+    /// [`apply`](Self::apply) with one rounding (`ONCE`) or two.
+    #[inline(always)]
+    pub(crate) fn apply_as<const ONCE: bool>(&self, x: i8) -> i32 {
         let doubled = (i32::from(x) - self.zero_point).wrapping_mul(self.scale);
-        let negative = ((doubled as u32) >> 31) & self.negative_step;
-        let nudge = (u64::from(self.nudge_high.wrapping_sub(negative)) << 32) | 0x8000_0000;
+        let nudge = if ONCE {
+            // No sign term, and a low word (one half) only without a shift.
+            (u64::from(self.nudge_high) << 32) | u64::from((self.negative_step ^ 1) << 31)
+        } else {
+            let negative = ((doubled as u32) >> 31) & self.negative_step;
+            (u64::from(self.nudge_high.wrapping_sub(negative)) << 32) | 0x8000_0000
+        };
         let v = nudge.wrapping_add((i64::from(doubled) * i64::from(self.multiplier)) as u64);
         ((v >> 32) as u32 as i32) >> (self.shift & 31)
     }
@@ -762,6 +775,7 @@ impl<const H: usize, const W: usize, const C: usize> Tensor for [[[i8; C]; W]; H
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::int8::multiply_as;
 
     struct Lcg(u32);
 
@@ -802,10 +816,16 @@ mod tests {
                         let shifted = (i32::from(x) - i32::from(zero_point)) << left_shift.max(0);
                         let product = i64::from(shifted) * i64::from(multiplier);
                         ties += u32::from(product & ((1 << 31) - 1) == 1 << 30);
+                        let case = (x, zero_point, left_shift, multiplier, shift);
                         assert_eq!(
-                            fast.apply(x),
-                            multiply_by_quantized_multiplier(shifted, multiplier, shift),
-                            "x {x} zp {zero_point} left {left_shift} m {multiplier} shift {shift}"
+                            fast.apply_as::<false>(x),
+                            multiply_as::<false>(shifted, multiplier, shift),
+                            "two roundings, {case:?}"
+                        );
+                        assert_eq!(
+                            fast.apply_as::<true>(x),
+                            multiply_as::<true>(shifted, multiplier, shift),
+                            "one rounding, {case:?}"
                         );
                     }
                 }

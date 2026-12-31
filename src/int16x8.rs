@@ -31,8 +31,9 @@
 //! # Rounding
 //!
 //! [`QAdd`] and the layers of [`acc32`] rescale in 32 bits and round twice, as TFLite
-//! Micro did by default until 2026-12-16 (see the
-//! [`int8`](crate::int8#equivalence-with-tinymind-c) module).
+//! Micro did by default until 2026-12-16, or once if the program is compiled for that
+//! ([`SINGLE_ROUNDING`](crate::int8::SINGLE_ROUNDING)). The other layers round once in
+//! both cases.
 
 mod activation;
 mod add;

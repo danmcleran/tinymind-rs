@@ -1,7 +1,7 @@
 //! 16x8 addition. Re-exported from [`int16x8`](super).
 
 use super::requantize::Requantizer32;
-use crate::int8::{multiply_by_quantized_multiplier, saturating_shl};
+use crate::int8::{SINGLE_ROUNDING, multiply_by_quantized_multiplier, saturating_shl};
 
 /// One [`QAdd`] input's rescaling, `multiply_by_quantized_multiplier((q -
 /// zp) << left_shift, m, e)`, as one rounding (C++ `FastAddInputWide`): with
@@ -58,10 +58,21 @@ impl FastAddInput {
 
     #[inline]
     fn apply(&self, q: i16) -> i32 {
+        self.apply_as::<SINGLE_ROUNDING>(q)
+    }
+
+    /// [`apply`](Self::apply) with one rounding (`ONCE`) or two.
+    #[inline(always)]
+    fn apply_as<const ONCE: bool>(&self, q: i16) -> i32 {
         // In range by construction: (q - zp) << (left_shift + 1) fits i32.
         let x2 = (i32::from(q) - self.zero_point).wrapping_shl(self.left_shift2);
-        let negative = ((x2 as u32) >> 31) & self.negative_step;
-        let nudge = (u64::from(self.nudge_high.wrapping_sub(negative)) << 32) | 0x8000_0000;
+        let nudge = if ONCE {
+            // No sign term, and a low word (one half) only without a shift.
+            (u64::from(self.nudge_high) << 32) | u64::from((self.negative_step ^ 1) << 31)
+        } else {
+            let negative = ((x2 as u32) >> 31) & self.negative_step;
+            (u64::from(self.nudge_high.wrapping_sub(negative)) << 32) | 0x8000_0000
+        };
         let v = nudge.wrapping_add((i64::from(x2) * i64::from(self.multiplier)) as u64);
         ((v >> 32) as u32 as i32) >> (self.shift & 31)
     }
@@ -246,18 +257,15 @@ impl<const H: usize, const W: usize, const C: usize> Tensor for [[[i16; C]; W]; 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::int8::multiply_as;
 
     /// The fast input rescaling equals the reference's for every int16
     /// input, over TFLite's int16 parameters and random ones in its domain,
     /// and the exact halving equals it too.
     #[test]
     fn fast_add_input_equals_reference() {
-        let reference = |q: i16, zp: i16, ls: i32, m: i32, sh: i32| {
-            multiply_by_quantized_multiplier(
-                saturating_shl(i32::from(q) - i32::from(zp), ls.max(0).unsigned_abs()),
-                m,
-                sh,
-            )
+        let shifted = |q: i16, zp: i16, ls: i32| {
+            saturating_shl(i32::from(q) - i32::from(zp), ls.max(0).unsigned_abs())
         };
         let mut state = 5u32;
         let mut next = || {
@@ -284,8 +292,15 @@ mod tests {
             };
             fast += 1;
             for q in i16::MIN..=i16::MAX {
-                let want = reference(q, zp, ls, m, sh);
-                assert_eq!(f.apply(q), want, "q {q} zp {zp} ls {ls} m {m} sh {sh}");
+                let x = shifted(q, zp, ls);
+                let want = multiply_as::<false>(x, m, sh);
+                let case = (q, zp, ls, m, sh);
+                assert_eq!(f.apply_as::<false>(q), want, "two roundings, {case:?}");
+                let once = multiply_as::<true>(x, m, sh);
+                assert_eq!(f.apply_as::<true>(q), once, "one rounding, {case:?}");
+                // What the layer calls rounds as this build does.
+                let default = multiply_by_quantized_multiplier(x, m, sh);
+                assert_eq!(f.apply(q), default, "as built, {case:?}");
                 if let Some(h) = f.half_shift() {
                     assert_eq!(i32::from(q) << h, want, "half q {q} ls {ls}");
                 }

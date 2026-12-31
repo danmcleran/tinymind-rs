@@ -83,7 +83,7 @@ No function panics, whatever its arguments. What cannot work is stopped in one o
 
 The layers that TensorFlow Lite also has give the results of TensorFlow Lite Micro's reference kernels, with these exceptions:
 
-- **Rounding.** This crate rounds twice when it rescales. Newer versions of TensorFlow Lite Micro round once by default, so some outputs differ: [Which TFLite Micro build]({{ site.baseurl }}/import#which-tflite-micro-build).
+- **Rounding.** This crate rounds twice when it rescales, unless you set a compiler flag. Newer versions of TensorFlow Lite Micro round once by default: [Which TFLite Micro build]({{ site.baseurl }}/import#which-tflite-micro-build).
 - **Overflow in SVDF.** With an int8 state whose zero point is not 0, TensorFlow Lite Micro can wrap a new history entry to the wrong sign. [`QSvdf`]({{ site.baseurl }}/api/tinymind/int8/struct.QSvdf.html) holds it at the end of the range. Ordinary models can reach this case.
 - **Overflow of large sums.** TensorFlow Lite Micro wraps the sum over the history of an SVDF, and the sums of 16x8 layers with `i32` biases. Here they saturate. This takes extreme values.
 - **Overflow in the LSTM.** [`QLstmSequence`]({{ site.baseurl }}/api/tinymind/int8/struct.QLstmSequence.html) also holds the sum of a gate, which needs a bias close to 2<sup>31</sup> to overflow.

@@ -62,8 +62,8 @@ let output: model::Output = model::forward(&input, &mut arena);
 ```
 
 The file needs Rust 1.88 or later (1.85 with `--no-arena`).
-The outputs are TensorFlow Lite Micro's, bit for bit, when that is built with double
-rounding, its default until 2026-12-16
+The outputs are TensorFlow Lite Micro's, bit for bit. Versions from 2026-12-16 on round
+once where older ones rounded twice. This crate rounds twice unless you set a compiler flag
 ([Rounding](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite#rounding)).
 Models from elsewhere:
 
@@ -329,7 +329,7 @@ they pass:
 |---|---|
 | **Golden tests** | The examples write the same files as the C++ examples, byte for byte |
 | **Sweeps** | The layers give the C++ layers' results on random and extreme inputs, sizes and parameters |
-| **Live comparison** | `scripts/compare-with-cpp.sh` builds the C++, runs both sides and compares every file: 445 checks today |
+| **Live comparison** | `scripts/compare-with-cpp.sh` builds the C++, runs both sides and compares every file: 465 checks today |
 | **Importers** | The model importers give what tinymind (C++)'s importers give, and the TFLite one also gives the outputs of a TFLite Micro that rounds twice |
 | **Arithmetic oracle** | Every `QValue` operation matches exact arithmetic, on every pair of operands in Q8.8 |
 | **Kani proofs** | For every input, with layers of small sizes: no panics in the layers and networks, and exact rounding and limits in the arithmetic (`src/kani_proofs/`) |

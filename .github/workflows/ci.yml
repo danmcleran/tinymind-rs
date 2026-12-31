@@ -57,6 +57,16 @@ jobs:
       - name: cargo test
         if: success() || failure()
         run: cargo test --all-features
+      # As a program built for one rounding compiles it. The sweeps run that way against
+      # the C++ in cpp-equivalence.
+      - name: The library with --cfg tinymind_single_rounding
+        if: success() || failure()
+        env:
+          RUSTFLAGS: --cfg tinymind_single_rounding
+          CARGO_TARGET_DIR: target/single_rounding
+        run: |
+          cargo clippy --lib --all-features -- -D warnings
+          cargo test --all-features --lib --test tflite_digits_golden
       - name: cargo doc (warnings are errors)
         if: success() || failure()
         env:

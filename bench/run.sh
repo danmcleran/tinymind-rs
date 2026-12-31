@@ -5,6 +5,8 @@
 #                                  the two tinymind (C++) is measured on)
 #   WORKLOADS="anomaly" bench/run.sh f411    only some workloads
 #   OPT=s bench/run.sh                       every image at opt-level s
+#   SINGLE_ROUNDING=1 bench/run.sh           built with --cfg tinymind_single_rounding
+#                                            (the expected hashes are for two roundings)
 #
 # Needs: the thumbv7em-none-eabihf and thumbv6m-none-eabi Rust targets, openocd,
 # arm-none-eabi-size, a tinymind checkout (TINYMIND_DIR, default ../tinymind; the
@@ -19,6 +21,13 @@
 # .cargo/config.toml's instead of replacing them, so the H753's are set whole
 # through RUSTFLAGS, which replaces every configured flag.
 set -euo pipefail
+
+ROUNDING=""
+if [ "${SINGLE_ROUNDING:-0}" = 1 ]; then
+  ROUNDING="--cfg tinymind_single_rounding"
+  export CARGO_TARGET_THUMBV7EM_NONE_EABIHF_RUSTFLAGS="$ROUNDING"
+  export CARGO_TARGET_THUMBV6M_NONE_EABI_RUSTFLAGS="$ROUNDING"
+fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="${BENCH_OUT:-$HERE/results}"
@@ -65,7 +74,7 @@ run_image() { # board target cfg serial features name
   if [ "$board" = h753 ]; then
     tdir="$HERE/target/h753"
     (cd "$HERE" && CARGO_TARGET_DIR="$tdir" \
-      RUSTFLAGS="-C link-arg=-Tlink.x -C target-cpu=cortex-m7 -C llvm-args=-align-loops=16" \
+      RUSTFLAGS="-C link-arg=-Tlink.x -C target-cpu=cortex-m7 -C llvm-args=-align-loops=16 $ROUNDING" \
       CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build -q --release --target "$target" --features "$features")
   else
     (cd "$HERE" && CARGO_PROFILE_RELEASE_OPT_LEVEL=$opt cargo build -q --release --target "$target" --features "$features")

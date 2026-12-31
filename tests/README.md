@@ -309,6 +309,15 @@ Each suite runs an example and compares what it writes, stdout included, with th
   part of the memory, none included. All seven layers run again with biases
   near the ends of the `i32` range.
 
+- **One rounding.** The 20 sweeps whose results depend on how an `i32` is rescaled run again
+  in `scripts/compare-with-cpp.sh` (group `single_rounding`), with
+  `--cfg tinymind_single_rounding` here and `TINYMIND_SINGLE_ROUNDING=1` in tinymind (C++).
+  The group fails if that option changes nothing in a sweep. The unit test
+  `both_roundings_match_their_definitions` compares both kinds with their definitions in
+  one build: every right shift, ties, both signs and the ends of `i32`.
+  `tests/tflite_digits_golden.rs`, compiled with the flag, compares all 17,970 outputs of a
+  trained model with those of a TensorFlow Lite Micro that rounds once.
+
 ## Int4, palettized and 16x8 layers, weight files
 
 - `tests/int4_sweep.rs` checks the packed int4 layers against the
@@ -526,7 +535,7 @@ Each suite runs an example and compares what it writes, stdout included, with th
 
   - Every output byte is equal, and every layer's output too (through the hooks).
   - `forward_layer` gives `forward`'s output. `step` gives tinymind (C++)'s `step` outputs frame by frame and `forward`'s over each window.
-  - With the `tflite-micro` package installed (Python 3.12, a build that rounds twice), the outputs equal TFLite Micro's.
+  - With the `tflite-micro` package installed (Python 3.12, a build that rounds twice), the outputs equal TFLite Micro's. With `--single-rounding`, they equal those of a build that rounds once.
   - Every arena module's `ARENA_BYTES` equals tinymind (C++)'s `kModelArenaSize`. Four models are also imported with `--overlap-all` at band heights 1 and 2.
   - Seven models whose first layers can stream are imported with `--row-stream` at every stage length and at the planner's pick, and give tinymind (C++)'s outputs, hook traces and arena with the same option. Nine bad `row_stream=` options are refused with tinymind (C++)'s message.
 

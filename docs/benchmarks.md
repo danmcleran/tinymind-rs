@@ -61,6 +61,18 @@ Both sides use the same settings, so a difference in cycles comes from the code:
 
 The H753 images are built for `cortex-m7`, and their loops are aligned too. Alignment keeps a timing from changing when unrelated code moves a loop in flash, and costs 0 to 2% on most workloads. The L031 images do without it, so their figures depend a little on placement.
 
+### One rounding or two
+
+All figures on this page are for the default, two roundings per rescale. A program compiled with [`--cfg tinymind_single_rounding`]({{ site.baseurl }}/import#which-tflite-micro-build) takes between 14% fewer and 1% more cycles:
+
+| Cycles, two roundings / one | F411 | H753 | L031 |
+|---|---:|---:|---:|
+| int8 MLP | 14,167 / 14,273 | 5,891 / 5,631 | 36,521 / 35,332 |
+| KWS-shaped CNN | 190,600 / 163,814 | 93,548 / 81,072 | 653,018 / 604,291 |
+| digits CNN, int8 | 237,779 / 230,057 | 134,033 / 130,782 | 726,933 / 697,749 |
+| digits CNN, 16x8 | 313,098 / 309,516 | 156,118 / 157,060 | – |
+| MobileNetV3 | 1,235,755 / 1,178,355 | 645,883 / 601,110 | – |
+
 ## Cortex-M7 (NUCLEO-H753ZI)
 
 The main workloads on the H753, with the F411's figures for this crate in the last column:
