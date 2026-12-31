@@ -23,16 +23,16 @@ The board prints this every two seconds, at 115200 baud:
 
 ```text
 digit  predicted  confidence  time
-    0          0         99%  1975 us
-    1          1         99%  1985 us
-    2          8         84%  1996 us
-    3          3         99%  1985 us
-    4          4         99%  1969 us
-    5          9         92%  1990 us
-    6          6         99%  1985 us
-    7          7         99%  1985 us
-    8          8         99%  1998 us
-    9          9         99%  1988 us
+    0          0         99%  1980 us
+    1          1         99%  1989 us
+    2          8         84%  2000 us
+    3          3         99%  1989 us
+    4          4         99%  1973 us
+    5          9         92%  1994 us
+    6          6         99%  1989 us
+    7          7         99%  1989 us
+    8          8         99%  2002 us
+    9          9         99%  1992 us
 10 of 10 outputs equal TensorFlow Lite Micro's
 ```
 
