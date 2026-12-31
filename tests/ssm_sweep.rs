@@ -8,7 +8,9 @@
 
 use std::fmt::Write as _;
 
-use tinymind::int8::calibration::{build_selective_gate_params, build_ssm_params};
+use tinymind::int8::calibration::{
+    SelectiveGateParams, build_selective_gate_params, build_ssm_params,
+};
 use tinymind::int8::{QSelectiveStateSpace1D, QStateSpace1D, SsmCoefficients};
 
 /// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
@@ -267,7 +269,10 @@ fn run_builders(rng: &mut Rng, out: &mut String) {
         let ys = rng.scale();
         let skip = rng.draw(2) == 0;
         let p = build_ssm_params(&a, &b, &c, skip.then_some(&d), xs, ss, ys).unwrap();
-        let (gate, gate_bias) = build_selective_gate_params(&wg, &bg, xs).unwrap();
+        let SelectiveGateParams {
+            gate,
+            bias: gate_bias,
+        } = build_selective_gate_params(&wg, &bg, xs).unwrap();
         writeln!(out, "builders {rep} skip={}", u8::from(skip)).unwrap();
         print_array(out, "a_m", &p.a.multiplier);
         print_array(out, "a_s", &p.a.shift);

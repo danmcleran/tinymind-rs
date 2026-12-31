@@ -28,9 +28,9 @@
 //   1x6x2x3, 4x2x3x2 (S x E x D x heads), the same way.
 
 use tinymind::int8::calibration::{
-    GruScales, LstmScales, SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE, attention_inv_sqrt,
-    build_fft_twiddles, build_gru_params, build_layer_norm_output_params, build_lstm_params,
-    build_requantizer, build_sigmoid_lut, build_softmax_exp_lut, build_tanh_lut,
+    FftTwiddles, GruScales, LstmScales, SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE,
+    attention_inv_sqrt, build_fft_twiddles, build_gru_params, build_layer_norm_output_params,
+    build_lstm_params, build_requantizer, build_sigmoid_lut, build_softmax_exp_lut, build_tanh_lut,
     quantize_gate_biases, quantize_layer_norm_beta, quantize_layer_norm_gamma, quantize_multiplier,
 };
 use tinymind::int8::{
@@ -128,7 +128,7 @@ fn fft<const N: usize, const HALF: usize, const BINS: usize>(r: &mut Reader, d: 
     }
     let samples = real;
 
-    let (cos, sin) = build_fft_twiddles::<N, HALF>();
+    let FftTwiddles { cos, sin } = build_fft_twiddles::<N, HALF>();
     let fft: QFft1D<'_, N, HALF> = QFft1D {
         twiddle_cos: &cos,
         twiddle_sin: &sin,

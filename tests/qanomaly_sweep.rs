@@ -40,6 +40,7 @@ impl qanomaly::Calibrate for Host {
             regularization,
         )
         .ok()
+        .map(|p| (p.whitening, p.offset, p.shift, p.bias))
     }
 
     fn builds(&self) -> bool {
@@ -63,6 +64,7 @@ impl qanomaly::Calibrate for Host {
             floor,
         )
         .ok()
+        .map(|p| (p.means, p.precision, p.bias))
     }
 }
 

@@ -437,7 +437,7 @@ pub use cross_attention::{
 };
 pub use embedding::{QEmbedding, QPositionalEncoding1D};
 pub use features::{
-    QBandEnergies, QSpectralSummary, QTimeStats, QTimeStatsResult, bands_from_edges,
+    BandTable, QBandEnergies, QSpectralSummary, QTimeStats, QTimeStatsResult, bands_from_edges,
 };
 pub use fft::{QFft1D, QRFft1D};
 pub use fomo::{QFomoDecoder, QFomoDetection, QFomoWorkspace, fomo_to_pixels};

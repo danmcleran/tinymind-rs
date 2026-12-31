@@ -34,11 +34,12 @@ use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
 use tinymind::int8::calibration::{
-    CalibrationError, MelFilterbank, build_band_edges_from_hz, build_fft_twiddles,
-    build_gaussian_anomaly, build_hann_window, build_mel_filterbank, hz_to_mel, mel_to_hz,
+    CalibrationError, FftTwiddles, GaussianParams, MelFilterbank, build_band_edges_from_hz,
+    build_fft_twiddles, build_gaussian_anomaly, build_hann_window, build_mel_filterbank, hz_to_mel,
+    mel_to_hz,
 };
 use tinymind::int8::{
-    QBandEnergies, QGaussianAnomaly, QLogMelSpectrogram, QMelWorkspace, QTimeStats, Quantization,
+    BandTable, QBandEnergies, QLogMelSpectrogram, QMelWorkspace, QTimeStats, Quantization,
     bands_from_edges,
 };
 
@@ -272,13 +273,11 @@ impl Machine {
 /// The front ends' host-built tables and their scratch.
 struct FrontEnds {
     window: [i16; N],
-    twiddle_cos: [i16; HALF],
-    twiddle_sin: [i16; HALF],
+    twiddles: FftTwiddles<HALF>,
     wide: MelFilterbank<MEL_WIDE, { 2 * BINS }>,
     narrow: MelFilterbank<MEL_NARROW, { 2 * BINS }>,
     edges: [u16; BANDS + 1],
-    band_start: [u16; BANDS],
-    band_length: [u16; BANDS],
+    bands: BandTable<BANDS>,
     workspace: QMelWorkspace<N, BINS>,
 }
 
@@ -292,7 +291,6 @@ fn less_mean(log_mel: &[i16], out: &mut [i32]) {
 
 impl FrontEnds {
     fn new() -> Self {
-        let (twiddle_cos, twiddle_sin) = build_fft_twiddles::<N, HALF>();
         // Rectangular bands with mel-spaced edges from 5 to 1,600 Hz: the
         // last band takes the Nyquist bin too.
         let (low, high) = (hz_to_mel(5.0), hz_to_mel(1600.0));
@@ -301,18 +299,15 @@ impl FrontEnds {
         let mut edges =
             build_band_edges_from_hz::<N, { BANDS + 1 }>(RATE, &hz).expect("the edges increase");
         edges[BANDS] = BINS as u16;
-        let (band_start, band_length) = bands_from_edges(&edges);
         FrontEnds {
             window: build_hann_window::<N>(true),
-            twiddle_cos,
-            twiddle_sin,
+            twiddles: build_fft_twiddles::<N, HALF>(),
             wide: build_mel_filterbank::<N, MEL_WIDE, { 2 * BINS }>(RATE, 5.0, 1600.0)
                 .expect("2 * BINS weights always suffice"),
             narrow: build_mel_filterbank::<N, MEL_NARROW, { 2 * BINS }>(RATE, 5.0, 1600.0)
                 .expect("2 * BINS weights always suffice"),
+            bands: bands_from_edges(&edges),
             edges,
-            band_start,
-            band_length,
             workspace: QMelWorkspace::new(),
         }
     }
@@ -327,8 +322,8 @@ impl FrontEnds {
         let bank = bank(self);
         let mel: QLogMelSpectrogram<'_, N, HALF, B> = QLogMelSpectrogram {
             window: &self.window,
-            twiddle_cos: &self.twiddle_cos,
-            twiddle_sin: &self.twiddle_sin,
+            twiddle_cos: &self.twiddles.cos,
+            twiddle_sin: &self.twiddles.sin,
             band_start: &bank.band_start,
             band_length: &bank.band_length,
             weights: bank.weights(),
@@ -348,10 +343,10 @@ impl FrontEnds {
 
         let bands: QBandEnergies<'_, N, HALF, BANDS> = QBandEnergies {
             window: &self.window,
-            twiddle_cos: &self.twiddle_cos,
-            twiddle_sin: &self.twiddle_sin,
-            band_start: &self.band_start,
-            band_length: &self.band_length,
+            twiddle_cos: &self.twiddles.cos,
+            twiddle_sin: &self.twiddles.sin,
+            band_start: &self.bands.start,
+            band_length: &self.bands.length,
             first_bin: 1,
             last_bin: HALF as u16,
             log_floor: -32768,
@@ -444,15 +439,12 @@ fn run_machine(seed: u32, segments: &[Segment], fronts: &mut FrontEnds) -> Vec<F
     frames
 }
 
-/// One condition's Gaussian: whitening triangle, offsets, shift and bias.
-type Gaussian<const F: usize, const W: usize> = ([[i16; W]; 1], [[i32; F]; 1], [u8; 1], [i32; 1]);
-
 /// A feature set's int8 map, `clamp(round((raw - center) * gain / 2^16))`,
 /// and one full-covariance Gaussian per condition. `W = F * (F + 1) / 2`.
 struct Classifier<const F: usize, const W: usize> {
     center: [i32; F],
     gain: [i32; F],
-    gaussians: Vec<Gaussian<F, W>>,
+    gaussians: Vec<GaussianParams<F, 1, W>>,
 }
 
 impl<const F: usize, const W: usize> Classifier<F, W> {
@@ -469,14 +461,8 @@ impl<const F: usize, const W: usize> Classifier<F, W> {
     /// The condition with the lowest score (the first on a tie).
     fn classify(&self, q: &[i8; F]) -> usize {
         let (mut best, mut best_score) = (0, i32::MAX);
-        for (c, (whitening, offset, shift, bias)) in self.gaussians.iter().enumerate() {
-            let score = QGaussianAnomaly::<F, 1, W> {
-                whitening,
-                offset,
-                shift,
-                bias,
-            }
-            .score(q);
+        for (c, gaussian) in self.gaussians.iter().enumerate() {
+            let score = gaussian.model().score(q);
             if score < best_score {
                 (best, best_score) = (c, score);
             }

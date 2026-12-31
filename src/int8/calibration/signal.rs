@@ -4,9 +4,20 @@ use super::error::{CalibrationError, check_finite, check_scale};
 #[cfg(doc)]
 use crate::int8::{QBandEnergies, QFft1D, QLogMelSpectrogram, QMfcc, bands_from_edges};
 
+/// The twiddle tables of an FFT, from [`build_fft_twiddles`]. [`QFft1D`],
+/// [`QRFft1D`](crate::int8::QRFft1D), [`QLogMelSpectrogram`] and [`QBandEnergies`] borrow
+/// them as `twiddle_cos` and `twiddle_sin`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FftTwiddles<const HALF: usize> {
+    /// `cos(-2πk/N)` in Q1.15.
+    pub cos: [i16; HALF],
+    /// `sin(-2πk/N)` in Q1.15.
+    pub sin: [i16; HALF],
+}
+
 /// The Q1.15 twiddle tables of a [`QFft1D`]`<N, HALF>`: `cos(-2πk/N)` and `sin(-2πk/N)` for
 /// `k` in `0..N/2`, times 32768, rounded to nearest (ties away from zero) and clamped to
-/// `i16`. Returns `(cos, sin)`.
+/// `i16`.
 ///
 /// `1.0` (`k = 0`) clamps to 32767, the convention of TFLite and CMSIS-DSP;
 /// `-1.0` (the sine at `k = N/4`) is exactly -32768. `cos` and `sin` come from
@@ -17,14 +28,14 @@ use crate::int8::{QBandEnergies, QFft1D, QLogMelSpectrogram, QMfcc, bands_from_e
 /// use tinymind::int8::QFft1D;
 /// use tinymind::int8::calibration::build_fft_twiddles;
 ///
-/// let (cos, sin) = build_fft_twiddles::<8, 4>();
-/// assert_eq!(cos, [32767, 23170, 0, -23170]);
-/// assert_eq!(sin, [0, -23170, -32768, -23170]);
-/// let fft: QFft1D<'_, 8, 4> = QFft1D { twiddle_cos: &cos, twiddle_sin: &sin };
+/// let twiddles = build_fft_twiddles::<8, 4>();
+/// assert_eq!(twiddles.cos, [32767, 23170, 0, -23170]);
+/// assert_eq!(twiddles.sin, [0, -23170, -32768, -23170]);
+/// let fft: QFft1D<'_, 8, 4> = QFft1D { twiddle_cos: &twiddles.cos, twiddle_sin: &twiddles.sin };
 /// # let _ = fft;
 /// ```
 #[doc(alias = "buildQFFTTwiddles")]
-pub fn build_fft_twiddles<const N: usize, const HALF: usize>() -> ([i16; HALF], [i16; HALF]) {
+pub fn build_fft_twiddles<const N: usize, const HALF: usize>() -> FftTwiddles<HALF> {
     const {
         assert!(N >= 2, "FFT length must be at least 2");
         assert!(N.is_power_of_two(), "FFT length must be a power of two");
@@ -40,7 +51,18 @@ pub fn build_fft_twiddles<const N: usize, const HALF: usize>() -> ([i16; HALF], 
         *c = q15(phase.cos());
         *s = q15(phase.sin());
     }
-    (cos, sin)
+    FftTwiddles { cos, sin }
+}
+
+/// The twiddle tables of a
+/// [`microfrontend::QSignalRfft16`](crate::int8::microfrontend::QSignalRfft16), from
+/// [`build_signal_rfft_twiddles`]. Each entry is a (real, imaginary) pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SignalRfftTwiddles<const HALF: usize, const QUARTER: usize> {
+    /// The complex FFT's twiddles.
+    pub twiddles: [[i16; 2]; HALF],
+    /// The real-split step's twiddles.
+    pub super_twiddles: [[i16; 2]; QUARTER],
 }
 
 /// The two twiddle tables of
@@ -56,16 +78,19 @@ pub fn build_fft_twiddles<const N: usize, const HALF: usize>() -> ([i16; HALF], 
 /// use tinymind::int8::calibration::build_signal_rfft_twiddles;
 /// use tinymind::int8::microfrontend::QSignalRfft16;
 ///
-/// let (twiddles, super_twiddles) = build_signal_rfft_twiddles::<4, 2>();
-/// assert_eq!(twiddles, [[32767, 0], [0, -32767], [-32767, 0], [0, 32767]]);
-/// let fft: QSignalRfft16<'_, 8, 4> = QSignalRfft16 { twiddles: &twiddles, super_twiddles: &super_twiddles };
+/// let tables = build_signal_rfft_twiddles::<4, 2>();
+/// assert_eq!(tables.twiddles, [[32767, 0], [0, -32767], [-32767, 0], [0, 32767]]);
+/// let fft: QSignalRfft16<'_, 8, 4> = QSignalRfft16 {
+///     twiddles: &tables.twiddles,
+///     super_twiddles: &tables.super_twiddles,
+/// };
 /// let mut spectrum = [[0i16; 2]; 5];
 /// fft.apply(&[1000, 0, 0, 0, 0, 0, 0, 0], &mut spectrum, &mut [[0; 2]; 4]);
 /// // An impulse: a flat spectrum of 1000 / 8.
 /// assert!(spectrum.iter().all(|&[re, im]| re == 125 && im == 0));
 /// ```
 pub fn build_signal_rfft_twiddles<const HALF: usize, const QUARTER: usize>()
--> ([[i16; 2]; HALF], [[i16; 2]; QUARTER]) {
+-> SignalRfftTwiddles<HALF, QUARTER> {
     const {
         assert!(
             HALF >= 2 && HALF.is_power_of_two(),
@@ -82,9 +107,10 @@ pub fn build_signal_rfft_twiddles<const HALF: usize, const QUARTER: usize>()
         ]
     };
     let half = HALF as f64;
-    let twiddles = core::array::from_fn(|i| cexp(-2.0 * pi * i as f64 / half));
-    let super_twiddles = core::array::from_fn(|i| cexp(-pi * ((i + 1) as f64 / half + 0.5)));
-    (twiddles, super_twiddles)
+    SignalRfftTwiddles {
+        twiddles: core::array::from_fn(|i| cexp(-2.0 * pi * i as f64 / half)),
+        super_twiddles: core::array::from_fn(|i| cexp(-pi * ((i + 1) as f64 / half + 0.5))),
+    }
 }
 
 /// Hann window of `N` values in Q1.15, 1.0 stored as 32767, for [`QLogMelSpectrogram`].
@@ -302,14 +328,14 @@ pub fn build_dct_matrix<const BANDS: usize, const COEFFS: usize>() -> [[i16; BAN
 /// for one below the edge before it.
 ///
 /// ```
-/// use tinymind::int8::bands_from_edges;
+/// use tinymind::int8::{BandTable, bands_from_edges};
 /// use tinymind::int8::calibration::build_band_edges_from_hz;
 ///
 /// // 256-point frames at 3,200 Hz: bins of 12.5 Hz.
 /// let edges = build_band_edges_from_hz::<256, 3>(3200.0, &[10.0, 100.0, 1600.1]).unwrap();
 /// assert_eq!(edges, [1, 8, 129]);
-/// let (start, length): ([u16; 2], [u16; 2]) = bands_from_edges(&edges);
-/// assert_eq!((start, length), ([1, 8], [7, 121]));
+/// let bands: BandTable<2> = bands_from_edges(&edges);
+/// assert_eq!(bands, BandTable { start: [1, 8], length: [7, 121] });
 /// ```
 #[doc(alias = "buildQBandEdgesFromHz")]
 pub fn build_band_edges_from_hz<const N: usize, const EDGES: usize>(

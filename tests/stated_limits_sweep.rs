@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 
 use tinymind::int8::bridge::{affine_quantize, qvalue_to_affine, qvalue_to_affine_int};
 use tinymind::int8::calibration::{
-    build_band_edges_from_hz, build_fft_twiddles, build_log_spaced_band_edges,
+    FftTwiddles, build_band_edges_from_hz, build_fft_twiddles, build_log_spaced_band_edges,
     build_mel_filterbank, build_mul_requantizer, build_qvalue_to_affine_int_params,
     build_requantizer, build_rescaler, build_softmax, quantize,
 };
@@ -471,7 +471,7 @@ fn list(values: &[impl std::fmt::Display]) -> String {
 }
 
 fn bands_past_the_spectrum(rng: &mut Rng, cases: usize, out: &mut String) {
-    let (cos, sin) = build_fft_twiddles::<64, 32>();
+    let FftTwiddles { cos, sin } = build_fft_twiddles::<64, 32>();
     let mut workspace = QMelWorkspace::<64, 33>::new();
     for c in 0..cases {
         let (mut window, mut frame) = ([0i16; 64], [0i16; 64]);

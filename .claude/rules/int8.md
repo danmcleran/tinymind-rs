@@ -351,7 +351,7 @@ for 764 B less). Bit reversal (reverse-carry, no table) ~9,300 cycles on the
 L031; a u16 table would cost 512 B at N=256. Plants (start `pair & !1`, step
 2H + (H >> 7), stride + (H >> 6)) fail the sweep. Kani FFT proofs, panic-never
 3/s/z, QEMU all pass. Calibration: `build_fft_twiddles::<N, HALF>() ->
-(cos, sin)`: `-TAU * k / N` (TAU == the C++ literal as f64), `round()` = lround,
+FftTwiddles { cos, sin }`: `-TAU * k / N` (TAU == the C++ literal as f64), `round()` = lround,
 clamp to i16; matched glibc's cos/sin output on the first run. Checked by
 `tests/fft_sweep.rs` (golden from `scripts/cpp/fft_sweep.cpp`, UBSan+ASan
 clean, identical at -O1 and -O3; N = 2..1024: tables in lines of 16, 9 signals
@@ -1642,7 +1642,7 @@ private `Core::step` with a gate closure (identity for LTI). Sums the C++
 leaves to UB wrap; output clamps are two `if`s (the gate uses `clamp(0, GATE_ONE)`: constant bounds, cannot panic; clippy's manual_clamp asked for it); gated product in i64 then `as i32`
 (|gated| <= |b_term|). Builders: `build_ssm_params(&a, &b, &c, Option<&d>,
 x, s, y) -> SsmParams { a, b, c, d: Option }` (`(r * x) / s` in f64, the C++
-order) and `build_selective_gate_params(&wg, &bg, x) -> (gate, bias)` (bias
+order) and `build_selective_gate_params(&wg, &bg, x) -> SelectiveGateParams` (bias
 `round() as i64 as i32` = lround + cast); private
 `signed_quantize_multiplier`. gemmlowp trap for hand checks: the doubling
 high multiply rounds a negative half toward zero (-7.5 -> -7), so my first
@@ -2149,6 +2149,12 @@ sides print what they refuse: `affine_ends` in `host_values_sweep` (eight ends, 
 `hz` and `mel` in `stated_limits_sweep`. A NaN end is refused even with `qmin == qmax` or a symmetric
 `qmax` of 0, as in tinymind since v29.5. The Python mirrors (`band_edges_from_hz`,
 `affine_asymmetric`) raise a `ValueError`.
+
+**Several arrays from one builder are a struct** (`FftTwiddles`, `SignalRfftTwiddles`,
+`BandTable` (outside `calibration`, no `std`), `DiagGaussianParams` and `GaussianParams` with
+`model()`, `Int4Weights`, `SelectiveGateParams`, `int16x8::calibration::SoftmaxLuts`): `cos` and
+`sin`, or `start` and `length`, had one type and could change places. The traits in
+`tests/sweeps/` keep tuples, since a board implements them without `std`.
 
 ## One rounding or two (tinymind #482, `57110c9`), `SINGLE_ROUNDING` in `src/int8/requantize.rs`, `scripts/compare/single_rounding.sh`
 

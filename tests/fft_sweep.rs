@@ -12,13 +12,14 @@
 #[path = "sweeps/fft.rs"]
 mod fft;
 
-use tinymind::int8::calibration::build_fft_twiddles;
+use tinymind::int8::calibration::{FftTwiddles, build_fft_twiddles};
 
 struct Build;
 
 impl fft::Twiddles for Build {
     fn twiddles<const N: usize, const HALF: usize>(&mut self) -> ([i16; HALF], [i16; HALF]) {
-        build_fft_twiddles::<N, HALF>()
+        let FftTwiddles { cos, sin } = build_fft_twiddles::<N, HALF>();
+        (cos, sin)
     }
 }
 
@@ -48,7 +49,7 @@ fn rfft_is_close_to_the_exact_dft() {
     use tinymind::int8::{QFft1D, QRFft1D};
 
     fn check<const N: usize, const HALF: usize, const BINS: usize>() {
-        let (c, s) = build_fft_twiddles::<N, HALF>();
+        let FftTwiddles { cos: c, sin: s } = build_fft_twiddles::<N, HALF>();
         let rfft: QRFft1D<'_, N, HALF> = QRFft1D {
             twiddle_cos: &c,
             twiddle_sin: &s,

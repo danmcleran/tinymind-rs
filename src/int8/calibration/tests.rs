@@ -402,7 +402,10 @@ fn a_nan_is_not_lost() {
         assert!(build_requantizer(0.5, first, Quantization::new(0.5, 0), -128..=127).is_err());
         assert!(build_requantizer(0.5, second, Quantization::new(0.5, 0), -128..=127).is_ok());
 
-        let (codes, [first, second]) = quantize_int4_per_channel(&[values, [1.4; 3]]);
+        let Int4Weights {
+            codes,
+            scales: [first, second],
+        } = quantize_int4_per_channel(&[values, [1.4; 3]]);
         assert!(first.is_nan());
         assert_eq!((codes[1], second), ([7; 3], 1.4 / 7.0));
     }
@@ -486,8 +489,9 @@ fn a_channel_of_tiny_weights_is_a_channel_of_zeros() {
         quantize(tiny[0], Quantization::new(scales[0], 0), -127..=127),
         0
     );
-    let (codes, scales) = quantize_int4_per_channel(&[tiny, [0.7, 0.0]]);
-    assert_eq!((codes, scales), ([[0, 0], [7, 0]], [1.0, 0.7 / 7.0]));
+    let weights = quantize_int4_per_channel(&[tiny, [0.7, 0.0]]);
+    assert_eq!(weights.codes, [[0, 0], [7, 0]]);
+    assert_eq!(weights.scales, [1.0, 0.7 / 7.0]);
 }
 
 #[test]

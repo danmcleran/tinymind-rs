@@ -16,15 +16,17 @@ use std::fmt::Write;
 
 use qfeatures::{List, Rng, hash, run_frames};
 use tinymind::int8::calibration::{
-    build_band_edges_from_hz, build_fft_twiddles, build_hann_window, build_log_spaced_band_edges,
+    FftTwiddles, build_band_edges_from_hz, build_fft_twiddles, build_hann_window,
+    build_log_spaced_band_edges,
 };
-use tinymind::int8::{QBandEnergies, bands_from_edges};
+use tinymind::int8::{BandTable, QBandEnergies, bands_from_edges};
 
 struct Host;
 
 impl qfeatures::Calibrate for Host {
     fn twiddles<const N: usize, const HALF: usize>(&mut self) -> ([i16; HALF], [i16; HALF]) {
-        build_fft_twiddles::<N, HALF>()
+        let FftTwiddles { cos, sin } = build_fft_twiddles::<N, HALF>();
+        (cos, sin)
     }
 }
 
@@ -43,9 +45,9 @@ fn built<
     log_floor: i16,
 ) {
     let window = build_hann_window::<N>(true);
-    let (cos, sin) = build_fft_twiddles::<N, HALF>();
+    let FftTwiddles { cos, sin } = build_fft_twiddles::<N, HALF>();
     let edges = build_log_spaced_band_edges::<EDGES>(1, BINS as u16).unwrap();
-    let (start, length): ([u16; BANDS], [u16; BANDS]) = bands_from_edges(&edges);
+    let BandTable { start, length }: BandTable<BANDS> = bands_from_edges(&edges);
     writeln!(
         out,
         "tables {name} start={:08x} length={:08x}",
@@ -89,7 +91,7 @@ fn from_hz<const N: usize>(out: &mut String, rate: f64) {
         -5.0, 0.0, 10.0, 12.5, 12.6, 99.9, 100.0, 1600.0, 1600.1, 99999.0,
     ];
     let edges = build_band_edges_from_hz::<N, 10>(rate, &hz).unwrap();
-    let (start, length): ([u16; 9], [u16; 9]) = bands_from_edges(&edges);
+    let BandTable { start, length }: BandTable<9> = bands_from_edges(&edges);
     writeln!(out, "hz {}", List(&edges, 10)).unwrap();
     writeln!(out, "start {}", List(&start, 9)).unwrap();
     writeln!(out, "length {}", List(&length, 9)).unwrap();

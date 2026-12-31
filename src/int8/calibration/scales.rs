@@ -383,24 +383,33 @@ pub(super) fn saturate_round_to_i8(v: f32) -> i8 {
     round_to_range(f64::from(v), -128, 127) as i8
 }
 
+/// Int4 weights and their scales, from [`quantize_int4_per_channel`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Int4Weights<const C: usize, const N: usize> {
+    /// Per channel, the weights in `-7..=7`, one in each byte: pack them with
+    /// [`pack_int4`](crate::int8::pack_int4).
+    pub codes: [[i8; N]; C],
+    /// One scale per channel.
+    pub scales: [f32; C],
+}
+
 /// Symmetric per-channel int4 quantization of a `[C][N]` float matrix:
 /// `scale_c = max_i |w[c][i]| / 7` (in `f32`) and `q = round(w / scale_c)` in `-7..=7`, the
 /// symmetric range (-8 is not used). A channel of zeros, or of weights too small for a
 /// scale above zero, gets scale 1 and all-zero codes. A channel with a NaN gets the scale
-/// NaN, which [`build_requantizer`] refuses. Returns the codes
-/// (pack them with [`pack_int4`](crate::int8::pack_int4)) and the scales.
+/// NaN, which [`build_requantizer`] refuses.
 ///
 /// ```
 /// use tinymind::int8::calibration::quantize_int4_per_channel;
 ///
-/// let (codes, scales) = quantize_int4_per_channel(&[[3.5, -1.25, 0.5], [0.0; 3]]);
-/// assert_eq!(scales, [0.5, 1.0]);
-/// assert_eq!(codes, [[7, -3, 1], [0; 3]]); // -2.5 rounds away from zero
+/// let weights = quantize_int4_per_channel(&[[3.5, -1.25, 0.5], [0.0; 3]]);
+/// assert_eq!(weights.scales, [0.5, 1.0]);
+/// assert_eq!(weights.codes, [[7, -3, 1], [0; 3]]); // -2.5 rounds away from zero
 /// ```
 #[doc(alias = "quantizeInt4PerChannel")]
 pub fn quantize_int4_per_channel<const C: usize, const N: usize>(
     weights: &[[f32; N]; C],
-) -> ([[i8; N]; C], [f32; C]) {
+) -> Int4Weights<C, N> {
     let mut codes = [[0i8; N]; C];
     let mut scales = [0f32; C];
     for ((row, scale), w) in codes.iter_mut().zip(scales.iter_mut()).zip(weights) {
@@ -418,7 +427,7 @@ pub fn quantize_int4_per_channel<const C: usize, const N: usize>(
             *q = (f64::from(v) / f64::from(*scale)).round().clamp(-7.0, 7.0) as i8;
         }
     }
-    (codes, scales)
+    Int4Weights { codes, scales }
 }
 
 /// [`quantize_multiplier`] for a ratio of either sign: the magnitude's, with the multiplier

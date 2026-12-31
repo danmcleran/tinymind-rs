@@ -13,13 +13,14 @@
 #[path = "sweeps/int4.rs"]
 mod int4;
 
-use tinymind::int8::calibration::quantize_int4_per_channel;
+use tinymind::int8::calibration::{Int4Weights, quantize_int4_per_channel};
 
 struct Host;
 
 impl int4::Quantize for Host {
     fn quantize(&mut self, w: &[[f32; 9]; 4]) -> Option<([[i8; 9]; 4], [f32; 4])> {
-        Some(quantize_int4_per_channel(w))
+        let Int4Weights { codes, scales } = quantize_int4_per_channel(w);
+        Some((codes, scales))
     }
 }
 

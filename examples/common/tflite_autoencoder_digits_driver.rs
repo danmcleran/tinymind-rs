@@ -10,11 +10,12 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
+use tinymind::int8::Quantization;
 use tinymind::int8::calibration::{
-    CalibrationError, build_diag_gaussian_anomaly, build_gaussian_anomaly,
+    CalibrationError, DiagGaussianParams, GaussianParams, build_diag_gaussian_anomaly,
+    build_gaussian_anomaly,
 };
 use tinymind::int8::uncertainty::{QAbstentionGate, QScoreHistogram};
-use tinymind::int8::{QDiagGaussianAnomaly, QGaussianAnomaly, Quantization};
 
 #[path = "cppfmt.rs"]
 mod cppfmt;
@@ -175,13 +176,8 @@ fn copy(image: &Image, arena: &mut model::Arena) -> (model::Output, u16) {
 
 /// The baselines: one Gaussian each over the model's int8 input.
 struct Baselines {
-    whitening: [[i16; WHITENING]; 1],
-    offset: [[i32; PIXELS]; 1],
-    shift: [u8; 1],
-    full_bias: [i32; 1],
-    means: [[i8; PIXELS]; 1],
-    precision: [[u32; PIXELS]; 1],
-    diagonal_bias: [i32; 1],
+    full: GaussianParams<PIXELS, 1, WHITENING>,
+    diagonal: DiagGaussianParams<PIXELS, 1>,
 }
 
 impl Baselines {
@@ -210,54 +206,29 @@ impl Baselines {
         let variance = [core::array::from_fn(|i| sigma[0][i][i] + regularization)];
         let lsb2 = f64::from(model::INPUT_SCALE) * f64::from(model::INPUT_SCALE);
         let zero_point = i32::from(model::INPUT_ZERO_POINT);
-        let (means, precision, diagonal_bias) = build_diag_gaussian_anomaly(
+        let diagonal = build_diag_gaussian_anomaly(
             &mu,
             &variance,
             &[1.0],
             Quantization::new(model::INPUT_SCALE, zero_point),
             0.25,
         )?;
-        let (whitening, offset, shift, full_bias) = build_gaussian_anomaly(
+        let full = build_gaussian_anomaly(
             &mu,
             &sigma,
             &[1.0],
             Quantization::new(model::INPUT_SCALE, zero_point),
             regularization / lsb2,
         )?;
-        Ok(Box::new(Baselines {
-            whitening,
-            offset,
-            shift,
-            full_bias,
-            means,
-            precision,
-            diagonal_bias,
-        }))
-    }
-
-    fn full(&self) -> QGaussianAnomaly<'_, PIXELS, 1, WHITENING> {
-        QGaussianAnomaly {
-            whitening: &self.whitening,
-            offset: &self.offset,
-            shift: &self.shift,
-            bias: &self.full_bias,
-        }
-    }
-
-    fn diagonal(&self) -> QDiagGaussianAnomaly<'_, PIXELS, 1> {
-        QDiagGaussianAnomaly {
-            means: &self.means,
-            precision: &self.precision,
-            bias: &self.diagonal_bias,
-        }
+        Ok(Box::new(Baselines { full, diagonal }))
     }
 
     /// The score of detector `d` (an index into `DETECTOR_NAME`).
     fn score(&self, d: usize, image: &Image, arena: &mut model::Arena) -> i64 {
         match d {
             0 => i64::from(copy(image, arena).1),
-            1 => i64::from(self.full().score(&quantize(image))),
-            _ => i64::from(self.diagonal().score(&quantize(image))),
+            1 => i64::from(self.full.model().score(&quantize(image))),
+            _ => i64::from(self.diagonal.model().score(&quantize(image))),
         }
     }
 }
