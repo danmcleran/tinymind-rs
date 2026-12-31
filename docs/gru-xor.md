@@ -1,7 +1,8 @@
 ---
 title: XOR with a GRU
 layout: default
-nav_order: 14
+parent: Train a network
+nav_order: 10.08
 ---
 
 # XOR with a GRU

@@ -23,14 +23,15 @@ status=0
 fail() { echo "check-docs: $*" >&2; status=1; }
 pages() { ls docs/*.md | grep -v '^docs/index.md$'; }
 
-# 1. Every example is in a table of the README's "Quick start" and in the site's
-#    quick start, has a row in the README's "What is ported" table, and is
+# 1. Every example is in a table of the README's "Quick start" and on one of the
+#    site's group pages, has a row in the README's "What is ported" table, and is
 #    explained on a site page.
 quick_start="$(awk '/^## /{p=0} /^## Quick start$/{p=1} p' README.md)"
 for f in examples/*.rs; do
   name="$(basename "$f" .rs)"
   grep -qF "| [\`$name\`](" <<<"$quick_start" || fail "README.md 'Quick start' has no table row for $name"
-  grep -q -- "--example $name\b" docs/index.md || fail "docs/index.md has no 'cargo run ... --example $name' line"
+  grep -q -- "--example $name\b" docs/train.md docs/sensors.md docs/trained-models.md docs/int8-layers.md \
+    || fail "no group page (docs/train.md, sensors.md, trained-models.md, int8-layers.md) has a 'cargo run ... --example $name' line"
   grep -q "examples/$name.rs" README.md || fail "README.md 'What is ported' has no row for examples/$name.rs"
   grep -qw "$name" $(pages) || fail "no site page (docs/*.md other than index.md) mentions the $name example"
 done
@@ -50,6 +51,12 @@ done < <(grep -ohE '\{\{ site\.baseurl \}\}(/[^) "]*)' docs/*.md | sed -E 's/\{\
 # 3. Every page in the site nav has a distinct nav_order.
 dups="$(grep -h '^nav_order:' docs/*.md | sort | uniq -d)"
 [ -z "$dups" ] || fail "duplicate nav_order in docs/: $dups"
+#    A page's parent is the title of a page that has children: a page with any
+#    other parent is in no menu.
+while IFS= read -r parent; do
+  page="$(grep -lxF "title: $parent" docs/*.md || true)"
+  { [ -n "$page" ] && grep -qx 'has_children: true' $page; } || fail "docs/: no page with children is titled '$parent'"
+done < <(sed -n 's/^parent: //p' docs/*.md | sort -u)
 
 # 4. The CHANGELOG has an [Unreleased] section and an entry for the crate's
 #    current version.

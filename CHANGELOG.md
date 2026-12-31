@@ -7,6 +7,16 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- `int8::calibration::build_dense` turns a trained dense layer with real weights, as
+  this crate's networks return them, into an int8 one (`DenseParams`): weights with a
+  scale per output, biases and requantizers.
+- The `float_to_int8` example trains a digit classifier in `f32`, turns it into int8,
+  compares the two and writes the int8 network as a Rust module;
+  [its page](https://danmcleran.github.io/tinymind-rs/float-to-int8) runs that module on
+  a board.
+
 ### Changed
 
 - `QMaxPool2D` and `QAvgPool2D` (`int8` and `int16x8`, `forward` and the int8

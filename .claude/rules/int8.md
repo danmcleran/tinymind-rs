@@ -2051,3 +2051,12 @@ also gives a channel with a NaN the scale NaN. A scale that underflows to 0 coun
 of zeros (1.0). The PyTorch importer stops at the first tensor that is not finite
 (`require_finite`). Eleven planted defects fail the unit tests;
 the sweep alone misses five of them (LSTM recurrent scales, the 16x8 ones, lost NaNs).
+
+`calibration::build_dense` and `examples/float_to_int8.rs` (2026-12-30, no C++
+counterpart): the reviewer of 2026-12-30 had to transpose, scale and quantize a trained
+layer by hand. Weights come in as `Dense::weights()` returns them (`[input][output]`)
+and leave as `QDensePerChannel` wants them. An output whose bias is large for its weights
+gets a larger weight scale, so that the bias stays below 2^30. The example uses no libm
+function, so its goldens (its own output) hold on every platform. The module it writes ran
+on the F411 in the starter project, with the three changes its page lists (115 us, 19 KB):
+after a change of the module's shape, run that again.

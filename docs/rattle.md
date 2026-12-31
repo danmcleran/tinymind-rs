@@ -1,7 +1,7 @@
 ---
 title: Proved with Rattle
 layout: default
-nav_order: 2.5
+nav_order: 4
 ---
 
 # Proved with Rattle

@@ -1,7 +1,8 @@
 ---
 title: Transformers (int8)
 layout: default
-nav_order: 22
+parent: Build with the int8 layers
+nav_order: 40.03
 ---
 
 # Int8 transformers

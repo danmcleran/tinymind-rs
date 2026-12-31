@@ -97,6 +97,10 @@ name = "elman_vowels"
 required-features = ["std"]
 
 [[example]]
+name = "float_to_int8"
+required-features = ["std"]
+
+[[example]]
 name = "kws_cortex_m_int8"
 required-features = ["std"]
 

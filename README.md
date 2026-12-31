@@ -5,18 +5,106 @@
 [![CI](https://github.com/danmcleran/tinymind-rs/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/danmcleran/tinymind-rs/actions/workflows/ci.yml)
 [![Differential fuzz](https://github.com/danmcleran/tinymind-rs/actions/workflows/fuzz-diff.yml/badge.svg?branch=master&event=schedule)](https://github.com/danmcleran/tinymind-rs/actions/workflows/fuzz-diff.yml)
 
-tinymind-rs (crate `tinymind`) brings [tinymind (C++)](https://github.com/danmcleran/tinymind),
-a header-only C++ library for neural networks on embedded systems, to Rust. Like
-tinymind (C++), it is free, open source software under the MIT license. The library is
-`no_std` and allocation-free, and every ported path is verified bit-for-bit
-against the C++ build (floating point: with `std` on a glibc host): the XOR example's weights, training log and decision
-surface are byte-identical to the C++ output.
+**Neural networks in Rust that need no operating system and no heap.** Train a small
+network on the device itself, or run an int8 model from TensorFlow Lite, ONNX or PyTorch.
 
-It is most useful on microcontrollers, but it is not only for them: it needs no
-operating system, no heap and no other crate, so it runs almost anywhere Rust
-compiles, desktops and servers included.
+- **Small and self-contained.** `no_std`, no allocation, no `unsafe`, no required
+  dependency. Networks are fixed-size arrays, so a size that does not fit is a compile
+  error. It is most useful on microcontrollers, but runs almost anywhere Rust compiles,
+  desktops and servers included.
+- **The same bits as the C++.** This is a port of
+  [tinymind (C++)](https://github.com/danmcleran/tinymind), a neural-network library for
+  embedded systems, and every ported path is compared with it bit for bit (floating
+  point: with `std` on a glibc host).
+- **Proved.** 99% of its functions have a proved contract on what they return or change,
+  in an adapted copy built with a verified language:
+  [what that means, and what not](#proved-with-rattle).
 
-Documentation, including the API reference: <https://danmcleran.github.io/tinymind-rs/>
+Free, open source software under the MIT license.
+Documentation and API reference: <https://danmcleran.github.io/tinymind-rs/>
+
+## Use it
+
+```toml
+[dependencies]
+tinymind = "0.8.0"
+# On the host, to turn a network into int8, and for tanh, sigmoid, AdamFloat and RmsPropFloat in f32 and f64:
+# tinymind = { version = "0.8.0", features = ["std"] }
+# The same float math without std (for example on a Cortex-M4F):
+# tinymind = { version = "0.8.0", features = ["libm"] }
+```
+
+The importers, the examples and the board project below are in this repository, not in
+the published crate: `git clone https://github.com/danmcleran/tinymind-rs`.
+
+### Run a model from TensorFlow Lite
+
+The importer writes an int8 `.tflite` model as one Rust file. It needs Python and numpy,
+not TensorFlow:
+
+```bash
+python3 tools/import_tflite/tinymind_import_tflite.py model.tflite src/model.rs model
+```
+
+```rust,ignore
+mod model;
+
+// All the RAM that the network's activations need. The weights stay in flash.
+let mut arena: model::Arena = [0; model::ARENA_BYTES];
+let output = model::forward(&input, &mut arena);
+```
+
+The outputs are TensorFlow Lite Micro's, bit for bit, when that is built with double
+rounding, its default until 2026-12-16
+([Rounding](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite#rounding)).
+Models from elsewhere:
+
+| You have | Use |
+|---|---|
+| An int8 or 16x8 TensorFlow Lite model | [`tools/import_tflite`](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite); also as a `step` function that takes one new frame per call, and for TensorFlow Lite Micro's audio front end |
+| An ONNX model quantized by ONNX Runtime (so also Keras and JAX models) | [`tools/import_onnx`](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_onnx) |
+| A PyTorch model, `nn.LSTM` included | [`tools/import_pytorch`](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_pytorch), which also quantizes it |
+| Trees from scikit-learn, XGBoost or LightGBM | [`tools/import_trees`](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_trees) |
+| A network trained with this crate | [From a trained network to int8](https://danmcleran.github.io/tinymind-rs/float-to-int8), in Rust alone |
+
+Two more tools help on the way: `tools/features` computes the sensor features of
+`QTimeStats` and `QBandEnergies` in Python, bit for bit, to train a model on the numbers
+the device will compute, and `tools/uncertainty` fits the temporal uncertainty score.
+
+### Train on the device
+
+This network learns XOR in Q16.16 fixed point, so it needs no floating-point unit and trains
+the same on a microcontroller as on a desktop:
+
+```rust
+use tinymind::rand::GlibcRand;
+use tinymind::{MultilayerPerceptron, Q16_16, Sigmoid, Tanh};
+
+// 2 inputs, 4 hidden neurons with tanh, 1 output with a sigmoid.
+type Net = MultilayerPerceptron<Q16_16, Tanh, Sigmoid, 2, 4, 1>;
+
+let mut rng = GlibcRand::new(1);
+let mut net = Net::new(|| Q16_16::from_raw(rng.next_i32() % 65_537 - 32_768)); // -0.5 to 0.5
+
+for _ in 0..20_000 {
+    let (a, b) = (rng.next_i32() & 1, rng.next_i32() & 1);
+    net.feed_forward(&[Q16_16::from_int(a), Q16_16::from_int(b)]);
+    net.train(&[Q16_16::from_int(a ^ b)]);
+}
+
+net.feed_forward(&[Q16_16::from_int(1), Q16_16::from_int(0)]);
+assert!(net.learned_values()[0].to_f64() > 0.9);
+```
+
+`f32` and `f64` work in place of `Q16_16`. The [API reference](https://docs.rs/tinymind)
+starts with a table of what to use for what.
+
+### Start on a board
+
+[`starter/nucleo-f411re`](https://github.com/danmcleran/tinymind-rs/tree/master/starter/nucleo-f411re)
+is a complete firmware project for ST's NUCLEO-F411RE: it runs an int8 network
+imported from a TensorFlow Lite file and prints the results over USB. Copy it
+and put your own network in it. It needs only the board and a USB cable.
 
 ## Proved with Rattle
 
@@ -60,7 +148,8 @@ cover, what they found and what they do not say:
 ## Status
 
 tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit
-for bit against it. The API is not stable yet: before 1.0, a minor version may break it.
+for bit against it. The API is not stable yet: before 1.0, a minor version may break it. The
+[changelog](https://github.com/danmcleran/tinymind-rs/blob/master/CHANGELOG.md) marks every such change as **Breaking** and says what to do.
 
 | Area | What it covers |
 |---|---|
@@ -126,51 +215,6 @@ the Rust is faster):
 [On-board results](https://danmcleran.github.io/tinymind-rs/benchmarks) has every workload, the memory used, the method and the settings
 to try.
 
-## Use it
-
-```toml
-[dependencies]
-tinymind = "0.8.0"
-# Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.8.0", features = ["std"] }
-# The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.8.0", features = ["libm"] }
-```
-
-The API reference is on [docs.rs](https://docs.rs/tinymind).
-
-To run a model trained in PyTorch, `tools/import_pytorch` in this repository
-turns it into a Rust module (int8 weights, integer requantizers and a `forward`
-function; `no_std`), including sequence models that start with an `nn.LSTM`.
-See its README. `tools/import_trees` does the same for
-scikit-learn, XGBoost and LightGBM tree models, `tools/import_onnx` for
-int8 ONNX models quantized by ONNX Runtime (so also TensorFlow/Keras and JAX
-models, through ONNX), and `tools/import_tflite` for int8 TensorFlow Lite
-models: a port of tinymind (C++)'s TFLite importer that reads the `.tflite`
-file with numpy alone, derives every constant as TensorFlow Lite for
-Microcontrollers does, and writes a module in one planned activation arena
-that computes TFLite Micro's outputs bit for bit (TFLite Micro built with
-double rounding, its default until 2026-12-16; see
-[Rounding](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite#rounding)),
-or, for a model over a
-window of frames, a `step` function that takes one new frame per call.
-`tools/import_tflite/tinymind_import_frontend.py` turns a TensorFlow Lite
-Micro audio preprocessor model (micro_speech's) into a
-`tinymind::int8::microfrontend::QMicroFrontend` module.
-`tools/uncertainty` fits the integer combiner of the temporal uncertainty
-score (`tinymind::int8::uncertainty::QTemporalUncertainty`) on recorded
-frames and writes it as a Rust module.
-`tools/features` computes the features of `QTimeStats` and `QBandEnergies` in
-Python, bit for bit, to train a model on the numbers the device will compute,
-and writes the band tables as a Rust module.
-
-## Start on a board
-
-[`starter/nucleo-f411re`](https://github.com/danmcleran/tinymind-rs/tree/master/starter/nucleo-f411re)
-is a complete firmware project for ST's NUCLEO-F411RE: it runs an int8 network
-imported from a TensorFlow Lite file and prints the results over USB. Copy it
-and put your own network in it. It needs only the board and a USB cable.
-
 ## Quick start
 
 Run the examples from a clone of the repository, because some of their data
@@ -219,10 +263,11 @@ needs Rust 1.88 or later. The datasets keep their own licenses, listed in `NOTIC
 | [`gas_sensor_drift`](https://danmcleran.github.io/tinymind-rs/fine-tuning) | Gas sensors drift; seven ways to adapt from 1 to 20 samples per class |  |
 | [`int8_on_device_training`](https://danmcleran.github.io/tinymind-rs/int8-on-device-training) | Adapt an int8 digit classifier to a new sensor, six ways (about two minutes) | 1.88 |
 
-### Run a model from PyTorch, ONNX, TensorFlow Lite or scikit-learn
+### Run a trained model
 
 | Example | What it does | Needs |
 |---|---|---|
+| [`float_to_int8`](https://danmcleran.github.io/tinymind-rs/float-to-int8) | A digit classifier trained in `f32` with this crate, turned into int8 and written as a Rust module | `std` |
 | [`int8_xor`](https://danmcleran.github.io/tinymind-rs/int8#example-a-pytorch-trained-xor-network) | A small int8 network trained in PyTorch | `std` |
 | [`imported_mlp`](https://danmcleran.github.io/tinymind-rs/int8#importing-a-pytorch-model) | Two dense models from the PyTorch importer | `std` |
 | [`imported_cnn`](https://danmcleran.github.io/tinymind-rs/int8#importing-a-pytorch-model) | Three convolutional models from the PyTorch importer | `std` |
@@ -323,6 +368,7 @@ the script skips their comparisons; without one of the others it fails:
 | `examples/tflite_micro_speech_int8.rs` | `examples/tflite_micro_speech_int8/tflite_micro_speech_int8.cpp`, its `frontend.hpp` and `model.hpp` (regenerated here from its `models/audio_preprocessor_int8.tflite` and `models/micro_speech_quantized.tflite` by `tools/import_tflite`) and `reference.hpp` (TFLite Micro's features and scores) |
 | `examples/tflite_streaming_int8.rs` | `examples/tflite_streaming_int8/tflite_streaming_int8.cpp`, its `model.hpp` and `model_stream.hpp` (regenerated here from its `models/streaming_int8.tflite` by `tools/import_tflite`) and `reference.hpp` |
 | `examples/int8_on_device_training.rs` | `examples/int8_on_device_training/int8_on_device_training.cpp` and its `model_<method>.hpp` and `model_<method>_q.hpp` (regenerated here from `examples/onnx_digits_int8/models/digits_int8.onnx` by `tools/import_onnx` with `trainable=`) |
+| `examples/float_to_int8.rs` | no counterpart: a digit classifier trained in `f32`, turned into int8 and written as a Rust module |
 | `examples/anomaly.rs` | no counterpart: an on-device anomaly-detection demo built from the ported parts |
 | `src/int8.rs` | `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qpointwiseconv2d.hpp`, `cpp/qactivations.hpp`, `cpp/qsoftmax_fixedpoint.hpp`: requantizer, int8 dense layer (per-tensor and per-channel), quantized ReLU, activation tables, softmax |
 | `src/int8/conv.rs` | `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`, `cpp/qpointwiseconv2d.hpp`: int8 2D convolution (per-tensor and per-channel), depthwise and pointwise convolution, with zero-point padding |

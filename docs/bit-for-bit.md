@@ -1,7 +1,8 @@
 ---
 title: Bit for bit
 layout: default
-nav_order: 37
+parent: Reference
+nav_order: 60.03
 ---
 
 # Porting a C++ neural-network library to embedded Rust, bit for bit

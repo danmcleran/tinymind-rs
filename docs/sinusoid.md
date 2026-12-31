@@ -1,7 +1,8 @@
 ---
 title: Sinusoid prediction (LSTM)
 layout: default
-nav_order: 15
+parent: Train a network
+nav_order: 10.07
 ---
 
 # Sinusoid prediction (LSTM)

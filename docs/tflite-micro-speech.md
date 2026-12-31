@@ -1,7 +1,8 @@
 ---
 title: micro_speech from TensorFlow Lite
 layout: default
-nav_order: 30
+parent: Run a trained model
+nav_order: 30.08
 ---
 
 # micro_speech from TensorFlow Lite: keyword spotting from raw audio, bit for bit

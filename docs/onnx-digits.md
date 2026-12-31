@@ -1,7 +1,8 @@
 ---
 title: Digits from ONNX (int8, int4, palette, 16x8)
 layout: default
-nav_order: 23
+parent: Run a trained model
+nav_order: 30.01
 ---
 
 # Digits from ONNX: one network, four encodings

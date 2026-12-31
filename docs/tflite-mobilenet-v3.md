@@ -1,7 +1,8 @@
 ---
 title: MobileNetV3 from TensorFlow Lite
 layout: default
-nav_order: 25
+parent: Run a trained model
+nav_order: 30.03
 ---
 
 # MobileNetV3 from TensorFlow Lite: 30 layers, TFLite Micro's outputs, bit for bit

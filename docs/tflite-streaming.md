@@ -1,7 +1,8 @@
 ---
 title: Streaming from TensorFlow Lite
 layout: default
-nav_order: 26
+parent: Run a trained model
+nav_order: 30.04
 ---
 
 # Streaming from TensorFlow Lite: one frame per call, bit for bit

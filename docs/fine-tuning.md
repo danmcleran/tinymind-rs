@@ -1,7 +1,8 @@
 ---
 title: Fine-tuning on the device
 layout: default
-nav_order: 16
+parent: Watch a sensor, adapt on the device
+nav_order: 20.05
 ---
 
 # Fine-tuning on the device

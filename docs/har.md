@@ -1,7 +1,8 @@
 ---
 title: Activity recognition (LSTM)
 layout: default
-nav_order: 10
+parent: Train a network
+nav_order: 10.05
 ---
 
 # Activity recognition (LSTM)

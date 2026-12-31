@@ -7,7 +7,8 @@
 //! | For | Start with |
 //! |---|---|
 //! | A tensor's range and scale | [`RangeObserver`], [`affine_params_asymmetric`], [`affine_params_symmetric`] |
-//! | A layer's output scale | [`build_requantizer`] |
+//! | A dense layer of a trained network | [`build_dense`] |
+//! | Another layer's output scale | [`build_requantizer`] |
 //! | Weights | [`per_channel_symmetric_scales`], [`quantize`], [`quantize_int4_per_channel`] |
 //! | Biases | `round(bias / (input_scale * weight_scale))`, as an `i32`; for the LSTM and GRU cells [`quantize_gate_biases`] |
 //! | A layer with parameters or tables of its own | Mostly a `build_` function, such as [`build_add`] or [`build_lstm_params`]; the layer's documentation says what it needs |
@@ -24,8 +25,8 @@
 
 use super::bridge::{AffineToQValueIntParams, QValueToAffineIntParams, limited_to_i8};
 use super::{
-    LUT_SIZE, QAdd, QBatchNormChannelParams, QReconstructionError, QSoftmax, ReconstructionValue,
-    Requantizer, SsmCoefficients,
+    LUT_SIZE, QAdd, QBatchNormChannelParams, QDensePerChannel, QReconstructionError, QSoftmax,
+    ReconstructionValue, Requantizer, SsmCoefficients,
 };
 #[cfg(doc)]
 use super::{
@@ -765,6 +766,95 @@ pub fn build_gru_params(scales: &GruScales) -> Option<GruParams> {
         z_times_h_multiplier,
         z_times_h_shift,
     })
+}
+
+/// An int8 dense layer built from a trained one by [`build_dense`]: the arrays that a
+/// [`QDensePerChannel`] borrows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DenseParams<const IN: usize, const OUT: usize> {
+    /// `weights[o][i]`: weight from input `i` to output `o`.
+    pub weights: [[i8; IN]; OUT],
+    /// One bias per output.
+    pub biases: [i32; OUT],
+    /// The input tensor's zero point.
+    pub input_zero_point: i8,
+    /// `requantizers[o]` rescales output `o`.
+    pub requantizers: [Requantizer; OUT],
+}
+
+impl<const IN: usize, const OUT: usize> DenseParams<IN, OUT> {
+    /// The layer, borrowing these arrays.
+    pub fn layer(&self) -> QDensePerChannel<'_, IN, OUT> {
+        QDensePerChannel {
+            weights: &self.weights,
+            biases: Some(&self.biases),
+            input_zero_point: self.input_zero_point,
+            requantizers: &self.requantizers,
+        }
+    }
+}
+
+/// Turn a dense layer with real weights into an int8 one with a weight scale per output.
+///
+/// The weights are laid out as this crate's networks return them, for example
+/// [`Dense::weights`](crate::Dense::weights): `weights[input][output]`. `input` and
+/// `output` are the `(scale, zero_point)` of the two tensors, from
+/// [`affine_params_asymmetric`]. Outputs are held in `qmin..=qmax`: for a ReLU after the
+/// layer, pass the output's zero point as `qmin`.
+///
+/// Each output's weights use the whole range `-127..=127`, unless its bias would then
+/// not fit in 31 bits; the scale is larger in that case.
+///
+/// `None` for a scale that is not finite and above zero, a zero point that `i8` cannot
+/// hold, or a weight or bias that is not finite. There is no tinymind (C++)
+/// counterpart: its importers do this in Python.
+///
+/// ```
+/// use tinymind::int8::calibration::{build_dense, dequantize};
+///
+/// // y0 = 0.5 a + 0.25 b + 0.1, y1 = b - a
+/// let weights = [[0.5f32, -1.0], [0.25, 1.0]];
+/// let (input, output) = ((1.0 / 127.0, 0), (1.0 / 64.0, 0));
+/// let params = build_dense(&weights, &[0.1, 0.0], input, output, -128, 127).expect("usable values");
+/// let y = params.layer().forward(&[127, 64]); // a = 1, b = 0.504
+/// assert!((dequantize(y[0], output.0, output.1) - 0.726).abs() < 0.01);
+/// assert!((dequantize(y[1], output.0, output.1) + 0.496).abs() < 0.01);
+/// ```
+pub fn build_dense<const IN: usize, const OUT: usize>(
+    weights: &[[f32; OUT]; IN],
+    biases: &[f32; OUT],
+    input: (f32, i32),
+    output: (f32, i32),
+    qmin: i32,
+    qmax: i32,
+) -> Option<DenseParams<IN, OUT>> {
+    let input_zero_point = i8::try_from(input.1).ok()?;
+    i8::try_from(output.1).ok()?;
+    let mut params = DenseParams {
+        weights: [[0; IN]; OUT],
+        biases: [0; OUT],
+        input_zero_point,
+        requantizers: [build_requantizer(input.0, 1.0, output.0, output.1, qmin, qmax)?; OUT],
+    };
+    let rows = params.weights.iter_mut().zip(&mut params.biases);
+    for (o, ((row, bias), requantizer)) in rows.zip(&mut params.requantizers).enumerate() {
+        let column = || weights.iter().map(|from| from[o]);
+        if !biases[o].is_finite() || !column().all(f32::is_finite) {
+            return None;
+        }
+        let largest = column().fold(0.0f32, |m, w| m.max(w.abs()));
+        let for_bias = f64::from(biases[o]).abs() / (f64::from(input.0) * f64::from(1 << 30));
+        let mut scale = (largest / 127.0).max(for_bias as f32);
+        if scale == 0.0 {
+            scale = 1.0;
+        }
+        *requantizer = build_requantizer(input.0, scale, output.0, output.1, qmin, qmax)?;
+        for (q, w) in row.iter_mut().zip(column()) {
+            *q = quantize(w, scale, 0, -127, 127);
+        }
+        *bias = round_to_i32(f64::from(biases[o]) / (f64::from(input.0) * f64::from(scale)));
+    }
+    Some(params)
 }
 
 /// Quantize a recurrent cell's float biases, `biases[gate][unit]`, into the LUT
@@ -1876,6 +1966,84 @@ mod tests {
                 }
                 assert!(accepted(builder, bad, f32::MAX), "builder {builder}");
             }
+        }
+    }
+
+    /// The int8 layer against the real one, over inputs of the whole range: the largest
+    /// error in output steps, less what rounding each weight to 1/127 of its output's
+    /// largest explains.
+    fn largest_dense_error<const IN: usize, const OUT: usize>(
+        weights: &[[f32; OUT]; IN],
+        biases: &[f32; OUT],
+        input: (f32, i32),
+        output: (f32, i32),
+    ) -> f64 {
+        let params = build_dense(weights, biases, input, output, -128, 127).unwrap();
+        let mut worst = 0.0f64;
+        for step in 0..=255usize {
+            let x: [i8; IN] = core::array::from_fn(|i| ((step * (i + 1)) % 256) as u8 as i8);
+            let y = params.layer().forward(&x);
+            for o in 0..OUT {
+                let real: f64 = (0..IN)
+                    .map(|i| {
+                        f64::from(weights[i][o]) * f64::from(dequantize(x[i], input.0, input.1))
+                    })
+                    .sum::<f64>()
+                    + f64::from(biases[o]);
+                let (low, high) = (
+                    dequantize(-128, output.0, output.1),
+                    dequantize(127, output.0, output.1),
+                );
+                let held = real.clamp(f64::from(low), f64::from(high));
+                let got = f64::from(dequantize(y[o], output.0, output.1));
+                let largest = (0..IN).fold(0.0f32, |m, i| m.max(weights[i][o].abs()));
+                let rounding: f64 = (0..IN)
+                    .map(|i| f64::from(dequantize(x[i], input.0, input.1)).abs())
+                    .sum::<f64>()
+                    * f64::from(largest)
+                    / 254.0;
+                worst = worst.max(((got - held).abs() - rounding) / f64::from(output.0));
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn dense_layers_from_real_weights() {
+        let (input, output) = ((1.0 / 128.0, 5), (1.0 / 40.0, -20));
+        // An ordinary output, one with small weights, one of zeros with a bias, one
+        // whose bias is far larger than its weights, and one that saturates.
+        let weights = [
+            [0.7f32, 0.001, 0.0, 1e-9, 9.0],
+            [-0.2, -0.0004, 0.0, -1e-9, 5.0],
+            [0.4, 0.0007, 0.0, 0.0, -3.0],
+        ];
+        let error = largest_dense_error(&weights, &[0.3, 0.5, 1.234, -1.5, 0.25], input, output);
+        assert!(error < 0.51, "{error} steps");
+        // Small weights beside an ordinary bias still use the whole range.
+        let params = build_dense(&weights, &[0.5; 5], input, output, -128, 127).unwrap();
+        assert_eq!(params.weights[1], [127, -51, 89]);
+        // A bias past the output's range, on every side.
+        let error = largest_dense_error(&[[0.5f32, -0.5]], &[1e30, -1e30], input, output);
+        assert!(error < 0.51, "{error} steps");
+    }
+
+    #[test]
+    fn dense_layers_refuse_unusable_values() {
+        let build = |w: f32, b: f32, input: (f32, i32), output: (f32, i32)| {
+            build_dense(&[[0.5, w], [0.5, 0.5]], &[0.5, b], input, output, -128, 127).is_some()
+        };
+        let good = (0.5, 3);
+        assert!(build(0.5, 0.5, good, good));
+        assert!(build(0.0, 0.0, good, good) && build(f32::MAX, f32::MAX, good, good));
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(!build(bad, 0.5, good, good) && !build(0.5, bad, good, good));
+        }
+        for bad in UNUSABLE {
+            assert!(!build(0.5, 0.5, (bad, 3), good) && !build(0.5, 0.5, good, (bad, 3)));
+        }
+        for bad in [-129, 128] {
+            assert!(!build(0.5, 0.5, (0.5, bad), good) && !build(0.5, 0.5, good, (0.5, bad)));
         }
     }
 

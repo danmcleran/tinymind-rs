@@ -1,7 +1,8 @@
 ---
 title: Air quality (LSTM forecast)
 layout: default
-nav_order: 11
+parent: Train a network
+nav_order: 10.06
 ---
 
 # Air quality forecast example

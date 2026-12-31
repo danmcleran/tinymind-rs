@@ -6,7 +6,7 @@ What each suite in this directory checks, and the checks that run beside them. T
 cargo test --all-features     # some suites need the `std` feature
 ```
 
-- The files in `golden/` come from C++ runs, never from this crate's output. The exception is `anomaly_golden`.
+- The files in `golden/` come from C++ runs, never from this crate's output. The exceptions are `anomaly_golden` and `float_to_int8_golden`.
 - `TINYMIND_REF` records the tinymind (C++) commit they were last verified against.
 - The suites that run the models of `onnx_digits_int8`, `int8_on_device_training`, the `tflite_*` examples and the ONNX importer's layer, training and adaptation modules need Rust 1.88. CI's job for the oldest supported Rust skips them.
 
@@ -50,6 +50,11 @@ Each suite runs an example and compares what it writes, stdout included, with th
 | `state_space_golden` | `state_space_int8` | `state_space/` | Three outputs |
 | `mixed_precision_golden` | `mixed_precision_mlp_int8_qformat` | `mixed_precision/` | Three outputs |
 | `transformer_examples_golden` | the six transformer examples | `<example>/` | Three outputs each: report, CSV and golden dump |
+
+- `tests/float_to_int8_golden.rs` runs the `float_to_int8` example and compares its
+  report, its CSV file and the module it writes with the committed ones, then runs that
+  module on all test images. The example has no tinymind (C++) counterpart, so this
+  golden too is the crate's own output.
 
 - `tests/anomaly_golden.rs` pins the anomaly example's output and hash. The
   demo has no tinymind (C++) counterpart, so this golden is the crate's own output, a

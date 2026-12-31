@@ -1,7 +1,8 @@
 ---
 title: Speaker recognition (Elman)
 layout: default
-nav_order: 13
+parent: Train a network
+nav_order: 10.10
 ---
 
 # Speaker recognition example (Elman network)

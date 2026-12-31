@@ -1,7 +1,8 @@
 ---
 title: XOR example
 layout: default
-nav_order: 3
+parent: Train a network
+nav_order: 10.01
 ---
 
 # XOR example

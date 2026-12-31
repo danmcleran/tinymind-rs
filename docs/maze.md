@@ -1,7 +1,8 @@
 ---
 title: Maze (Q-learning)
 layout: default
-nav_order: 9
+parent: Train a network
+nav_order: 10.11
 ---
 
 # Maze (Q-learning)

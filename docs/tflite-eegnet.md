@@ -1,7 +1,8 @@
 ---
 title: EEGNet from TensorFlow Lite
 layout: default
-nav_order: 29
+parent: Run a trained model
+nav_order: 30.07
 ---
 
 # EEGNet from TensorFlow Lite: which movement was imagined

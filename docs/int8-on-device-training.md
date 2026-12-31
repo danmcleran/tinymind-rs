@@ -1,7 +1,8 @@
 ---
 title: Training int8 on the device
 layout: default
-nav_order: 31
+parent: Watch a sensor, adapt on the device
+nav_order: 20.06
 ---
 
 # Training the int8 digits model on the device

@@ -1,7 +1,8 @@
 ---
 title: Vibration fault classification
 layout: default
-nav_order: 19
+parent: Watch a sensor, adapt on the device
+nav_order: 20.03
 ---
 
 # Vibration fault classification example

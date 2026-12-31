@@ -1,7 +1,8 @@
 ---
 title: FOMO from TensorFlow Lite
 layout: default
-nav_order: 27
+parent: Run a trained model
+nav_order: 30.05
 ---
 
 # FOMO from TensorFlow Lite: digits found as centroids, bit for bit

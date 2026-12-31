@@ -1,7 +1,8 @@
 ---
 title: Temporal XOR (Elman)
 layout: default
-nav_order: 12
+parent: Train a network
+nav_order: 10.09
 ---
 
 # Temporal XOR example (Elman network)

@@ -1,7 +1,8 @@
 ---
 title: Log-mel front end
 layout: default
-nav_order: 17
+parent: Watch a sensor, adapt on the device
+nav_order: 20.04
 ---
 
 # Log-mel front end example

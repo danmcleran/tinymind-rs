@@ -1,7 +1,8 @@
 ---
 title: Autoencoder from TensorFlow Lite
 layout: default
-nav_order: 28
+parent: Run a trained model
+nav_order: 30.06
 ---
 
 # Autoencoder from TensorFlow Lite: what it cannot copy is an anomaly

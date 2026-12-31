@@ -1,7 +1,8 @@
 ---
 title: Anomaly detection
 layout: default
-nav_order: 7
+parent: Watch a sensor, adapt on the device
+nav_order: 20.01
 ---
 
 # Anomaly detection, trained on the device

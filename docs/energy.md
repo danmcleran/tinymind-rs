@@ -1,7 +1,8 @@
 ---
 title: Energy example
 layout: default
-nav_order: 6
+parent: Train a network
+nav_order: 10.04
 ---
 
 # Energy example

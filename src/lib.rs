@@ -157,6 +157,11 @@ pub mod tree;
 #[cfg(kani)]
 mod kani_proofs;
 
+/// The README's code, so that it compiles and runs with the documentation tests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 pub use activation::{Activation, Linear, Relu, Sigmoid, Tanh};
 pub use network::{
     Dense, InferenceDense, InferenceLayers, InferenceNetwork, Layers, NeuralNetwork,

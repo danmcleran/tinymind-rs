@@ -1,7 +1,8 @@
 ---
 title: Digits from TensorFlow Lite
 layout: default
-nav_order: 24
+parent: Run a trained model
+nav_order: 30.02
 ---
 
 # Digits from TensorFlow Lite: TFLite Micro's outputs, bit for bit

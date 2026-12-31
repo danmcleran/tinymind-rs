@@ -38,3 +38,10 @@ required check.
   the knowledge graph (not worth it at this size).
 - No local Ruby is needed: the PR build checks the site. To preview locally:
   `cd docs && bundle install && bundle exec jekyll serve`.
+
+**Navigation** (2026-12-30): four group pages (`train`, `sensors`, `trained-models`,
+`int8-layers`) with the README's quick-start tables and the commands, plus `reference`.
+An example's page has `parent: <group title>` and a `nav_order` such as 30.09; the home
+page lists no single example. `check-docs.sh` fails for a parent that no page with
+children has. The README's Rust blocks run as doctests (`Readme` in `src/lib.rs`); mark
+one that cannot compile `rust,ignore`.
