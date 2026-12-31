@@ -328,7 +328,8 @@ Bit-exactness against the C++ is the acceptance test. These details all matter:
    byte-identical output, so the goldens did not change.
 5. **Random-draw count.** C++ output neurons own one unused connection whose
    initialisation consumes a `rand()` draw. `Neuron<V, 1>` keeps it so later draws line up.
-6. **Printing.** `QValue` `Display` prints raw LSBs (like C++ `operator<<`). Doubles use
+6. **Printing.** The C++ `operator<<` prints a `QValue` as its raw LSBs: print `.raw()`
+   (`Display` prints the real value since 0.9.0). Doubles use
    `fmt_g` (printf `%g`, precision 6), not Rust's `{}`; `std::fixed` +
    `setprecision(n)` is `fmt_fixed` (Rust `{:.n}` rounds the same). Both live in
    `examples/common/cppfmt.rs`. Get expected strings from a compiled C/C++ program,

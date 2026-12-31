@@ -146,7 +146,13 @@ where
             for v in nn.hidden_bias_weights() {
                 let _ = write!(w, "{},", v.raw());
             }
-            let _ = writeln!(w, "{},{},{}", target[0].raw(), nn.learned_values()[0].raw(), error.raw());
+            let _ = writeln!(
+                w,
+                "{},{},{}",
+                target[0].raw(),
+                nn.learned_values()[0].raw(),
+                error.raw()
+            );
         }
     }
     nn

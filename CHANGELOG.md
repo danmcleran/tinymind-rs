@@ -29,15 +29,34 @@ break the API).
   and an average 0. No other layer or result changes.
 - **Breaking:** the functions of `int8::calibration` and `int16x8::calibration` that
   take a scale (`build_requantizer`, `build_add`, `build_lstm_params` and the other
-  `build_` functions) return an `Option`, and so do `affine_params_asymmetric` and
-  `affine_params_symmetric`. They give `None` for a scale that is not finite and above
-  zero, and for a range with a NaN or an infinity. Before, such a value often gave a layer
-  whose output never changes. Add `.expect("usable scales")` to a call; the results are the same as before
-  for every other value.
+  `build_` functions) return a `Result`, and so do `affine_params_asymmetric` and
+  `affine_params_symmetric`. The new `CalibrationError` names the argument that was refused
+  and its value: a scale that is not finite and above zero, or a range with a NaN or an
+  infinity. Before, such a value often gave a layer whose output never changes. The functions
+  that returned an `Option` (`build_mel_filterbank`, `build_log_spaced_band_edges` and the
+  anomaly detectors' builders) return the same `Result`. Add `?` or `.unwrap()` to a call; the
+  results are the same as before for every other value.
+- **Breaking:** every integer layer has one form of `forward`: it writes into an output that
+  the caller owns, `layer.forward(&input, &mut output)`. `QDense`, `QDensePerChannel`,
+  `QDenseInt4`, `QDensePalettized` and the 16x8 layers, among others, returned an array
+  before. A layer that keeps a state from one call to the next has `step` instead:
+  `QLstmCell`, `QGruCell` and `QSvdf`, whose `forward` it replaces. `QGbdt::forward` is now
+  `scores`. The layers of the networks in fixed point or `f32` and `f64`, which return their
+  output, call it `feed_forward` as the networks do: `InferenceDense` and `DenseHead`.
+- **Breaking:** `QLstmCell` and `QGruCell` have one field, `params`, for their multipliers and
+  shifts: the `LstmParams` or `GruParams` that `build_lstm_params` or `build_gru_params`
+  returns. These two types moved from `int8::calibration` to `int8`, so they need no `std`.
+  `build_lstm_params` also takes the zero point of the hidden state.
+- **Breaking:** the modules that the importers write use these forms, so import a model again
+  with the importer of this version.
+- **Different results:** a `QValue`, `QValueRoundUp` or `Saturating` prints as the number it
+  holds: `1.5`, no longer the stored integer `384` in Q8.8. Print `raw()` for that.
+- `from_f64_trunc` of these types is now called `from_f64`. The old name still works, with a
+  deprecation warning.
 - A NaN among the values of a `RangeObserver`, or among the weights that
   `per_channel_symmetric_scales` reads, is no longer left out: it makes the range or
   the channel's scale NaN, which the functions above refuse. `quantize_int4_per_channel`
-  does the same, and `build_mel_filterbank` gives `None` for a frequency that is not
+  does the same, and `build_mel_filterbank` refuses a frequency that is not
   finite. Weights too small for a scale above zero now count as zeros.
 - The PyTorch importer refuses a model with a NaN or an infinity in its weights, or in what
   a layer computes from the calibration data, and names the layer. A NaN in the calibration
