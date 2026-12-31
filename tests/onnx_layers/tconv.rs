@@ -798,10 +798,13 @@ pub fn forward(input: &Input) -> Output {
     TCONV1.forward(&b0, &mut b1);
     TCONV2.forward(&b1, &mut b2);
     AVGPOOL3.forward(&b2, &mut b3);
+    let mut v4 = [0i8; 3];
     FC4.forward(
         b3.as_flattened()
             .as_flattened()
             .first_chunk::<5>()
             .expect("5 values"),
-    )
+        &mut v4,
+    );
+    v4
 }

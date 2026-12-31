@@ -222,7 +222,7 @@ impl<T, const TREES: usize, const CLASSES: usize, const NODES: usize, const FEAT
     /// Every class's score: its base score plus the leaf values of its trees,
     /// added in tree order and held at the ends of the `i32` range (the C++ leaves
     /// an overflow undefined).
-    pub fn forward<I: Copy + Into<i32>>(&self, x: &[I; FEATURES]) -> [i32; CLASSES]
+    pub fn scores<I: Copy + Into<i32>>(&self, x: &[I; FEATURES]) -> [i32; CLASSES]
     where
         T: Copy + Into<i32>,
     {
@@ -247,7 +247,7 @@ impl<T, const TREES: usize, const CLASSES: usize, const NODES: usize, const FEAT
     where
         T: Copy + Into<i32>,
     {
-        let scores = self.forward(x);
+        let scores = self.scores(x);
         // The running best is carried by value, not re-read by index: panic
         // freedom must not depend on the compiler proving `best` in range.
         let mut best = (0, scores.first().copied().unwrap_or(0));
@@ -522,29 +522,29 @@ mod tests {
 
     #[test]
     fn ensemble_adds_leaves_per_class() {
-        assert_eq!(GBDT.forward(&[0i8, 5]), [11, 2]);
+        assert_eq!(GBDT.scores(&[0i8, 5]), [11, 2]);
         assert_eq!(GBDT.predict(&[0i8, 5]), 0);
-        assert_eq!(GBDT.forward(&[1i8, 6]), [-9, 29]);
+        assert_eq!(GBDT.scores(&[1i8, 6]), [-9, 29]);
         assert_eq!(GBDT.predict(&[1i8, 6]), 1);
         // A tie goes to the lowest class.
         let tie = QGbdt::<'_, i8, 2, 2, 6, 2> {
             base_score: Some(&[0, 7]),
             ..GBDT
         };
-        assert_eq!(tie.forward(&[0i8, 5]), [10, 10]);
+        assert_eq!(tie.scores(&[0i8, 5]), [10, 10]);
         assert_eq!(tie.predict(&[0i8, 5]), 0);
         // No base score starts at zero; sums are held at the ends.
         let held = QGbdt::<'_, i8, 2, 2, 6, 2> {
             base_score: Some(&[i32::MAX, 0]),
             ..GBDT
         };
-        assert_eq!(held.forward(&[0i8, 5])[0], i32::MAX);
+        assert_eq!(held.scores(&[0i8, 5])[0], i32::MAX);
         assert_eq!(held.predict(&[0i8, 5]), 0);
         let none = QGbdt::<'_, i8, 2, 2, 6, 2> {
             base_score: None,
             ..GBDT
         };
-        assert_eq!(none.forward(&[0i8, 5]), [10, 3]);
+        assert_eq!(none.scores(&[0i8, 5]), [10, 3]);
     }
 
     #[test]
@@ -562,13 +562,13 @@ mod tests {
         };
         assert!(!bad_class.is_valid());
         // An invalid class index is skipped.
-        assert_eq!(bad_class.forward(&[0i8, 5]), [11, -1]);
+        assert_eq!(bad_class.scores(&[0i8, 5]), [11, -1]);
         let bad_root = QGbdt::<'_, i8, 2, 2, 6, 2> {
             tree_root: &[0, 6],
             ..GBDT
         };
         assert!(!bad_root.is_valid());
-        assert_eq!(bad_root.forward(&[0i8, 5]), [11, -1]);
+        assert_eq!(bad_root.scores(&[0i8, 5]), [11, -1]);
     }
     type Compact<'a, const N: usize, const L: usize> = QCompactTree<'a, u8, i8, u8, i8, N, L, 2>;
 

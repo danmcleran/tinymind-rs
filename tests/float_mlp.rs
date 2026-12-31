@@ -25,7 +25,6 @@ use tinymind::{
 
 /// What the test needs from f32 and f64 beyond `Scalar`.
 trait Float: Scalar + core::fmt::Debug {
-    fn from_f64(x: f64) -> Self;
     fn from_i32(x: i32) -> Self;
     fn absorb(self, hash: &mut u32);
     fn bits(self) -> String;
@@ -34,9 +33,6 @@ trait Float: Scalar + core::fmt::Debug {
 }
 
 impl Float for f64 {
-    fn from_f64(x: f64) -> Self {
-        x
-    }
     fn from_i32(x: i32) -> Self {
         f64::from(x)
     }
@@ -54,9 +50,6 @@ impl Float for f64 {
 }
 
 impl Float for f32 {
-    fn from_f64(x: f64) -> Self {
-        x as f32
-    }
     fn from_i32(x: i32) -> Self {
         x as f32
     }

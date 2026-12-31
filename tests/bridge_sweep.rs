@@ -242,7 +242,7 @@ fn batch_norm_2d<const H: usize, const W: usize, const C: usize>(
         for x in input.iter_mut().flatten().flatten() {
             *x = rng.range(-128, 127) as i8;
         }
-        let mut output = [[[0i8; C]; W]; H];
+        let mut output = [[[0x55i8; C]; W]; H];
         bn.forward(&input, &mut output);
         let flat: Vec<i8> = output.iter().flatten().flatten().copied().collect();
         report(out, name, trial, &flat, ch.qmin, ch.qmax);
@@ -263,7 +263,7 @@ fn batch_norm_1d<const L: usize, const C: usize>(rng: &mut Rng, out: &mut String
         for x in input.iter_mut().flatten() {
             *x = rng.range(-128, 127) as i8;
         }
-        let mut output = [[0i8; C]; L];
+        let mut output = [[0x55i8; C]; L];
         bn.forward(&input, &mut output);
         let flat: Vec<i8> = output.iter().flatten().copied().collect();
         report(out, name, trial, &flat, ch.qmin, ch.qmax);

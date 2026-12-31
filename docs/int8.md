@@ -83,7 +83,7 @@ Alongside the Q-format networks, the crate runs **int8 affine-quantized** models
 
 To train a model on the features of `QTimeStats` and `QBandEnergies`, [`tools/features`](https://github.com/danmcleran/tinymind-rs/tree/master/tools/features) computes them in Python, bit for bit, and writes a `QBandEnergies` with its tables as a Rust module, so the device runs on the tables the training features came from.
 
-A layer borrows its weights (`&[[i8; IN]; OUT]`, row-major as PyTorch and TFLite store them) and biases, so they can live in flash as `static` data. On a device, run the calibration on the host and embed the resulting integers; the five fields of a `Requantizer` are plain constants. The builders return `None` for a scale that is not finite and above zero, or for a range that holds a NaN, so a bad calibration shows up on the host instead of as a layer whose output never changes. Scales that are fine one by one can still make such a layer: if the input scale times the weight scale is less than about 2^-32 of the output scale, the multiplier is 0.
+A layer borrows its weights (`&[[i8; IN]; OUT]`, row-major as PyTorch and TFLite store them) and biases, so they can live in flash as `static` data. On a device, run the calibration on the host and embed the resulting integers; the five fields of a `Requantizer` are plain constants. The builders return a `CalibrationError`, which names the argument, for a scale that is not finite and above zero or a range that holds a NaN. So a bad calibration shows up on the host instead of as a layer whose output never changes. Scales that are fine one by one can still make such a layer: if the input scale times the weight scale is less than about 2^-32 of the output scale, the multiplier is 0.
 
 Define the layers as `const` or `static` items, as the importers generate them: the compiler then knows every weight and requantizer and builds the loops around them. A layer filled in at run time, for example from a model read out of a flash partition, gives the same results but runs slower. On the F411 (2026-11-12) the keyword-spotting shaped network's convolution over one input channel took 2.1 times as long, its pointwise and depthwise layers 10% and 5% longer, and the int8 MLP 1% longer.
 
@@ -128,7 +128,23 @@ On Cortex-M4, M7 and M33 LLVM turns most of those pairs of 16-bit products into 
 
 The PyTorch importer emits a `QLstmCell` for a model that starts with an `nn.LSTM` ([below](#importing-a-pytorch-model)).
 
-`QLstmCell` and `QGruCell` run one time step each: `forward` reads an int8 input and the previous state and writes the new state into the caller's buffers, and the caller loops over the sequence. That keeps the cells free of buffers and lets the state live wherever the application wants it, for streaming audio or sensor windows that arrive one sample at a time. Weights are gate-major, `[gate][unit][input]`, in TFLite's and PyTorch's gate order for the LSTM (input, forget, cell, output) and reset, update, new for the GRU. PyTorch's `nn.LSTM` keeps two bias vectors (`bias_ih` and `bias_hh`); add them before quantizing. The GRU applies its reset gate before the recurrent multiply (Keras' `reset_after=False`, whose kernels store the gates as update, reset, new, so reorder them); PyTorch's `nn.GRU` and Keras' default apply it after, so their trained weights do not carry over. Each gate's input and recurrent sums are rescaled to a shared lookup-table grid and the sigmoid and tanh tables have fixed output grids (1/256 and 1/128), so a cell is set up from a handful of float scales: `calibration::build_lstm_params` and `build_gru_params` turn them into multipliers and shifts, `quantize_gate_biases` puts the biases on the table grid, and `build_sigmoid_lut` and `build_tanh_lut` make the tables. An `i16` LSTM cell state keeps 256 times the resolution for long sequences. The [API reference]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_lstm_params.html) has a compiled example that calibrates a float LSTM and runs it.
+`QLstmCell` and `QGruCell` compute one time step per call: `step` reads an int8 input and updates the state, which the caller keeps. So the state can live wherever the application wants it, also when samples arrive one at a time.
+
+To set up a cell from real weights:
+
+1. `calibration::build_lstm_params` or `build_gru_params` turns the scales into the `params` of the cell. The API reference has [an example that calibrates and runs an LSTM]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_lstm_params.html).
+2. `quantize_gate_biases` puts the biases on the grid of the lookup tables.
+3. `build_sigmoid_lut` and `build_tanh_lut` make the tables, whose outputs have fixed grids (1/256 and 1/128).
+
+Weights are stored as `[gate][unit][input]`. What to watch for when they come from another framework:
+
+| From | Gate order | Before quantizing |
+|---|---|---|
+| PyTorch `nn.LSTM`, TFLite | input, forget, cell, output: the same as here | PyTorch keeps two bias vectors, `bias_ih` and `bias_hh`: add them |
+| Keras `GRU` with `reset_after=False` | update, reset, new: here reset, update, new | reorder the gates |
+| PyTorch `nn.GRU`, Keras `GRU` by default | | does not carry over: the reset gate applies after the recurrent multiply, here before it |
+
+For long sequences, an `i16` cell state in the LSTM keeps 256 times the resolution of an `i8` one.
 
 ## Example: a PyTorch-trained XOR network
 

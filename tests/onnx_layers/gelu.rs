@@ -397,10 +397,13 @@ pub fn forward(input: &Input) -> Output {
         *x = apply_lut(*x, &GELU3_LUT);
     }
     PW4.forward(&b1, &mut b2);
+    let mut v5 = [0i8; 5];
     FC5.forward(
         b2.as_flattened()
             .as_flattened()
             .first_chunk::<64>()
             .expect("64 values"),
-    )
+        &mut v5,
+    );
+    v5
 }

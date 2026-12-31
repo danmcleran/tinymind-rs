@@ -75,7 +75,7 @@ fn svdf_frame<S: SvdfState + kani::Arbitrary>() {
     let x: [i8; 1] = kani::any();
     let mut state: [[S; 2]; 2] = kani::any();
     let mut y = [0i8; 1];
-    layer.forward(&x, &mut state, &mut y);
+    layer.step(&x, &mut state, &mut y);
     layer.reset(&mut state);
 }
 

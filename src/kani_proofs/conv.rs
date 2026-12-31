@@ -180,7 +180,7 @@ fn pools_never_panic() {
         qmin: kani::any(),
         qmax: kani::any(),
     };
-    let _ = global.forward(&input);
+    global.forward(&input, &mut [0; 1]);
 }
 
 /// Two groups of one channel, a 2x2 kernel dilated by 2 down, padding on

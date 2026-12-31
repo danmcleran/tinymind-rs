@@ -123,6 +123,23 @@ in `requantize.rs`, `dense.rs`, `activation.rs` and `softmax.rs`. `conv`, `calib
 `anomaly`, `train` and `tta` are directories with one file per topic and their unit tests in
 `tests.rs`. The sections below name the files as they were; the code only moved.
 
+**One API style** (2026-12-31, breaking, no counterpart in the C++; the sections below show the
+older forms):
+- `forward(&input, .., &mut output)` for every integer layer, and `step` for a layer that keeps
+  a state between calls (`QLstmCell`, `QGruCell`, `QSvdf`, the state-space and causal attention
+  layers). A layer that returns its output is not an integer layer: `feed_forward`.
+- The LSTM and GRU cells hold `params: LstmParams` / `GruParams`, what their builder returns.
+  The builder has the C++'s field names; the C++ copies them into the cell one by one. The
+  C++ LSTM cell has the hidden state's zero point a second time, in its output requantizer;
+  here it is `hidden_zero_point` alone, and the sweep's C++ gives both the same value.
+- A `build_` function returns `Result<_, CalibrationError>`; the error names the argument.
+  Where a section below says `Option`, read that. `unusable_scales_are_refused` has the
+  name that every builder's error has to give: a new builder needs a row.
+- Test outputs start from 0x55, not 0, so a layer that reads its output fails its golden.
+  Zeros only where a layer leaves some elements alone (`QConcatSlice`, unused token rows).
+- After a change of what an importer writes, `scripts/regenerate-models.sh` rewrites every
+  committed module.
+
 ## `src/int8.rs`
 
 C++ source: `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qactivations.hpp`, `cpp/include/simd/simd_dispatch.hpp` (scalar dot)
@@ -2069,8 +2086,8 @@ tinymind's in `compare-with-cpp.sh`, and `detection_refusals` in
 `test_import_tflite.py` covers what it refuses.
 
 Unusable scales are refused (2026-12-30, from the clean-slate review; no C++
-counterpart yet): every `build_` function that takes a scale returns `Option`, with
-`usable` / `check_scales` in `src/int8/calibration/scales.rs` as the one rule (finite and
+counterpart yet): every `build_` function that takes a scale returns an error, with
+`check_scale` in `src/int8/calibration/error.rs` as the one rule (finite and
 above zero); `affine_params_*` too. `RangeObserver` keeps a NaN for good (the C++
 drops a later one) and `per_channel_symmetric_scales` gives a NaN scale for a channel
 with one, so both reach a refusal. The `quantize*` functions still saturate. Five

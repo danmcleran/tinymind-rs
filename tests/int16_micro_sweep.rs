@@ -355,8 +355,8 @@ fn sweep() -> String {
     for bits in any_scales {
         let sigmoid = build_sigmoid_int16_params(f32::from_bits(bits));
         let tanh = build_tanh_int16_params(f32::from_bits(bits));
-        assert_eq!(sigmoid.is_none(), tanh.is_none());
-        let (Some((sm, ss)), Some((tm, ts))) = (sigmoid, tanh) else {
+        assert_eq!(sigmoid.is_err(), tanh.is_err());
+        let (Ok((sm, ss)), Ok((tm, ts))) = (sigmoid, tanh) else {
             writeln!(out, "params scale=0x{bits:08X} refused").unwrap();
             continue;
         };

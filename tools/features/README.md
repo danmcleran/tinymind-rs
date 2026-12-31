@@ -14,7 +14,7 @@ port of tinymind (C++)'s `apps/features` with a Rust back end.
 | `fft_twiddles(n)` | `calibration::build_fft_twiddles` |
 | `bands_from_edges(edges)` | `bands_from_edges` |
 | `band_edges_from_hz(n_fft, sample_rate, edges_hz)` | `calibration::build_band_edges_from_hz` |
-| `log_spaced_band_edges(first_bin, end_bin, num_bands)` | `calibration::build_log_spaced_band_edges` (raises `ValueError` where that returns `None`) |
+| `log_spaced_band_edges(first_bin, end_bin, num_bands)` | `calibration::build_log_spaced_band_edges` (raises `ValueError` where that returns an error) |
 
 `time_stats` returns a `TimeStats` named tuple (`mean`, `rms`, `stddev`,
 `peak`, `peak_to_peak`, `crest`, `skewness`, `kurtosis`, `zero_crossings`, all

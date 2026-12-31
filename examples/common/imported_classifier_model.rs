@@ -95,7 +95,12 @@ pub static PROBS: QSoftmax = QSoftmax {
 
 /// Run the network on int8 inputs in the `INPUT` grid.
 pub fn forward(input: &[i8; NUM_INPUTS]) -> [i8; NUM_OUTPUTS] {
-    let x0 = FC1.forward(input).map(|v| qrelu(v, H1_ZERO_POINT));
-    let x1 = FC2.forward(&x0);
-    PROBS.forward(&x1)
+    let mut x0 = [0i8; 10];
+    FC1.forward(input, &mut x0);
+    let x0 = x0.map(|v| qrelu(v, H1_ZERO_POINT));
+    let mut x3 = [0i8; 3];
+    FC2.forward(&x0, &mut x3);
+    let mut x5 = [0i8; 3];
+    PROBS.forward(&x3, &mut x5);
+    x5
 }

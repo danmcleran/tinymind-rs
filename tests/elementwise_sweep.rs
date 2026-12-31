@@ -166,7 +166,7 @@ fn sub_direct<const N: usize>(rng: &mut Rng, out: &mut String, seen: &mut Seen, 
     let p = direct(rng);
     let a = rng.fill::<N>();
     let b = rng.fill::<N>();
-    let mut y = [0i8; N];
+    let mut y = [0x55i8; N];
     p.forward(&a, &b, &mut y);
     // The in-place forms give forward's result.
     let (mut ia, mut ib) = (a, b);
@@ -188,7 +188,7 @@ fn sub_broadcast<const N: usize, const NB: usize, const REVERSED: bool>(
     let layer = broadcast::<REVERSED>(&p);
     let a = rng.fill::<N>();
     let b = rng.fill::<NB>();
-    let mut y = [0i8; N];
+    let mut y = [0x55i8; N];
     layer.forward(&a, &b, &mut y);
     let mut ia = a;
     layer.forward_in_place(&mut ia, &b);
@@ -205,7 +205,7 @@ fn min_max<const N: usize, const NB: usize, const MAX: bool>(
 ) {
     let a = rng.fill::<N>();
     let b = rng.fill::<NB>();
-    let mut y = [0i8; N];
+    let mut y = [0x55i8; N];
     QMinMaxBroadcast::<MAX>.forward(&a, &b, &mut y);
     let mut ia = a;
     QMinMaxBroadcast::<MAX>.forward_in_place(&mut ia, &b);
@@ -278,7 +278,7 @@ fn prelu<const N: usize, const NB: usize>(
     };
     let x = rng.fill::<N>();
     let alpha = rng.fill::<NB>();
-    let mut y = [0i8; N];
+    let mut y = [0x55i8; N];
     layer.forward(&x, &alpha, &mut y);
     let mut ix = x;
     layer.forward_in_place(&mut ix, &alpha);
@@ -319,7 +319,7 @@ fn pad<
     for v in x.as_flattened_mut().as_flattened_mut() {
         *v = rng.i8();
     }
-    let mut y = [[[0i8; OC]; OW]; OH];
+    let mut y = [[[0x55i8; OC]; OW]; OH];
     QPad2D::<PT, PB, PL, PR, PCF, PCB> { pad_value }.forward_channels(&x, &mut y);
     writeln!(
         out,
@@ -343,7 +343,7 @@ fn elementwise_layers_match_the_cpp_sweep() {
         for (j, v) in b.iter_mut().enumerate() {
             *v = (j as i32 - 128) as i8;
         }
-        let mut y = [0i8; 256];
+        let mut y = [0x55i8; 256];
         for i in 0..256 {
             let a = [(i - 128) as i8; 256];
             p.forward(&a, &b, &mut y);

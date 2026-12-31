@@ -1,6 +1,7 @@
 //! Layer normalization, positions and attention.
 
-use super::scales::{check_scales, quantize_multiplier, round_to_i32, round_to_range};
+use super::error::{CalibrationError, check_scale};
+use super::scales::{quantize_multiplier, round_to_i32, round_to_range};
 #[cfg(doc)]
 use crate::int8::{QLayerNorm1D, QPositionalEncoding1D};
 
@@ -27,10 +28,10 @@ pub fn quantize_layer_norm_beta(beta: &[f32], output_scale: f32, out: &mut [i32]
 /// `1 / (2^28 * output_scale)`, which undoes the Q?.28 of the normalized value
 /// times `gamma`.
 ///
-/// `None` for a scale that is not finite and above zero.
-pub fn build_layer_norm_output_params(output_scale: f32) -> Option<(i32, i32)> {
-    check_scales(&[output_scale])?;
-    Some(quantize_multiplier(
+/// An error for a scale that is not finite and above zero.
+pub fn build_layer_norm_output_params(output_scale: f32) -> Result<(i32, i32), CalibrationError> {
+    check_scale("output_scale", output_scale)?;
+    Ok(quantize_multiplier(
         1.0 / (f64::from(1u32 << 28) * f64::from(output_scale)),
     ))
 }
@@ -70,11 +71,13 @@ pub fn sinusoidal_positional_table(seq_len: usize, dim: usize, out: &mut [f32]) 
 /// [`QAttentionSoftmax1D`](crate::int8::QAttentionSoftmax1D) and
 /// [`QCausalAttentionSoftmax1D`](crate::int8::QCausalAttentionSoftmax1D).
 ///
-/// `None` for a scale that is not finite and above zero.
-pub fn build_softmax_exp_lut(input_scale: f32) -> Option<[i32; crate::int8::SOFTMAX_EXP_LUT_SIZE]> {
-    check_scales(&[input_scale])?;
+/// An error for a scale that is not finite and above zero.
+pub fn build_softmax_exp_lut(
+    input_scale: f32,
+) -> Result<[i32; crate::int8::SOFTMAX_EXP_LUT_SIZE], CalibrationError> {
+    check_scale("input_scale", input_scale)?;
     let scale = f64::from(1u32 << 30);
-    Some(core::array::from_fn(|idx| {
+    Ok(core::array::from_fn(|idx| {
         let diff = idx as i32 - 255;
         let q = (f64::from(diff) * f64::from(input_scale)).exp() * scale;
         let q = q.clamp(0.0, 2_147_483_647.0);

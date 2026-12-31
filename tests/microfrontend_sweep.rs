@@ -83,7 +83,7 @@ fn sweep_window(rng: &mut Rng, out: &mut String) {
         let shift = rng.draw(21);
         let mut x = vec![0i16; n];
         let mut w = vec![0i16; n];
-        let mut y = vec![0i16; n];
+        let mut y = vec![0x55i16; n];
         for i in 0..n {
             x[i] = rng.sample();
             w[i] = rng.range(-32768, 32767) as i16;
@@ -104,7 +104,7 @@ fn sweep_auto_scale(rng: &mut Rng, out: &mut String) {
     for k in 0..24 {
         let n = 1 + rng.draw(64) as usize;
         let mut x = vec![0i16; n];
-        let mut y = vec![0i16; n];
+        let mut y = vec![0x55i16; n];
         for (i, v) in x.iter_mut().enumerate() {
             *v = match k {
                 0 => 0,
@@ -145,7 +145,7 @@ fn sweep_fft<const N: usize, const HALF: usize, const QUARTER: usize, const BINS
     let mut random_tw = [[0i16; 2]; HALF];
     let mut random_super = [[0i16; 2]; QUARTER];
     let mut input = [0i16; N];
-    let mut output = [[0i16; 2]; BINS];
+    let mut output = [[0x55i16; 2]; BINS];
     let mut scratch = [[0i16; 2]; HALF];
     for trial in 0..10 {
         let random = trial >= 8;

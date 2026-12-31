@@ -71,8 +71,10 @@ fn infer(x: &Input) -> [i8; 10] {
         PW.forward(&dw, &mut pw);
         pw
     };
+    let mut mean = [[[0i8; 16]; 1]; 1];
+    GAP.forward(&mixed, &mut mean[0][0]);
     let mut out = [[[0i8; 10]; 1]; 1];
-    D.forward(&[[GAP.forward(&mixed)]], &mut out);
+    D.forward(&mean, &mut out);
     out[0][0]
 }
 
@@ -143,10 +145,11 @@ fn profile(out: &mut Uart) {
         PW.forward(&dw, &mut pw);
         (l2, l3, pw)
     };
+    let mut g = [[[0i8; 16]; 1]; 1];
     let (_, l4, _) = time(|_| {
-        black_box(GAP.forward(black_box(&mixed)));
+        GAP.forward(black_box(&mixed), black_box(&mut g[0][0]));
     });
-    let g = [[GAP.forward(&mixed)]];
+    GAP.forward(&mixed, &mut g[0][0]);
     let mut d = [[[0i8; 10]; 1]; 1];
     let (_, l5, _) = time(|_| D.forward(black_box(&g), black_box(&mut d)));
     let _ = writeln!(

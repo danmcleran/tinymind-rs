@@ -2,6 +2,7 @@
 
 #[cfg(doc)]
 use super::activation::{build_sigmoid_lut, build_tanh_lut};
+use super::error::{CalibrationError, check_finite, check_scale, usable};
 #[cfg(doc)]
 use super::scales::affine_params_asymmetric;
 use super::scales::{build_requantizer, quantize, round_to_i32};
@@ -43,7 +44,7 @@ impl<const IN: usize, const OUT: usize> DenseParams<IN, OUT> {
     /// use tinymind::int8::calibration::build_dense;
     ///
     /// let grid = (1.0 / 64.0, 0);
-    /// let params = build_dense(&[[0.5]], &[0.25], grid, grid, -128, 127).expect("usable values");
+    /// let params = build_dense(&[[0.5]], &[0.25], grid, grid, -128, 127).unwrap();
     /// let source = params.rust_source("LAYER");
     /// assert!(source.contains("static LAYER: QDensePerChannel<'static, 1, 1> = QDensePerChannel {"));
     /// ```
@@ -93,7 +94,7 @@ static {name}: QDensePerChannel<'static, {IN}, {OUT}> = QDensePerChannel {{
 /// Each output's weights use the whole range `-127..=127`, unless its bias would then
 /// not fit in 31 bits; the scale is larger in that case.
 ///
-/// `None` for a scale that is not finite and above zero, a zero point that `i8` cannot
+/// An error for a scale that is not finite and above zero, a zero point that `i8` cannot
 /// hold, `qmin` above `qmax`, a weight or bias that is not finite, or a bias so large for
 /// the input's scale that no weight scale fits it. There is no tinymind (C++)
 /// counterpart: its importers do this in Python.
@@ -104,8 +105,9 @@ static {name}: QDensePerChannel<'static, {IN}, {OUT}> = QDensePerChannel {{
 /// // y0 = 0.5 a + 0.25 b + 0.1, y1 = b - a
 /// let weights = [[0.5f32, -1.0], [0.25, 1.0]];
 /// let (input, output) = ((1.0 / 127.0, 0), (1.0 / 64.0, 0));
-/// let params = build_dense(&weights, &[0.1, 0.0], input, output, -128, 127).expect("usable values");
-/// let y = params.layer().forward(&[127, 64]); // a = 1, b = 0.504
+/// let params = build_dense(&weights, &[0.1, 0.0], input, output, -128, 127).unwrap();
+/// let mut y = [0; 2];
+/// params.layer().forward(&[127, 64], &mut y); // a = 1, b = 0.504
 /// assert!((dequantize(y[0], output.0, output.1) - 0.726).abs() < 0.01);
 /// assert!((dequantize(y[1], output.0, output.1) + 0.496).abs() < 0.01);
 /// ```
@@ -116,11 +118,14 @@ pub fn build_dense<const IN: usize, const OUT: usize>(
     output: (f32, i32),
     qmin: i32,
     qmax: i32,
-) -> Option<DenseParams<IN, OUT>> {
-    let input_zero_point = i8::try_from(input.1).ok()?;
-    i8::try_from(output.1).ok()?;
+) -> Result<DenseParams<IN, OUT>, CalibrationError> {
+    check_scale("input scale", input.0)?;
+    check_scale("output scale", output.0)?;
+    let input_zero_point = zero_point("input zero point", input.1)?;
+    zero_point("output zero point", output.1)?;
     if qmin > qmax {
-        return None;
+        let must_be = "at most qmax";
+        return Err(CalibrationError::new("qmin", f64::from(qmin), must_be));
     }
     let mut params = DenseParams {
         weights: [[0; IN]; OUT],
@@ -128,17 +133,20 @@ pub fn build_dense<const IN: usize, const OUT: usize>(
         input_zero_point,
         requantizers: [build_requantizer(input.0, 1.0, output.0, output.1, qmin, qmax)?; OUT],
     };
+    check_finite("biases", biases)?;
+    check_finite("weights", weights.as_flattened())?;
     let rows = params.weights.iter_mut().zip(&mut params.biases);
     for (o, ((row, bias), requantizer)) in rows.zip(&mut params.requantizers).enumerate() {
         let column = || weights.iter().map(|from| from[o]);
-        if !biases[o].is_finite() || !column().all(f32::is_finite) {
-            return None;
-        }
         let largest = column().fold(0.0f32, |m, w| m.max(w.abs()));
         let for_bias = f64::from(biases[o]).abs() / (f64::from(input.0) * f64::from(1 << 30));
         let mut scale = (largest / 127.0).max(for_bias as f32);
         if scale == 0.0 {
             scale = 1.0;
+        }
+        if !usable(scale) {
+            let must_be = "small enough for the input's scale";
+            return Err(CalibrationError::new("biases", biases[o].into(), must_be));
         }
         *requantizer = build_requantizer(input.0, scale, output.0, output.1, qmin, qmax)?;
         for (q, w) in row.iter_mut().zip(column()) {
@@ -146,5 +154,11 @@ pub fn build_dense<const IN: usize, const OUT: usize>(
         }
         *bias = round_to_i32(f64::from(biases[o]) / (f64::from(input.0) * f64::from(scale)));
     }
-    Some(params)
+    Ok(params)
+}
+
+/// `value` as the zero point of an `i8` grid.
+fn zero_point(argument: &'static str, value: i32) -> Result<i8, CalibrationError> {
+    i8::try_from(value)
+        .map_err(|_| CalibrationError::new(argument, f64::from(value), "from -128 to 127"))
 }

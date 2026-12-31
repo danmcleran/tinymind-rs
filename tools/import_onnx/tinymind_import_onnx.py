@@ -2485,14 +2485,15 @@ MEAN_FN = [
     "    input: &[[[i8; C]; W]; H],",
     "    zero_point: i32,",
     "    requantizer: &Requantizer,",
-    ") -> [i8; C] {",
+    "    output: &mut [i8; C],",
+    ") {",
     "    let mut sums = [0i32; C];",
     "    for pixel in input.as_flattened() {",
     "        for (sum, &x) in sums.iter_mut().zip(pixel) {",
     "            *sum = sum.wrapping_add(i32::from(x) - zero_point);",
     "        }",
     "    }",
-    "    sums.map(|sum| requantizer.apply(sum))",
+    "    *output = sums.map(|sum| requantizer.apply(sum));",
     "}",
     "",
 ]
@@ -2507,14 +2508,15 @@ MEAN16_FN = [
     "    input: &[[[i16; C]; W]; H],",
     "    zero_point: i32,",
     "    requantizer: &Requantizer32,",
-    ") -> [i16; C] {",
+    "    output: &mut [i16; C],",
+    ") {",
     "    let mut sums = [0i32; C];",
     "    for pixel in input.as_flattened() {",
     "        for (sum, &x) in sums.iter_mut().zip(pixel) {",
     "            *sum = sum.wrapping_add(i32::from(x) - zero_point);",
     "        }",
     "    }",
-    "    sums.map(|sum| requantizer.apply(sum))",
+    "    *output = sums.map(|sum| requantizer.apply(sum));",
     "}",
     "",
 ]
@@ -2537,7 +2539,7 @@ _MEAN_WIDE_BODY = [
     "            *sum = sum.wrapping_add(i64::from(i32::from(x) - zero_point));",
     "        }",
     "    }",
-    "    sums.map(|sum| requantizer.apply(sum)@NARROW@)",
+    "    *output = sums.map(|sum| requantizer.apply(sum)@NARROW@);",
     "}",
     "",
 ]
@@ -2552,13 +2554,15 @@ MEAN_WIDE_FN = _MEAN_WIDE_DOC + [
     "    input: &[[[i8; C]; W]; H],",
     "    zero_point: i32,",
     "    requantizer: &Requantizer,",
-    ") -> [i8; C] {",
+    "    output: &mut [i8; C],",
+    ") {",
 ] + [line.replace("@INTO@", ".into()").replace("@NARROW@", " as i8") for line in _MEAN_WIDE_BODY]
 MEAN16_WIDE_FN = _MEAN_WIDE_DOC + [
     "    input: &[[[i16; C]; W]; H],",
     "    zero_point: i32,",
     "    requantizer: &Requantizer32,",
-    ") -> [i16; C] {",
+    "    output: &mut [i16; C],",
+    ") {",
 ] + [line.replace("@INTO@", "").replace("@NARROW@", "") for line in _MEAN_WIDE_BODY]
 
 
@@ -2747,12 +2751,9 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
                     return _flat_input(shapes, count)
                 return f"view1::<_, {count}>(&{b}[{a}..{a + count}])"
 
-            if kind == "value":
-                value = call.replace("{x0}", read(srcs[0]))
-                if "{x0flat}" in value:
-                    value = value.replace("{x0flat}", read_flat(srcs[0], extra))
-                code.append(f"*output = {value};")
-            elif kind == "into":
+            if kind == "into":
+                if "{x0flat}" in call:
+                    call = call.replace("{x0flat}", read_flat(srcs[0], extra))
                 code.append(call.replace("{x0}", read(srcs[0])).replace("{y}", "output") + ";")
             elif kind == "add":
                 b = f"&{extra}" if extra else read(srcs[1])
@@ -2823,12 +2824,9 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
                     and buffer_of[j] is buffer_of[i]]
         y = typed(shapes[i], "y", mut=True)
         if kind == "into":
+            if "{x0flat}" in call:
+                call = call.replace("{x0flat}", read_flat(srcs[0], extra))
             stmt = call.replace("{x0}", read(srcs[0])).replace("{y}", y) + ";"
-        elif kind == "value":
-            value = call.replace("{x0}", read(srcs[0]))
-            if "{x0flat}" in value:
-                value = value.replace("{x0flat}", read_flat(srcs[0], extra))
-            stmt = f"*{y} = {value};"
         elif kind == "add":
             # A broadcast or constant operand b is smaller than the output, so
             # the planner only ever writes over a (or over b when both are as
@@ -4450,7 +4448,7 @@ class _ModuleWriter:
             else:
                 self.decls.append(f"static {tag}_REQUANTIZER: Requantizer = "
                                   f"{_rq_literal(mult, shift, layer.output_zp, layer.act_min, layer.act_max)};\n")
-            call = f"[[{mean}({{x0}}, {layer.input_zp}, &{tag}_REQUANTIZER)]]"
+            call = f"{mean}({{x0}}, {layer.input_zp}, &{tag}_REQUANTIZER, &mut {{y}}[0][0])"
             self.shapes[i] = ("map", 1, 1, c)
         else:
             kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
@@ -4462,7 +4460,7 @@ class _ModuleWriter:
             if kh == h and kw == w and not pads:
                 self.decls.append(f"/// {what}: global average pool, {h}x{w}x{c} -> 1x1x{c}.")
                 self.decls.append(f"static {tag}: QGlobalAvgPool2D = QGlobalAvgPool2D {{ {clamp} }};\n")
-                call = f"[[{tag}.forward({{x0}})]]"
+                call = f"{tag}.forward({{x0}}, &mut {{y}}[0][0])"
             else:
                 padding = (f", padding {g['PadTop']}/{g['PadBottom']}/{g['PadLeft']}/{g['PadRight']} "
                            "(top/bottom/left/right; a padded tap is no tap)") if pads else ""
@@ -4474,8 +4472,9 @@ class _ModuleWriter:
                 self.body.append(f"    {tag}.forward({self.ref(x)}, &mut {out});")
                 self.steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
                 return
-        self.body.append(f"    let v{i} = {call.replace('{x0}', self.ref(x))};")
-        self.steps.append((i, "value", call, None))
+        out = self.new_buffer(i, self.shapes[i])
+        self.body.append(f"    {call.replace('{x0}', self.ref(x)).replace('{y}', out)};")
+        self.steps.append((i, "into", call, None))
 
     def write_elementwise_pair(self, i, layer, what):
         """Two operands, element by element, the second one perhaps a constant or broadcast."""
@@ -4722,13 +4721,14 @@ class _ModuleWriter:
                           f"input_left_shift: {left}, diff_min: {diff_min} }};\n")
         self.out_scale, self.out_zp = 1.0 / 256.0, -128
         if cells:
-            self.softmax_cells_fn = _softmax_cells(self.act, "*out = softmax.forward(row);")
+            self.softmax_cells_fn = _softmax_cells(self.act, "softmax.forward(row, out);")
             out = self.new_buffer(i, s)
             self.body.append(f"    softmax_cells(&{tag}, {self.ref(x)}, &mut {out});")
             self.steps.append((i, "into", f"softmax_cells(&{tag}, {{x0}}, {{y}})", None))
         else:
-            self.body.append(f"    let v{i} = {tag}.forward({self.ref(x)});")
-            self.steps.append((i, "value", f"{tag}.forward({{x0}})", None))
+            self.body.append(f"    let mut v{i} = {_zeros(s[1:], self.act)};")
+            self.body.append(f"    {tag}.forward({self.ref(x)}, &mut v{i});")
+            self.steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
 
     def write_activation(self, i, layer, what):
         """An activation function, applied in place where its input is not read again."""
@@ -5001,7 +5001,7 @@ class _ModuleWriter:
                               f"output_multiplier: {layer.multipliers[0]}, output_shift: {layer.shifts[0]} }};\n")
             self.stateful.append((sanitize(layer.name), tag, f"[[{st}; {memory}]; {filters}]",
                                   f"[[0; {memory}]; {filters}]"))
-            call = f"{tag}.forward({{x0}}, &mut state.{sanitize(layer.name)}, {{y}})"
+            call = f"{tag}.step({{x0}}, &mut state.{sanitize(layer.name)}, {{y}})"
         elif layer.op_type in ("ReduceMax", "ArgMax"):
             tag = f"{layer.op_type.upper()}{i}"
             ty = "QReduceMax" if layer.op_type == "ReduceMax" else "QArgMax"
@@ -5112,8 +5112,9 @@ class _ModuleWriter:
             self.body.append(f"    {tag}.forward({self.ref(x)}, &mut {out});")
             self.steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
         else:
-            self.body.append(f"    let v{i} = {tag}.forward({arg});")
-            self.steps.append((i, "value", f"{tag}.forward({{x0flat}})", g["NumInputs"]))
+            self.body.append(f"    let mut v{i} = {_zeros(new_shape[1:], self.act)};")
+            self.body.append(f"    {tag}.forward({arg}, &mut v{i});")
+            self.steps.append((i, "into", f"{tag}.forward({{x0flat}}, {{y}})", g["NumInputs"]))
 
     def write_palettized(self, i, layer, tag, n_out):
         """The layer over palette indices and a table of weights."""

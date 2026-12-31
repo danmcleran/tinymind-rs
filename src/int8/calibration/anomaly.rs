@@ -1,13 +1,14 @@
 //! The Gaussian detectors and the reconstruction error.
 
+use super::error::{CalibrationError, check_finite, check_scale};
 use super::scales::{round_to_i32, round_to_range};
 #[cfg(doc)]
 use crate::int8::{QDiagGaussianAnomaly, QGaussianAnomaly};
 use crate::int8::{QReconstructionError, ReconstructionValue};
 
 /// Build [`QDiagGaussianAnomaly`] tables from a float fit (C++
-/// `buildQDiagGaussianAnomaly`). Returns `(means, precision, bias)`, or `None`
-/// if the fit has no usable tables: `input_scale` is not a positive finite
+/// `buildQDiagGaussianAnomaly`). Returns `(means, precision, bias)`, or an
+/// error if the fit has no usable tables: `input_scale` is not a positive finite
 /// number, a weight is negative, infinite or a NaN, a mean is not finite on the
 /// grid, a floored variance is not a positive finite number, or
 /// `min_variance_lsb2` is a NaN. A weight of 0 gives a component that never wins.
@@ -36,7 +37,7 @@ use crate::int8::{QReconstructionError, ReconstructionValue};
 /// let model = QDiagGaussianAnomaly { means: &means, precision: &precision, bias: &bias };
 /// assert_eq!(model.score(&[5]) - model.score(&[7]), -2 * 256);
 /// // A fit that failed:
-/// assert!(build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[f64::NAN], 0.1, 0, 0.25).is_none());
+/// assert!(build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[f64::NAN], 0.1, 0, 0.25).is_err());
 /// ```
 #[allow(clippy::type_complexity)]
 pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
@@ -46,19 +47,22 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
     input_scale: f32,
     input_zero_point: i32,
     min_variance_lsb2: f64,
-) -> Option<([[i8; F]; K], [[u32; F]; K], [i32; K])> {
+) -> Result<([[i8; F]; K], [[u32; F]; K], [i32; K]), CalibrationError> {
     let pi = core::f64::consts::PI;
     let scale = f64::from(input_scale);
-    if !(scale > 0.0 && scale.is_finite()) || min_variance_lsb2.is_nan() {
-        return None;
+    check_scale("input_scale", input_scale)?;
+    if min_variance_lsb2.is_nan() {
+        return Err(CalibrationError::new(
+            "min_variance_lsb2",
+            f64::NAN,
+            "a number",
+        ));
     }
+    check_mixture_weights(weights)?;
     let mut means_out = [[0i8; F]; K];
     let mut precision_out = [[0u32; F]; K];
     let mut bias_out = [0i32; K];
     for k in 0..K {
-        if !(weights[k] >= 0.0 && weights[k].is_finite()) {
-            return None;
-        }
         let mut b = -weights[k].ln();
         for f in 0..F {
             let mean_lsb = means[k][f] / scale;
@@ -66,9 +70,8 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
             if variance_lsb < min_variance_lsb2 {
                 variance_lsb = min_variance_lsb2;
             }
-            if !(mean_lsb.is_finite() && variance_lsb > 0.0 && variance_lsb.is_finite()) {
-                return None;
-            }
+            check_finite("a mean in steps of the grid", &[mean_lsb])?;
+            check_scale("a floored variance in LSB^2", variance_lsb)?;
             let q = mean_lsb.round() + f64::from(input_zero_point);
             means_out[k][f] = round_to_range(q, -128, 127) as i8;
             let p = (16_777_216.0 / (2.0 * variance_lsb)).round();
@@ -78,12 +81,12 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
         }
         bias_out[k] = round_to_i32(b * 256.0);
     }
-    Some((means_out, precision_out, bias_out))
+    Ok((means_out, precision_out, bias_out))
 }
 
 /// Build [`QGaussianAnomaly`] tables from a float fit (C++
 /// `buildQGaussianAnomaly`). Returns `(whitening, offset, shift, bias)`, or
-/// `None` if a regularized covariance is not positive definite and finite, a
+/// an error if a regularized covariance is not positive definite and finite, a
 /// whitening matrix needs a scale below 2^4 (a variance below about 2^-22
 /// LSB^2), `input_scale` is not a positive finite number, a weight is negative,
 /// infinite or a NaN, or a mean is not finite on the grid or makes an offset
@@ -134,13 +137,12 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
     input_scale: f32,
     input_zero_point: i32,
     regularization_lsb2: f64,
-) -> Option<([[i16; W]; K], [[i32; F]; K], [u8; K], [i32; K])> {
+) -> Result<([[i16; W]; K], [[i32; F]; K], [u8; K], [i32; K]), CalibrationError> {
     const { assert!(W == F * (F + 1) / 2, "W must be F * (F + 1) / 2") };
     let pi = core::f64::consts::PI;
     let scale = f64::from(input_scale);
-    if !(scale > 0.0 && scale.is_finite()) {
-        return None;
-    }
+    check_scale("input_scale", input_scale)?;
+    check_mixture_weights(weights)?;
     let at = |i: usize, j: usize| i * (i + 1) / 2 + j;
     let pow2 = |s: i32| f64::from_bits(((1023 + s) as u64) << 52);
     let mut whitening_out = [[0i16; W]; K];
@@ -151,9 +153,6 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
     let mut l = [0f64; W];
     let mut inv = [0f64; W];
     for k in 0..K {
-        if !(weights[k] >= 0.0 && weights[k].is_finite()) {
-            return None;
-        }
         let sigma = &covariances[k];
         // Cholesky, Sigma / scale^2 + reg I = L L^T.
         let mut log_determinant = 0.0; // of the covariance in real units
@@ -167,9 +166,7 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
                     v -= l[at(i, m)] * l[at(j, m)];
                 }
                 if i == j {
-                    if !(v > 0.0 && v.is_finite()) {
-                        return None;
-                    }
+                    check_scale("a pivot of a regularized covariance", v)?;
                     l[at(i, i)] = v.sqrt();
                     log_determinant += (v * scale * scale).ln();
                 } else {
@@ -201,7 +198,9 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
             s -= 1;
         }
         if s < 4 {
-            return None;
+            let must_be = "small enough for 16 bits: the variance is too small";
+            let argument = "a whitening entry";
+            return Err(CalibrationError::new(argument, largest, must_be));
         }
         for i in 0..F {
             let mut o = 0.0;
@@ -212,9 +211,7 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
             }
             // Every mean enters the row of its own feature, whose diagonal
             // entry may have rounded to 0: 0 times infinity is a NaN.
-            if !o.is_finite() {
-                return None;
-            }
+            check_finite("an offset", &[o])?;
             let limit = 1 << 30;
             offset_out[k][i] = round_to_range(o, -limit, limit);
         }
@@ -222,14 +219,14 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
         let b = -weights[k].ln() + 0.5 * (F as f64 * (2.0 * pi).ln() + log_determinant);
         bias_out[k] = round_to_i32(b * 256.0);
     }
-    Some((whitening_out, offset_out, shift_out, bias_out))
+    Ok((whitening_out, offset_out, shift_out, bias_out))
 }
 
 /// Build a [`QReconstructionError`] from the grids of an autoencoder's input
 /// and output, `real = scale * (q - zero_point)` (C++
 /// `buildQReconstructionError`).
 ///
-/// `None` when a scale is not a positive finite number, when the input's
+/// An error when a scale is not a positive finite number, when the input's
 /// scale is more than 8 times the output's (the output cannot then cover the
 /// input's range, so the network cannot copy it), or when it is less than
 /// 2^-21 of it.
@@ -242,24 +239,37 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
 /// assert_eq!(model.multiplier, 1_052_688);
 /// // 254 / 255 is 254.996 output steps, which the sigmoid writes as 255.
 /// assert_eq!(model.score(&[-128, 126], &[-128, 127]), 0);
-/// assert!(build_reconstruction_error(1.0, 0i8, 0.1, 0).is_none()); // 10 to 1
+/// assert!(build_reconstruction_error(1.0, 0i8, 0.1, 0).is_err()); // 10 to 1
 /// ```
 pub fn build_reconstruction_error<T: ReconstructionValue>(
     input_scale: f32,
     input_zero_point: T,
     output_scale: f32,
     output_zero_point: T,
-) -> Option<QReconstructionError<T>> {
-    let usable = |scale: f32| scale > 0.0 && scale.is_finite();
-    if !usable(input_scale) || !usable(output_scale) {
-        return None;
-    }
+) -> Result<QReconstructionError<T>, CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    check_scale("output_scale", output_scale)?;
     let m = (1_048_576.0 * f64::from(input_scale) / f64::from(output_scale) + 0.5).floor();
-    (1.0..=8_388_608.0)
-        .contains(&m)
-        .then_some(QReconstructionError {
-            multiplier: m as i32,
-            input_zero_point,
-            output_zero_point,
-        })
+    if !(1.0..=8_388_608.0).contains(&m) {
+        let ratio = f64::from(input_scale) / f64::from(output_scale);
+        let argument = "input_scale / output_scale";
+        return Err(CalibrationError::new(argument, ratio, "from 2^-21 to 8"));
+    }
+    Ok(QReconstructionError {
+        multiplier: m as i32,
+        input_zero_point,
+        output_zero_point,
+    })
+}
+
+/// An error for the first mixture weight that is negative or not finite.
+fn check_mixture_weights(weights: &[f64]) -> Result<(), CalibrationError> {
+    match weights.iter().find(|&&w| !(w >= 0.0 && w.is_finite())) {
+        Some(&w) => Err(CalibrationError::new(
+            "weights",
+            w,
+            "finite and not negative",
+        )),
+        None => Ok(()),
+    }
 }

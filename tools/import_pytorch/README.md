@@ -75,7 +75,7 @@ let y = my_lstm::forward(&sequence);   // &[[i8; NUM_FEATURES]; SEQUENCE_LENGTH]
 // Or step the cell as samples arrive, and run the rest on the hidden state:
 let mut hidden = [my_lstm::LSTM1_ZERO_POINT; my_lstm::LSTM1_HIDDEN];
 let mut cell = [0i16; my_lstm::LSTM1_HIDDEN];
-my_lstm::LSTM1.forward(&sample, &mut hidden, &mut cell);
+my_lstm::LSTM1.step(&sample, &mut hidden, &mut cell);
 let y = my_lstm::head(&hidden);
 ```
 

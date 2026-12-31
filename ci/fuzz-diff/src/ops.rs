@@ -26,6 +26,13 @@ use tinymind::int8::{
     palette_packed_bytes, unpack_int4,
 };
 
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
+    run(&mut output);
+    output
+}
+
 /// A shift byte outside the contract: -128..=127, and both `i32` extremes.
 fn wide_shift(s: u8) -> i32 {
     match s {
@@ -270,7 +277,7 @@ macro_rules! reduction {
         |r, _, _, d| {
             let mut x = [[[0i8; $i]; $a]; $o];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[0i8; $i]; $o];
+            let mut y = [[0x55i8; $i]; $o];
             $ty.forward(&x, &mut y);
             emit(d, y.as_flattened());
         }
@@ -294,7 +301,7 @@ macro_rules! concat2 {
             r.fill(a.as_flattened_mut().as_flattened_mut());
             let mut b = [[[0i8; $cb]; $w]; $h];
             r.fill(b.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $ca + $cb]; $w]; $h];
+            let mut y = [[[0x55i8; $ca + $cb]; $w]; $h];
             layer.forward(&a, &b, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -340,7 +347,7 @@ macro_rules! pad {
             let pad_value = r.i8();
             let mut x = [[[0i8; $c]; $w]; $h];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $c]; $w + $pl + $pr]; $h + $pt + $pb];
+            let mut y = [[[0x55i8; $c]; $w + $pl + $pr]; $h + $pt + $pb];
             QPad2D::<$pt, $pb, $pl, $pr> { pad_value }.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -351,7 +358,7 @@ macro_rules! pad {
             let pad_value = r.i8();
             let mut x = [[[0i8; $c]; $w]; $h];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $pcf + $c + $pcb]; $w + $pl + $pr]; $h + $pt + $pb];
+            let mut y = [[[0x55i8; $pcf + $c + $pcb]; $w + $pl + $pr]; $h + $pt + $pb];
             QPad2D::<$pt, $pb, $pl, $pr, $pcf, $pcb> { pad_value }.forward_channels(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -363,7 +370,7 @@ macro_rules! slice {
         |r, _, _, d| {
             let mut x = [[[0i8; $i]; $a]; $o];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $i]; $len]; $o];
+            let mut y = [[[0x55i8; $i]; $len]; $o];
             QSlice::<$off>.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -394,7 +401,7 @@ macro_rules! nearest {
             let columns: [u16; $ow] = core::array::from_fn(|_| index(r, $w));
             let mut x = [[[0i8; $c]; $w]; $h];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $c]; $ow]; $oh];
+            let mut y = [[[0x55i8; $c]; $ow]; $oh];
             QResizeNearest2D {
                 rows: &rows,
                 columns: &columns,
@@ -410,7 +417,7 @@ macro_rules! bilinear {
         |r, _, _, d| {
             let mut x = [[[0i8; $c]; $w]; $h];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $c]; $ow]; $oh];
+            let mut y = [[[0x55i8; $c]; $ow]; $oh];
             QResizeBilinear2D::<$ac, $hpc>.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -444,7 +451,7 @@ macro_rules! matmul {
                 $b
             }];
             r.fill(rhs.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $n]; $m]; $b];
+            let mut y = [[[0x55i8; $n]; $m]; $b];
             layer.forward(&lhs, &rhs, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -467,7 +474,7 @@ macro_rules! dense4 {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            emit(d, &layer.forward(&x));
+            emit(d, &output(|y| layer.forward(&x, y)));
         }
     };
 }
@@ -491,7 +498,8 @@ macro_rules! conv4 {
                     input_zero_point: zp,
                     requantizers: &rqs,
                 };
-            let mut y = [[[0i8; $f]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y =
+                [[[0x55i8; $f]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -528,7 +536,8 @@ macro_rules! dw4 {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            let mut y = [[[0i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y =
+                [[[0x55i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -626,7 +635,7 @@ macro_rules! pdense {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            emit(d, &layer.forward(&x));
+            emit(d, &output(|y| layer.forward(&x, y)));
         }
     };
 }
@@ -675,7 +684,8 @@ macro_rules! pconv {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            let mut y = [[[0i8; $f]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y =
+                [[[0x55i8; $f]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -725,7 +735,8 @@ macro_rules! pdw {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            let mut y = [[[0i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y =
+                [[[0x55i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }

@@ -6,7 +6,7 @@
 
 use core::fmt::Write;
 
-use tinymind::int8::{CellStorage, QGruCell, QLstmCell, Requantizer};
+use tinymind::int8::{CellStorage, GruParams, LstmParams, QGruCell, QLstmCell, Requantizer};
 
 /// The scales a calibrated trial draws (`LstmScales` / `GruScales` without the
 /// weight scales, which calibration takes from the float weights).
@@ -364,7 +364,7 @@ fn lstm<C: Cell, const I: usize, const H: usize>(
         };
         let multiplier = r.multiplier();
         let shift = r.shift(6, 8);
-        let zero_point = r.i8();
+        r.i8(); // unused, as in the C++
         let (mut qmin, mut qmax) = (r.i8(), r.i8());
         if r.draw(2) == 0 {
             (qmin, qmax) = (-128, 127);
@@ -372,7 +372,7 @@ fn lstm<C: Cell, const I: usize, const H: usize>(
         output_requantizer = Requantizer {
             multiplier,
             shift,
-            zero_point,
+            zero_point: hidden_zero_point,
             qmin,
             qmax,
         };
@@ -385,22 +385,27 @@ fn lstm<C: Cell, const I: usize, const H: usize>(
         input_zero_point,
         hidden_zero_point,
         cell_zero_point,
-        input_to_lut_multiplier: in_m,
-        input_to_lut_shift: in_s,
-        recurrent_to_lut_multiplier: rec_m,
-        recurrent_to_lut_shift: rec_s,
+        params: LstmParams {
+            input_to_lut_multiplier: in_m,
+            input_to_lut_shift: in_s,
+            recurrent_to_lut_multiplier: rec_m,
+            recurrent_to_lut_shift: rec_s,
+            f_times_c_multiplier: fc.0,
+            f_times_c_shift: fc.1,
+            i_times_g_multiplier: ig.0,
+            i_times_g_shift: ig.1,
+            cell_to_tanh_multiplier: ct.0,
+            cell_to_tanh_shift: ct.1,
+            output_multiplier: output_requantizer.multiplier,
+            output_shift: output_requantizer.shift,
+        },
         sigmoid_lut: &sig,
         tanh_lut: &tanh,
-        f_times_c_multiplier: fc.0,
-        f_times_c_shift: fc.1,
-        i_times_g_multiplier: ig.0,
-        i_times_g_shift: ig.1,
         cell_qmin,
         cell_qmax,
-        cell_to_tanh_multiplier: ct.0,
-        cell_to_tanh_shift: ct.1,
         tanh_cell_lut: &tanh_c,
-        output_requantizer,
+        output_qmin: output_requantizer.qmin,
+        output_qmax: output_requantizer.qmax,
     };
 
     rescales(out, "in", &in_m, &in_s);
@@ -455,7 +460,7 @@ fn lstm<C: Cell, const I: usize, const H: usize>(
     for _ in 0..STEPS {
         let mut x = [0i8; I];
         r.fill(&mut x);
-        cell.forward(&x, &mut h, &mut c);
+        cell.step(&x, &mut h, &mut c);
         hash = fnv_i8(hash, &h);
         hash = C::hash(hash, &c);
     }
@@ -577,18 +582,20 @@ fn gru<const I: usize, const H: usize>(
         biases: &bias,
         input_zero_point,
         hidden_zero_point,
-        input_to_lut_multiplier: in_m,
-        input_to_lut_shift: in_s,
-        recurrent_to_lut_multiplier: rec_m,
-        recurrent_to_lut_shift: rec_s,
+        params: GruParams {
+            input_to_lut_multiplier: in_m,
+            input_to_lut_shift: in_s,
+            recurrent_to_lut_multiplier: rec_m,
+            recurrent_to_lut_shift: rec_s,
+            r_times_h_multiplier: rh.0,
+            r_times_h_shift: rh.1,
+            one_minus_z_times_n_multiplier: zn.0,
+            one_minus_z_times_n_shift: zn.1,
+            z_times_h_multiplier: zh.0,
+            z_times_h_shift: zh.1,
+        },
         sigmoid_lut: &sig,
         tanh_lut: &tanh,
-        r_times_h_multiplier: rh.0,
-        r_times_h_shift: rh.1,
-        one_minus_z_times_n_multiplier: zn.0,
-        one_minus_z_times_n_shift: zn.1,
-        z_times_h_multiplier: zh.0,
-        z_times_h_shift: zh.1,
         output_qmin,
         output_qmax,
     };
@@ -631,7 +638,7 @@ fn gru<const I: usize, const H: usize>(
     for _ in 0..STEPS {
         let mut x = [0i8; I];
         r.fill(&mut x);
-        cell.forward(&x, &mut h);
+        cell.step(&x, &mut h);
         hash = fnv_i8(hash, &h);
     }
     write!(out, " h=").unwrap();

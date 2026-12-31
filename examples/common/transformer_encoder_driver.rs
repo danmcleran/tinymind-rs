@@ -171,8 +171,8 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         }
     }
     let [obs_q, obs_k, obs_v, obs_kv] = &inner;
-    let p_q = affine_params_asymmetric(0.0, obs_q.max_value, -128, 127).expect("usable scales");
-    let p_k = affine_params_asymmetric(0.0, obs_k.max_value, -128, 127).expect("usable scales");
+    let p_q = affine_params_asymmetric(0.0, obs_q.max_value, -128, 127)?;
+    let p_k = affine_params_asymmetric(0.0, obs_k.max_value, -128, 127)?;
     let p_v = grid(obs_v);
     let p_kv = grid(obs_kv);
 
@@ -202,33 +202,26 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         k_zero_point: p_k.1 as i8,
         v_zero_point: p_v.1 as i8,
         kv_zero_point: p_kv.1 as i8,
-        q_requantizer: build_requantizer(p_ln1.0, wq_scale, p_q.0, p_q.1, p_q.1, 127)
-            .expect("usable scales"),
-        k_requantizer: build_requantizer(p_ln1.0, wk_scale, p_k.0, p_k.1, p_k.1, 127)
-            .expect("usable scales"),
-        v_requantizer: build_requantizer(p_ln1.0, wv_scale, p_v.0, p_v.1, -128, 127)
-            .expect("usable scales"),
-        kv_requantizer: build_requantizer(p_k.0, p_v.0, p_kv.0, p_kv.1, -128, 127)
-            .expect("usable scales"),
-        output_requantizer: build_requantizer(p_q.0, p_kv.0, p_attn.0, p_attn.1, -128, 127)
-            .expect("usable scales"),
+        q_requantizer: build_requantizer(p_ln1.0, wq_scale, p_q.0, p_q.1, p_q.1, 127)?,
+        k_requantizer: build_requantizer(p_ln1.0, wk_scale, p_k.0, p_k.1, p_k.1, 127)?,
+        v_requantizer: build_requantizer(p_ln1.0, wv_scale, p_v.0, p_v.1, -128, 127)?,
+        kv_requantizer: build_requantizer(p_k.0, p_v.0, p_kv.0, p_kv.1, -128, 127)?,
+        output_requantizer: build_requantizer(p_q.0, p_kv.0, p_attn.0, p_attn.1, -128, 127)?,
     };
-    let qadd1 = build_add(p_attn, p_in, p_skip1, -128, 127).expect("usable scales");
+    let qadd1 = build_add(p_attn, p_in, p_skip1, -128, 127)?;
     let qff1 = QDense::<E, F> {
         weights: &ff1_w.weights,
         biases: Some(&qb_ff1),
         input_zero_point: p_ln2.1 as i8,
-        requantizer: build_requantizer(p_ln2.0, ff1_w.scale, p_ff1.0, p_ff1.1, p_ff1.1, 127)
-            .expect("usable scales"),
+        requantizer: build_requantizer(p_ln2.0, ff1_w.scale, p_ff1.0, p_ff1.1, p_ff1.1, 127)?,
     };
     let qff2 = QDense::<F, E> {
         weights: &ff2_w.weights,
         biases: Some(&qb_ff2),
         input_zero_point: p_ff1.1 as i8,
-        requantizer: build_requantizer(p_ff1.0, ff2_w.scale, p_ff2.0, p_ff2.1, -128, 127)
-            .expect("usable scales"),
+        requantizer: build_requantizer(p_ff1.0, ff2_w.scale, p_ff2.0, p_ff2.1, -128, 127)?,
     };
-    let qadd2 = build_add(p_skip1, p_ff2, p_out, -128, 127).expect("usable scales");
+    let qadd2 = build_add(p_skip1, p_ff2, p_out, -128, 127)?;
 
     let mut scratch = QAttentionScratch::<S, E>::new();
     let mut all_q_out = Vec::with_capacity(NUM_INPUTS);
@@ -245,14 +238,14 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         qln2.forward(&q_skip1, &mut q_ln2);
         let mut q_ff1 = [[0i8; F]; S];
         for (row, o) in q_ln2.iter().zip(q_ff1.iter_mut()) {
-            *o = qff1.forward(row);
+            qff1.forward(row, o);
         }
         for v in q_ff1.iter_mut().flatten() {
             *v = qrelu(*v, p_ff1.1 as i8);
         }
         let mut q_ff2 = [[0i8; E]; S];
         for (row, o) in q_ff1.iter().zip(q_ff2.iter_mut()) {
-            *o = qff2.forward(row);
+            qff2.forward(row, o);
         }
         let mut q_out = [[0i8; E]; S];
         qadd2.forward(&q_skip1, &q_ff2, &mut q_out);

@@ -2125,28 +2125,28 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, _) = rest.split_at_mut(48);
-        *view1_mut::<_, 48>(y) = FC0.forward(input);
+        FC0.forward(input, view1_mut::<_, 48>(y));
     }
     hook.after(0, &arena[0..48]);
     hook.before(1);
     {
         let (lo, rest) = arena.split_at_mut(48);
         let (y, _) = rest.split_at_mut(8);
-        *view1_mut::<_, 8>(y) = FC1.forward(view1::<_, 48>(&lo[0..48]));
+        FC1.forward(view1::<_, 48>(&lo[0..48]), view1_mut::<_, 8>(y));
     }
     hook.after(1, &arena[48..56]);
     hook.before(2);
     {
         let (lo, rest) = arena.split_at_mut(64);
         let (y, _) = rest.split_at_mut(48);
-        *view1_mut::<_, 48>(y) = FC2.forward(view1::<_, 8>(&lo[48..56]));
+        FC2.forward(view1::<_, 8>(&lo[48..56]), view1_mut::<_, 48>(y));
     }
     hook.after(2, &arena[64..112]);
     hook.before(3);
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, hi) = rest.split_at_mut(64);
-        *view1_mut::<_, 64>(y) = FC3.forward(view1::<_, 48>(&hi[0..48]));
+        FC3.forward(view1::<_, 48>(&hi[0..48]), view1_mut::<_, 64>(y));
     }
     hook.after(3, &arena[0..64]);
     hook.before(4);
@@ -2168,22 +2168,22 @@ pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mu
         0 => {
             let (_, rest) = arena.split_at_mut(0);
             let (y, _) = rest.split_at_mut(48);
-            *view1_mut::<_, 48>(y) = FC0.forward(input);
+            FC0.forward(input, view1_mut::<_, 48>(y));
         }
         1 => {
             let (lo, rest) = arena.split_at_mut(48);
             let (y, _) = rest.split_at_mut(8);
-            *view1_mut::<_, 8>(y) = FC1.forward(view1::<_, 48>(&lo[0..48]));
+            FC1.forward(view1::<_, 48>(&lo[0..48]), view1_mut::<_, 8>(y));
         }
         2 => {
             let (lo, rest) = arena.split_at_mut(64);
             let (y, _) = rest.split_at_mut(48);
-            *view1_mut::<_, 48>(y) = FC2.forward(view1::<_, 8>(&lo[48..56]));
+            FC2.forward(view1::<_, 8>(&lo[48..56]), view1_mut::<_, 48>(y));
         }
         3 => {
             let (_, rest) = arena.split_at_mut(0);
             let (y, hi) = rest.split_at_mut(64);
-            *view1_mut::<_, 64>(y) = FC3.forward(view1::<_, 48>(&hi[0..48]));
+            FC3.forward(view1::<_, 48>(&hi[0..48]), view1_mut::<_, 64>(y));
         }
         4 => {
             *output = *view1::<_, 64>(&arena[0..64]);

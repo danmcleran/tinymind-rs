@@ -896,7 +896,7 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, hi) = rest.split_at_mut(12);
-        *view1_mut::<_, 12>(y) = FC3.forward(view1::<_, 30>(&hi[80..110]));
+        FC3.forward(view1::<_, 30>(&hi[80..110]), view1_mut::<_, 12>(y));
     }
     hook.after(3, &arena[0..12]);
     hook.before(4);
@@ -912,7 +912,7 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     {
         let (lo, rest) = arena.split_at_mut(12);
         let (y, _) = rest.split_at_mut(8);
-        *view1_mut::<_, 8>(y) = FC5.forward(view1::<_, 12>(&lo[0..12]));
+        FC5.forward(view1::<_, 12>(&lo[0..12]), view1_mut::<_, 8>(y));
     }
     hook.after(5, &arena[12..20]);
     hook.before(6);
@@ -928,11 +928,11 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, hi) = rest.split_at_mut(4);
-        *view1_mut::<_, 4>(y) = FC7.forward(view1::<_, 8>(&hi[8..16]));
+        FC7.forward(view1::<_, 8>(&hi[8..16]), view1_mut::<_, 4>(y));
     }
     hook.after(7, &arena[0..4]);
     hook.before(8);
-    *output = SOFTMAX8.forward(view1::<_, 4>(&arena[0..4]));
+    SOFTMAX8.forward(view1::<_, 4>(&arena[0..4]), output);
     hook.after(8, &output[..]);
     out
 }
@@ -1067,7 +1067,7 @@ pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mu
         3 => {
             let (_, rest) = arena.split_at_mut(0);
             let (y, hi) = rest.split_at_mut(12);
-            *view1_mut::<_, 12>(y) = FC3.forward(view1::<_, 30>(&hi[80..110]));
+            FC3.forward(view1::<_, 30>(&hi[80..110]), view1_mut::<_, 12>(y));
         }
         4 => {
             let (_, rest) = arena.split_at_mut(0);
@@ -1079,7 +1079,7 @@ pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mu
         5 => {
             let (lo, rest) = arena.split_at_mut(12);
             let (y, _) = rest.split_at_mut(8);
-            *view1_mut::<_, 8>(y) = FC5.forward(view1::<_, 12>(&lo[0..12]));
+            FC5.forward(view1::<_, 12>(&lo[0..12]), view1_mut::<_, 8>(y));
         }
         6 => {
             let (_, rest) = arena.split_at_mut(12);
@@ -1091,10 +1091,10 @@ pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mu
         7 => {
             let (_, rest) = arena.split_at_mut(0);
             let (y, hi) = rest.split_at_mut(4);
-            *view1_mut::<_, 4>(y) = FC7.forward(view1::<_, 8>(&hi[8..16]));
+            FC7.forward(view1::<_, 8>(&hi[8..16]), view1_mut::<_, 4>(y));
         }
         8 => {
-            *output = SOFTMAX8.forward(view1::<_, 4>(&arena[0..4]));
+            SOFTMAX8.forward(view1::<_, 4>(&arena[0..4]), output);
         }
         _ => {}
     }

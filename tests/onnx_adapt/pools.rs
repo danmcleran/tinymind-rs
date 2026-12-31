@@ -503,7 +503,7 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     }
     hook.after(5, &arena[168..174]);
     hook.before(6);
-    *output = FC6.forward(view1::<_, 6>(&arena[168..174]));
+    FC6.forward(view1::<_, 6>(&arena[168..174]), output);
     hook.after(6, &output[..]);
     out
 }
@@ -573,7 +573,7 @@ pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mu
             AVGPOOL5.forward(view::<_, 3, 4, 6>(&lo[96..168]), view_mut::<_, 1, 1, 6>(y));
         }
         6 => {
-            *output = FC6.forward(view1::<_, 6>(&arena[168..174]));
+            FC6.forward(view1::<_, 6>(&arena[168..174]), output);
         }
         _ => {}
     }
@@ -689,7 +689,7 @@ pub fn calibrate(calib: &mut Calibration, input: &Input, arena: &mut Arena) -> O
         let (y, _) = rest.split_at_mut(6);
         AVGPOOL5.forward(view::<_, 3, 4, 6>(&lo[96..168]), view_mut::<_, 1, 1, 6>(y));
     }
-    *output = FC6.forward(view1::<_, 6>(&arena[168..174]));
+    FC6.forward(view1::<_, 6>(&arena[168..174]), output);
     out
 }
 
@@ -807,6 +807,6 @@ pub fn forward_adapted(
         let (y, _) = rest.split_at_mut(6);
         AVGPOOL5.forward(view::<_, 3, 4, 6>(&lo[96..168]), view_mut::<_, 1, 1, 6>(y));
     }
-    *output = FC6.forward(view1::<_, 6>(&arena[168..174]));
+    FC6.forward(view1::<_, 6>(&arena[168..174]), output);
     out
 }

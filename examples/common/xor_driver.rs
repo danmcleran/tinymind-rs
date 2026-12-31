@@ -2,7 +2,6 @@
 //! command line) and `tests/xor_golden.rs` (which runs it in-process against the
 //! C++ goldens). Port of tinymind (C++) `examples/xor/xor.cpp`; see `examples/xor.rs`.
 
-use std::fmt::Display;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
@@ -37,10 +36,11 @@ const XOR_CASES: [[i32; 3]; 4] = [[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]];
 
 /// What the driver needs from a value type beyond [`Scalar`]. Both formats have
 /// these as inherent methods; the trait lets [`run`] be generic over them.
-trait Format: Scalar + Display {
+trait Format: Scalar {
+    /// The stored integer: the C++ prints values as that.
+    fn raw(self) -> i32;
     fn from_int(n: i32) -> Self;
     fn from_f64_trunc(x: f64) -> Self;
-    fn to_f64(self) -> f64;
     fn is_within_zero_tolerance(self) -> bool;
     /// C++ `ValueType(abs(error.getValue()))`.
     fn abs(self) -> Self;
@@ -51,14 +51,14 @@ trait Format: Scalar + Display {
 macro_rules! impl_format {
     ($v:ty, $s:ty) => {
         impl Format for $v {
+            fn raw(self) -> i32 {
+                <$v>::raw(self).into()
+            }
             fn from_int(n: i32) -> Self {
                 <$v>::from_int(n)
             }
             fn from_f64_trunc(x: f64) -> Self {
                 <$v>::from_f64_trunc(x)
-            }
-            fn to_f64(self) -> f64 {
-                <$v>::to_f64(self)
             }
             fn is_within_zero_tolerance(self) -> bool {
                 <$v>::is_within_zero_tolerance(self)
@@ -148,13 +148,18 @@ where
         let learned = nn.learned_values();
 
         store_network_properties(&nn, &mut results, &target, &learned)?;
-        writeln!(results, "{error}")?;
+        writeln!(results, "{}", error.raw())?;
 
         // Accumulate |error| in raw LSBs; the average divides it back down.
         avg_error += error.abs();
         if (i + 1) % NUM_SAMPLES_AVG_ERROR == 0 {
             avg_error = avg_error / V::from_int(NUM_SAMPLES_AVG_ERROR as i32);
-            writeln!(stdout, "Iteration: {} Average Error: {}", i + 1, avg_error)?;
+            writeln!(
+                stdout,
+                "Iteration: {} Average Error: {}",
+                i + 1,
+                avg_error.raw()
+            )?;
             writeln!(curve, "{},{}", i + 1, fmt_g(evaluate_xor_error(&mut nn)))?;
             avg_error = V::ZERO;
         }
@@ -262,22 +267,22 @@ fn store_network_properties<V: Format>(
 ) -> io::Result<()> {
     for row in nn.input_weights() {
         for w in row {
-            write!(out, "{w},")?;
+            write!(out, "{},", w.raw())?;
         }
     }
     for w in nn.input_bias_weights() {
-        write!(out, "{w},")?;
+        write!(out, "{},", w.raw())?;
     }
     for row in nn.hidden_weights() {
         for w in row {
-            write!(out, "{w},")?;
+            write!(out, "{},", w.raw())?;
         }
     }
     for w in nn.hidden_bias_weights() {
-        write!(out, "{w},")?;
+        write!(out, "{},", w.raw())?;
     }
     for value in expected.iter().chain(learned) {
-        write!(out, "{value},")?;
+        write!(out, "{},", value.raw())?;
     }
     Ok(())
 }

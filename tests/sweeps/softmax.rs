@@ -15,6 +15,13 @@ pub trait Calibrate {
     fn softmax(&mut self, input_scale: f64, beta: f64) -> QSoftmax;
 }
 
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
+    run(&mut output);
+    output
+}
+
 /// 2^e as an f64 (e in -1022..=1023), exactly, without `powi` (std only).
 fn pow2(e: i32) -> f64 {
     f64::from_bits(((1023 + e) as u64) << 52)
@@ -37,7 +44,7 @@ impl Logits {
 fn sweep_rows<const N: usize>(softmax: &QSoftmax, logits: &mut Logits, mut hash: u32) -> u32 {
     for r in 0..32 {
         let input: [i8; N] = core::array::from_fn(|_| logits.next(r));
-        for y in softmax.forward(&input) {
+        for y in output(|y| softmax.forward(&input, y)) {
             hash ^= u32::from(y as u8);
             hash = hash.wrapping_mul(0x0100_0193);
         }

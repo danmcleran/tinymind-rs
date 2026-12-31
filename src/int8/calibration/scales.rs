@@ -1,5 +1,6 @@
 //! Scales, ranges and requantizers: what most layers need.
 
+use super::error::{CalibrationError, check_finite, check_scale};
 use crate::int8::bridge::limited_to_i8;
 use crate::int8::{QAdd, Requantizer};
 
@@ -37,17 +38,6 @@ pub(super) fn round_to_range(x: f64, lowest: i32, highest: i32) -> i32 {
 /// [`round_to_range`] over all of `i32` (C++ `detail::roundToInt32`).
 pub(super) fn round_to_i32(x: f64) -> i32 {
     round_to_range(x, i32::MIN, i32::MAX)
-}
-
-/// Whether `scale` can be the step of a grid: finite and above zero.
-pub(crate) fn usable(scale: impl Into<f64>) -> bool {
-    let scale = scale.into();
-    scale > 0.0 && scale.is_finite()
-}
-
-/// `None` unless every one of `scales` is [`usable`].
-pub(crate) fn check_scales(scales: &[f32]) -> Option<()> {
-    scales.iter().all(|&s| usable(s)).then_some(())
 }
 
 /// `q - zero_point` as an `f32`, for a zero point anywhere in `i32`.
@@ -89,15 +79,17 @@ pub fn quantize_multiplier(ratio: f64) -> (i32, i32) {
 
 /// Build a [`Requantizer`] for `(input_scale * weight_scale) / output_scale`
 /// (C++ `buildRequantizer<int8_t>`). A zero point or bound that `i8` cannot
-/// hold becomes the nearest one it can. `None` for a scale that is not finite and
-/// above zero.
+/// hold becomes the nearest one it can.
+///
+/// An error for a scale that is not finite and above zero.
 ///
 /// ```
 /// use tinymind::int8::calibration::build_requantizer;
 ///
-/// let requantizer = build_requantizer(0.5, 0.25, 0.25, 0, -128, 127).expect("usable scales");
+/// let requantizer = build_requantizer(0.5, 0.25, 0.25, 0, -128, 127)?;
 /// assert_eq!(requantizer.apply(100), 50);
-/// assert!(build_requantizer(0.5, 0.25, f32::NAN, 0, -128, 127).is_none());
+/// assert!(build_requantizer(0.5, 0.25, f32::NAN, 0, -128, 127).is_err());
+/// # Ok::<(), tinymind::int8::calibration::CalibrationError>(())
 /// ```
 pub fn build_requantizer(
     input_scale: f32,
@@ -106,11 +98,13 @@ pub fn build_requantizer(
     output_zero_point: i32,
     qmin: i32,
     qmax: i32,
-) -> Option<Requantizer> {
-    check_scales(&[input_scale, weight_scale, output_scale])?;
+) -> Result<Requantizer, CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    check_scale("weight_scale", weight_scale)?;
+    check_scale("output_scale", output_scale)?;
     let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output_scale);
     let (multiplier, shift) = quantize_multiplier(ratio);
-    Some(Requantizer {
+    Ok(Requantizer {
         multiplier,
         shift,
         zero_point: limited_to_i8(output_zero_point),
@@ -124,14 +118,14 @@ pub fn build_requantizer(
 /// copies values from one grid to another (C++ `buildRescaler`, which is
 /// `buildRequantizer` with a weight scale of 1).
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_rescaler(
     input_scale: f32,
     output_scale: f32,
     output_zero_point: i32,
     qmin: i32,
     qmax: i32,
-) -> Option<Requantizer> {
+) -> Result<Requantizer, CalibrationError> {
     build_requantizer(
         input_scale,
         1.0,
@@ -147,7 +141,7 @@ pub fn build_rescaler(
 /// the same ratio as [`build_requantizer`] with the second input's scale as the
 /// weight scale).
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_mul_requantizer(
     input_a_scale: f32,
     input_b_scale: f32,
@@ -155,7 +149,9 @@ pub fn build_mul_requantizer(
     output_zero_point: i32,
     qmin: i32,
     qmax: i32,
-) -> Option<Requantizer> {
+) -> Result<Requantizer, CalibrationError> {
+    check_scale("input_a_scale", input_a_scale)?;
+    check_scale("input_b_scale", input_b_scale)?;
     build_requantizer(
         input_a_scale,
         input_b_scale,
@@ -173,15 +169,17 @@ pub fn build_mul_requantizer(
 /// bound that `i8` cannot hold becomes the nearest one it can; raise `qmin` to
 /// the output zero point to fuse a ReLU.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_add(
     input_a: (f32, i32),
     input_b: (f32, i32),
     output: (f32, i32),
     qmin: i32,
     qmax: i32,
-) -> Option<QAdd> {
-    check_scales(&[input_a.0, input_b.0, output.0])?;
+) -> Result<QAdd, CalibrationError> {
+    check_scale("input_a scale", input_a.0)?;
+    check_scale("input_b scale", input_b.0)?;
+    check_scale("output scale", output.0)?;
     const LEFT_SHIFT: i32 = 20;
     let (a_scale, b_scale) = (input_a.0, input_b.0);
     let max_in = if a_scale > b_scale { a_scale } else { b_scale };
@@ -192,7 +190,7 @@ pub fn build_add(
     let (input_a_multiplier, input_a_shift) = quantize_multiplier(real_a);
     let (input_b_multiplier, input_b_shift) = quantize_multiplier(real_b);
     let (multiplier, shift) = quantize_multiplier(real_out);
-    Some(QAdd {
+    Ok(QAdd {
         input_a_zero_point: limited_to_i8(input_a.1),
         input_b_zero_point: limited_to_i8(input_b.1),
         left_shift: LEFT_SHIFT,
@@ -210,22 +208,30 @@ pub fn build_add(
     })
 }
 
+/// What the error of a range names when both of its ends are usable.
+const RANGE_SCALE: &str = "the range's scale";
+
 /// Symmetric affine parameters `(scale, 0)` covering `[fmin, fmax]`: the scale
 /// maps the larger magnitude to `qmax` (C++ `computeAffineParamsSymmetric`).
-/// A range of zeros, or a `qmax` of 0 or below, gives scale 1.0. `None` for a
-/// bound that is not finite, or a range too narrow for a scale above zero.
-pub fn affine_params_symmetric(fmin: f32, fmax: f32, qmax: i32) -> Option<(f32, i32)> {
-    if !fmin.is_finite() || !fmax.is_finite() {
-        return None;
-    }
+/// A range of zeros, or a `qmax` of 0 or below, gives scale 1.0.
+///
+/// An error for a bound that is not finite, or a range too narrow for a scale above zero.
+pub fn affine_params_symmetric(
+    fmin: f32,
+    fmax: f32,
+    qmax: i32,
+) -> Result<(f32, i32), CalibrationError> {
+    check_finite("fmin", &[fmin])?;
+    check_finite("fmax", &[fmax])?;
     let abs_min = if fmin < 0.0 { -fmin } else { fmin };
     let abs_max = if fmax < 0.0 { -fmax } else { fmax };
     let absmax = if abs_min > abs_max { abs_min } else { abs_max };
     if absmax == 0.0 || qmax <= 0 {
-        return Some((1.0, 0));
+        return Ok((1.0, 0));
     }
     let scale = absmax / qmax as f32;
-    usable(scale).then_some((scale, 0))
+    check_scale(RANGE_SCALE, scale)?;
+    Ok((scale, 0))
 }
 
 /// The running minimum and maximum of the values it has observed, for fitting
@@ -279,31 +285,37 @@ impl RangeObserver {
 /// real range `[fmin, fmax]`, widened to include 0, onto `[qmin, qmax]` (C++
 /// `computeAffineParamsAsymmetric`). An empty range gives `(1.0, qmin)`.
 ///
-/// `None` for a bound that is not finite, for `qmax < qmin`, and for a range too
+/// An error for a bound that is not finite, for `qmax < qmin`, and for a range too
 /// narrow or too wide for a finite scale above zero.
 ///
 /// ```
 /// use tinymind::int8::calibration::affine_params_asymmetric;
 ///
-/// assert_eq!(affine_params_asymmetric(0.0, 255.0, -128, 127), Some((1.0, -128)));
-/// assert_eq!(affine_params_asymmetric(0.0, f32::NAN, -128, 127), None);
+/// assert_eq!(affine_params_asymmetric(0.0, 255.0, -128, 127), Ok((1.0, -128)));
+/// assert!(affine_params_asymmetric(0.0, f32::NAN, -128, 127).is_err());
 /// ```
-pub fn affine_params_asymmetric(fmin: f32, fmax: f32, qmin: i32, qmax: i32) -> Option<(f32, i32)> {
-    if !fmin.is_finite() || !fmax.is_finite() {
-        return None;
-    }
+pub fn affine_params_asymmetric(
+    fmin: f32,
+    fmax: f32,
+    qmin: i32,
+    qmax: i32,
+) -> Result<(f32, i32), CalibrationError> {
+    check_finite("fmin", &[fmin])?;
+    check_finite("fmax", &[fmax])?;
     let fmin = if fmin > 0.0 { 0.0 } else { fmin };
     let fmax = if fmax < 0.0 { 0.0 } else { fmax };
     let qrange = offset_from(qmax, qmin);
     if fmax == fmin || qrange == 0.0 {
-        return Some((1.0, qmin));
+        return Ok((1.0, qmin));
+    }
+    if qmax < qmin {
+        let must_be = "at least qmin";
+        return Err(CalibrationError::new("qmax", f64::from(qmax), must_be));
     }
     let scale = (fmax - fmin) / qrange;
-    if !usable(scale) {
-        return None;
-    }
+    check_scale(RANGE_SCALE, scale)?;
     let zp = f64::from(qmin) - f64::from(fmin) / f64::from(scale);
-    Some((scale, round_to_range(zp, qmin, qmax)))
+    Ok((scale, round_to_range(zp, qmin, qmax)))
 }
 
 /// `scale`, or 1.0 for a scale that is too small for an `f32` and became 0: every

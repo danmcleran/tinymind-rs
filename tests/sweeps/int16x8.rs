@@ -228,6 +228,13 @@ impl Hash {
     }
 }
 
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
+    run(&mut output);
+    output
+}
+
 fn nested<const A: usize, const B: usize, const C: usize, T: Copy + Default>(
     mut f: impl FnMut() -> T,
 ) -> [[[T; C]; B]; A] {
@@ -274,7 +281,7 @@ fn dense<const IN: usize, const OUT: usize>(out: &mut impl Write, rng: &mut Lcg,
             input_zero_point: zp,
             requantizer: if t == 1 { rng.fine_rq() } else { rng.rq() },
         };
-        h.add_all(&layer.forward(&x));
+        h.add_all(&output(|y| layer.forward(&x, y)));
     }
     writeln!(out, "dense {name} 0x{:08X}", h.0).unwrap();
 }
@@ -312,7 +319,7 @@ fn conv<
         let (b, use_bias) = rng.biases::<F>();
         let rqs: [Requantizer; F] =
             core::array::from_fn(|_| if t == 1 { rng.fine_rq() } else { rng.rq() });
-        let mut y = [[[0i16; F]; OW]; OH];
+        let mut y = [[[0x55i16; F]; OW]; OH];
         let biases = use_bias.then_some(&b);
         if PER_CHANNEL {
             let layer: QConv2DPerChannel<'_, C, KH, KW, F, SH, SW, PT, PB, PL, PR> =
@@ -376,7 +383,7 @@ fn depthwise<
             input_zero_point: zp,
             requantizers: &rqs,
         };
-        let mut y = [[[0i16; C]; OW]; OH];
+        let mut y = [[[0x55i16; C]; OW]; OH];
         layer.forward(&x, &mut y);
         h.add_all(y.iter().flatten().flatten());
     }
@@ -404,7 +411,7 @@ fn max_pool<
     name: &str,
 ) {
     let x = nested::<H, W, C, i16>(|| rng.i16());
-    let mut y = [[[0i16; C]; OW]; OH];
+    let mut y = [[[0x55i16; C]; OW]; OH];
     QMaxPool2D::<PH, PW, SH, SW, PT, PB, PL, PR>.forward(&x, &mut y);
     let mut h = Hash::new();
     h.add_all(y.iter().flatten().flatten());
@@ -469,7 +476,7 @@ fn adds(out: &mut impl Write, rng: &mut Lcg, cal: &mut impl Calibrate) {
             a[i] = if t < 16 { rng.i16() } else { rng.i16() / 2 };
             b[i] = if t < 16 { rng.i16() } else { rng.i16() / 2 };
         }
-        let mut y = [0i16; N];
+        let mut y = [0x55i16; N];
         add.forward(&a, &b, &mut y);
         h.add_all(&y);
     }
@@ -534,7 +541,7 @@ fn softmax_rows<const N: usize>(
                 rng.i16()
             }
         });
-        let mut y = [0i16; N];
+        let mut y = [0x55i16; N];
         softmax.forward(&x, &mut y);
         h.add_all(&y);
     }
@@ -559,7 +566,7 @@ fn dense32<const IN: usize, const OUT: usize>(out: &mut impl Write, rng: &mut Lc
                 input_zero_point: zp,
                 requantizer: rqs[0],
             };
-            layer.forward(&x)
+            output(|y| layer.forward(&x, y))
         } else {
             let layer: acc32::QDensePerChannel<'_, IN, OUT> = acc32::QDensePerChannel {
                 weights: &w,
@@ -567,7 +574,7 @@ fn dense32<const IN: usize, const OUT: usize>(out: &mut impl Write, rng: &mut Lc
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            layer.forward(&x)
+            output(|y| layer.forward(&x, y))
         };
         h.add_all(&y);
     }
@@ -606,7 +613,7 @@ fn conv32<
         }
         let (b, use_bias) = rng.biases32::<F>();
         let rqs: [Requantizer32; F] = core::array::from_fn(|_| rng.rq32());
-        let mut y = [[[0i16; F]; OW]; OH];
+        let mut y = [[[0x55i16; F]; OW]; OH];
         let biases = use_bias.then_some(&b);
         if PER_CHANNEL {
             let layer: acc32::QConv2DPerChannel<'_, C, KH, KW, F, SH, SW, PT, PB, PL, PR> =
@@ -670,7 +677,7 @@ fn depthwise32<
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-        let mut y = [[[0i16; C]; OW]; OH];
+        let mut y = [[[0x55i16; C]; OW]; OH];
         layer.forward(&x, &mut y);
         h.add_all(y.iter().flatten().flatten());
     }
@@ -710,7 +717,7 @@ fn avg_pool<
     for t in 0..3 {
         let x = nested::<H, W, C, i16>(|| rng.i16());
         let (qmin, qmax) = pool_range(t);
-        let mut y = [[[0i16; C]; OW]; OH];
+        let mut y = [[[0x55i16; C]; OW]; OH];
         QAvgPool2D::<PH, PW, SH, SW, PT, PB, PL, PR> { qmin, qmax }.forward(&x, &mut y);
         h.add_all(y.iter().flatten().flatten());
     }
@@ -726,7 +733,7 @@ fn global_avg_pool<const H: usize, const W: usize, const C: usize>(
     for t in 0..3 {
         let x = nested::<H, W, C, i16>(|| rng.i16());
         let (qmin, qmax) = pool_range(t);
-        h.add_all(&QGlobalAvgPool2D { qmin, qmax }.forward(&x));
+        h.add_all(&output(|y| QGlobalAvgPool2D { qmin, qmax }.forward(&x, y)));
     }
     writeln!(out, "globalavgpool {name} 0x{:08X}", h.0).unwrap();
 }

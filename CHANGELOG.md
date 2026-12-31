@@ -20,6 +20,9 @@ break the API).
   [its page](https://danmcleran.github.io/tinymind-rs/float-to-int8) runs that module on
   a board, with a second program of the starter project.
 
+- `QValue::from_f64` and `QValueRoundUp::from_f64` give the nearest value of the format.
+  `from_f64_trunc`, which cuts the rest off as tinymind (C++) does, stays.
+
 ### Changed
 
 - `QMaxPool2D` and `QAvgPool2D` (`int8` and `int16x8`, `forward` and the int8
@@ -29,15 +32,44 @@ break the API).
   and an average 0. No other layer or result changes.
 - **Breaking:** the functions of `int8::calibration` and `int16x8::calibration` that
   take a scale (`build_requantizer`, `build_add`, `build_lstm_params` and the other
-  `build_` functions) return an `Option`, and so do `affine_params_asymmetric` and
-  `affine_params_symmetric`. They give `None` for a scale that is not finite and above
-  zero, and for a range with a NaN or an infinity. Before, such a value often gave a layer
-  whose output never changes. Add `.expect("usable scales")` to a call; the results are the same as before
-  for every other value.
+  `build_` functions) return a `Result`, and so do `affine_params_asymmetric` and
+  `affine_params_symmetric`. The new `CalibrationError` names the argument that was refused
+  and its value: a scale that is not finite and above zero, or a range with a NaN or an
+  infinity. Before, such a value often gave a layer whose output never changes. The functions
+  that returned an `Option` (`build_mel_filterbank`, `build_log_spaced_band_edges` and the
+  anomaly detectors' builders) return the same `Result`. Add `?` or `.unwrap()` to a call; the
+  results are the same as before for every other value.
+- **Breaking:** an integer layer whose output is an array writes it into one that the
+  caller owns, and one that keeps a state from one call to the next has `step` instead of
+  `forward`:
+
+  | Before | Now |
+  |---|---|
+  | `let y = layer.forward(&x)` for `QDense`, `QDensePerChannel`, `QDenseInt4`, `QDensePalettized`, `QSoftmax` and the dense layers of `int16x8` | `layer.forward(&x, &mut y)` |
+  | `forward` of `QLstmCell`, `QGruCell` and `QSvdf` | `step` |
+  | `QGbdt::forward` | `scores` |
+  | `forward` of `InferenceDense` and `DenseHead` (Q formats, `f32`, `f64`) | `feed_forward`, as the networks |
+
+- **Breaking:** `QLstmCell` and `QGruCell` have one field, `params`, for their multipliers and
+  shifts: the `LstmParams` or `GruParams` that `build_lstm_params` or `build_gru_params`
+  returns. These two types moved from `int8::calibration` to `int8`, so they need no `std`.
+  `QLstmCell::output_requantizer` is gone: its multiplier and shift are in `params`, its
+  bounds are the cell's `output_qmin` and `output_qmax`, as in `QGruCell`, and its zero point
+  was always that of the hidden state.
+- **Breaking:** the modules that the importers write use these forms, so import a model again
+  with the importer of this version.
+- **Different results:** a `QValue`, `QValueRoundUp` or `Saturating` prints as the number it
+  holds, `1.5`, no longer as the stored integer, `384` in Q8.8. Print `raw()` for that. Every
+  digit is printed; precision, width and sign work as for an `f64`. This uses integers
+  alone and takes 2 to 3 KB of flash on a Cortex-M, where printing an `f64` takes 16 to 18 KB.
+  `{:?}` gives `QValue(1.5)`.
+- **Breaking:** `Scalar`, the trait of a network's value type, has two more functions, so
+  code that is generic over it can convert: `from_f64` and `to_f64`. Only a type of your own
+  that implements `Scalar` needs a change.
 - A NaN among the values of a `RangeObserver`, or among the weights that
   `per_channel_symmetric_scales` reads, is no longer left out: it makes the range or
   the channel's scale NaN, which the functions above refuse. `quantize_int4_per_channel`
-  does the same, and `build_mel_filterbank` gives `None` for a frequency that is not
+  does the same, and `build_mel_filterbank` refuses a frequency that is not
   finite. Weights too small for a scale above zero now count as zeros.
 - The PyTorch importer refuses a model with a NaN or an infinity in its weights, or in what
   a layer computes from the calibration data, and names the layer. A NaN in the calibration

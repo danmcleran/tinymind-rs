@@ -181,7 +181,7 @@ fn layer_norm<const R: usize, const F: usize>(
                 };
             }
         }
-        let mut output = [[0i8; F]; R];
+        let mut output = [[0x55i8; F]; R];
         ln.forward(&input, &mut output);
         let mut h = Hash::new();
         let mut clamped = 0;
@@ -220,7 +220,7 @@ fn embedding<const V: usize, const E: usize>(rng: &mut Rng, cases: usize, out: &
         };
         let len = rng.draw(13) as usize;
         let tokens: Vec<i32> = (0..len).map(|_| rng.draw(V as u32) as i32).collect();
-        let mut output = [[0i8; E]; 12];
+        let mut output = [[0i8; E]; 12]; // rows without a token stay as they are
         assert!(emb.forward(&tokens, &mut output));
         let mut h = Hash::new();
         for &y in output.iter().flatten() {
@@ -256,7 +256,7 @@ fn positional<const S: usize, const E: usize>(rng: &mut Rng, cases: usize, out: 
             table: &table,
             adder,
         };
-        let mut output = [[0i8; E]; S];
+        let mut output = [[0x55i8; E]; S];
         pe.forward(&input, &mut output);
         let mut h = Hash::new();
         for &y in output.iter().flatten() {

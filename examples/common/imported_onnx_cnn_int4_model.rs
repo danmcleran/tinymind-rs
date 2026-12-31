@@ -460,15 +460,21 @@ pub fn forward(input: &Input) -> Output {
     CONV0.forward(input, &mut b0);
     PW1.forward(&b0, &mut b1);
     CONV2.forward(&b1, &mut b2);
-    let v3 = FC3.forward(
+    let mut v3 = [0i8; 12];
+    FC3.forward(
         b2.as_flattened()
             .as_flattened()
             .first_chunk::<30>()
             .expect("30 values"),
+        &mut v3,
     );
     let v4 = v3.map(|x| apply_lut(x, &TANH4_LUT));
-    let v5 = FC5.forward(&v4);
+    let mut v5 = [0i8; 8];
+    FC5.forward(&v4, &mut v5);
     let v6 = v5.map(|x| apply_lut(x, &SIGMOID6_LUT));
-    let v7 = FC7.forward(&v6);
-    SOFTMAX8.forward(&v7)
+    let mut v7 = [0i8; 4];
+    FC7.forward(&v6, &mut v7);
+    let mut v8 = [0i8; 4];
+    SOFTMAX8.forward(&v7, &mut v8);
+    v8
 }

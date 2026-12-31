@@ -385,7 +385,8 @@ where
 
 /// Weight getters. These need no activation bounds, so they live in their own
 /// `impl` block. Each returns a whole matrix rather than taking an index, so
-/// none of them can panic; the layout matches the order tinymind (C++)'s
+/// none of them can panic. It is a copy, because a network keeps each weight next to its
+/// gradient and last step, not in a matrix; the layout matches the order tinymind (C++)'s
 /// `NetworkPropertiesFileManager` writes the weights in.
 impl<V: Copy, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>
     MultilayerPerceptron<V, H, O, IN, HID, OUT, Opt>

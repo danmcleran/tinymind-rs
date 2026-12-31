@@ -141,7 +141,7 @@ fn run<T: Value>(name: &str, seed: u32, out: &mut impl Write) {
                     rand_value(&mut r)
                 };
             }
-            for s in gbdt.forward(&x) {
+            for s in gbdt.scores(&x) {
                 hash.add(s);
             }
             hash.add(gbdt.predict(&x) as i32);

@@ -141,7 +141,7 @@ macro_rules! general {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            let mut y = [[[0i8; $f]; ($w + $pl + $pr - ($dw * ($kw - 1) + 1)) / $sw + 1];
+            let mut y = [[[0x55i8; $f]; ($w + $pl + $pr - ($dw * ($kw - 1) + 1)) / $sw + 1];
                 ($h + $pt + $pb - ($dh * ($kh - 1) + 1)) / $sh + 1];
             layer.forward(&x, &mut y);
             writeln!(
@@ -178,7 +178,7 @@ macro_rules! transpose {
                     input_zero_point: zp,
                     requantizers: &rqs,
                 };
-            let mut y = [[[0i8; $f]; $ow]; $oh];
+            let mut y = [[[0x55i8; $f]; $ow]; $oh];
             layer.forward(&x, &mut y);
             writeln!(
                 $out,

@@ -43,7 +43,8 @@ pub(crate) fn dense_outputs<const FOUR: bool, const IN: usize, const OUT: usize>
     biases: Option<&[i32; OUT]>,
     zero_point: i8,
     requantize: impl Fn(usize, i32) -> i8,
-) -> [i8; OUT] {
+    output: &mut [i8; OUT],
+) {
     const {
         assert!(
             weight_sum_fits(&[IN]),
@@ -51,7 +52,6 @@ pub(crate) fn dense_outputs<const FOUR: bool, const IN: usize, const OUT: usize>
         )
     };
     let bias = |o: usize| biases.map_or(0, |b| b.get(o).copied().unwrap_or(0));
-    let mut output = [0i8; OUT];
     let (mut outs, mut rows) = (&mut output[..], &weights[..]);
     let mut o = 0;
     if FOUR && IN >= FOUR_ROWS_MIN_INPUTS {
@@ -74,7 +74,6 @@ pub(crate) fn dense_outputs<const FOUR: bool, const IN: usize, const OUT: usize>
         *out = requantize(o, bias(o).saturating_add(sum));
         o += 1;
     }
-    output
 }
 
 /// The [`dot_with_zero_point`] of `x` with each of four weight rows (C++ `DotRows4`).
@@ -113,25 +112,31 @@ pub struct QDense<'a, const IN: usize, const OUT: usize> {
 
 impl<const IN: usize, const OUT: usize> QDense<'_, IN, OUT> {
     /// One forward pass.
-    pub fn forward(&self, input: &[i8; IN]) -> [i8; OUT] {
+    pub fn forward(&self, input: &[i8; IN], output: &mut [i8; OUT]) {
         let rq = &self.requantizer;
         if rq.one_rounding() {
-            self.forward_with(input, |acc| rq.apply_one_rounding(acc))
+            self.forward_with(input, |acc| rq.apply_one_rounding(acc), output);
         } else {
-            self.forward_with(input, |acc| rq.apply(acc))
+            self.forward_with(input, |acc| rq.apply(acc), output);
         }
     }
 
     /// The output loop, with the requantizer's form chosen once by `forward`.
     #[inline(always)]
-    fn forward_with(&self, input: &[i8; IN], requantize: impl Fn(i32) -> i8) -> [i8; OUT] {
+    fn forward_with(
+        &self,
+        input: &[i8; IN],
+        requantize: impl Fn(i32) -> i8,
+        output: &mut [i8; OUT],
+    ) {
         dense_outputs::<FOUR_ROWS, IN, OUT>(
             input,
             self.weights,
             self.biases,
             self.input_zero_point,
             |_, acc| requantize(acc),
-        )
+            output,
+        );
     }
 }
 
@@ -153,11 +158,11 @@ pub struct QDensePerChannel<'a, const IN: usize, const OUT: usize> {
 
 impl<const IN: usize, const OUT: usize> QDensePerChannel<'_, IN, OUT> {
     /// One forward pass.
-    pub fn forward(&self, input: &[i8; IN]) -> [i8; OUT] {
+    pub fn forward(&self, input: &[i8; IN], output: &mut [i8; OUT]) {
         if self.requantizers.iter().all(Requantizer::one_rounding) {
-            self.forward_with(input, Requantizer::apply_one_rounding)
+            self.forward_with(input, Requantizer::apply_one_rounding, output);
         } else {
-            self.forward_with(input, Requantizer::apply)
+            self.forward_with(input, Requantizer::apply, output);
         }
     }
 
@@ -167,13 +172,15 @@ impl<const IN: usize, const OUT: usize> QDensePerChannel<'_, IN, OUT> {
         &self,
         input: &[i8; IN],
         requantize: impl Fn(&Requantizer, i32) -> i8,
-    ) -> [i8; OUT] {
+        output: &mut [i8; OUT],
+    ) {
         dense_outputs::<FOUR_ROWS, IN, OUT>(
             input,
             self.weights,
             self.biases,
             self.input_zero_point,
             |o, acc| self.requantizers.get(o).map_or(0, |rq| requantize(rq, acc)),
-        )
+            output,
+        );
     }
 }

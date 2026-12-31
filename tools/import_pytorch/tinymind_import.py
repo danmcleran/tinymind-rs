@@ -1117,7 +1117,7 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
     if "gap" in kinds:
         uses.append("QGlobalAvgPool2D")
     if "lstm" in kinds:
-        uses += ["QLstmCell", "LUT_SIZE"]
+        uses += ["LstmParams", "QLstmCell", "LUT_SIZE"]
     out.append(f"use tinymind::int8::{{{', '.join(sorted(set(uses)))}}};")
     out.append("")
     if vector_model:
@@ -1213,21 +1213,22 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
             out.append(f"    input_zero_point: {int(in_zp)},")
             out.append(f"    hidden_zero_point: {int(h_zp)},")
             out.append("    cell_zero_point: 0,")
+            out.append("    params: LstmParams {")
             for k in ("input_to_lut_multiplier", "input_to_lut_shift",
                       "recurrent_to_lut_multiplier", "recurrent_to_lut_shift"):
-                out.append(f"    {k}: {arr(k)},")
+                out.append(f"        {k}: {arr(k)},")
+            for k in ("f_times_c_multiplier", "f_times_c_shift", "i_times_g_multiplier",
+                      "i_times_g_shift", "cell_to_tanh_multiplier", "cell_to_tanh_shift",
+                      "output_multiplier", "output_shift"):
+                out.append(f"        {k}: {p[k]},")
+            out.append("    },")
             out.append(f"    sigmoid_lut: &{ident}_SIGMOID_LUT,")
             out.append(f"    tanh_lut: &{ident}_TANH_LUT,")
-            for k in ("f_times_c_multiplier", "f_times_c_shift", "i_times_g_multiplier",
-                      "i_times_g_shift"):
-                out.append(f"    {k}: {p[k]},")
             out.append(f"    cell_qmin: {cell_lo},")
             out.append(f"    cell_qmax: {cell_hi},")
-            out.append(f"    cell_to_tanh_multiplier: {p['cell_to_tanh_multiplier']},")
-            out.append(f"    cell_to_tanh_shift: {p['cell_to_tanh_shift']},")
             out.append(f"    tanh_cell_lut: &{ident}_TANH_LUT,")
-            out.append(f"    output_requantizer: Requantizer {{ multiplier: {p['output_multiplier']}, "
-                       f"shift: {p['output_shift']}, zero_point: {int(h_zp)}, qmin: -128, qmax: 127 }},")
+            out.append("    output_qmin: -128,")
+            out.append("    output_qmax: 127,")
             out.append("};")
             out.append("")
             lstm_info = {"ident": ident, "hid": hid, "cell_ty": cell_ty}
@@ -1258,10 +1259,10 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
             out.append(f"    requantizer: Requantizer {{ multiplier: {m}, shift: {s}, zero_point: {zp}, qmin: {qmin}, qmax: {qmax} }},")
             out.append("};")
             out.append("")
+            body.append(f"    let mut {nvar} = [0i8; {o}];")
+            body.append(f"    {ident}.forward({arg}, &mut {nvar});")
             if extra is not None:
-                body.append(f"    let {nvar} = {ident}.forward({arg}).map(|v| qrelu(v, {_ident(extra.name)}_ZERO_POINT));")
-            else:
-                body.append(f"    let {nvar} = {ident}.forward({arg});")
+                body.append(f"    let {nvar} = {nvar}.map(|v| qrelu(v, {_ident(extra.name)}_ZERO_POINT));")
             current = target
         elif kind == "conv":
             target = extra.name if extra is not None else layer.name
@@ -1349,7 +1350,8 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
                        f"in the same grid.")
             out.append(f"pub static {ident}: QGlobalAvgPool2D = QGlobalAvgPool2D {{ qmin: -128, qmax: 127 }};")
             out.append("")
-            body.append(f"    let {nvar} = {ident}.forward({arg});")
+            body.append(f"    let mut {nvar} = [0i8; {st['out'][1]}];")
+            body.append(f"    {ident}.forward({arg}, &mut {nvar});")
             current = layer.name
         elif kind == "flatten":
             body.append(f"    // `{layer.name}`: flatten `{current}` ({describe(st['in'])}) in NHWC order.")
@@ -1366,7 +1368,8 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
             out.append(f"pub static {ident}: QSoftmax = QSoftmax {{ input_multiplier: {m}, "
                        f"input_left_shift: {ls}, diff_min: {dmin} }};")
             out.append("")
-            body.append(f"    let {nvar} = {ident}.forward(&{var});")
+            body.append(f"    let mut {nvar} = [0i8; {st['out'][1]}];")
+            body.append(f"    {ident}.forward(&{var}, &mut {nvar});")
             current = layer.name
         else:
             in_scale, in_zp = ranges[current]
@@ -1406,7 +1409,7 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
         out.append(f"    let mut hidden = [{ident}_ZERO_POINT; {ident}_HIDDEN];")
         out.append(f"    let mut cell = [0{cell_ty}; {ident}_HIDDEN];")
         out.append("    for step in input {")
-        out.append(f"        {ident}.forward(step, &mut hidden, &mut cell);")
+        out.append(f"        {ident}.step(step, &mut hidden, &mut cell);")
         out.append("    }")
         out.append("    head(&hidden)" if body else "    hidden")
         out.append("}")

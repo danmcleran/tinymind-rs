@@ -372,7 +372,7 @@ fn adapt(
                 };
                 head.train_class(&h, shot_labels[j], rate, deltas);
             } else {
-                let logits = head.forward(&h);
+                let logits = head.feed_forward(&h);
                 let deltas = head.output_deltas(&logits, &one_hot(shot_labels[j]));
                 h_deltas = head.backward(&deltas);
             }

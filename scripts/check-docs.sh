@@ -139,6 +139,16 @@ for doc in README.md docs/index.md; do
   done
 done
 
+# 12b. What an importer writes fits the crate of the same version, so readers clone the tag
+#      of the version they are told to use. Between releases a page may describe `master`;
+#      it says so in a sentence with "Until the next release", which --release refuses.
+for doc in $(grep -l "git clone .*danmcleran/tinymind-rs" README.md docs/*.md starter/*/README.md); do
+  grep -q "Until the next release" "$doc" && continue
+  if grep "git clone .*danmcleran/tinymind-rs" "$doc" | grep -vq -- "--branch v$version "; then
+    fail "$doc: clone with '--branch v$version', the tag of the crate it names"
+  fi
+done
+
 # 13. The starter firmware's model and samples are the generated ones.
 python3 -I scripts/starter-files.py || fail "starter/nucleo-f411re/src is stale"
 
@@ -170,6 +180,11 @@ if [ -n "$release" ]; then
     grep -A1 '^name = "tinymind"$' "$lock" | grep -q "^version = \"$release\"$" \
       || fail "$lock does not pin tinymind $release (cargo update -p tinymind there)"
   done
+  # The tag's starter project must build with the tag's crate; its lockfile follows once
+  # the crate is published.
+  starter="$(sed -n 's/^tinymind = "\(.*\)"$/\1/p' starter/nucleo-f411re/Cargo.toml)"
+  [ "${starter%.*}" = "${release%.*}" ] \
+    || fail "starter/nucleo-f411re/Cargo.toml asks for tinymind $starter, not $release"
   for note in $(grep -l "Until the next release" README.md docs/*.md src/*.rs src/*/*.rs || true); do
     fail "$note still says 'Until the next release'"
   done

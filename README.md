@@ -35,7 +35,12 @@ tinymind = "0.8.0"
 ```
 
 The importers, the examples and the board project below are in this repository, not in
-the published crate: `git clone https://github.com/danmcleran/tinymind-rs`.
+the published crate: `git clone https://github.com/danmcleran/tinymind-rs`. What the
+importers write fits the crate of the same version.
+
+Until the next release, this page describes `master`, which is newer than the published
+crate. With a clone of it, use the crate from there too:
+`tinymind = { git = "https://github.com/danmcleran/tinymind-rs" }`.
 
 ### Run a model from TensorFlow Lite
 

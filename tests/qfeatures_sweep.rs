@@ -77,9 +77,8 @@ fn log_spaced<const EDGES: usize>(out: &mut String) {
             end = end * 3 + 1;
         }
         // One bin short of a bin per band: the C++ leaves it to the caller.
-        assert_eq!(
-            build_log_spaced_band_edges::<EDGES>(first as u16, (first + bands - 1) as u16),
-            None
+        assert!(
+            build_log_spaced_band_edges::<EDGES>(first as u16, (first + bands - 1) as u16).is_err()
         );
         first = first * 2 + 1;
     }

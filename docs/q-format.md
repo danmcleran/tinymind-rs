@@ -52,7 +52,16 @@ The port implements tinymind (C++)'s default policies, `TruncatePolicy` and `Wra
 | comparisons | On the raw integer |
 | `a.sqrt()` (trait `Sqrt`) | Floor of the exact root: integer Newton iteration on `raw << FRAC` in the wide type; 0 for zero and negative values |
 
-`Display` prints the raw integer, as the C++ `operator<<` does.
+Real numbers and the stored integer:
+
+| Function | Result |
+|---|---|
+| `QValue::from_f64(x)` | The value nearest to `x`, ties away from zero; the nearest end of the range for an `x` outside it, and 0 for a NaN |
+| `QValue::from_f64_trunc(x)` | The same, but truncated toward zero, as the C++ `ValueConverter` does |
+| `a.to_f64()` | The value as an `f64`, exactly |
+| `QValue::from_raw(n)`, `a.raw()` | From and to the stored integer: `Q8_8::from_raw(384)` is 1.5 |
+
+`Display` prints the value, `1.5` for that one: every digit, or as many as you ask for with `{:.3}`. The C++ `operator<<` prints the stored integer; `raw()` gives it.
 
 `QValueRoundUp<S, FRAC>` is the same type with tinymind (C++)'s `RoundUpPolicy`: only `*` differs, rounding the product to nearest, ties up.
 

@@ -210,7 +210,7 @@ fn dense_run<V: Vt, const IN: usize, const OUT: usize, L: HeadLoss<V>>(
         let result;
         if kind == 3 {
             let targets: [V; OUT] = core::array::from_fn(|_| rng.value(weight_units));
-            let logits = head.forward(&input);
+            let logits = head.feed_forward(&input);
             let deltas = head.output_deltas(&logits, &targets);
             input_deltas = head.backward(&deltas);
             head.update(&deltas, &input, rate);
@@ -405,7 +405,7 @@ fn head_sweep_matches_cpp() {
         out,
         "dense sum limit pred {} logits {:08x}",
         head.predict(&[l; 6]),
-        hash_values(&head.forward(&[l; 6]))
+        hash_values(&head.feed_forward(&[l; 6]))
     )
     .unwrap();
 

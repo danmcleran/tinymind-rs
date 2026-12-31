@@ -365,7 +365,8 @@ static void lstm(const char* name, const bool calibrated, const int trial)
         }
         cell.output_requantizer.multiplier = randMultiplier();
         cell.output_requantizer.shift = randShift(6, 8);
-        cell.output_requantizer.zero_point = randI8();
+        randI8(); // unused: the output is the hidden state, so it has that zero point
+        cell.output_requantizer.zero_point = cell.hidden_zero_point;
         cell.output_requantizer.qmin = randI8();
         cell.output_requantizer.qmax = randI8();
         if (draw(2) == 0)

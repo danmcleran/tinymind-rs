@@ -31,6 +31,13 @@ trait Value: Copy + Display {
     ) -> [Self; C];
 }
 
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
+    run(&mut output);
+    output
+}
+
 macro_rules! value {
     ($t:ident, $module:ident) => {
         impl Value for $t {
@@ -46,7 +53,7 @@ macro_rules! value {
                 (qmin, qmax): (Self, Self),
                 x: &[[[Self; C]; W]; H],
             ) -> [Self; C] {
-                $module::QGlobalAvgPool2D { qmin, qmax }.forward(x)
+                output(|y| $module::QGlobalAvgPool2D { qmin, qmax }.forward(x, y))
             }
         }
     };

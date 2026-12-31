@@ -38,7 +38,9 @@ sum_limit!(
         "let d: QDense<'_, N, 1> = QDense {
     weights: core::array::from_ref(&W), biases: None, input_zero_point: 127, requantizer: RQ,
 };
-assert_eq!(d.forward(&X), [127]);"
+let mut y = [0; 1];
+d.forward(&X, &mut y);
+assert_eq!(y, [127]);"
     )
 );
 sum_limit!(
@@ -47,7 +49,9 @@ sum_limit!(
         "let d: QDensePerChannel<'_, N, 1> = QDensePerChannel {
     weights: core::array::from_ref(&W), biases: None, input_zero_point: 127, requantizers: &[RQ],
 };
-assert_eq!(d.forward(&X), [127]);"
+let mut y = [0; 1];
+d.forward(&X, &mut y);
+assert_eq!(y, [127]);"
     )
 );
 // Four outputs take the four-rows-at-a-time path.
@@ -58,7 +62,9 @@ sum_limit!(
 let d: QDense<'_, N, 4> = QDense {
     weights: &W4, biases: None, input_zero_point: 127, requantizer: RQ,
 };
-assert_eq!(d.forward(&X), [127; 4]);"
+let mut y = [0; 4];
+d.forward(&X, &mut y);
+assert_eq!(y, [127; 4]);"
     )
 );
 sum_limit!(
@@ -190,7 +196,9 @@ sum_limit!(
         "let d: QDensePalettized<'_, N, 1, 1, PACKED> = QDensePalettized {
     weights, biases: None, input_zero_point: 127, requantizers: &[RQ],
 };
-assert_eq!(d.forward(&X), [127]);"
+let mut y = [0; 1];
+d.forward(&X, &mut y);
+assert_eq!(y, [127]);"
     )
 );
 sum_limit!(
@@ -229,16 +237,18 @@ lut[128..].fill(127);
 let cell: QLstmCell<'_, N, 1> = QLstmCell {
     input_weights: &WI, recurrent_weights: &[[[0]]; 4], biases: &[[0]; 4],
     input_zero_point: 127, hidden_zero_point: 0, cell_zero_point: 0,
+params: LstmParams {
     input_to_lut_multiplier: [1 << 30; 4], input_to_lut_shift: [0; 4],
     recurrent_to_lut_multiplier: [0; 4], recurrent_to_lut_shift: [0; 4],
-    sigmoid_lut: &lut, tanh_lut: &lut,
     f_times_c_multiplier: 1 << 30, f_times_c_shift: 0,
-    i_times_g_multiplier: 1 << 30, i_times_g_shift: 0, cell_qmin: -128, cell_qmax: 127,
-    cell_to_tanh_multiplier: 1 << 30, cell_to_tanh_shift: 0, tanh_cell_lut: &lut,
-    output_requantizer: RQ,
+    i_times_g_multiplier: 1 << 30, i_times_g_shift: 0,
+    cell_to_tanh_multiplier: 1 << 30, cell_to_tanh_shift: 0,
+    output_multiplier: RQ.multiplier, output_shift: RQ.shift,},
+    sigmoid_lut: &lut, tanh_lut: &lut, cell_qmin: -128, cell_qmax: 127, tanh_cell_lut: &lut,
+    output_qmin: -128, output_qmax: 127,
 };
 let (mut h, mut c) = ([0i8; 1], [0i8; 1]);
-cell.forward(&X, &mut h, &mut c);
+cell.step(&X, &mut h, &mut c);
 assert_eq!((h, c), ([127], [127]));"
     )
 );
@@ -251,14 +261,15 @@ lut[128..].fill(127);
 let cell: QGruCell<'_, N, 1> = QGruCell {
     input_weights: &WI, recurrent_weights: &[[[0]]; 3], biases: &[[0]; 3],
     input_zero_point: 127, hidden_zero_point: 0,
+params: GruParams {
     input_to_lut_multiplier: [1 << 30; 3], input_to_lut_shift: [0; 3],
-    recurrent_to_lut_multiplier: [0; 3], recurrent_to_lut_shift: [0; 3],
-    sigmoid_lut: &lut, tanh_lut: &lut, r_times_h_multiplier: 1 << 30, r_times_h_shift: 0,
+    recurrent_to_lut_multiplier: [0; 3], recurrent_to_lut_shift: [0; 3], r_times_h_multiplier: 1 << 30, r_times_h_shift: 0,
     one_minus_z_times_n_multiplier: 1 << 30, one_minus_z_times_n_shift: 0,
-    z_times_h_multiplier: 1 << 30, z_times_h_shift: 0, output_qmin: -128, output_qmax: 127,
+    z_times_h_multiplier: 1 << 30, z_times_h_shift: 0,},
+    sigmoid_lut: &lut, tanh_lut: &lut, output_qmin: -128, output_qmax: 127,
 };
 let mut h = [100i8; 1];
-cell.forward(&X, &mut h);
+cell.step(&X, &mut h);
 assert_eq!(h, [127]); // the update gate is open: the old state stays"
     )
 );
@@ -290,7 +301,7 @@ sum_limit!(
     feature_multiplier: 1 << 30, feature_shift: 0, output_multiplier: 1 << 30, output_shift: 0,
 };
 let (mut state, mut y) = ([[0i16; 1]; 1], [0i8; 1]);
-svdf.forward(&X, &mut state, &mut y);
+svdf.step(&X, &mut state, &mut y);
 assert_eq!((state, y), ([[32767]], [127]));"
     )
 );
@@ -359,7 +370,9 @@ static X: [i8; N] = [-128; N];
 let d: QDenseInt4<'_, N, 1, PACKED> = QDenseInt4 {
     weights: &W, biases: None, input_zero_point: 127, requantizers: &[RQ],
 };
-assert_eq!(d.forward(&X), [127]);\n```"
+let mut y = [0; 1];
+d.forward(&X, &mut y);
+assert_eq!(y, [127]);\n```"
         )
     };
 }

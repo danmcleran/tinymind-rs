@@ -125,8 +125,13 @@ pub static OUT_LUT: [i8; LUT_SIZE] = [
 
 /// Run the network on int8 inputs in the `INPUT` grid.
 pub fn forward(input: &[i8; NUM_INPUTS]) -> [i8; NUM_OUTPUTS] {
-    let x0 = FC1.forward(input).map(|v| qrelu(v, H1_ZERO_POINT));
-    let x1 = FC2.forward(&x0).map(|v| qrelu(v, H2_ZERO_POINT));
-    let x2 = FC3.forward(&x1);
-    x2.map(|v| apply_lut(v, &OUT_LUT))
+    let mut x0 = [0i8; 8];
+    FC1.forward(input, &mut x0);
+    let x0 = x0.map(|v| qrelu(v, H1_ZERO_POINT));
+    let mut x3 = [0i8; 4];
+    FC2.forward(&x0, &mut x3);
+    let x3 = x3.map(|v| qrelu(v, H2_ZERO_POINT));
+    let mut x6 = [0i8; 2];
+    FC3.forward(&x3, &mut x6);
+    x6.map(|v| apply_lut(v, &OUT_LUT))
 }

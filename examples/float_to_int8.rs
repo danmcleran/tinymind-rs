@@ -28,7 +28,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use tinymind::int8::calibration::{
-    DenseParams, RangeObserver, affine_params_asymmetric, build_dense, dequantize, quantize,
+    CalibrationError, DenseParams, RangeObserver, affine_params_asymmetric, build_dense,
+    dequantize, quantize,
 };
 use tinymind::rand::GlibcRand;
 use tinymind::{Dense, Linear, NeuralNetwork, Relu};
@@ -64,9 +65,11 @@ impl Int8Network {
     fn forward(&self, pixels: &[f32; PIXELS]) -> [i8; DIGITS] {
         let (scale, zero_point) = self.input_grid;
         let input = pixels.map(|x| quantize(x, scale, zero_point, -128, 127));
-        self.output
-            .layer()
-            .forward(&self.hidden.layer().forward(&input))
+        let mut hidden = [0; HIDDEN];
+        self.hidden.layer().forward(&input, &mut hidden);
+        let mut output = [0; DIGITS];
+        self.output.layer().forward(&hidden, &mut output);
+        output
     }
 }
 
@@ -90,7 +93,7 @@ fn train(images: &[Image]) -> Network {
 }
 
 /// Step 2: `None` if the training left a weight or an output that is not finite.
-fn to_int8(network: &mut Network, images: &[Image]) -> Option<Int8Network> {
+fn to_int8(network: &mut Network, images: &[Image]) -> Result<Int8Network, CalibrationError> {
     // The range of each tensor. The training images are enough: only the ranges
     // are taken from them, no labels.
     let (mut input, mut hidden, mut output) = (
@@ -113,7 +116,7 @@ fn to_int8(network: &mut Network, images: &[Image]) -> Option<Int8Network> {
     let hidden_layer = build_dense(&weights, &biases, input, hidden, hidden.1, 127)?;
     let (weights, biases) = (second.weights(), second.bias_weights());
     let output_layer = build_dense(&weights, &biases, hidden, output, -128, 127)?;
-    Some(Int8Network {
+    Ok(Int8Network {
         hidden: hidden_layer,
         output: output_layer,
         input_grid: input,
@@ -150,12 +153,18 @@ pub const OUTPUT_ZERO_POINT: i8 = {};
     );
     s = s + "\n" + &network.hidden.rust_source("HIDDEN");
     s = s + "\n" + &network.output.rust_source("OUTPUT");
-    s += "
+    s += &format!(
+        "
 /// Run the network.
-pub fn forward(input: &Input) -> Output {
-    OUTPUT.forward(&HIDDEN.forward(input))
-}
-";
+pub fn forward(input: &Input) -> Output {{
+    let mut hidden = [0; {HIDDEN}];
+    HIDDEN.forward(input, &mut hidden);
+    let mut output = [0; {DIGITS}];
+    OUTPUT.forward(&hidden, &mut output);
+    output
+}}
+"
+    );
     s
 }
 
@@ -190,8 +199,7 @@ pub fn run(out_dir: &Path, data_dir: &Path, stdout: &mut dyn Write) -> io::Resul
     )?;
 
     let mut float = train(&training);
-    let int8 = to_int8(&mut float, &training)
-        .ok_or_else(|| io::Error::other("the trained network has a value that is not finite"))?;
+    let int8 = to_int8(&mut float, &training)?;
 
     // Step 3: both networks on images that were used for nothing so far.
     let mut csv = String::from("digit,float_read,int8_read,float_output,int8_output\n");

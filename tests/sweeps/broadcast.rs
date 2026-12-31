@@ -134,7 +134,7 @@ macro_rules! add {
             $rng.fill(a.as_flattened_mut());
             let mut b = [0i8; $nb];
             $rng.fill(&mut b);
-            let mut y = [[0i8; $nb]; $n / $nb];
+            let mut y = [[0x55i8; $nb]; $n / $nb];
             layer.forward(&a, &b, &mut y);
             layer.forward_in_place(&mut a, &b);
             assert_eq!(a, y, "add {} {t}: in place", $name);
@@ -185,7 +185,7 @@ macro_rules! mul {
             $rng.fill(a.as_flattened_mut());
             let mut b = [0i8; $nb];
             $rng.fill(&mut b);
-            let mut y = [[0i8; $nb]; $n / $nb];
+            let mut y = [[0x55i8; $nb]; $n / $nb];
             layer.forward(&a, &b, &mut y);
             layer.forward_in_place(&mut a, &b);
             assert_eq!(a, y, "mul {} {t}: in place", $name);
@@ -249,7 +249,7 @@ pub fn report(out: &mut impl Write) {
         let c1 = rng.draw(2) == 0;
         let c2 = rng.draw(2) == 0;
         let c3 = rng.draw(2) == 0;
-        let mut y = [[[0i8; 9]; 6]; 1];
+        let mut y = [[[0x55i8; 9]; 6]; 1];
         slice!(rng, c0, &mut y, 6, 2, 0);
         slice!(rng, c1, &mut y, 6, 3, 2);
         slice!(rng, c2, &mut y, 6, 4, 5);

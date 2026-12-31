@@ -222,27 +222,32 @@ fn lstm_step<C: crate::int8::CellStorage + kani::Arbitrary + PartialOrd>() {
         input_zero_point: kani::any(),
         hidden_zero_point: kani::any(),
         cell_zero_point: kani::any(),
-        input_to_lut_multiplier: kani::any(),
-        input_to_lut_shift: kani::any(),
-        recurrent_to_lut_multiplier: kani::any(),
-        recurrent_to_lut_shift: kani::any(),
+        params: crate::int8::LstmParams {
+            input_to_lut_multiplier: kani::any(),
+            input_to_lut_shift: kani::any(),
+            recurrent_to_lut_multiplier: kani::any(),
+            recurrent_to_lut_shift: kani::any(),
+            f_times_c_multiplier: kani::any(),
+            f_times_c_shift: kani::any(),
+            i_times_g_multiplier: kani::any(),
+            i_times_g_shift: kani::any(),
+            cell_to_tanh_multiplier: kani::any(),
+            cell_to_tanh_shift: kani::any(),
+            output_multiplier: kani::any(),
+            output_shift: kani::any(),
+        },
         sigmoid_lut: &sigmoid,
         tanh_lut: &tanh,
-        f_times_c_multiplier: kani::any(),
-        f_times_c_shift: kani::any(),
-        i_times_g_multiplier: kani::any(),
-        i_times_g_shift: kani::any(),
         cell_qmin: kani::any(),
         cell_qmax: kani::any(),
-        cell_to_tanh_multiplier: kani::any(),
-        cell_to_tanh_shift: kani::any(),
         tanh_cell_lut: &tanh_cell,
-        output_requantizer: any_requantizer(),
+        output_qmin: kani::any(),
+        output_qmax: kani::any(),
     };
     let x: [i8; 1] = kani::any();
     let mut h: [i8; 2] = kani::any();
     let mut c: [C; 2] = kani::any();
-    cell.forward(&x, &mut h, &mut c);
+    cell.step(&x, &mut h, &mut c);
     if cell.cell_qmin <= cell.cell_qmax {
         assert!(
             c.iter()
@@ -279,24 +284,26 @@ fn gru_cell_never_panics() {
         biases: &biases,
         input_zero_point: kani::any(),
         hidden_zero_point: kani::any(),
-        input_to_lut_multiplier: kani::any(),
-        input_to_lut_shift: kani::any(),
-        recurrent_to_lut_multiplier: kani::any(),
-        recurrent_to_lut_shift: kani::any(),
+        params: crate::int8::GruParams {
+            input_to_lut_multiplier: kani::any(),
+            input_to_lut_shift: kani::any(),
+            recurrent_to_lut_multiplier: kani::any(),
+            recurrent_to_lut_shift: kani::any(),
+            r_times_h_multiplier: kani::any(),
+            r_times_h_shift: kani::any(),
+            one_minus_z_times_n_multiplier: kani::any(),
+            one_minus_z_times_n_shift: kani::any(),
+            z_times_h_multiplier: kani::any(),
+            z_times_h_shift: kani::any(),
+        },
         sigmoid_lut: &sigmoid,
         tanh_lut: &tanh,
-        r_times_h_multiplier: kani::any(),
-        r_times_h_shift: kani::any(),
-        one_minus_z_times_n_multiplier: kani::any(),
-        one_minus_z_times_n_shift: kani::any(),
-        z_times_h_multiplier: kani::any(),
-        z_times_h_shift: kani::any(),
         output_qmin: kani::any(),
         output_qmax: kani::any(),
     };
     let x: [i8; 1] = kani::any();
     let mut h: [i8; 2] = kani::any();
-    cell.forward(&x, &mut h);
+    cell.step(&x, &mut h);
     if cell.output_qmin <= cell.output_qmax {
         assert!(
             h.iter()
@@ -515,7 +522,7 @@ fn dense_never_panics() {
         },
     };
     let input: [i8; 3] = kani::any();
-    let _ = layer.forward(&input);
+    layer.forward(&input, &mut [0; 2]);
 }
 
 /// The per-channel dense layer never panics either.
@@ -546,7 +553,7 @@ fn dense_per_channel_never_panics() {
         requantizers: &requantizers,
     };
     let input: [i8; 3] = kani::any();
-    let _ = layer.forward(&input);
+    layer.forward(&input, &mut [0; 2]);
 }
 
 /// Four rows at a time give the four rows' dot products.
@@ -569,7 +576,15 @@ fn dense_four_rows_never_panics() {
     let biases: [i32; 5] = kani::any();
     let input: [i8; 16] = kani::any();
     let biases = if kani::any() { Some(&biases) } else { None };
-    let _ = dense_outputs::<true, 16, 5>(&input, &weights, biases, kani::any(), |_, acc| acc as i8);
+    let mut output = [0; 5];
+    dense_outputs::<true, 16, 5>(
+        &input,
+        &weights,
+        biases,
+        kani::any(),
+        |_, acc| acc as i8,
+        &mut output,
+    );
 }
 
 /// The softmax's exponential and reciprocal never panic, for any input,
@@ -589,7 +604,7 @@ fn softmax_never_panics() {
         diff_min: kani::any(),
     };
     let input: [i8; 2] = kani::any();
-    let _ = softmax.forward(&input);
+    softmax.forward(&input, &mut [0; 2]);
 }
 
 #[kani::proof]

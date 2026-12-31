@@ -173,19 +173,15 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
 
     // Affine grids of the int8 tensors. The ReLU output stays on h1's grid
     // (clamped at its zero point).
-    let (in_scale, in_zp) =
-        affine_params_asymmetric(o_in.min_value, o_in.max_value, -128, 127).expect("usable scales");
-    let (h1_scale, h1_zp) =
-        affine_params_asymmetric(o_h1.min_value, o_h1.max_value, -128, 127).expect("usable scales");
-    let (h2_scale, h2_zp) =
-        affine_params_asymmetric(o_h2.min_value, o_h2.max_value, -128, 127).expect("usable scales");
-    let (out_scale, out_zp) = affine_params_asymmetric(o_out.min_value, o_out.max_value, -128, 127)
-        .expect("usable scales");
+    let (in_scale, in_zp) = affine_params_asymmetric(o_in.min_value, o_in.max_value, -128, 127)?;
+    let (h1_scale, h1_zp) = affine_params_asymmetric(o_h1.min_value, o_h1.max_value, -128, 127)?;
+    let (h2_scale, h2_zp) = affine_params_asymmetric(o_h2.min_value, o_h2.max_value, -128, 127)?;
+    let (out_scale, out_zp) =
+        affine_params_asymmetric(o_out.min_value, o_out.max_value, -128, 127)?;
 
     // The two precision bridges, built on the host.
-    let to_q = build_affine_to_qvalue_int_params::<Q8_8>(h1_scale, h1_zp).expect("usable scales");
-    let to_i8 = build_qvalue_to_affine_int_params::<Q8_8>(h2_scale, h2_zp, -128, 127)
-        .expect("usable scales");
+    let to_q = build_affine_to_qvalue_int_params::<Q8_8>(h1_scale, h1_zp)?;
+    let to_i8 = build_qvalue_to_affine_int_params::<Q8_8>(h2_scale, h2_zp, -128, 127)?;
 
     // Symmetric int8 weights and i32 biases for the two int8 layers.
     let ws_front = weight_scale(w_front.as_flattened());
@@ -201,15 +197,13 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         weights: &qw_front,
         biases: Some(&qb_front),
         input_zero_point: in_zp as i8,
-        requantizer: build_requantizer(in_scale, ws_front, h1_scale, h1_zp, -128, 127)
-            .expect("usable scales"),
+        requantizer: build_requantizer(in_scale, ws_front, h1_scale, h1_zp, -128, 127)?,
     };
     let back = QDense {
         weights: &qw_back,
         biases: Some(&qb_back),
         input_zero_point: h2_zp as i8,
-        requantizer: build_requantizer(h2_scale, ws_back, out_scale, out_zp, -128, 127)
-            .expect("usable scales"),
+        requantizer: build_requantizer(h2_scale, ws_back, out_scale, out_zp, -128, 127)?,
     };
 
     // The mixed-precision forward pass.
@@ -217,13 +211,15 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
     let mut worst_err = 0.0f32;
     for (s, q_logits) in all_q_logits.iter_mut().enumerate() {
         let q_in = inputs[s].map(|v| quantize(v, in_scale, in_zp, -128, 127));
-        let q_h1 = front.forward(&q_in).map(|v| qrelu(v, h1_zp as i8));
+        let mut q_h1 = [0i8; E_HIDDEN];
+        front.forward(&q_in, &mut q_h1);
+        let q_h1 = q_h1.map(|v| qrelu(v, h1_zp as i8));
         let mut qf_h1 = [Q8_8::from_raw(0); E_HIDDEN];
         affine_to_qvalue_int_buffer(&q_h1, &mut qf_h1, &to_q);
         let qf_h2 = q_format_dense(&qf_h1, &qw_mid, &qb_mid);
         let mut q_h2 = [0i8; E_HIDDEN];
         qvalue_to_affine_int_buffer(&qf_h2, &mut q_h2, &to_i8);
-        *q_logits = back.forward(&q_h2);
+        back.forward(&q_h2, q_logits);
 
         let deq_logits = q_logits.map(|q| dequantize(q, out_scale, out_zp));
         let err = max_abs_diff(&deq_logits, &float_logits[s]);

@@ -22,6 +22,8 @@
 use core::fmt;
 use core::ops::{Add, AddAssign, Div, Mul, Sub};
 
+mod display;
+
 /// A signed fixed-point value stored in `S` (`i16` or `i32`) with `FRAC`
 /// fractional bits.
 ///
@@ -45,7 +47,7 @@ use core::ops::{Add, AddAssign, Div, Mul, Sub};
 /// ```compile_fail
 /// let one = tinymind::QValue::<i16, 15>::ONE;
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct QValue<S, const FRAC: u32>(S);
 
 /// [`QValue`] with tinymind (C++)'s `RoundUpPolicy`: the product of `*` is
@@ -67,7 +69,7 @@ pub struct QValue<S, const FRAC: u32>(S);
 /// assert_eq!((a * half).raw(), 2);
 /// assert_eq!((QValue::<i32, 20>::from_raw(3) * QValue::<i32, 20>::from_raw(1 << 19)).raw(), 1);
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct QValueRoundUp<S, const FRAC: u32>(S);
 
 /// A Q format with tinymind (C++)'s `MinMaxSaturatePolicy`: addition,
@@ -115,21 +117,46 @@ pub type Q16_16 = QValue<i32, 16>;
 /// Q8.8: 8 integer bits (including sign), 8 fractional bits, `i16` storage.
 pub type Q8_8 = QValue<i16, 8>;
 
-/// Prints the raw LSBs, matching the C++ `operator<<` (not the real value).
-impl<S: fmt::Display, const FRAC: u32> fmt::Display for QValue<S, FRAC> {
+/// Prints the value, not the stored integer: `Q8_8::from_raw(384)` prints `1.5`.
+///
+/// Every digit is printed, or as many as a precision asks for (31 at most), rounded as an
+/// `f64` is. This uses integers alone: on a Cortex-M it takes 2 to 3 KB of flash, less than
+/// 1 KB more than printing an `i32`, where printing an `f64` takes 16 to 18 KB.
+///
+/// ```
+/// use tinymind::Q8_8;
+///
+/// let x = Q8_8::from_f64(0.1); // the nearest value: 26 / 256
+/// assert_eq!(format!("{x} {x:.3} {}", x.raw()), "0.1015625 0.102 26");
+/// ```
+impl<S: Copy + Into<i64>, const FRAC: u32> fmt::Display for QValue<S, FRAC> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+        display::fmt_value(self.0.into(), FRAC, f)
     }
 }
 
-/// Prints the raw LSBs, as [`QValue`] does.
-impl<S: fmt::Display, const FRAC: u32> fmt::Display for QValueRoundUp<S, FRAC> {
+/// `QValue(1.5)`.
+impl<S: Copy + Into<i64>, const FRAC: u32> fmt::Debug for QValue<S, FRAC> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+        write!(f, "QValue({self})")
     }
 }
 
-/// Prints the inner value's raw LSBs, as [`QValue`] does.
+/// Prints the value, as [`QValue`] does.
+impl<S: Copy + Into<i64>, const FRAC: u32> fmt::Display for QValueRoundUp<S, FRAC> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display::fmt_value(self.0.into(), FRAC, f)
+    }
+}
+
+/// `QValueRoundUp(1.5)`.
+impl<S: Copy + Into<i64>, const FRAC: u32> fmt::Debug for QValueRoundUp<S, FRAC> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "QValueRoundUp({self})")
+    }
+}
+
+/// Prints the inner value.
 impl<Q: fmt::Display> fmt::Display for Saturating<Q> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&self.0, f)
@@ -161,6 +188,23 @@ pub trait Scalar:
     /// 1.0. Using it does not compile in a Q format that cannot represent 1.0
     /// (Q1.15, Q1.31).
     const ONE: Self;
+    /// The value nearest to `x`: ties go away from zero in the Q formats, to even in
+    /// `f32`. The Q formats give their nearest end for an `x` outside their range, and 0
+    /// for a NaN.
+    ///
+    /// ```
+    /// use tinymind::{Q8_8, Saturating, Scalar};
+    ///
+    /// fn mean<V: Scalar>(values: &[V; 2]) -> f64 {
+    ///     (values[0].to_f64() + values[1].to_f64()) / 2.0
+    /// }
+    /// assert_eq!(mean(&[f32::from_f64(1.0), f32::from_f64(2.0)]), 1.5);
+    /// assert_eq!(mean(&[Q8_8::from_f64(1.0), Q8_8::from_f64(2.0)]), 1.5);
+    /// assert_eq!(Saturating::<Q8_8>::from_f64(-0.5).to_f64(), -0.5);
+    /// ```
+    fn from_f64(x: f64) -> Self;
+    /// The value as an `f64`, which holds every one exactly.
+    fn to_f64(self) -> f64;
     /// `2^-n`. For `n = 0` in a Q format that cannot represent 1.0, the largest value.
     fn pow2_neg(n: u32) -> Self;
     /// Divide by a whole number (C++ `operator/=(int)`).
@@ -320,6 +364,14 @@ macro_rules! impl_fixed_float {
             const ZERO: Self = 0.0;
             const ONE: Self = 1.0;
 
+            fn from_f64(x: f64) -> Self {
+                x as $t
+            }
+
+            fn to_f64(self) -> f64 {
+                self.into()
+            }
+
             fn pow2_neg(n: u32) -> Self {
                 let mut x: $t = 1.0;
                 for _ in 0..n.min(1100) {
@@ -426,9 +478,31 @@ macro_rules! impl_qvalue {
                 f64::from(self.0) / f64::from(1u32 << FRAC)
             }
 
-            /// Truncating conversion from `f64` (C++
-            /// `ValueConverter<double, QValue>`). Out-of-range input saturates,
-            /// and a NaN gives 0.
+            /// The value of this format nearest to `x`, ties away from zero. Input outside
+            /// the format's range saturates, and a NaN gives 0.
+            ///
+            /// ```
+            /// use tinymind::Q8_8;
+            ///
+            /// assert_eq!(Q8_8::from_f64(0.1).raw(), 26); // 25.6 / 256
+            /// assert_eq!(Q8_8::from_f64_trunc(0.1).raw(), 25);
+            /// ```
+            pub fn from_f64(x: f64) -> Self {
+                let scaled = x * f64::from(1u32 << FRAC);
+                // The cast cuts the fraction off, which is exact for a value this small.
+                let whole = scaled as $s;
+                let fraction = scaled - f64::from(whole);
+                Self::from_raw(if fraction >= 0.5 {
+                    whole.saturating_add(1)
+                } else if fraction <= -0.5 {
+                    whole.saturating_sub(1)
+                } else {
+                    whole
+                })
+            }
+
+            /// [`from_f64`](Self::from_f64) truncated toward zero instead of rounded: what
+            /// tinymind (C++)'s `ValueConverter<double, QValue>` gives.
             pub fn from_f64_trunc(x: f64) -> Self {
                 Self::from_raw((x * f64::from(1u32 << FRAC)) as $s)
             }
@@ -871,6 +945,14 @@ macro_rules! impl_qvalue {
         impl<const FRAC: u32> Scalar for Saturating<$name<$s, FRAC>> {
             const ZERO: Self = Self::ZERO;
             const ONE: Self = Self::ONE;
+            fn from_f64(x: f64) -> Self {
+                Saturating(<$name<$s, FRAC>>::from_f64(x))
+            }
+
+            fn to_f64(self) -> f64 {
+                self.0.to_f64()
+            }
+
             fn pow2_neg(n: u32) -> Self {
                 Saturating($name::<$s, FRAC>::pow2_neg(n))
             }
@@ -932,6 +1014,15 @@ macro_rules! impl_qvalue {
         impl<const FRAC: u32> Scalar for $name<$s, FRAC> {
             const ZERO: Self = Self::ZERO;
             const ONE: Self = Self::ONE;
+            fn from_f64(x: f64) -> Self {
+                // The method of the type, not this one.
+                <$name<$s, FRAC>>::from_f64(x)
+            }
+
+            fn to_f64(self) -> f64 {
+                <$name<$s, FRAC>>::to_f64(self)
+            }
+
             fn pow2_neg(n: u32) -> Self {
                 Self::pow2_neg(n)
             }

@@ -4,7 +4,7 @@
 //! does), so a match proves every weight of every step is bit-exact with the
 //! C++ and host runs.
 
-use core::fmt::{self, Display, Write};
+use core::fmt::{self, Write};
 use core::hint::black_box;
 
 use tinymind::rand::GlibcRand;
@@ -36,13 +36,18 @@ pub const Q8_EXPECT: Expect = Expect {
 };
 
 /// What the example needs from a format (examples/common/xor_driver.rs).
-pub trait Format: Scalar + Display {
+pub trait Format: Scalar {
+    /// The stored integer: the C++ prints values as that.
+    fn raw(self) -> i32;
     fn from_int(n: i32) -> Self;
     fn within_zero_tolerance(self) -> bool;
     fn random_weight(rand: i32) -> Self;
 }
 
 impl Format for Q16_16 {
+    fn raw(self) -> i32 {
+        Q16_16::raw(self).into()
+    }
     fn from_int(n: i32) -> Self {
         Q16_16::from_int(n)
     }
@@ -56,6 +61,9 @@ impl Format for Q16_16 {
 }
 
 impl Format for Q8_8 {
+    fn raw(self) -> i32 {
+        Q8_8::raw(self).into()
+    }
     fn from_int(n: i32) -> Self {
         Q8_8::from_int(n)
     }
@@ -124,21 +132,27 @@ where
         if let Some(w) = line.as_deref_mut() {
             for row in nn.input_weights() {
                 for v in row {
-                    let _ = write!(w, "{v},");
+                    let _ = write!(w, "{},", v.raw());
                 }
             }
             for v in nn.input_bias_weights() {
-                let _ = write!(w, "{v},");
+                let _ = write!(w, "{},", v.raw());
             }
             for row in nn.hidden_weights() {
                 for v in row {
-                    let _ = write!(w, "{v},");
+                    let _ = write!(w, "{},", v.raw());
                 }
             }
             for v in nn.hidden_bias_weights() {
-                let _ = write!(w, "{v},");
+                let _ = write!(w, "{},", v.raw());
             }
-            let _ = writeln!(w, "{},{},{}", target[0], nn.learned_values()[0], error);
+            let _ = writeln!(
+                w,
+                "{},{},{}",
+                target[0].raw(),
+                nn.learned_values()[0].raw(),
+                error.raw()
+            );
         }
     }
     nn

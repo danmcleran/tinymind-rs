@@ -160,6 +160,7 @@ cargo test --all-features           # unit tests + golden tests against the C++ 
 cargo clippy --all-targets --all-features -- -D warnings
 cargo fmt --check
 PYTHON=<python with numpy> scripts/compare-with-cpp.sh   # all C++ comparisons; the importer checks need numpy, scikit-learn, xgboost, lightgbm (CI pins them; here: a venv)
+PYTHON=<same python> scripts/regenerate-models.sh   # rewrites every committed module that an importer writes, after a change of an importer
 python3 -I scripts/extract-luts.py  # regenerates src/lut.rs from ../tinymind's lookupTables.cpp
 CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true cargo test --release --test qformat_oracle -- --ignored  # every Q8.8 pair, four policy pairs (~70 s)
 scripts/upstream-changes.sh         # tinymind commits since TINYMIND_REF touching ported sources
@@ -328,7 +329,8 @@ Bit-exactness against the C++ is the acceptance test. These details all matter:
    byte-identical output, so the goldens did not change.
 5. **Random-draw count.** C++ output neurons own one unused connection whose
    initialisation consumes a `rand()` draw. `Neuron<V, 1>` keeps it so later draws line up.
-6. **Printing.** `QValue` `Display` prints raw LSBs (like C++ `operator<<`). Doubles use
+6. **Printing.** The C++ `operator<<` prints a `QValue` as its raw LSBs: print `.raw()`
+   (`Display` prints the real value since 0.9.0). Doubles use
    `fmt_g` (printf `%g`, precision 6), not Rust's `{}`; `std::fixed` +
    `setprecision(n)` is `fmt_fixed` (Rust `{:.n}` rounds the same). Both live in
    `examples/common/cppfmt.rs`. Get expected strings from a compiled C/C++ program,
@@ -377,8 +379,9 @@ A project users copy, so it depends on the published crate and nothing outside
 its directory. `src/model.rs` and `src/samples.rs` are generated
 (`scripts/starter-files.py --write`; `check-docs.sh` checks them), and so is
 `examples/float_to_int8/model.rs`, the second program's network. CI builds it
-on the published crate and on this tree. After a release that breaks the API
-(a minor bump before 1.0), move its `tinymind` version and lockfile. To run it on Dan's board:
+on this tree, and on the published crate unless `CHANGELOG.md` has a breaking
+change after the version it asks for. A release that breaks the API (a minor
+bump before 1.0) moves its `tinymind` version, and the PR after it the lockfile. To run it on Dan's board:
 `STLINK=0667FF3833584B3043112826 cargo run --release` there; its README and
 docs/starter.md quote the output, times included.
 

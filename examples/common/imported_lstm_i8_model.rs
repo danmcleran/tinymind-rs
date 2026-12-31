@@ -10,7 +10,7 @@
 // Not every program uses every constant.
 #![allow(dead_code)]
 
-use tinymind::int8::{LUT_SIZE, QDense, QLstmCell, Requantizer, apply_lut, qrelu};
+use tinymind::int8::{LUT_SIZE, LstmParams, QDense, QLstmCell, Requantizer, apply_lut, qrelu};
 
 /// Steps in the input sequence.
 pub const SEQUENCE_LENGTH: usize = 10;
@@ -140,28 +140,27 @@ pub static LSTM1: QLstmCell<'static, 2, 5, i8> = QLstmCell {
     input_zero_point: -1,
     hidden_zero_point: 0,
     cell_zero_point: 0,
-    input_to_lut_multiplier: [1077952640, 1077952640, 1077952640, 1886417120],
-    input_to_lut_shift: [9, 9, 9, 10],
-    recurrent_to_lut_multiplier: [1700912512, 1700912512, 1700912512, 1700912512],
-    recurrent_to_lut_shift: [11, 11, 11, 11],
+    params: LstmParams {
+        input_to_lut_multiplier: [1077952640, 1077952640, 1077952640, 1886417120],
+        input_to_lut_shift: [9, 9, 9, 10],
+        recurrent_to_lut_multiplier: [1700912512, 1700912512, 1700912512, 1700912512],
+        recurrent_to_lut_shift: [11, 11, 11, 11],
+        f_times_c_multiplier: 1073741824,
+        f_times_c_shift: 7,
+        i_times_g_multiplier: 1468642639,
+        i_times_g_shift: 9,
+        cell_to_tanh_multiplier: 1557784419,
+        cell_to_tanh_shift: 1,
+        output_multiplier: 1355650566,
+        output_shift: 7,
+    },
     sigmoid_lut: &LSTM1_SIGMOID_LUT,
     tanh_lut: &LSTM1_TANH_LUT,
-    f_times_c_multiplier: 1073741824,
-    f_times_c_shift: 7,
-    i_times_g_multiplier: 1468642639,
-    i_times_g_shift: 9,
     cell_qmin: -128,
     cell_qmax: 127,
-    cell_to_tanh_multiplier: 1557784419,
-    cell_to_tanh_shift: 1,
     tanh_cell_lut: &LSTM1_TANH_LUT,
-    output_requantizer: Requantizer {
-        multiplier: 1355650566,
-        shift: 7,
-        zero_point: 0,
-        qmin: -128,
-        qmax: 127,
-    },
+    output_qmin: -128,
+    output_qmax: 127,
 };
 
 /// `fc1` int8 weights, `[output][input]` (weight scale 0.007874016).
@@ -225,9 +224,12 @@ pub static OUT_LUT: [i8; LUT_SIZE] = [
 
 /// The network after `LSTM1` on one of its hidden states (int8, `LSTM1` grid).
 pub fn head(input: &[i8; LSTM1_HIDDEN]) -> [i8; NUM_OUTPUTS] {
-    let x0 = FC1.forward(input).map(|v| qrelu(v, RELU1_ZERO_POINT));
-    let x1 = FC2.forward(&x0);
-    x1.map(|v| apply_lut(v, &OUT_LUT))
+    let mut x0 = [0i8; 6];
+    FC1.forward(input, &mut x0);
+    let x0 = x0.map(|v| qrelu(v, RELU1_ZERO_POINT));
+    let mut x3 = [0i8; 1];
+    FC2.forward(&x0, &mut x3);
+    x3.map(|v| apply_lut(v, &OUT_LUT))
 }
 
 /// Run the network on an int8 sequence in the `INPUT` grid, from zero state.
@@ -235,7 +237,7 @@ pub fn forward(input: &Input) -> [i8; NUM_OUTPUTS] {
     let mut hidden = [LSTM1_ZERO_POINT; LSTM1_HIDDEN];
     let mut cell = [0i8; LSTM1_HIDDEN];
     for step in input {
-        LSTM1.forward(step, &mut hidden, &mut cell);
+        LSTM1.step(step, &mut hidden, &mut cell);
     }
     head(&hidden)
 }

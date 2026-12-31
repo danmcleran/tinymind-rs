@@ -38,33 +38,26 @@ type Trained = ElmanNetwork<f64, Tanh, Sigmoid, NUM_FEATURES, HIDDEN_NEURONS, NU
 type Deployed<V> = InferenceElman<V, Tanh, Sigmoid, NUM_FEATURES, HIDDEN_NEURONS, NUM_CLASSES>;
 type Confusion = [[u32; NUM_CLASSES]; NUM_CLASSES];
 
-/// The C++ `ValueIO`: `f64` to a network's value type and back.
+/// The C++ `ValueIO`: `f64` to a network's value type.
 trait Value: Scalar {
     /// `v`, rounded to nearest (ties away from zero) and saturated, and
     /// whether it was out of range.
-    fn from_f64(v: f64) -> (Self, bool);
-    fn to_f64(self) -> f64;
+    fn from_real(v: f64) -> (Self, bool);
 }
 
 impl Value for f64 {
-    fn from_f64(v: f64) -> (Self, bool) {
+    fn from_real(v: f64) -> (Self, bool) {
         (v, false)
-    }
-    fn to_f64(self) -> f64 {
-        self
     }
 }
 
 macro_rules! impl_value {
     ($q:ty, $storage:ty, $one:expr) => {
         impl Value for $q {
-            fn from_f64(v: f64) -> (Self, bool) {
+            fn from_real(v: f64) -> (Self, bool) {
                 let raw = (v * $one).round();
                 let clipped = raw > f64::from(<$storage>::MAX) || raw < f64::from(<$storage>::MIN);
                 (Self::from_raw(raw as $storage), clipped) // `as` saturates
-            }
-            fn to_f64(self) -> f64 {
-                f64::from(self.raw()) / $one
             }
         }
     };
@@ -199,7 +192,7 @@ fn train(
 fn convert<V: Value>(net: &Deployed<f64>) -> (Deployed<V>, usize) {
     let mut clipped = 0;
     let mut value = |w: f64| {
-        let (v, out_of_range) = V::from_f64(w);
+        let (v, out_of_range) = V::from_real(w);
         clipped += usize::from(out_of_range);
         v
     };
@@ -226,7 +219,7 @@ where
         let mut state = [V::ZERO; HIDDEN_NEURONS];
         let mut scores = [0.0; NUM_CLASSES];
         for frame in &utterance.frames {
-            let output = net.feed_forward(&frame.map(|x| V::from_f64(x).0), &mut state);
+            let output = net.feed_forward(&frame.map(|x| V::from_real(x).0), &mut state);
             for (score, y) in scores.iter_mut().zip(output) {
                 *score += y.to_f64();
             }
@@ -348,7 +341,7 @@ mod tests {
     #[test]
     fn conversions_round_and_saturate() {
         let q8 = |raw: f64| {
-            let (q, clipped) = Q8::from_f64(raw / 256.0);
+            let (q, clipped) = Q8::from_real(raw / 256.0);
             (q.raw(), clipped)
         };
         assert_eq!(q8(1.25), (1, false));
@@ -359,8 +352,8 @@ mod tests {
         assert_eq!(q8(32767.5), (32767, true));
         assert_eq!(q8(-32768.25), (-32768, false));
         assert_eq!(q8(-32768.5), (-32768, true));
-        assert_eq!(Q8::from_f64(-0.75).0.to_f64(), -0.75);
-        assert_eq!(Q16::from_f64(2.5 / 65536.0).0.raw(), 3);
-        assert_eq!(Q16::from_f64(40000.0), (Q16::from_raw(i32::MAX), true));
+        assert_eq!(Q8::from_real(-0.75).0.to_f64(), -0.75);
+        assert_eq!(Q16::from_real(2.5 / 65536.0).0.raw(), 3);
+        assert_eq!(Q16::from_real(40000.0), (Q16::from_raw(i32::MAX), true));
     }
 }

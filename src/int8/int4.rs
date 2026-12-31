@@ -116,7 +116,9 @@ fn dot_int4<const P: usize>(x: &[i8], packed: &[u8; P], first: usize, zp: i32) -
 /// let dense: QDenseInt4<'_, 3, 2, 3> =
 ///     QDenseInt4 { weights: &WEIGHTS, biases: None, input_zero_point: 0, requantizers: &[RQ; 2] };
 /// // [1 - 4 + 9, -8 + 14 + 0] = [6, 6], times 2^30 / 2^31 * 2^-1 = 1/4: 1.5 rounds to 2.
-/// assert_eq!(dense.forward(&[1, 2, 3]), [2, 2]);
+/// let mut output = [0; 2];
+/// dense.forward(&[1, 2, 3], &mut output);
+/// assert_eq!(output, [2, 2]);
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QDenseInt4<'a, const IN: usize, const OUT: usize, const PACKED: usize> {
@@ -132,7 +134,7 @@ pub struct QDenseInt4<'a, const IN: usize, const OUT: usize, const PACKED: usize
 
 impl<const IN: usize, const OUT: usize, const PACKED: usize> QDenseInt4<'_, IN, OUT, PACKED> {
     /// One forward pass.
-    pub fn forward(&self, input: &[i8; IN]) -> [i8; OUT] {
+    pub fn forward(&self, input: &[i8; IN], output: &mut [i8; OUT]) {
         const {
             assert!(IN > 0 && OUT > 0, "at least one input and one output");
             assert!(IN < 1 << 20, "too many inputs for an i32 row sum");
@@ -142,12 +144,10 @@ impl<const IN: usize, const OUT: usize, const PACKED: usize> QDenseInt4<'_, IN, 
             );
         };
         let zp = i32::from(self.input_zero_point);
-        let mut out = [0i8; OUT];
-        for (o, (y, rq)) in out.iter_mut().zip(self.requantizers).enumerate() {
+        for (o, (y, rq)) in output.iter_mut().zip(self.requantizers).enumerate() {
             let bias = self.biases.and_then(|b| b.get(o)).copied().unwrap_or(0);
             *y = rq.apply(bias.saturating_add(dot_int4(input, self.weights, o * IN, zp)));
         }
-        out
     }
 }
 

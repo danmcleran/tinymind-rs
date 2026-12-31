@@ -83,8 +83,8 @@ a. **Mechanical:** `scripts/check-docs.sh` prints `check-docs: ok`. It checks
 b. **Judgment checklist.** For each change in Step 1, confirm README.md,
    src/lib.rs and the site say what the code does:
    - **README.md:** Status paragraph (what is ported, hardware), Use it, Quick
-     start and the example paragraph, "What is ported" table, "How equivalence
-     is proven".
+     start and the example paragraph, "How equivalence is proven"; the table of
+     types and files is in docs/ported.md.
    - **Crate docs:** `src/lib.rs` scope paragraph, the module docs of every
      changed module, rustdoc examples still the best entry point.
    - **Site:** `docs/index.md` (buttons, "What it is", Status table, quick
@@ -117,6 +117,12 @@ On a branch `release-X.Y.Z`:
 - `Cargo.toml` `version = "X.Y.Z"`, and the dependency lines in README.md
   ("Use it") and docs/index.md to `tinymind = "X.Y.Z"` (the minimum version
   with everything the docs describe; `check-docs.sh` fails until they match)
+- `git clone` lines: `--branch vX.Y.Z` in place of each "Until the next release" note
+  (README.md, docs/index.md, docs/import.md, docs/float-to-int8.md) and in the starter's
+  two; `check-docs.sh --release` fails until none is left
+- The starter's `Cargo.toml` to X.Y.Z after a breaking change; leave its lockfile (the
+  version is not on crates.io yet). After publishing, a small PR runs
+  `cargo update -p tinymind` there, and CI then builds it on the published crate
 - CHANGELOG: move `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`,
   leave `[Unreleased]` empty, update the comparison links at the bottom
 - `cargo update -p tinymind` in `.`, `ci/panic-never`, `ci/fuzz-diff` and `bench`

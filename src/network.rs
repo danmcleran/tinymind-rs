@@ -316,7 +316,7 @@ impl<V, A, const IN: usize, const OUT: usize> InferenceDense<V, A, IN, OUT> {
 impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> InferenceDense<V, A, IN, OUT> {
     /// `out[o] = A(1 * bias[o] + (0 + in[0] * w[0][o] + in[1] * w[1][o] + ...))`,
     /// the C++ sum order, as [`Dense`] computes it.
-    pub fn forward(&self, input: &[V; IN]) -> [V; OUT] {
+    pub fn feed_forward(&self, input: &[V; IN]) -> [V; OUT] {
         let mut out = [V::ZERO; OUT];
         for (o, y) in out.iter_mut().enumerate() {
             let mut sum = V::ONE * self.bias_weights[o];
@@ -496,8 +496,8 @@ macro_rules! impl_layers {
             type Outputs = [V; $dn];
 
             fn feed_forward(&self, inputs: &[V; $d0]) -> [V; $dn] {
-                let x = self.$first.forward(inputs);
-                $(let x = self.$next.forward(&x);)*
+                let x = self.$first.feed_forward(inputs);
+                $(let x = self.$next.feed_forward(&x);)*
                 x
             }
         }

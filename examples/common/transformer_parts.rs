@@ -267,7 +267,7 @@ pub fn sym_scale(o: &RangeObserver) -> f32 {
 
 /// The asymmetric int8 grid of an observed range.
 pub fn grid(o: &RangeObserver) -> Grid {
-    affine_params_asymmetric(o.min_value, o.max_value, -128, 127).expect("usable scales")
+    affine_params_asymmetric(o.min_value, o.max_value, -128, 127).unwrap()
 }
 
 /// Quantize a flat buffer onto a grid (C++ `quantizeBuffer`).
@@ -306,8 +306,7 @@ impl<const E: usize> LayerNormTables<E> {
 
     /// The layer from an input grid's scale to `out`.
     pub fn layer<const S: usize>(&self, input_scale: f32, out: Grid) -> QLayerNorm1D<'_, S, E> {
-        let (output_multiplier, output_shift) =
-            build_layer_norm_output_params(out.0).expect("usable scales");
+        let (output_multiplier, output_shift) = build_layer_norm_output_params(out.0).unwrap();
         QLayerNorm1D {
             gamma: &self.gamma,
             beta: &self.beta,

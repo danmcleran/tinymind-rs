@@ -95,7 +95,7 @@ pub fn report(out: &mut impl Write, cal: &mut impl Calibrate) {
             *v = (j as i32 - 128) as i8;
         }
         let mut h = 0x811C_9DC5;
-        let mut y = [0i8; 256];
+        let mut y = [0x55i8; 256];
         for i in 0..256 {
             add.forward(&[(i - 128) as i8; 256], &b, &mut y);
             h = fnv(h, &y);
@@ -147,7 +147,7 @@ pub fn report(out: &mut impl Write, cal: &mut impl Calibrate) {
             a[i] = rng.i8();
             b[i] = rng.i8();
         }
-        let mut y = [0i8; 256];
+        let mut y = [0x55i8; 256];
         add.forward(&a, &b, &mut y);
         print(out, "direct", k, &add, fnv(0x811C_9DC5, &y));
         // Below 256 elements the layer rescales element by element instead of
@@ -196,7 +196,7 @@ pub fn report(out: &mut impl Write, cal: &mut impl Calibrate) {
             a[i] = rng.i8();
             b[i] = rng.i8();
         }
-        let mut y = [0i8; 256];
+        let mut y = [0x55i8; 256];
         add.forward(&a, &b, &mut y);
         print(out, "saturating", k, &add, fnv(0x811C_9DC5, &y));
     }

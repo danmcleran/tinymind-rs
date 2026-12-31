@@ -18,6 +18,13 @@ use tinymind::int8::{
     QPointwiseConv2DPerChannel, Requantizer,
 };
 
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
+    run(&mut output);
+    output
+}
+
 fn requantizer(r: &mut Reader, mode: Mode) -> Requantizer {
     let m = r.u32();
     let s = r.u8();
@@ -100,7 +107,7 @@ macro_rules! conv {
                 input_zero_point: zp,
                 $field: conv!(@rq $field, rqs),
             };
-            let mut y = [[[0i8; $f]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y = [[[0x55i8; $f]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -131,7 +138,8 @@ macro_rules! depthwise {
                     input_zero_point: zp,
                     requantizers: &rqs,
                 };
-            let mut y = [[[0i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y =
+                [[[0x55i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -154,7 +162,7 @@ macro_rules! pointwise {
                 input_zero_point: zp,
                 $field: conv!(@rq $field, rqs),
             };
-            let mut y = [[[0i8; $f]; $w]; $h];
+            let mut y = [[[0x55i8; $f]; $w]; $h];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -177,7 +185,7 @@ macro_rules! dense {
                 input_zero_point: zp,
                 $field: conv!(@rq $field, rqs),
             };
-            emit(d, &layer.forward(&x));
+            emit(d, &output(|y| layer.forward(&x, y)));
         }
     };
 }
@@ -219,7 +227,7 @@ macro_rules! general {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            let mut y = [[[0i8; $f]; out($w, $pl + $pr, $dw * ($kw - 1) + 1, $sw)];
+            let mut y = [[[0x55i8; $f]; out($w, $pl + $pr, $dw * ($kw - 1) + 1, $sw)];
                 out($h, $pt + $pb, $dh * ($kh - 1) + 1, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
@@ -250,7 +258,7 @@ macro_rules! transpose {
                     input_zero_point: zp,
                     requantizers: &rqs,
                 };
-            let mut y = [[[0i8; $f]; $ow]; $oh];
+            let mut y = [[[0x55i8; $f]; $ow]; $oh];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -263,7 +271,8 @@ macro_rules! max_pool {
         |r, _, _, d| {
             let mut x = [[[0i8; $c]; $w]; $h];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $c]; out($w, $pl + $pr, $pw, $sw)]; out($h, $pt + $pb, $ph, $sh)];
+            let mut y =
+                [[[0x55i8; $c]; out($w, $pl + $pr, $pw, $sw)]; out($h, $pt + $pb, $ph, $sh)];
             QMaxPool2D::<$ph, $pw, $sh, $sw, $pt, $pb, $pl, $pr>.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -278,7 +287,8 @@ macro_rules! avg_pool {
             let qmax = r.i8();
             let mut x = [[[0i8; $c]; $w]; $h];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0i8; $c]; out($w, $pl + $pr, $pw, $sw)]; out($h, $pt + $pb, $ph, $sh)];
+            let mut y =
+                [[[0x55i8; $c]; out($w, $pl + $pr, $pw, $sw)]; out($h, $pt + $pb, $ph, $sh)];
             let layer: QAvgPool2D<$ph, $pw, $sh, $sw, $pt, $pb, $pl, $pr> =
                 QAvgPool2D { qmin, qmax };
             layer.forward(&x, &mut y);
@@ -294,7 +304,10 @@ macro_rules! global_avg_pool {
             let qmax = r.i8();
             let mut x = [[[0i8; $c]; $w]; $h];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            emit(d, &QGlobalAvgPool2D { qmin, qmax }.forward(&x));
+            emit(
+                d,
+                &output(|y| QGlobalAvgPool2D { qmin, qmax }.forward(&x, y)),
+            );
         }
     };
 }

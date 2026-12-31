@@ -482,15 +482,17 @@ impl QGlobalAvgPool2D {
     pub fn forward<const H: usize, const W: usize, const C: usize>(
         &self,
         input: &[[[i8; C]; W]; H],
-    ) -> [i8; C] {
-        Self::average(input, (self.qmin, self.qmax))
+        output: &mut [i8; C],
+    ) {
+        Self::average(input, output, (self.qmin, self.qmax));
     }
 
     /// The pass, for the int16 pool too: `range` is the lowest and the highest output.
     pub(crate) fn average<T: PoolValue, const H: usize, const W: usize, const C: usize>(
         input: &[[[T; C]; W]; H],
+        output: &mut [T; C],
         range: (T, T),
-    ) -> [T; C] {
+    ) {
         const {
             assert!(
                 H > 0 && W > 0 && C > 0,
@@ -498,16 +500,14 @@ impl QGlobalAvgPool2D {
             )
         };
         if const { !averages_in_32_bits(H, H, W, W, T::MAX_TAPS) } {
-            let mut output = [T::LOWEST; C];
             for (c, out) in output.iter_mut().enumerate() {
                 *out = T::saturate(wide_mean(input, (0, W), c), range);
             }
-            return output;
+            return;
         }
         let area = const { H.wrapping_mul(W) as i32 };
         // Channel by channel, as the C++ runs it, so no per-channel sums are
         // kept on the stack.
-        let mut output = [T::LOWEST; C];
         for (c, out) in output.iter_mut().enumerate() {
             let sum = input
                 .iter()
@@ -516,6 +516,5 @@ impl QGlobalAvgPool2D {
                 .fold(0i32, |sum, &x| sum.wrapping_add(x.into()));
             *out = T::saturate(rounded_divide(sum, area), range);
         }
-        output
     }
 }

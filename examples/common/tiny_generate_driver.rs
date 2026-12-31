@@ -210,9 +210,8 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         float_step(&w, &mut kv, token, pos, &mut obs)
     });
 
-    let relu_grid = |o: &RangeObserver| {
-        affine_params_asymmetric(0.0, o.max_value, -128, 127).expect("usable scales")
-    };
+    let relu_grid =
+        |o: &RangeObserver| affine_params_asymmetric(0.0, o.max_value, -128, 127).unwrap();
     // The embedding and positional tables share the input grid.
     let p_x = grid(&obs.x);
     let (p_ln1, p_q, p_k, p_v, p_kv) = (
@@ -245,7 +244,7 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
     let zero_attn = [[0i32; E]; 3];
     let (zero_f, zero_e, zero_v) = ([0i32; F], [0i32; E], [0i32; VOCAB]);
 
-    let q_posadd = build_add(p_x, p_x, p_x, -128, 127).expect("usable scales");
+    let q_posadd = build_add(p_x, p_x, p_x, -128, 127)?;
     let ln1_t = LayerNormTables::<E>::new(&w.gamma, &w.zeros[..E], p_ln1.0);
     let ln2_t = LayerNormTables::<E>::new(&w.gamma, &w.zeros[..E], p_ln2.0);
     let q_ln1 = ln1_t.layer::<1>(p_x.0, p_ln1);
@@ -258,39 +257,31 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         k_zero_point: p_k.1 as i8,
         v_zero_point: p_v.1 as i8,
         kv_zero_point: p_kv.1 as i8,
-        q_requantizer: build_requantizer(p_ln1.0, wq, p_q.0, p_q.1, p_q.1, 127)
-            .expect("usable scales"),
-        k_requantizer: build_requantizer(p_ln1.0, wk, p_k.0, p_k.1, p_k.1, 127)
-            .expect("usable scales"),
-        v_requantizer: build_requantizer(p_ln1.0, wv, p_v.0, p_v.1, -128, 127)
-            .expect("usable scales"),
-        kv_requantizer: build_requantizer(p_k.0, p_v.0, p_kv.0, p_kv.1, -128, 127)
-            .expect("usable scales"),
-        output_requantizer: build_requantizer(p_q.0, p_kv.0, p_attn.0, p_attn.1, -128, 127)
-            .expect("usable scales"),
+        q_requantizer: build_requantizer(p_ln1.0, wq, p_q.0, p_q.1, p_q.1, 127)?,
+        k_requantizer: build_requantizer(p_ln1.0, wk, p_k.0, p_k.1, p_k.1, 127)?,
+        v_requantizer: build_requantizer(p_ln1.0, wv, p_v.0, p_v.1, -128, 127)?,
+        kv_requantizer: build_requantizer(p_k.0, p_v.0, p_kv.0, p_kv.1, -128, 127)?,
+        output_requantizer: build_requantizer(p_q.0, p_kv.0, p_attn.0, p_attn.1, -128, 127)?,
     };
-    let q_add1 = build_add(p_attn, p_x, p_skip1, -128, 127).expect("usable scales");
-    let q_add2 = build_add(p_skip1, p_ff2, p_h, -128, 127).expect("usable scales");
+    let q_add1 = build_add(p_attn, p_x, p_skip1, -128, 127)?;
+    let q_add2 = build_add(p_skip1, p_ff2, p_h, -128, 127)?;
     let q_ff1 = QDense::<E, F> {
         weights: &ff1_w.weights,
         biases: Some(&zero_f),
         input_zero_point: p_ln2.1 as i8,
-        requantizer: build_requantizer(p_ln2.0, ff1_w.scale, p_ff1.0, p_ff1.1, p_ff1.1, 127)
-            .expect("usable scales"),
+        requantizer: build_requantizer(p_ln2.0, ff1_w.scale, p_ff1.0, p_ff1.1, p_ff1.1, 127)?,
     };
     let q_ff2 = QDense::<F, E> {
         weights: &ff2_w.weights,
         biases: Some(&zero_e),
         input_zero_point: p_ff1.1 as i8,
-        requantizer: build_requantizer(p_ff1.0, ff2_w.scale, p_ff2.0, p_ff2.1, -128, 127)
-            .expect("usable scales"),
+        requantizer: build_requantizer(p_ff1.0, ff2_w.scale, p_ff2.0, p_ff2.1, -128, 127)?,
     };
     let q_head = QDense::<E, VOCAB> {
         weights: &head_w.weights,
         biases: Some(&zero_v),
         input_zero_point: p_h.1 as i8,
-        requantizer: build_requantizer(p_h.0, head_w.scale, p_logit.0, p_logit.1, -128, 127)
-            .expect("usable scales"),
+        requantizer: build_requantizer(p_h.0, head_w.scale, p_logit.0, p_logit.1, -128, 127)?,
     };
 
     let mut state = QLinearKvState::<E>::new();
@@ -313,14 +304,18 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
             q_add1.forward(&attn, &x, &mut skip1);
             let mut ln2 = [[0i8; E]; 1];
             q_ln2.forward(&skip1, &mut ln2);
-            let mut ff1 = q_ff1.forward(&ln2[0]);
+            let mut ff1 = [0i8; F];
+            q_ff1.forward(&ln2[0], &mut ff1);
             for v in &mut ff1 {
                 *v = qrelu(*v, q_ff1.requantizer.zero_point);
             }
-            let ff2 = q_ff2.forward(&ff1);
+            let mut ff2 = [0i8; E];
+            q_ff2.forward(&ff1, &mut ff2);
             let mut h = [0i8; E];
             q_add2.forward(&skip1[0], &ff2, &mut h);
-            argmax(&q_head.forward(&h))
+            let mut logits = [0i8; VOCAB];
+            q_head.forward(&h, &mut logits);
+            argmax(&logits)
         }
     });
     let total = PROMPTS.len() * GEN;

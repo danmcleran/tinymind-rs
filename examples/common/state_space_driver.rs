@@ -132,22 +132,18 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
 
     // Grids. The state is stored in i32 on a grid of absmax / 32767.
     let x_abs = absmax(x.as_flattened());
-    let (x_scale, x_zp) =
-        affine_params_asymmetric(-x_abs, x_abs, -128, 127).expect("usable scales");
+    let (x_scale, x_zp) = affine_params_asymmetric(-x_abs, x_abs, -128, 127)?;
     let lti_abs = absmax(y_lti.as_flattened());
     let sel_abs = absmax(y_sel.as_flattened());
-    let (lti_scale, lti_zp) =
-        affine_params_asymmetric(-lti_abs, lti_abs, -128, 127).expect("usable scales");
-    let (sel_scale, sel_zp) =
-        affine_params_asymmetric(-sel_abs, sel_abs, -128, 127).expect("usable scales");
+    let (lti_scale, lti_zp) = affine_params_asymmetric(-lti_abs, lti_abs, -128, 127)?;
+    let (sel_scale, sel_zp) = affine_params_asymmetric(-sel_abs, sel_abs, -128, 127)?;
     let s_lti = m.state_absmax(&x, false) / 32767.0f32;
     let s_sel = m.state_absmax(&x, true) / 32767.0f32;
 
     let x_q = x.map(|row| row.map(|v| quantize(v, x_scale, x_zp, -128, 127)));
 
     // The time-invariant layer, once as forward() and once stepped.
-    let p = build_ssm_params(&m.a, &m.b, &m.c, Some(&m.d), x_scale, s_lti, lti_scale)
-        .expect("usable scales");
+    let p = build_ssm_params(&m.a, &m.b, &m.c, Some(&m.d), x_scale, s_lti, lti_scale)?;
     let lti = QStateSpace1D {
         input_zero_point: x_zp as i8,
         output_zero_point: lti_zp as i8,
@@ -174,10 +170,8 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         .count();
 
     // The selective layer.
-    let p = build_ssm_params(&m.a, &m.b, &m.c, Some(&m.d), x_scale, s_sel, sel_scale)
-        .expect("usable scales");
-    let (gate, gate_bias) =
-        build_selective_gate_params(&m.wg, &m.bg, x_scale).expect("usable scales");
+    let p = build_ssm_params(&m.a, &m.b, &m.c, Some(&m.d), x_scale, s_sel, sel_scale)?;
+    let (gate, gate_bias) = build_selective_gate_params(&m.wg, &m.bg, x_scale)?;
     let sel = QSelectiveStateSpace1D {
         input_zero_point: x_zp as i8,
         output_zero_point: sel_zp as i8,

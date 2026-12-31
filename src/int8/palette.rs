@@ -300,7 +300,9 @@ const fn palette_fits(bits: usize, n: usize, packed: usize) -> bool {
 ///     requantizers: &[RQ; 2],
 /// };
 /// // [10 - 6 + 30, 1 + 2 + 6] = [34, 9].
-/// assert_eq!(dense.forward(&[1, 2, 3]), [34, 9]);
+/// let mut output = [0; 2];
+/// dense.forward(&[1, 2, 3], &mut output);
+/// assert_eq!(output, [34, 9]);
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QDensePalettized<
@@ -324,7 +326,7 @@ impl<const IN: usize, const OUT: usize, const BITS: usize, const PACKED: usize>
     QDensePalettized<'_, IN, OUT, BITS, PACKED>
 {
     /// One forward pass.
-    pub fn forward(&self, input: &[i8; IN]) -> [i8; OUT] {
+    pub fn forward(&self, input: &[i8; IN], output: &mut [i8; OUT]) {
         const {
             assert!(IN > 0 && OUT > 0, "at least one input and one output");
             assert!(
@@ -337,9 +339,9 @@ impl<const IN: usize, const OUT: usize, const BITS: usize, const PACKED: usize>
             );
         };
         if IN <= PALETTE_DECODE_MAX_WEIGHTS {
-            self.forward_decoded(input)
+            self.forward_decoded(input, output);
         } else {
-            self.forward_indexed(input)
+            self.forward_indexed(input, output);
         }
     }
 
@@ -347,10 +349,9 @@ impl<const IN: usize, const OUT: usize, const BITS: usize, const PACKED: usize>
     /// does (the C++ decodes rows in chunks of up to
     /// `TINYMIND_PALETTE_DECODE_MAX_BYTES`; the sums are the same).
     #[inline(never)]
-    fn forward_decoded(&self, input: &[i8; IN]) -> [i8; OUT] {
-        let mut out = [0i8; OUT];
+    fn forward_decoded(&self, input: &[i8; IN], output: &mut [i8; OUT]) {
         let mut row = [0i8; IN];
-        for (o, (y, rq)) in out.iter_mut().zip(self.requantizers).enumerate() {
+        for (o, (y, rq)) in output.iter_mut().zip(self.requantizers).enumerate() {
             self.weights.decode(o, o.wrapping_mul(IN), &mut row);
             let bias = self.biases.and_then(|b| b.get(o)).copied().unwrap_or(0);
             *y = rq.apply(bias.saturating_add(dot_with_zero_point(
@@ -359,14 +360,12 @@ impl<const IN: usize, const OUT: usize, const BITS: usize, const PACKED: usize>
                 self.input_zero_point,
             )));
         }
-        out
     }
 
     /// Decodes each row as it is summed: no buffer.
-    fn forward_indexed(&self, input: &[i8; IN]) -> [i8; OUT] {
+    fn forward_indexed(&self, input: &[i8; IN], output: &mut [i8; OUT]) {
         let zp = i32::from(self.input_zero_point);
-        let mut out = [0i8; OUT];
-        for (o, (y, rq)) in out.iter_mut().zip(self.requantizers).enumerate() {
+        for (o, (y, rq)) in output.iter_mut().zip(self.requantizers).enumerate() {
             let table = self
                 .weights
                 .values
@@ -381,7 +380,6 @@ impl<const IN: usize, const OUT: usize, const BITS: usize, const PACKED: usize>
             }
             *y = rq.apply(bias.saturating_add(acc));
         }
-        out
     }
 }
 

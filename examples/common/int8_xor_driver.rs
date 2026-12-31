@@ -6,7 +6,9 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
-use tinymind::int8::calibration::{build_requantizer, build_sigmoid_lut, dequantize, quantize};
+use tinymind::int8::calibration::{
+    CalibrationError, build_requantizer, build_sigmoid_lut, dequantize, quantize,
+};
 use tinymind::int8::{LUT_SIZE, QDense, apply_lut, qrelu};
 
 #[path = "cppfmt.rs"]
@@ -61,8 +63,8 @@ impl Model {
     /// Rebuild the requantizers and the sigmoid table from the float scales, as
     /// the C++ example does. An inference-only firmware build would embed the
     /// resulting integers instead.
-    fn new() -> Self {
-        Model {
+    fn new() -> Result<Self, CalibrationError> {
+        Ok(Model {
             fc1: QDense {
                 weights: &FC1_WEIGHTS,
                 biases: Some(&FC1_BIASES),
@@ -74,8 +76,7 @@ impl Model {
                     HIDDEN_ZERO_POINT,
                     -128,
                     127,
-                )
-                .expect("usable scales"),
+                )?,
             },
             fc2: QDense {
                 weights: &FC2_WEIGHTS,
@@ -88,17 +89,15 @@ impl Model {
                     LOGIT_ZERO_POINT,
                     -128,
                     127,
-                )
-                .expect("usable scales"),
+                )?,
             },
             sigmoid: build_sigmoid_lut(
                 LOGIT_SCALE,
                 LOGIT_ZERO_POINT,
                 SIGMOID_OUT_SCALE,
                 SIGMOID_OUT_ZERO_POINT,
-            )
-            .expect("usable scales"),
-        }
+            )?,
+        })
     }
 
     fn quantize_input(x: [f32; NUM_INPUTS]) -> [i8; NUM_INPUTS] {
@@ -107,12 +106,12 @@ impl Model {
 
     /// Returns the int8 logit and the int8 sigmoid output.
     fn predict(&self, input: &[i8; NUM_INPUTS]) -> (i8, i8) {
-        let hidden = self
-            .fc1
-            .forward(input)
-            .map(|h| qrelu(h, HIDDEN_ZERO_POINT as i8));
-        let logit = self.fc2.forward(&hidden)[0];
-        (logit, apply_lut(logit, &self.sigmoid))
+        let mut hidden = [0; HIDDEN_SIZE];
+        self.fc1.forward(input, &mut hidden);
+        let hidden = hidden.map(|h| qrelu(h, HIDDEN_ZERO_POINT as i8));
+        let mut logit = [0];
+        self.fc2.forward(&hidden, &mut logit);
+        (logit[0], apply_lut(logit[0], &self.sigmoid))
     }
 }
 
@@ -120,7 +119,7 @@ impl Model {
 /// `xor_decision_surface.csv` into `out_dir`. Returns how many of the four
 /// were classified correctly.
 pub fn run(out_dir: &Path, stdout: &mut dyn Write) -> io::Result<usize> {
-    let model = Model::new();
+    let model = Model::new()?;
 
     writeln!(stdout, "PyTorch -> tinymind int8 XOR inference")?;
     writeln!(

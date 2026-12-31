@@ -16,7 +16,7 @@ cargo run --release --features std --example float_to_int8 -- output
 
 The task is to read handwritten digits from 8x8 images. The [source](https://github.com/danmcleran/tinymind-rs/blob/master/examples/float_to_int8.rs) is one file, with a function for each step.
 
-**Which version.** `build_dense` is newer than version 0.8.0. Until the next release, use this in your own project on the host: `tinymind = { git = "https://github.com/danmcleran/tinymind-rs", features = ["std"] }`. The module that comes out works with 0.8.0.
+**Which version.** `build_dense` is newer than version 0.8.0. Until the next release, use this in your own project on the host: `tinymind = { git = "https://github.com/danmcleran/tinymind-rs", features = ["std"] }`. The module that comes out needs the same version on the device: leave `features` out there.
 
 ## 1. Train
 
@@ -74,7 +74,7 @@ Both networks read the same digit in 99.94% of the images: all but one. If the i
 
 ## 4. Run it on a board
 
-The example writes `output/model.rs`, which holds the network as constants and a function `forward`. It uses integers only, and works in a `no_std` project with `tinymind = "0.8.0"` and no feature. `DenseParams::rust_source` writes each layer.
+The example writes `output/model.rs`, which holds the network as constants and a function `forward`. It uses integers only, and works in a `no_std` project with this crate and no feature. `DenseParams::rust_source` writes each layer.
 
 The [starter project]({{ site.baseurl }}/starter) for ST's NUCLEO-F411RE has a [program for this network](https://github.com/danmcleran/tinymind-rs/tree/master/starter/nucleo-f411re/examples/float_to_int8), which reads ten digits every two seconds:
 
@@ -82,6 +82,8 @@ The [starter project]({{ site.baseurl }}/starter) for ST's NUCLEO-F411RE has a [
 cd starter/nucleo-f411re
 cargo run --release --example float_to_int8
 ```
+
+Until the next release, first replace the version of `tinymind` in the project's `Cargo.toml` by `{ path = "../.." }`.
 
 For your own network, replace its `model.rs` and fill `model::Input` from your data. The input must go through the same scale as in training, and `INPUT_SCALE` and `INPUT_ZERO_POINT` in the module say which:
 

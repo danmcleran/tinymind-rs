@@ -39,7 +39,7 @@ fn ensemble_never_panics() {
         base_score: if kani::any() { Some(&base) } else { None },
     };
     let x: [i8; 2] = kani::any();
-    let _ = (gbdt.forward(&x), gbdt.predict(&x), gbdt.is_valid());
+    let _ = (gbdt.scores(&x), gbdt.predict(&x), gbdt.is_valid());
 }
 
 fn any_packed() -> QCompactTreeNode<u8, i8, u8> {

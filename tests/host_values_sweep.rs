@@ -194,7 +194,7 @@ fn grids(rng: &mut Rng, out: &mut String) {
         let weight = rng.wide_scale();
         let output = rng.wide_scale();
         let zp = rng.range(-128, 127);
-        let Some(r) = build_requantizer(input, weight, output, zp, -128, 127) else {
+        let Ok(r) = build_requantizer(input, weight, output, zp, -128, 127) else {
             h.refuse();
             continue;
         };
@@ -208,7 +208,7 @@ fn grids(rng: &mut Rng, out: &mut String) {
     for _ in 0..2000 {
         let lo = rng.wide_real();
         let hi = rng.wide_real();
-        let Some((scale, zero_point)) = affine_params_asymmetric(lo, hi, -128, 127) else {
+        let Ok((scale, zero_point)) = affine_params_asymmetric(lo, hi, -128, 127) else {
             h.refuse();
             continue;
         };
@@ -252,8 +252,8 @@ fn grids(rng: &mut Rng, out: &mut String) {
         let zp_out = rng.wide_int();
         let sigmoid = build_sigmoid_lut(input, zp_in, output, zp_out);
         let tanh = build_tanh_lut(input, zp_in, output, zp_out);
-        assert_eq!(sigmoid.is_none(), tanh.is_none());
-        let (Some(sigmoid), Some(tanh)) = (sigmoid, tanh) else {
+        assert_eq!(sigmoid.is_err(), tanh.is_err());
+        let (Ok(sigmoid), Ok(tanh)) = (sigmoid, tanh) else {
             h.refuse();
             continue;
         };
@@ -298,7 +298,7 @@ fn layers(rng: &mut Rng, out: &mut String) {
             h.add_i(g);
             h.add_i(b);
         }
-        if let Some((m, s)) = build_layer_norm_output_params(scale) {
+        if let Ok((m, s)) = build_layer_norm_output_params(scale) {
             h.add_i(m);
             h.add_i(s);
         } else {
@@ -314,7 +314,7 @@ fn layers(rng: &mut Rng, out: &mut String) {
         let x = rng.wide_scale();
         let s = rng.wide_scale();
         let y = rng.wide_scale();
-        if let Some(p) = build_ssm_params(&real[0], &real[1], &real[2], Some(&real[3]), x, s, y) {
+        if let Ok(p) = build_ssm_params(&real[0], &real[1], &real[2], Some(&real[3]), x, s, y) {
             for k in [p.a, p.b, p.c, p.d.unwrap()] {
                 for (m, sh) in k.multiplier.into_iter().zip(k.shift) {
                     h.add_i(m);
@@ -324,7 +324,7 @@ fn layers(rng: &mut Rng, out: &mut String) {
         } else {
             h.refuse();
         }
-        let Some((gate, bias)) = build_selective_gate_params(&real[0], &real[1], x) else {
+        let Ok((gate, bias)) = build_selective_gate_params(&real[0], &real[1], x) else {
             h.refuse();
             continue;
         };
@@ -341,7 +341,7 @@ fn layers(rng: &mut Rng, out: &mut String) {
         let real: [[f32; 3]; 4] = core::array::from_fn(|_| rng.wide_reals());
         let input = rng.wide_scale();
         let output = rng.wide_scale();
-        let Some(params) =
+        let Ok(params) =
             build_batch_norm_params(&real[0], &real[1], &real[2], &real[3], 0.001, input, output)
         else {
             h.refuse();
@@ -368,7 +368,7 @@ fn layers(rng: &mut Rng, out: &mut String) {
             zp,
             0.25,
         );
-        h.add(u32::from(built.is_some()));
+        h.add(u32::from(built.is_ok()));
         for v in built.iter().flat_map(|(means, _, _)| means[0]) {
             h.add_i(v);
         }
@@ -379,7 +379,7 @@ fn layers(rng: &mut Rng, out: &mut String) {
 /// What the sweep needs of a format beside [`QFormat`].
 trait Format: QFormat {
     fn word(self) -> i32;
-    fn from_f64(x: f64) -> Self;
+    fn from_f64_trunc(x: f64) -> Self;
 }
 
 macro_rules! impl_format {
@@ -388,7 +388,7 @@ macro_rules! impl_format {
             fn word(self) -> i32 {
                 i32::from(self.raw())
             }
-            fn from_f64(x: f64) -> Self {
+            fn from_f64_trunc(x: f64) -> Self {
                 Self::from_f64_trunc(x)
             }
         }
@@ -408,11 +408,11 @@ fn formats<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
         h.add_i(v.word());
         h.add_i(affine_to_qvalue::<Q>(q, scale, zp).word());
         h.add_i(qvalue_to_affine(v, scale, zp, -128, 127));
-        h.add_i(Q::from_f64(f64::from(x) * f64::from(scale)).word());
+        h.add_i(Q::from_f64_trunc(f64::from(x) * f64::from(scale)).word());
         let to_q = build_affine_to_qvalue_int_params::<Q>(scale, zp);
         let to_i8 = build_qvalue_to_affine_int_params::<Q>(scale, zp, -128, 127);
-        assert_eq!(to_q.is_none(), to_i8.is_none());
-        let (Some(to_q), Some(to_i8)) = (to_q, to_i8) else {
+        assert_eq!(to_q.is_err(), to_i8.is_err());
+        let (Ok(to_q), Ok(to_i8)) = (to_q, to_i8) else {
             h.refuse();
             continue;
         };
@@ -436,8 +436,8 @@ fn diag_fit(v: &[f64; 12], h: &mut Hash) -> bool {
         3,
         v[11],
     );
-    h.add(u32::from(built.is_some()));
-    let Some((means, precision, bias)) = built else {
+    h.add(u32::from(built.is_ok()));
+    let Ok((means, precision, bias)) = built else {
         return false;
     };
     for (&m, &p) in means.as_flattened().iter().zip(precision.as_flattened()) {
@@ -460,8 +460,8 @@ fn full_fit(v: &[f64; 16], h: &mut Hash) -> bool {
         3,
         v[15],
     );
-    h.add(u32::from(built.is_some()));
-    let Some((whitening, offset, shift, bias)) = built else {
+    h.add(u32::from(built.is_ok()));
+    let Ok((whitening, offset, shift, bias)) = built else {
         return false;
     };
     for &w in whitening.as_flattened() {
@@ -569,7 +569,7 @@ fn builders(rng: &mut Rng, out: &mut String) {
 
     let mut h = Hash::new();
     for _ in 0..200 {
-        let Some(table) = build_softmax_exp_lut(rng.wide_real()) else {
+        let Ok(table) = build_softmax_exp_lut(rng.wide_real()) else {
             h.refuse();
             continue;
         };
@@ -584,7 +584,7 @@ fn builders(rng: &mut Rng, out: &mut String) {
         let input = f64::from(rng.wide_real());
         let zp = rng.range(-32768, 32767);
         let output = f64::from(rng.wide_real());
-        let Some(table) = build_lut(input, zp, output, |x| x) else {
+        let Ok(table) = build_lut(input, zp, output, |x| x) else {
             h.refuse();
             continue;
         };

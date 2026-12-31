@@ -9,9 +9,12 @@ USB cable. Copy this directory anywhere and build on it: it uses the published
 ## Run it
 
 You need Rust 1.88 or later, the target for the board's Cortex-M4F, and
-[OpenOCD](https://openocd.org) (`apt install openocd` on Debian and Ubuntu):
+[OpenOCD](https://openocd.org) (`apt install openocd` on Debian and Ubuntu). Take the
+project from the release whose number `Cargo.toml` gives for `tinymind`:
 
 ```bash
+git clone --branch v0.8.0 https://github.com/danmcleran/tinymind-rs
+cd tinymind-rs/starter/nucleo-f411re
 rustup target add thumbv7em-none-eabihf
 cargo run --release
 ```
@@ -51,8 +54,8 @@ If several ST-LINK boards are plugged in, name this one's:
 ## Run your own network
 
 1. Convert it with one of the importers in
-   [tinymind-rs](https://github.com/danmcleran/tinymind-rs), from a clone of
-   that repository. They need Python 3.10 or later with numpy, and the ONNX one
+   [tinymind-rs](https://github.com/danmcleran/tinymind-rs), from that clone:
+   what an importer writes fits the crate of the same version. They need Python 3.10 or later with numpy, and the ONNX one
    also the `onnx` package. For an int8 TensorFlow Lite file:
 
    ```bash

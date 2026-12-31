@@ -73,11 +73,43 @@ fn gate_preactivations<const IN: usize, const HID: usize>(
     pre
 }
 
+/// The multipliers and shifts of a [`QLstmCell`] (C++ `QLSTMParams`), from
+/// `calibration::build_lstm_params` or written out as constants. Gates are in
+/// the order i, f, g, o.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LstmParams {
+    /// Per gate, the Q0.31 multiplier rescaling the input sum to the LUT input grid.
+    pub input_to_lut_multiplier: [i32; 4],
+    /// Per gate, the shift for `input_to_lut_multiplier` (positive divides, as
+    /// in [`Requantizer`]).
+    pub input_to_lut_shift: [i32; 4],
+    /// Per gate, the multiplier rescaling the recurrent sum to the LUT input grid.
+    pub recurrent_to_lut_multiplier: [i32; 4],
+    /// Per gate, the shift for `recurrent_to_lut_multiplier`.
+    pub recurrent_to_lut_shift: [i32; 4],
+    /// Multiplier rescaling `f * (c_prev - c_zp)` to the cell grid.
+    pub f_times_c_multiplier: i32,
+    /// Shift for `f_times_c_multiplier`.
+    pub f_times_c_shift: i32,
+    /// Multiplier rescaling `i * g` to the cell grid.
+    pub i_times_g_multiplier: i32,
+    /// Shift for `i_times_g_multiplier`.
+    pub i_times_g_shift: i32,
+    /// Multiplier rescaling `c - c_zp` to `tanh_cell_lut`'s input grid.
+    pub cell_to_tanh_multiplier: i32,
+    /// Shift for `cell_to_tanh_multiplier`.
+    pub cell_to_tanh_shift: i32,
+    /// Multiplier rescaling `o * tanh(c)` to the hidden grid.
+    pub output_multiplier: i32,
+    /// Shift for `output_multiplier`.
+    pub output_shift: i32,
+}
+
 /// One time step of a quantized LSTM cell with `IN` int8 inputs and `HID`
 /// hidden units (C++ `QLSTMCell`), in the TFLite / CMSIS-NN quantization model.
 ///
 /// The cell borrows its weights, biases and lookup tables, so they can live in
-/// flash, and [`forward`](Self::forward) updates the caller's hidden and cell
+/// flash, and [`step`](Self::step) updates the caller's hidden and cell
 /// state in place: the caller runs the time loop. Gates are in TFLite's order:
 /// input `i`, forget `f`, cell `g`, output `o`, and the weights are gate-major,
 /// `input_weights[gate][unit][input]`, symmetric int8.
@@ -90,8 +122,8 @@ fn gate_preactivations<const IN: usize, const HID: usize>(
 /// point 0. Then
 ///
 /// - `c = clamp(rescale(f * (c_prev - c_zp)) + rescale(i * g) + c_zp, cell_qmin, cell_qmax)`
-/// - `h = output_requantizer(o * tanh(c))`, with `tanh(c)` from
-///   `tanh_cell_lut` after rescaling `c - c_zp` to its input grid.
+/// - `h = clamp(rescale(o * tanh(c)) + h_zp, output_qmin, output_qmax)`, with `tanh(c)`
+///   from `tanh_cell_lut` after rescaling `c - c_zp` to its input grid.
 ///
 /// Build the multipliers and shifts from float scales with
 /// `calibration::build_lstm_params`, the biases with
@@ -100,7 +132,7 @@ fn gate_preactivations<const IN: usize, const HID: usize>(
 /// write the integers out as constants.
 ///
 /// ```
-/// use tinymind::int8::{QLstmCell, Requantizer};
+/// use tinymind::int8::{LstmParams, QLstmCell};
 ///
 /// // With zero weights and biases every gate sees 0: with these LUTs each
 /// // sigmoid gate is 0.5 (0 in its grid) and the cell input g is 0. Each step
@@ -114,26 +146,31 @@ fn gate_preactivations<const IN: usize, const HID: usize>(
 ///     input_zero_point: 0,
 ///     hidden_zero_point: 0,
 ///     cell_zero_point: 0,
-///     input_to_lut_multiplier: [1 << 30; 4],
-///     input_to_lut_shift: [0; 4],
-///     recurrent_to_lut_multiplier: [1 << 30; 4],
-///     recurrent_to_lut_shift: [0; 4],
+///     params: LstmParams {
+///         input_to_lut_multiplier: [1 << 30; 4],
+///         input_to_lut_shift: [0; 4],
+///         recurrent_to_lut_multiplier: [1 << 30; 4],
+///         recurrent_to_lut_shift: [0; 4],
+///         f_times_c_multiplier: 1 << 30,
+///         f_times_c_shift: 7,
+///         i_times_g_multiplier: 1 << 30,
+///         i_times_g_shift: 7,
+///         cell_to_tanh_multiplier: 1 << 30,
+///         cell_to_tanh_shift: 0,
+///         output_multiplier: 1 << 30,
+///         output_shift: 7,
+///     },
 ///     sigmoid_lut: &ZERO_LUT,
 ///     tanh_lut: &ZERO_LUT,
-///     f_times_c_multiplier: 1 << 30,
-///     f_times_c_shift: 7,
-///     i_times_g_multiplier: 1 << 30,
-///     i_times_g_shift: 7,
 ///     cell_qmin: -127,
 ///     cell_qmax: 127,
-///     cell_to_tanh_multiplier: 1 << 30,
-///     cell_to_tanh_shift: 0,
 ///     tanh_cell_lut: &ZERO_LUT,
-///     output_requantizer: Requantizer { multiplier: 1 << 30, shift: 7, zero_point: 0, qmin: -128, qmax: 127 },
+///     output_qmin: -128,
+///     output_qmax: 127,
 /// };
 /// let mut hidden = [5i8, -5, 0];
 /// let mut state = [100i8, -60, 7];
-/// cell.forward(&[10, -10], &mut hidden, &mut state);
+/// cell.step(&[10, -10], &mut hidden, &mut state);
 /// assert_eq!(state, [50, -30, 4]); // 3.5 rounds away from zero
 /// assert_eq!(hidden, [0, 0, 0]);
 /// ```
@@ -147,50 +184,33 @@ pub struct QLstmCell<'a, const IN: usize, const HID: usize, C: CellStorage = i8>
     pub biases: &'a [[i32; HID]; 4],
     /// The input tensor's zero point.
     pub input_zero_point: i8,
-    /// The hidden state's zero point (also the output requantizer's).
+    /// The hidden state's zero point.
     pub hidden_zero_point: i8,
     /// The cell state's zero point.
     pub cell_zero_point: C,
-    /// Per gate, the Q0.31 multiplier rescaling the input sum to the LUT input grid.
-    pub input_to_lut_multiplier: [i32; 4],
-    /// Per gate, the shift for `input_to_lut_multiplier` (positive divides, as
-    /// in [`Requantizer`]).
-    pub input_to_lut_shift: [i32; 4],
-    /// Per gate, the multiplier rescaling the recurrent sum to the LUT input grid.
-    pub recurrent_to_lut_multiplier: [i32; 4],
-    /// Per gate, the shift for `recurrent_to_lut_multiplier`.
-    pub recurrent_to_lut_shift: [i32; 4],
+    /// The multipliers and shifts, as `calibration::build_lstm_params` returns them.
+    pub params: LstmParams,
     /// Sigmoid table for the i, f and o gates (output scale 1/256, zero point -128).
     pub sigmoid_lut: &'a [i8; LUT_SIZE],
     /// Tanh table for the g gate (output scale 1/128, zero point 0).
     pub tanh_lut: &'a [i8; LUT_SIZE],
-    /// Multiplier rescaling `f * (c_prev - c_zp)` to the cell grid.
-    pub f_times_c_multiplier: i32,
-    /// Shift for `f_times_c_multiplier`.
-    pub f_times_c_shift: i32,
-    /// Multiplier rescaling `i * g` to the cell grid.
-    pub i_times_g_multiplier: i32,
-    /// Shift for `i_times_g_multiplier`.
-    pub i_times_g_shift: i32,
     /// Lowest cell state. If `cell_qmin > cell_qmax` the cell state is `cell_qmax`.
     pub cell_qmin: C,
     /// Highest cell state.
     pub cell_qmax: C,
-    /// Multiplier rescaling `c - c_zp` to `tanh_cell_lut`'s input grid.
-    pub cell_to_tanh_multiplier: i32,
-    /// Shift for `cell_to_tanh_multiplier`.
-    pub cell_to_tanh_shift: i32,
     /// Tanh table for the cell state (output scale 1/128, zero point 0).
     pub tanh_cell_lut: &'a [i8; LUT_SIZE],
-    /// Rescales `o * tanh(c)` to the hidden state's grid, adds its zero point
-    /// and saturates.
-    pub output_requantizer: Requantizer,
+    /// Lowest hidden state. If `output_qmin > output_qmax` the hidden state is
+    /// `output_qmax`.
+    pub output_qmin: i8,
+    /// Highest hidden state.
+    pub output_qmax: i8,
 }
 
 impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C> {
     /// One time step: reads `input`, `hidden` (h at t-1) and `cell` (c at t-1),
     /// and leaves h and c at t in `hidden` and `cell`.
-    pub fn forward(&self, input: &[i8; IN], hidden: &mut [i8; HID], cell: &mut [C; HID]) {
+    pub fn step(&self, input: &[i8; IN], hidden: &mut [i8; HID], cell: &mut [C; HID]) {
         // Every gate reads the whole previous hidden state, so all four are
         // computed before any unit is updated.
         let pre: [[i8; HID]; 4] = core::array::from_fn(|g| {
@@ -202,10 +222,13 @@ impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C
                 &self.input_weights[g],
                 &self.recurrent_weights[g],
                 &self.biases[g],
-                (self.input_to_lut_multiplier[g], self.input_to_lut_shift[g]),
                 (
-                    self.recurrent_to_lut_multiplier[g],
-                    self.recurrent_to_lut_shift[g],
+                    self.params.input_to_lut_multiplier[g],
+                    self.params.input_to_lut_shift[g],
+                ),
+                (
+                    self.params.recurrent_to_lut_multiplier[g],
+                    self.params.recurrent_to_lut_shift[g],
                 ),
             )
         });
@@ -214,6 +237,13 @@ impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C
         let cell_zp: i32 = self.cell_zero_point.into();
         let cell_lo: i32 = self.cell_qmin.into();
         let cell_hi: i32 = self.cell_qmax.into();
+        let output = Requantizer {
+            multiplier: self.params.output_multiplier,
+            shift: self.params.output_shift,
+            zero_point: self.hidden_zero_point,
+            qmin: self.output_qmin,
+            qmax: self.output_qmax,
+        };
         let units = hidden.iter_mut().zip(cell.iter_mut());
         let gates = pre_i.iter().zip(pre_f).zip(pre_g).zip(pre_o);
         for ((h, c), (((&pi, &pf), &pg), &po)) in units.zip(gates) {
@@ -227,13 +257,13 @@ impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C
             let c_prev: i32 = (*c).into();
             let scaled_fc = multiply_by_quantized_multiplier(
                 f * (c_prev - cell_zp),
-                self.f_times_c_multiplier,
-                self.f_times_c_shift,
+                self.params.f_times_c_multiplier,
+                self.params.f_times_c_shift,
             );
             let scaled_ig = multiply_by_quantized_multiplier(
                 i * g,
-                self.i_times_g_multiplier,
-                self.i_times_g_shift,
+                self.params.i_times_g_multiplier,
+                self.params.i_times_g_shift,
             );
             let mut c_new = scaled_fc.saturating_add(scaled_ig).saturating_add(cell_zp);
             // Two tests, as in the C++: with qmin > qmax the result is qmax.
@@ -247,13 +277,41 @@ impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C
 
             let tanh_index = saturate_i8(multiply_by_quantized_multiplier(
                 c_new - cell_zp,
-                self.cell_to_tanh_multiplier,
-                self.cell_to_tanh_shift,
+                self.params.cell_to_tanh_multiplier,
+                self.params.cell_to_tanh_shift,
             ));
             let tanh_c = i32::from(apply_lut(tanh_index, self.tanh_cell_lut));
-            *h = self.output_requantizer.apply(o * tanh_c);
+            *h = output.apply(o * tanh_c);
         }
     }
+}
+
+/// The multipliers and shifts of a [`QGruCell`] (C++ `QGRUParams`), from
+/// `calibration::build_gru_params` or written out as constants. Gates are in
+/// the order r, z, n.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GruParams {
+    /// Per gate, the Q0.31 multiplier rescaling the input sum to the LUT input grid.
+    pub input_to_lut_multiplier: [i32; 3],
+    /// Per gate, the shift for `input_to_lut_multiplier` (positive divides, as
+    /// in [`Requantizer`]).
+    pub input_to_lut_shift: [i32; 3],
+    /// Per gate, the multiplier rescaling the recurrent sum to the LUT input grid.
+    pub recurrent_to_lut_multiplier: [i32; 3],
+    /// Per gate, the shift for `recurrent_to_lut_multiplier`.
+    pub recurrent_to_lut_shift: [i32; 3],
+    /// Multiplier rescaling `r * (h - h_zp)` to the hidden grid.
+    pub r_times_h_multiplier: i32,
+    /// Shift for `r_times_h_multiplier`.
+    pub r_times_h_shift: i32,
+    /// Multiplier rescaling `(1 - z) * n` to the hidden grid.
+    pub one_minus_z_times_n_multiplier: i32,
+    /// Shift for `one_minus_z_times_n_multiplier`.
+    pub one_minus_z_times_n_shift: i32,
+    /// Multiplier rescaling `z * (h - h_zp)` to the hidden grid.
+    pub z_times_h_multiplier: i32,
+    /// Shift for `z_times_h_multiplier`.
+    pub z_times_h_shift: i32,
 }
 
 /// One time step of a quantized GRU cell with `IN` int8 inputs and `HID`
@@ -276,12 +334,12 @@ impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C
 /// output_qmax]`.
 ///
 /// The cell borrows its weights, biases and LUTs, and
-/// [`forward`](Self::forward) updates the caller's hidden state in place.
+/// [`step`](Self::step) updates the caller's hidden state in place.
 /// Build the multipliers and shifts from float scales with
 /// `calibration::build_gru_params` (`std` feature), or write them out.
 ///
 /// ```
-/// use tinymind::int8::QGruCell;
+/// use tinymind::int8::{GruParams, QGruCell};
 ///
 /// // With zero weights and biases, these LUTs make the update gate z 0.5 (0
 /// // in the sigmoid grid) and the candidate n 0, so each step halves the
@@ -293,23 +351,25 @@ impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C
 ///     biases: &[[0; 3]; 3],
 ///     input_zero_point: 0,
 ///     hidden_zero_point: 0,
-///     input_to_lut_multiplier: [1 << 30; 3],
-///     input_to_lut_shift: [0; 3],
-///     recurrent_to_lut_multiplier: [1 << 30; 3],
-///     recurrent_to_lut_shift: [0; 3],
+///     params: GruParams {
+///         input_to_lut_multiplier: [1 << 30; 3],
+///         input_to_lut_shift: [0; 3],
+///         recurrent_to_lut_multiplier: [1 << 30; 3],
+///         recurrent_to_lut_shift: [0; 3],
+///         r_times_h_multiplier: 1 << 30,
+///         r_times_h_shift: 7,
+///         one_minus_z_times_n_multiplier: 1 << 30,
+///         one_minus_z_times_n_shift: 7,
+///         z_times_h_multiplier: 1 << 30,
+///         z_times_h_shift: 7,
+///     },
 ///     sigmoid_lut: &ZERO_LUT,
 ///     tanh_lut: &ZERO_LUT,
-///     r_times_h_multiplier: 1 << 30,
-///     r_times_h_shift: 7,
-///     one_minus_z_times_n_multiplier: 1 << 30,
-///     one_minus_z_times_n_shift: 7,
-///     z_times_h_multiplier: 1 << 30,
-///     z_times_h_shift: 7,
 ///     output_qmin: -128,
 ///     output_qmax: 127,
 /// };
 /// let mut hidden = [64i8, -40, 7];
-/// cell.forward(&[10, -10], &mut hidden);
+/// cell.step(&[10, -10], &mut hidden);
 /// assert_eq!(hidden, [32, -20, 4]); // 3.5 rounds away from zero
 /// ```
 #[derive(Clone, Copy, Debug)]
@@ -324,31 +384,12 @@ pub struct QGruCell<'a, const IN: usize, const HID: usize> {
     pub input_zero_point: i8,
     /// The hidden state's zero point.
     pub hidden_zero_point: i8,
-    /// Per gate, the Q0.31 multiplier rescaling the input sum to the LUT input grid.
-    pub input_to_lut_multiplier: [i32; 3],
-    /// Per gate, the shift for `input_to_lut_multiplier` (positive divides, as
-    /// in [`Requantizer`]).
-    pub input_to_lut_shift: [i32; 3],
-    /// Per gate, the multiplier rescaling the recurrent sum to the LUT input grid.
-    pub recurrent_to_lut_multiplier: [i32; 3],
-    /// Per gate, the shift for `recurrent_to_lut_multiplier`.
-    pub recurrent_to_lut_shift: [i32; 3],
+    /// The multipliers and shifts, as `calibration::build_gru_params` returns them.
+    pub params: GruParams,
     /// Sigmoid table for the r and z gates (output scale 1/256, zero point -128).
     pub sigmoid_lut: &'a [i8; LUT_SIZE],
     /// Tanh table for the n gate (output scale 1/128, zero point 0).
     pub tanh_lut: &'a [i8; LUT_SIZE],
-    /// Multiplier rescaling `r * (h - h_zp)` to the hidden grid.
-    pub r_times_h_multiplier: i32,
-    /// Shift for `r_times_h_multiplier`.
-    pub r_times_h_shift: i32,
-    /// Multiplier rescaling `(1 - z) * n` to the hidden grid.
-    pub one_minus_z_times_n_multiplier: i32,
-    /// Shift for `one_minus_z_times_n_multiplier`.
-    pub one_minus_z_times_n_shift: i32,
-    /// Multiplier rescaling `z * (h - h_zp)` to the hidden grid.
-    pub z_times_h_multiplier: i32,
-    /// Shift for `z_times_h_multiplier`.
-    pub z_times_h_shift: i32,
     /// Lowest hidden state. If `output_qmin > output_qmax` the hidden state is
     /// `output_qmax`.
     pub output_qmin: i8,
@@ -359,7 +400,7 @@ pub struct QGruCell<'a, const IN: usize, const HID: usize> {
 impl<const IN: usize, const HID: usize> QGruCell<'_, IN, HID> {
     /// One time step: reads `input` and `hidden` (h at t-1) and leaves h at t
     /// in `hidden`.
-    pub fn forward(&self, input: &[i8; IN], hidden: &mut [i8; HID]) {
+    pub fn step(&self, input: &[i8; IN], hidden: &mut [i8; HID]) {
         let h_zp = i32::from(self.hidden_zero_point);
         let gate = |g: usize, recurrent: &[i8; HID]| {
             gate_preactivations(
@@ -370,10 +411,13 @@ impl<const IN: usize, const HID: usize> QGruCell<'_, IN, HID> {
                 &self.input_weights[g],
                 &self.recurrent_weights[g],
                 &self.biases[g],
-                (self.input_to_lut_multiplier[g], self.input_to_lut_shift[g]),
                 (
-                    self.recurrent_to_lut_multiplier[g],
-                    self.recurrent_to_lut_shift[g],
+                    self.params.input_to_lut_multiplier[g],
+                    self.params.input_to_lut_shift[g],
+                ),
+                (
+                    self.params.recurrent_to_lut_multiplier[g],
+                    self.params.recurrent_to_lut_shift[g],
                 ),
             )
         };
@@ -386,8 +430,8 @@ impl<const IN: usize, const HID: usize> QGruCell<'_, IN, HID> {
             let product = (i32::from(r) - SIGMOID_ZERO_POINT) * (i32::from(h) - h_zp);
             let scaled = multiply_by_quantized_multiplier(
                 product,
-                self.r_times_h_multiplier,
-                self.r_times_h_shift,
+                self.params.r_times_h_multiplier,
+                self.params.r_times_h_shift,
             );
             *out = saturate_i8(scaled.saturating_add(h_zp));
         }
@@ -401,13 +445,13 @@ impl<const IN: usize, const HID: usize> QGruCell<'_, IN, HID> {
             let z_centered = i32::from(z) - SIGMOID_ZERO_POINT;
             let scaled_a = multiply_by_quantized_multiplier(
                 one_minus_z * i32::from(n),
-                self.one_minus_z_times_n_multiplier,
-                self.one_minus_z_times_n_shift,
+                self.params.one_minus_z_times_n_multiplier,
+                self.params.one_minus_z_times_n_shift,
             );
             let scaled_b = multiply_by_quantized_multiplier(
                 z_centered * (i32::from(*h) - h_zp),
-                self.z_times_h_multiplier,
-                self.z_times_h_shift,
+                self.params.z_times_h_multiplier,
+                self.params.z_times_h_shift,
             );
             let mut h_new = scaled_a.saturating_add(scaled_b).saturating_add(h_zp);
             if h_new < lo {

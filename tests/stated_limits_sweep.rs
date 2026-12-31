@@ -95,6 +95,13 @@ impl Rng {
     }
 }
 
+/// What `run` writes, into an array that is not zero: a layer must not read its output.
+fn output<T: Copy + From<i8>, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::from(0x55); N];
+    run(&mut output);
+    output
+}
+
 fn fnv(h: u32, bytes: &[i8]) -> u32 {
     bytes.iter().fold(h, |h, &v| {
         (h ^ u32::from(v as u8)).wrapping_mul(0x0100_0193)
@@ -178,7 +185,7 @@ fn sums(rng: &mut Rng, cases: usize, out: &mut String) {
         let wide_b: &[i8; 8] = b[..8].try_into().unwrap();
         macro_rules! hash {
             ($n:literal, $layer:expr, $a:expr, $b:expr) => {{
-                let mut y = [0i8; $n];
+                let mut y = [0x55i8; $n];
                 $layer.forward($a, $b, &mut y);
                 fnv(SEED, &y)
             }};
@@ -210,7 +217,7 @@ fn softmax_rows<const N: usize>(rng: &mut Rng, softmax: &QSoftmax, h: u32) -> u3
                 rng.range(90, 93) as i8
             }
         });
-        fnv(h, &softmax.forward(&input))
+        fnv(h, &output(|y| softmax.forward(&input, y)))
     })
 }
 
@@ -265,7 +272,7 @@ fn softmax_scales(rng: &mut Rng, out: &mut String) {
             None => (1.0 + f64::from(rng.draw(8)) / 8.0) * 2f64.powi(c as i32 - 8 - 60),
         };
         let beta = if rng.draw(3) == 0 { 2.5 } else { 1.0 };
-        let Some(softmax) = build_softmax(scale, beta) else {
+        let Ok(softmax) = build_softmax(scale, beta) else {
             // The C++ program draws this case's logits all the same.
             if scale >= 0.0 || scale.is_nan() {
                 let unused = QSoftmax {

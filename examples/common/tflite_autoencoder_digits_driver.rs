@@ -10,7 +10,9 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
-use tinymind::int8::calibration::{build_diag_gaussian_anomaly, build_gaussian_anomaly};
+use tinymind::int8::calibration::{
+    CalibrationError, build_diag_gaussian_anomaly, build_gaussian_anomaly,
+};
 use tinymind::int8::uncertainty::{QAbstentionGate, QScoreHistogram};
 use tinymind::int8::{QDiagGaussianAnomaly, QGaussianAnomaly};
 
@@ -185,7 +187,7 @@ struct Baselines {
 impl Baselines {
     /// Fitted to `images`; `None` when the covariance is not positive
     /// definite.
-    fn fit(images: &[Image]) -> Option<Box<Self>> {
+    fn fit(images: &[Image]) -> Result<Box<Self>, CalibrationError> {
         // Of a variance of pixels in 0..1, as in train.py.
         let regularization = 0.0025;
         let n = images.len() as f64;
@@ -224,7 +226,7 @@ impl Baselines {
             zero_point,
             regularization / lsb2,
         )?;
-        Some(Box::new(Baselines {
+        Ok(Box::new(Baselines {
             whitening,
             offset,
             shift,
@@ -382,8 +384,7 @@ pub fn run(
         .partition(|(i, _)| i % HOLD_OUT == HOLD_OUT - 1);
     let held: Vec<Image> = held.into_iter().map(|(_, image)| *image).collect();
     let fitted: Vec<Image> = fitted.into_iter().map(|(_, image)| *image).collect();
-    let baselines = Baselines::fit(&fitted)
-        .ok_or_else(|| invalid("the full Gaussian's covariance is not positive definite".into()))?;
+    let baselines = Baselines::fit(&fitted)?;
     let mut arena: model::Arena = [0; model::ARENA_BYTES];
 
     // Every output and every score against TFLM's.

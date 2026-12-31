@@ -303,7 +303,7 @@ pub fn forward_with_hook<H: Hook>(
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, _) = rest.split_at_mut(4);
-        *view1_mut::<_, 4>(y) = fc0_layer(params).forward(input);
+        fc0_layer(params).forward(input, view1_mut::<_, 4>(y));
     }
     hook.after(0, &arena[0..4]);
     hook.before(1);
@@ -327,7 +327,7 @@ pub fn forward_with_hook<H: Hook>(
     }
     hook.after(2, &arena[8..12]);
     hook.before(3);
-    *output = fc3_layer(params).forward(view1::<_, 4>(&arena[8..12]));
+    fc3_layer(params).forward(view1::<_, 4>(&arena[8..12]), output);
     hook.after(3, &output[..]);
     out
 }
@@ -348,7 +348,7 @@ pub fn forward_layer(
         0 => {
             let (_, rest) = arena.split_at_mut(0);
             let (y, _) = rest.split_at_mut(4);
-            *view1_mut::<_, 4>(y) = fc0_layer(params).forward(input);
+            fc0_layer(params).forward(input, view1_mut::<_, 4>(y));
         }
         1 => {
             let (lo, rest) = arena.split_at_mut(4);
@@ -367,7 +367,7 @@ pub fn forward_layer(
             );
         }
         3 => {
-            *output = fc3_layer(params).forward(view1::<_, 4>(&arena[8..12]));
+            fc3_layer(params).forward(view1::<_, 4>(&arena[8..12]), output);
         }
         _ => {}
     }

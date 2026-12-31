@@ -26,7 +26,7 @@ assert_eq!(n.feed_forward(&[v(0)]), [v(4096)]);",
     InferenceLayer: "use tinymind::{InferenceDense, Linear};
 let v = V::from_raw;
 let n = InferenceDense::<V, Linear, 1, 1>::new([[v(0)]], [v(4096)]);
-assert_eq!(n.forward(&[v(0)]), [v(4096)]);",
+assert_eq!(n.feed_forward(&[v(0)]), [v(4096)]);",
     TrainableElman: "use tinymind::{Linear, recurrent::ElmanNetwork};
 let v = V::from_raw;
 let mut n = ElmanNetwork::<V, Linear, Linear, 1, 1, 1>::new(|| v(0));

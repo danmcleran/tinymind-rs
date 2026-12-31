@@ -193,7 +193,10 @@ pub fn forward(input: &Input) -> [i8; NUM_OUTPUTS] {
     for (out, &v) in x4.iter_mut().zip(x2.iter().flatten().flatten()) {
         *out = v;
     }
-    let x9 = FC1.forward(&x4).map(|v| qrelu(v, RELU2_ZERO_POINT));
-    let x10 = FC2.forward(&x9);
-    x10.map(|v| apply_lut(v, &OUT_LUT))
+    let mut x9 = [0i8; 6];
+    FC1.forward(&x4, &mut x9);
+    let x9 = x9.map(|v| qrelu(v, RELU2_ZERO_POINT));
+    let mut x12 = [0i8; 2];
+    FC2.forward(&x9, &mut x12);
+    x12.map(|v| apply_lut(v, &OUT_LUT))
 }
