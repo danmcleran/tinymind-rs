@@ -34,20 +34,21 @@ use super::{
 };
 
 /// The largest weight tensor, in weights, that [`QConv2DPalettized`] and
-/// [`QDepthwiseConv2DPalettized`] decode onto the stack to run the int8
-/// kernels, and the longest row [`QDensePalettized`] decodes so (C++
-/// `TINYMIND_PALETTE_DECODE_MAX_BYTES`). A larger layer computes from the
-/// indices directly, with the same results.
+/// [`QDepthwiseConv2DPalettized`] decode onto the stack to run the int8 kernels, and the
+/// longest row [`QDensePalettized`] decodes so. A larger layer computes from the indices
+/// directly, with the same results.
+#[doc(alias = "TINYMIND_PALETTE_DECODE_MAX_BYTES")]
 pub const PALETTE_DECODE_MAX_WEIGHTS: usize = 1024;
 
-/// Bytes needed for `n` palette indices of `bits` bits each (C++
-/// `palettePackedBytes`), saturating where `n * bits` would overflow.
+/// Bytes needed for `n` palette indices of `bits` bits each, saturating where `n * bits`
+/// would overflow.
+#[doc(alias = "palettePackedBytes")]
 pub const fn palette_packed_bytes(n: usize, bits: usize) -> usize {
     n.saturating_mul(bits).div_ceil(8)
 }
 
-/// Index `k` of a packed stream of `bits`-wide indices (C++ `paletteIndex`),
-/// or `None` past the stream's end or for a width outside `1..=7`.
+/// Index `k` of a packed stream of `bits`-wide indices, or `None` past the stream's end or
+/// for a width outside `1..=7`.
 ///
 /// ```
 /// use tinymind::int8::palette_index;
@@ -59,6 +60,7 @@ pub const fn palette_packed_bytes(n: usize, bits: usize) -> usize {
 /// assert_eq!(palette_index(&packed, 3, 2), Some(7));
 /// assert_eq!(palette_index(&packed, 3, 6), None);
 /// ```
+#[doc(alias = "paletteIndex")]
 pub fn palette_index(packed: &[u8], bits: usize, k: usize) -> Option<u8> {
     if !(1..=7).contains(&bits) {
         return None;
@@ -84,16 +86,16 @@ fn index_at(packed: &[u8], bits: usize, k: usize) -> usize {
     (window >> (16 - offset - bits)) & ((1 << bits) - 1)
 }
 
-/// Pack `N` indices, each taken modulo `2^BITS`, into a big-endian bit stream
-/// of `PACKED = palette_packed_bytes(N, BITS)` bytes, the trailing bits 0 (C++
-/// `packPaletteIndices`). A wrong `PACKED` or a width outside `1..=7` does
-/// not compile.
+/// Pack `N` indices, each taken modulo `2^BITS`, into a big-endian bit stream of
+/// `PACKED = palette_packed_bytes(N, BITS)` bytes, the trailing bits 0. A wrong `PACKED` or
+/// a width outside `1..=7` does not compile.
 ///
 /// ```
 /// use tinymind::int8::pack_palette_indices;
 ///
 /// assert_eq!(pack_palette_indices::<3, 3, 2>(&[5, 2, 7]), [0b1010_1011, 0b1000_0000]);
 /// ```
+#[doc(alias = "packPaletteIndices")]
 pub fn pack_palette_indices<const BITS: usize, const N: usize, const PACKED: usize>(
     indices: &[u8; N],
 ) -> [u8; PACKED] {
@@ -269,8 +271,7 @@ const fn palette_fits(bits: usize, n: usize, packed: usize) -> bool {
     bits >= 1 && bits <= 7 && packed == palette_packed_bytes(n, bits)
 }
 
-/// Dense layer over palettized weights, one [`Requantizer`] per output (C++
-/// `QDensePalettized`):
+/// Dense layer over palettized weights, one [`Requantizer`] per output:
 ///
 /// ```text
 /// out[o] = requantizers[o].apply(bias[o] + sum_i (x[i] - zp) * w[o][i])
@@ -383,11 +384,10 @@ impl<const IN: usize, const OUT: usize, const BITS: usize, const PACKED: usize>
     }
 }
 
-/// 2D convolution over palettized weights, one [`Requantizer`] per filter,
-/// NHWC (C++ `QConv2DPalettized`): [`QConv2DPerChannel`]'s parameters and
-/// results, with the OHWI weight tensor `[F][KH][KW][C]` palettized,
-/// `PACKED = palette_packed_bytes(F * KH * KW * C, BITS)` bytes of indices,
-/// one table per filter when `per_channel`.
+/// 2D convolution over palettized weights, one [`Requantizer`] per filter, NHWC:
+/// [`QConv2DPerChannel`]'s parameters and results, with the OHWI weight tensor
+/// `[F][KH][KW][C]` palettized, `PACKED = palette_packed_bytes(F * KH * KW * C, BITS)`
+/// bytes of indices, one table per filter when `per_channel`.
 ///
 /// A layer of up to [`PALETTE_DECODE_MAX_WEIGHTS`] weights decodes them onto
 /// the stack and runs [`QConv2DPerChannel`] over the copy; a larger one
@@ -522,10 +522,9 @@ impl<
     }
 }
 
-/// Depthwise 2D convolution over palettized weights (C++
-/// `QDepthwiseConv2DPalettized`): [`QDepthwiseConv2D`]'s parameters and
-/// results, with the `[C][KH][KW]` weight tensor palettized, `PACKED =
-/// palette_packed_bytes(C * KH * KW, BITS)` bytes of indices, one table per
+/// Depthwise 2D convolution over palettized weights: [`QDepthwiseConv2D`]'s parameters and
+/// results, with the `[C][KH][KW]` weight tensor palettized,
+/// `PACKED = palette_packed_bytes(C * KH * KW, BITS)` bytes of indices, one table per
 /// channel when `per_channel`.
 ///
 /// A layer of up to [`PALETTE_DECODE_MAX_WEIGHTS`] weights decodes them onto

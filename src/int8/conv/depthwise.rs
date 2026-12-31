@@ -5,9 +5,8 @@ use super::standard::QConv2D;
 use crate::int8::conv::{Window, bias_of, folded_bias, prepared, tap, window_fits};
 use crate::int8::{Requantizer, held_total, weight_sum_fits};
 
-/// A quantized depthwise 2D convolution: one `KH` x `KW` filter per channel,
-/// channels never mixed, one requantizer per channel as TFLite requires (C++
-/// `QDepthwiseConv2D`).
+/// A quantized depthwise 2D convolution: one `KH` x `KW` filter per channel, channels never
+/// mixed, one requantizer per channel as TFLite requires.
 ///
 /// Weights are `weights[channel][row][column]`; strides and padding as in
 /// [`QConv2D`]. The output has the input's `C` channels.

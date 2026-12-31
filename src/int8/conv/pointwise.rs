@@ -319,9 +319,8 @@ pub(super) fn dot2(x: &[i8], w0: &[i8], w1: &[i8]) -> (i32, i32) {
 }
 
 /// A quantized 1x1 ("pointwise") convolution, the channel-mixing half of a
-/// depthwise-separable block, with one requantizer for the whole output (C++
-/// `QPointwiseConv2D`). Every pixel goes through the same `C`-to-`F` dense
-/// layer; weights are `weights[filter][channel]`.
+/// depthwise-separable block, with one requantizer for the whole output. Every pixel goes
+/// through the same `C`-to-`F` dense layer; weights are `weights[filter][channel]`.
 #[derive(Clone, Copy, Debug)]
 pub struct QPointwiseConv2D<'a, const C: usize, const F: usize> {
     /// `weights[f][c]`.
@@ -364,8 +363,7 @@ impl<const C: usize, const F: usize> QPointwiseConv2D<'_, C, F> {
     }
 }
 
-/// [`QPointwiseConv2D`] with one requantizer per filter (C++
-/// `QPointwiseConv2DPerChannel`). For a single pixel this is
+/// [`QPointwiseConv2D`] with one requantizer per filter. For a single pixel this is
 /// [`QDensePerChannel`](crate::int8::QDensePerChannel).
 #[derive(Clone, Copy, Debug)]
 pub struct QPointwiseConv2DPerChannel<'a, const C: usize, const F: usize> {

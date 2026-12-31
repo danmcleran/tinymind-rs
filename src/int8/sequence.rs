@@ -62,14 +62,13 @@ fn clamp16(v: i32) -> i32 {
 }
 
 /// An int8 LSTM over a whole sequence, TensorFlow Lite's integer
-/// UNIDIRECTIONAL_SEQUENCE_LSTM (C++ `QLSTMSequence`): what TFLiteConverter
-/// writes for a Keras LSTM layer. Int8 input, hidden state and output, int8
-/// weights, `i32` biases, `i16` gates and cell state. It is TFLite Micro's
-/// integer kernel bit for bit (TFLite Micro built with double rounding, see the
-/// [`int8`](crate::int8#equivalence-with-tinymind-c) module), not the table
-/// arithmetic of [`QLstmCell`](super::QLstmCell). One case differs: a gate's sum
-/// of products and bias that passes the `i32` range, which takes a bias close
-/// to 2^31, is held at the end of the range, where TFLite Micro's wraps.
+/// UNIDIRECTIONAL_SEQUENCE_LSTM: what TFLiteConverter writes for a Keras LSTM layer. Int8
+/// input, hidden state and output, int8 weights, `i32` biases, `i16` gates and cell state.
+/// It is TFLite Micro's integer kernel bit for bit (TFLite Micro built with double
+/// rounding, see the [`int8`](crate::int8#equivalence-with-tinymind-c) module), not the
+/// table arithmetic of [`QLstmCell`](super::QLstmCell). One case differs: a gate's sum of
+/// products and bias that passes the `i32` range, which takes a bias close to 2^31, is held
+/// at the end of the range, where TFLite Micro's wraps.
 ///
 /// One time step, for each gate G in (i, f, g, o) and hidden unit h:
 ///
@@ -120,6 +119,7 @@ fn clamp16(v: i32) -> i32 {
 /// lstm.forward(&[[5], [-3], [7]], &mut out);
 /// assert!(out[2][0] > out[0][0]); // the cell builds up over the steps
 /// ```
+#[doc(alias = "QLSTMSequence")]
 #[derive(Clone, Copy, Debug)]
 pub struct QLstmSequence<'a, const IN: usize, const HID: usize> {
     /// `input_weights[gate][unit][input]`, gates in the order i, f, g, o.

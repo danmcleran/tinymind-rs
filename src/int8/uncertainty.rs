@@ -103,12 +103,12 @@ impl UncertaintyValue for i16 {
     }
 }
 
-/// The logit-gap score and the predicted class (C++ `qMarginUncertainty`):
-/// `SCORE_MAX` minus the gap between the two largest logits, so 0 when one
-/// logit is as far ahead of the rest as the storage allows and `SCORE_MAX`
-/// on a tie. The logits must share one grid, as a layer's outputs do. The
-/// class is the index of the first largest. With fewer than two logits
-/// there is no runner-up: the score is 0.
+/// The logit-gap score and the predicted class: `SCORE_MAX` minus the gap between the two
+/// largest logits, so 0 when one logit is as far ahead of the rest as the storage allows
+/// and `SCORE_MAX` on a tie. The logits must share one grid, as a layer's outputs do. The
+/// class is the index of the first largest. With fewer than two logits there is no
+/// runner-up: the score is 0.
+#[doc(alias = "qMarginUncertainty")]
 pub fn margin_uncertainty<T: UncertaintyValue>(logits: &[T]) -> (T::Score, usize) {
     let Some((&first, rest)) = logits.split_first() else {
         return (T::score(0), 0);
@@ -132,13 +132,13 @@ pub fn margin_uncertainty<T: UncertaintyValue>(logits: &[T]) -> (T::Score, usize
     (T::score(T::SCORE_MAX - (best - second)), best_index)
 }
 
-/// The probability score and the predicted class (C++
-/// `qMaxProbUncertainty`): `STORAGE_MAX` minus the largest probability, so
-/// 0 when the top class holds the largest value the storage has. On
+/// The probability score and the predicted class: `STORAGE_MAX` minus the largest
+/// probability, so 0 when the top class holds the largest value the storage has. On
 /// TFLite's int8 softmax grid (scale 1/256, zero point -128) the score is
 /// `255 - 256 p_max`; on its int16 grid (scale 1/32768, zero point 0)
-/// `32767 - 32768 p_max`, so the int16 score uses only `0..=32767`. The
-/// class is the index of the first largest. Empty input: `(0, 0)`.
+/// `32767 - 32768 p_max`, so the int16 score uses only `0..=32767`. The class is the index
+/// of the first largest. Empty input: `(0, 0)`.
+#[doc(alias = "qMaxProbUncertainty")]
 pub fn max_prob_uncertainty<T: UncertaintyValue>(probabilities: &[T]) -> (T::Score, usize) {
     let mut best = -T::STORAGE_MAX - 1;
     let mut best_index = 0;
@@ -185,13 +185,11 @@ macro_rules! score_count {
 }
 score_count!(u8, u16, u32);
 
-/// A histogram of scores in `0..BINS` (a larger score is counted in the
-/// last bin), for choosing a threshold on clean data (C++
-/// `QScoreHistogram`). A score whose bin already holds the count type's
-/// largest value is dropped, and so is one past `2^32 - 1` in all, so the
-/// counts and the total always agree. 256 bins of `u16` take 512 bytes,
-/// enough for an int8 score on the device. `BINS` must be in `2..=65536`
-/// (a compile error otherwise).
+/// A histogram of scores in `0..BINS` (a larger score is counted in the last bin), for
+/// choosing a threshold on clean data. A score whose bin already holds the count type's
+/// largest value is dropped, and so is one past `2^32 - 1` in all, so the counts and the
+/// total always agree. 256 bins of `u16` take 512 bytes, enough for an int8 score on the
+/// device. `BINS` must be in `2..=65536` (a compile error otherwise).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QScoreHistogram<const BINS: usize = 256, C: ScoreCount = u16> {
     counts: [C; BINS],
@@ -277,13 +275,11 @@ impl<const BINS: usize, C: ScoreCount> QScoreHistogram<BINS, C> {
     }
 }
 
-/// A running estimate of the score that a fraction of scores lies above,
-/// updated one score at a time by the stochastic quantile rule (C++
-/// `QStreamingQuantile`): up by `step (1 - exceed)` when a score is above
-/// the estimate, down by `step exceed` otherwise. At the fixed point a
-/// fraction `exceed` of the scores are above it. The estimate has 8
-/// fractional bits. A larger step follows a change faster and wanders more.
-/// Seed it with a threshold from clean data.
+/// A running estimate of the score that a fraction of scores lies above, updated one score
+/// at a time by the stochastic quantile rule: up by `step (1 - exceed)` when a score is
+/// above the estimate, down by `step exceed` otherwise. At the fixed point a fraction
+/// `exceed` of the scores are above it. The estimate has 8 fractional bits. A larger step
+/// follows a change faster and wanders more. Seed it with a threshold from clean data.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QStreamingQuantile {
     estimate: i32,
@@ -352,11 +348,10 @@ impl QStreamingQuantile {
     }
 }
 
-/// Abstain when a score is above a threshold, and keep an exponential
-/// moving average of the abstention rate, Q16, with weight `2^-rate_shift`
-/// on each new frame (6 averages over roughly 64 frames). A clean-data
-/// threshold with a rate well above its alpha means the inputs have
-/// drifted (C++ `QAbstentionGate`).
+/// Abstain when a score is above a threshold, and keep an exponential moving average of the
+/// abstention rate, Q16, with weight `2^-rate_shift` on each new frame (6 averages over
+/// roughly 64 frames). A clean-data threshold with a rate well above its alpha means the
+/// inputs have drifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QAbstentionGate {
     threshold: u32,
@@ -438,9 +433,10 @@ const SIGMOID_Q16: [u16; 33] = [
     65438, 65459, 65476, 65489, 65500, 65508, 65514,
 ];
 
-/// `log2(x)` in Q16 for `x >= 1` (0 for 0): the exponent from the leading
-/// bit and the mantissa by linear interpolation in a 65-entry table (C++
-/// `qLog2Q16`). The error is below 4 in Q16 (6.2e-5 in log2).
+/// `log2(x)` in Q16 for `x >= 1` (0 for 0): the exponent from the leading bit and the
+/// mantissa by linear interpolation in a 65-entry table. The error is below 4 in Q16
+/// (6.2e-5 in log2).
+#[doc(alias = "qLog2Q16")]
 pub fn log2_q16(x: u64) -> u32 {
     if x <= 1 {
         return 0;
@@ -499,8 +495,9 @@ fn normalize_masses<T: UncertaintyValue, const N: usize>(
     sum
 }
 
-/// The entropy of a mass vector in bits, Q16 (C++ `qEntropyQ16`): `log2(A)
+/// The entropy of a mass vector in bits, Q16: `log2(A)
 /// - sum(a log2 a) / A` for masses summing to `total` = A. 0 when A is 0.
+#[doc(alias = "qEntropyQ16")]
 pub fn entropy_q16(masses: &[u32], total: u32) -> u32 {
     let Some(divisor) = core::num::NonZeroU64::new(u64::from(total)) else {
         return 0;
@@ -518,13 +515,13 @@ pub fn entropy_q16(masses: &[u32], total: u32) -> u32 {
     }
 }
 
-/// The Jensen-Shannon divergence between two probability vectors in bits,
-/// Q16 (C++ `qJensenShannonQ16`): 0 for identical distributions, 65536 for
-/// ones with no class in common. Each vector is read as its values less the
-/// zero point (negative ones as 0) over their sum, so a softmax output works
-/// as stored: zero point -128 on TFLite's int8 grid, 0 on its int16 grid.
-/// `scratch` holds the masses (the C++'s `3 * n` scratch). When either
-/// vector has no mass the divergence is 0.
+/// The Jensen-Shannon divergence between two probability vectors in bits, Q16: 0 for
+/// identical distributions, 65536 for ones with no class in common. Each vector is read as
+/// its values less the zero point (negative ones as 0) over their sum, so a softmax output
+/// works as stored: zero point -128 on TFLite's int8 grid, 0 on its int16 grid. `scratch`
+/// holds the masses (the C++'s `3 * n` scratch). When either vector has no mass the
+/// divergence is 0.
+#[doc(alias = "qJensenShannonQ16")]
 pub fn jensen_shannon_q16<T: UncertaintyValue, const N: usize>(
     p: &[T; N],
     q: &[T; N],
@@ -546,12 +543,12 @@ pub fn jensen_shannon_q16<T: UncertaintyValue, const N: usize>(
     jsd.clamp(0, 65536) as u32
 }
 
-/// How far apart two feature vectors point (C++ `qCosineDriftQ16`): `(1 -
-/// cos) / 2` in Q16, 0 for the same direction, 32768 at right angles, 65536
-/// for opposite ones. Values are read less the zero point. When a vector is
-/// all zero point the drift is 32768, or 0 when both are. A zero point beyond
-/// 2^20 on either side counts as 2^20, here and in [`jensen_shannon_q16`]; more
-/// than 2^20 values do not compile.
+/// How far apart two feature vectors point: `(1 - cos) / 2` in Q16, 0 for the same
+/// direction, 32768 at right angles, 65536 for opposite ones. Values are read less the zero
+/// point. When a vector is all zero point the drift is 32768, or 0 when both are. A zero
+/// point beyond 2^20 on either side counts as 2^20, here and in [`jensen_shannon_q16`];
+/// more than 2^20 values do not compile.
+#[doc(alias = "qCosineDriftQ16")]
 pub fn cosine_drift_q16<T: UncertaintyValue, const N: usize>(
     a: &[T; N],
     b: &[T; N],
@@ -597,10 +594,10 @@ pub fn cosine_drift_q16<T: UncertaintyValue, const N: usize>(
     ((65536 - cos) >> 1) as u32
 }
 
-/// The logistic function of `z_q12` (Q12, 4096 is 1) in Q16, by linear
-/// interpolation in a table at steps of 1/4 up to `|z| = 8` and its value at
-/// 8 beyond (C++ `qSigmoidQ16`). The error is below 1e-3; exactly
-/// antisymmetric: `s(-z) = 65536 - s(z)`.
+/// The logistic function of `z_q12` (Q12, 4096 is 1) in Q16, by linear interpolation in a
+/// table at steps of 1/4 up to `|z| = 8` and its value at 8 beyond. The error is below
+/// 1e-3; exactly antisymmetric: `s(-z) = 65536 - s(z)`.
+#[doc(alias = "qSigmoidQ16")]
 pub fn sigmoid_q16(z_q12: i32) -> u32 {
     let magnitude = z_q12.unsigned_abs();
     let s = if magnitude >= 32 << 10 {
@@ -615,8 +612,8 @@ pub fn sigmoid_q16(z_q12: i32) -> u32 {
     if z_q12 < 0 { 65536 - s } else { s }
 }
 
-/// The four features of one frame, each Q16 in `0..=65536` (C++
-/// `QTemporalUncertainty::Scores`).
+/// The four features of one frame, each Q16 in `0..=65536`.
+#[doc(alias = "Scores")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QTemporalScores {
     /// Jensen-Shannon divergence from the frames 1, 2 and 4 back.
@@ -629,11 +626,10 @@ pub struct QTemporalScores {
     pub confidence: u32,
 }
 
-/// The temporal uncertainty score, in the manner of TCUQ (C++
-/// `QTemporalUncertainty`): how much a classifier's output and features
-/// change across the last few frames, combined with how sure the current
-/// frame is, by a logistic map fitted on the host (`tools/uncertainty`).
-/// Four features, each Q16 ([`QTemporalScores`]):
+/// The temporal uncertainty score, in the manner of TCUQ: how much a classifier's output
+/// and features change across the last few frames, combined with how sure the current frame
+/// is, by a logistic map fitted on the host (`tools/uncertainty`). Four features, each Q16
+/// ([`QTemporalScores`]):
 ///
 /// - disagreement: Jensen-Shannon divergence between this frame's
 ///   probabilities and those 1, 2 and 4 frames back;
@@ -703,8 +699,7 @@ impl<const C: usize, const F: usize, T: UncertaintyValue> QTemporalUncertainty<C
         }
     }
 
-    /// Set new zero points, the default combiner and an empty history (C++
-    /// `init`).
+    /// Set new zero points, the default combiner and an empty history.
     pub fn init(&mut self, probability_zero_point: i32, feature_zero_point: i32) {
         *self = Self::new(probability_zero_point, feature_zero_point);
     }

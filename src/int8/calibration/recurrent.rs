@@ -7,8 +7,8 @@ use crate::int8::{GruParams, LstmParams, SsmCoefficients};
 #[cfg(doc)]
 use crate::int8::{QGruCell, QLstmCell};
 
-/// The float scales a [`QLstmCell`] is calibrated from (C++ `QLSTMScales`).
-/// Gates are in the order i, f, g, o.
+/// The float scales a [`QLstmCell`] is calibrated from. Gates are in the order i, f, g, o.
+#[doc(alias = "QLSTMScales")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LstmScales {
     /// Scale of the input tensor.
@@ -46,10 +46,9 @@ fn gate_rescales<const G: usize>(
     out
 }
 
-/// Build a [`QLstmCell`]'s multipliers and shifts from its float scales (C++
-/// `buildQLSTMParams`). The ratios are formed in `f64` from the `f32` scales,
-/// as the C++ does. The hidden state is rescaled to `hidden_zero_point` and held
-/// in `-128..=127`.
+/// Build a [`QLstmCell`]'s multipliers and shifts from its float scales. The ratios are
+/// formed in `f64` from the `f32` scales, as the C++ does. The hidden state is rescaled to
+/// `hidden_zero_point` and held in `-128..=127`.
 ///
 /// An error for a scale that is not finite and above zero.
 ///
@@ -105,6 +104,7 @@ fn gate_rescales<const G: usize>(
 /// }
 /// println!("h = {:?}", h.map(|v| f32::from(v) * scales.hidden_scale));
 /// ```
+#[doc(alias = "buildQLSTMParams")]
 pub fn build_lstm_params(scales: &LstmScales) -> Result<LstmParams, CalibrationError> {
     check_scale("input_scale", scales.input_scale)?;
     check_scale("hidden_scale", scales.hidden_scale)?;
@@ -144,8 +144,8 @@ pub fn build_lstm_params(scales: &LstmScales) -> Result<LstmParams, CalibrationE
     })
 }
 
-/// The float scales a [`QGruCell`] is calibrated from (C++ `QGRUScales`).
-/// Gates are in the order r, z, n.
+/// The float scales a [`QGruCell`] is calibrated from. Gates are in the order r, z, n.
+#[doc(alias = "QGRUScales")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GruScales {
     /// Scale of the input tensor.
@@ -160,10 +160,11 @@ pub struct GruScales {
     pub recurrent_weight_scales: [f32; 3],
 }
 
-/// Build a [`QGruCell`]'s multipliers and shifts from its float scales (C++
-/// `buildQGRUParams`). Use the LUTs and biases as for [`build_lstm_params`].
+/// Build a [`QGruCell`]'s multipliers and shifts from its float scales. Use the LUTs and
+/// biases as for [`build_lstm_params`].
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQGRUParams")]
 pub fn build_gru_params(scales: &GruScales) -> Result<GruParams, CalibrationError> {
     check_scale("input_scale", scales.input_scale)?;
     check_scale("hidden_scale", scales.hidden_scale)?;
@@ -226,12 +227,11 @@ pub struct SsmParams<const C: usize> {
     pub d: Option<SsmCoefficients<C>>,
 }
 
-/// The integer coefficients of a diagonal state-space layer from its real
-/// ones and the input, state and output scales (C++ `buildQSSMParams`):
-/// `a` as it is (dimensionless), `b * x_scale / s_scale`, `c * s_scale /
-/// y_scale` and `d * x_scale / y_scale`, each in `f64` and through
-/// [`quantize_multiplier`] with its sign. The state is stored in `i32` at
-/// `s_scale`; |a| < 1 keeps it bounded. `d` `None` leaves the skip out.
+/// The integer coefficients of a diagonal state-space layer from its real ones and the
+/// input, state and output scales: `a` as it is (dimensionless), `b * x_scale / s_scale`,
+/// `c * s_scale / y_scale` and `d * x_scale / y_scale`, each in `f64` and through
+/// [`quantize_multiplier`] with its sign. The state is stored in `i32` at `s_scale`; |a| <
+/// 1 keeps it bounded. `d` `None` leaves the skip out.
 ///
 /// An error for a scale that is not finite and above zero, or a coefficient that
 /// is not finite.
@@ -244,6 +244,7 @@ pub struct SsmParams<const C: usize> {
 /// assert_eq!((p.c.multiplier, p.c.shift), ([-(1 << 30)], [-1]));
 /// assert!(p.d.is_none());
 /// ```
+#[doc(alias = "buildQSSMParams")]
 pub fn build_ssm_params<const C: usize>(
     a: &[f32; C],
     b: &[f32; C],
@@ -282,12 +283,10 @@ pub fn build_ssm_params<const C: usize>(
     })
 }
 
-/// The gate of a [`QSelectiveStateSpace1D`](crate::int8::QSelectiveStateSpace1D)
-/// from its real weights `wg` and biases `bg` (C++
-/// `buildQSelectiveGateParams`): the gate is `wg * x + bg` in Q15, so the
-/// coefficient is `wg * x_scale * 2^15` (applied to the input minus its zero
-/// point) and the bias `bg * 2^15` rounded half away from zero. Returns
-/// `(gate, gate_bias)`.
+/// The gate of a [`QSelectiveStateSpace1D`](crate::int8::QSelectiveStateSpace1D) from its
+/// real weights `wg` and biases `bg`: the gate is `wg * x + bg` in Q15, so the coefficient
+/// is `wg * x_scale * 2^15` (applied to the input minus its zero point) and the bias
+/// `bg * 2^15` rounded half away from zero. Returns `(gate, gate_bias)`.
 ///
 /// An error for a scale that is not finite and above zero, or a weight or bias that is
 /// not finite.
@@ -298,6 +297,7 @@ pub fn build_ssm_params<const C: usize>(
 /// let (gate, bias) = build_selective_gate_params(&[1.0], &[0.5], 1.0 / 32768.0).unwrap();
 /// assert_eq!((gate.multiplier, gate.shift, bias), ([1 << 30], [-1], [16384]));
 /// ```
+#[doc(alias = "buildQSelectiveGateParams")]
 pub fn build_selective_gate_params<const C: usize>(
     wg: &[f32; C],
     bg: &[f32; C],

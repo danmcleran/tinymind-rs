@@ -11,10 +11,9 @@ use super::attention::{
     QSoftmaxKvCache, SOFTMAX_EXP_LUT_SIZE, centered_sum, column, lut_softmax, project,
 };
 
-/// Linear (ReLU-kernel) cross-attention (C++ `QCrossAttention1D`): the
-/// encoder keys and values collapse into one `P x P` matrix `K^T V` at
-/// [`prefill`](Self::prefill), and each decoder row is one `Q' (K^T V)` read
-/// ([`query`](Self::query)).
+/// Linear (ReLU-kernel) cross-attention: the encoder keys and values collapse into one
+/// `P x P` matrix `K^T V` at [`prefill`](Self::prefill), and each decoder row is one
+/// `Q' (K^T V)` read ([`query`](Self::query)).
 ///
 /// `weights` is `[W_q, W_k, W_v]`, each `E x P`: `W_q` projects decoder
 /// rows, `W_k` and `W_v` encoder rows (encoder and decoder share the model
@@ -181,11 +180,9 @@ impl<const DEC: usize, const ENC: usize, const E: usize, const P: usize>
     }
 }
 
-/// Softmax cross-attention (C++ `QCrossAttentionSoftmax1D`):
-/// [`prefill`](Self::prefill) fills a [`QSoftmaxKvCache`] with the encoder
-/// keys and values, and each decoder row scores against every cached row,
-/// takes the softmax through the exp table (no mask) and reads the values
-/// ([`query`](Self::query)).
+/// Softmax cross-attention: [`prefill`](Self::prefill) fills a [`QSoftmaxKvCache`] with the
+/// encoder keys and values, and each decoder row scores against every cached row, takes the
+/// softmax through the exp table (no mask) and reads the values ([`query`](Self::query)).
 ///
 /// Fields as [`QCrossAttention1D`]'s, with the score, attention and exp
 /// table of [`QAttentionSoftmax1D`](super::QAttentionSoftmax1D).

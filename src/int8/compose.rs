@@ -477,11 +477,10 @@ impl<const OFFSET: usize> QConcatSlice<OFFSET> {
     }
 }
 
-/// [`QConcatSlice`] for an input on another grid (C++
-/// `QConcatSliceRequantized`): each value is rescaled as
+/// [`QConcatSlice`] for an input on another grid: each value is rescaled as
 /// `requantizer.apply(q - input_zero_point)`, the requantizer encoding
-/// `input_scale / output_scale` (`calibration::build_rescaler`), as
-/// [`QConcat`] rescales each of its two inputs.
+/// `input_scale / output_scale` (`calibration::build_rescaler`), as [`QConcat`] rescales
+/// each of its two inputs.
 ///
 /// ```
 /// use tinymind::int8::{QConcatSliceRequantized, Requantizer};

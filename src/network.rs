@@ -600,20 +600,20 @@ impl<V: Scalar, L: Layers<Value = V>, Opt: Optimizer<V>> NeuralNetwork<L, Opt> {
     }
 
     /// The output layer's pre-activations (the logits) for the latest
-    /// [`feed_forward`](Self::feed_forward) (C++ `getOutputPreActivations`).
+    /// [`feed_forward`](Self::feed_forward).
     ///
     /// Recomputed from the layer before the output layer with the sum
     /// `feed_forward` forms, so they match it bit for bit and cost no memory.
     ///
     /// Call it before [`train`](Self::train): training changes the weights it
     /// is recomputed from.
+    #[doc(alias = "getOutputPreActivations")]
     pub fn output_pre_activations(&self) -> L::Outputs {
         self.layers.output_pre_activations(&self.inputs)
     }
 
-    /// The index of the largest [output pre-activation](Self::output_pre_activations)
-    /// for the latest [`feed_forward`](Self::feed_forward), ties to the lower
-    /// index (C++ `getPredictedClass`).
+    /// The index of the largest [output pre-activation](Self::output_pre_activations) for the
+    /// latest [`feed_forward`](Self::feed_forward), ties to the lower index.
     ///
     /// Use it, not an argmax of [`learned_values`](Self::learned_values), to
     /// pick a class: the fixed-point sigmoid table is flat beyond ±6, so
@@ -621,19 +621,20 @@ impl<V: Scalar, L: Layers<Value = V>, Opt: Optimizer<V>> NeuralNetwork<L, Opt> {
     ///
     /// Call it before [`train`](Self::train): training changes the weights it
     /// is recomputed from.
+    #[doc(alias = "getPredictedClass")]
     pub fn predicted_class(&self) -> usize {
         argmax(self.layers.output_pre_activations(&self.inputs).as_ref())
     }
 
-    /// Mean-squared error of the latest forward pass against `targets` (C++
-    /// `MeanSquaredErrorCalculator`). In a Q format an error that does not fit
-    /// is the format's largest value.
+    /// Mean-squared error of the latest forward pass against `targets`. In a Q format an error
+    /// that does not fit is the format's largest value.
+    #[doc(alias = "MeanSquaredErrorCalculator")]
     pub fn calculate_error(&self, targets: &L::Outputs) -> V {
         self.layers.calculate_error(targets)
     }
 
-    /// One back-propagation step towards `targets` for the latest forward pass
-    /// (C++ `ChainBackPropagationPolicy`).
+    /// One back-propagation step towards `targets` for the latest forward pass.
+    #[doc(alias = "ChainBackPropagationPolicy")]
     pub fn train(&mut self, targets: &L::Outputs) {
         let rates = (
             self.learning_rate,

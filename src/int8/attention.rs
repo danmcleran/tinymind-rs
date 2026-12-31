@@ -13,11 +13,13 @@
 
 use super::{Requantizer, weight_sum_fits};
 
-/// Number of entries in a softmax exp table (C++ `kQSoftmaxExpLUTSize`).
+/// Number of entries in a softmax exp table.
+#[doc(alias = "kQSoftmaxExpLUTSize")]
 pub const SOFTMAX_EXP_LUT_SIZE: usize = 256;
 
-/// Index of `q_in - q_max` in a softmax exp table (C++ `qSoftmaxLUTIndex`):
-/// the difference clamped to `[-255, 0]`, plus 255.
+/// Index of `q_in - q_max` in a softmax exp table: the difference clamped to `[-255, 0]`,
+/// plus 255.
+#[doc(alias = "qSoftmaxLUTIndex")]
 pub fn softmax_lut_index(q_in: i32, q_max: i32) -> usize {
     // `max`/`min`, not `clamp`: at opt-level z `clamp` stays out of line
     // with its `min <= max` assertion, a reachable panic.

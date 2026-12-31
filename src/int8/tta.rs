@@ -138,13 +138,12 @@ pub(crate) fn adapt_channel(
     )
 }
 
-/// Measures a layer's clean-data targets (tinymind (C++) `QTTACalibrator`):
-/// [`observe`](Self::observe) once per clean frame with the layer on its
-/// source requantizers and biases; [`targets`](Self::targets) then holds the
-/// averages over every frame seen. `CH` is the layer's output channel count,
-/// `OH` x `OW` its output grid and `STEP` the pixel step, the adapter's.
-/// Unless `STEP` samples from 2 to 2^31 of the output pixels, it does not
-/// compile.
+/// Measures a layer's clean-data targets: [`observe`](Self::observe) once per clean frame
+/// with the layer on its source requantizers and biases; [`targets`](Self::targets) then
+/// holds the averages over every frame seen. `CH` is the layer's output channel count, `OH`
+/// x `OW` its output grid and `STEP` the pixel step, the adapter's. Unless `STEP` samples
+/// from 2 to 2^31 of the output pixels, it does not compile.
+#[doc(alias = "QTTACalibrator")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QTtaCalibrator<const CH: usize, const OH: usize, const OW: usize, const STEP: usize = 1>
 {
@@ -154,13 +153,11 @@ pub struct QTtaCalibrator<const CH: usize, const OH: usize, const OW: usize, con
     pub frames: u32,
 }
 
-/// Adapts one layer at test time (tinymind (C++) `QTTAAdapter`): per-channel
-/// statistic recalibration in the manner of FORGE (Rehan et al., "FORGE:
-/// Forward-Only Test-Time Adaptation for Integer-Only Vision Models on
-/// Microcontrollers", TMLR 2026), entirely in integer arithmetic. `CH` is the
-/// layer's output channel count, `OH` x `OW` its output grid and `STEP` the
-/// pixel step. Unless `STEP` samples from 2 to 2^31 of the output pixels, it
-/// does not compile.
+/// Adapts one layer at test time: per-channel statistic recalibration in the manner of
+/// FORGE (Rehan et al., "FORGE: Forward-Only Test-Time Adaptation for Integer-Only Vision
+/// Models on Microcontrollers", TMLR 2026), entirely in integer arithmetic. `CH` is the
+/// layer's output channel count, `OH` x `OW` its output grid and `STEP` the pixel step.
+/// Unless `STEP` samples from 2 to 2^31 of the output pixels, it does not compile.
 ///
 /// A convolution whose batch normalization was folded into it no longer
 /// renormalizes its output when the input distribution moves (a sensor's
@@ -243,6 +240,7 @@ pub struct QTtaCalibrator<const CH: usize, const OH: usize, const OW: usize, con
 /// [`biases`](Self::biases); run a copy of the layer that points at them
 /// (`QConv2DPerChannel { requantizers: &tta.requantizers, biases:
 /// Some(&tta.biases), ..LAYER }`), so the layer itself can stay in flash.
+#[doc(alias = "QTTAAdapter")]
 #[derive(Clone, Copy, Debug)]
 pub struct QTtaAdapter<'a, const CH: usize, const OH: usize, const OW: usize, const STEP: usize = 1>
 {

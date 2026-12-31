@@ -27,11 +27,13 @@ pub trait Activation<V> {
     fn derivative(y: V) -> V;
 }
 
-/// Rectified linear unit, `max(0, x)` (C++ `ReluActivationPolicy`).
+/// Rectified linear unit, `max(0, x)`.
+#[doc(alias = "ReluActivationPolicy")]
 pub struct Relu;
 
-/// The identity, for a regression output layer (C++ `LinearActivationPolicy`).
-/// Its gradient is unbounded; see `set_gradient_clip` on the networks.
+/// The identity, for a regression output layer. Its gradient is unbounded; see
+/// `set_gradient_clip` on the networks.
+#[doc(alias = "LinearActivationPolicy")]
 pub struct Linear;
 
 /// Hyperbolic tangent: the 96-entry lookup table for the Q formats, `tanh` for

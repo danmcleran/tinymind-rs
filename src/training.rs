@@ -77,14 +77,15 @@ use crate::neuralnet::Connection;
 use crate::optimizer::sealed::OptimizerImpl;
 use crate::qformat::Scalar;
 
-/// L2 weight decay around an optimizer (C++ `L2WeightDecay`): before each
-/// update every connection weight, but no bias weight, becomes
-/// `w - (learning rate * lambda) * w`, then `optimizer` takes its step.
+/// L2 weight decay around an optimizer: before each update every connection weight, but no
+/// bias weight, becomes `w - (learning rate * lambda) * w`, then `optimizer` takes its
+/// step.
 ///
 /// tinymind (C++)'s default lambda is 0.001 rounded to the format and kept at
 /// one LSB or more: `Q16_16::from_raw(66)` and `Q8_8::from_raw(1)` (0.001 is
 /// below one Q8.8 LSB). A lambda of 0 gives the same results as `optimizer`
 /// alone.
+#[doc(alias = "L2WeightDecay")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WeightDecay<Opt, V> {
     /// The optimizer that takes each step after the decay.
@@ -158,18 +159,20 @@ impl<V: Scalar, Opt: OptimizerImpl<V>> OptimizerImpl<V> for Scheduled<Opt, V> {
     }
 }
 
-/// Step-decay learning-rate schedule (C++ `StepDecaySchedule`): every
-/// `interval` training steps the learning rate is multiplied by `factor`.
+/// Step-decay learning-rate schedule: every `interval` training steps the learning rate is
+/// multiplied by `factor`.
 ///
 /// A network trained with [`Scheduled`] calls [`step`](Self::step) after each
 /// weight update, so the rate used by update `n` (counting from 1) is the initial
 /// rate times `factor^((n - 1) / interval)`, each product rounded as the
 /// value type rounds. An interval of 0 decays after every step, as 1 does.
 ///
-/// `StepDecay::<Q16_16>::default()` and `StepDecay::<Q8_8>::default()` are
-/// tinymind (C++)'s defaults: interval 1000 and factor 0.9 rounded to the format
-/// (58982/65536 and 230/256). The counts are `u32` (C++ `size_t`), so the
-/// schedule is the same size on a microcontroller and a 64-bit host.
+/// `StepDecay::<Q16_16>::default()` and `StepDecay::<Q8_8>::default()` are tinymind (C++)'s
+/// defaults: interval 1000 and factor 0.9 rounded to the format (58982/65536 and 230/256).
+/// The counts are `u32`, so the schedule is the same size on a microcontroller and a 64-bit
+/// host.
+#[doc(alias = "StepDecaySchedule")]
+#[doc(alias = "size_t")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepDecay<V> {
     /// Training steps between two decays.
@@ -223,8 +226,7 @@ impl Default for StepDecay<crate::Q8_8> {
     }
 }
 
-/// Early stopping (C++ `EarlyStopping`): reports when the error has not
-/// improved for `patience` checks in a row.
+/// Early stopping: reports when the error has not improved for `patience` checks in a row.
 ///
 /// The first error checked becomes the best. After that, an error below the
 /// best replaces it and resets the count; any other error (equal, larger, or

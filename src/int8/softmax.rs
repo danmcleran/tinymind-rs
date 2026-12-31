@@ -86,9 +86,9 @@ pub(crate) fn one_over_one_plus_x(a: i32) -> i32 {
     mul_by_pot_saturating(x, 1)
 }
 
-/// Int8 softmax over a row of logits, bit-exact with TFLite's int8 softmax
-/// (the TFLite Micro reference kernel, which CMSIS-NN's `arm_softmax_s8` also
-/// reproduces), in gemmlowp fixed point (C++ `QSoftmaxFixedPoint1D`).
+/// Int8 softmax over a row of logits, bit-exact with TFLite's int8 softmax (the TFLite
+/// Micro reference kernel, which CMSIS-NN's `arm_softmax_s8` also reproduces), in gemmlowp
+/// fixed point.
 ///
 /// The output is on TFLite's probability grid, scale 1/256 and zero point
 /// -128: -128 is 0 and 127 is 255/256. The three parameters depend only on the
@@ -100,6 +100,7 @@ pub(crate) fn one_over_one_plus_x(a: i32) -> i32 {
 /// beta)` in Q5.26 -> Q0.31 for every `x - max >= diff_min` (the rest
 /// contribute 0), sum the terms in Q12.19, invert the sum by Newton-Raphson and
 /// scale each term by it. Pure integer arithmetic.
+#[doc(alias = "QSoftmaxFixedPoint1D")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QSoftmax {
     /// Q0.31 multiplier of `input_scale * beta`, at least 0; a negative one

@@ -70,10 +70,9 @@ pub(crate) fn natural_log_from_log2_q30<const FRAC: u32>(log2_q30: i64) -> i32 {
     ((log2_q16 * LN2_Q31 + (1i64 << (shift - 1))) >> shift) as i32
 }
 
-/// Caller-owned scratch for one [`QLogMelSpectrogram::forward`] call: the
-/// block-scaled frame and the FFT's `BINS = N / 2 + 1` bins (C++
-/// `QMelWorkspace`). Its contents need not be kept between frames. `BINS` is
-/// a parameter because stable Rust cannot compute `N / 2 + 1` from `N`; a
+/// Caller-owned scratch for one [`QLogMelSpectrogram::forward`] call: the block-scaled
+/// frame and the FFT's `BINS = N / 2 + 1` bins. Its contents need not be kept between
+/// frames. `BINS` is a parameter because stable Rust cannot compute `N / 2 + 1` from `N`; a
 /// wrong value does not compile.
 #[derive(Clone, Debug)]
 pub struct QMelWorkspace<const N: usize, const BINS: usize> {
@@ -275,11 +274,10 @@ impl<const N: usize, const HALF: usize, const BANDS: usize, const LOG_FRAC_BITS:
     }
 }
 
-/// MFCCs from log-mel bands (C++ `QMfcc`): an orthonormal DCT-II, `COEFFS`
-/// coefficients of `BANDS` bands, in the log-mel input's Q format, as `i32`
-/// because coefficient 0 is `sqrt(BANDS)` times the mean log energy.
-/// `calibration::build_dct_matrix` builds the table (torchaudio's `create_dct`
-/// with `norm="ortho"`).
+/// MFCCs from log-mel bands: an orthonormal DCT-II, `COEFFS` coefficients of `BANDS` bands,
+/// in the log-mel input's Q format, as `i32` because coefficient 0 is `sqrt(BANDS)` times
+/// the mean log energy. `calibration::build_dct_matrix` builds the table (torchaudio's
+/// `create_dct` with `norm="ortho"`).
 ///
 /// At most 65,535 bands, whose sum an `i32` coefficient always holds; more do
 /// not compile.

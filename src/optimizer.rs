@@ -81,10 +81,9 @@ macro_rules! training_settings {
 }
 pub(crate) use training_settings;
 
-/// Adam (C++ `AdamOptimizer`): per-weight first and second moment estimates
-/// with bias correction by `1 - beta^t`, `beta^t` kept as a running product
-/// (one multiply per training step). Uses the network's learning rate; the
-/// momentum and acceleration rates do not apply.
+/// Adam: per-weight first and second moment estimates with bias correction by `1 - beta^t`,
+/// `beta^t` kept as a running product (one multiply per training step). Uses the network's
+/// learning rate; the momentum and acceleration rates do not apply.
 ///
 /// `Adam::<Q16_16>::default()` and `Adam::<Q8_8>::default()` are the
 /// defaults of tinymind (C++) for those formats: beta1 0.9, beta2 0.99 and epsilon
@@ -93,11 +92,12 @@ pub(crate) use training_settings;
 /// gradients below that epsilon, and a smaller epsilon then lets steps grow
 /// far beyond the learning rate. Q8.8 has too few fractional bits for Adam
 /// (its default epsilon is 0.625).
+#[doc(alias = "AdamOptimizer")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Adam<V> {
-    /// Decay of the first moment (C++ `beta1`).
+    /// Decay of the first moment.
     pub beta1: V,
-    /// Decay of the second moment (C++ `beta2`).
+    /// Decay of the second moment.
     pub beta2: V,
     /// Added to the root of the second moment.
     pub epsilon: V,
@@ -150,16 +150,16 @@ impl Default for Adam<crate::Q8_8> {
     }
 }
 
-/// RMSprop (C++ `RmsPropOptimizer`): each weight's step is scaled by a running
-/// root mean square of its gradients. Uses the network's learning rate only.
-/// `RmsProp::<Q16_16>::default()` and `RmsProp::<Q8_8>::default()` are
-/// tinymind (C++)'s defaults: decay 0.9 and the epsilon of [`Adam`]'s defaults, each
-/// rounded to the format.
+/// RMSprop: each weight's step is scaled by a running root mean square of its gradients.
+/// Uses the network's learning rate only. `RmsProp::<Q16_16>::default()` and
+/// `RmsProp::<Q8_8>::default()` are tinymind (C++)'s defaults: decay 0.9 and the epsilon of
+/// [`Adam`]'s defaults, each rounded to the format.
 ///
 /// That epsilon is not the textbook 1e-8. Squares of small gradients round to zero in fixed
 /// point, and an epsilon of one LSB then lets a step grow far beyond the learning rate: `Q16_16`
 /// networks learned little or nothing with it. In Q8.8, which has too few fractional bits for the
 /// squares, no epsilon that was tried helped: use [`Sgd`] there.
+#[doc(alias = "RmsPropOptimizer")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RmsProp<V> {
     /// Decay of the running mean of squared gradients.
@@ -326,15 +326,15 @@ impl<V: Scalar + Sqrt> sealed::OptimizerImpl<V> for RmsProp<V> {
     }
 }
 
-/// Adam for floating-point networks (C++ `AdamOptimizerFloat`): the
-/// hyperparameters are `f64`, as in the C++, cast to the network's type where
-/// they are used, and from the first training step bias correction divides by
-/// `1 - beta^t`, with `beta^t` a running product in `f64`. The square root is
+/// Adam for floating-point networks: the hyperparameters are `f64`, as in the C++, cast to
+/// the network's type where they are used, and from the first training step bias correction
+/// divides by `1 - beta^t`, with `beta^t` a running product in `f64`. The square root is
 /// taken in `f64`.
 ///
 /// Implemented for `f32` and `f64` networks; needs the `std` feature (`pow`
 /// and `sqrt` from the platform, bit-identical to the C++ on a glibc host) or
 /// `libm`.
+#[doc(alias = "AdamOptimizerFloat")]
 #[cfg(any(feature = "std", feature = "libm"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdamFloat {
@@ -377,11 +377,11 @@ impl AdamFloat {
     }
 }
 
-/// RMSprop for floating-point networks (C++ `RmsPropOptimizerFloat`): the
-/// hyperparameters are `f64`, cast to the network's type where they are used,
-/// and the square root is taken in `f64`.
+/// RMSprop for floating-point networks: the hyperparameters are `f64`, cast to the
+/// network's type where they are used, and the square root is taken in `f64`.
 ///
 /// Implemented for `f32` and `f64` networks; needs the `std` feature or `libm`.
+#[doc(alias = "RmsPropOptimizerFloat")]
 #[cfg(any(feature = "std", feature = "libm"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RmsPropFloat {

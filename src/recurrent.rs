@@ -438,8 +438,10 @@ where
 
     crate::optimizer::training_settings!(V);
 
-    /// Clear the recurrent state, every cell's output h and an LSTM cell's state c, so the
-    /// next [`feed_forward`](Self::feed_forward) starts a new sequence (C++ `resetState`). Weights and optimizer state are kept.
+    /// Clear the recurrent state, every cell's output h and an LSTM cell's state c, so the next
+    /// [`feed_forward`](Self::feed_forward) starts a new sequence. Weights and optimizer state
+    /// are kept.
+    #[doc(alias = "resetState")]
     pub fn reset_state(&mut self) {
         for cell in &mut self.hidden {
             cell.output = V::ZERO;
@@ -501,12 +503,13 @@ where
     }
 
     /// The output layer's pre-activations (the logits) for the latest
-    /// [`feed_forward`](Self::feed_forward) (C++ `getOutputPreActivations`):
-    /// `bias term + (0 + sum of h * w)`, the sum `feed_forward` forms (it
-    /// calls this), recomputed from the hidden outputs at no memory cost.
+    /// [`feed_forward`](Self::feed_forward): `bias term + (0 + sum of h * w)`, the sum
+    /// `feed_forward` forms (it calls this), recomputed from the hidden outputs at no memory
+    /// cost.
     ///
     /// Call it before [`train`](Self::train): training changes the weights it
     /// is recomputed from.
+    #[doc(alias = "getOutputPreActivations")]
     pub fn output_pre_activations(&self) -> [V; OUT] {
         let mut layer_sums = [V::ZERO; OUT];
         for cell in &self.hidden {
@@ -523,9 +526,8 @@ where
         layer_sums
     }
 
-    /// The index of the largest [output pre-activation](Self::output_pre_activations)
-    /// for the latest [`feed_forward`](Self::feed_forward), ties to the lower
-    /// index (C++ `getPredictedClass`).
+    /// The index of the largest [output pre-activation](Self::output_pre_activations) for the
+    /// latest [`feed_forward`](Self::feed_forward), ties to the lower index.
     ///
     /// Use it, not an argmax of [`learned_values`](Self::learned_values), to
     /// pick a class: the fixed-point sigmoid table is flat beyond ±6, so
@@ -533,6 +535,7 @@ where
     ///
     /// Call it before [`train`](Self::train): training changes the weights it
     /// is recomputed from.
+    #[doc(alias = "getPredictedClass")]
     pub fn predicted_class(&self) -> usize {
         argmax(&self.output_pre_activations())
     }
@@ -543,16 +546,17 @@ where
         self.hidden.each_ref().map(|cell| cell.output)
     }
 
-    /// Mean-squared error against `targets` (C++ `MeanSquaredErrorCalculator`).
-    /// In a Q format an error that does not fit is the format's largest value.
+    /// Mean-squared error against `targets`. In a Q format an error that does not fit is the
+    /// format's largest value.
+    #[doc(alias = "MeanSquaredErrorCalculator")]
     pub fn calculate_error(&self, targets: &[V; OUT]) -> V {
         V::mean_squared_error(targets, &self.learned_values())
     }
 
-    /// One training step for the latest forward pass (C++
-    /// `ChainBackPropagationThruTimePolicy`): the error is propagated to the
-    /// gates of the current step and to the weights from the inputs, the
-    /// biases and h[t-1], not further back in time.
+    /// One training step for the latest forward pass: the error is propagated to the gates of
+    /// the current step and to the weights from the inputs, the biases and h[t-1], not further
+    /// back in time.
+    #[doc(alias = "ChainBackPropagationThruTimePolicy")]
     pub fn train(&mut self, targets: &[V; OUT]) {
         self.calculate_deltas(targets);
         self.calculate_gradients();

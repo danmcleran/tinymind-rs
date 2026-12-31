@@ -8,8 +8,8 @@ mod sealed {
     impl Sealed for i16 {}
 }
 
-/// The values a [`QReconstructionError`] compares: `i8`, or `i16` for a 16x8
-/// model (C++ `ReconstructionTraits`). Sealed.
+/// The values a [`QReconstructionError`] compares: `i8`, or `i16` for a 16x8 model. Sealed.
+#[doc(alias = "ReconstructionTraits")]
 pub trait ReconstructionValue: Copy + sealed::Sealed {
     /// The left shift that takes a mean of squared differences to one whose
     /// root is the score.
@@ -56,10 +56,9 @@ impl ReconstructionValue for i16 {
     }
 }
 
-/// Reconstruction error of an autoencoder (C++ `QReconstructionError`). A
-/// network trained to copy normal data through a narrow layer copies an
-/// anomaly badly, so the distance between its input and its output is an
-/// anomaly score:
+/// Reconstruction error of an autoencoder. A network trained to copy normal data through a
+/// narrow layer copies an anomaly badly, so the distance between its input and its output
+/// is an anomaly score:
 ///
 /// ```text
 /// score = floor(sqrt(mean over i of e_i^2))

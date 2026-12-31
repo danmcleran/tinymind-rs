@@ -21,10 +21,11 @@ fn build_lut(
     })
 }
 
-/// Sigmoid lookup table, `1 / (1 + exp(-x))` (C++ `buildQSigmoidLUT`). An output
-/// grid of scale 1/256 and zero point -128 uses the full int8 range.
+/// Sigmoid lookup table, `1 / (1 + exp(-x))`. An output grid of scale 1/256 and zero point
+/// -128 uses the full int8 range.
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQSigmoidLUT")]
 pub fn build_sigmoid_lut(
     input_scale: f32,
     input_zero_point: i32,
@@ -42,10 +43,11 @@ pub fn build_sigmoid_lut(
     ))
 }
 
-/// Tanh lookup table (C++ `buildQTanhLUT`). An output grid of scale 1/128 and
-/// zero point 0 uses the full int8 range.
+/// Tanh lookup table. An output grid of scale 1/128 and zero point 0 uses the full int8
+/// range.
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQTanhLUT")]
 pub fn build_tanh_lut(
     input_scale: f32,
     input_zero_point: i32,
@@ -103,12 +105,12 @@ pub fn build_softmax(input_scale: f64, beta: f64) -> Result<QSoftmax, Calibratio
     })
 }
 
-/// Output scale of the sigmoid LUTs the recurrent cells read: 1/256, with zero
-/// point -128 (C++ `kQLstmSigmoidOutputScale`). Build them with
-/// `build_sigmoid_lut(lut_input_scale, 0, SIGMOID_LUT_OUTPUT_SCALE, -128)`.
+/// Output scale of the sigmoid LUTs the recurrent cells read: 1/256, with zero point -128.
+/// Build them with `build_sigmoid_lut(lut_input_scale, 0, SIGMOID_LUT_OUTPUT_SCALE, -128)`.
+#[doc(alias = "kQLstmSigmoidOutputScale")]
 pub const SIGMOID_LUT_OUTPUT_SCALE: f32 = 1.0 / 256.0;
 
-/// Output scale of the tanh LUTs the recurrent cells read: 1/128, with zero
-/// point 0 (C++ `kQLstmTanhOutputScale`). Build them with
-/// `build_tanh_lut(lut_input_scale, 0, TANH_LUT_OUTPUT_SCALE, 0)`.
+/// Output scale of the tanh LUTs the recurrent cells read: 1/128, with zero point 0. Build
+/// them with `build_tanh_lut(lut_input_scale, 0, TANH_LUT_OUTPUT_SCALE, 0)`.
+#[doc(alias = "kQLstmTanhOutputScale")]
 pub const TANH_LUT_OUTPUT_SCALE: f32 = 1.0 / 128.0;

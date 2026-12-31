@@ -10,11 +10,10 @@
 
 use super::multiply_by_quantized_multiplier;
 
-/// One channel's batch-norm parameters (C++ `QBatchNormChannelParams`): the
-/// channel's scale `gamma / sqrt(variance + epsilon)` times the input scale
-/// over the output scale as a Q0.31 `multiplier` and power-of-two `shift`,
-/// and its offset `beta - scale * mean` on the output grid (`bias_addend`).
-/// Built on the host by
+/// One channel's batch-norm parameters: the channel's scale
+/// `gamma / sqrt(variance + epsilon)` times the input scale over the output scale as a
+/// Q0.31 `multiplier` and power-of-two `shift`, and its offset `beta - scale * mean` on the
+/// output grid (`bias_addend`). Built on the host by
 /// [`calibration::build_batch_norm_params`](super::calibration::build_batch_norm_params).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QBatchNormChannelParams {
@@ -58,10 +57,9 @@ fn normalize_rows<const C: usize>(
     }
 }
 
-/// Batch normalization over an NHWC tensor of `C` channels (C++
-/// `QBatchNorm2D`): `output = saturate(mult_shift(input - input_zero_point) +
-/// bias_addend + output_zero_point)` with channel `c`'s parameters. The
-/// height and width come from the arrays.
+/// Batch normalization over an NHWC tensor of `C` channels:
+/// `output = saturate(mult_shift(input - input_zero_point) + bias_addend + output_zero_point)`
+/// with channel `c`'s parameters. The height and width come from the arrays.
 ///
 /// ```
 /// use tinymind::int8::{QBatchNorm2D, QBatchNormChannelParams};
@@ -116,9 +114,8 @@ impl<const C: usize> QBatchNorm2D<'_, C> {
     }
 }
 
-/// Batch normalization over `[length][C]` rows (C++ `QBatchNorm1D`), for a
-/// batch norm after the spatial axes have been pooled away; the same
-/// arithmetic as [`QBatchNorm2D`].
+/// Batch normalization over `[length][C]` rows, for a batch norm after the spatial axes
+/// have been pooled away; the same arithmetic as [`QBatchNorm2D`].
 #[derive(Clone, Copy, Debug)]
 pub struct QBatchNorm1D<'a, const C: usize> {
     /// Per-channel parameters.

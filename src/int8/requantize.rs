@@ -1,8 +1,8 @@
 //! Rescaling a sum to 8 bits: the gemmlowp operations and `Requantizer`.
 
-/// Saturating rounding doubling high multiply: `(a * b + 2^30) >> 31`, the
-/// Q0.31 multiply of gemmlowp and TFLite, with `i32::MIN * i32::MIN` saturated
-/// to `i32::MAX` (C++ `saturatingRoundingDoublingHighMul`).
+/// Saturating rounding doubling high multiply: `(a * b + 2^30) >> 31`, the Q0.31 multiply
+/// of gemmlowp and TFLite, with `i32::MIN * i32::MIN` saturated to `i32::MAX`.
+#[doc(alias = "saturatingRoundingDoublingHighMul")]
 pub fn saturating_rounding_doubling_high_mul(a: i32, b: i32) -> i32 {
     let overflow = a == i32::MIN && b == i32::MIN;
     // |a * b| <= 2^62, so adding 2^30 cannot overflow i64.
@@ -11,9 +11,10 @@ pub fn saturating_rounding_doubling_high_mul(a: i32, b: i32) -> i32 {
     if overflow { i32::MAX } else { high }
 }
 
-/// `x / 2^exponent`, rounded to nearest with gemmlowp's tie rule (C++
-/// `roundingDivideByPOT`). An `exponent` of zero or less returns `x`; the
-/// documented range ends at 31, and larger exponents are treated as 31.
+/// `x / 2^exponent`, rounded to nearest with gemmlowp's tie rule. An `exponent` of zero or
+/// less returns `x`; the documented range ends at 31, and larger exponents are treated as
+/// 31.
+#[doc(alias = "roundingDivideByPOT")]
 pub fn rounding_divide_by_pot(x: i32, exponent: i32) -> i32 {
     if exponent <= 0 {
         return x;

@@ -61,8 +61,7 @@ use crate::activation::lookup;
 use crate::lut::{EXP_Q8_8, EXP_Q16_16};
 use crate::qformat::{Q8_8, Q16_16, Scalar};
 
-/// `exp(x)` for the softmax's shifted logits, `x <= 0` (C++
-/// `detail::SoftmaxExp`).
+/// `exp(x)` for the softmax's shifted logits, `x <= 0`.
 ///
 /// For the Q formats it is the 96-entry exp lookup table, which spans
 /// `[-6, 6]` and clamps below. A class 6 or more behind the largest logit
@@ -143,8 +142,8 @@ pub trait HeadLoss<V> {
     fn output_deltas<const N: usize>(logits: &[V; N], targets: &[V; N]) -> [V; N];
 }
 
-/// Softmax over the logits with cross-entropy loss, the usual classifier head
-/// (C++ `SoftmaxCrossEntropyHeadLoss`): `delta = t - softmax(z)`.
+/// Softmax over the logits with cross-entropy loss, the usual classifier head:
+/// `delta = t - softmax(z)`.
 ///
 /// The largest logit is subtracted before `exp`, so every `exp` lies in
 /// `[0, 1]` however large the logits grow. In the Q formats a class 6 or more
@@ -182,6 +181,7 @@ pub trait HeadLoss<V> {
 /// let p = SoftmaxCrossEntropyLoss::probabilities(&[Q8_8::ZERO; 128]);
 /// # assert_eq!(p[0].raw(), -2);
 /// ```
+#[doc(alias = "SoftmaxCrossEntropyHeadLoss")]
 pub struct SoftmaxCrossEntropyLoss;
 
 impl SoftmaxCrossEntropyLoss {
@@ -241,10 +241,10 @@ impl<V: SoftmaxExp> HeadLoss<V> for SoftmaxCrossEntropyLoss {
     }
 }
 
-/// A linear output with squared-error loss `L = 0.5 x sum((t - z)^2)`, for a
-/// regression head or a classifier that regresses a one-hot target (C++
-/// `SquaredErrorHeadLoss`): `delta = t - z`, limited to the range of a Q
-/// format. Arithmetic only.
+/// A linear output with squared-error loss `L = 0.5 x sum((t - z)^2)`, for a regression
+/// head or a classifier that regresses a one-hot target: `delta = t - z`, limited to the
+/// range of a Q format. Arithmetic only.
+#[doc(alias = "SquaredErrorHeadLoss")]
 pub struct SquaredErrorLoss;
 
 impl<V: Scalar> HeadLoss<V> for SquaredErrorLoss {
@@ -257,8 +257,7 @@ impl<V: Scalar> HeadLoss<V> for SquaredErrorLoss {
     }
 }
 
-/// A trainable dense layer to put on top of a frozen model: head-only
-/// fine-tuning (C++ `DenseHead`).
+/// A trainable dense layer to put on top of a frozen model: head-only fine-tuning.
 ///
 /// The frozen model turns a sample into an embedding of `IN` values; the head
 /// maps it to `OUT` logits and learns from labelled samples. The training
@@ -331,8 +330,8 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L> DenseHead<V, IN, OUT, L> {
         *self = Self::new();
     }
 
-    /// Draw every weight from `random_weight`, output by output, and set the
-    /// biases to 0 (C++ `initializeWeights`).
+    /// Draw every weight from `random_weight`, output by output, and set the biases to 0.
+    #[doc(alias = "initializeWeights")]
     pub fn initialize_weights(&mut self, mut random_weight: impl FnMut() -> V) {
         for row in &mut self.weights {
             for w in row {
@@ -505,9 +504,8 @@ pub trait Distance<V> {
     }
 }
 
-/// `sum_i (a[i] - b[i])^2`, the usual nearest-class-mean distance (C++
-/// `SquaredEuclideanDistance`). In a Q format, the format's largest value if
-/// the sum does not fit.
+/// `sum_i (a[i] - b[i])^2`, the usual nearest-class-mean distance. In a Q format, the
+/// format's largest value if the sum does not fit.
 pub struct SquaredEuclideanDistance;
 
 impl<V: Scalar> Distance<V> for SquaredEuclideanDistance {
@@ -520,9 +518,8 @@ impl<V: Scalar> Distance<V> for SquaredEuclideanDistance {
     }
 }
 
-/// `sum_i |a[i] - b[i]|` (C++ `ManhattanDistance`). No multiplies, so it is
-/// cheaper on a core without a fast multiplier. In a Q format, the format's
-/// largest value if the sum does not fit.
+/// `sum_i |a[i] - b[i]|`. No multiplies, so it is cheaper on a core without a fast
+/// multiplier. In a Q format, the format's largest value if the sum does not fit.
 pub struct ManhattanDistance;
 
 impl<V: Scalar> Distance<V> for ManhattanDistance {
@@ -535,8 +532,8 @@ impl<V: Scalar> Distance<V> for ManhattanDistance {
     }
 }
 
-/// A nearest-class-mean (prototype) classifier to put on top of a frozen
-/// model: head-only adaptation without gradients (C++ `PrototypeHead`).
+/// A nearest-class-mean (prototype) classifier to put on top of a frozen model: head-only
+/// adaptation without gradients.
 ///
 /// The head keeps one prototype per class, the running mean of the embeddings
 /// it was shown for that class, and predicts the class whose prototype is

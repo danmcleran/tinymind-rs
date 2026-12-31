@@ -390,10 +390,10 @@ macro_rules! impl_fixed_float {
 impl_fixed_float!(f32);
 impl_fixed_float!(f64);
 
-/// Square root of a non-negative value (C++ `SquareRootApproximation`):
-/// integer Newton iteration on `raw << FRAC` in the wide type, which gives the
-/// floor of the exact root in raw units. Zero and negative values give zero. The
-/// Adam and RMSprop optimizers use it.
+/// Square root of a non-negative value: integer Newton iteration on `raw << FRAC` in the
+/// wide type, which gives the floor of the exact root in raw units. Zero and negative
+/// values give zero. The Adam and RMSprop optimizers use it.
+#[doc(alias = "SquareRootApproximation")]
 pub trait Sqrt {
     /// `floor(sqrt(self))` in this format; 0 for `self <= 0`.
     fn sqrt(self) -> Self;
@@ -467,7 +467,8 @@ macro_rules! impl_qvalue {
                 Self::from_raw((1 as $s) << (FRAC - n))
             }
 
-            /// Raw LSBs (C++ `getValue()`).
+            /// Raw LSBs.
+            #[doc(alias = "getValue")]
             pub const fn raw(self) -> $s {
                 self.0
             }
@@ -507,11 +508,11 @@ macro_rules! impl_qvalue {
                 Self::from_raw((x * f64::from(1u32 << FRAC)) as $s)
             }
 
-            /// `self * rhs` with the product rounded toward zero instead of
-            /// floored (C++ `multiplyRoundTowardZero`): the same widening and
-            /// wrap to the storage width as `*`. SGD uses it for the momentum
-            /// and acceleration terms: floored, `0.5 * (-1 LSB)` stays -1 LSB,
-            /// so a delta weight no gradient refreshes would never decay.
+            /// `self * rhs` with the product rounded toward zero instead of floored: the same
+            /// widening and wrap to the storage width as `*`. SGD uses it for the momentum and
+            /// acceleration terms: floored, `0.5 * (-1 LSB)` stays -1 LSB, so a delta weight no
+            /// gradient refreshes would never decay.
+            #[doc(alias = "multiplyRoundTowardZero")]
             pub fn mul_round_toward_zero(self, rhs: Self) -> Self {
                 let () = Self::FORMAT_OK;
                 let product = <$wide>::from(self.0) * <$wide>::from(rhs.0);
@@ -522,12 +523,12 @@ macro_rules! impl_qvalue {
                 Self(((product + bias) >> FRAC) as $s)
             }
 
-            /// `self * rhs` with the product rounded to nearest, ties away
-            /// from zero, instead of floored (C++ `multiplyRoundNearest`): the
-            /// same widening and wrap to the storage width as `*`. SGD uses it
-            /// for the step `learning rate * gradient`: floored, a step smaller
-            /// than one LSB is 0 when positive but a whole -1 LSB when
-            /// negative, so weights with small gradients drift down.
+            /// `self * rhs` with the product rounded to nearest, ties away from zero, instead of
+            /// floored: the same widening and wrap to the storage width as `*`. SGD uses it for the
+            /// step `learning rate * gradient`: floored, a step smaller than one LSB is 0 when
+            /// positive but a whole -1 LSB when negative, so weights with small gradients drift
+            /// down.
+            #[doc(alias = "multiplyRoundNearest")]
             pub fn mul_round_nearest(self, rhs: Self) -> Self {
                 let () = Self::FORMAT_OK;
                 let product = <$wide>::from(self.0) * <$wide>::from(rhs.0);

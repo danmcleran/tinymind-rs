@@ -4,10 +4,9 @@ use super::error::{CalibrationError, check_finite};
 #[cfg(doc)]
 use crate::int8::{QBandEnergies, QFft1D, QLogMelSpectrogram, QMfcc, bands_from_edges};
 
-/// The Q1.15 twiddle tables of a [`QFft1D`]`<N, HALF>`: `cos(-2πk/N)` and
-/// `sin(-2πk/N)` for `k` in `0..N/2`, times 32768, rounded to nearest (ties
-/// away from zero) and clamped to `i16` (C++ `buildQFFTTwiddles`). Returns
-/// `(cos, sin)`.
+/// The Q1.15 twiddle tables of a [`QFft1D`]`<N, HALF>`: `cos(-2πk/N)` and `sin(-2πk/N)` for
+/// `k` in `0..N/2`, times 32768, rounded to nearest (ties away from zero) and clamped to
+/// `i16`. Returns `(cos, sin)`.
 ///
 /// `1.0` (`k = 0`) clamps to 32767, the convention of TFLite and CMSIS-DSP;
 /// `-1.0` (the sine at `k = N/4`) is exactly -32768. `cos` and `sin` come from
@@ -24,6 +23,7 @@ use crate::int8::{QBandEnergies, QFft1D, QLogMelSpectrogram, QMfcc, bands_from_e
 /// let fft: QFft1D<'_, 8, 4> = QFft1D { twiddle_cos: &cos, twiddle_sin: &sin };
 /// # let _ = fft;
 /// ```
+#[doc(alias = "buildQFFTTwiddles")]
 pub fn build_fft_twiddles<const N: usize, const HALF: usize>() -> ([i16; HALF], [i16; HALF]) {
     const {
         assert!(N >= 2, "FFT length must be at least 2");
@@ -87,16 +87,16 @@ pub fn build_signal_rfft_twiddles<const HALF: usize, const QUARTER: usize>()
     (twiddles, super_twiddles)
 }
 
-/// Hann window of `N` values in Q1.15, 1.0 stored as 32767 (C++
-/// `buildQHannWindow`), for [`QLogMelSpectrogram`]. `periodic` (as
-/// `torch.hann_window`'s default) divides by `N`; symmetric by `N - 1`. A window
-/// of one sample is 1.0 either way, as in torch.
+/// Hann window of `N` values in Q1.15, 1.0 stored as 32767, for [`QLogMelSpectrogram`].
+/// `periodic` (as `torch.hann_window`'s default) divides by `N`; symmetric by `N - 1`. A
+/// window of one sample is 1.0 either way, as in torch.
 ///
 /// ```
 /// use tinymind::int8::calibration::build_hann_window;
 ///
 /// assert_eq!(build_hann_window::<4>(true), [0, 16384, 32767, 16384]);
 /// ```
+#[doc(alias = "buildQHannWindow")]
 pub fn build_hann_window<const N: usize>(periodic: bool) -> [i16; N] {
     if N == 1 {
         return [32767; N];
@@ -109,15 +109,15 @@ pub fn build_hann_window<const N: usize>(periodic: bool) -> [i16; N] {
     })
 }
 
-/// A frequency in Hz on the HTK mel scale (C++ `qmelHzToMel`), the scale
-/// [`build_mel_filterbank`] spaces its filters on.
+/// A frequency in Hz on the HTK mel scale, the scale [`build_mel_filterbank`] spaces its
+/// filters on.
+#[doc(alias = "qmelHzToMel")]
 pub fn hz_to_mel(hz: f64) -> f64 {
     2595.0 * (1.0 + hz / 700.0).log10()
 }
 
-/// The frequency in Hz of an HTK mel value (C++ `qmelMelToHz`), the inverse
-/// of [`hz_to_mel`]. With [`build_band_edges_from_hz`], mel-spaced band edges
-/// for a [`QBandEnergies`]:
+/// The frequency in Hz of an HTK mel value, the inverse of [`hz_to_mel`]. With
+/// [`build_band_edges_from_hz`], mel-spaced band edges for a [`QBandEnergies`]:
 ///
 /// ```
 /// use tinymind::int8::calibration::{build_band_edges_from_hz, hz_to_mel, mel_to_hz};
@@ -128,15 +128,16 @@ pub fn hz_to_mel(hz: f64) -> f64 {
 /// let edges = build_band_edges_from_hz::<256, 9>(3200.0, &hz);
 /// assert_eq!(edges, [1, 10, 20, 32, 46, 63, 81, 103, 128]);
 /// ```
+#[doc(alias = "qmelMelToHz")]
 pub fn mel_to_hz(mel: f64) -> f64 {
     700.0 * (10f64.powf(mel / 2595.0) - 1.0)
 }
 
-/// The float weight of FFT bin `bin` in mel band `band` (C++
-/// `qmelFilterWeight`): torchaudio's triangular filters on the HTK mel scale,
-/// unnormalized (`melscale_fbanks` with `norm=None`, `mel_scale="htk"`). Band
-/// `m` rises from mel point `m` to `m + 1` and falls to `m + 2`, the
-/// `bands + 2` points evenly spaced in mel from `f_min` to `f_max`.
+/// The float weight of FFT bin `bin` in mel band `band`: torchaudio's triangular filters on
+/// the HTK mel scale, unnormalized (`melscale_fbanks` with `norm=None`, `mel_scale="htk"`).
+/// Band `m` rises from mel point `m` to `m + 1` and falls to `m + 2`, the `bands + 2`
+/// points evenly spaced in mel from `f_min` to `f_max`.
+#[doc(alias = "qmelFilterWeight")]
 pub fn mel_filter_weight(
     n_fft: usize,
     sample_rate: f64,
@@ -185,10 +186,9 @@ impl<const BANDS: usize, const CAP: usize> MelFilterbank<BANDS, CAP> {
     }
 }
 
-/// Build a [`QLogMelSpectrogram`]'s filter tables for an `N`-point FFT at
-/// `sample_rate` (C++ `buildQMelFilterbank`): `BANDS` triangular filters from
-/// `f_min` to `f_max` Hz ([`mel_filter_weight`]), each covering the bins whose
-/// rounded Q0.16 weight is nonzero.
+/// Build a [`QLogMelSpectrogram`]'s filter tables for an `N`-point FFT at `sample_rate`:
+/// `BANDS` triangular filters from `f_min` to `f_max` Hz ([`mel_filter_weight`]), each
+/// covering the bins whose rounded Q0.16 weight is nonzero.
 ///
 /// An error for a frequency that is not finite, or if the weights need more than `CAP`
 /// entries (`2 * (N / 2 + 1)` always suffices: each bin lies in at most two bands).
@@ -212,6 +212,7 @@ impl<const BANDS: usize, const CAP: usize> MelFilterbank<BANDS, CAP> {
 ///
 /// let fb = build_mel_filterbank::<131070, 1, 1>(16000.0, 0.0, 16000.0);
 /// ```
+#[doc(alias = "buildQMelFilterbank")]
 pub fn build_mel_filterbank<const N: usize, const BANDS: usize, const CAP: usize>(
     sample_rate: f64,
     f_min: f64,
@@ -263,16 +264,16 @@ pub fn build_mel_filterbank<const N: usize, const BANDS: usize, const CAP: usize
     Ok(fb)
 }
 
-/// Orthonormal DCT-II matrix in Q1.15 for [`QMfcc`] (C++ `buildQDctMatrix`):
-/// row `c` is `cos(π / M * (m + 1/2) * c)` times `sqrt(1 / M)` for `c = 0` and
-/// `sqrt(2 / M)` otherwise, `M = BANDS` (torchaudio's `create_dct` with
-/// `norm="ortho"`).
+/// Orthonormal DCT-II matrix in Q1.15 for [`QMfcc`]: row `c` is
+/// `cos(π / M * (m + 1/2) * c)` times `sqrt(1 / M)` for `c = 0` and `sqrt(2 / M)`
+/// otherwise, `M = BANDS` (torchaudio's `create_dct` with `norm="ortho"`).
 ///
 /// ```
 /// use tinymind::int8::calibration::build_dct_matrix;
 ///
 /// assert_eq!(build_dct_matrix::<2, 2>(), [[23170, 23170], [23170, -23170]]);
 /// ```
+#[doc(alias = "buildQDctMatrix")]
 pub fn build_dct_matrix<const BANDS: usize, const COEFFS: usize>() -> [[i16; BANDS]; COEFFS] {
     let m = BANDS as f64;
     core::array::from_fn(|c| {
@@ -284,12 +285,11 @@ pub fn build_dct_matrix<const BANDS: usize, const COEFFS: usize>() -> [[i16; BAN
     })
 }
 
-/// Bin edges for [`QBandEnergies`] bands whose edges are the frequencies
-/// `edges_hz`, for an `N`-point FFT at `sample_rate` (C++
-/// `buildQBandEdgesFromHz`). A band from `f_lo` to `f_hi` covers the bins
-/// whose frequency `k * sample_rate / N` lies in `[f_lo, f_hi)`, so an edge
-/// `e` becomes `ceil(e * N / sample_rate)`, limited to `0..=N / 2 + 1`. Pass
-/// the result to [`bands_from_edges`].
+/// Bin edges for [`QBandEnergies`] bands whose edges are the frequencies `edges_hz`, for an
+/// `N`-point FFT at `sample_rate`. A band from `f_lo` to `f_hi` covers the bins whose
+/// frequency `k * sample_rate / N` lies in `[f_lo, f_hi)`, so an edge `e` becomes
+/// `ceil(e * N / sample_rate)`, limited to `0..=N / 2 + 1`. Pass the result to
+/// [`bands_from_edges`].
 ///
 /// ```
 /// use tinymind::int8::bands_from_edges;
@@ -301,6 +301,7 @@ pub fn build_dct_matrix<const BANDS: usize, const COEFFS: usize>() -> [[i16; BAN
 /// let (start, length): ([u16; 2], [u16; 2]) = bands_from_edges(&edges);
 /// assert_eq!((start, length), ([1, 8], [7, 121]));
 /// ```
+#[doc(alias = "buildQBandEdgesFromHz")]
 pub fn build_band_edges_from_hz<const N: usize, const EDGES: usize>(
     sample_rate: f64,
     edges_hz: &[f64; EDGES],
@@ -313,13 +314,11 @@ pub fn build_band_edges_from_hz<const N: usize, const EDGES: usize>(
     })
 }
 
-/// `EDGES` bin edges (one more than there are bands) spaced geometrically
-/// from `first_bin` to `end_bin`, one past the last bin, each band at least
-/// one bin wide, for [`bands_from_edges`] (C++ `buildQLogSpacedBandEdges`).
-/// With `B = EDGES - 1` bands, edge `j` is
-/// `round(first_bin * (end_bin / first_bin)^(j / B))`, pushed up past the
-/// edge before it and then, from the top down, pulled below the edge after
-/// it.
+/// `EDGES` bin edges (one more than there are bands) spaced geometrically from `first_bin`
+/// to `end_bin`, one past the last bin, each band at least one bin wide, for
+/// [`bands_from_edges`]. With `B = EDGES - 1` bands, edge `j` is
+/// `round(first_bin * (end_bin / first_bin)^(j / B))`, pushed up past the edge before it
+/// and then, from the top down, pulled below the edge after it.
 ///
 /// An error if `first_bin` is 0 or there are fewer bins than bands (the C++ returns
 /// `false`).
@@ -331,6 +330,7 @@ pub fn build_band_edges_from_hz<const N: usize, const EDGES: usize>(
 /// // Too few bins for three bands.
 /// assert!(build_log_spaced_band_edges::<4>(1, 3).is_err());
 /// ```
+#[doc(alias = "buildQLogSpacedBandEdges")]
 pub fn build_log_spaced_band_edges<const EDGES: usize>(
     first_bin: u16,
     end_bin: u16,
