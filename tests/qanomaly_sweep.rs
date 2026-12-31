@@ -15,6 +15,7 @@
 #[path = "sweeps/qanomaly.rs"]
 mod qanomaly;
 
+use tinymind::int8::Quantization;
 use tinymind::int8::calibration::{
     build_diag_gaussian_anomaly, build_gaussian_anomaly, build_reconstruction_error,
 };
@@ -35,8 +36,7 @@ impl qanomaly::Calibrate for Host {
             means,
             covariances,
             weights,
-            scale,
-            zero_point,
+            Quantization::new(scale, zero_point),
             regularization,
         )
         .ok()
@@ -55,7 +55,14 @@ impl qanomaly::Calibrate for Host {
         zero_point: i32,
         floor: f64,
     ) -> Option<qanomaly::Gaussian<F, K>> {
-        build_diag_gaussian_anomaly(means, variances, weights, scale, zero_point, floor).ok()
+        build_diag_gaussian_anomaly(
+            means,
+            variances,
+            weights,
+            Quantization::new(scale, zero_point),
+            floor,
+        )
+        .ok()
     }
 }
 
@@ -64,12 +71,18 @@ fn anomaly_sweep_matches_cpp() {
     let mut out = String::new();
     qanomaly::run(&mut out, &mut Host);
     qanomaly::reconstruction_builds(&mut out, |a, b| {
-        let narrow = build_reconstruction_error(a, i8::MIN, b, i8::MAX)
-            .ok()
-            .map(|m| m.multiplier);
-        let wide = build_reconstruction_error(a, i16::MIN, b, i16::MAX)
-            .ok()
-            .map(|m| m.multiplier);
+        let narrow = build_reconstruction_error::<i8>(
+            Quantization::new(a, i8::MIN.into()),
+            Quantization::new(b, i8::MAX.into()),
+        )
+        .ok()
+        .map(|m| m.multiplier);
+        let wide = build_reconstruction_error::<i16>(
+            Quantization::new(a, i16::MIN.into()),
+            Quantization::new(b, i16::MAX.into()),
+        )
+        .ok()
+        .map(|m| m.multiplier);
         assert_eq!(narrow, wide);
         narrow
     });

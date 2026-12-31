@@ -2123,6 +2123,15 @@ function, so its goldens (its own output) hold on every platform. The module it 
 on the F411 in the starter project, with the three changes its page lists (115 us, 19 KB):
 after a change of the module's shape, run that again.
 
+`int8::Quantization { scale: f32, zero_point: i32 }` and one `RangeInclusive<i32>` for the
+limits (for 0.10.0, Dan's choice of 2026-12-31): every builder and the float bridge take
+them, for 16x8 too. The C++ keeps its loose arguments. Read a range only with `start()`, `end()` or
+`into_inner()` and compare the ends yourself: `rattle` has contracts for those, not for
+`contains()`. Not changed: the fields of the layers (every imported module names them),
+`mask_clamped_deltas` (generated training code calls it) and the 16x8 table builders, whose
+scales are `f64` as in the C++ (`f32` would change their tables). Tests write
+`low..=high` with variables where the range is reversed: clippy refuses the literal.
+
 Ranges and rates that describe nothing (2026-12-31, from the sixth review; the same in
 tinymind since its #479):
 `affine_params_asymmetric` refuses `fmin > fmax` unless an end is exactly 0 (what a ReLU makes of

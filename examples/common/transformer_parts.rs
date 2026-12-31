@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 use tinymind::int8::QLayerNorm1D;
+use tinymind::int8::Quantization;
 use tinymind::int8::calibration::{
     RangeObserver, affine_params_asymmetric, build_layer_norm_output_params, quantize,
     quantize_layer_norm_beta, quantize_layer_norm_epsilon, quantize_layer_norm_gamma,
@@ -17,9 +18,6 @@ use tinymind::int8::calibration::{
 
 /// Layer norm's epsilon in every example.
 pub const LN_EPS: f32 = 1e-3;
-
-/// A tensor's `(scale, zero point)`.
-pub type Grid = (f32, i32);
 
 /// `amp * sin(freq * i / n)` (or `cos`) for `i` in `0..n`: the examples'
 /// deterministic weights.
@@ -266,15 +264,13 @@ pub fn sym_scale(o: &RangeObserver) -> f32 {
 }
 
 /// The asymmetric int8 grid of an observed range.
-pub fn grid(o: &RangeObserver) -> Grid {
-    affine_params_asymmetric(o.min_value, o.max_value, -128, 127).unwrap()
+pub fn grid(o: &RangeObserver) -> Quantization {
+    affine_params_asymmetric(o.min_value, o.max_value, -128..=127).unwrap()
 }
 
 /// Quantize a flat buffer onto a grid (C++ `quantizeBuffer`).
-pub fn quantize_all(src: &[f32], g: Grid) -> Vec<i8> {
-    src.iter()
-        .map(|&x| quantize(x, g.0, g.1, -128, 127))
-        .collect()
+pub fn quantize_all(src: &[f32], g: Quantization) -> Vec<i8> {
+    src.iter().map(|&x| quantize(x, g, -128..=127)).collect()
 }
 
 /// `N` rows of `C` from a flat buffer.
@@ -305,15 +301,19 @@ impl<const E: usize> LayerNormTables<E> {
     }
 
     /// The layer from an input grid's scale to `out`.
-    pub fn layer<const S: usize>(&self, input_scale: f32, out: Grid) -> QLayerNorm1D<'_, S, E> {
-        let (output_multiplier, output_shift) = build_layer_norm_output_params(out.0).unwrap();
+    pub fn layer<const S: usize>(
+        &self,
+        input_scale: f32,
+        out: Quantization,
+    ) -> QLayerNorm1D<'_, S, E> {
+        let (output_multiplier, output_shift) = build_layer_norm_output_params(out.scale).unwrap();
         QLayerNorm1D {
             gamma: &self.gamma,
             beta: &self.beta,
             epsilon_q: quantize_layer_norm_epsilon(LN_EPS, input_scale).unwrap(),
             output_multiplier,
             output_shift,
-            output_zero_point: out.1 as i8,
+            output_zero_point: out.zero_point as i8,
             qmin: -128,
             qmax: 127,
         }
@@ -356,10 +356,10 @@ impl<const IN: usize, const OUT: usize> DenseWeights<IN, OUT> {
 }
 
 /// The C++ report line `  <name>  range: [min, max]  scale=.. zp=..`.
-pub fn range_line(name: &str, o: &RangeObserver, g: Grid) -> String {
+pub fn range_line(name: &str, o: &RangeObserver, g: Quantization) -> String {
     format!(
         "  {name}  range: [{:+.3}, {:+.3}]  scale={:.5} zp={}",
-        o.min_value, o.max_value, g.0, g.1
+        o.min_value, o.max_value, g.scale, g.zero_point
     )
 }
 

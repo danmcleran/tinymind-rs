@@ -5,7 +5,7 @@
 use std::io::{self, Write};
 
 use tinymind::int8::calibration::quantize;
-use tinymind::int8::{CellStorage, QLstmCell, Requantizer};
+use tinymind::int8::{CellStorage, QLstmCell, Quantization, Requantizer};
 
 #[path = "imported_lstm_model.rs"]
 mod lstm;
@@ -91,7 +91,11 @@ fn input<const T: usize, const F: usize>(s: usize, scale: f32, zero_point: i8) -
     core::array::from_fn(|t| {
         core::array::from_fn(|k| {
             let real = ((s * 23 + t * 29 + k * 13 + s * t * 7) % 37) as f32 / 18.0 - 1.0;
-            quantize(real, scale, i32::from(zero_point), -128, 127)
+            quantize(
+                real,
+                Quantization::new(scale, i32::from(zero_point)),
+                -128..=127,
+            )
         })
     })
 }

@@ -8,6 +8,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use tinymind::int8::Quantization;
 
 use tinymind::int8::calibration::{dequantize, quantize};
 
@@ -61,10 +62,8 @@ fn the_written_module_runs() {
             let brightness = values.next().unwrap() / 16.0;
             quantize(
                 brightness,
-                model::INPUT_SCALE,
-                i32::from(model::INPUT_ZERO_POINT),
-                -128,
-                127,
+                Quantization::new(model::INPUT_SCALE, i32::from(model::INPUT_ZERO_POINT)),
+                -128..=127,
             )
         });
         let output = model::forward(&input);
@@ -73,7 +72,10 @@ fn the_written_module_runs() {
         assert!(output[..read].iter().all(|&v| v < output[read]));
         assert!(output.iter().all(|&v| v <= output[read]));
         let zero_point = i32::from(model::OUTPUT_ZERO_POINT);
-        let real = dequantize(output[digit], model::OUTPUT_SCALE, zero_point);
+        let real = dequantize(
+            output[digit],
+            Quantization::new(model::OUTPUT_SCALE, zero_point),
+        );
         assert_eq!(format!("{real:.4}"), row[4]);
         tested += 1;
     }

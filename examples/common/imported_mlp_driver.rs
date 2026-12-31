@@ -3,6 +3,7 @@
 //! output).
 
 use std::io::{self, Write};
+use tinymind::int8::Quantization;
 
 use tinymind::int8::calibration::quantize;
 
@@ -33,10 +34,11 @@ fn run_classifier(out: &mut dyn Write) -> io::Result<()> {
             let x = ((s * 19 + k * 11) % 33) as f32 / 16.0 - 1.0;
             quantize(
                 x,
-                classifier::INPUT_SCALE,
-                i32::from(classifier::INPUT_ZERO_POINT),
-                -128,
-                127,
+                Quantization::new(
+                    classifier::INPUT_SCALE,
+                    i32::from(classifier::INPUT_ZERO_POINT),
+                ),
+                -128..=127,
             )
         });
         let y = classifier::forward(&input);
@@ -80,10 +82,8 @@ fn run_mlp(out: &mut dyn Write) -> io::Result<()> {
             let x = ((s * 23 + k * 29) % 37) as f32 / 18.0 - 1.0;
             quantize(
                 x,
-                model::INPUT_SCALE,
-                i32::from(model::INPUT_ZERO_POINT),
-                -128,
-                127,
+                Quantization::new(model::INPUT_SCALE, i32::from(model::INPUT_ZERO_POINT)),
+                -128..=127,
             )
         });
         let y = model::forward(&input);

@@ -13,6 +13,7 @@
 mod common;
 
 use std::fmt::Write;
+use tinymind::int8::Quantization;
 
 use tinymind::int8::calibration::{
     build_detection_center_table, build_detection_half_size_table, detection_score_threshold,
@@ -151,10 +152,26 @@ fn run<
     mut inputs: impl FnMut(usize) -> (Vec<i8>, Vec<i8>, bool),
 ) {
     let anchors: Box<[[f32; 4]; NB]> = anchors.to_vec().into_boxed_slice().try_into().unwrap();
-    let y = build_detection_center_table(o.box_scale, o.box_zero_point, o.scales[0]).unwrap();
-    let x = build_detection_center_table(o.box_scale, o.box_zero_point, o.scales[1]).unwrap();
-    let h = build_detection_half_size_table(o.box_scale, o.box_zero_point, o.scales[2]).unwrap();
-    let w = build_detection_half_size_table(o.box_scale, o.box_zero_point, o.scales[3]).unwrap();
+    let y = build_detection_center_table(
+        Quantization::new(o.box_scale, o.box_zero_point),
+        o.scales[0],
+    )
+    .unwrap();
+    let x = build_detection_center_table(
+        Quantization::new(o.box_scale, o.box_zero_point),
+        o.scales[1],
+    )
+    .unwrap();
+    let h = build_detection_half_size_table(
+        Quantization::new(o.box_scale, o.box_zero_point),
+        o.scales[2],
+    )
+    .unwrap();
+    let w = build_detection_half_size_table(
+        Quantization::new(o.box_scale, o.box_zero_point),
+        o.scales[3],
+    )
+    .unwrap();
     let post: QDetectionPostProcess<'_, NB, NCB, NC, MAX, REGULAR, DPC, STRIDE> =
         QDetectionPostProcess {
             params: QDetectionParams {
@@ -166,8 +183,7 @@ fn run<
                 score_scale: o.score_scale,
                 score_zero_point: o.score_zero_point,
                 score_threshold: detection_score_threshold(
-                    o.score_scale,
-                    o.score_zero_point,
+                    Quantization::new(o.score_scale, o.score_zero_point),
                     o.score_threshold,
                 ),
                 iou_threshold: o.iou_threshold,
@@ -307,11 +323,11 @@ fn valid(v: &[f32; 8]) -> bool {
     // them can still hold such values, so they are computed here then.
     let at = |k: usize| f64::from(0.05f32 * (k as f32 - 128.0));
     let center = |scale: f32| {
-        build_detection_center_table(0.05, 0, scale)
+        build_detection_center_table(Quantization::new(0.05, 0), scale)
             .unwrap_or_else(|_| core::array::from_fn(|k| at(k) / f64::from(scale)))
     };
     let half_size = |scale: f32| {
-        build_detection_half_size_table(0.05, 0, scale)
+        build_detection_half_size_table(Quantization::new(0.05, 0), scale)
             .unwrap_or_else(|_| core::array::from_fn(|k| 0.5 * (at(k) / f64::from(scale)).exp()))
     };
     let (y, x) = (center(v[4]), center(v[5]));

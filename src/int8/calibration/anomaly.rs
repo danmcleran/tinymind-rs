@@ -1,14 +1,14 @@
 //! The Gaussian detectors and the reconstruction error.
 
-use super::error::{CalibrationError, check_finite, check_scale};
+use super::error::{CalibrationError, check_finite, check_scale, zero_point};
 use super::scales::{round_to_i32, round_to_range};
 #[cfg(doc)]
 use crate::int8::{QDiagGaussianAnomaly, QGaussianAnomaly};
-use crate::int8::{QReconstructionError, ReconstructionValue};
+use crate::int8::{QReconstructionError, Quantization, ReconstructionValue};
 
 /// Build [`QDiagGaussianAnomaly`] tables from a float fit. Returns
-/// `(means, precision, bias)`, or an error if the fit has no usable tables: `input_scale`
-/// is not a positive finite number, a weight is negative, infinite or a NaN, a mean is not
+/// `(means, precision, bias)`, or an error if the fit has no usable tables: `input`'s
+/// scale is not a positive finite number, a weight is negative, infinite or a NaN, a mean is not
 /// finite on the grid, a floored variance is not a positive finite number, or
 /// `min_variance_lsb2` is a NaN. A weight of 0 gives a component that never wins.
 ///
@@ -16,8 +16,7 @@ use crate::int8::{QReconstructionError, ReconstructionValue};
 ///   units (scikit-learn: `means_` and `covariances_` with
 ///   `covariance_type="diag"`)
 /// - `weights`: the mixture weights `pi_k` (`weights_`)
-/// - `input_scale`, `input_zero_point`: the features' int8 grid,
-///   `real = scale * (q - zero_point)`
+/// - `input`: the features' int8 grid
 /// - `min_variance_lsb2`: floor on every variance in LSB^2, so a feature that
 ///   barely moved in the fit does not dominate the score (0.25, half an LSB,
 ///   is a reasonable floor)
@@ -26,17 +25,18 @@ use crate::int8::{QReconstructionError, ReconstructionValue};
 /// the bias uses the floored variances.
 ///
 /// ```
-/// use tinymind::int8::QDiagGaussianAnomaly;
+/// use tinymind::int8::{QDiagGaussianAnomaly, Quantization};
 /// use tinymind::int8::calibration::build_diag_gaussian_anomaly;
 ///
+/// let grid = Quantization::new(0.1, 0);
 /// let (means, precision, bias) =
-///     build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[1.0], 0.1, 0, 0.25).unwrap();
+///     build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[1.0], grid, 0.25).unwrap();
 /// assert_eq!(means, [[5]]);
 /// assert_eq!(precision, [[8388608]]); // variance 1 LSB^2
 /// let model = QDiagGaussianAnomaly { means: &means, precision: &precision, bias: &bias };
 /// assert_eq!(model.score(&[5]) - model.score(&[7]), -2 * 256);
 /// // A fit that failed:
-/// assert!(build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[f64::NAN], 0.1, 0, 0.25).is_err());
+/// assert!(build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[f64::NAN], grid, 0.25).is_err());
 /// ```
 #[doc(alias = "buildQDiagGaussianAnomaly")]
 #[allow(clippy::type_complexity)]
@@ -44,13 +44,12 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
     means: &[[f64; F]; K],
     variances: &[[f64; F]; K],
     weights: &[f64; K],
-    input_scale: f32,
-    input_zero_point: i32,
+    input: Quantization,
     min_variance_lsb2: f64,
 ) -> Result<([[i8; F]; K], [[u32; F]; K], [i32; K]), CalibrationError> {
     let pi = core::f64::consts::PI;
-    let scale = f64::from(input_scale);
-    check_scale("input_scale", input_scale)?;
+    let scale = f64::from(input.scale);
+    check_scale("input scale", input.scale)?;
     if min_variance_lsb2.is_nan() {
         return Err(CalibrationError::new(
             "min_variance_lsb2",
@@ -72,7 +71,7 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
             }
             check_finite("a mean in steps of the grid", &[mean_lsb])?;
             check_scale("a floored variance in LSB^2", variance_lsb)?;
-            let q = mean_lsb.round() + f64::from(input_zero_point);
+            let q = mean_lsb.round() + f64::from(input.zero_point);
             means_out[k][f] = round_to_range(q, -128, 127) as i8;
             let p = (16_777_216.0 / (2.0 * variance_lsb)).round();
             precision_out[k][f] = p.clamp(1.0, 4_294_967_295.0) as u32;
@@ -87,7 +86,7 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
 /// Build [`QGaussianAnomaly`] tables from a float fit. Returns
 /// `(whitening, offset, shift, bias)`, or an error if a regularized covariance is not
 /// positive definite and finite, a whitening matrix needs a scale below 2^4 (a variance
-/// below about 2^-22 LSB^2), `input_scale` is not a positive finite number, a weight is
+/// below about 2^-22 LSB^2), `input`'s scale is not a positive finite number, a weight is
 /// negative, infinite or a NaN, or a mean is not finite on the grid or makes an offset
 /// overflow an `f64`. A weight of 0 gives a component that never wins.
 ///
@@ -96,8 +95,7 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
 /// - `covariances`: per component, the `F x F` covariance matrix in real
 ///   units squared (`covariances_`); only the lower triangles are read
 /// - `weights`: the mixture weights `pi_k` (`weights_`)
-/// - `input_scale`, `input_zero_point`: the features' int8 grid,
-///   `real = scale * (q - zero_point)`
+/// - `input`: the features' int8 grid
 /// - `regularization_lsb2`: added to every variance, in LSB^2, before the
 ///   factorization, so a direction the fit barely saw moving does not
 ///   dominate the score (scikit-learn's `reg_covar`, in grid units).
@@ -109,7 +107,7 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
 /// offsets clamped to ±2^30. `W` is `F * (F + 1) / 2`.
 ///
 /// ```
-/// use tinymind::int8::QGaussianAnomaly;
+/// use tinymind::int8::{QGaussianAnomaly, Quantization};
 /// use tinymind::int8::calibration::build_gaussian_anomaly;
 ///
 /// // Two features that move together: x1 = x0 plus a little noise.
@@ -117,8 +115,7 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
 ///     &[[0.0, 0.0]],
 ///     &[[[1.0, 0.99], [0.99, 1.0]]],
 ///     &[1.0],
-///     0.1,
-///     0,
+///     Quantization::new(0.1, 0),
 ///     0.01,
 /// )
 /// .unwrap();
@@ -134,14 +131,13 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
     means: &[[f64; F]; K],
     covariances: &[[[f64; F]; F]; K],
     weights: &[f64; K],
-    input_scale: f32,
-    input_zero_point: i32,
+    input: Quantization,
     regularization_lsb2: f64,
 ) -> Result<([[i16; W]; K], [[i32; F]; K], [u8; K], [i32; K]), CalibrationError> {
     const { assert!(W == F * (F + 1) / 2, "W must be F * (F + 1) / 2") };
     let pi = core::f64::consts::PI;
-    let scale = f64::from(input_scale);
-    check_scale("input_scale", input_scale)?;
+    let scale = f64::from(input.scale);
+    check_scale("input scale", input.scale)?;
     check_mixture_weights(weights)?;
     let at = |i: usize, j: usize| i * (i + 1) / 2 + j;
     let pow2 = |s: i32| f64::from_bits(((1023 + s) as u64) << 52);
@@ -207,7 +203,7 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
             for j in 0..=i {
                 let q = (inv[at(i, j)] * pow2(s)).round();
                 whitening_out[k][at(i, j)] = q as i16;
-                o += q * (means[k][j] / scale + f64::from(input_zero_point));
+                o += q * (means[k][j] / scale + f64::from(input.zero_point));
             }
             // Every mean enters the row of its own feature, whose diagonal
             // entry may have rounded to 0: 0 times infinity is a NaN.
@@ -222,37 +218,41 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
     Ok((whitening_out, offset_out, shift_out, bias_out))
 }
 
-/// Build a [`QReconstructionError`] from the grids of an autoencoder's input and output,
-/// `real = scale * (q - zero_point)`.
+/// Build a [`QReconstructionError`] from the grids of an autoencoder's input and output.
 ///
-/// An error when a scale is not a positive finite number, when the input's
+/// An error when a scale is not a positive finite number, when `T` cannot hold a zero
+/// point, when the input's
 /// scale is more than 8 times the output's (the output cannot then cover the
 /// input's range, so the network cannot copy it), or when it is less than
 /// 2^-21 of it.
 ///
 /// ```
+/// use tinymind::int8::Quantization;
 /// use tinymind::int8::calibration::build_reconstruction_error;
 ///
 /// // Pixels on a 1/255 grid, and a sigmoid's 1/256 grid.
-/// let model = build_reconstruction_error(1.0 / 255.0, -128i8, 1.0 / 256.0, -128).unwrap();
+/// let pixels = Quantization::new(1.0 / 255.0, -128);
+/// let sigmoid = Quantization::new(1.0 / 256.0, -128);
+/// let model = build_reconstruction_error::<i8>(pixels, sigmoid).unwrap();
 /// assert_eq!(model.multiplier, 1_052_688);
 /// // 254 / 255 is 254.996 output steps, which the sigmoid writes as 255.
 /// assert_eq!(model.score(&[-128, 126], &[-128, 127]), 0);
-/// assert!(build_reconstruction_error(1.0, 0i8, 0.1, 0).is_err()); // 10 to 1
+/// let coarse = Quantization::new(1.0, 0);
+/// assert!(build_reconstruction_error::<i8>(coarse, sigmoid).is_err()); // 256 to 1
 /// ```
 #[doc(alias = "buildQReconstructionError")]
 pub fn build_reconstruction_error<T: ReconstructionValue>(
-    input_scale: f32,
-    input_zero_point: T,
-    output_scale: f32,
-    output_zero_point: T,
+    input: Quantization,
+    output: Quantization,
 ) -> Result<QReconstructionError<T>, CalibrationError> {
-    check_scale("input_scale", input_scale)?;
-    check_scale("output_scale", output_scale)?;
-    let m = (1_048_576.0 * f64::from(input_scale) / f64::from(output_scale) + 0.5).floor();
+    check_scale("input scale", input.scale)?;
+    check_scale("output scale", output.scale)?;
+    let input_zero_point = zero_point("input zero point", input.zero_point)?;
+    let output_zero_point = zero_point("output zero point", output.zero_point)?;
+    let m = (1_048_576.0 * f64::from(input.scale) / f64::from(output.scale) + 0.5).floor();
     if !(1.0..=8_388_608.0).contains(&m) {
-        let ratio = f64::from(input_scale) / f64::from(output_scale);
-        let argument = "input_scale / output_scale";
+        let ratio = f64::from(input.scale) / f64::from(output.scale);
+        let argument = "input scale / output scale";
         return Err(CalibrationError::new(argument, ratio, "from 2^-21 to 8"));
     }
     Ok(QReconstructionError {

@@ -22,7 +22,7 @@ use tinymind::int8::calibration::{
 };
 use tinymind::int8::{
     QAdd, QAddBroadcast, QBandEnergies, QEmbedding, QLogMelSpectrogram, QMelWorkspace, QMfcc,
-    QSoftmax, QSub, QSubBroadcast, Requantizer, multiply_by_quantized_multiplier,
+    QSoftmax, QSub, QSubBroadcast, Quantization, Requantizer, multiply_by_quantized_multiplier,
 };
 use tinymind::int16x8::{QAdd as QAdd16, QSoftmax as QSoftmax16, Requantizer32};
 use tinymind::{Q8_8, Q16_16, QFormat};
@@ -407,12 +407,12 @@ fn bridged_outputs<Q: QFormat>(
     from_raw: fn(i32) -> Q,
     [zp, qmin, qmax]: [i32; 3],
 ) {
-    let p = build_qvalue_to_affine_int_params::<Q>(0.25, zp, qmin, qmax);
+    let p = build_qvalue_to_affine_int_params::<Q>(Quantization::new(0.25, zp), qmin..=qmax);
     assert_eq!(p.is_ok(), qmin <= qmax);
     write!(out, " {name}=").unwrap();
     for _ in 0..4 {
         let v = from_raw(rng.range(-32768, 32767));
-        let float = qvalue_to_affine(v, 0.25, zp, qmin, qmax);
+        let float = qvalue_to_affine(v, Quantization::new(0.25, zp), qmin..=qmax);
         match p {
             Ok(p) => write!(out, "{},{float};", qvalue_to_affine_int(v, &p)).unwrap(),
             Err(_) => write!(out, "refused,{float};").unwrap(),
@@ -427,12 +427,15 @@ fn output_bounds(rng: &mut Rng, cases: usize, out: &mut String) {
         for (name, r) in [
             (
                 "requantizer",
-                build_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax),
+                build_requantizer(0.5, 0.25, Quantization::new(0.75, zp), qmin..=qmax),
             ),
-            ("rescaler", build_rescaler(0.5, 0.75, zp, qmin, qmax)),
+            (
+                "rescaler",
+                build_rescaler(0.5, Quantization::new(0.75, zp), qmin..=qmax),
+            ),
             (
                 "mul",
-                build_mul_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax),
+                build_mul_requantizer(0.5, 0.25, Quantization::new(0.75, zp), qmin..=qmax),
             ),
         ] {
             let Ok(r) = r else {
@@ -450,8 +453,8 @@ fn output_bounds(rng: &mut Rng, cases: usize, out: &mut String) {
         for _ in 0..4 {
             let x = rng.range(-2000, 2000) as f32 / 8.0;
             let (q, a) = (
-                quantize(x, 0.5, zp, qmin, qmax),
-                affine_quantize(x, 0.5, zp, qmin, qmax),
+                quantize(x, Quantization::new(0.5, zp), qmin..=qmax),
+                affine_quantize(x, Quantization::new(0.5, zp), qmin..=qmax),
             );
             write!(out, "{q},{a};").unwrap();
         }

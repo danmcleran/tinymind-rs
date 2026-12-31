@@ -26,6 +26,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use tinymind::int8::Quantization;
 
 use tinymind::int8::calibration::{
     CalibrationError, DenseParams, RangeObserver, affine_params_asymmetric, build_dense,
@@ -50,21 +51,17 @@ struct Image {
     digit: usize,
 }
 
-/// The scale and zero point of a tensor.
-type Grid = (f32, i32);
-
 /// The int8 network and the grids of its input and output.
 struct Int8Network {
     hidden: DenseParams<PIXELS, HIDDEN>,
     output: DenseParams<HIDDEN, DIGITS>,
-    input_grid: Grid,
-    output_grid: Grid,
+    input_grid: Quantization,
+    output_grid: Quantization,
 }
 
 impl Int8Network {
     fn forward(&self, pixels: &[f32; PIXELS]) -> [i8; DIGITS] {
-        let (scale, zero_point) = self.input_grid;
-        let input = pixels.map(|x| quantize(x, scale, zero_point, -128, 127));
+        let input = pixels.map(|x| quantize(x, self.input_grid, -128..=127));
         let mut hidden = [0; HIDDEN];
         self.hidden.layer().forward(&input, &mut hidden);
         let mut output = [0; DIGITS];
@@ -107,15 +104,15 @@ fn to_int8(network: &mut Network, images: &[Image]) -> Result<Int8Network, Calib
         hidden.observe_all(&network.layers().0.outputs());
         output.observe_all(&network.layers().1.outputs());
     }
-    let grid = |r: &RangeObserver| affine_params_asymmetric(r.min_value, r.max_value, -128, 127);
+    let grid = |r: &RangeObserver| affine_params_asymmetric(r.min_value, r.max_value, -128..=127);
     let (input, hidden, output) = (grid(&input)?, grid(&hidden)?, grid(&output)?);
 
     let (first, second) = network.layers();
     let (weights, biases) = (first.weights(), first.bias_weights());
-    // A ReLU gives nothing below zero, which is `hidden.1` on the output's grid.
-    let hidden_layer = build_dense(&weights, &biases, input, hidden, hidden.1, 127)?;
+    // A ReLU gives nothing below zero, which is the zero point of its grid.
+    let hidden_layer = build_dense(&weights, &biases, input, hidden, hidden.zero_point..=127)?;
     let (weights, biases) = (second.weights(), second.bias_weights());
-    let output_layer = build_dense(&weights, &biases, hidden, output, -128, 127)?;
+    let output_layer = build_dense(&weights, &biases, hidden, output, -128..=127)?;
     Ok(Int8Network {
         hidden: hidden_layer,
         output: output_layer,
@@ -149,7 +146,10 @@ pub const INPUT_ZERO_POINT: i8 = {};
 pub const OUTPUT_SCALE: f32 = {:?};
 pub const OUTPUT_ZERO_POINT: i8 = {};
 ",
-        network.input_grid.0, network.input_grid.1, network.output_grid.0, network.output_grid.1
+        network.input_grid.scale,
+        network.input_grid.zero_point,
+        network.output_grid.scale,
+        network.output_grid.zero_point
     );
     s = s + "\n" + &network.hidden.rust_source("HIDDEN");
     s = s + "\n" + &network.output.rust_source("OUTPUT");
@@ -208,7 +208,7 @@ pub fn run(out_dir: &Path, data_dir: &Path, stdout: &mut dyn Write) -> io::Resul
     for image in &test {
         let y = float.feed_forward(&image.pixels);
         let q = int8.forward(&image.pixels);
-        let real = q.map(|q| dequantize(q, int8.output_grid.0, int8.output_grid.1));
+        let real = q.map(|q| dequantize(q, int8.output_grid));
         let (float_read, int8_read) = (largest(&y), largest(&q));
         float_correct += usize::from(float_read == image.digit);
         int8_correct += usize::from(int8_read == image.digit);
@@ -241,7 +241,7 @@ pub fn run(out_dir: &Path, data_dir: &Path, stdout: &mut dyn Write) -> io::Resul
     writeln!(
         stdout,
         "largest difference of an output for the right digit: {furthest:.3} (one int8 step is {:.3})",
-        int8.output_grid.0
+        int8.output_grid.scale
     )
 }
 

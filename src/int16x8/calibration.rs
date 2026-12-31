@@ -10,74 +10,79 @@
 //! [`CalibrationError`] for one that is not finite and above zero.
 
 use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer, Requantizer32};
-use crate::int8::calibration::{CalibrationError, check_range, check_scale, quantize_multiplier};
+use crate::int8::Quantization;
+use crate::int8::calibration::{CalibrationError, check_scale, quantize_multiplier, range_ends};
+use core::ops::RangeInclusive;
 
-/// A [`Requantizer`] for `(input_scale * weight_scale) / output_scale`: the
+/// A [`Requantizer`] for `(input_scale * weight_scale) / output.scale`: the
 /// ratio in `f64` from the `f32` scales, as
 /// [`int8::calibration::build_requantizer`](crate::int8::calibration::build_requantizer)
 /// forms it. TFLite's int16 tensors have zero point 0 and the full range.
 ///
-/// An error for a scale that is not finite and above zero, and for `qmin > qmax`.
+/// An error for a scale that is not finite and above zero, and for a range that starts
+/// above its end. A zero point or end of the range that `i16` cannot hold becomes the
+/// nearest one it can.
 ///
 /// ```
+/// use tinymind::int8::Quantization;
 /// use tinymind::int16x8::calibration::build_requantizer;
 ///
-/// let rq = build_requantizer(0.5, 0.25, 0.25, 0, -32768, 32767).unwrap();
+/// let output = Quantization::new(0.25, 0);
+/// let rq = build_requantizer(0.5, 0.25, output, -32768..=32767).unwrap();
 /// assert_eq!(rq.apply(1000), 500);
 /// ```
 pub fn build_requantizer(
     input_scale: f32,
     weight_scale: f32,
-    output_scale: f32,
-    output_zero_point: i16,
-    qmin: i16,
-    qmax: i16,
+    output: Quantization,
+    range: RangeInclusive<i32>,
 ) -> Result<Requantizer, CalibrationError> {
     check_scale("input_scale", input_scale)?;
     check_scale("weight_scale", weight_scale)?;
-    check_scale("output_scale", output_scale)?;
-    check_range(qmin, qmax)?;
-    let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output_scale);
+    check_scale("output scale", output.scale)?;
+    let (qmin, qmax) = range_ends(range)?;
+    let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output.scale);
     let (multiplier, shift) = quantize_multiplier(ratio);
     Ok(Requantizer {
         multiplier,
         shift,
-        zero_point: output_zero_point,
-        qmin,
-        qmax,
+        zero_point: limited_to_i16(output.zero_point),
+        qmin: limited_to_i16(qmin),
+        qmax: limited_to_i16(qmax),
     })
 }
 
-/// Build an int16 [`QAdd`] for inputs and output `(scale, zero point)` (C++
+/// Build an int16 [`QAdd`] for the grids of its inputs and output (C++
 /// `buildQAddParams` with TFLite's int16 left shift of 15): both inputs are
 /// rescaled to twice the larger input scale, the ratios formed in `f64` from
 /// the `f32` scales.
 ///
-/// An error for a scale that is not finite and above zero, and for `qmin > qmax`.
+/// An error for a scale that is not finite and above zero, and for a range that starts
+/// above its end. A zero point or end of the range that `i16` cannot hold becomes the
+/// nearest one it can.
 pub fn build_add(
-    input_a: (f32, i16),
-    input_b: (f32, i16),
-    output: (f32, i16),
-    qmin: i16,
-    qmax: i16,
+    input_a: Quantization,
+    input_b: Quantization,
+    output: Quantization,
+    range: RangeInclusive<i32>,
 ) -> Result<QAdd, CalibrationError> {
-    check_scale("input_a scale", input_a.0)?;
-    check_scale("input_b scale", input_b.0)?;
-    check_scale("output scale", output.0)?;
-    check_range(qmin, qmax)?;
+    check_scale("input_a scale", input_a.scale)?;
+    check_scale("input_b scale", input_b.scale)?;
+    check_scale("output scale", output.scale)?;
+    let (qmin, qmax) = range_ends(range)?;
     const LEFT_SHIFT: i32 = 15;
-    let (a_scale, b_scale) = (input_a.0, input_b.0);
+    let (a_scale, b_scale) = (input_a.scale, input_b.scale);
     let max_in = if a_scale > b_scale { a_scale } else { b_scale };
     let twice_max = 2.0 * f64::from(max_in);
     let real_a = f64::from(a_scale) / twice_max;
     let real_b = f64::from(b_scale) / twice_max;
-    let real_out = twice_max / ((1i64 << LEFT_SHIFT) as f64 * f64::from(output.0));
+    let real_out = twice_max / ((1i64 << LEFT_SHIFT) as f64 * f64::from(output.scale));
     let (input_a_multiplier, input_a_shift) = quantize_multiplier(real_a);
     let (input_b_multiplier, input_b_shift) = quantize_multiplier(real_b);
     let (multiplier, shift) = quantize_multiplier(real_out);
     Ok(QAdd {
-        input_a_zero_point: input_a.1,
-        input_b_zero_point: input_b.1,
+        input_a_zero_point: limited_to_i16(input_a.zero_point),
+        input_b_zero_point: limited_to_i16(input_b.zero_point),
         left_shift: LEFT_SHIFT,
         input_a_multiplier,
         input_a_shift,
@@ -86,11 +91,16 @@ pub fn build_add(
         output_requantizer: Requantizer32 {
             multiplier,
             shift,
-            zero_point: output.1,
-            qmin,
-            qmax,
+            zero_point: limited_to_i16(output.zero_point),
+            qmin: limited_to_i16(qmin),
+            qmax: limited_to_i16(qmax),
         },
     })
+}
+
+/// `v`, or the nearest value that `i16` holds.
+fn limited_to_i16(v: i32) -> i16 {
+    v.clamp(i16::MIN.into(), i16::MAX.into()) as i16
 }
 
 /// A 513-entry table for [`apply_lut`](super::apply_lut) with `transform(x)`, from the
@@ -368,9 +378,15 @@ mod tests {
                 let s = |k: usize| if k == bad { value } else { 0.5 };
                 let wide = |k: usize| f64::from(s(k));
                 let all = |scales: usize| bad >= scales || value == 0.5;
-                let requantizer = build_requantizer(s(0), s(1), s(2), 0, -32768, 32767);
+                let requantizer =
+                    build_requantizer(s(0), s(1), Quantization::new(s(2), 0), -32768..=32767);
                 assert_eq!(requantizer.is_ok(), all(3));
-                let add = build_add((s(0), 0), (s(1), 0), (s(2), 0), -32768, 32767);
+                let add = build_add(
+                    Quantization::new(s(0), 0),
+                    Quantization::new(s(1), 0),
+                    Quantization::new(s(2), 0),
+                    -32768..=32767,
+                );
                 assert_eq!(add.is_ok(), all(3));
                 assert_eq!(build_lut(wide(0), 0, wide(1), |x| x).is_ok(), all(2));
                 assert_eq!(build_sigmoid_lut(wide(0), 0, wide(1)).is_ok(), all(2));

@@ -34,8 +34,9 @@
 //! assert_eq!(qvalue_to_affine_int(x, &to_i8), 32);
 //! ```
 
-use super::multiply_by_quantized_multiplier;
+use super::{Quantization, multiply_by_quantized_multiplier};
 use crate::qformat::QFormat;
+use core::ops::RangeInclusive;
 
 /// Parameters of the integer bridge from the int8 affine grid into a Q format: the ratio
 /// `scale * 2^FRAC` as a Q0.31 `multiplier` and power-of-two `shift`, and the int8 grid's
@@ -168,21 +169,21 @@ fn pow2_neg(n: u32) -> f32 {
 /// An int8 value as a real number: `scale * (q - zero_point)` in `f32`, the difference held
 /// at the end of the `i32` range.
 #[doc(alias = "affineDequantize")]
-pub fn affine_dequantize(q: i8, scale: f32, zero_point: i32) -> f32 {
-    scale * i32::from(q).saturating_sub(zero_point) as f32
+pub fn affine_dequantize(q: i8, grid: Quantization) -> f32 {
+    grid.scale * i32::from(q).saturating_sub(grid.zero_point) as f32
 }
 
 /// A real number onto the int8 grid: `x * (1 / scale)` rounded half away from zero, plus
-/// the zero point, saturated to `qmin..=qmax` (low first, then high) and then to `i8`.
+/// the zero point, saturated to `range` (its start first, then its end) and then to `i8`.
 #[doc(alias = "affineQuantize")]
-pub fn affine_quantize(x: f32, scale: f32, zero_point: i32, qmin: i32, qmax: i32) -> i8 {
-    let reciprocal = 1.0 / scale;
-    let mut q = round_float_to_int(x * reciprocal).saturating_add(zero_point);
-    if q < qmin {
-        q = qmin;
+pub fn affine_quantize(x: f32, grid: Quantization, range: RangeInclusive<i32>) -> i8 {
+    let reciprocal = 1.0 / grid.scale;
+    let mut q = round_float_to_int(x * reciprocal).saturating_add(grid.zero_point);
+    if q < *range.start() {
+        q = *range.start();
     }
-    if q > qmax {
-        q = qmax;
+    if q > *range.end() {
+        q = *range.end();
     }
     limited_to_i8(q)
 }
@@ -205,26 +206,24 @@ pub fn float_to_qvalue<Q: QFormat>(x: f32) -> Q {
 #[doc(alias = "qValueToAffine")]
 pub fn qvalue_to_affine<Q: QFormat>(
     value: Q,
-    scale: f32,
-    zero_point: i32,
-    qmin: i32,
-    qmax: i32,
+    grid: Quantization,
+    range: RangeInclusive<i32>,
 ) -> i8 {
-    affine_quantize(qvalue_to_float(value), scale, zero_point, qmin, qmax)
+    affine_quantize(qvalue_to_float(value), grid, range)
 }
 
 /// An int8 value into a Q format through `f32`.
 #[doc(alias = "affineToQValue")]
-pub fn affine_to_qvalue<Q: QFormat>(q: i8, scale: f32, zero_point: i32) -> Q {
-    float_to_qvalue(affine_dequantize(q, scale, zero_point))
+pub fn affine_to_qvalue<Q: QFormat>(q: i8, grid: Quantization) -> Q {
+    float_to_qvalue(affine_dequantize(q, grid))
 }
 
 /// [`affine_dequantize`] over a buffer; as many elements as the shorter slice holds, as
 /// every buffer form here.
 #[doc(alias = "affineDequantizeBuffer")]
-pub fn affine_dequantize_buffer(src: &[i8], dst: &mut [f32], scale: f32, zero_point: i32) {
+pub fn affine_dequantize_buffer(src: &[i8], dst: &mut [f32], grid: Quantization) {
     for (q, out) in src.iter().zip(dst.iter_mut()) {
-        *out = affine_dequantize(*q, scale, zero_point);
+        *out = affine_dequantize(*q, grid);
     }
 }
 
@@ -233,13 +232,11 @@ pub fn affine_dequantize_buffer(src: &[i8], dst: &mut [f32], scale: f32, zero_po
 pub fn affine_quantize_buffer(
     src: &[f32],
     dst: &mut [i8],
-    scale: f32,
-    zero_point: i32,
-    qmin: i32,
-    qmax: i32,
+    grid: Quantization,
+    range: RangeInclusive<i32>,
 ) {
     for (x, out) in src.iter().zip(dst.iter_mut()) {
-        *out = affine_quantize(*x, scale, zero_point, qmin, qmax);
+        *out = affine_quantize(*x, grid, range.clone());
     }
 }
 
@@ -264,21 +261,19 @@ pub fn float_to_qvalue_buffer<Q: QFormat>(src: &[f32], dst: &mut [Q]) {
 pub fn qvalue_to_affine_buffer<Q: QFormat>(
     src: &[Q],
     dst: &mut [i8],
-    scale: f32,
-    zero_point: i32,
-    qmin: i32,
-    qmax: i32,
+    grid: Quantization,
+    range: RangeInclusive<i32>,
 ) {
     for (value, out) in src.iter().zip(dst.iter_mut()) {
-        *out = qvalue_to_affine(*value, scale, zero_point, qmin, qmax);
+        *out = qvalue_to_affine(*value, grid, range.clone());
     }
 }
 
 /// [`affine_to_qvalue`] over a buffer.
 #[doc(alias = "affineToQValueBuffer")]
-pub fn affine_to_qvalue_buffer<Q: QFormat>(src: &[i8], dst: &mut [Q], scale: f32, zero_point: i32) {
+pub fn affine_to_qvalue_buffer<Q: QFormat>(src: &[i8], dst: &mut [Q], grid: Quantization) {
     for (q, out) in src.iter().zip(dst.iter_mut()) {
-        *out = affine_to_qvalue(*q, scale, zero_point);
+        *out = affine_to_qvalue(*q, grid);
     }
 }
 
@@ -314,9 +309,18 @@ mod tests {
         assert_eq!(float_to_qvalue::<Q8_8>(1000.0).raw(), i16::MAX);
         assert_eq!(float_to_qvalue::<Q8_8>(f32::NAN).raw(), 0);
         assert_eq!(qvalue_to_float(Q8_8::from_raw(-384)), -1.5);
-        assert_eq!(affine_quantize(1.25, 0.5, 3, -128, 127), 6);
-        assert_eq!(affine_quantize(-1.25, 0.5, 3, -128, 127), 0);
-        assert_eq!(affine_quantize(1e9, 0.5, 3, -128, 127), 127);
-        assert_eq!(affine_dequantize(-128, 0.25, 2), -32.5);
+        assert_eq!(
+            affine_quantize(1.25, Quantization::new(0.5, 3), -128..=127),
+            6
+        );
+        assert_eq!(
+            affine_quantize(-1.25, Quantization::new(0.5, 3), -128..=127),
+            0
+        );
+        assert_eq!(
+            affine_quantize(1e9, Quantization::new(0.5, 3), -128..=127),
+            127
+        );
+        assert_eq!(affine_dequantize(-128, Quantization::new(0.25, 2)), -32.5);
     }
 }

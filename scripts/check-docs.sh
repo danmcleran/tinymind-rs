@@ -172,6 +172,9 @@ if [ -n "$release" ]; then
     || fail "CHANGELOG.md has no '## [$release] - YYYY-MM-DD' heading"
   unreleased="$(awk '/^## \[Unreleased\]/{f=1;next} /^## \[/{f=0} f' CHANGELOG.md | grep -v '^[[:space:]]*$' || true)"
   [ -z "$unreleased" ] || fail "CHANGELOG.md [Unreleased] still has entries: move them under $release"
+  if grep -nH "not released yet" README.md docs/*.md; then
+    fail "a page says that a version is not released yet"
+  fi
   grep -q "^\[Unreleased\]: .*/compare/v$release\.\.\.HEAD$" CHANGELOG.md \
     || fail "CHANGELOG.md [Unreleased] link does not compare from v$release"
   grep -q "^\[$release\]: .*/compare/v.*\.\.\.v$release$" CHANGELOG.md \

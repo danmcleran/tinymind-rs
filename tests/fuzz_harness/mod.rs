@@ -35,7 +35,8 @@ use tinymind::int8::calibration::{
 };
 use tinymind::int8::{
     CellStorage, QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
-    QFft1D, QGruCell, QLayerNorm1D, QLstmCell, QMultiHeadLinearAttention1D, QRFft1D, Requantizer,
+    QFft1D, QGruCell, QLayerNorm1D, QLstmCell, QMultiHeadLinearAttention1D, QRFft1D, Quantization,
+    Requantizer,
 };
 
 /// `tinymind_fuzz::emit`: FNV-1a over the raw bytes of each output, reset
@@ -226,9 +227,16 @@ fn lstm<const IN: usize, const HID: usize, C: FuzzCell>(r: &mut Reader, d: &mut 
         recurrent_weight_scales,
     };
 
-    let sigmoid_lut =
-        build_sigmoid_lut(lut_input_scale, 0, SIGMOID_LUT_OUTPUT_SCALE, -128).unwrap();
-    let tanh_lut = build_tanh_lut(lut_input_scale, 0, TANH_LUT_OUTPUT_SCALE, 0).unwrap();
+    let sigmoid_lut = build_sigmoid_lut(
+        Quantization::new(lut_input_scale, 0),
+        Quantization::new(SIGMOID_LUT_OUTPUT_SCALE, -128),
+    )
+    .unwrap();
+    let tanh_lut = build_tanh_lut(
+        Quantization::new(lut_input_scale, 0),
+        Quantization::new(TANH_LUT_OUTPUT_SCALE, 0),
+    )
+    .unwrap();
 
     let bias_real: [[f32; HID]; 4] =
         core::array::from_fn(|_| core::array::from_fn(|_| r.f(-4.0, 4.0)));
@@ -314,9 +322,16 @@ fn gru<const IN: usize, const HID: usize>(r: &mut Reader, d: &mut Digest) {
     })
     .unwrap();
 
-    let sigmoid_lut =
-        build_sigmoid_lut(lut_input_scale, 0, SIGMOID_LUT_OUTPUT_SCALE, -128).unwrap();
-    let tanh_lut = build_tanh_lut(lut_input_scale, 0, TANH_LUT_OUTPUT_SCALE, 0).unwrap();
+    let sigmoid_lut = build_sigmoid_lut(
+        Quantization::new(lut_input_scale, 0),
+        Quantization::new(SIGMOID_LUT_OUTPUT_SCALE, -128),
+    )
+    .unwrap();
+    let tanh_lut = build_tanh_lut(
+        Quantization::new(lut_input_scale, 0),
+        Quantization::new(TANH_LUT_OUTPUT_SCALE, 0),
+    )
+    .unwrap();
 
     let bias_real: [[f32; HID]; 3] =
         core::array::from_fn(|_| core::array::from_fn(|_| r.f(-4.0, 4.0)));
@@ -449,7 +464,13 @@ fn attention_softmax<const S: usize, const E: usize, const P: usize>(
     let k_zero_point = r.i8();
     let v_zero_point = r.i8();
     let proj = |s_w: f32, s_out: f32, zp: i8| {
-        build_requantizer(in_scale, s_w, s_out, i32::from(zp), -128, 127).unwrap()
+        build_requantizer(
+            in_scale,
+            s_w,
+            Quantization::new(s_out, i32::from(zp)),
+            -128..=127,
+        )
+        .unwrap()
     };
     let q_requantizer = proj(w_scale[0], q_scale, q_zero_point);
     let k_requantizer = proj(w_scale[1], k_scale, k_zero_point);
@@ -473,10 +494,8 @@ fn attention_softmax<const S: usize, const E: usize, const P: usize>(
     let output_requantizer = build_requantizer(
         1.0 / 256.0,
         v_scale,
-        out_scale,
-        i32::from(out_zp),
-        -128,
-        127,
+        Quantization::new(out_scale, i32::from(out_zp)),
+        -128..=127,
     )
     .unwrap();
     let att = QAttentionSoftmax1D::<'_, S, E, P> {
@@ -546,12 +565,42 @@ fn mha<const S: usize, const E: usize, const D: usize, const NH: usize, const TO
             i32::from(zp[3]),
             i32::from(zp[4]),
         );
-        let q = build_requantizer(in_scale, w_scale[0], q_scale, q_zp, q_zp, 127).unwrap();
-        let k = build_requantizer(in_scale, w_scale[1], k_scale, k_zp, k_zp, 127).unwrap();
-        let v = build_requantizer(in_scale, w_scale[2], v_scale, v_zp, -128, 127).unwrap();
-        let kv = build_requantizer(k_scale, v_scale, kv_scale, kv_zp, -128, 127).unwrap();
+        let q = build_requantizer(
+            in_scale,
+            w_scale[0],
+            Quantization::new(q_scale, q_zp),
+            q_zp..=127,
+        )
+        .unwrap();
+        let k = build_requantizer(
+            in_scale,
+            w_scale[1],
+            Quantization::new(k_scale, k_zp),
+            k_zp..=127,
+        )
+        .unwrap();
+        let v = build_requantizer(
+            in_scale,
+            w_scale[2],
+            Quantization::new(v_scale, v_zp),
+            -128..=127,
+        )
+        .unwrap();
+        let kv = build_requantizer(
+            k_scale,
+            v_scale,
+            Quantization::new(kv_scale, kv_zp),
+            -128..=127,
+        )
+        .unwrap();
         let out_zp = i32::from(r.i8());
-        let out = build_requantizer(q_scale, kv_scale, out_scale, out_zp, -128, 127).unwrap();
+        let out = build_requantizer(
+            q_scale,
+            kv_scale,
+            Quantization::new(out_scale, out_zp),
+            -128..=127,
+        )
+        .unwrap();
         heads[h] = Some(MhaHead {
             with: zp,
             rq: [q, k, v, kv, out],

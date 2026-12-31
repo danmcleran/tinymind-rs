@@ -1,5 +1,6 @@
 use super::scales::frexp;
 use super::*;
+use crate::int8::Quantization;
 use crate::int8::Requantizer;
 use crate::int16x8::calibration as wide;
 use std::vec::Vec;
@@ -22,12 +23,18 @@ fn refusal(builder: usize, bad: usize, value: f32) -> Result<(), CalibrationErro
     let three = |k: usize| core::array::from_fn(|g| s(k + g));
     let one = [0.5f32];
     match builder {
-        0 => build_requantizer(s(0), s(1), s(2), 0, -128, 127).map(|_| ()),
-        1 => build_rescaler(s(0), s(1), 0, -128, 127).map(|_| ()),
-        2 => build_mul_requantizer(s(0), s(1), s(2), 0, -128, 127).map(|_| ()),
-        3 => build_add((s(0), 0), (s(1), 0), (s(2), 0), -128, 127).map(|_| ()),
-        4 => build_sigmoid_lut(s(0), 0, s(1), 0).map(|_| ()),
-        5 => build_tanh_lut(s(0), 0, s(1), 0).map(|_| ()),
+        0 => build_requantizer(s(0), s(1), Quantization::new(s(2), 0), -128..=127).map(|_| ()),
+        1 => build_rescaler(s(0), Quantization::new(s(1), 0), -128..=127).map(|_| ()),
+        2 => build_mul_requantizer(s(0), s(1), Quantization::new(s(2), 0), -128..=127).map(|_| ()),
+        3 => build_add(
+            Quantization::new(s(0), 0),
+            Quantization::new(s(1), 0),
+            Quantization::new(s(2), 0),
+            -128..=127,
+        )
+        .map(|_| ()),
+        4 => build_sigmoid_lut(Quantization::new(s(0), 0), Quantization::new(s(1), 0)).map(|_| ()),
+        5 => build_tanh_lut(Quantization::new(s(0), 0), Quantization::new(s(1), 0)).map(|_| ()),
         6 => build_softmax(f64::from(s(0)), f64::from(s(1))).map(|_| ()),
         7 => build_lstm_params(&LstmScales {
             input_scale: s(0),
@@ -46,19 +53,42 @@ fn refusal(builder: usize, bad: usize, value: f32) -> Result<(), CalibrationErro
             recurrent_weight_scales: three(6),
         })
         .map(|_| ()),
-        9 => build_detection_half_size_table(s(0), 0, s(1)).map(|_| ()),
-        10 => build_detection_center_table(s(0), 0, s(1)).map(|_| ()),
+        9 => build_detection_half_size_table(Quantization::new(s(0), 0), s(1)).map(|_| ()),
+        10 => build_detection_center_table(Quantization::new(s(0), 0), s(1)).map(|_| ()),
         11 => build_ssm_params(&one, &one, &one, Some(&one), s(0), s(1), s(2)).map(|_| ()),
         12 => build_selective_gate_params(&one, &one, s(0)).map(|_| ()),
         13 => build_layer_norm_output_params(s(0)).map(|_| ()),
         14 => build_softmax_exp_lut(s(0)).map(|_| ()),
         15 => build_batch_norm_params(&one, &one, &one, &one, 0.001, s(0), s(1)).map(|_| ()),
-        16 => build_affine_to_qvalue_int_params::<crate::Q8_8>(s(0), 0).map(|_| ()),
-        17 => build_qvalue_to_affine_int_params::<crate::Q8_8>(s(0), 0, -128, 127).map(|_| ()),
-        18 => build_dense(&[[0.5]], &one, (s(0), 0), (s(1), 0), -128, 127).map(|_| ()),
-        19 => build_reconstruction_error(s(0), 0i8, s(1), 0).map(|_| ()),
-        20 => wide::build_requantizer(s(0), s(1), s(2), 0, -128, 127).map(|_| ()),
-        21 => wide::build_add((s(0), 0), (s(1), 0), (s(2), 0), -128, 127).map(|_| ()),
+        16 => {
+            build_affine_to_qvalue_int_params::<crate::Q8_8>(Quantization::new(s(0), 0)).map(|_| ())
+        }
+        17 => {
+            build_qvalue_to_affine_int_params::<crate::Q8_8>(Quantization::new(s(0), 0), -128..=127)
+                .map(|_| ())
+        }
+        18 => build_dense(
+            &[[0.5]],
+            &one,
+            Quantization::new(s(0), 0),
+            Quantization::new(s(1), 0),
+            -128..=127,
+        )
+        .map(|_| ()),
+        19 => {
+            build_reconstruction_error::<i8>(Quantization::new(s(0), 0), Quantization::new(s(1), 0))
+                .map(|_| ())
+        }
+        20 => {
+            wide::build_requantizer(s(0), s(1), Quantization::new(s(2), 0), -128..=127).map(|_| ())
+        }
+        21 => wide::build_add(
+            Quantization::new(s(0), 0),
+            Quantization::new(s(1), 0),
+            Quantization::new(s(2), 0),
+            -128..=127,
+        )
+        .map(|_| ()),
         22 => wide::build_sigmoid_lut(s(0).into(), 0, s(1).into()).map(|_| ()),
         23 => wide::build_tanh_lut(s(0).into(), 0, s(1).into()).map(|_| ()),
         _ => wide::build_softmax(s(0).into(), s(1).into()).map(|_| ()),
@@ -73,17 +103,18 @@ fn unusable_scales_are_refused() {
         scales.iter().copied().chain(each).collect::<Vec<_>>()
     };
     let io = ["input_scale", "output_scale"];
-    let layer = ["input_scale", "weight_scale", "output_scale"];
+    let layer = ["input_scale", "weight_scale", "output scale"];
     let add = ["input_a scale", "input_b scale", "output scale"];
+    let grids = ["input scale", "output scale"];
     let softmax = ["input_scale", "beta"];
     // What the error has to call each scale, builder by builder.
     let names: [&[&str]; 25] = [
         &layer,
-        &io,
-        &["input_a_scale", "input_b_scale", "output_scale"],
+        &["input_scale", "output scale"],
+        &["input_a_scale", "input_b_scale", "output scale"],
         &add,
-        &io,
-        &io,
+        &grids,
+        &grids,
         &softmax,
         &gated(
             &[
@@ -95,17 +126,17 @@ fn unusable_scales_are_refused() {
             4,
         ),
         &gated(&["input_scale", "hidden_scale", "lut_input_scale"], 3),
-        &["box_scale", "size_scale"],
-        &["box_scale", "center_scale"],
+        &["boxes scale", "size_scale"],
+        &["boxes scale", "center_scale"],
         &["x_scale", "s_scale", "y_scale"],
         &["x_scale"],
         &["output_scale"],
         &["input_scale"],
         &io,
-        &["scale"],
-        &["scale"],
-        &["input scale", "output scale"],
-        &io,
+        &["grid scale"],
+        &["grid scale"],
+        &grids,
+        &grids,
         &layer,
         &add,
         &io,
@@ -132,43 +163,64 @@ fn unusable_scales_are_refused() {
 /// The other things that are refused, by the name the error gives them.
 #[test]
 fn errors_name_the_argument() {
-    let good = (0.5, 3);
+    let good = Quantization::new(0.5, 3);
     let dense = |weights, biases, input, output, qmin| {
-        let error = build_dense(&[[weights]], &[biases], input, output, qmin, 4).unwrap_err();
+        let error = build_dense(&[[weights]], &[biases], input, output, qmin..=4).unwrap_err();
         error.argument()
     };
     assert_eq!(dense(f32::NAN, 0.0, good, good, 0), "weights");
     assert_eq!(dense(0.5, f32::NAN, good, good, 0), "biases");
-    assert_eq!(dense(0.5, f32::MAX, (1e-30, 0), (1e36, 0), 0), "biases");
-    assert_eq!(dense(0.5, 0.0, (0.5, 128), good, 0), "input zero point");
-    assert_eq!(dense(0.5, 0.0, good, (0.5, -129), 0), "output zero point");
-    assert_eq!(dense(0.5, 0.0, good, good, 5), "qmin");
+    assert_eq!(
+        dense(
+            0.5,
+            f32::MAX,
+            Quantization::new(1e-30, 0),
+            Quantization::new(1e36, 0),
+            0
+        ),
+        "biases"
+    );
+    assert_eq!(
+        dense(0.5, 0.0, Quantization::new(0.5, 128), good, 0),
+        "input zero point"
+    );
+    assert_eq!(
+        dense(0.5, 0.0, good, Quantization::new(0.5, -129), 0),
+        "output zero point"
+    );
+    assert_eq!(dense(0.5, 0.0, good, good, 5), "the range's start");
 
     let range = |fmin, fmax, qmax| {
-        let error = affine_params_asymmetric(fmin, fmax, -128, qmax).unwrap_err();
+        let error = affine_params_asymmetric(fmin, fmax, -128..=qmax).unwrap_err();
         error.argument()
     };
     assert_eq!(range(f32::NAN, 1.0, 127), "fmin");
     assert_eq!(range(0.0, f32::INFINITY, 127), "fmax");
-    assert_eq!(range(0.0, 1.0, -129), "qmin");
+    assert_eq!(range(0.0, 1.0, -129), "the range's start");
     assert_eq!(range(-f32::MAX, f32::MAX, 127), "the range's scale");
 
-    // Every builder that takes an output range refuses `qmin > qmax`, and takes an equal one.
-    let swapped = |qmin, qmax| {
-        let (low, high) = (i32::from(qmin), i32::from(qmax));
+    // Every builder that takes an output range refuses one that starts above its end, and takes one of a single value.
+    let swapped = |low, high| {
         [
-            build_requantizer(0.5, 0.5, 0.5, 0, low, high).err(),
-            build_rescaler(0.5, 0.5, 0, low, high).err(),
-            build_mul_requantizer(0.5, 0.5, 0.5, 0, low, high).err(),
-            build_add(good, good, good, low, high).err(),
-            build_qvalue_to_affine_int_params::<crate::Q8_8>(0.5, 0, low, high).err(),
-            wide::build_requantizer(0.5, 0.5, 0.5, 0, qmin, qmax).err(),
-            wide::build_add((0.5, 0), (0.5, 0), (0.5, 0), qmin, qmax).err(),
+            build_requantizer(0.5, 0.5, Quantization::new(0.5, 0), low..=high).err(),
+            build_rescaler(0.5, Quantization::new(0.5, 0), low..=high).err(),
+            build_mul_requantizer(0.5, 0.5, Quantization::new(0.5, 0), low..=high).err(),
+            build_add(good, good, good, low..=high).err(),
+            build_qvalue_to_affine_int_params::<crate::Q8_8>(Quantization::new(0.5, 0), low..=high)
+                .err(),
+            wide::build_requantizer(0.5, 0.5, Quantization::new(0.5, 0), low..=high).err(),
+            wide::build_add(
+                Quantization::new(0.5, 0),
+                Quantization::new(0.5, 0),
+                Quantization::new(0.5, 0),
+                low..=high,
+            )
+            .err(),
         ]
     };
     assert_eq!(swapped(5, 5), [None; 7]);
     for (builder, error) in swapped(6, 5).into_iter().enumerate() {
-        let expected = CalibrationError::new("qmin", 6.0, "at most qmax");
+        let expected = CalibrationError::new("the range's start", 6.0, "at most its end");
         assert_eq!(error, Some(expected), "builder {builder}");
     }
 
@@ -188,32 +240,29 @@ fn errors_name_the_argument() {
 fn largest_dense_error<const IN: usize, const OUT: usize>(
     weights: &[[f32; OUT]; IN],
     biases: &[f32; OUT],
-    input: (f32, i32),
-    output: (f32, i32),
+    input: Quantization,
+    output: Quantization,
 ) -> f64 {
-    let params = build_dense(weights, biases, input, output, -128, 127).unwrap();
+    let params = build_dense(weights, biases, input, output, -128..=127).unwrap();
     let mut worst = 0.0f64;
     for step in 0..=255usize {
         let x: [i8; IN] = core::array::from_fn(|i| ((step * (i + 1)) % 256) as u8 as i8);
         let y = written(|y| params.layer().forward(&x, y));
         for o in 0..OUT {
             let real: f64 = (0..IN)
-                .map(|i| f64::from(weights[i][o]) * f64::from(dequantize(x[i], input.0, input.1)))
+                .map(|i| f64::from(weights[i][o]) * f64::from(dequantize(x[i], input)))
                 .sum::<f64>()
                 + f64::from(biases[o]);
-            let (low, high) = (
-                dequantize(-128, output.0, output.1),
-                dequantize(127, output.0, output.1),
-            );
+            let (low, high) = (dequantize(-128, output), dequantize(127, output));
             let held = real.clamp(f64::from(low), f64::from(high));
-            let got = f64::from(dequantize(y[o], output.0, output.1));
+            let got = f64::from(dequantize(y[o], output));
             let largest = (0..IN).fold(0.0f32, |m, i| m.max(weights[i][o].abs()));
             let rounding: f64 = (0..IN)
-                .map(|i| f64::from(dequantize(x[i], input.0, input.1)).abs())
+                .map(|i| f64::from(dequantize(x[i], input)).abs())
                 .sum::<f64>()
                 * f64::from(largest)
                 / 254.0;
-            worst = worst.max(((got - held).abs() - rounding) / f64::from(output.0));
+            worst = worst.max(((got - held).abs() - rounding) / f64::from(output.scale));
         }
     }
     worst
@@ -221,7 +270,8 @@ fn largest_dense_error<const IN: usize, const OUT: usize>(
 
 #[test]
 fn dense_layers_from_real_weights() {
-    let (input, output) = ((1.0 / 128.0, 5), (1.0 / 40.0, -20));
+    let input = Quantization::new(1.0 / 128.0, 5);
+    let output = Quantization::new(1.0 / 40.0, -20);
     // An ordinary output, one with small weights, one of zeros with a bias, one
     // whose bias is far larger than its weights, and one that saturates.
     let weights = [
@@ -232,7 +282,7 @@ fn dense_layers_from_real_weights() {
     let error = largest_dense_error(&weights, &[0.3, 0.5, 1.234, -1.5, 0.25], input, output);
     assert!(error < 0.51, "{error} steps");
     // Small weights beside an ordinary bias still use the whole range.
-    let params = build_dense(&weights, &[0.5; 5], input, output, -128, 127).unwrap();
+    let params = build_dense(&weights, &[0.5; 5], input, output, -128..=127).unwrap();
     assert_eq!(params.weights[1], [127, -51, 89]);
     // A bias past the output's range, on every side.
     let error = largest_dense_error(&[[0.5f32, -0.5]], &[1e30, -1e30], input, output);
@@ -253,20 +303,20 @@ fn a_tanh_layer_becomes_a_dense_layer_and_a_table() {
         input.observe_all(&x);
         sums.observe_all(&layer.pre_activations(&x));
     }
-    let grid = |r: &RangeObserver| affine_params_asymmetric(r.min_value, r.max_value, -128, 127);
+    let grid = |r: &RangeObserver| affine_params_asymmetric(r.min_value, r.max_value, -128..=127);
     let (input, sums) = (grid(&input).unwrap(), grid(&sums).unwrap());
-    let output = (1.0 / 128.0, 0);
+    let output = Quantization::new(1.0 / 128.0, 0);
     let (weights, biases) = (layer.weights(), layer.bias_weights());
-    let int8 = build_dense(&weights, &biases, input, sums, -128, 127).unwrap();
-    let table = build_tanh_lut(sums.0, sums.1, output.0, output.1).unwrap();
+    let int8 = build_dense(&weights, &biases, input, sums, -128..=127).unwrap();
+    let table = build_tanh_lut(sums, output).unwrap();
 
     for x in inputs() {
         let q = written(|y| {
             int8.layer()
-                .forward(&x.map(|v| quantize(v, input.0, input.1, -128, 127)), y)
+                .forward(&x.map(|v| quantize(v, input, -128..=127)), y)
         });
         for (q, sum) in q.into_iter().zip(layer.pre_activations(&x)) {
-            let y = dequantize(crate::int8::apply_lut(q, &table), output.0, output.1);
+            let y = dequantize(crate::int8::apply_lut(q, &table), output);
             assert!((y - sum.tanh()).abs() < 0.03, "{x:?}: {y} for tanh {sum}");
         }
     }
@@ -274,24 +324,43 @@ fn a_tanh_layer_becomes_a_dense_layer_and_a_table() {
 
 #[test]
 fn dense_layers_refuse_unusable_values() {
-    let build = |w: f32, b: f32, input: (f32, i32), output: (f32, i32)| {
-        build_dense(&[[0.5, w], [0.5, 0.5]], &[0.5, b], input, output, -128, 127).is_ok()
+    let build = |w: f32, b: f32, input: Quantization, output: Quantization| {
+        build_dense(
+            &[[0.5, w], [0.5, 0.5]],
+            &[0.5, b],
+            input,
+            output,
+            -128..=127,
+        )
+        .is_ok()
     };
-    let good = (0.5, 3);
+    let good = Quantization::new(0.5, 3);
     assert!(build(0.5, 0.5, good, good));
     assert!(build(0.0, 0.0, good, good) && build(f32::MAX, f32::MAX, good, good));
     for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         assert!(!build(bad, 0.5, good, good) && !build(0.5, bad, good, good));
     }
     for bad in UNUSABLE {
-        assert!(!build(0.5, 0.5, (bad, 3), good) && !build(0.5, 0.5, good, (bad, 3)));
+        assert!(
+            !build(0.5, 0.5, Quantization::new(bad, 3), good)
+                && !build(0.5, 0.5, good, Quantization::new(bad, 3))
+        );
     }
     for bad in [-129, 128] {
-        assert!(!build(0.5, 0.5, (0.5, bad), good) && !build(0.5, 0.5, good, (0.5, bad)));
+        assert!(
+            !build(0.5, 0.5, Quantization::new(0.5, bad), good)
+                && !build(0.5, 0.5, good, Quantization::new(0.5, bad))
+        );
     }
     // The weight scale that this bias asks for is past the largest f32.
-    assert!(!build(0.5, f32::MAX, (1e-30, 0), (1e36, 0)));
-    assert!(build_dense(&[[0.5]], &[0.0], good, good, 5, 4).is_err());
+    assert!(!build(
+        0.5,
+        f32::MAX,
+        Quantization::new(1e-30, 0),
+        Quantization::new(1e36, 0)
+    ));
+    let (low, high) = (5, 4);
+    assert!(build_dense(&[[0.5]], &[0.0], good, good, low..=high).is_err());
 }
 
 /// Constants of a layer that are no numbers, in every place.
@@ -325,12 +394,12 @@ fn a_nan_is_not_lost() {
         let mut range = RangeObserver::new();
         range.observe_all(&values);
         let (lo, hi) = (range.min_value, range.max_value);
-        assert!(affine_params_asymmetric(lo, hi, -128, 127).is_err());
+        assert!(affine_params_asymmetric(lo, hi, -128..=127).is_err());
         assert!(affine_params_symmetric(lo, hi, 127).is_err());
 
         let [first, second] = per_channel_symmetric_scales(&[values, [1.27; 3]], 127);
-        assert!(build_requantizer(0.5, first, 0.5, 0, -128, 127).is_err());
-        assert!(build_requantizer(0.5, second, 0.5, 0, -128, 127).is_ok());
+        assert!(build_requantizer(0.5, first, Quantization::new(0.5, 0), -128..=127).is_err());
+        assert!(build_requantizer(0.5, second, Quantization::new(0.5, 0), -128..=127).is_ok());
 
         let (codes, [first, second]) = quantize_int4_per_channel(&[values, [1.4; 3]]);
         assert!(first.is_nan());
@@ -340,23 +409,32 @@ fn a_nan_is_not_lost() {
 
 #[test]
 fn impossible_ranges_are_refused() {
-    let argument = |range: Result<(f32, i32), CalibrationError>| range.map_err(|e| e.argument());
+    let argument = |range: Result<Quantization, CalibrationError>| range.map_err(|e| e.argument());
     let asymmetric =
-        |fmin, fmax, qmin, qmax| argument(affine_params_asymmetric(fmin, fmax, qmin, qmax));
+        |fmin, fmax, qmin, qmax| argument(affine_params_asymmetric(fmin, fmax, qmin..=qmax));
     assert_eq!(asymmetric(5.0, -5.0, -128, 127), Err("fmin"));
     assert_eq!(asymmetric(-1.0, -5.0, -128, 127), Err("fmin"));
     assert_eq!(asymmetric(5.0, 1.0, -128, 127), Err("fmin"));
-    assert_eq!(asymmetric(0.0, 0.0, 127, -128), Err("qmin"));
+    assert_eq!(asymmetric(0.0, 0.0, 127, -128), Err("the range's start"));
     // An end of 0: the range is widened to 0 anyway.
-    assert_eq!(asymmetric(0.0, -3.0, -128, 127), Ok((1.0, -128)));
-    assert_eq!(asymmetric(3.0, 0.0, -128, 127), Ok((1.0, -128)));
-    assert_eq!(asymmetric(-3.0, -3.0, 0, 3), Ok((1.0, 3)));
+    assert_eq!(
+        asymmetric(0.0, -3.0, -128, 127),
+        Ok(Quantization::new(1.0, -128))
+    );
+    assert_eq!(
+        asymmetric(3.0, 0.0, -128, 127),
+        Ok(Quantization::new(1.0, -128))
+    );
+    assert_eq!(asymmetric(-3.0, -3.0, 0, 3), Ok(Quantization::new(1.0, 3)));
 
     assert_eq!(
         argument(affine_params_symmetric(-1.0, 1.0, -1)),
         Err("qmax")
     );
-    assert_eq!(affine_params_symmetric(-1.0, 1.0, 0), Ok((1.0, 0)));
+    assert_eq!(
+        affine_params_symmetric(-1.0, 1.0, 0),
+        Ok(Quantization::new(1.0, 0))
+    );
     assert!(per_channel_symmetric_scales(&[[1.0]], -1)[0].is_nan());
     assert_eq!(per_channel_symmetric_scales(&[[1.0]], 0), [1.0]);
     // A NaN is refused, or kept, also where the scale would be 1 for any other value.
@@ -403,64 +481,97 @@ fn a_channel_of_tiny_weights_is_a_channel_of_zeros() {
     let tiny = [f32::from_bits(1), 0.0];
     let scales = per_channel_symmetric_scales(&[tiny, [1.27, 0.0]], 127);
     assert_eq!(scales, [1.0, 1.27 / 127.0]);
-    assert_eq!(quantize(tiny[0], scales[0], 0, -127, 127), 0);
+    assert_eq!(
+        quantize(tiny[0], Quantization::new(scales[0], 0), -127..=127),
+        0
+    );
     let (codes, scales) = quantize_int4_per_channel(&[tiny, [0.7, 0.0]]);
     assert_eq!((codes, scales), ([[0, 0], [7, 0]], [1.0, 0.7 / 7.0]));
 }
 
 #[test]
 fn ranges_without_a_scale_are_refused() {
-    let params = affine_params_asymmetric;
+    let params = |fmin, fmax, qmin, qmax| affine_params_asymmetric(fmin, fmax, qmin..=qmax);
     assert!(params(0.0, f32::INFINITY, -128, 127).is_err());
     assert!(params(f32::NEG_INFINITY, 0.0, -128, 127).is_err());
     assert!(params(-f32::MAX, f32::MAX, -128, 127).is_err()); // too wide
     // Too narrow for a scale above zero.
-    assert_eq!(params(0.0, f32::from_bits(1), -128, 127), Ok((1.0, -128)));
-    assert_eq!(params(-f32::from_bits(1), 0.0, -128, 127), Ok((1.0, -128)));
+    assert_eq!(
+        params(0.0, f32::from_bits(1), -128, 127),
+        Ok(Quantization::new(1.0, -128))
+    );
+    assert_eq!(
+        params(-f32::from_bits(1), 0.0, -128, 127),
+        Ok(Quantization::new(1.0, -128))
+    );
     assert!(params(0.0, 1.0, 127, -128).is_err());
-    assert_eq!(params(0.0, 0.0, -128, 127), Ok((1.0, -128)));
+    assert_eq!(
+        params(0.0, 0.0, -128, 127),
+        Ok(Quantization::new(1.0, -128))
+    );
     assert!(affine_params_symmetric(0.0, f32::INFINITY, 127).is_err());
     assert_eq!(
         affine_params_symmetric(0.0, f32::from_bits(1), 127),
-        Ok((1.0, 0))
+        Ok(Quantization::new(1.0, 0))
     );
-    assert_eq!(affine_params_symmetric(0.0, 0.0, 127), Ok((1.0, 0)));
+    assert_eq!(
+        affine_params_symmetric(0.0, 0.0, 127),
+        Ok(Quantization::new(1.0, 0))
+    );
 }
 
 /// Zero points for which `q - zero_point` leaves the `i32` range.
 #[test]
 fn zero_points_at_the_ends_of_i32() {
-    assert_eq!(dequantize(127, 1.0, i32::MIN), 2_147_483_648.0);
+    assert_eq!(
+        dequantize(127, Quantization::new(1.0, i32::MIN)),
+        2_147_483_648.0
+    );
     // tanh and sigmoid of about -2^31 and 2^31 for every input.
     for (zero_point, tanh, sigmoid) in [(i32::MAX, -100, 0), (i32::MIN, 100, 100)] {
         assert_eq!(
-            build_tanh_lut(1.0, zero_point, 0.01, 0).unwrap(),
+            build_tanh_lut(
+                Quantization::new(1.0, zero_point),
+                Quantization::new(0.01, 0)
+            )
+            .unwrap(),
             [tanh; 256]
         );
         assert_eq!(
-            build_sigmoid_lut(1.0, zero_point, 0.01, 0).unwrap(),
+            build_sigmoid_lut(
+                Quantization::new(1.0, zero_point),
+                Quantization::new(0.01, 0)
+            )
+            .unwrap(),
             [sigmoid; 256]
         );
     }
     let two_31 = 2_147_483_648.0;
     assert_eq!(
-        build_detection_center_table(1.0, i32::MIN, 2.0).unwrap()[255],
+        build_detection_center_table(Quantization::new(1.0, i32::MIN), 2.0).unwrap()[255],
         two_31 / 2.0
     );
     assert_eq!(
-        build_detection_center_table(1.0, i32::MAX, 2.0).unwrap()[0],
+        build_detection_center_table(Quantization::new(1.0, i32::MAX), 2.0).unwrap()[0],
         -two_31 / 2.0
     );
     assert_eq!(
-        build_detection_half_size_table(1.0, i32::MIN, two_31 as f32).unwrap()[255],
+        build_detection_half_size_table(Quantization::new(1.0, i32::MIN), two_31 as f32).unwrap()
+            [255],
         0.5 * 1f64.exp()
     );
-    assert_eq!(detection_score_threshold(1.0, i32::MIN, 0.0), -128);
-    assert_eq!(detection_score_threshold(1.0, i32::MAX, 0.0), 128);
+    assert_eq!(
+        detection_score_threshold(Quantization::new(1.0, i32::MIN), 0.0),
+        -128
+    );
+    assert_eq!(
+        detection_score_threshold(Quantization::new(1.0, i32::MAX), 0.0),
+        128
+    );
     // The widest output range.
     assert_eq!(
-        affine_params_asymmetric(0.0, 4_294_967_296.0, i32::MIN, i32::MAX).unwrap(),
-        (1.0, i32::MIN)
+        affine_params_asymmetric(0.0, 4_294_967_296.0, i32::MIN..=i32::MAX).unwrap(),
+        Quantization::new(1.0, i32::MIN)
     );
 }
 
@@ -500,9 +611,9 @@ fn quantize_multiplier_cases() {
         assert_eq!(rq(quantize_multiplier(2f64.powi(-40))).apply(acc), 3);
         assert_eq!(rq((1 << 30, -41)).apply(acc), rq((1 << 30, -31)).apply(acc));
     }
-    let unity = build_requantizer(1.0, 1.0, 1.0, 0, -128, 127).unwrap();
+    let unity = build_requantizer(1.0, 1.0, Quantization::new(1.0, 0), -128..=127).unwrap();
     assert_eq!(unity.apply(42), 42);
-    let half = build_requantizer(1.0, 0.5, 1.0, 0, -128, 127).unwrap();
+    let half = build_requantizer(1.0, 0.5, Quantization::new(1.0, 0), -128..=127).unwrap();
     assert_eq!(half.apply(100), 50);
 }
 
@@ -522,11 +633,14 @@ fn frexp_matches_c() {
 
 #[test]
 fn quantize_rounds_half_away_and_saturates() {
-    assert_eq!(quantize(0.5, 1.0, 0, -128, 127), 1);
-    assert_eq!(quantize(-0.5, 1.0, 0, -128, 127), -1);
-    assert_eq!(quantize(1000.0, 1.0, 0, -128, 127), 127);
-    assert_eq!(quantize(-1000.0, 1.0, 0, -128, 127), -128);
-    assert_eq!(dequantize(-128, 0.5, -128), 0.0);
+    assert_eq!(quantize(0.5, Quantization::new(1.0, 0), -128..=127), 1);
+    assert_eq!(quantize(-0.5, Quantization::new(1.0, 0), -128..=127), -1);
+    assert_eq!(quantize(1000.0, Quantization::new(1.0, 0), -128..=127), 127);
+    assert_eq!(
+        quantize(-1000.0, Quantization::new(1.0, 0), -128..=127),
+        -128
+    );
+    assert_eq!(dequantize(-128, Quantization::new(0.5, -128)), 0.0);
 }
 
 #[test]
@@ -544,12 +658,66 @@ fn range_observer_starts_from_its_first_value() {
 fn symmetric_params_cover_the_larger_magnitude() {
     assert_eq!(
         affine_params_symmetric(-4.0, 2.0, 127).unwrap(),
-        (4.0 / 127.0, 0)
+        Quantization::new(4.0 / 127.0, 0)
     );
     assert_eq!(
         affine_params_symmetric(-1.0, 3.0, 127).unwrap(),
-        (3.0 / 127.0, 0)
+        Quantization::new(3.0 / 127.0, 0)
     );
-    assert_eq!(affine_params_symmetric(0.0, 0.0, 127).unwrap(), (1.0, 0));
-    assert_eq!(affine_params_symmetric(-1.0, 1.0, 0).unwrap(), (1.0, 0));
+    assert_eq!(
+        affine_params_symmetric(0.0, 0.0, 127).unwrap(),
+        Quantization::new(1.0, 0)
+    );
+    assert_eq!(
+        affine_params_symmetric(-1.0, 1.0, 0).unwrap(),
+        Quantization::new(1.0, 0)
+    );
+}
+
+/// Zero points and ends of a range past the integer type: the nearest value it holds.
+#[test]
+fn zero_points_and_ranges_past_the_type_are_limited() {
+    let (low, high) = (
+        Quantization::new(0.5, -40_000),
+        Quantization::new(0.5, 40_000),
+    );
+    let past = -40_000..=40_000;
+    let fields = |r: Requantizer| (r.zero_point, r.qmin, r.qmax);
+    let r = build_requantizer(0.5, 0.5, low, past.clone()).unwrap();
+    assert_eq!(fields(r), (-128, -128, 127));
+    let add = build_add(low, high, high, past.clone()).unwrap();
+    assert_eq!(
+        (add.input_a_zero_point, add.input_b_zero_point),
+        (-128, 127)
+    );
+    assert_eq!(fields(add.output_requantizer), (127, -128, 127));
+
+    let fields = |r: crate::int16x8::Requantizer| (r.zero_point, r.qmin, r.qmax);
+    let r = wide::build_requantizer(0.5, 0.5, low, past.clone()).unwrap();
+    assert_eq!(fields(r), (-32768, -32768, 32767));
+    let add = wide::build_add(low, high, high, past).unwrap();
+    assert_eq!(
+        (add.input_a_zero_point, add.input_b_zero_point),
+        (-32768, 32767)
+    );
+    let r = add.output_requantizer;
+    assert_eq!((r.zero_point, r.qmin, r.qmax), (32767, -32768, 32767));
+}
+
+/// A detector has no nearest zero point to fall back on: its score would be wrong.
+#[test]
+fn reconstruction_errors_need_zero_points_that_the_type_holds() {
+    let grid = |zero_point| Quantization::new(0.5, zero_point);
+    let narrow =
+        |a, b| build_reconstruction_error::<i8>(grid(a), grid(b)).map_err(|e| e.argument());
+    let wide = |a, b| build_reconstruction_error::<i16>(grid(a), grid(b)).map_err(|e| e.argument());
+    assert!(narrow(-128, 127).is_ok() && wide(-32768, 32767).is_ok());
+    for past in [-129, 128] {
+        assert_eq!(narrow(past, 0).unwrap_err(), "input zero point");
+        assert_eq!(narrow(0, past).unwrap_err(), "output zero point");
+    }
+    for past in [-32769, 32768] {
+        assert_eq!(wide(past, 0).unwrap_err(), "input zero point");
+        assert_eq!(wide(0, past).unwrap_err(), "output zero point");
+    }
 }

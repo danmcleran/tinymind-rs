@@ -9,6 +9,7 @@
 #![cfg(feature = "std")]
 
 use std::fmt::Write as _;
+use tinymind::int8::Quantization;
 
 use tinymind::int8::bridge::{
     affine_dequantize, affine_quantize, affine_to_qvalue, affine_to_qvalue_int, float_to_qvalue,
@@ -153,8 +154,8 @@ fn edges(out: &mut String) {
         writeln!(
             out,
             "edge {i} quantize {} affine {} q8.8 {} q16.16 {} epsilon {}",
-            quantize(x, 0.1, 7, -128, 127),
-            affine_quantize(x, 0.1, 7, -128, 127),
+            quantize(x, Quantization::new(0.1, 7), -128..=127),
+            affine_quantize(x, Quantization::new(0.1, 7), -128..=127),
             float_to_qvalue::<Q8_8>(x).raw(),
             float_to_qvalue::<Q16_16>(x).raw(),
             quantize_layer_norm_epsilon(1.0, x).map_or("refused".into(), |e| e.to_string())
@@ -164,10 +165,10 @@ fn edges(out: &mut String) {
     writeln!(
         out,
         "edge dequantize {:08x} {:08x} {:08x} {:08x}",
-        bits(dequantize(127, 1.0, i32::MIN)),
-        bits(dequantize(-128, 1.0, i32::MAX)),
-        bits(affine_dequantize(127, 1.0, i32::MIN)),
-        bits(affine_dequantize(-128, 1.0, i32::MAX))
+        bits(dequantize(127, Quantization::new(1.0, i32::MIN))),
+        bits(dequantize(-128, Quantization::new(1.0, i32::MAX))),
+        bits(affine_dequantize(127, Quantization::new(1.0, i32::MIN))),
+        bits(affine_dequantize(-128, Quantization::new(1.0, i32::MAX)))
     )
     .unwrap();
 }
@@ -195,7 +196,8 @@ fn grids(rng: &mut Rng, out: &mut String) {
         let weight = rng.wide_scale();
         let output = rng.wide_scale();
         let zp = rng.range(-128, 127);
-        let Ok(r) = build_requantizer(input, weight, output, zp, -128, 127) else {
+        let Ok(r) = build_requantizer(input, weight, Quantization::new(output, zp), -128..=127)
+        else {
             h.refuse();
             continue;
         };
@@ -209,7 +211,8 @@ fn grids(rng: &mut Rng, out: &mut String) {
     for _ in 0..2000 {
         let lo = rng.wide_real();
         let hi = rng.wide_real();
-        let Ok((scale, zero_point)) = affine_params_asymmetric(lo, hi, -128, 127) else {
+        let Ok(Quantization { scale, zero_point }) = affine_params_asymmetric(lo, hi, -128..=127)
+        else {
             h.refuse();
             continue;
         };
@@ -226,8 +229,8 @@ fn grids(rng: &mut Rng, out: &mut String) {
         for hi in ends {
             for qmin in steps {
                 for qmax in steps {
-                    match affine_params_asymmetric(lo, hi, qmin, qmax) {
-                        Ok((scale, zero_point)) => {
+                    match affine_params_asymmetric(lo, hi, qmin..=qmax) {
+                        Ok(Quantization { scale, zero_point }) => {
                             h.add(bits(scale));
                             h.add_i(zero_point);
                         }
@@ -237,7 +240,7 @@ fn grids(rng: &mut Rng, out: &mut String) {
                 let [scale] = per_channel_symmetric_scales(&[[lo, hi]], qmin);
                 h.add(bits(scale));
                 match affine_params_symmetric(lo, hi, qmin) {
-                    Ok((scale, _)) => h.add(bits(scale)),
+                    Ok(grid) => h.add(bits(grid.scale)),
                     Err(_) => h.refuse(),
                 }
             }
@@ -257,8 +260,8 @@ fn grids(rng: &mut Rng, out: &mut String) {
         } else {
             (a, b)
         };
-        h.add_i(quantize(x, scale, zp, lo, hi));
-        h.add_i(affine_quantize(x, scale, zp, lo, hi));
+        h.add_i(quantize(x, Quantization::new(scale, zp), lo..=hi));
+        h.add_i(affine_quantize(x, Quantization::new(scale, zp), lo..=hi));
     }
     h.print(out, "quantize");
 
@@ -267,8 +270,8 @@ fn grids(rng: &mut Rng, out: &mut String) {
         let q = rng.range(-128, 127) as i8;
         let scale = rng.wide_scale();
         let zp = rng.wide_int();
-        h.add(bits(dequantize(q, scale, zp)));
-        h.add(bits(affine_dequantize(q, scale, zp)));
+        h.add(bits(dequantize(q, Quantization::new(scale, zp))));
+        h.add(bits(affine_dequantize(q, Quantization::new(scale, zp))));
     }
     h.print(out, "dequantize");
 
@@ -278,8 +281,14 @@ fn grids(rng: &mut Rng, out: &mut String) {
         let zp_in = rng.range(-128, 127);
         let output = rng.wide_scale();
         let zp_out = rng.wide_int();
-        let sigmoid = build_sigmoid_lut(input, zp_in, output, zp_out);
-        let tanh = build_tanh_lut(input, zp_in, output, zp_out);
+        let sigmoid = build_sigmoid_lut(
+            Quantization::new(input, zp_in),
+            Quantization::new(output, zp_out),
+        );
+        let tanh = build_tanh_lut(
+            Quantization::new(input, zp_in),
+            Quantization::new(output, zp_out),
+        );
         assert_eq!(sigmoid.is_err(), tanh.is_err());
         let (Ok(sigmoid), Ok(tanh)) = (sigmoid, tanh) else {
             h.refuse();
@@ -400,8 +409,7 @@ fn layers(rng: &mut Rng, out: &mut String) {
             &[means.map(f64::from)],
             &[[1.0; 4]],
             &[1.0],
-            scale,
-            zp,
+            Quantization::new(scale, zp),
             0.25,
         );
         h.add(u32::from(built.is_ok()));
@@ -442,11 +450,16 @@ fn formats<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
         let q = rng.range(-128, 127) as i8;
         let v: Q = float_to_qvalue(x);
         h.add_i(v.word());
-        h.add_i(affine_to_qvalue::<Q>(q, scale, zp).word());
-        h.add_i(qvalue_to_affine(v, scale, zp, -128, 127));
+        h.add_i(affine_to_qvalue::<Q>(q, Quantization::new(scale, zp)).word());
+        h.add_i(qvalue_to_affine(
+            v,
+            Quantization::new(scale, zp),
+            -128..=127,
+        ));
         h.add_i(Q::from_f64_trunc(f64::from(x) * f64::from(scale)).word());
-        let to_q = build_affine_to_qvalue_int_params::<Q>(scale, zp);
-        let to_i8 = build_qvalue_to_affine_int_params::<Q>(scale, zp, -128, 127);
+        let to_q = build_affine_to_qvalue_int_params::<Q>(Quantization::new(scale, zp));
+        let to_i8 =
+            build_qvalue_to_affine_int_params::<Q>(Quantization::new(scale, zp), -128..=127);
         assert_eq!(to_q.is_err(), to_i8.is_err());
         let (Ok(to_q), Ok(to_i8)) = (to_q, to_i8) else {
             h.refuse();
@@ -468,8 +481,7 @@ fn diag_fit(v: &[f64; 12], h: &mut Hash) -> bool {
         &[[v[0], v[1]], [v[2], v[3]]],
         &[[v[4], v[5]], [v[6], v[7]]],
         &[v[8], v[9]],
-        v[10] as f32,
-        3,
+        Quantization::new(v[10] as f32, 3),
         v[11],
     );
     h.add(u32::from(built.is_ok()));
@@ -492,8 +504,7 @@ fn full_fit(v: &[f64; 16], h: &mut Hash) -> bool {
         &[[v[0], v[1]], [v[2], v[3]]],
         &[[[v[4], v[5]], [v[6], v[7]]], [[v[8], v[9]], [v[10], v[11]]]],
         &[v[12], v[13]],
-        v[14] as f32,
-        3,
+        Quantization::new(v[14] as f32, 3),
         v[15],
     );
     h.add(u32::from(built.is_ok()));
@@ -644,11 +655,11 @@ fn ranges(rng: &mut Rng, out: &mut String) {
         observed.add(bits(lo));
         observed.add(bits(hi));
         for (h, fitted) in [
-            (&mut observed, affine_params_asymmetric(lo, hi, -128, 127)),
+            (&mut observed, affine_params_asymmetric(lo, hi, -128..=127)),
             (&mut symmetric, affine_params_symmetric(lo, hi, 127)),
         ] {
             match fitted {
-                Ok((scale, zero_point)) => {
+                Ok(Quantization { scale, zero_point }) => {
                     h.add(bits(scale));
                     h.add_i(zero_point);
                 }

@@ -7,6 +7,39 @@ break the API).
 
 ## [Unreleased]
 
+Entries marked **Breaking** need a change in code that uses the item. The layers and
+their fields stay as they are, so a module that an importer wrote needs no change for the
+entries below.
+
+### Added
+
+- `int8::Quantization` holds a tensor's scale and its zero point, which used to be two
+  arguments or a pair.
+
+### Changed
+
+- **Breaking:** the functions of `int8::calibration`, `int16x8::calibration` and
+  `int8::bridge` that took a scale and its zero point take a `Quantization`, so the two
+  scales of a call, or a zero point and a limit, can no longer change places unnoticed.
+  Those that took `qmin` and `qmax` take one range. Results are the same.
+
+  | In 0.9 | Now |
+  |---|---|
+  | `build_requantizer(a, w, scale, zp, -128, 127)` | `build_requantizer(a, w, Quantization::new(scale, zp), -128..=127)` |
+  | `quantize(x, scale, zp, -128, 127)` | `quantize(x, grid, -128..=127)` |
+  | `build_tanh_lut(in_scale, in_zp, out_scale, out_zp)` | `build_tanh_lut(input, output)` |
+  | `build_dense(&w, &b, (scale, zp), hidden, hidden.1, 127)` | `build_dense(&w, &b, input, hidden, hidden.zero_point..=127)` |
+
+- **Breaking:** `affine_params_asymmetric` and `affine_params_symmetric` return a
+  `Quantization`: use its fields `scale` and `zero_point` where the code used `.0` and `.1`.
+- **Breaking:** the functions of `int16x8::calibration` take zero points and limits as `i32`,
+  like those of `int8`. One that `i16` cannot hold becomes the nearest one it can.
+- **Breaking:** `build_reconstruction_error` no longer learns from its arguments whether the
+  tensors are `i8` or `i16`: write `build_reconstruction_error::<i8>(input, output)`. It
+  refuses a zero point that the type cannot hold.
+- A `CalibrationError` calls the scale of such a grid by the grid's name, for example
+  `"output scale"`, and limits in the wrong order `"the range's start"`.
+
 ## [0.9.1] - 2026-12-31
 
 ### Added

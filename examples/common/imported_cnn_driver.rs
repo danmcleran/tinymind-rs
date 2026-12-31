@@ -5,7 +5,7 @@
 use std::io::{self, Write};
 
 use tinymind::int8::calibration::quantize;
-use tinymind::int8::{Requantizer, apply_lut, qrelu};
+use tinymind::int8::{Quantization, Requantizer, apply_lut, qrelu};
 
 #[path = "imported_cnn_model.rs"]
 mod cnn;
@@ -44,7 +44,11 @@ fn input<const H: usize, const W: usize, const C: usize>(
     let mut x = [[[0i8; C]; W]; H];
     for (k, v) in x.iter_mut().flatten().flatten().enumerate() {
         let real = ((s * 23 + k * 29 + s * k * 7) % 37) as f32 / 18.0 - 1.0;
-        *v = quantize(real, scale, i32::from(zero_point), -128, 127);
+        *v = quantize(
+            real,
+            Quantization::new(scale, i32::from(zero_point)),
+            -128..=127,
+        );
     }
     x
 }

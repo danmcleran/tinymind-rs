@@ -171,8 +171,8 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         }
     }
     let [obs_q, obs_k, obs_v, obs_kv] = &inner;
-    let p_q = affine_params_asymmetric(0.0, obs_q.max_value, -128, 127)?;
-    let p_k = affine_params_asymmetric(0.0, obs_k.max_value, -128, 127)?;
+    let p_q = affine_params_asymmetric(0.0, obs_q.max_value, -128..=127)?;
+    let p_k = affine_params_asymmetric(0.0, obs_k.max_value, -128..=127)?;
     let p_v = grid(obs_v);
     let p_kv = grid(obs_kv);
 
@@ -181,7 +181,7 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
     let bias = |g: usize, w_scale: f32| -> [i32; E] {
         core::array::from_fn(|p| {
             let b = model.b_attn[g * E + p];
-            (f64::from(b) / (f64::from(p_ln1.0) * f64::from(w_scale))).round() as i64 as i32
+            (f64::from(b) / (f64::from(p_ln1.scale) * f64::from(w_scale))).round() as i64 as i32
         })
     };
     let qb_attn = [bias(0, wq_scale), bias(1, wk_scale), bias(2, wv_scale)];
@@ -190,34 +190,34 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
     let qb_ff1 = [0i32; F];
     let qb_ff2 = [0i32; E];
 
-    let ln1_t = LayerNormTables::<E>::new(&model.gamma, &model.beta, p_ln1.0);
-    let ln2_t = LayerNormTables::<E>::new(&model.gamma, &model.beta, p_ln2.0);
-    let qln1 = ln1_t.layer::<S>(p_in.0, p_ln1);
-    let qln2 = ln2_t.layer::<S>(p_skip1.0, p_ln2);
+    let ln1_t = LayerNormTables::<E>::new(&model.gamma, &model.beta, p_ln1.scale);
+    let ln2_t = LayerNormTables::<E>::new(&model.gamma, &model.beta, p_ln2.scale);
+    let qln1 = ln1_t.layer::<S>(p_in.scale, p_ln1);
+    let qln2 = ln2_t.layer::<S>(p_skip1.scale, p_ln2);
     let qattn = QAttention1D::<S, E, E> {
         weights: &attn_w.weights,
         biases: Some(&qb_attn),
-        input_zero_point: p_ln1.1 as i8,
-        q_requantizer: build_requantizer(p_ln1.0, wq_scale, p_q.0, p_q.1, p_q.1, 127)?,
-        k_requantizer: build_requantizer(p_ln1.0, wk_scale, p_k.0, p_k.1, p_k.1, 127)?,
-        v_requantizer: build_requantizer(p_ln1.0, wv_scale, p_v.0, p_v.1, -128, 127)?,
-        kv_requantizer: build_requantizer(p_k.0, p_v.0, p_kv.0, p_kv.1, -128, 127)?,
-        output_requantizer: build_requantizer(p_q.0, p_kv.0, p_attn.0, p_attn.1, -128, 127)?,
+        input_zero_point: p_ln1.zero_point as i8,
+        q_requantizer: build_requantizer(p_ln1.scale, wq_scale, p_q, p_q.zero_point..=127)?,
+        k_requantizer: build_requantizer(p_ln1.scale, wk_scale, p_k, p_k.zero_point..=127)?,
+        v_requantizer: build_requantizer(p_ln1.scale, wv_scale, p_v, -128..=127)?,
+        kv_requantizer: build_requantizer(p_k.scale, p_v.scale, p_kv, -128..=127)?,
+        output_requantizer: build_requantizer(p_q.scale, p_kv.scale, p_attn, -128..=127)?,
     };
-    let qadd1 = build_add(p_attn, p_in, p_skip1, -128, 127)?;
+    let qadd1 = build_add(p_attn, p_in, p_skip1, -128..=127)?;
     let qff1 = QDense::<E, F> {
         weights: &ff1_w.weights,
         biases: Some(&qb_ff1),
-        input_zero_point: p_ln2.1 as i8,
-        requantizer: build_requantizer(p_ln2.0, ff1_w.scale, p_ff1.0, p_ff1.1, p_ff1.1, 127)?,
+        input_zero_point: p_ln2.zero_point as i8,
+        requantizer: build_requantizer(p_ln2.scale, ff1_w.scale, p_ff1, p_ff1.zero_point..=127)?,
     };
     let qff2 = QDense::<F, E> {
         weights: &ff2_w.weights,
         biases: Some(&qb_ff2),
-        input_zero_point: p_ff1.1 as i8,
-        requantizer: build_requantizer(p_ff1.0, ff2_w.scale, p_ff2.0, p_ff2.1, -128, 127)?,
+        input_zero_point: p_ff1.zero_point as i8,
+        requantizer: build_requantizer(p_ff1.scale, ff2_w.scale, p_ff2, -128..=127)?,
     };
-    let qadd2 = build_add(p_skip1, p_ff2, p_out, -128, 127)?;
+    let qadd2 = build_add(p_skip1, p_ff2, p_out, -128..=127)?;
 
     let mut scratch = QAttentionScratch::<S, E>::new();
     let mut all_q_out = Vec::with_capacity(NUM_INPUTS);
@@ -237,7 +237,7 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
             qff1.forward(row, o);
         }
         for v in q_ff1.iter_mut().flatten() {
-            *v = qrelu(*v, p_ff1.1 as i8);
+            *v = qrelu(*v, p_ff1.zero_point as i8);
         }
         let mut q_ff2 = [[0i8; E]; S];
         for (row, o) in q_ff1.iter().zip(q_ff2.iter_mut()) {
@@ -247,10 +247,7 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         qadd2.forward(&q_skip1, &q_ff2, &mut q_out);
         let flat = parts::flat(&q_out);
 
-        let deq: Vec<f32> = flat
-            .iter()
-            .map(|&q| dequantize(q, p_out.0, p_out.1))
-            .collect();
+        let deq: Vec<f32> = flat.iter().map(|&q| dequantize(q, p_out)).collect();
         let err = max_abs_diff(&deq, &float_outputs[s]);
         if err > worst_err {
             worst_err = err;

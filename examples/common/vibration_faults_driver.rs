@@ -38,7 +38,7 @@ use tinymind::int8::calibration::{
     build_gaussian_anomaly, build_hann_window, build_mel_filterbank, hz_to_mel, mel_to_hz,
 };
 use tinymind::int8::{
-    QBandEnergies, QGaussianAnomaly, QLogMelSpectrogram, QMelWorkspace, QTimeStats,
+    QBandEnergies, QGaussianAnomaly, QLogMelSpectrogram, QMelWorkspace, QTimeStats, Quantization,
     bands_from_edges,
 };
 
@@ -541,8 +541,7 @@ impl<const F: usize, const W: usize> Classifier<F, W> {
                 &mean,
                 &covariance,
                 &[1.0],
-                1.0,
-                0,
+                Quantization::new(1.0, 0),
                 1.0 / 12.0,
             )?);
         }

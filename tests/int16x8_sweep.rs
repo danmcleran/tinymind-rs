@@ -13,6 +13,7 @@
 #[path = "sweeps/int16x8.rs"]
 mod int16x8;
 
+use tinymind::int8::Quantization;
 use tinymind::int16x8::calibration::{build_add, build_sigmoid_lut, build_softmax, build_tanh_lut};
 use tinymind::int16x8::{LUT_SIZE, QAdd, QSoftmax};
 
@@ -20,7 +21,13 @@ struct Host;
 
 impl int16x8::Calibrate for Host {
     fn add(&mut self, sa: f32, sb: f32, so: f32) -> QAdd {
-        build_add((sa, 0), (sb, 0), (so, 0), -32768, 32767).unwrap()
+        build_add(
+            Quantization::new(sa, 0),
+            Quantization::new(sb, 0),
+            Quantization::new(so, 0),
+            -32768..=32767,
+        )
+        .unwrap()
     }
 
     fn lut(&mut self, sigmoid: bool, in_scale: f64, in_zp: i32) -> Option<[i16; LUT_SIZE]> {

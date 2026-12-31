@@ -2,21 +2,15 @@
 
 use super::error::{CalibrationError, check_scale};
 use super::scales::{offset_from, quantize_multiplier, saturate_round_to_i8};
-use crate::int8::{LUT_SIZE, QSoftmax, SINGLE_ROUNDING};
+use crate::int8::{LUT_SIZE, QSoftmax, Quantization, SINGLE_ROUNDING};
 
 /// A 256-entry lookup table for `f` from the input tensor's grid to the output
 /// tensor's: dequantize each int8, apply `f`, requantize.
-fn build_lut(
-    input_scale: f32,
-    input_zero_point: i32,
-    output_scale: f32,
-    output_zero_point: i32,
-    f: impl Fn(f32) -> f32,
-) -> [i8; LUT_SIZE] {
+fn build_lut(input: Quantization, output: Quantization, f: impl Fn(f32) -> f32) -> [i8; LUT_SIZE] {
     core::array::from_fn(|index| {
         let x = index as i32 - 128;
-        let x_real = input_scale * offset_from(x, input_zero_point);
-        let y_q = output_zero_point as f32 + f(x_real) / output_scale;
+        let x_real = input.scale * offset_from(x, input.zero_point);
+        let y_q = output.zero_point as f32 + f(x_real) / output.scale;
         saturate_round_to_i8(y_q)
     })
 }
@@ -27,20 +21,12 @@ fn build_lut(
 /// An error for a scale that is not finite and above zero.
 #[doc(alias = "buildQSigmoidLUT")]
 pub fn build_sigmoid_lut(
-    input_scale: f32,
-    input_zero_point: i32,
-    output_scale: f32,
-    output_zero_point: i32,
+    input: Quantization,
+    output: Quantization,
 ) -> Result<[i8; LUT_SIZE], CalibrationError> {
-    check_scale("input_scale", input_scale)?;
-    check_scale("output_scale", output_scale)?;
-    Ok(build_lut(
-        input_scale,
-        input_zero_point,
-        output_scale,
-        output_zero_point,
-        |x| 1.0 / (1.0 + (-x).exp()),
-    ))
+    check_scale("input scale", input.scale)?;
+    check_scale("output scale", output.scale)?;
+    Ok(build_lut(input, output, |x| 1.0 / (1.0 + (-x).exp())))
 }
 
 /// Tanh lookup table. An output grid of scale 1/128 and zero point 0 uses the full int8
@@ -49,36 +35,28 @@ pub fn build_sigmoid_lut(
 /// An error for a scale that is not finite and above zero.
 ///
 /// ```
-/// use tinymind::int8::apply_lut;
+/// use tinymind::int8::{Quantization, apply_lut};
 /// use tinymind::int8::calibration::{
 ///     TANH_LUT_OUTPUT_SCALE, affine_params_asymmetric, build_tanh_lut, quantize,
 /// };
 ///
 /// // The layer before the tanh gives sums from -4 to 4.
-/// let (scale, zero_point) = affine_params_asymmetric(-4.0, 4.0, -128, 127)?;
-/// let table = build_tanh_lut(scale, zero_point, TANH_LUT_OUTPUT_SCALE, 0)?;
+/// let input = affine_params_asymmetric(-4.0, 4.0, -128..=127)?;
+/// let table = build_tanh_lut(input, Quantization::new(TANH_LUT_OUTPUT_SCALE, 0))?;
 ///
 /// // On the device: a sum of 1.0 as int8, and its tanh, 0.76, in steps of 1/128.
-/// let sum = quantize(1.0, scale, zero_point, -128, 127);
+/// let sum = quantize(1.0, input, -128..=127);
 /// assert_eq!(apply_lut(sum, &table), 98);
 /// # Ok::<(), tinymind::int8::calibration::CalibrationError>(())
 /// ```
 #[doc(alias = "buildQTanhLUT")]
 pub fn build_tanh_lut(
-    input_scale: f32,
-    input_zero_point: i32,
-    output_scale: f32,
-    output_zero_point: i32,
+    input: Quantization,
+    output: Quantization,
 ) -> Result<[i8; LUT_SIZE], CalibrationError> {
-    check_scale("input_scale", input_scale)?;
-    check_scale("output_scale", output_scale)?;
-    Ok(build_lut(
-        input_scale,
-        input_zero_point,
-        output_scale,
-        output_zero_point,
-        f32::tanh,
-    ))
+    check_scale("input scale", input.scale)?;
+    check_scale("output scale", output.scale)?;
+    Ok(build_lut(input, output, f32::tanh))
 }
 
 /// [`QSoftmax`] parameters for an input tensor of scale `input_scale` and a
@@ -123,11 +101,12 @@ pub fn build_softmax(input_scale: f64, beta: f64) -> Result<QSoftmax, Calibratio
 }
 
 /// Output scale of the sigmoid LUTs the recurrent cells read: 1/256, with zero point -128.
-/// Build them with `build_sigmoid_lut(lut_input_scale, 0, SIGMOID_LUT_OUTPUT_SCALE, -128)`.
+/// Build them with [`build_sigmoid_lut`], from the grid of the LUT's input scale and zero
+/// point 0.
 #[doc(alias = "kQLstmSigmoidOutputScale")]
 pub const SIGMOID_LUT_OUTPUT_SCALE: f32 = 1.0 / 256.0;
 
 /// Output scale of the tanh LUTs the recurrent cells read: 1/128, with zero point 0. Build
-/// them with `build_tanh_lut(lut_input_scale, 0, TANH_LUT_OUTPUT_SCALE, 0)`.
+/// them with [`build_tanh_lut`], from the grid of the LUT's input scale and zero point 0.
 #[doc(alias = "kQLstmTanhOutputScale")]
 pub const TANH_LUT_OUTPUT_SCALE: f32 = 1.0 / 128.0;

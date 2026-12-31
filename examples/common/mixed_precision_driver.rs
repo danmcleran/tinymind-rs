@@ -13,6 +13,7 @@
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
+use tinymind::int8::Quantization;
 
 use tinymind::Q8_8;
 use tinymind::int8::QDense;
@@ -98,7 +99,7 @@ fn quantize_layer<const IN: usize, const OUT: usize>(
     input_scale: f32,
     weight_scale: f32,
 ) -> ([[i8; IN]; OUT], [i32; OUT]) {
-    let qw = w.map(|row| row.map(|v| quantize(v, weight_scale, 0, -128, 127)));
+    let qw = w.map(|row| row.map(|v| quantize(v, Quantization::new(weight_scale, 0), -128..=127)));
     let s = f64::from(input_scale) * f64::from(weight_scale);
     // C++ `static_cast<int32_t>(std::lround(...))`.
     let qb = b.map(|v| (f64::from(v) / s).round() as i64 as i32);
@@ -173,21 +174,20 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
 
     // Affine grids of the int8 tensors. The ReLU output stays on h1's grid
     // (clamped at its zero point).
-    let (in_scale, in_zp) = affine_params_asymmetric(o_in.min_value, o_in.max_value, -128, 127)?;
-    let (h1_scale, h1_zp) = affine_params_asymmetric(o_h1.min_value, o_h1.max_value, -128, 127)?;
-    let (h2_scale, h2_zp) = affine_params_asymmetric(o_h2.min_value, o_h2.max_value, -128, 127)?;
-    let (out_scale, out_zp) =
-        affine_params_asymmetric(o_out.min_value, o_out.max_value, -128, 127)?;
+    let in_grid = affine_params_asymmetric(o_in.min_value, o_in.max_value, -128..=127)?;
+    let h1_grid = affine_params_asymmetric(o_h1.min_value, o_h1.max_value, -128..=127)?;
+    let h2_grid = affine_params_asymmetric(o_h2.min_value, o_h2.max_value, -128..=127)?;
+    let out_grid = affine_params_asymmetric(o_out.min_value, o_out.max_value, -128..=127)?;
 
     // The two precision bridges, built on the host.
-    let to_q = build_affine_to_qvalue_int_params::<Q8_8>(h1_scale, h1_zp)?;
-    let to_i8 = build_qvalue_to_affine_int_params::<Q8_8>(h2_scale, h2_zp, -128, 127)?;
+    let to_q = build_affine_to_qvalue_int_params::<Q8_8>(h1_grid)?;
+    let to_i8 = build_qvalue_to_affine_int_params::<Q8_8>(h2_grid, -128..=127)?;
 
     // Symmetric int8 weights and i32 biases for the two int8 layers.
     let ws_front = weight_scale(w_front.as_flattened());
     let ws_back = weight_scale(w_back.as_flattened());
-    let (qw_front, qb_front) = quantize_layer(&w_front, &b_front, in_scale, ws_front);
-    let (qw_back, qb_back) = quantize_layer(&w_back, &b_back, h2_scale, ws_back);
+    let (qw_front, qb_front) = quantize_layer(&w_front, &b_front, in_grid.scale, ws_front);
+    let (qw_back, qb_back) = quantize_layer(&w_back, &b_back, h2_grid.scale, ws_back);
 
     // Q8.8 weights for the middle layer.
     let qw_mid = w_mid.map(|row| row.map(float_to_qvalue::<Q8_8>));
@@ -196,24 +196,24 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
     let front = QDense {
         weights: &qw_front,
         biases: Some(&qb_front),
-        input_zero_point: in_zp as i8,
-        requantizer: build_requantizer(in_scale, ws_front, h1_scale, h1_zp, -128, 127)?,
+        input_zero_point: in_grid.zero_point as i8,
+        requantizer: build_requantizer(in_grid.scale, ws_front, h1_grid, -128..=127)?,
     };
     let back = QDense {
         weights: &qw_back,
         biases: Some(&qb_back),
-        input_zero_point: h2_zp as i8,
-        requantizer: build_requantizer(h2_scale, ws_back, out_scale, out_zp, -128, 127)?,
+        input_zero_point: h2_grid.zero_point as i8,
+        requantizer: build_requantizer(h2_grid.scale, ws_back, out_grid, -128..=127)?,
     };
 
     // The mixed-precision forward pass.
     let mut all_q_logits = [[0i8; E_OUT]; NUM_INPUTS];
     let mut worst_err = 0.0f32;
     for (s, q_logits) in all_q_logits.iter_mut().enumerate() {
-        let q_in = inputs[s].map(|v| quantize(v, in_scale, in_zp, -128, 127));
+        let q_in = inputs[s].map(|v| quantize(v, in_grid, -128..=127));
         let mut q_h1 = [0i8; E_HIDDEN];
         front.forward(&q_in, &mut q_h1);
-        let q_h1 = q_h1.map(|v| qrelu(v, h1_zp as i8));
+        let q_h1 = q_h1.map(|v| qrelu(v, h1_grid.zero_point as i8));
         let mut qf_h1 = [Q8_8::from_raw(0); E_HIDDEN];
         affine_to_qvalue_int_buffer(&q_h1, &mut qf_h1, &to_q);
         let qf_h2 = q_format_dense(&qf_h1, &qw_mid, &qb_mid);
@@ -221,7 +221,7 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         qvalue_to_affine_int_buffer(&qf_h2, &mut q_h2, &to_i8);
         back.forward(&q_h2, q_logits);
 
-        let deq_logits = q_logits.map(|q| dequantize(q, out_scale, out_zp));
+        let deq_logits = q_logits.map(|q| dequantize(q, out_grid));
         let err = max_abs_diff(&deq_logits, &float_logits[s]);
         if err > worst_err {
             worst_err = err;

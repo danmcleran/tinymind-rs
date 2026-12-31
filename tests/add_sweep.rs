@@ -14,16 +14,17 @@
 #[path = "sweeps/add.rs"]
 mod add;
 
-use tinymind::int8::QAdd;
 use tinymind::int8::calibration::build_add;
+use tinymind::int8::{QAdd, Quantization};
 
 struct Calibrate;
 
 impl add::Calibrate for Calibrate {
     fn add(&mut self, a: (f32, i8), b: (f32, i8), out: (f32, i8), qmin: i8, qmax: i8) -> QAdd {
         // Some cases have `qmin` above `qmax`, which the builder refuses and the layer takes.
-        let (a, b, out) = ((a.0, a.1.into()), (b.0, b.1.into()), (out.0, out.1.into()));
-        let mut add = build_add(a, b, out, -128, 127).unwrap();
+        let [a, b, out] =
+            [a, b, out].map(|(scale, zero_point)| Quantization::new(scale, zero_point.into()));
+        let mut add = build_add(a, b, out, -128..=127).unwrap();
         add.output_requantizer.qmin = qmin;
         add.output_requantizer.qmax = qmax;
         add

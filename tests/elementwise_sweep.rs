@@ -14,7 +14,8 @@ use std::fmt::Write as _;
 
 use tinymind::int8::calibration::build_add;
 use tinymind::int8::{
-    QArgMax, QMinMaxBroadcast, QPRelu, QPad2D, QReduceMax, QSub, QSubBroadcast, Requantizer,
+    QArgMax, QMinMaxBroadcast, QPRelu, QPad2D, QReduceMax, QSub, QSubBroadcast, Quantization,
+    Requantizer,
 };
 
 struct Rng(u32);
@@ -82,7 +83,13 @@ fn rq(multiplier: i32, shift: i32, zero_point: i8, (qmin, qmax): (i8, i8)) -> Re
 fn calibrated(rng: &mut Rng) -> QSub {
     let (sa, sb, so) = (rng.scale(), rng.scale(), rng.scale());
     let (za, zb) = (rng.i8(), rng.i8());
-    let add = build_add((sa, 0), (sb, 0), (so, 0), -128, 127).unwrap();
+    let add = build_add(
+        Quantization::new(sa, 0),
+        Quantization::new(sb, 0),
+        Quantization::new(so, 0),
+        -128..=127,
+    )
+    .unwrap();
     let zo = rng.i8();
     let range = rng.out_range(zo);
     QSub {

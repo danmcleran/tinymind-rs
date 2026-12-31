@@ -19,6 +19,7 @@ mod features_bench;
 
 use faults_bench::*;
 use features_bench::*;
+use tinymind::int8::Quantization;
 use tinymind::int8::bands_from_edges;
 use tinymind::int8::calibration::{
     build_band_edges_from_hz, build_dct_matrix, build_diag_gaussian_anomaly, build_fft_twiddles,
@@ -115,8 +116,7 @@ fn features_tables_and_hashes_match_cpp() {
         &means,
         &[[85.0; FEATURES]; COMPONENTS],
         &[1.0 / COMPONENTS as f64; COMPONENTS],
-        1.0,
-        0,
+        Quantization::new(1.0, 0),
         0.25,
     )
     .unwrap();
@@ -149,8 +149,14 @@ fn features_tables_and_hashes_match_cpp() {
         }
     }
     let (f_whitening, f_offset, f_shift, f_bias) =
-        build_gaussian_anomaly::<FEATURES, 1, WHITENING>(&mean, &cov, &[1.0], 1.0, 0, 0.01)
-            .expect("the covariance is positive definite");
+        build_gaussian_anomaly::<FEATURES, 1, WHITENING>(
+            &mean,
+            &cov,
+            &[1.0],
+            Quantization::new(1.0, 0),
+            0.01,
+        )
+        .expect("the covariance is positive definite");
     same(&header, "kFullWhitening", f_whitening.as_flattened());
     same(&header, "kFullOffset", f_offset.as_flattened());
     same(&header, "kFullShift", &f_shift);
@@ -240,9 +246,14 @@ impl<const F: usize, const W: usize> Fitted<F, W> {
                     covariance[0][a][b] -= mean[0][a] * mean[0][b];
                 }
             }
-            let (whitening, offset, shift, bias) =
-                build_gaussian_anomaly::<F, 1, W>(&mean, &covariance, &[1.0], 1.0, 0, 1.0 / 12.0)
-                    .expect("the covariance is positive definite");
+            let (whitening, offset, shift, bias) = build_gaussian_anomaly::<F, 1, W>(
+                &mean,
+                &covariance,
+                &[1.0],
+                Quantization::new(1.0, 0),
+                1.0 / 12.0,
+            )
+            .expect("the covariance is positive definite");
             fitted.whitening[c] = whitening[0];
             fitted.offset[c] = offset[0];
             fitted.shift[c] = shift;

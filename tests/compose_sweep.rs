@@ -15,6 +15,7 @@
 #[path = "sweeps/compose.rs"]
 mod compose;
 
+use tinymind::int8::Quantization;
 use tinymind::int8::Requantizer;
 use tinymind::int8::calibration::{CalibrationError, build_mul_requantizer, build_rescaler};
 
@@ -40,14 +41,18 @@ impl compose::Calibrate for Calibrate {
         qmax: i32,
     ) -> Requantizer {
         with_range(
-            build_mul_requantizer(sa, sb, so, zo.into(), -128, 127),
+            build_mul_requantizer(sa, sb, Quantization::new(so, zo.into()), -128..=127),
             qmin,
             qmax,
         )
     }
 
     fn rescaler(&mut self, s: f32, so: f32, zo: i8, qmin: i32, qmax: i32) -> Requantizer {
-        with_range(build_rescaler(s, so, zo.into(), -128, 127), qmin, qmax)
+        with_range(
+            build_rescaler(s, Quantization::new(so, zo.into()), -128..=127),
+            qmin,
+            qmax,
+        )
     }
 }
 

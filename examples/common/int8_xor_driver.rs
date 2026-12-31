@@ -9,7 +9,7 @@ use std::path::Path;
 use tinymind::int8::calibration::{
     CalibrationError, build_requantizer, build_sigmoid_lut, dequantize, quantize,
 };
-use tinymind::int8::{LUT_SIZE, QDense, apply_lut, qrelu};
+use tinymind::int8::{LUT_SIZE, QDense, Quantization, apply_lut, qrelu};
 
 #[path = "cppfmt.rs"]
 mod cppfmt;
@@ -49,6 +49,11 @@ mod weights {
 
 use weights::*;
 
+const INPUT_GRID: Quantization = Quantization::new(INPUT_SCALE, INPUT_ZERO_POINT);
+const HIDDEN_GRID: Quantization = Quantization::new(HIDDEN_SCALE, HIDDEN_ZERO_POINT);
+const LOGIT_GRID: Quantization = Quantization::new(LOGIT_SCALE, LOGIT_ZERO_POINT);
+const SIGMOID_OUT_GRID: Quantization = Quantization::new(SIGMOID_OUT_SCALE, SIGMOID_OUT_ZERO_POINT);
+
 const XOR: [[f32; 2]; 4] = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]];
 const XOR_LABELS: [i32; 4] = [0, 1, 1, 0];
 
@@ -72,10 +77,8 @@ impl Model {
                 requantizer: build_requantizer(
                     INPUT_SCALE,
                     FC1_WEIGHT_SCALE,
-                    HIDDEN_SCALE,
-                    HIDDEN_ZERO_POINT,
-                    -128,
-                    127,
+                    HIDDEN_GRID,
+                    -128..=127,
                 )?,
             },
             fc2: QDense {
@@ -85,23 +88,16 @@ impl Model {
                 requantizer: build_requantizer(
                     HIDDEN_SCALE,
                     FC2_WEIGHT_SCALE,
-                    LOGIT_SCALE,
-                    LOGIT_ZERO_POINT,
-                    -128,
-                    127,
+                    LOGIT_GRID,
+                    -128..=127,
                 )?,
             },
-            sigmoid: build_sigmoid_lut(
-                LOGIT_SCALE,
-                LOGIT_ZERO_POINT,
-                SIGMOID_OUT_SCALE,
-                SIGMOID_OUT_ZERO_POINT,
-            )?,
+            sigmoid: build_sigmoid_lut(LOGIT_GRID, SIGMOID_OUT_GRID)?,
         })
     }
 
     fn quantize_input(x: [f32; NUM_INPUTS]) -> [i8; NUM_INPUTS] {
-        x.map(|v| quantize(v, INPUT_SCALE, INPUT_ZERO_POINT, -128, 127))
+        x.map(|v| quantize(v, INPUT_GRID, -128..=127))
     }
 
     /// Returns the int8 logit and the int8 sigmoid output.
@@ -143,7 +139,7 @@ pub fn run(out_dir: &Path, stdout: &mut dyn Write) -> io::Result<usize> {
     for (x, label) in XOR.iter().zip(XOR_LABELS) {
         let input = Model::quantize_input(*x);
         let (logit, out) = model.predict(&input);
-        let prob = dequantize(out, SIGMOID_OUT_SCALE, SIGMOID_OUT_ZERO_POINT);
+        let prob = dequantize(out, SIGMOID_OUT_GRID);
         let predicted = i32::from(prob > 0.5);
         if predicted == label {
             correct += 1;
@@ -172,7 +168,7 @@ pub fn run(out_dir: &Path, stdout: &mut dyn Write) -> io::Result<usize> {
             let x0 = a as f32 / (G - 1) as f32;
             let x1 = b as f32 / (G - 1) as f32;
             let (_, out) = model.predict(&Model::quantize_input([x0, x1]));
-            let prob = dequantize(out, SIGMOID_OUT_SCALE, SIGMOID_OUT_ZERO_POINT);
+            let prob = dequantize(out, SIGMOID_OUT_GRID);
             writeln!(
                 surf,
                 "{},{},{}",

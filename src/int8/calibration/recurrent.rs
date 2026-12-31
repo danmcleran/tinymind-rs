@@ -57,7 +57,7 @@ fn gate_rescales<const G: usize>(
 ///     LstmScales, SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE, build_lstm_params,
 ///     build_sigmoid_lut, build_tanh_lut, quantize, quantize_gate_biases,
 /// };
-/// use tinymind::int8::QLstmCell;
+/// use tinymind::int8::{QLstmCell, Quantization};
 ///
 /// // A float LSTM with 1 input and 2 hidden units.
 /// let w_in = [[[0.5f32], [-0.25]], [[0.3], [0.1]], [[-0.4], [0.2]], [[0.25], [0.5]]];
@@ -72,15 +72,17 @@ fn gate_rescales<const G: usize>(
 ///     input_weight_scales: [0.5 / 127.0, 0.3 / 127.0, 0.4 / 127.0, 0.5 / 127.0],
 ///     recurrent_weight_scales: [0.2 / 127.0; 4],
 /// };
-/// let q = |w: f32, s: f32| quantize(w, s, 0, -127, 127);
+/// let q = |w: f32, s: f32| quantize(w, Quantization::new(s, 0), -127..=127);
 /// let input_weights: [[[i8; 1]; 2]; 4] =
 ///     core::array::from_fn(|g| w_in[g].map(|row| row.map(|w| q(w, scales.input_weight_scales[g]))));
 /// let recurrent_weights: [[[i8; 2]; 2]; 4] = core::array::from_fn(|g| {
 ///     w_rec[g].map(|row| row.map(|w| q(w, scales.recurrent_weight_scales[g])))
 /// });
 /// let biases = quantize_gate_biases(&bias, scales.lut_input_scale);
-/// let sigmoid = build_sigmoid_lut(scales.lut_input_scale, 0, SIGMOID_LUT_OUTPUT_SCALE, -128).unwrap();
-/// let tanh = build_tanh_lut(scales.lut_input_scale, 0, TANH_LUT_OUTPUT_SCALE, 0).unwrap();
+/// let sums = Quantization::new(scales.lut_input_scale, 0);
+/// let gate = Quantization::new(SIGMOID_LUT_OUTPUT_SCALE, -128);
+/// let sigmoid = build_sigmoid_lut(sums, gate).unwrap();
+/// let tanh = build_tanh_lut(sums, Quantization::new(TANH_LUT_OUTPUT_SCALE, 0)).unwrap();
 ///
 /// let cell: QLstmCell<'_, 1, 2> = QLstmCell {
 ///     input_weights: &input_weights,
@@ -100,7 +102,7 @@ fn gate_rescales<const G: usize>(
 /// };
 /// let (mut h, mut c) = ([0i8; 2], [0i8; 2]);
 /// for x in [0.5f32, -0.3, 0.7] {
-///     cell.step(&[quantize(x, scales.input_scale, 0, -128, 127)], &mut h, &mut c);
+///     cell.step(&[quantize(x, Quantization::new(scales.input_scale, 0), -128..=127)], &mut h, &mut c);
 /// }
 /// println!("h = {:?}", h.map(|v| f32::from(v) * scales.hidden_scale));
 /// ```

@@ -53,7 +53,7 @@ pub use detection::{
     build_detection_center_table, build_detection_half_size_table, detection_score_threshold,
 };
 pub use error::CalibrationError;
-pub(crate) use error::{check_range, check_scale};
+pub(crate) use error::{check_scale, range_ends};
 pub use recurrent::{
     GruScales, LstmScales, SsmParams, build_gru_params, build_lstm_params,
     build_selective_gate_params, build_ssm_params, quantize_gate_biases,

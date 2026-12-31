@@ -35,7 +35,7 @@ use tinymind::int8::{
     QCrossAttentionScratch, QCrossAttentionSoftmax1D, QCrossSoftmaxScratch, QLinearKvState,
     QMultiHeadLinearAttention1D, QSoftmaxKvCache, softmax_lut_index,
 };
-use tinymind::int8::{QBatchNorm1D, QBatchNorm2D, QBatchNormChannelParams};
+use tinymind::int8::{QBatchNorm1D, QBatchNorm2D, QBatchNormChannelParams, Quantization};
 use tinymind::int16x8;
 use tinymind::qlearn;
 use tinymind::rand::GlibcRand;
@@ -1993,18 +1993,19 @@ fn int8_bridge<Q: tinymind::QFormat>(n: usize) {
     qbridge::qvalue_to_affine_int_buffer(&qs, &mut back, &to_i8);
     black_box(qbridge::qvalue_to_affine_int(qs[0], &to_i8));
     let xs = black_box([f32::NAN, f32::INFINITY, -1e30, 0.5]);
-    let (scale, zp) = (black_box(0.0f32), black_box(i32::MIN));
+    let grid = Quantization::new(black_box(0.0), black_box(i32::MIN));
+    let (low, high) = (black_box(10), black_box(-10));
     let mut fs = [0.0f32; 4];
     qbridge::float_to_qvalue_buffer(&xs, &mut qs);
     qbridge::qvalue_to_float_buffer(&qs, &mut fs);
-    qbridge::affine_dequantize_buffer(&src, &mut fs, scale, zp);
-    qbridge::affine_quantize_buffer(&xs, &mut back, scale, zp, 10, -10);
-    qbridge::qvalue_to_affine_buffer(&qs, &mut back, scale, zp, -128, 127);
-    qbridge::affine_to_qvalue_buffer(&src, &mut qs, scale, zp);
-    black_box(qbridge::affine_to_qvalue::<Q>(src[1], scale, zp));
-    black_box(qbridge::qvalue_to_affine(qs[1], scale, zp, -128, 127));
-    black_box(qbridge::affine_quantize(xs[0], scale, zp, -128, 127));
-    black_box(qbridge::affine_dequantize(src[2], scale, zp));
+    qbridge::affine_dequantize_buffer(&src, &mut fs, grid);
+    qbridge::affine_quantize_buffer(&xs, &mut back, grid, low..=high);
+    qbridge::qvalue_to_affine_buffer(&qs, &mut back, grid, -128..=127);
+    qbridge::affine_to_qvalue_buffer(&src, &mut qs, grid);
+    black_box(qbridge::affine_to_qvalue::<Q>(src[1], grid));
+    black_box(qbridge::qvalue_to_affine(qs[1], grid, -128..=127));
+    black_box(qbridge::affine_quantize(xs[0], grid, -128..=127));
+    black_box(qbridge::affine_dequantize(src[2], grid));
     black_box(qbridge::float_to_qvalue::<Q>(xs[1]));
     black_box(qbridge::qvalue_to_float(qs[2]));
     black_box((&qs, &back, &fs));

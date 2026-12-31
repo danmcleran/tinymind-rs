@@ -132,21 +132,29 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
 
     // Grids. The state is stored in i32 on a grid of absmax / 32767.
     let x_abs = absmax(x.as_flattened());
-    let (x_scale, x_zp) = affine_params_asymmetric(-x_abs, x_abs, -128, 127)?;
+    let x_grid = affine_params_asymmetric(-x_abs, x_abs, -128..=127)?;
     let lti_abs = absmax(y_lti.as_flattened());
     let sel_abs = absmax(y_sel.as_flattened());
-    let (lti_scale, lti_zp) = affine_params_asymmetric(-lti_abs, lti_abs, -128, 127)?;
-    let (sel_scale, sel_zp) = affine_params_asymmetric(-sel_abs, sel_abs, -128, 127)?;
+    let lti_grid = affine_params_asymmetric(-lti_abs, lti_abs, -128..=127)?;
+    let sel_grid = affine_params_asymmetric(-sel_abs, sel_abs, -128..=127)?;
     let s_lti = m.state_absmax(&x, false) / 32767.0f32;
     let s_sel = m.state_absmax(&x, true) / 32767.0f32;
 
-    let x_q = x.map(|row| row.map(|v| quantize(v, x_scale, x_zp, -128, 127)));
+    let x_q = x.map(|row| row.map(|v| quantize(v, x_grid, -128..=127)));
 
     // The time-invariant layer, once as forward() and once stepped.
-    let p = build_ssm_params(&m.a, &m.b, &m.c, Some(&m.d), x_scale, s_lti, lti_scale)?;
+    let p = build_ssm_params(
+        &m.a,
+        &m.b,
+        &m.c,
+        Some(&m.d),
+        x_grid.scale,
+        s_lti,
+        lti_grid.scale,
+    )?;
     let lti = QStateSpace1D {
-        input_zero_point: x_zp as i8,
-        output_zero_point: lti_zp as i8,
+        input_zero_point: x_grid.zero_point as i8,
+        output_zero_point: lti_grid.zero_point as i8,
         qmin: -128,
         qmax: 127,
         a: &p.a,
@@ -170,11 +178,19 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         .count();
 
     // The selective layer.
-    let p = build_ssm_params(&m.a, &m.b, &m.c, Some(&m.d), x_scale, s_sel, sel_scale)?;
-    let (gate, gate_bias) = build_selective_gate_params(&m.wg, &m.bg, x_scale)?;
+    let p = build_ssm_params(
+        &m.a,
+        &m.b,
+        &m.c,
+        Some(&m.d),
+        x_grid.scale,
+        s_sel,
+        sel_grid.scale,
+    )?;
+    let (gate, gate_bias) = build_selective_gate_params(&m.wg, &m.bg, x_grid.scale)?;
     let sel = QSelectiveStateSpace1D {
-        input_zero_point: x_zp as i8,
-        output_zero_point: sel_zp as i8,
+        input_zero_point: x_grid.zero_point as i8,
+        output_zero_point: sel_grid.zero_point as i8,
         qmin: -128,
         qmax: 127,
         a: &p.a,
@@ -201,8 +217,8 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
     let equivalent = mismatches == 0;
 
     // Errors against the float layers.
-    let deq_lti = lti_full.map(|row| row.map(|q| dequantize(q, lti_scale, lti_zp)));
-    let deq_sel = sel_full.map(|row| row.map(|q| dequantize(q, sel_scale, sel_zp)));
+    let deq_lti = lti_full.map(|row| row.map(|q| dequantize(q, lti_grid)));
+    let deq_sel = sel_full.map(|row| row.map(|q| dequantize(q, sel_grid)));
     let err_lti = max_abs_diff(deq_lti.as_flattened(), y_lti.as_flattened());
     let err_sel = max_abs_diff(deq_sel.as_flattened(), y_sel.as_flattened());
 

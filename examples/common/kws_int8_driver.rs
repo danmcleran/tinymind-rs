@@ -26,7 +26,8 @@ use tinymind::int8::calibration::{
     per_channel_symmetric_scales, quantize,
 };
 use tinymind::int8::{
-    QConv2D, QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D, QPointwiseConv2D, Requantizer,
+    QConv2D, QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D, QPointwiseConv2D, Quantization,
+    Requantizer,
 };
 
 #[path = "std_random.rs"]
@@ -183,7 +184,7 @@ fn float_forward(m: &FloatModel, input: &[[f32; 20]; 20]) -> FloatActivations {
 fn activation_scale(obs: &RangeObserver) -> f32 {
     affine_params_symmetric(obs.min_value, obs.max_value, QMAX)
         .unwrap()
-        .0
+        .scale
 }
 
 /// The first index of the largest value.
@@ -209,7 +210,11 @@ pub fn run(out: &mut impl Write, mut clock: impl FnMut() -> u32) -> io::Result<T
     let mut input = [[[0i8; 1]; 20]; 20];
     for (f, q) in input_f.iter_mut().flatten().zip(input.iter_mut().flatten()) {
         *f = uniform_f32(&mut rng, -1.0, 1.0);
-        *q = [quantize(*f, IN_SCALE, ZERO_POINT, QMIN, QMAX)];
+        *q = [quantize(
+            *f,
+            Quantization::new(IN_SCALE, ZERO_POINT),
+            QMIN..=QMAX,
+        )];
     }
 
     // Weights. Conv1, pointwise and dense use one symmetric weight scale per
@@ -232,7 +237,7 @@ pub fn run(out: &mut impl Write, mut clock: impl FnMut() -> u32) -> io::Result<T
     for w in m.dense.iter_mut().flatten() {
         *w = uniform_f32(&mut rng, -0.1, 0.1);
     }
-    let q = |v: f32, scale: f32| quantize(v, scale, 0, QMIN, QMAX);
+    let q = |v: f32, scale: f32| quantize(v, Quantization::new(scale, 0), QMIN..=QMAX);
     let w_conv1 = m.conv1.map(|f| f.map(|r| r.map(|v| [q(v, W_SCALE)])));
     let dw_by_channel = m.dw.map(|c| {
         let mut flat = [0.0f32; 9];
@@ -277,7 +282,13 @@ pub fn run(out: &mut impl Write, mut clock: impl FnMut() -> u32) -> io::Result<T
     let dense_scale = activation_scale(&obs_dense);
 
     let rq = |input: f32, weight: f32, output: f32| {
-        build_requantizer(input, weight, output, ZERO_POINT, QMIN, QMAX).unwrap()
+        build_requantizer(
+            input,
+            weight,
+            Quantization::new(output, ZERO_POINT),
+            QMIN..=QMAX,
+        )
+        .unwrap()
     };
     let rq_conv1 = rq(IN_SCALE, W_SCALE, conv1_scale);
     // Depthwise reads the max pool's output, at conv1's scale.
@@ -417,7 +428,7 @@ pub fn run(out: &mut impl Write, mut clock: impl FnMut() -> u32) -> io::Result<T
     writeln!(out, "\nLogits (int8 -> dequantized, float reference):")?;
     let rows = logits.iter_mut().zip(&t.dense[0][0]).zip(&reference);
     for (c, ((logit, &q), &r)) in rows.enumerate() {
-        *logit = dequantize(q, dense_scale, ZERO_POINT);
+        *logit = dequantize(q, Quantization::new(dense_scale, ZERO_POINT));
         let err = (*logit - r).abs();
         if err > max_err {
             max_err = err;

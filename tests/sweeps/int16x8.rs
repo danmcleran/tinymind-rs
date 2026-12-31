@@ -14,7 +14,7 @@ use tinymind::int16x8::{
 
 /// What the sweep needs from `int16x8::calibration` (std only).
 pub trait Calibrate {
-    /// `build_add((sa, 0), (sb, 0), (so, 0), -32768, 32767)`.
+    /// `build_add(Quantization::new(sa, 0), Quantization::new(sb, 0), Quantization::new(so, 0), -32768..=32767)`.
     fn add(&mut self, sa: f32, sb: f32, so: f32) -> QAdd;
     /// `build_sigmoid_lut` (or `build_tanh_lut`) onto the 2^-15 grid; `None`
     /// skips the table's lines.
