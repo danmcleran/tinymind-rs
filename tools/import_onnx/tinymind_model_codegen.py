@@ -549,12 +549,14 @@ def _reconstruction_maps(layers) -> tuple:
     return in_map, None
 
 
-def softmax_params(input_scale: float, beta: float = 1.0) -> tuple[int, int, int]:
+def softmax_params(input_scale: float, beta: float = 1.0, single: bool = False) -> tuple[int, int, int]:
     """Mirror qcalibration.hpp::buildQSoftmaxFixedPointParams for a float
-    input scale; returns (input_multiplier, input_left_shift, diff_min)."""
+    input scale; returns (input_multiplier, input_left_shift, diff_min).
+    single: as it computes them with TINYMIND_SINGLE_ROUNDING=1. The two
+    differ only at the cap, for beta * input_scale of 16 and up."""
     integer_bits = 5
     real = beta * _f32(input_scale) * float(1 << (31 - integer_bits))
-    real = min(real, float((1 << 31) - 1))
+    real = min(real, float((1 << (30 if single else 31)) - 1))
     mult, shift = ti.quantize_multiplier(real)
     left = -shift
     max_rescaled = float((1 << integer_bits) - 1) * float(1 << (31 - integer_bits)) / float(1 << left)
@@ -570,6 +572,14 @@ def softmax16_params(input_scale: float, beta: float = 1.0) -> tuple[int, int]:
 
 
 SOFTMAX16_OUTPUT_SCALE = 1.0 / 32768.0
+
+
+def per_rounding(double: str, single: str) -> str:
+    """C++ for a constant that depends on how int32 rescaling rounds
+    (TINYMIND_SINGLE_ROUNDING); the plain text where it does not."""
+    if double == single:
+        return double
+    return f"#if TINYMIND_SINGLE_ROUNDING\n{single}#else\n{double}#endif\n"
 
 
 def activation_lut(kind: str, in_scale: float, in_zp: int, out_scale: float, out_zp: int) -> list:

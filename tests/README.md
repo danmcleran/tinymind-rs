@@ -315,6 +315,8 @@ Each suite runs an example and compares what it writes, stdout included, with th
   The group fails if that option changes nothing in a sweep. The unit test
   `both_roundings_match_their_definitions` compares both kinds with their definitions in
   one build: every right shift, ties, both signs and the ends of `i32`.
+  `tests/tflite_digits_golden.rs`, compiled with the flag, compares all 17,970 outputs of a
+  trained model with those of a TensorFlow Lite Micro that rounds once.
 
 ## Int4, palettized and 16x8 layers, weight files
 

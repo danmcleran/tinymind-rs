@@ -159,7 +159,14 @@ rounds its rescaling once by default since 2026-12-16 (tflite-micro #3933;
 tinymind #400), we and the C++ round twice. With 0.dev20261217182104, 19 of
 the 33 models differ (all = C++), the front end test still passes; with the
 pin both tests pass (2026-12-22). `--single-rounding` (2026-12-31) builds both
-libraries for one rounding: all 93 comparisons with the newer package are identical. The wheel
+libraries for one rounding: every comparison with the newer package is identical.
+tinymind #483 (`8ebfa38`): the LEAKY_RELU table (`lut_single`) and the softmax
+parameters for input scales of 16 and up depend on it; `per_rounding` writes
+`if SINGLE_ROUNDING { .. } else { .. }` where they differ (the PyTorch importer's
+softmax too), and a module with a weight blob gets a `const` assertion instead, since
+the blob holds one set. `rounding_checks` and the model `rounding` cover it.
+`tflite_digits_int8` built with the flag compares with the 568 of 17,970 outputs that
+change (`SINGLE_ROUNDING_OUTPUT`); CI's rust-test runs that. The wheel
 is cp312 only; the scratch venv is 3.12, CI's is not (the C++ CI does not
 run its TFLM tests either). LiteRT BUILTIN_REF is not a reference: its
 per-channel FULLY_CONNECTED rounds 1 of 64 outputs differently from TFLM

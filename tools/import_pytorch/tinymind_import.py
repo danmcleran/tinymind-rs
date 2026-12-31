@@ -729,12 +729,13 @@ def build_requantizer(input_scale: float, weight_scale: float, output_scale: flo
     return m, s, int(output_zero_point), -128, 127
 
 
-def build_softmax(input_scale: float, beta: float = 1.0) -> tuple[int, int, int]:
+def build_softmax(input_scale: float, beta: float = 1.0, single: bool = False) -> tuple[int, int, int]:
     """tinymind buildQSoftmaxFixedPointParams (TFLite Micro's int8 softmax
     parameters) on a float32 input scale: (input_multiplier, input_left_shift,
-    diff_min)."""
+    diff_min). single: for a program that rounds once (int8::SINGLE_ROUNDING).
+    The two differ only at the cap, for beta * input_scale of 16 and up."""
     input_integer_bits = 5
-    max_real_multiplier = float((1 << 31) - 1)
+    max_real_multiplier = float((1 << (30 if single else 31)) - 1)
     real_multiplier = beta * f32(input_scale) * float(1 << (31 - input_integer_bits))
     if real_multiplier > max_real_multiplier:
         real_multiplier = max_real_multiplier
@@ -1121,7 +1122,8 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
         uses.append("QGlobalAvgPool2D")
     if "lstm" in kinds:
         uses += ["LstmParams", "QLstmCell", "LUT_SIZE"]
-    out.append(f"use tinymind::int8::{{{', '.join(sorted(set(uses)))}}};")
+    use_line = len(out)  # written at the end, when every use is known
+    out.append("")
     out.append("")
     if vector_model:
         out.append(f"/// Number of inputs.\npub const NUM_INPUTS: usize = {in_shape[1]};")
@@ -1365,11 +1367,15 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
             current = layer.name
         elif kind == "softmax":
             in_scale, _ = ranges[current]
-            m, ls, dmin = build_softmax(in_scale)
+            double, single = ("QSoftmax {{ input_multiplier: {}, input_left_shift: {}, diff_min: {} }}".format(
+                *build_softmax(in_scale, single=once)) for once in (False, True))
+            value = double
+            if double != single:
+                uses.append("SINGLE_ROUNDING")
+                value = f"if SINGLE_ROUNDING {{ {single} }} else {{ {double} }}"
             out.append(f"/// `{layer.name}`: softmax over the `{current}` logits, onto the `{layer.name}` grid "
                        f"(scale 1/256, zero point -128).")
-            out.append(f"pub static {ident}: QSoftmax = QSoftmax {{ input_multiplier: {m}, "
-                       f"input_left_shift: {ls}, diff_min: {dmin} }};")
+            out.append(f"pub static {ident}: QSoftmax = {value};")
             out.append("")
             body.append(f"    let mut {nvar} = [0i8; {st['out'][1]}];")
             body.append(f"    {ident}.forward(&{var}, &mut {nvar});")
@@ -1422,6 +1428,7 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
         out.append(f"pub fn forward(input: &{in_type}) -> {ret_type} {{")
         out.extend(body)
         out.append("}")
+    out[use_line] = f"use tinymind::int8::{{{', '.join(sorted(set(uses)))}}};"
     with open(path, "w") as f:
         f.write("\n".join(out) + "\n")
     # Format as `cargo fmt` would, so the file is stable in a formatted crate.

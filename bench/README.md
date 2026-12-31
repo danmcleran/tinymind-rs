@@ -290,6 +290,21 @@ it: its flash fetches 32-bit words, and its functions start on 4-byte
 boundaries, so moving the code cannot be swept the same way; its figures stay
 sensitive to placement (see below).
 
+### One rounding or two
+
+Every other figure here is for the default, two roundings per rescale. These images were
+built once more with `SINGLE_ROUNDING=1 bench/run.sh`, which adds
+`--cfg tinymind_single_rounding` (2026-12-31, opt-level 3, medians). The MLP's output hash
+then differs from the expected one, which is for two roundings.
+
+| Cycles, two roundings / one | F411 | H753 | L031 |
+|---|---:|---:|---:|
+| int8 MLP | 14,167 / 14,273 | 5,891 / 5,631 | 36,521 / 35,332 |
+| KWS-shaped CNN | 190,600 / 163,814 | 93,548 / 81,072 | 653,018 / 604,291 |
+| digits CNN, int8 | 237,779 / 230,057 | 134,033 / 130,782 | 726,933 / 697,749 |
+| digits CNN, 16x8 | 313,098 / 309,516 | 156,118 / 157,060 | – |
+| MobileNetV3 | 1,235,755 / 1,178,355 | 645,883 / 601,110 | – |
+
 ### Exactness
 
 | Check | F411 | L031 | H753 |

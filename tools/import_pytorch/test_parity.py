@@ -208,6 +208,10 @@ def softmax_params_match(mod):
             got = mod.build_softmax((1.0 + j / 8.0) * 2.0 ** e, betas[b])
             n += 1
             bad += got != want
+            # Rounding once changes them only at the cap.
+            once = mod.build_softmax((1.0 + j / 8.0) * 2.0 ** e, betas[b], single=True)
+            capped = betas[b] * (1.0 + j / 8.0) * 2.0 ** e >= 16.0
+            bad += once != ((2147483646, 30, -1) if capped else got)
     print(f"softmax params: {n - bad} of {n} IDENTICAL")
     return bad == 0
 

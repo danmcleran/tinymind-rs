@@ -154,6 +154,9 @@ class OnnxQuantizedLayer:
     lut          : Sigmoid / Tanh only: the 256 outputs, indexed by input + 128,
                    when the source runtime defines them (TFLite's fixed-point
                    kernels) rather than tinymind's float-built tables.
+    lut_single   : with lut, the outputs when the source runtime rounds its
+                   int32 rescaling once (TINYMIND_SINGLE_ROUNDING=1), or None
+                   where they are the same.
     beta         : Softmax only: the softmax's beta.
     time_weight  : SVDF only: the time weights, [filters][memory], int8 or
                    int16 (the type of the layer's state).
@@ -196,6 +199,7 @@ class OnnxQuantizedLayer:
     act_min: int = -128
     act_max: int = 127
     lut: object = None
+    lut_single: object = None   # lut with one rounding, where it differs
     beta: float = 1.0
     inputs: list = field(default_factory=list)   # Concat: (name, scale, zero point) per input
     activation_bits: int = 8
@@ -2236,12 +2240,14 @@ def build_lut(kind: str, input_scale: float, input_zero_point: int,
     return lut
 
 
-def build_softmax(input_scale: float, beta: float = 1.0) -> tuple[int, int, int]:
+def build_softmax(input_scale: float, beta: float = 1.0, single: bool = False) -> tuple[int, int, int]:
     """tinymind (C++)'s buildQSoftmaxFixedPointParams on a float32 input scale:
-    (input_multiplier, input_left_shift, diff_min)."""
+    (input_multiplier, input_left_shift, diff_min). single: for a program that
+    rounds once (int8::SINGLE_ROUNDING). The two differ only at the cap, for
+    beta * input_scale of 16 and up."""
     input_integer_bits = 5
     real_multiplier = min(beta * _f32(input_scale) * float(1 << (31 - input_integer_bits)),
-                          float((1 << 31) - 1))
+                          float((1 << (30 if single else 31)) - 1))
     multiplier, shift = quantize_multiplier(real_multiplier)
     left_shift = -shift
     max_input_rescaled = (float((1 << input_integer_bits) - 1)
@@ -4231,6 +4237,7 @@ class _ModuleWriter:
         # (source 0 as a flat vector), {y} (the output, written).
         self.steps: list[tuple] = []
         self.weight_bytes = 0
+        self.double_only: list[str] = []  # layers whose constants in the weight blob need two roundings
         self.decl_start: list[int] = []  # where each layer's statics start in decls (weights_blob)
         if self.stream is not None:
             # One frame in per call; plan_stream has checked every windowed read.
@@ -4719,10 +4726,10 @@ class _ModuleWriter:
                 self.body.append(f"    {tag}.{fwd}({self.ref(x)}, &mut v{i});")
             self.steps.append((i, "into", call, None))
             return
-        mult, left, diff_min = build_softmax(layer.input_scale, layer.beta)
+        double, single = ("QSoftmax {{ input_multiplier: {}, input_left_shift: {}, diff_min: {} }}".format(
+            *build_softmax(layer.input_scale, layer.beta, once)) for once in (False, True))
         self.decls.append(f"/// {what}: softmax over {over}, output on the 1/256 grid.")
-        self.decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
-                          f"input_left_shift: {left}, diff_min: {diff_min} }};\n")
+        self.decls.append(f"static {tag}: QSoftmax = {self.per_rounding(layer, double, single)};\n")
         self.out_scale, self.out_zp = 1.0 / 256.0, -128
         if cells:
             self.softmax_cells_fn = _softmax_cells(self.act, "softmax.forward(row, out);")
@@ -4733,6 +4740,17 @@ class _ModuleWriter:
             self.body.append(f"    let mut v{i} = {_zeros(s[1:], self.act)};")
             self.body.append(f"    {tag}.forward({self.ref(x)}, &mut v{i});")
             self.steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
+
+    def per_rounding(self, layer, double, single):
+        """Rust for a constant that depends on how the program rounds its
+        rescaling (`int8::SINGLE_ROUNDING`); the plain text where it does not."""
+        if double == single:
+            return double
+        if self.weights_blob:
+            # A blob holds one set of constants, those of the default.
+            self.double_only.append(layer.name)
+            return double
+        return f"if SINGLE_ROUNDING {{ {single} }} else {{ {double} }}"
 
     def write_activation(self, i, layer, what):
         """An activation function, applied in place where its input is not read again."""
@@ -4780,10 +4798,13 @@ class _ModuleWriter:
                 return f"apply_lut({v}, &{tag})"
         else:
             tag = f"{layer.op_type.upper()}{i}_LUT"
+            single = None
             if layer.lut is not None:
                 lut = [int(v) for v in layer.lut]
-                if len(lut) != 256 or any(v < -128 or v > 127 for v in lut):
-                    raise ValueError(f"{layer.name}: a lookup table needs 256 int8 entries")
+                single = lut if layer.lut_single is None else [int(v) for v in layer.lut_single]
+                for values in (lut, single):
+                    if len(values) != 256 or any(v < -128 or v > 127 for v in values):
+                        raise ValueError(f"{layer.name}: a lookup table needs 256 int8 entries")
                 how = {"Gelu": "the table TensorFlow Lite's int8 GELU kernel builds",
                        "LeakyRelu": "TFLite Micro's LEAKY_RELU results, as a table",
                        "Elu": "a table of the results of the float ELU the model file has",
@@ -4796,7 +4817,8 @@ class _ModuleWriter:
             self.decls.append(f"/// {what}: {layer.op_type.lower()} as {how} from the input grid "
                               f"(scale {_f32_literal(layer.input_scale)}, zero point {layer.input_zp}) to "
                               f"the output's ({_f32_literal(layer.output_scale)}, {layer.output_zp}).")
-            self.decls.append(f"static {tag}: [i8; LUT_SIZE] = {_rust_nested(np.array(lut))};\n")
+            table = self.per_rounding(layer, *(_rust_nested(np.array(v)) for v in (lut, single or lut)))
+            self.decls.append(f"static {tag}: [i8; LUT_SIZE] = {table};\n")
 
             def fn(v, tag=tag):
                 return f"apply_lut({v}, &{tag})"
@@ -5492,6 +5514,12 @@ class _ModuleWriter:
                   *(["use tinymind::int8::detection::{",
                      "    QDetectionParams, QDetectionPostProcess, QDetectionScratch, QDetections,",
                      "};"] if self.detection is not None else []),
+                  *(["",
+                     "const _: () = assert!(",
+                     "    !SINGLE_ROUNDING,",
+                     f"    \"this model's weight blob holds constants for two roundings ({sanitize(self.double_only[0])}): "
+                     "generate it without a blob, or build without --cfg tinymind_single_rounding\"",
+                     ");"] if self.double_only else []),
                   ""]
         return lines
 

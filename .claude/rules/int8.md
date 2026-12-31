@@ -2151,6 +2151,7 @@ Kani proves the two forms (`single_rounding_is_the_nearest_value`,
 Cortex-M4 and M0 bench images (O3: digits-int8, digits-16x8, mnv3, kws). Computing the
 product before the nudge in `FastRequantizer::apply_as` for both forms changed mnv3's
 `forward`; with the old order in the double branch nothing differs. The upper limit of
-the softmax multiplier (`build_softmax`) depends on it too. Still for two roundings in
-what the importers write: the LEAKY_RELU table and the softmax multiplier for input
-scales above 16 (the C++ importer change is to follow).
+the softmax multiplier (`build_softmax`) depends on it too. On the boards (2026-12-31) the
+default takes exactly the documented cycles; one rounding is up to 14% faster (KWS).
+The importers write
+both forms of the two constants that depend on it (importers.md).

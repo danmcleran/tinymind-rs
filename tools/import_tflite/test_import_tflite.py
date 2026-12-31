@@ -275,10 +275,29 @@ def fomo():
     return g, g.softmax(x), {}
 
 
+def rounding():
+    """The two constants that depend on how a program rounds its rescaling:
+    LEAKY_RELU tables, and a softmax over logits on a scale above 16."""
+    g = tb.Graph(44, (1, 24), 0.03, 6)
+    y = g.leaky_relu(g.dense(g.input, 24), 0.23)
+    y = g.leaky_relu(g.dense(y, 24), -0.4)
+    y = g.dense(y, 6, gain=34.0)
+    assert 16 < g.tensors[y].scales[0] < 32, g.tensors[y].scales
+    return g, g.softmax(y), {}
+
+
+def rounding_dependent(layers) -> list:
+    """The layers with a constant that depends on it."""
+    return [l.name for l in layers if l.lut_single is not None or (
+        l.op_type == "Softmax" and l.activation_bits == 8
+        and tt.ti.build_softmax(l.input_scale, l.beta) != tt.ti.build_softmax(l.input_scale, l.beta, True))]
+
+
 MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu),
           ("elu", elu),
           ("onechan", onechan), ("elementwise", elementwise), ("constants", constants),
-          ("resizes", resizes), ("layout", layout), ("overlap", overlap), ("fomo", fomo)]
+          ("resizes", resizes), ("layout", layout), ("overlap", overlap), ("fomo", fomo),
+          ("rounding", rounding)]
 
 # The decoder settings the FOMO check runs (threshold, minimum cells,
 # diagonals), the C++ test's.
@@ -1902,6 +1921,65 @@ def _parse(text: str) -> dict:
     return out
 
 
+def rounding_checks(tmp: str) -> int:
+    """The constants that depend on how a program rounds its rescaling: the
+    LEAKY_RELU tables for this run's kind against TFLite Micro, on every
+    input; both kinds of softmax parameters against tinymind (C++)'s code
+    generator; and that a module with a weight blob, which holds one kind,
+    compiles only for that one."""
+    bad = 0
+    if tflm_runtime is None:
+        print("leaky relu tables: tflite-micro not installed, not checked")
+    else:
+        rng = np.random.default_rng(45)
+        q = np.arange(-128, 128, dtype=np.int8).reshape(1, 256)
+        cases, wrong, dependent = 60, 0, 0
+        for k in range(cases):
+            s = np.float32(10 ** rng.uniform(-3.0, 0.0))
+            g = tb.Graph(k, (1, 256), float(s), int(rng.integers(-128, 128)))
+            out = g.leaky_relu(g.input, float(rng.uniform(-1.2, 1.2)))
+            g.tensors[out].scales = [float(np.float32(s * 10 ** rng.uniform(-0.6, 0.5)))]
+            g.tensors[out].zps = [int(rng.integers(-128, 128))]
+            blob = g.build(out)
+            layer, = tt.parse_tflite_model(blob)
+            r = tflm_runtime.Interpreter.from_bytes(blob)
+            r.set_input(q, 0)
+            r.invoke()
+            want = r.get_output(0).reshape(-1).astype(int).tolist()
+            dependent += layer.lut_single is not None
+            wrong += list(layer.lut_single if SINGLE_ROUNDING and layer.lut_single is not None else layer.lut) != want
+        bad += wrong > 0 or not dependent
+        print(f"leaky relu tables: {cases - wrong} of {cases} IDENTICAL to TFLite Micro's; {dependent} depend on "
+              "the rounding")
+    scales = [m * 2.0 ** e for e in range(-20, 8) for m in (1.0, 1.0 + 2.0 ** -23, 1.3, 1.999)]
+    cg = tt.ti._codegen()
+    wrong = sum(tt.ti.build_softmax(s, b, once) != cg.softmax_params(s, b, once)
+                for s in scales for b in (0.5, 1.0, 2.5) for once in (False, True))
+    wrong += any((tt.ti.build_softmax(s) != tt.ti.build_softmax(s, 1.0, True)) != (s >= 16) for s in scales)
+    bad += wrong > 0
+    print(f"softmax parameters: {'DIFFERENT from' if wrong else 'IDENTICAL to'} tinymind (C++)'s code generator, "
+          "for one rounding and for two")
+    rs = os.path.join(tmp, "rounding_refusal.rs")
+    tt.import_tflite_model(os.path.join(tmp, "rounding.tflite"), rs, "rounding_refusal", weights_blob=True,
+                           blob_path=os.path.join(tmp, "rounding_refusal.bin"))
+    proj = os.path.join(tmp, "rust_rounding")
+    os.makedirs(os.path.join(proj, "src"))
+    with open(os.path.join(proj, "Cargo.toml"), "w") as f:
+        f.write('[package]\nname = "verify_rounding"\nversion = "0.0.0"\nedition = "2024"\n\n'
+                f'[dependencies]\ntinymind = {{ path = {_rust_str(ROOT)} }}\n\n[workspace]\n')
+    with open(os.path.join(proj, "src", "main.rs"), "w") as f:
+        f.write(f"#[path = {_rust_str(rs)}]\nmod m;\nfn main() {{}}\n")
+    env = dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, "target", "tflite-import-test"))
+    run = subprocess.run(["cargo", "build", "--release", "--quiet", "--offline"], cwd=proj, env=env,
+                         capture_output=True, text=True)
+    refused = run.returncode != 0 and "holds constants for two roundings" in run.stderr
+    ok = refused if SINGLE_ROUNDING else run.returncode == 0
+    bad += not ok
+    print(f"a weight blob with such constants: {'refused' if refused else 'compiles' if not run.returncode else run.stderr}"
+          f" for {'one rounding' if SINGLE_ROUNDING else 'two roundings'}{'' if ok else ': WRONG'}")
+    return bad
+
+
 def main():
     bad = 0
     clamped = []
@@ -2008,8 +2086,12 @@ def main():
                 # --weights-blob, binds its own; the two blobs must be the
                 # same bytes, and the outputs the plain model's (and cnn's
                 # palettized model in blob form too).
-                for key, opts in ((f"{name}_blob", {}),) + (((f"{name}_palette_blob", dict(palette_bits=2)),)
-                                                             if name == "cnn" else ()):
+                # A blob holds the constants for two roundings, so a model
+                # where they depend on it has no blob form for one
+                # (rounding_checks).
+                forms = ((f"{name}_blob", {}),) + (((f"{name}_palette_blob", dict(palette_bits=2)),)
+                                                   if name == "cnn" else ())
+                for key, opts in () if SINGLE_ROUNDING and rounding_dependent(layers) else forms:
                     rs = os.path.join(tmp, f"{key}.rs")
                     blob = os.path.join(tmp, f"{key}.bin")
                     tt.import_tflite_model(path, rs, key, weights_blob=True, blob_path=blob, **opts)
@@ -2045,6 +2127,7 @@ def main():
         bad += wide_mean_checks(tmp)
         bad += weighted_sum_checks()
         bad += elu_checks()
+        bad += rounding_checks(tmp)
         # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the
         # two tables differ in two reciprocal entries these models' rows do
         # not reach, so the outputs alone would not tell them apart.

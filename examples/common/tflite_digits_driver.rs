@@ -9,6 +9,8 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
+use tinymind::int8::SINGLE_ROUNDING;
+
 #[path = "cppfmt.rs"]
 mod cppfmt;
 use cppfmt::fmt_fixed;
@@ -73,6 +75,18 @@ fn load(path: &Path) -> io::Result<Vec<Digit>> {
     Ok(digits)
 }
 
+/// TensorFlow Lite for Microcontrollers' outputs, rounded as this program is
+/// compiled to round.
+fn tflm_outputs() -> Vec<i8> {
+    let mut outputs = reference::TFLM_OUTPUT.to_vec();
+    if SINGLE_ROUNDING {
+        for (index, value) in reference::SINGLE_ROUNDING_OUTPUT {
+            outputs[usize::from(index)] = value;
+        }
+    }
+    outputs
+}
+
 /// The first index of the largest output, as the C++ `argmax`.
 fn argmax(outputs: &[i8]) -> usize {
     let mut best = 0;
@@ -90,6 +104,7 @@ fn argmax(outputs: &[i8]) -> usize {
 /// exits with 1 unless that is 0).
 pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Result<usize> {
     let digits = load(test_set)?;
+    let tflm_outputs = tflm_outputs();
     let mut arena: model::Arena = [0; model::ARENA_BYTES];
 
     let mut results = BufWriter::new(File::create(out_dir.join(RESULTS_CSV))?);
@@ -113,7 +128,7 @@ pub fn run(out_dir: &Path, test_set: &Path, stdout: &mut dyn Write) -> io::Resul
             })
         });
         let outputs = model::forward(&image, &mut arena);
-        let tflm = &reference::TFLM_OUTPUT[n * CLASSES..(n + 1) * CLASSES];
+        let tflm = &tflm_outputs[n * CLASSES..(n + 1) * CLASSES];
         let differing = outputs.iter().zip(tflm).filter(|(a, b)| a != b).count();
         outputs_differing += differing;
         same_as_tflm += usize::from(differing == 0);

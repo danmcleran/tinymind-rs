@@ -13,6 +13,9 @@ break the API).
   TensorFlow Lite Micro does by default since 2026-12-16. Its int8 outputs then equal
   those of such a TensorFlow Lite Micro. Without the flag nothing changes: this crate
   rounds twice. `int8::SINGLE_ROUNDING` tells which way the program was compiled.
+  The importers write modules that work either way. A model with a `LEAKY_RELU`, or with
+  a softmax whose input scale is above 16, has to be imported again before the flag is
+  set.
   [Which TFLite Micro build](https://danmcleran.github.io/tinymind-rs/import#which-tflite-micro-build)
   says when to use it.
 

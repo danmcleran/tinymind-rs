@@ -20,6 +20,10 @@
 //! It exits with status 1 if any output differs from TFLite Micro's, as the
 //! C++ example does.
 //!
+//! The outputs it compares with are those of a TFLite Micro that rounds twice.
+//! Compiled with `RUSTFLAGS="--cfg tinymind_single_rounding"`, the example rounds
+//! once and compares with those of one that does too: 568 of the 17,970 differ.
+//!
 //! Run: `cargo run --release --example tflite_digits_int8 --
 //! [output_dir] [test_set]`. The default output dir is `output`; the default
 //! test set is this repository's `data/optdigits.tes` (not in the published
