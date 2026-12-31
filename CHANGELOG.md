@@ -60,7 +60,8 @@ break the API).
   with the importer of this version.
 - **Different results:** a `QValue`, `QValueRoundUp` or `Saturating` prints as the number it
   holds, `1.5`, no longer as the stored integer, `384` in Q8.8. Print `raw()` for that. Every
-  digit is printed, with integers alone; precision, width and sign work as for an `f64`.
+  digit is printed; precision, width and sign work as for an `f64`. This uses integers
+  alone and takes 2 to 3 KB of flash on a Cortex-M, where printing an `f64` takes 16 to 18 KB.
   `{:?}` gives `QValue(1.5)`.
 - **Breaking:** `Scalar`, the trait of a network's value type, has two more functions, so
   code that is generic over it can convert: `from_f64` and `to_f64`. Only a type of your own

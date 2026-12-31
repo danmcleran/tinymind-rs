@@ -129,9 +129,14 @@ older forms):
   a state between calls (`QLstmCell`, `QGruCell`, `QSvdf`, the state-space and causal attention
   layers). A layer that returns its output is not an integer layer: `feed_forward`.
 - The LSTM and GRU cells hold `params: LstmParams` / `GruParams`, what their builder returns.
-  The builder has the C++'s field names; the C++ copies them into the cell one by one.
+  The builder has the C++'s field names; the C++ copies them into the cell one by one. The
+  C++ LSTM cell has the hidden state's zero point a second time, in its output requantizer;
+  here it is `hidden_zero_point` alone, and the sweep's C++ gives both the same value.
 - A `build_` function returns `Result<_, CalibrationError>`; the error names the argument.
-  Where a section below says `Option`, read that.
+  Where a section below says `Option`, read that. `unusable_scales_are_refused` has the
+  name that every builder's error has to give: a new builder needs a row.
+- Test outputs start from 0x55, not 0, so a layer that reads its output fails its golden.
+  Zeros only where a layer leaves some elements alone (`QConcatSlice`, unused token rows).
 - After a change of what an importer writes, `scripts/regenerate-models.sh` rewrites every
   committed module.
 
