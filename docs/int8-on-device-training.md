@@ -11,7 +11,9 @@ The `int8_on_device_training` example is a port of tinymind (C++)'s [on-device t
 
 ## How it works
 
-- The model is the int8 one from tinymind (C++)'s ONNX digits example. `tools/import_onnx/example_training.py` generates it once per adaptation method with the importer's `trainable=` option, as the C++ example's `generate.py` does with tinymind (C++)'s code generator: the trained biases and weights move into a `Trainable` in RAM that `forward` reads, and a generated `backward` takes one SGD step on them from the logits' deltas, through `tinymind::int8::train`. Every method is generated twice: with `f32` deltas, and with Q12.20 ones (`QValueRoundUp<i32, 20>`, no floating point at all).
+- The model is the int8 one from tinymind (C++)'s ONNX digits example. The ONNX importer's `trainable=` option generates it once per adaptation method (`tools/import_onnx/example_training.py`).
+- In a trainable module the trained biases and weights live in a `Trainable` in RAM, which `forward` reads. A generated `backward` takes one SGD step on them from the logits' deltas, through `tinymind::int8::train`.
+- Every method is generated twice: with `f32` deltas, and with Q12.20 ones (`QValueRoundUp<i32, 20>`), which need no floating point at all.
 - The new sensor blurs each digit, lifts its black level to 15% of full scale and cuts its gain to 70% (scenario "photometric"); in scenario "moved" it also moves the digit one pixel down and right. The shipped model scores 0.9699 on the original test digits, 0.7379 on the photometric ones and 0.1981 on the moved ones.
 - Six methods adapt different parts of the model, the residual trunk frozen in the first five:
 
@@ -24,7 +26,13 @@ The `int8_on_device_training` example is a port of tinymind (C++)'s [on-device t
 | `last_two` | every pointwise and dense weight and bias | 2,792 | 1,064 B | 1,024 B |
 | `all_bias_head` | every layer's biases, through the residual block, and the dense weights | 2,760 | 6,144 B | 2,048 B |
 
-- For each scenario, method and number of labelled shots per class (1, 2, 5 and 10), the learning rate is chosen from a grid on a validation split of the training set (the rate whose worst of 10 draws of shots scores best); then the method adapts on shots drawn with seeds 1 to 10, 20 epochs of SGD at batch 1 on softmax cross-entropy, and the adapted model is scored on the whole shifted test set and on the original one. The Q12.20 model adapts on the same shots at the rate chosen for `f32`.
+The experiment runs every scenario and method with 1, 2, 5 and 10 labelled shots per class:
+
+1. Choose the learning rate from a grid on a validation split of the training set: the rate whose worst of 10 draws of shots scores best.
+2. Adapt on shots drawn with seeds 1 to 10: 20 epochs of SGD at batch 1 on softmax cross-entropy.
+3. Score the adapted model on the whole shifted test set and on the original one.
+
+The Q12.20 model adapts on the same shots at the rate chosen for `f32`.
 
 ## Run it
 
@@ -50,4 +58,4 @@ It runs about five million forward passes (about two minutes in release) and wri
 
 ## How it is checked
 
-`scripts/compare-with-cpp.sh` builds tinymind (C++)'s example, runs the whole experiment on both sides, and requires every output file to be byte-identical; it also regenerates the twelve modules and compares them. The C++ example's models come from tinymind (C++)'s code generator and the Rust ones from this repository's importer, so the comparison covers both generators' plans and `backward` code as well as `tinymind::int8::train`. In `cargo test`, `tests/on_device_training_golden.rs` checks the memory table, the shipped model's accuracies and six runs (one per method, both scenarios, every number of shots, `f32` and Q12.20) against the C++ output.
+The whole experiment runs in C++ and in Rust, and every output file is byte-identical. The C++ models come from tinymind (C++)'s code generator and the Rust ones from this repository's importer, so the comparison covers both generators' `backward` code as well as `tinymind::int8::train`. `cargo test` checks a shorter version: the memory table, the shipped model's accuracies and one run per method. More: [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence).

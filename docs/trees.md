@@ -30,15 +30,25 @@ The int8 ensemble agrees with the float trees on 2,256 of the 2,304 grid points 
 
 ## How it is checked
 
-- The example's three outputs (the report, the CSV and the compact golden report) are byte-identical to the C++ example's.
-- A C++ program on tinymind (C++)'s `QDecisionTree` and `QGBDT` (`scripts/cpp/tree_sweep.cpp`) runs 72 random ensembles: int8, uint8 and int16 thresholds, eight trees of depth up to 5 sharing a 512-node pool, with and without base scores, small leaf values so that classes tie, and inputs on or next to the thresholds. The Rust trees produce the same scores and predictions for every input.
-- Kani proves that the walk, the ensemble and the validity checks never panic for every value of every field of small `i8` node pools (indices in or out of range, cycles), and every root, class, base score and input. The Cortex-M panic gate links them for `i8`, `u8` and `i16` at fixed sizes. Kani also proves that a packed tree's walk never panics for any table, back edges included, and that a table `is_valid` accepts always ends at one of its leaves; the panic gate also links both example modules' `predict_compact`.
+The example's three outputs (the report, the CSV and the compact golden report) are byte-identical to the C++ example's. 72 random ensembles also give the same scores and predictions as tinymind (C++)'s `QDecisionTree` and `QGBDT`, with ties and with inputs on or next to the thresholds. Kani proves that a walk never panics, even on a malformed model: indices out of range, cycles and corrupt packed tables included. More: [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence).
 
 ## Importing a trained model
 
-`tools/import_trees` turns a scikit-learn, XGBoost or LightGBM model (single trees, random forests, extra trees, gradient boosting) into a Rust module: the feature grids, the integer trees, a `quantize_features` function for float samples, and `forward` and `predict`. A scikit-learn `IsolationForest` becomes an ensemble whose sum is the forest's total path length; its `predict` is 1 for an outlier, against a threshold that is scikit-learn's `offset_` in path-length units, and on integer features it matches scikit-learn's `predict` sample for sample. It is a port of tinymind (C++)'s tree importer; reading the model, placing the thresholds on the grid, scaling the leaves and measuring the base score are tinymind (C++)'s code, unchanged, so both importers produce the same integer trees.
+`tools/import_trees` turns a scikit-learn, XGBoost or LightGBM model (single trees, random forests, extra trees, gradient boosting) into a Rust module. The module holds the feature grids, the integer trees, a `quantize_features` function for float samples, and `forward` and `predict`.
 
-Each module has three forms of the same trees, tinymind (C++)'s three evaluation policies, with the same results: `forward`/`predict` walk a node pool with `tinymind::tree`, `forward_inline`/`predict_inline` run the trees compiled to nested `if`s (fastest, largest code), and `forward_compact`/`predict_compact` walk each tree packed into a `QCompactTree` (tinymind (C++)'s `QTreeCompactEval`: decision nodes only, 4 bytes each for small trees on an int8 grid, and each distinct leaf value once, in the narrowest type that holds it). The importer packs the trees as the C++ does at compile time, and the packed tables of the example models and of 20 more are checked against the C++ build's. Usage and the conversion rules are in the [importer's README](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_trees).
+It is a port of tinymind (C++)'s tree importer and produces the same integer trees: reading the model, placing the thresholds on the grid, scaling the leaves and measuring the base score are the C++ importer's code, unchanged. Usage and the conversion rules are in the [importer's README](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_trees).
+
+**Outlier detection.** A scikit-learn `IsolationForest` becomes an ensemble whose sum is the forest's total path length. Its `predict` gives 1 for an outlier, against scikit-learn's `offset_` expressed as a path length. On integer features it matches scikit-learn's `predict` sample for sample.
+
+Each module has three forms of the same trees, with the same results. They are tinymind (C++)'s three evaluation policies:
+
+| Functions | How the trees run |
+|---|---|
+| `forward`, `predict` | Walk a node pool with `tinymind::tree` |
+| `forward_inline`, `predict_inline` | Trees compiled to nested `if`s: the fastest, with the largest code |
+| `forward_compact`, `predict_compact` | Walk each tree packed into a `QCompactTree` (tinymind (C++)'s `QTreeCompactEval`) |
+
+A packed tree stores only its decision nodes, 4 bytes each for small trees on an int8 grid, and each distinct leaf value once, in the narrowest type that holds it. The importer does the packing that the C++ does at compile time, and its tables equal the C++ ones.
 
 The `imported_trees` example runs two scikit-learn classifiers for the UCI Wine data (13 chemical measurements, three cultivars), trained on 70% of it, on the other 54 samples:
 

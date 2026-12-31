@@ -1332,7 +1332,7 @@ F411), 4% on ResNet-8 (6%), 3% on person detection (6% more), 17% on
 MobileNetV3 (2% more), and 7% on the log-mel frame (12% more). The
 digits CNN from ONNX is the exception: the int8 model takes 3% more (2% on
 the F411), and the int4, palettized
-and 16x8 forms 10%, 22% and 6% more (9%, 19% and 29%). Detection is level (0.4% to 2.5% fewer):
+and 16x8 forms 10%, 22% and 6% more (9%, 19% and 26%). Detection is level (0.4% to 2.5% fewer):
 with `f64` in hardware on both sides, the software double routines that
 cost the Rust on the F411 are gone. The C++'s SMLAD build is faster on every
 model but the KWS-shaped CNN, which the Rust runs in 11% fewer cycles. The

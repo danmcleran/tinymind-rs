@@ -93,7 +93,8 @@ b. **Judgment checklist.** For each change in Step 1, confirm README.md,
      page from the goldens or a fresh run), `docs/equivalence.md` ("What is
      compared", "How it is checked"), `docs/int8.md`, `docs/trees.md`,
      `docs/benchmarks.md` and `bench/README.md` (re-run the boards if arithmetic
-     changed), `docs/bit-for-bit.md` ("What is in the crate" list).
+     changed), `docs/ported.md` (the list of types; `docs/bit-for-bit.md`'s
+     "What is in the crate" is only a summary).
    - **"Not ported" / "Not yet" lists** everywhere: grep README.md and docs/
      for anything this release ports (`grep -rn "not ported\|Not yet" README.md docs`).
    - **CLAUDE.md and its satellites:** the layout table in CLAUDE.md, the
@@ -126,7 +127,7 @@ On a branch `release-X.Y.Z`:
 - CHANGELOG: move `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD`,
   leave `[Unreleased]` empty, update the comparison links at the bottom
 - `cargo update -p tinymind` in `.`, `ci/panic-never`, `ci/fuzz-diff` and `bench`
-- `docs/bit-for-bit.md`: `As of X.Y.Z:` and its "What is in the crate" list
+- `docs/bit-for-bit.md`: `As of X.Y.Z:` and its summary of what is in the crate
 - CLAUDE.md: add the version to the release list under "Publishing"
 
 Then, all of which must pass:

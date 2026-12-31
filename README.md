@@ -175,7 +175,7 @@ for bit against it. The API is not stable yet: before 1.0, a minor version may b
 | **Other models** | Decision trees, gradient-boosted trees, Q-learning with a table or a deep Q-network |
 | **Importers** | PyTorch, ONNX, TensorFlow Lite, scikit-learn, XGBoost and LightGBM models to Rust modules |
 
-[What is ported](https://danmcleran.github.io/tinymind-rs/ported) lists every type with
+[What is ported](https://danmcleran.github.io/tinymind-rs/ported) lists every file with
 its C++ source, and what is not ported yet.
 
 ### Requirements

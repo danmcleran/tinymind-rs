@@ -60,13 +60,16 @@ The figure is drawn from this port's output with tinymind (C++)'s plotting style
 
 ## How it is checked
 
-- `tests/maze_golden.rs` runs the example and compares its stdout and all three CSV files with the C++ example's.
-- `tests/qlearn_sweep.rs` hashes the whole Q table after every update and compares it with tinymind (C++)'s `QLearner`: the maze as above, and 60 random environments in Q16.16 and Q8.8 with negative rewards, rooms with zero, one, two or more valid actions, learning rates and discount factors of exactly 1 and ones the setters must reject (negative or above 1), exploration rates above 100, and updates for a state other than the learner's, including an invalid one.
-- A Kani proof shows the learner never panics, whatever the Q values, rates, states and actions, and whatever the environment returns.
+The example's output and its three CSV files are byte-identical to the C++ example's. The whole Q table is also compared with tinymind (C++)'s after every update, on this maze and on 60 random environments in Q16.16 and Q8.8. Kani proves that the learner never panics, whatever the Q values, rates, states and actions, and whatever the environment returns. More: [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence).
 
 ## The deep Q-network version
 
-The `dqn_maze` example is a port of tinymind (C++)'s `dqn_maze`: the same maze, with the Q values in a neural network instead of a table. `tinymind::qlearn::QNetwork` (tinymind (C++)'s `QValueNeuralNetworkPolicy`) holds a 6-8-6 Q16.16 `MultilayerPerceptron`, tanh hidden layer and linear output (Q values reach 5, beyond tanh's range), whose input is the room as a one-hot vector and whose outputs are the six actions' Q values. Each update trains the network once on the taken action's target, leaving the other outputs where they are. The update's lookahead reads a target network, a copy of the online one refreshed every 10 training steps. Exploration stays at 100% for 9,900 of the 10,000 episodes: with no replay buffer, a long greedy phase lets the network drift on the moves it stops taking.
+The `dqn_maze` example is a port of tinymind (C++)'s `dqn_maze`: the same maze, with the Q values in a neural network instead of a table.
+
+- **Network.** `tinymind::qlearn::QNetwork` (tinymind (C++)'s `QValueNeuralNetworkPolicy`) holds a 6-8-6 Q16.16 `MultilayerPerceptron`. The input is the room as a one-hot vector and the outputs are the six actions' Q values. The hidden layer is tanh and the output linear, because Q values reach 5, beyond tanh's range.
+- **Update.** Each update trains the network once on the taken action's target and leaves the other outputs where they are.
+- **Target network.** The update's lookahead reads a copy of the online network, refreshed every 10 training steps.
+- **Exploration** stays at 100% for 9,900 of the 10,000 episodes. There is no replay buffer, so in a long greedy phase the network would drift on the moves it stops taking.
 
 ```bash
 cargo run --release --example dqn_maze -- output

@@ -325,7 +325,7 @@ connection too):
 | `HardSwish`, `HardSigmoid` (opset 13 exports hard-swish as `x * HardSigmoid(x)`: a table and a `Mul`) | the 256-entry table tinymind (C++)'s parser computes |
 | `Gelu` (opset 20; exact or `approximate="tanh"`; below opset 20 torch writes `Erf` / `Tanh` arithmetic, refused) | the 256-entry table tinymind (C++)'s parser computes, as TensorFlow Lite's int8 GELU kernel builds it |
 | `Elu` (any `alpha`) | a 256-entry table of ONNX Runtime's float results, rounded half to even: ONNX Runtime has no quantized Elu and leaves it in float between a `DequantizeLinear` and a `QuantizeLinear` |
-| `Sub` (with a broadcast or constant operand on either side), `Max`, `Min` (operands on one grid), `PRelu`, `LeakyRelu` (arena form only, as for every row from here) | `QSub` / `QSubBroadcast`, `QMinMaxBroadcast`, `QPRelu`, a table |
+| `Sub` (with a broadcast or constant operand on either side), `Max`, `Min` (operands on one grid), `PRelu`, `LeakyRelu` | `QSub` / `QSubBroadcast`, `QMinMaxBroadcast`, `QPRelu`, a table |
 | `Pad` (H, W and the channels; a constant value) | `QPad2D` |
 | `Resize` (nearest or bilinear, H and W) | `QResizeNearest2D` with ONNX Runtime's own index tables, `QResizeBilinear2D` |
 | `Split`, `Slice` | one `QSlice` per output |

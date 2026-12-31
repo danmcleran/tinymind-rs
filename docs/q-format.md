@@ -44,7 +44,7 @@ The port implements tinymind (C++)'s default policies, `TruncatePolicy` and `Wra
 | `a / b` | `(a × 2^FRAC) / b` in the wide type, truncating toward zero |
 | `a / 0` | The storage type's maximum for a positive `a`, its minimum for a negative `a`, 0 for 0 |
 | `a.mul_round_toward_zero(b)` | As `a * b`, but the product is rounded toward zero instead of floored (C++ `multiplyRoundTowardZero`); SGD uses it for the momentum terms |
-| `a.mul_round_nearest(b)` | As `a * b`, but the product is rounded to nearest, ties away from zero, instead of floored (C++ `multiplyRoundNearest`); SGD uses it for the step `learning rate * gradient` |
+| `a.mul_round_nearest(b)` | As `a * b`, but rounded to nearest, ties away from zero (C++ `multiplyRoundNearest`); SGD uses it for the step `learning rate * gradient` |
 | `a.div_int(n)` | Division by a whole number, computed in `i64`; not the same as `a / QValue::from_int(n)` |
 | `a.mul_int(n)` | Exact product in `i64`, wrapped to the storage type (C++ `QValue * int`) |
 | `QValue::from_int(n)` | `n` truncated to the integer bits: in Q8.8, 200 becomes -56 |
@@ -67,7 +67,15 @@ Real numbers and the stored integer:
 
 ## Saturating arithmetic
 
-`Saturating<Q>` wraps a `QValue` or `QValueRoundUp` and gives tinymind (C++)'s `MinMaxSaturatePolicy`: every result that would leave the storage range is clamped to its minimum or maximum instead of wrapping. It works like `std::num::Saturating`: build one as `Saturating(Q8_8::from_int(3))` and read the inner value as `.0`. It implements `Scalar`, so in a format that can represent 1.0 the networks, the optimizers (built with `new`: their `Default` values are for the plain formats), `PrototypeHead`, and `DenseHead` with `SquaredErrorLoss` take it as their value type. The softmax head and `int8::train`'s deltas do not.
+`Saturating<Q>` wraps a `QValue` or `QValueRoundUp` and gives tinymind (C++)'s `MinMaxSaturatePolicy`: a result that would leave the storage range is clamped to its minimum or maximum instead of wrapping. It works like `std::num::Saturating`: build one as `Saturating(Q8_8::from_int(3))` and read the inner value as `.0`.
+
+It implements `Scalar`, so in a format that can represent 1.0 these take it as their value type:
+
+- the networks;
+- the optimizers, built with `new` (their `Default` values are for the plain formats);
+- `PrototypeHead`, and `DenseHead` with `SquaredErrorLoss`.
+
+The softmax head and `int8::train`'s deltas do not.
 
 | Operation | Behaviour |
 |---|---|
