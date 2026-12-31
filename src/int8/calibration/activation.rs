@@ -1,0 +1,112 @@
+//! Activation tables and the softmax.
+
+use super::scales::{check_scales, offset_from, quantize_multiplier, saturate_round_to_i8, usable};
+use crate::int8::{LUT_SIZE, QSoftmax};
+
+/// A 256-entry lookup table for `f` from the input tensor's grid to the output
+/// tensor's: dequantize each int8, apply `f`, requantize.
+fn build_lut(
+    input_scale: f32,
+    input_zero_point: i32,
+    output_scale: f32,
+    output_zero_point: i32,
+    f: impl Fn(f32) -> f32,
+) -> [i8; LUT_SIZE] {
+    core::array::from_fn(|index| {
+        let x = index as i32 - 128;
+        let x_real = input_scale * offset_from(x, input_zero_point);
+        let y_q = output_zero_point as f32 + f(x_real) / output_scale;
+        saturate_round_to_i8(y_q)
+    })
+}
+
+/// Sigmoid lookup table, `1 / (1 + exp(-x))` (C++ `buildQSigmoidLUT`). An output
+/// grid of scale 1/256 and zero point -128 uses the full int8 range.
+///
+/// `None` for a scale that is not finite and above zero.
+pub fn build_sigmoid_lut(
+    input_scale: f32,
+    input_zero_point: i32,
+    output_scale: f32,
+    output_zero_point: i32,
+) -> Option<[i8; LUT_SIZE]> {
+    check_scales(&[input_scale, output_scale])?;
+    Some(build_lut(
+        input_scale,
+        input_zero_point,
+        output_scale,
+        output_zero_point,
+        |x| 1.0 / (1.0 + (-x).exp()),
+    ))
+}
+
+/// Tanh lookup table (C++ `buildQTanhLUT`). An output grid of scale 1/128 and
+/// zero point 0 uses the full int8 range.
+///
+/// `None` for a scale that is not finite and above zero.
+pub fn build_tanh_lut(
+    input_scale: f32,
+    input_zero_point: i32,
+    output_scale: f32,
+    output_zero_point: i32,
+) -> Option<[i8; LUT_SIZE]> {
+    check_scales(&[input_scale, output_scale])?;
+    Some(build_lut(
+        input_scale,
+        input_zero_point,
+        output_scale,
+        output_zero_point,
+        f32::tanh,
+    ))
+}
+
+/// [`QSoftmax`] parameters for an input tensor of scale `input_scale` and a
+/// softmax of `beta` (1.0 for a plain softmax), both finite and above zero, computed as TFLite Micro does
+/// for an int8 softmax (`PreprocessSoftmaxScaling` with 5 integer bits, then
+/// `CalculateInputRadius`; C++ `buildQSoftmaxFixedPointParams`). With a scale
+/// so small that no difference of two logits matters (which TFLite Micro
+/// refuses), the multiplier is 0: every logit gets the same probability.
+///
+/// `None` for a scale that is not finite and above zero.
+pub fn build_softmax(input_scale: f64, beta: f64) -> Option<QSoftmax> {
+    if !usable(input_scale) || !usable(beta) {
+        return None;
+    }
+    const INPUT_INTEGER_BITS: i32 = 5;
+    let max_real_multiplier = ((1i64 << 31) - 1) as f64;
+    let mut real_multiplier = beta * input_scale * (1i64 << (31 - INPUT_INTEGER_BITS)) as f64;
+    if real_multiplier > max_real_multiplier {
+        real_multiplier = max_real_multiplier;
+    }
+
+    // quantize_multiplier returns shift = -exponent; a multiplier above one is
+    // a left shift.
+    let (mut input_multiplier, mut shift) = quantize_multiplier(real_multiplier);
+    if shift > 0 {
+        // Below one: no difference of two int8 logits is worth a step of the
+        // exponent's argument, and the layer has no right shift. TFLite Micro
+        // refuses such a scale; here every logit gets the same share.
+        (input_multiplier, shift) = (0, 0);
+    }
+    let input_left_shift = -shift;
+
+    // 2^input_left_shift is exact in f64 (the C++ shifts an int64).
+    let max_input_rescaled = f64::from((1 << INPUT_INTEGER_BITS) - 1)
+        * (1i64 << (31 - INPUT_INTEGER_BITS)) as f64
+        / 2f64.powi(input_left_shift);
+    Some(QSoftmax {
+        input_multiplier,
+        input_left_shift,
+        diff_min: (max_input_rescaled.floor() as i32).saturating_neg(),
+    })
+}
+
+/// Output scale of the sigmoid LUTs the recurrent cells read: 1/256, with zero
+/// point -128 (C++ `kQLstmSigmoidOutputScale`). Build them with
+/// `build_sigmoid_lut(lut_input_scale, 0, SIGMOID_LUT_OUTPUT_SCALE, -128)`.
+pub const SIGMOID_LUT_OUTPUT_SCALE: f32 = 1.0 / 256.0;
+
+/// Output scale of the tanh LUTs the recurrent cells read: 1/128, with zero
+/// point 0 (C++ `kQLstmTanhOutputScale`). Build them with
+/// `build_tanh_lut(lut_input_scale, 0, TANH_LUT_OUTPUT_SCALE, 0)`.
+pub const TANH_LUT_OUTPUT_SCALE: f32 = 1.0 / 128.0;

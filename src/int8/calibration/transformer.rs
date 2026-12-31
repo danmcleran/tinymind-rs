@@ -1,0 +1,89 @@
+//! Layer normalization, positions and attention.
+
+use super::scales::{check_scales, quantize_multiplier, round_to_i32, round_to_range};
+#[cfg(doc)]
+use crate::int8::{QLayerNorm1D, QPositionalEncoding1D};
+
+/// Quantize a [`QLayerNorm1D`] `gamma` to Q1.14 (C++ `quantizeLayerNormGamma`):
+/// `round(gamma * 2^14)`, saturated to `i16`. Fills as many entries as both
+/// slices hold.
+pub fn quantize_layer_norm_gamma(gamma: &[f32], out: &mut [i16]) {
+    for (o, &g) in out.iter_mut().zip(gamma) {
+        *o = round_to_range(f64::from(g) * f64::from(1 << 14), -32768, 32767) as i16;
+    }
+}
+
+/// Quantize a [`QLayerNorm1D`] `beta` to output codes (C++
+/// `quantizeLayerNormBeta`): `round(beta / output_scale)`. Fills as many
+/// entries as both slices hold.
+pub fn quantize_layer_norm_beta(beta: &[f32], output_scale: f32, out: &mut [i32]) {
+    for (o, &b) in out.iter_mut().zip(beta) {
+        *o = round_to_i32(f64::from(b) / f64::from(output_scale));
+    }
+}
+
+/// A [`QLayerNorm1D`]'s `(output_multiplier, output_shift)` (C++
+/// `buildQLayerNormOutputParams`): [`quantize_multiplier`] of
+/// `1 / (2^28 * output_scale)`, which undoes the Q?.28 of the normalized value
+/// times `gamma`.
+///
+/// `None` for a scale that is not finite and above zero.
+pub fn build_layer_norm_output_params(output_scale: f32) -> Option<(i32, i32)> {
+    check_scales(&[output_scale])?;
+    Some(quantize_multiplier(
+        1.0 / (f64::from(1u32 << 28) * f64::from(output_scale)),
+    ))
+}
+
+/// A [`QLayerNorm1D`]'s `epsilon_q` (C++ `quantizeLayerNormEpsilon`):
+/// `round(epsilon / input_scale^2)`, at least 1 (also for a scale whose
+/// square is not positive), so a constant row never divides by zero, and at
+/// most `i32::MAX`.
+pub fn quantize_layer_norm_epsilon(epsilon: f32, input_scale: f32) -> i32 {
+    let s2 = f64::from(input_scale) * f64::from(input_scale);
+    if s2 <= 0.0 {
+        return 1;
+    }
+    round_to_range(f64::from(epsilon) / s2, 1, i32::MAX)
+}
+
+/// The fixed sinusoidal positional encoding of "Attention Is All You Need"
+/// for a [`QPositionalEncoding1D`] (C++ `sinusoidalPositionalTable`), in
+/// `f32`: `out[pos * dim + 2i] = sin(pos / 10000^(2i / dim))` and
+/// `out[pos * dim + 2i + 1] = cos(...)`, for `pos < seq_len` and as many
+/// entries as `out` holds. Quantize it onto the table's grid before use.
+pub fn sinusoidal_positional_table(seq_len: usize, dim: usize, out: &mut [f32]) {
+    let positions = (0..seq_len).flat_map(|pos| (0..dim).map(move |i| (pos, i)));
+    for (o, (pos, i)) in out.iter_mut().zip(positions) {
+        let pair = i / 2;
+        let exponent = (2 * pair) as f32 / dim as f32;
+        let denom = 10000.0f32.powf(exponent);
+        let angle = pos as f32 / denom;
+        *o = if i & 1 == 0 { angle.sin() } else { angle.cos() };
+    }
+}
+
+/// The exp table of a LUT softmax over scores on a grid of `input_scale`
+/// (C++ `buildQSoftmaxExpLUT`): entry `i` is `exp((i - 255) * input_scale)`
+/// in Q2.30 (`2^30` is 1.0), rounded half away from zero; index it with
+/// [`softmax_lut_index`](crate::int8::softmax_lut_index). Used by
+/// [`QAttentionSoftmax1D`](crate::int8::QAttentionSoftmax1D) and
+/// [`QCausalAttentionSoftmax1D`](crate::int8::QCausalAttentionSoftmax1D).
+///
+/// `None` for a scale that is not finite and above zero.
+pub fn build_softmax_exp_lut(input_scale: f32) -> Option<[i32; crate::int8::SOFTMAX_EXP_LUT_SIZE]> {
+    check_scales(&[input_scale])?;
+    let scale = f64::from(1u32 << 30);
+    Some(core::array::from_fn(|idx| {
+        let diff = idx as i32 - 255;
+        let q = (f64::from(diff) * f64::from(input_scale)).exp() * scale;
+        let q = q.clamp(0.0, 2_147_483_647.0);
+        q.round() as i32
+    }))
+}
+
+/// `1 / sqrt(n)` (C++ `qAttentionInvSqrt`), the factor a softmax
+/// attention's score requantizer folds in for a projection width `n`.
+pub fn attention_inv_sqrt(n: usize) -> f64 {
+    1.0 / (n as f64).sqrt()
+}

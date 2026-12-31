@@ -321,7 +321,7 @@ they pass:
 | **Live comparison** | `scripts/compare-with-cpp.sh` builds the C++, runs both sides and compares every file: 444 checks today |
 | **Importers** | The model importers give what tinymind (C++)'s importers give, and the TFLite one also gives the outputs of a TFLite Micro that rounds twice |
 | **Arithmetic oracle** | Every `QValue` operation matches exact arithmetic, on every pair of operands in Q8.8 |
-| **Kani proofs** | For every input, with layers of small sizes: no panics in the layers and networks, and exact rounding and limits in the arithmetic (`src/kani_proofs.rs`) |
+| **Kani proofs** | For every input, with layers of small sizes: no panics in the layers and networks, and exact rounding and limits in the arithmetic (`src/kani_proofs/`) |
 | **No reachable panics** | A Cortex-M image that calls every public function that runs on a device links without a panic handler (`ci/panic-never`) |
 | **Cortex-M in QEMU** | The board workloads and most sweeps give the same results on a Cortex-M4 and a Cortex-M0 (`scripts/qemu-bench.sh`) |
 | **Lookup tables** | `src/lut.rs` is what `scripts/extract-luts.py` generates from the C++ source |

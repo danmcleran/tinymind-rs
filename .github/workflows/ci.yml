@@ -221,7 +221,7 @@ jobs:
           echo "$RESULTS"
           [ "$RESULTS" = "success success success success" ]
 
-  # Kani proofs (src/kani_proofs.rs): properties checked for every input.
+  # Kani proofs (src/kani_proofs/): properties checked for every input.
   # Installed directly (pinned version) rather than through the Kani action,
   # which pulls in a tag-pinned third-party action.
   # The proofs, in parts that run at the same time (scripts/kani.sh): the few that

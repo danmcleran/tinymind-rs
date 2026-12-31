@@ -1028,7 +1028,7 @@ Same method and caveats. Test inputs are 24,576 B.
   run in blocks since v26.1, in 12% more flash and 5% more RAM. Before the tuning below: 91,085,417 cycles, 101,076 B, 86,520 B
   (and the figures in these points, before the build settings were matched).
 - Convolutions over several input channels (`conv2d_band` in
-  `src/int8/conv.rs`) widen the `KH` input rows of each output row to `i16` as
+  `src/int8/conv/standard.rs`) widen the `KH` input rows of each output row to `i16` as
   `x - zero_point`, and each filter's weights to `i16`, then add each window
   inside the input as `KH` dot products over contiguous `KW * C` values, in
   pairs: 91.1M to 68.4M cycles for the network (a 16-channel 3x3 layer then
