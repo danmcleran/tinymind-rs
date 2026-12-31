@@ -21,7 +21,7 @@
 //   its QAdd built by buildQAddParams from random scales and zero points;
 // - the host builders quantizeLayerNormGamma, quantizeLayerNormBeta,
 //   buildQLayerNormOutputParams, quantizeLayerNormEpsilon (zero and negative
-//   scales included) and sinusoidalPositionalTable (odd widths included),
+//   scales, which the Rust refuses, included) and sinusoidalPositionalTable (odd widths included),
 //   floats printed as their bit patterns.
 //
 // Everything is drawn from one LCG; tests/transformer_sweep.rs draws the same
@@ -357,8 +357,16 @@ static void builders()
             default: eps = 0.5f; si = -scale(); break;
         }
         const int32_t e = quantizeLayerNormEpsilon(eps, si);
-        std::printf("builders case=%d gamma=%d,%d,%d,%d beta=%d,%d,%d,%d out=%d/%d eps=%d\n",
-                    c, gq[0], gq[1], gq[2], gq[3], bq[0], bq[1], bq[2], bq[3], m, s, e);
+        std::printf("builders case=%d gamma=%d,%d,%d,%d beta=%d,%d,%d,%d out=%d/%d eps=",
+                    c, gq[0], gq[1], gq[2], gq[3], bq[0], bq[1], bq[2], bq[3], m, s);
+        if (isUsableScale(si))
+        {
+            std::printf("%d\n", e);
+        }
+        else
+        {
+            std::printf("refused\n"); // by the Rust, as a scale
+        }
     }
     const std::size_t shapes[][2] = {{1, 1}, {4, 8}, {16, 64}, {7, 5}, {50, 3}, {128, 32}};
     static float table[128 * 64];

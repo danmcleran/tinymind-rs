@@ -180,8 +180,7 @@ pub fn run(
     let mut sum_abs_err = 0.0;
     let mut eval_count = 0usize;
     for t in train_end - 1..num_samples - 1 {
-        nn.feed_forward(&[series[t]]);
-        let pred_norm = from_q(nn.learned_values()[0]);
+        let pred_norm = from_q(nn.feed_forward(&[series[t]])[0]);
         let true_norm = norm[t + 1];
         let pred_real = data_min + ((pred_norm - NORM_LO) / NORM_SPAN) * range;
         let true_real = data_min + ((true_norm - NORM_LO) / NORM_SPAN) * range;

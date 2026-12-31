@@ -27,7 +27,7 @@
 // private is usable from outside; the lint cannot see that.
 #![allow(private_interfaces)]
 
-use crate::neuralnet::{Connection, clip_gradient, update_connection};
+use crate::connection::{Connection, clip_gradient, update_connection};
 use crate::qformat::{Scalar, Sqrt};
 
 /// Stochastic gradient descent with momentum and acceleration (the default;
@@ -42,7 +42,7 @@ use crate::qformat::{Scalar, Sqrt};
 pub struct Sgd;
 
 /// The rates and the gradient clip of a network with values of type `$v`: the same methods for
-/// `MultilayerPerceptron`, `NeuralNetwork` and `RecurrentNetwork`, which have the fields.
+/// `NeuralNetwork` and `RecurrentNetwork`, which have the fields.
 macro_rules! training_settings {
     ($v:ty) => {
         /// Replace the learning rate (default `2^-2`, tinymind (C++)'s

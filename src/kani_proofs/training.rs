@@ -1,6 +1,6 @@
 //! The training controls (`crate::training`).
 
-use crate::neuralnet::Connection;
+use crate::connection::Connection;
 use crate::qformat::{Q8_8, Q16_16};
 use crate::training::{EarlyStopping, ScheduledSampling, StepDecay, decay_weights};
 

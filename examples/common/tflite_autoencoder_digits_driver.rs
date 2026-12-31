@@ -311,8 +311,7 @@ fn write_stream(
 ) -> io::Result<()> {
     let mut csv = BufWriter::new(File::create(path)?);
     writeln!(csv, "frame,unseen,score_steps,threshold_steps,alarm,rate")?;
-    let mut gate = QAbstentionGate::new();
-    gate.init(threshold, 5, 0);
+    let mut gate = QAbstentionGate::new(threshold, 5, 0).unwrap();
     let frames = sets[0].iter().zip(&sets[1]).take(600);
     for (i, (normal, other)) in frames.enumerate() {
         let unseen = (200..400).contains(&i);

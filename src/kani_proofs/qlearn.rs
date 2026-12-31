@@ -3,7 +3,7 @@
 //! actions than `ACTIONS`, random integers out of range).
 
 use crate::activation::{Linear, Relu};
-use crate::neuralnet::MultilayerPerceptron;
+use crate::network::MultilayerPerceptron;
 use crate::qformat::Q8_8;
 use crate::qlearn::{Environment, Experience, QLearner, QNetwork, QTable, QValues};
 
@@ -31,13 +31,15 @@ fn qlearner_never_panics() {
         [any_q8_8(), any_q8_8(), any_q8_8()],
         [any_q8_8(), any_q8_8(), any_q8_8()],
     ]);
-    let mut q = QLearner::<Q8_8, AnyEnvironment, 2, 3, _>::with_q_values(
+    let Ok(mut q) = QLearner::<Q8_8, AnyEnvironment, 2, 3, _>::with_q_values(
         AnyEnvironment,
         table,
         any_q8_8(),
         any_q8_8(),
         kani::any(),
-    );
+    ) else {
+        return;
+    };
     if kani::any() {
         q.start_new_episode();
     }

@@ -2,7 +2,7 @@
 
 #[cfg(doc)]
 use super::activation::{build_sigmoid_lut, build_tanh_lut};
-use super::error::{CalibrationError, check_finite, check_scale, usable};
+use super::error::{CalibrationError, check_finite, check_range, check_scale, usable};
 #[cfg(doc)]
 use super::scales::affine_params_asymmetric;
 use super::scales::{build_requantizer, quantize, round_to_i32};
@@ -123,10 +123,7 @@ pub fn build_dense<const IN: usize, const OUT: usize>(
     check_scale("output scale", output.0)?;
     let input_zero_point = zero_point("input zero point", input.1)?;
     zero_point("output zero point", output.1)?;
-    if qmin > qmax {
-        let must_be = "at most qmax";
-        return Err(CalibrationError::new("qmin", f64::from(qmin), must_be));
-    }
+    check_range(qmin, qmax)?;
     let mut params = DenseParams {
         weights: [[0; IN]; OUT],
         biases: [0; OUT],

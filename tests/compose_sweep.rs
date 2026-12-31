@@ -16,7 +16,16 @@
 mod compose;
 
 use tinymind::int8::Requantizer;
-use tinymind::int8::calibration::{build_mul_requantizer, build_rescaler};
+use tinymind::int8::calibration::{CalibrationError, build_mul_requantizer, build_rescaler};
+
+/// Some cases have `qmin` above `qmax`, which the builders refuse and the layers take.
+fn with_range(built: Result<Requantizer, CalibrationError>, qmin: i32, qmax: i32) -> Requantizer {
+    Requantizer {
+        qmin: qmin.try_into().unwrap(),
+        qmax: qmax.try_into().unwrap(),
+        ..built.unwrap()
+    }
+}
 
 struct Calibrate;
 
@@ -30,11 +39,15 @@ impl compose::Calibrate for Calibrate {
         qmin: i32,
         qmax: i32,
     ) -> Requantizer {
-        build_mul_requantizer(sa, sb, so, zo.into(), qmin, qmax).unwrap()
+        with_range(
+            build_mul_requantizer(sa, sb, so, zo.into(), -128, 127),
+            qmin,
+            qmax,
+        )
     }
 
     fn rescaler(&mut self, s: f32, so: f32, zo: i8, qmin: i32, qmax: i32) -> Requantizer {
-        build_rescaler(s, so, zo.into(), qmin, qmax).unwrap()
+        with_range(build_rescaler(s, so, zo.into(), -128, 127), qmin, qmax)
     }
 }
 

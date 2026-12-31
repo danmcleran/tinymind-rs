@@ -16,9 +16,11 @@ network on the device itself, or run an int8 model from TensorFlow Lite, ONNX or
   [tinymind (C++)](https://github.com/danmcleran/tinymind), a neural-network library for
   embedded systems, and every ported path is compared with it bit for bit (floating
   point: with `std` on a glibc host).
-- **Proved.** 99% of its functions have a proved contract on what they return or change,
-  in an adapted copy built with a verified language:
-  [what that means, and what not](#proved-with-rattle).
+- **Backed by proofs.** On every pull request, [Kani](https://model-checking.github.io/kani/)
+  proves for this code that no input makes a layer or network of small size panic, and that
+  the arithmetic rounds and saturates as specified. Separately, 99% of the functions of an
+  adapted copy, built with the verified language Rattle, have a proved contract on what they
+  return or change: [what that means, and what not](#proved-with-rattle).
 
 Free, open source software under the MIT license.
 Documentation and API reference: <https://danmcleran.github.io/tinymind-rs/>
@@ -101,8 +103,8 @@ for _ in 0..20_000 {
     net.train(&[Q16_16::from_int(a ^ b)]);
 }
 
-net.feed_forward(&[Q16_16::from_int(1), Q16_16::from_int(0)]);
-assert!(net.learned_values()[0].to_f64() > 0.9);
+let [y] = net.feed_forward(&[Q16_16::from_int(1), Q16_16::from_int(0)]);
+assert!(y.to_f64() > 0.9);
 ```
 
 `f32` and `f64` work in place of `Q16_16`. The [API reference](https://docs.rs/tinymind)
@@ -197,13 +199,13 @@ the Rust is faster):
 
 | Workload | STM32F411, Cortex-M4F, 100 MHz | STM32L031, Cortex-M0+, 32 MHz | STM32H753, Cortex-M7, 400 MHz |
 |---|---:|---:|---:|
-| [Int8 digits classifier (dense)](https://danmcleran.github.io/tinymind-rs/benchmarks#int8-mlp) | 146 µs (+9%) | 1.13 ms (+10%) | 14.3 µs (−24%) |
+| [Int8 digits classifier (dense)](https://danmcleran.github.io/tinymind-rs/benchmarks#int8-mlp) | 142 µs (+5%) | 1.14 ms (+12%) | 14.7 µs (−21%) |
 | [Keyword-spotting shaped CNN](https://danmcleran.github.io/tinymind-rs/benchmarks#int8-convolutions-a-kws-shaped-cnn) | 1.91 ms (+7%) | 20.4 ms (−8%) | 234 µs (−18%) |
-| [Digits CNN from ONNX](https://danmcleran.github.io/tinymind-rs/benchmarks#digits-model-from-onnx-mobilenetv3-from-tflite) | 2.39 ms (+2%) | 22.7 ms (−2%) | 336 µs (+3%) |
-| [MobileNetV3 from TFLite](https://danmcleran.github.io/tinymind-rs/benchmarks#digits-model-from-onnx-mobilenetv3-from-tflite) | 12.4 ms (+2%) | does not fit | 1.63 ms (−17%) |
+| [Digits CNN from ONNX](https://danmcleran.github.io/tinymind-rs/benchmarks#digits-model-from-onnx-mobilenetv3-from-tflite) | 2.38 ms (+2%) | 22.7 ms (−2%) | 335 µs (+3%) |
+| [MobileNetV3 from TFLite](https://danmcleran.github.io/tinymind-rs/benchmarks#digits-model-from-onnx-mobilenetv3-from-tflite) | 12.4 ms (+2%) | does not fit | 1.61 ms (−18%) |
 | [MLPerf Tiny keyword spotting](https://danmcleran.github.io/tinymind-rs/benchmarks#mlperf-tiny-keyword-spotting-ds-cnn) | 108 ms (−7%) | does not fit | 12.9 ms (−20%) |
-| [MLPerf Tiny image classification](https://danmcleran.github.io/tinymind-rs/benchmarks#mlperf-tiny-image-classification-resnet-8) | 465 ms (−6%) | does not fit | 64.4 ms (−4%) |
-| [Person detection from TFLite](https://danmcleran.github.io/tinymind-rs/benchmarks#person-detection-three-arena-plans) | 326 ms (+6%) | does not fit | 40.5 ms (−3%) |
+| [MLPerf Tiny image classification](https://danmcleran.github.io/tinymind-rs/benchmarks#mlperf-tiny-image-classification-resnet-8) | 465 ms (−6%) | does not fit | 64.5 ms (−4%) |
+| [Person detection from TFLite](https://danmcleran.github.io/tinymind-rs/benchmarks#person-detection-three-arena-plans) | 326 ms (+6%) | does not fit | 40.6 ms (−3%) |
 | [256-point FFT](https://danmcleran.github.io/tinymind-rs/benchmarks#quantized-fft) | 420 µs (−16%) | 2.86 ms (−1%) | 63.3 µs (−7%) |
 | [SSD box decoding, 192 anchors](https://danmcleran.github.io/tinymind-rs/benchmarks#detection-post-processing-and-on-device-training) | 1.07 ms (+42%) | 20.4 ms (+6%) | 120 µs (−1%) |
 
@@ -214,7 +216,7 @@ the Rust is faster):
   chip does in software, and Rust's routines are about half as fast as the C++
   toolchain's.
 - **It also trains on the chip.** The anomaly example trains in 0.27 s on the F411 and
-  4.5 s on the L031, and XOR training gives the desktop's weights bit for bit.
+  4.3 s on the L031, and XOR training gives the desktop's weights bit for bit.
 - **Measure your compiler settings.** On a Cortex-M4F, `-C target-cpu=cortex-m4` makes
   int8 networks up to a third faster, but small Q16.16 networks about a third slower,
   through an LLVM scheduler issue

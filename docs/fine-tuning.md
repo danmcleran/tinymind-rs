@@ -77,7 +77,7 @@ The heads' RAM against training the whole network, for this example's network in
 
 | Configuration | Bytes |
 |---|---|
-| Trainable `MultilayerPerceptron`, 128-32-6 | 70,680 |
+| Trainable `MultilayerPerceptron`, 128-32-6 | 70,056 |
 | Inference-only `InferencePerceptron`, 128-32-6 | 17,304 |
 | `DenseHead`, 32 inputs, 6 classes | 792 |
 | `PrototypeHead`, 32 inputs, 6 classes | 784 |

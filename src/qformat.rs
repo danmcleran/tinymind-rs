@@ -172,9 +172,11 @@ impl<Q: fmt::Display> fmt::Display for Saturating<Q> {
 /// Implemented for the [`QValue`] formats and for `f32` and `f64`: the networks
 /// run in fixed point or in floating point, as tinymind (C++)'s do when
 /// instantiated with a Q format, `float` or `double`. Called `Fixed` up to
-/// 0.1.5; that name remains as a deprecated alias ([`Fixed`]).
+/// 0.1.5; that name remains as a deprecated alias ([`Fixed`]). Sealed: only this crate
+/// implements it.
 pub trait Scalar:
-    Copy
+    sealed::Sealed
+    + Copy
     + Default
     + PartialOrd
     + Add<Output = Self>
@@ -360,6 +362,8 @@ impl<T: Scalar> Fixed for T {}
 /// the C++ `value /= n` does.
 macro_rules! impl_fixed_float {
     ($t:ty) => {
+        impl sealed::Sealed for $t {}
+
         impl Scalar for $t {
             const ZERO: Self = 0.0;
             const ONE: Self = 1.0;
@@ -943,6 +947,8 @@ macro_rules! impl_qvalue {
             }
         }
 
+        impl<const FRAC: u32> sealed::Sealed for Saturating<$name<$s, FRAC>> {}
+
         impl<const FRAC: u32> Scalar for Saturating<$name<$s, FRAC>> {
             const ZERO: Self = Self::ZERO;
             const ONE: Self = Self::ONE;
@@ -1011,6 +1017,8 @@ macro_rules! impl_qvalue {
                 Self::from_distance_sum((sum / (N as u64).max(1), Self::ZERO))
             }
         }
+
+        impl<const FRAC: u32> sealed::Sealed for $name<$s, FRAC> {}
 
         impl<const FRAC: u32> Scalar for $name<$s, FRAC> {
             const ZERO: Self = Self::ZERO;
@@ -1090,6 +1098,9 @@ macro_rules! impl_qvalue {
 pub trait QFormat: Scalar + sealed::QFormatRaw {}
 
 pub(crate) mod sealed {
+    /// Implemented for the types that are a [`Scalar`](super::Scalar).
+    pub trait Sealed {}
+
     /// The raw view of a Q format (C++ `getValue`, `NumberOfFractionalBits`,
     /// `QFormatMinValue`, `QFormatMaxValue` and the raw constructor).
     pub trait QFormatRaw: Copy {

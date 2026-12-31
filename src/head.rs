@@ -182,6 +182,7 @@ pub trait HeadLoss<V> {
 /// # assert_eq!(p[0].raw(), -2);
 /// ```
 #[doc(alias = "SoftmaxCrossEntropyHeadLoss")]
+#[derive(Debug)]
 pub struct SoftmaxCrossEntropyLoss;
 
 impl SoftmaxCrossEntropyLoss {
@@ -245,6 +246,7 @@ impl<V: SoftmaxExp> HeadLoss<V> for SoftmaxCrossEntropyLoss {
 /// head or a classifier that regresses a one-hot target: `delta = t - z`, limited to the
 /// range of a Q format. Arithmetic only.
 #[doc(alias = "SquaredErrorHeadLoss")]
+#[derive(Debug)]
 pub struct SquaredErrorLoss;
 
 impl<V: Scalar> HeadLoss<V> for SquaredErrorLoss {
@@ -284,6 +286,7 @@ impl<V: Scalar> HeadLoss<V> for SquaredErrorLoss {
 /// To undo an adaptation, reload the shipped parameters with
 /// [`load_weights`](Self::load_weights), keeping them in flash rather than
 /// spending RAM on a copy.
+#[derive(Debug)]
 pub struct DenseHead<V, const IN: usize, const OUT: usize, L = SoftmaxCrossEntropyLoss> {
     /// `weights[o][i]` connects input `i` to output `o`.
     pub weights: [[V; IN]; OUT],
@@ -506,6 +509,7 @@ pub trait Distance<V> {
 
 /// `sum_i (a[i] - b[i])^2`, the usual nearest-class-mean distance. In a Q format, the
 /// format's largest value if the sum does not fit.
+#[derive(Debug)]
 pub struct SquaredEuclideanDistance;
 
 impl<V: Scalar> Distance<V> for SquaredEuclideanDistance {
@@ -520,6 +524,7 @@ impl<V: Scalar> Distance<V> for SquaredEuclideanDistance {
 
 /// `sum_i |a[i] - b[i]|`. No multiplies, so it is cheaper on a core without a fast
 /// multiplier. In a Q format, the format's largest value if the sum does not fit.
+#[derive(Debug)]
 pub struct ManhattanDistance;
 
 impl<V: Scalar> Distance<V> for ManhattanDistance {
@@ -554,6 +559,7 @@ impl<V: Scalar> Distance<V> for ManhattanDistance {
 ///
 /// Class indices of `CLASSES` or more are ignored by the methods that change
 /// the head, and read as an unlearned class.
+#[derive(Debug)]
 pub struct PrototypeHead<V, const IN: usize, const CLASSES: usize, D = SquaredEuclideanDistance> {
     prototypes: [[V; IN]; CLASSES],
     counts: [u16; CLASSES],
@@ -686,7 +692,7 @@ mod tests {
     use super::*;
 
     /// tinymind (C++)'s `test_case_dense_head_values_beyond_the_format`: a logit
-    /// of 200 used to become -56, and the head predicted another class.
+    /// of 200 must not become -56, which would give another class.
     #[test]
     fn dense_head_values_beyond_the_format() {
         let q = Q8_8::from_int;

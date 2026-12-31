@@ -96,6 +96,18 @@ pub(crate) fn check_scale(
     check_scales(argument, &[scale])
 }
 
+/// An error unless `qmin` is at most `qmax`.
+pub(crate) fn check_range<T: PartialOrd + Into<f64>>(
+    qmin: T,
+    qmax: T,
+) -> Result<(), CalibrationError> {
+    if qmin <= qmax {
+        Ok(())
+    } else {
+        Err(CalibrationError::new("qmin", qmin.into(), "at most qmax"))
+    }
+}
+
 /// Whether `scale` can be the step of a grid: finite and above zero.
 pub(crate) fn usable(scale: impl Into<f64>) -> bool {
     let scale = scale.into();

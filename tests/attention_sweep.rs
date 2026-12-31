@@ -18,11 +18,11 @@ use tinymind::int8::{
     QMultiHeadLinearAttention1D, QSoftmaxKvCache, Requantizer, SOFTMAX_EXP_LUT_SIZE,
 };
 
-fn fixed_requantizer(shift: i32, qmin: i8, qmax: i8) -> Requantizer {
+fn fixed_requantizer(shift: i32, zero_point: i8, qmin: i8, qmax: i8) -> Requantizer {
     Requantizer {
         multiplier: i32::MAX,
         shift,
-        zero_point: 0,
+        zero_point,
         qmin,
         qmax,
     }
@@ -35,15 +35,11 @@ fn causal_long(up: bool, out: &mut String) {
         weights: &[[[1]]; 3],
         biases: None,
         input_zero_point: 0,
-        q_zero_point: 0,
-        k_zero_point: -128,
-        v_zero_point: low,
-        kv_zero_point: 0,
-        q_requantizer: fixed_requantizer(0, 1, 1),
-        k_requantizer: fixed_requantizer(0, 127, 127),
-        v_requantizer: fixed_requantizer(0, high, high),
-        kv_requantizer: fixed_requantizer(24, -128, 127),
-        output_requantizer: fixed_requantizer(0, -128, 127),
+        q_requantizer: fixed_requantizer(0, 0, 1, 1),
+        k_requantizer: fixed_requantizer(0, -128, 127, 127),
+        v_requantizer: fixed_requantizer(0, low, high, high),
+        kv_requantizer: fixed_requantizer(24, 0, -128, 127),
+        output_requantizer: fixed_requantizer(0, 0, -128, 127),
     };
     let mut state = QLinearKvState::new();
     let mut scratch = QAttentionScratch::new();
@@ -52,8 +48,7 @@ fn causal_long(up: bool, out: &mut String) {
     let up = i32::from(up);
     for t in 1..=40_000 {
         if t == 39_999 {
-            a.v_zero_point = high;
-            a.v_requantizer = fixed_requantizer(0, low, low);
+            a.v_requantizer = fixed_requantizer(0, high, low, low);
         }
         a.step(&[0], &mut state, &mut scratch, &mut y);
         h.bytes(&y);
@@ -71,19 +66,15 @@ fn causal_long(up: bool, out: &mut String) {
 #[test]
 fn long_sequences_hold_the_kv_sum_in_range() {
     const N: usize = 33_026;
-    fn kv(input: &[[i8; 1]; N], v_zero_point: i8, shift: i32) -> [i8; 2] {
-        let any = |shift| fixed_requantizer(shift, -128, 127);
+    fn kv(input: &[[i8; 1]; N], v_requantizer: Requantizer, shift: i32) -> [i8; 2] {
+        let any = |shift| fixed_requantizer(shift, 0, -128, 127);
         let a = QAttention1D::<N, 1, 1> {
             weights: &[[[1]]; 3],
             biases: None,
             input_zero_point: 0,
-            q_zero_point: 0,
-            k_zero_point: -128,
-            v_zero_point,
-            kv_zero_point: 0,
             q_requantizer: any(0),
-            k_requantizer: fixed_requantizer(0, 127, 127),
-            v_requantizer: any(0),
+            k_requantizer: fixed_requantizer(0, -128, 127, 127),
+            v_requantizer,
             kv_requantizer: any(shift),
             output_requantizer: any(0),
         };
@@ -94,10 +85,6 @@ fn long_sequences_hold_the_kv_sum_in_range() {
             biases: None,
             q_input_zero_point: 0,
             kv_input_zero_point: 0,
-            q_zero_point: 0,
-            k_zero_point: a.k_zero_point,
-            v_zero_point,
-            kv_zero_point: 0,
             q_requantizer: a.q_requantizer,
             k_requantizer: a.k_requantizer,
             v_requantizer: a.v_requantizer,
@@ -109,12 +96,18 @@ fn long_sequences_hold_the_kv_sum_in_range() {
         [scratch.kv[0][0], cross[0][0]]
     }
     // 33,026 * 255 * 255 = 2,147,515,650, past i32::MAX by 32,003.
-    assert_eq!(kv(&[[127]; N], -128, 24), [127, 127]);
-    assert_eq!(kv(&[[-128]; N], 127, 24), [-128, -128]);
+    assert_eq!(
+        kv(&[[0]; N], fixed_requantizer(0, -128, 127, 127), 24),
+        [127, 127]
+    );
+    assert_eq!(
+        kv(&[[0]; N], fixed_requantizer(0, 127, -128, -128), 24),
+        [-128, -128]
+    );
     // Half the rows cancel the other half but for two: 2 * 255 * 127 / 2^11 is 31.6.
     let mut mixed = [[127i8]; N];
     mixed[..N / 2 - 1].fill([-127]);
-    assert_eq!(kv(&mixed, 0, 11), [32, 32]);
+    assert_eq!(kv(&mixed, fixed_requantizer(0, 0, -128, 127), 11), [32, 32]);
 }
 
 /// The sums behind a softmax score (over the projection) and an output entry
@@ -126,9 +119,9 @@ fn long_sequences_hold_the_kv_sum_in_range() {
 #[test]
 fn long_softmax_sums_stay_in_range() {
     const N: usize = 33_026;
-    let end = |q: i8| fixed_requantizer(0, q, q);
+    let end = fixed_requantizer(0, -128, 127, 127);
     let lut = build_softmax_exp_lut(0.1).unwrap();
-    let shifted = fixed_requantizer(24, -128, 127);
+    let shifted = fixed_requantizer(24, 0, -128, 127);
 
     /// The three layers with the same parameters, `P` wide over `R` rows; the
     /// self-attention over one row (its scores are `S x S`).
@@ -146,9 +139,6 @@ fn long_softmax_sums_stay_in_range() {
             biases: None,
             q_input_zero_point: 0,
             kv_input_zero_point: 0,
-            q_zero_point: -128,
-            k_zero_point: -128,
-            v_zero_point: -128,
             attn_zero_point: -128,
             q_requantizer,
             k_requantizer,
@@ -168,9 +158,6 @@ fn long_softmax_sums_stay_in_range() {
             weights: &weights,
             biases: None,
             input_zero_point: 0,
-            q_zero_point: -128,
-            k_zero_point: -128,
-            v_zero_point: -128,
             attn_zero_point: -128,
             q_requantizer,
             k_requantizer,
@@ -188,9 +175,6 @@ fn long_softmax_sums_stay_in_range() {
             weights: &weights,
             biases: None,
             input_zero_point: 0,
-            q_zero_point: -128,
-            k_zero_point: -128,
-            v_zero_point: -128,
             attn_zero_point: -128,
             q_requantizer,
             k_requantizer,
@@ -205,7 +189,7 @@ fn long_softmax_sums_stay_in_range() {
         own.forward(&[[0]], &mut scratch, std::array::from_mut(&mut out));
         [crossed, stepped, [scratch.score[0][0], out[0]]]
     }
-    let ends = [end(127); 3];
+    let ends = [end; 3];
     // One product is 255 * 255, which the shift of 24 rounds to 0; N of them
     // are past i32::MAX by 32,003, and one less than N still fits.
     assert_eq!(run::<N, 1>(&lut, ends, shifted), [[127, 0]; 3]);
@@ -402,10 +386,6 @@ fn linear_layer<'a, const S: usize, const E: usize, const P: usize>(
         weights: &c.weights,
         biases: (trial != 1).then_some(&c.biases),
         input_zero_point: c.in_zp,
-        q_zero_point: c.q_zp,
-        k_zero_point: c.k_zp,
-        v_zero_point: c.v_zp,
-        kv_zero_point,
         q_requantizer,
         k_requantizer,
         v_requantizer,
@@ -494,9 +474,6 @@ fn softmax<const S: usize, const E: usize, const P: usize>(rng: &mut Rng, out: &
             weights: &c.weights,
             biases: (trial != 1).then_some(&c.biases),
             input_zero_point: c.in_zp,
-            q_zero_point: c.q_zp,
-            k_zero_point: c.k_zp,
-            v_zero_point: c.v_zp,
             attn_zero_point: s.attn_zero_point,
             q_requantizer: s.rq[0],
             k_requantizer: s.rq[1],
@@ -543,10 +520,6 @@ fn causal_linear<const S: usize, const E: usize, const P: usize>(rng: &mut Rng, 
             weights: l.weights,
             biases: l.biases,
             input_zero_point: l.input_zero_point,
-            q_zero_point: l.q_zero_point,
-            k_zero_point: l.k_zero_point,
-            v_zero_point: l.v_zero_point,
-            kv_zero_point: l.kv_zero_point,
             q_requantizer: l.q_requantizer,
             k_requantizer: l.k_requantizer,
             v_requantizer: l.v_requantizer,
@@ -612,9 +585,6 @@ fn causal_softmax<const S: usize, const E: usize, const P: usize, const MAX: usi
             weights: &c.weights,
             biases: (trial != 1).then_some(&c.biases),
             input_zero_point: c.in_zp,
-            q_zero_point: c.q_zp,
-            k_zero_point: c.k_zp,
-            v_zero_point: c.v_zp,
             attn_zero_point: s.attn_zero_point,
             q_requantizer: s.rq[0],
             k_requantizer: s.rq[1],
@@ -694,7 +664,7 @@ fn mha<const S: usize, const E: usize, const D: usize, const H: usize, const TOT
             // temporary and rebuild it below.
             let l = linear_layer::<S, E, D>(rng, &c, trial);
             parts.push((
-                l.kv_zero_point,
+                l.kv_requantizer.zero_point,
                 [
                     l.q_requantizer,
                     l.k_requantizer,
@@ -707,15 +677,11 @@ fn mha<const S: usize, const E: usize, const D: usize, const H: usize, const TOT
         }
         let m = QMultiHeadLinearAttention1D::<S, E, D, H, TOTAL> {
             heads: core::array::from_fn(|h| {
-                let (c, (kv_zero_point, rq)) = (&commons[h], parts[h]);
+                let (c, (_, rq)) = (&commons[h], parts[h]);
                 QAttention1D {
                     weights: &c.weights,
                     biases: (trial != 1).then_some(&c.biases),
                     input_zero_point: c.in_zp,
-                    q_zero_point: c.q_zp,
-                    k_zero_point: c.k_zp,
-                    v_zero_point: c.v_zp,
-                    kv_zero_point,
                     q_requantizer: rq[0],
                     k_requantizer: rq[1],
                     v_requantizer: rq[2],
@@ -792,10 +758,6 @@ fn cross_linear<const DEC: usize, const ENC: usize, const E: usize, const P: usi
             biases: l.biases,
             q_input_zero_point: c.in_zp,
             kv_input_zero_point,
-            q_zero_point: l.q_zero_point,
-            k_zero_point: l.k_zero_point,
-            v_zero_point: l.v_zero_point,
-            kv_zero_point: l.kv_zero_point,
             q_requantizer: l.q_requantizer,
             k_requantizer: l.k_requantizer,
             v_requantizer: l.v_requantizer,
@@ -844,9 +806,6 @@ fn cross_softmax<const DEC: usize, const ENC: usize, const E: usize, const P: us
             biases: (trial != 1).then_some(&c.biases),
             q_input_zero_point: c.in_zp,
             kv_input_zero_point,
-            q_zero_point: c.q_zp,
-            k_zero_point: c.k_zp,
-            v_zero_point: c.v_zp,
             attn_zero_point: s.attn_zero_point,
             q_requantizer: s.rq[0],
             k_requantizer: s.rq[1],

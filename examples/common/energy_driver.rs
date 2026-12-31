@@ -127,8 +127,7 @@ pub fn run(out_dir: &Path, data_path: &Path, stdout: &mut dyn Write) -> io::Resu
     let mut sum_true = [0.0; 2];
     let mut sum_sq_true = [0.0; 2];
     for (i, s) in test.iter().enumerate() {
-        nn.feed_forward(&to_input(s, &feat_stats));
-        let learned = nn.learned_values();
+        let learned = nn.feed_forward(&to_input(s, &feat_stats));
         let mut y_pred = [0.0; 2];
         for t in 0..2 {
             y_pred[t] = from_target(learned[t].to_f64(), t, &target_stats);

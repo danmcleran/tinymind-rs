@@ -162,7 +162,7 @@ fn target_variance<const C: usize>(first: i8, second: i8, zero_point: i8, frames
 
 #[test]
 fn a_mean_far_from_the_bias_keeps_its_variance() {
-    // Accumulators of 1,295,400 and 955,040: 0 before 0.6.3.
+    // Accumulators of 1,295,400 and 955,040.
     assert_eq!(target_variance::<40>(127, 60, -128, 1), 7_414_075_494_400);
     assert_eq!(target_variance::<40>(127, 60, -128, 10), 7_414_075_494_400);
     // 200,787,000 and 192,913,000: the mean square is over 2^55, the
@@ -172,7 +172,7 @@ fn a_mean_far_from_the_bias_keeps_its_variance() {
         3_967_992_064_000_000
     );
     assert_eq!(target_variance::<6200>(127, 127, -128, 1), 0);
-    // +-209,677,000, a variance that does not fit: i64::MIN before 0.6.3.
+    // +-209,677,000, a variance that does not fit.
     assert_eq!(target_variance::<13000>(127, -127, 0, 1), i64::MAX);
     assert_eq!(target_variance::<13000>(127, -127, 0, 3), i64::MAX);
 }

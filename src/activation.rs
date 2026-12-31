@@ -29,19 +29,23 @@ pub trait Activation<V> {
 
 /// Rectified linear unit, `max(0, x)`.
 #[doc(alias = "ReluActivationPolicy")]
+#[derive(Debug)]
 pub struct Relu;
 
 /// The identity, for a regression output layer. Its gradient is unbounded; see
 /// `set_gradient_clip` on the networks.
 #[doc(alias = "LinearActivationPolicy")]
+#[derive(Debug)]
 pub struct Linear;
 
 /// Hyperbolic tangent: the 96-entry lookup table for the Q formats, `tanh` for
 /// `f32` and `f64` (feature `std` or `libm`).
+#[derive(Debug)]
 pub struct Tanh;
 
 /// Logistic sigmoid: the 96-entry lookup table for the Q formats, `1 / (1 +
 /// exp(-x))` for `f32` and `f64` (feature `std` or `libm`).
+#[derive(Debug)]
 pub struct Sigmoid;
 
 impl<V: Scalar> Activation<V> for Relu {

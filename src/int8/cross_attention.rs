@@ -31,17 +31,9 @@ pub struct QCrossAttention1D<'a, const DEC: usize, const ENC: usize, const E: us
     pub q_input_zero_point: i8,
     /// Zero point of the encoder memory.
     pub kv_input_zero_point: i8,
-    /// Zero point of the projected queries.
-    pub q_zero_point: i8,
-    /// Zero point of the projected keys.
-    pub k_zero_point: i8,
-    /// Zero point of the projected values.
-    pub v_zero_point: i8,
-    /// Zero point of the requantized `K^T V` matrix.
-    pub kv_zero_point: i8,
-    /// Query projection onto its grid (`qmin = q_zero_point` folds a ReLU).
+    /// Query projection onto its grid (`qmin` equal to its zero point folds a ReLU).
     pub q_requantizer: Requantizer,
-    /// Key projection onto its grid (`qmin = k_zero_point` folds a ReLU).
+    /// Key projection onto its grid (`qmin` equal to its zero point folds a ReLU).
     pub k_requantizer: Requantizer,
     /// Value projection onto its grid.
     pub v_requantizer: Requantizer,
@@ -138,8 +130,8 @@ impl<const DEC: usize, const ENC: usize, const E: usize, const P: usize>
                 );
             }
         }
-        let k_zp = i32::from(self.k_zero_point);
-        let v_zp = i32::from(self.v_zero_point);
+        let k_zp = i32::from(self.k_requantizer.zero_point);
+        let v_zp = i32::from(self.v_requantizer.zero_point);
         for (i, kv_row) in kv.iter_mut().enumerate() {
             for (j, out) in kv_row.iter_mut().enumerate() {
                 let acc = centered_sum::<ENC>(column(k.iter(), i), k_zp, column(v.iter(), j), v_zp);
@@ -156,8 +148,8 @@ impl<const DEC: usize, const ENC: usize, const E: usize, const P: usize>
         if let Some(w_q) = w_q {
             project(x, self.q_input_zero_point, w_q, b_q, &self.q_requantizer, q);
         }
-        let q_zp = i32::from(self.q_zero_point);
-        let kv_zp = i32::from(self.kv_zero_point);
+        let q_zp = i32::from(self.q_requantizer.zero_point);
+        let kv_zp = i32::from(self.kv_requantizer.zero_point);
         for (j, o) in out.iter_mut().enumerate() {
             let acc = centered_sum::<P>(q.iter(), q_zp, column(kv.iter(), j), kv_zp);
             *o = self.output_requantizer.apply(acc);
@@ -202,12 +194,6 @@ pub struct QCrossAttentionSoftmax1D<
     pub q_input_zero_point: i8,
     /// Zero point of the encoder memory.
     pub kv_input_zero_point: i8,
-    /// Zero point of the projected queries.
-    pub q_zero_point: i8,
-    /// Zero point of the projected keys.
-    pub k_zero_point: i8,
-    /// Zero point of the projected values.
-    pub v_zero_point: i8,
     /// Zero point of the attention weights.
     pub attn_zero_point: i8,
     /// Query projection onto its grid.
@@ -322,8 +308,8 @@ impl<const DEC: usize, const ENC: usize, const E: usize, const P: usize>
         }
         let (keys, values) = cache.rows();
         let n = keys.len();
-        let q_zp = i32::from(self.q_zero_point);
-        let k_zp = i32::from(self.k_zero_point);
+        let q_zp = i32::from(self.q_requantizer.zero_point);
+        let k_zp = i32::from(self.k_requantizer.zero_point);
         for (s, key) in score.iter_mut().zip(keys) {
             *s = self
                 .score_requantizer
@@ -338,7 +324,7 @@ impl<const DEC: usize, const ENC: usize, const E: usize, const P: usize>
             i32::from(self.attn_qmax),
             attn,
         );
-        let v_zp = i32::from(self.v_zero_point);
+        let v_zp = i32::from(self.v_requantizer.zero_point);
         for (p, o) in out.iter_mut().enumerate() {
             let acc =
                 centered_sum::<ENC>(attn.get(..n).unwrap_or(&[]), a_zp, column(values, p), v_zp);

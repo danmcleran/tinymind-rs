@@ -51,20 +51,19 @@ fn gates_stay_in_range() {
     assert_eq!(sum, hist.total());
     assert!(hist.conformal_threshold(kani::any()) <= 4);
 
-    let mut q = QStreamingQuantile::new();
     let max_score: u32 = kani::any();
-    if q.init(kani::any(), kani::any(), kani::any(), max_score) {
+    if let Some(mut q) = QStreamingQuantile::new(kani::any(), kani::any(), kani::any(), max_score) {
         q.update(kani::any());
         q.update(kani::any());
         assert!(q.estimate_q8() >= 0);
         assert!(q.threshold() <= max_score);
     }
 
-    let mut gate = QAbstentionGate::new();
-    let _ = gate.init(kani::any(), kani::any(), kani::any());
-    let _ = gate.abstain(kani::any());
-    let _ = gate.abstain(kani::any());
-    assert!(gate.rate_q16() <= 65536);
+    if let Some(mut gate) = QAbstentionGate::new(kani::any(), kani::any(), kani::any()) {
+        let _ = gate.abstain(kani::any());
+        let _ = gate.abstain(kani::any());
+        assert!(gate.rate_q16() <= 65536);
+    }
 }
 
 /// log2 never panics and stays below 64 in Q16; the logistic map is

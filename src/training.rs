@@ -73,7 +73,7 @@
 // see `crate::optimizer`.
 #![allow(private_interfaces)]
 
-use crate::neuralnet::Connection;
+use crate::connection::Connection;
 use crate::optimizer::sealed::OptimizerImpl;
 use crate::qformat::Scalar;
 
@@ -661,8 +661,8 @@ mod tests {
             deep_wrapped.feed_forward(&xf);
             deep_wrapped.train(&tf);
         }
-        assert_eq!(plain.input_weights(), wrapped.input_weights());
-        assert_eq!(plain.hidden_weights(), wrapped.hidden_weights());
+        assert_eq!(plain.layers().0.weights(), wrapped.layers().0.weights());
+        assert_eq!(plain.layers().1.weights(), wrapped.layers().1.weights());
         assert_eq!(plain.learning_rate(), wrapped.learning_rate());
         assert_eq!(lstm_plain.input_weights(), lstm_wrapped.input_weights());
         assert_eq!(
@@ -691,7 +691,7 @@ mod tests {
             decayed.feed_forward(&[Q16_16::from_int(a), Q16_16::from_int(b)]);
             decayed.train(&[Q16_16::from_int(a ^ b)]);
         }
-        assert_ne!(plain.input_weights(), decayed.input_weights());
+        assert_ne!(plain.layers().0.weights(), decayed.layers().0.weights());
     }
 
     /// Wrappers pass the inner optimizer's decay and schedule through, so

@@ -14,7 +14,7 @@
 //!
 //! All of this is integer arithmetic. Turning real scales into the integer
 //! parameters is work for the host, in `calibration` (feature `std`), or for the
-//! [importers](https://danmcleran.github.io/tinymind-rs/int8), which write a whole
+//! [importers](https://danmcleran.github.io/tinymind-rs/import), which write a whole
 //! model as Rust code. This scheme is separate from the Q formats
 //! ([`QValue`](crate::QValue)); [`bridge`] converts between the two.
 //!

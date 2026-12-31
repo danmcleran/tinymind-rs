@@ -634,20 +634,20 @@ fn one_hidden_adam(out: &mut String, adam: Adam<Q16_16>) {
         nn.feed_forward(&x);
         let error = nn.calculate_error(&t);
         nn.train(&t);
-        for row in nn.input_weights() {
+        for row in nn.layers().0.weights() {
             for w in row {
                 absorb(&mut hash, w.raw());
             }
         }
-        for w in nn.input_bias_weights() {
+        for w in nn.layers().0.bias_weights() {
             absorb(&mut hash, w.raw());
         }
-        for row in nn.hidden_weights() {
+        for row in nn.layers().1.weights() {
             for w in row {
                 absorb(&mut hash, w.raw());
             }
         }
-        for w in nn.hidden_bias_weights() {
+        for w in nn.layers().1.bias_weights() {
             absorb(&mut hash, w.raw());
         }
         if step % 500 == 0 {
@@ -692,20 +692,20 @@ fn one_hidden_policies(out: &mut String) {
             stop_count += 1;
         }
         nn.train(&t);
-        for row in nn.input_weights() {
+        for row in nn.layers().0.weights() {
             for w in row {
                 absorb(&mut hash, w.raw());
             }
         }
-        for w in nn.input_bias_weights() {
+        for w in nn.layers().0.bias_weights() {
             absorb(&mut hash, w.raw());
         }
-        for row in nn.hidden_weights() {
+        for row in nn.layers().1.weights() {
             for w in row {
                 absorb(&mut hash, w.raw());
             }
         }
-        for w in nn.hidden_bias_weights() {
+        for w in nn.layers().1.bias_weights() {
             absorb(&mut hash, w.raw());
         }
         if step % 500 == 0 {

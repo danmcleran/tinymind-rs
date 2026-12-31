@@ -133,7 +133,7 @@ When a sensor drifts, the sums inside a convolution shift away from what the mod
 
 - **Layers.** It adapts [`QConv2DPerChannel`]({{ site.baseurl }}/api/tinymind/int8/struct.QConv2DPerChannel.html), [`QDepthwiseConv2D`]({{ site.baseurl }}/api/tinymind/int8/struct.QDepthwiseConv2D.html) and [`QPointwiseConv2DPerChannel`]({{ site.baseurl }}/api/tinymind/int8/struct.QPointwiseConv2DPerChannel.html).
 - **Before use**, a [`QTtaCalibrator`]({{ site.baseurl }}/api/tinymind/int8/struct.QTtaCalibrator.html) measures the same statistics on clean frames, on the host or on the device.
-- **Cost.** With every frame observed and every fourth output pixel sampled, the digits network took 512,721 cycles on a Cortex-M4F instead of 241,224. Observe one frame in several to spread this.
+- **Cost.** With every frame observed and every fourth output pixel sampled, the digits network took 513,569 cycles on a Cortex-M4F instead of 241,293. Observe one frame in several to spread this.
 - **Bad frames.** In an imported model, call `forward_adapted` with `observe = false` for a frame that fails the [sensor check](#check-the-sensor-first).
 
 The ONNX and TensorFlow Lite importers add it with the option `adapt`. The [digits example]({{ site.baseurl }}/onnx-digits#test-time-adaptation-under-sensor-drift) measures it under a simulated drift.

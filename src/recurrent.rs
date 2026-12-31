@@ -72,10 +72,7 @@
 //!     }
 //! }
 //! nn.reset_state();
-//! let outputs = [neg, neg, half, neg, neg].map(|x| {
-//!     nn.feed_forward(&[x]);
-//!     nn.learned_values()[0]
-//! });
+//! let outputs = [neg, neg, half, neg, neg].map(|x| nn.feed_forward(&[x])[0]);
 //! assert!(outputs[..2].iter().all(|&y| y < half));
 //! assert!(outputs[2..].iter().all(|&y| y > half));
 //! ```
@@ -101,7 +98,8 @@
 use core::marker::PhantomData;
 
 use crate::activation::Activation;
-use crate::neuralnet::{Connection, Neuron, argmax};
+use crate::connection::{Connection, Neuron};
+use crate::network::argmax;
 use crate::optimizer::{Optimizer, Sgd, update_all};
 use crate::qformat::Scalar;
 use crate::training::decay_weights;
@@ -179,9 +177,8 @@ pub type LstmNetwork<V, H, O, const IN: usize, const HID: usize, const OUT: usiz
 /// }
 /// for (x, y) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
 ///     nn.reset_state();
-///     nn.feed_forward(&[Q::from_int(x), Q::from_int(y)]);
-///     let predicted = nn.learned_values()[0] > Q::ONE / Q::from_int(2);
-///     assert_eq!(predicted, x != y, "{x} ^ {y}");
+///     let [output] = nn.feed_forward(&[Q::from_int(x), Q::from_int(y)]);
+///     assert_eq!(output > Q::ONE / Q::from_int(2), x != y, "{x} ^ {y}");
 /// }
 /// ```
 pub type GruNetwork<V, O, const IN: usize, const HID: usize, const OUT: usize, Opt = Sgd> =
@@ -237,8 +234,8 @@ pub type GruNetwork<V, O, const IN: usize, const HID: usize, const OUT: usize, O
 /// let mut correct = 0;
 /// for _ in 0..200 {
 ///     let bit = next_bit();
-///     nn.feed_forward(&[Q::from_int(bit as i32)]);
-///     let predicted = u32::from(nn.learned_values()[0] > Q::ONE / Q::from_int(2));
+///     let [y] = nn.feed_forward(&[Q::from_int(bit as i32)]);
+///     let predicted = u32::from(y > Q::ONE / Q::from_int(2));
 ///     correct += u32::from(predicted == bit ^ previous);
 ///     previous = bit;
 /// }
@@ -333,6 +330,7 @@ struct HiddenCell<V, State, const OUT: usize, const G: usize> {
 /// `Opt` is the optimizer: [`Sgd`] (the default) or an adaptive one from
 /// [`optimizer`](crate::optimizer), passed to
 /// [`with_optimizer`](Self::with_optimizer).
+#[derive(Debug)]
 pub struct RecurrentNetwork<
     V,
     C,
@@ -453,9 +451,8 @@ where
     }
 
     /// One time step: load `inputs`, latch the previous step's hidden outputs
-    /// as h[t-1], update every cell and compute the outputs. Read them with
-    /// [`learned_values`](Self::learned_values).
-    pub fn feed_forward(&mut self, inputs: &[V; IN]) {
+    /// as h[t-1], update every cell, and compute and return the outputs.
+    pub fn feed_forward(&mut self, inputs: &[V; IN]) -> [V; OUT] {
         for (neuron, &value) in self.input.iter_mut().zip(inputs) {
             neuron.output = value;
         }
@@ -494,6 +491,7 @@ where
         for (neuron, sum) in self.output.iter_mut().zip(sums) {
             neuron.output = O::activate(sum);
         }
+        self.learned_values()
     }
 
     /// The output-layer activations from the latest

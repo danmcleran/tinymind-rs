@@ -790,3 +790,10 @@ matching. Dense layers no longer copy their result: the digits MLP takes 14,616 
 cycles on the F411, 5,719 -> 5,891 on the H753 (stack 760 -> 572 B) and 36,066 -> 36,521 on
 the L031; the autoencoder 38,490 -> 37,847, 16,018 -> 15,705 and 93,008 -> 92,505. Everything
 else moved by 1.1% at most, and most images are up to 160 B smaller.
+
+**One perceptron, `feed_forward` returns the outputs, the final code of 0.9.0** (2026-12-31).
+Every workload was run again on the three boards with rustc 1.101.0, and every published figure
+is from that run, but for the dated ones. Master before the change against after: xor Q8.8
+training step F411 -11%, H753 -8%, L031 -2%; xor Q16.16 L031 -8%, F411 +1.4%, H753 +1.9%; the
+int8 images did not change. `mlperf.py` needs `TINYMIND_DIR` when
+tinymind is not the sibling directory.

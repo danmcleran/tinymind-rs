@@ -57,7 +57,13 @@ let (weights, biases) = (second.weights(), second.bias_weights());
 let output_layer = build_dense(&weights, &biases, hidden, output, -128, 127)?;
 ```
 
-The last two numbers limit the output. For a ReLU the lower one is the output's zero point: nothing below zero gets through. A linear layer has -128 and 127. For tanh or sigmoid, build a linear layer for the sums before the activation, whose range `Dense::pre_activations` gives, and look its outputs up in the table of `build_tanh_lut` or `build_sigmoid_lut`.
+The last two numbers limit the output. For a ReLU the lower one is the output's zero point: nothing below zero gets through. A linear layer has -128 and 127. 
+**A tanh or sigmoid layer** becomes two steps:
+
+1. A linear layer that gives the sums, built as above. The range to observe is that of the sums, which `Dense::pre_activations` returns.
+2. A table with the activation of each of the 256 possible sums, from `build_tanh_lut` or `build_sigmoid_lut`. On the device, `apply_lut` looks each sum up.
+
+The API reference has [an example of such a table]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_tanh_lut.html).
 
 Both are in [`int8::calibration`]({{ site.baseurl }}/api/tinymind/int8/calibration/), which needs the `std` feature, so this step runs on the host. The device needs only the results.
 

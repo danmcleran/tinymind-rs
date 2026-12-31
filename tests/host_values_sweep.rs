@@ -157,7 +157,7 @@ fn edges(out: &mut String) {
             affine_quantize(x, 0.1, 7, -128, 127),
             float_to_qvalue::<Q8_8>(x).raw(),
             float_to_qvalue::<Q16_16>(x).raw(),
-            quantize_layer_norm_epsilon(1.0, x)
+            quantize_layer_norm_epsilon(1.0, x).map_or("refused".into(), |e| e.to_string())
         )
         .unwrap();
     }
@@ -294,10 +294,15 @@ fn layers(rng: &mut Rng, out: &mut String) {
         let mut gamma = [0i16; 8];
         let mut beta = [0i32; 8];
         quantize_layer_norm_gamma(&real, &mut gamma);
-        quantize_layer_norm_beta(&real, scale, &mut beta);
-        for (g, b) in gamma.into_iter().zip(beta) {
+        for g in gamma {
             h.add_i(g);
-            h.add_i(b);
+        }
+        if quantize_layer_norm_beta(&real, scale, &mut beta).is_ok() {
+            for b in beta {
+                h.add_i(b);
+            }
+        } else {
+            h.refuse();
         }
         if let Ok((m, s)) = build_layer_norm_output_params(scale) {
             h.add_i(m);
@@ -305,7 +310,10 @@ fn layers(rng: &mut Rng, out: &mut String) {
         } else {
             h.refuse();
         }
-        h.add_i(quantize_layer_norm_epsilon(epsilon, scale));
+        match quantize_layer_norm_epsilon(epsilon, scale) {
+            Ok(e) => h.add_i(e),
+            Err(_) => h.refuse(),
+        }
     }
     h.print(out, "layer_norm");
 

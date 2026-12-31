@@ -1,6 +1,6 @@
 //! Layer normalization, positions and attention.
 
-use super::error::{CalibrationError, check_scale};
+use super::error::{CalibrationError, check_finite, check_scale};
 use super::scales::{quantize_multiplier, round_to_i32, round_to_range};
 #[cfg(doc)]
 use crate::int8::{QLayerNorm1D, QPositionalEncoding1D};
@@ -16,11 +16,21 @@ pub fn quantize_layer_norm_gamma(gamma: &[f32], out: &mut [i16]) {
 
 /// Quantize a [`QLayerNorm1D`] `beta` to output codes: `round(beta / output_scale)`. Fills
 /// as many entries as both slices hold.
+///
+/// An error for a scale that is not finite and above zero and for a `beta` that is not
+/// finite; `out` is then unchanged.
 #[doc(alias = "quantizeLayerNormBeta")]
-pub fn quantize_layer_norm_beta(beta: &[f32], output_scale: f32, out: &mut [i32]) {
+pub fn quantize_layer_norm_beta(
+    beta: &[f32],
+    output_scale: f32,
+    out: &mut [i32],
+) -> Result<(), CalibrationError> {
+    check_scale("output_scale", output_scale)?;
+    check_finite("beta", beta)?;
     for (o, &b) in out.iter_mut().zip(beta) {
         *o = round_to_i32(f64::from(b) / f64::from(output_scale));
     }
+    Ok(())
 }
 
 /// A [`QLayerNorm1D`]'s `(output_multiplier, output_shift)`: [`quantize_multiplier`] of
@@ -36,16 +46,20 @@ pub fn build_layer_norm_output_params(output_scale: f32) -> Result<(i32, i32), C
     ))
 }
 
-/// A [`QLayerNorm1D`]'s `epsilon_q`: `round(epsilon / input_scale^2)`, at least 1 (also for
-/// a scale whose square is not positive), so a constant row never divides by zero, and at
-/// most `i32::MAX`.
+/// A [`QLayerNorm1D`]'s `epsilon_q`: `round(epsilon / input_scale^2)`, at least 1, so that a
+/// constant row never divides by zero, and at most `i32::MAX`.
+///
+/// An error for a scale that is not finite and above zero and for an `epsilon` that is not
+/// finite.
 #[doc(alias = "quantizeLayerNormEpsilon")]
-pub fn quantize_layer_norm_epsilon(epsilon: f32, input_scale: f32) -> i32 {
+pub fn quantize_layer_norm_epsilon(
+    epsilon: f32,
+    input_scale: f32,
+) -> Result<i32, CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    check_finite("epsilon", &[epsilon])?;
     let s2 = f64::from(input_scale) * f64::from(input_scale);
-    if s2 <= 0.0 {
-        return 1;
-    }
-    round_to_range(f64::from(epsilon) / s2, 1, i32::MAX)
+    Ok(round_to_range(f64::from(epsilon) / s2, 1, i32::MAX))
 }
 
 /// The fixed sinusoidal positional encoding of "Attention Is All You Need" for a

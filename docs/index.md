@@ -77,8 +77,8 @@ for _ in 0..20_000 {
     net.train(&[Q16_16::from_int(a ^ b)]);
 }
 
-net.feed_forward(&[Q16_16::from_int(1), Q16_16::from_int(0)]);
-assert!(net.learned_values()[0].to_f64() > 0.9);
+let [y] = net.feed_forward(&[Q16_16::from_int(1), Q16_16::from_int(0)]);
+assert!(y.to_f64() > 0.9);
 ```
 
 `f32` and `f64` work in place of `Q16_16`. The [API reference](https://docs.rs/tinymind)

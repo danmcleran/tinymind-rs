@@ -371,7 +371,9 @@ fn bridges<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
             qmin = rng.range(-128, 127);
             qmax = rng.range(-128, 127);
         }
-        let to_i8 = build_qvalue_to_affine_int_params::<Q>(s, zp, qmin, qmax).unwrap();
+        // The builder refuses `qmin` above `qmax`, which the bridge takes.
+        let mut to_i8 = build_qvalue_to_affine_int_params::<Q>(s, zp, -128, 127).unwrap();
+        (to_i8.qmin, to_i8.qmax) = (qmin, qmax);
         let mut qs = [Q::new(0); 256];
         if i % 2 == 0 {
             affine_to_qvalue_int_buffer(&all, &mut qs, &to_q);

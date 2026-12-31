@@ -47,6 +47,22 @@ pub fn build_sigmoid_lut(
 /// range.
 ///
 /// An error for a scale that is not finite and above zero.
+///
+/// ```
+/// use tinymind::int8::apply_lut;
+/// use tinymind::int8::calibration::{
+///     TANH_LUT_OUTPUT_SCALE, affine_params_asymmetric, build_tanh_lut, quantize,
+/// };
+///
+/// // The layer before the tanh gives sums from -4 to 4.
+/// let (scale, zero_point) = affine_params_asymmetric(-4.0, 4.0, -128, 127)?;
+/// let table = build_tanh_lut(scale, zero_point, TANH_LUT_OUTPUT_SCALE, 0)?;
+///
+/// // On the device: a sum of 1.0 as int8, and its tanh, 0.76, in steps of 1/128.
+/// let sum = quantize(1.0, scale, zero_point, -128, 127);
+/// assert_eq!(apply_lut(sum, &table), 98);
+/// # Ok::<(), tinymind::int8::calibration::CalibrationError>(())
+/// ```
 #[doc(alias = "buildQTanhLUT")]
 pub fn build_tanh_lut(
     input_scale: f32,

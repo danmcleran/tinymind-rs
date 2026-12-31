@@ -65,10 +65,10 @@ Cycles per digit on the boards, with tinymind (C++)'s benchmark digits:
 
 | Model | Cortex-M4F | Cortex-M0+ |
 |---|---:|---:|
-| int8 | 238,543 | 726,830 |
-| palettized | 294,722 | 795,126 |
-| 16x8 | 309,951 | 851,536 |
-| bound from its blob | 284,509 | |
+| int8 | 237,779 | 726,933 |
+| palettized | 294,702 | 795,002 |
+| 16x8 | 313,098 | 850,539 |
+| bound from its blob | 283,370 | |
 
 Binding the blob takes 78,734 cycles on the Cortex-M4F. [On-board results]({{ site.baseurl }}/benchmarks) has the other boards and the C++ figures.
 

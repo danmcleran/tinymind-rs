@@ -10,8 +10,8 @@
 use std::fmt::Write;
 
 use tinymind::{
-    Activation, InferencePerceptron, MultilayerPerceptron, Q8_8, Q16_16, Relu, Scalar, Sigmoid,
-    Tanh,
+    Activation, InferenceDense, InferencePerceptron, MultilayerPerceptron, Q8_8, Q16_16, Relu,
+    Scalar, Sigmoid, Tanh,
 };
 
 struct Lcg(u32);
@@ -48,12 +48,10 @@ fn run<V, H, O, const IN: usize, const HID: usize, const OUT: usize>(
         let hidden_weights: [[V; OUT]; HID] =
             core::array::from_fn(|_| core::array::from_fn(|_| from_raw(rng.next_raw(one))));
         let hidden_bias_weights: [V; OUT] = core::array::from_fn(|_| from_raw(rng.next_raw(one)));
-        let inference = InferencePerceptron::<V, H, O, IN, HID, OUT>::new(
-            input_weights,
-            input_bias_weights,
-            hidden_weights,
-            hidden_bias_weights,
-        );
+        let inference = InferencePerceptron::<V, H, O, IN, HID, OUT>::new((
+            InferenceDense::new(input_weights, input_bias_weights),
+            InferenceDense::new(hidden_weights, hidden_bias_weights),
+        ));
         let mut trainable = MultilayerPerceptron::<V, H, O, IN, HID, OUT>::new(|| V::ZERO);
         trainable.set_weights(&inference);
 

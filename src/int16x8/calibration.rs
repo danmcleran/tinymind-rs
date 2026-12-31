@@ -10,14 +10,14 @@
 //! [`CalibrationError`] for one that is not finite and above zero.
 
 use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer, Requantizer32};
-use crate::int8::calibration::{CalibrationError, check_scale, quantize_multiplier};
+use crate::int8::calibration::{CalibrationError, check_range, check_scale, quantize_multiplier};
 
 /// A [`Requantizer`] for `(input_scale * weight_scale) / output_scale`: the
 /// ratio in `f64` from the `f32` scales, as
 /// [`int8::calibration::build_requantizer`](crate::int8::calibration::build_requantizer)
 /// forms it. TFLite's int16 tensors have zero point 0 and the full range.
 ///
-/// An error for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero, and for `qmin > qmax`.
 ///
 /// ```
 /// use tinymind::int16x8::calibration::build_requantizer;
@@ -36,6 +36,7 @@ pub fn build_requantizer(
     check_scale("input_scale", input_scale)?;
     check_scale("weight_scale", weight_scale)?;
     check_scale("output_scale", output_scale)?;
+    check_range(qmin, qmax)?;
     let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output_scale);
     let (multiplier, shift) = quantize_multiplier(ratio);
     Ok(Requantizer {
@@ -52,7 +53,7 @@ pub fn build_requantizer(
 /// rescaled to twice the larger input scale, the ratios formed in `f64` from
 /// the `f32` scales.
 ///
-/// An error for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero, and for `qmin > qmax`.
 pub fn build_add(
     input_a: (f32, i16),
     input_b: (f32, i16),
@@ -63,6 +64,7 @@ pub fn build_add(
     check_scale("input_a scale", input_a.0)?;
     check_scale("input_b scale", input_b.0)?;
     check_scale("output scale", output.0)?;
+    check_range(qmin, qmax)?;
     const LEFT_SHIFT: i32 = 15;
     let (a_scale, b_scale) = (input_a.0, input_b.0);
     let max_in = if a_scale > b_scale { a_scale } else { b_scale };

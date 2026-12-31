@@ -99,9 +99,9 @@ One run of the int8 digit classifier (64-32-16-10) takes:
 
 | Board | tinymind-rs | tinymind (C++), without SIMD |
 |---|---:|---:|
-| STM32F411 | 14,616 cycles | 13,464 cycles |
-| STM32L031 | 36,066 cycles | 32,644 cycles |
-| STM32H753 | 5,719 cycles | 7,483 cycles |
+| STM32F411 | 14,167 cycles | 13,464 cycles |
+| STM32L031 | 36,521 cycles | 32,644 cycles |
+| STM32H753 | 5,891 cycles | 7,483 cycles |
 
 Neither side is always faster. It depends on the network and on the processor. tinymind (C++) also has a build that uses `SMLAD`, a Cortex-M4 and M7 instruction that does two multiplications at once, and that build is the faster one for most networks. Stable Rust has no direct access to the instruction. In some convolutions the compiler finds a use for it by itself.
 
@@ -112,19 +112,18 @@ Neither side is always faster. It depends on the network and on the processor. t
 tinymind (C++) can compile a network without the parts that train it. In Rust that is a separate type, `InferencePerceptron`, which holds only the weights. Its constructor is a `const fn`, so a trained network can be a `static`, which puts it in flash:
 
 ```rust
-use tinymind::{InferencePerceptron, Q8_8, Sigmoid, Tanh};
+use tinymind::{InferenceDense, InferencePerceptron, Q8_8, Sigmoid, Tanh};
 
 const fn q(x: i16) -> Q8_8 {
     Q8_8::from_int(x as i32)
 }
 
 // XOR by hand: hidden neuron 0 is OR, hidden neuron 1 is AND.
-static XOR: InferencePerceptron<Q8_8, Tanh, Sigmoid, 2, 2, 1> = InferencePerceptron::new(
-    [[q(4), q(4)], [q(4), q(4)]], // input -> hidden
-    [q(-2), q(-6)],               // input bias -> hidden
-    [[q(6)], [q(-6)]],            // hidden -> output
-    [q(-3)],                      // hidden bias -> output
-);
+static XOR: InferencePerceptron<Q8_8, Tanh, Sigmoid, 2, 2, 1> = InferencePerceptron::new((
+    // Weights, then biases: first of the hidden layer, then of the output layer.
+    InferenceDense::new([[q(4), q(4)], [q(4), q(4)]], [q(-2), q(-6)]),
+    InferenceDense::new([[q(6)], [q(-6)]], [q(-3)]),
+));
 
 fn main() {
     let [y] = XOR.feed_forward(&[q(1), q(0)]);
@@ -132,7 +131,7 @@ fn main() {
 }
 ```
 
-It is compared with the C++ network of the same kind, loaded with the same weights. In Q16.16, a 2-4-1 network takes 68 bytes, and the one that can train takes 384. The C++ network without training takes 156, because it also keeps some state for each neuron.
+It is compared with the C++ network of the same kind, loaded with the same weights. In Q16.16, a 2-4-1 network takes 68 bytes, and the one that can train takes 344. The C++ network without training takes 156, because it also keeps some state for each neuron.
 
 ## From PyTorch
 
