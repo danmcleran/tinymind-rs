@@ -30,6 +30,7 @@ fn status(result: &Result<weight_blob::WeightBlobHeader, WeightBlobError>) -> u8
         Err(WeightBlobError::BadPayloadSize) => 6,
         Err(WeightBlobError::BadPayloadCrc) => 7,
         Err(WeightBlobError::ParameterOutOfRange) => 8,
+        Err(error) => panic!("an error the C++ does not have: {error:?}"),
     }
 }
 
@@ -161,20 +162,79 @@ pub fn input(data: &[u8]) -> u64 {
     d.0
 }
 
+/// `out.len()` values from `offset`, `width` bytes apart, each through `read`. False if one is
+/// refused; its place in `out` keeps what it had. The C++ has these loops in the library.
+fn read_all<T>(
+    offset: usize,
+    width: usize,
+    out: &mut [T],
+    read: impl Fn(usize) -> Option<T>,
+) -> bool {
+    let mut ok = true;
+    for (k, v) in out.iter_mut().enumerate() {
+        match read(offset.wrapping_add(width * k)) {
+            Some(value) => *v = value,
+            None => ok = false,
+        }
+    }
+    ok
+}
+
+fn read_i32s(payload: &[i8], offset: usize, out: &mut [i32]) -> bool {
+    read_all(offset, 4, out, |at| {
+        weight_blob::read_i32(payload, at, i32::MIN, i32::MAX)
+    })
+}
+
+fn read_i16s(payload: &[i8], offset: usize, out: &mut [i16]) -> bool {
+    read_all(offset, 2, out, |at| {
+        weight_blob::i16_array::<1>(payload, at).map(|[v]| v)
+    })
+}
+
+fn read_u8s(payload: &[i8], offset: usize, out: &mut [u8]) -> bool {
+    read_all(offset, 1, out, |at| {
+        weight_blob::u8_array::<1>(payload, at).map(|[v]| v)
+    })
+}
+
+/// The C++ stores a requantizer whose values are out of range too, and the digest has it: the
+/// Rust gives none, so its bytes are read here.
+fn read_requantizers(payload: &[i8], offset: usize, out: &mut [Requantizer]) -> bool {
+    let ok = read_all(offset, 12, out, |at| {
+        weight_blob::read_requantizer(payload, at)
+    });
+    for (k, rq) in out.iter_mut().enumerate() {
+        let at = offset.wrapping_add(12 * k);
+        if weight_blob::read_requantizer(payload, at).is_none() {
+            if let Some(bytes) = span(payload, at, 11) {
+                *rq = Requantizer {
+                    multiplier: le32_at(bytes, 0) as i32,
+                    shift: le32_at(bytes, 4) as i32,
+                    zero_point: bytes[8],
+                    qmin: bytes[9],
+                    qmax: bytes[10],
+                };
+            }
+        }
+    }
+    ok
+}
+
 /// The shared part: one operation inside the payload.
 fn decode(payload: &[i8], op: Op, n: usize, d: &mut Digest) {
     let offset = op.offset;
     match op.kind {
         0 => {
             let mut out = [0i32; 16];
-            assert!(weight_blob::read_i32s(payload, offset, &mut out[..n]));
+            assert!(read_i32s(payload, offset, &mut out[..n]));
             for v in &out[..n] {
                 d.bytes(&v.to_le_bytes());
             }
         }
         1 => {
             let mut out = [0i16; 16];
-            assert!(weight_blob::read_i16s(payload, offset, &mut out[..n]));
+            assert!(read_i16s(payload, offset, &mut out[..n]));
             for &v in &out[..n] {
                 d.bytes(&i32::from(v).to_le_bytes());
             }
@@ -195,6 +255,7 @@ fn decode(payload: &[i8], op: Op, n: usize, d: &mut Digest) {
         },
         4 => d.bytes(
             &weight_blob::read_f32(payload, offset)
+                .expect("read_f32 refused bytes that exist")
                 .to_bits()
                 .to_le_bytes(),
         ),
@@ -206,7 +267,7 @@ fn decode(payload: &[i8], op: Op, n: usize, d: &mut Digest) {
                 qmin: 0,
                 qmax: 0,
             }; 8];
-            let ok = weight_blob::read_requantizers(payload, offset, &mut out[..n]);
+            let ok = read_requantizers(payload, offset, &mut out[..n]);
             d.bytes(&[u8::from(ok)]);
             for rq in &out[..n] {
                 d.bytes(&rq.multiplier.to_le_bytes());
@@ -248,7 +309,7 @@ fn check_decoders(payload: &[i8], offset: usize, op: Op) {
     let n16 = n.min(16);
 
     let mut i32s = [0i32; 16];
-    let ok = weight_blob::read_i32s(payload, offset, &mut i32s[..n16]);
+    let ok = read_i32s(payload, offset, &mut i32s[..n16]);
     match span(payload, offset, 4 * n16) {
         Some(bytes) => {
             assert!(ok, "read_i32s refused bytes that exist");
@@ -260,7 +321,7 @@ fn check_decoders(payload: &[i8], offset: usize, op: Op) {
     }
 
     let mut i16s = [0i16; 16];
-    let ok = weight_blob::read_i16s(payload, offset, &mut i16s[..n16]);
+    let ok = read_i16s(payload, offset, &mut i16s[..n16]);
     match span(payload, offset, 2 * n16) {
         Some(bytes) => {
             assert!(ok, "read_i16s refused bytes that exist");
@@ -285,14 +346,14 @@ fn check_decoders(payload: &[i8], offset: usize, op: Op) {
         "read_i8"
     );
     assert_eq!(
-        weight_blob::read_f32(payload, offset).to_bits(),
-        word.unwrap_or(0),
+        weight_blob::read_f32(payload, offset).map(f32::to_bits),
+        word,
         "read_f32"
     );
 
     let count = usize::from(op.count);
     let mut u8s = vec![0u8; count];
-    let ok = weight_blob::read_u8s(payload, offset, &mut u8s);
+    let ok = read_u8s(payload, offset, &mut u8s);
     match span(payload, offset, count) {
         Some(bytes) => {
             assert!(ok, "read_u8s refused bytes that exist");
@@ -309,7 +370,7 @@ fn check_decoders(payload: &[i8], offset: usize, op: Op) {
         qmin: 0,
         qmax: 0,
     }; 8];
-    let ok = weight_blob::read_requantizers(payload, offset, &mut rqs[..n9]);
+    let ok = read_requantizers(payload, offset, &mut rqs[..n9]);
     match span(payload, offset, requantizer_bytes(n9)) {
         Some(bytes) => {
             let mut valid = true;

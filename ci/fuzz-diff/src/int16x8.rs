@@ -18,9 +18,7 @@
 
 use crate::fuzz_harness::Digest;
 use crate::reader::{Mode, Reader};
-use tinymind::int8::{
-    QLstmSequence, QSoftmax as QSoftmax8, QSvdf, multiply_by_quantized_multiplier,
-};
+use tinymind::int8::{QLstmSequence, QSoftmax as QSoftmax8, QSvdf};
 use tinymind::int16x8::{
     LUT_SIZE, QAdd, QAvgPool2D, QConv2D, QConv2DPerChannel, QDense, QDensePerChannel,
     QDepthwiseConv2D, QGlobalAvgPool2D, QMaxPool2D, QSoftmax, Requantizer, Requantizer32, acc32,
@@ -568,14 +566,12 @@ fn lstm<const I: usize, const H: usize>(r: &mut Reader, mode: Mode, d: &mut Dige
 
 /// An SVDF state type and how the harness reads it.
 trait State: tinymind::int8::SvdfState + Default {
-    const WIDE: bool;
     fn read(r: &mut Reader) -> i32;
     fn narrow(v: i32) -> Self;
     fn widen(self) -> i16;
 }
 
 impl State for i16 {
-    const WIDE: bool = true;
     fn read(r: &mut Reader) -> i32 {
         i32::from(r.i16())
     }
@@ -588,7 +584,6 @@ impl State for i16 {
 }
 
 impl State for i8 {
-    const WIDE: bool = false;
     fn read(r: &mut Reader) -> i32 {
         i32::from(r.i8())
     }
