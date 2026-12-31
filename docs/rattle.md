@@ -27,7 +27,7 @@ This table says what kind of thing is proved in each area. [What is proved](http
 |---|---|
 | Fixed point | Q-format arithmetic and the square root, for any number of fractional bits. The results of `Tanh`, `Sigmoid` and the softmax's exponential |
 | Conversions (`int8::bridge`) | Between int8, Q formats and floating point, with the rounding |
-| Rescaling | The int8 and int16 requantizers, for any shift, with two roundings and with one |
+| Rescaling | The int8 and int16 requantizers, for any shift, in a crate built either way |
 | Settings (the two `calibration` modules) | Which operations give each setting, in which order and with which rounding, up to the whole int8 layer that `build_dense` makes. Which values the builders refuse |
 | Int8 layers | The outputs of dense, convolution, pooling, normalization, addition, embedding, softmax and other layers |
 | Int4 and palettized layers | Their outputs |

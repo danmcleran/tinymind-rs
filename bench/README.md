@@ -305,6 +305,10 @@ then differs from the expected one, which is for two roundings.
 | digits CNN, 16x8 | 313,098 / 309,516 | 156,118 / 157,060 | – |
 | MobileNetV3 | 1,235,755 / 1,178,355 | 645,883 / 601,110 | – |
 
+Both columns of a cell come from one session. Runs on the H753 vary a little, so a median
+here can differ slightly from the one measured earlier (156,118 and 156,080 for the 16x8
+CNN).
+
 ### Exactness
 
 | Check | F411 | L031 | H753 |

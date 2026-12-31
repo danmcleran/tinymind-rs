@@ -11,13 +11,13 @@
 /// ```
 ///
 /// (If that file has `rustflags` under `[target.<name>]`, add the two there: Cargo reads
-/// only one of the lists.) This is a compiler flag and not a Cargo feature because Cargo
+/// only one of the lists. A `RUSTFLAGS` environment variable replaces them all.) This is a compiler flag and not a Cargo feature because Cargo
 /// turns a feature on for everyone as soon as one dependency asks for it, and this one
 /// changes results.
 ///
 /// The two forms of [`multiply_by_quantized_multiplier`] differ by at most 1, and only
-/// for some values. Later layers can turn that into more: a softmax output of a model
-/// can move by several steps. Choose the form of the TensorFlow Lite Micro that your
+/// for some values. Later layers can turn that into more: in the example
+/// `tflite_digits_int8`, 568 of 17,970 outputs change, by up to 34 of 255 steps. Choose the form of the TensorFlow Lite Micro that your
 /// results have to equal, and keep the default if there is none. With the flag, a tie
 /// in a bilinear resize goes up instead of away from zero, and
 /// `calibration::build_softmax` limits its multiplier to `2^30 - 1`, as TensorFlow Lite
@@ -26,7 +26,10 @@
 /// A program that depends on the choice can check it when it compiles:
 ///
 /// ```
-/// const _: () = assert!(!tinymind::int8::SINGLE_ROUNDING, "built for two roundings");
+/// const _: () = assert!(
+///     !tinymind::int8::SINGLE_ROUNDING,
+///     "this program needs two roundings: build it without --cfg tinymind_single_rounding"
+/// );
 /// ```
 pub const SINGLE_ROUNDING: bool = cfg!(tinymind_single_rounding);
 

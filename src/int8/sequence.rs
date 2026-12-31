@@ -64,8 +64,8 @@ fn clamp16(v: i32) -> i32 {
 /// An int8 LSTM over a whole sequence, TensorFlow Lite's integer
 /// UNIDIRECTIONAL_SEQUENCE_LSTM: what TFLiteConverter writes for a Keras LSTM layer. Int8
 /// input, hidden state and output, int8 weights, `i32` biases, `i16` gates and cell state.
-/// It is TFLite Micro's integer kernel bit for bit (TFLite Micro built with double
-/// rounding, see the [`int8`](crate::int8#equivalence-with-tinymind-c) module), not the
+/// It is TFLite Micro's integer kernel bit for bit (TFLite Micro built to round
+/// the same way, see the [`int8`](crate::int8#equivalence-with-tinymind-c) module), not the
 /// table arithmetic of [`QLstmCell`](super::QLstmCell). One case differs: a gate's sum of
 /// products and bias that passes the `i32` range, which takes a bias close to 2^31, is held
 /// at the end of the range, where TFLite Micro's wraps.
@@ -281,8 +281,8 @@ pub(crate) fn add_zero_point(scaled: i32, zero_point: i8) -> i8 {
 /// benchmarks. Each call consumes one input frame and keeps a history of
 /// `MEMORY` values per filter in a caller-owned state, as TFLite Micro keeps
 /// its variable activation-state tensor between `Invoke()` calls. It is TFLite
-/// Micro's integer reference kernel bit for bit (TFLite Micro built with double
-/// rounding, see the [`int8`](crate::int8#equivalence-with-tinymind-c) module),
+/// Micro's integer reference kernel bit for bit (TFLite Micro built to round
+/// the same way, see the [`int8`](crate::int8#equivalence-with-tinymind-c) module),
 /// except where a value wraps there (below).
 ///
 /// `FILTERS` must be `UNITS * RANK` (a compile error otherwise). One call:
