@@ -11,7 +11,7 @@ Tests check the inputs that someone thought of. A proof covers all of them. [tin
 - **The whole copy is proved memory safe**, the parts of the standard library that it calls included. No input can make it read or write memory that it should not.
 - **99% of the functions, and every public one, have a proved contract on what they return or change**, for every input that the contract allows. That is 1,337 of the copy's 1,350 functions. The number does not say how much each contract says: some state everything about a result, a few only one property.
 - **Every layer's `forward` and every training step of a network or head is proved to return without a panic**, under [stated conditions](#what-the-proofs-do-not-say), such as sizes that fit a machine word. An overflow counts as a panic there.
-- **The work on the proofs found seventeen faults** that no test, fuzzer or comparison here had found. All are fixed, the last one in 0.9.0, which is not released yet.
+- **The work on the proofs found seventeen faults** that no test, fuzzer or comparison here had found. All are fixed, the last one in 0.9.0.
 
 > Rattle accepted almost all of the crate unchanged: the copy keeps more than 90% of its lines of code as they are. The proofs cover that adapted copy, compiled for x86-64 Linux, and not this crate as rustc compiles it for your target. [What the proofs do not say](#what-the-proofs-do-not-say) has the details.
 

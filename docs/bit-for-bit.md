@@ -16,7 +16,7 @@ The port has one rule that shapes everything else: **every ported part gives the
 
 ## What is in the crate
 
-As of 0.8.0:
+As of 0.9.0:
 
 - Fixed-point numbers, and networks that train on the device in fixed or floating point: feed-forward, LSTM, GRU and Elman.
 - Int8 layers as TensorFlow Lite quantizes them, from dense and convolution to attention. Dense and convolution layers also take int4 or palettized weights, or int16 activations.

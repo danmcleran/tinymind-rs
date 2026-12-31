@@ -29,20 +29,17 @@ Documentation and API reference: <https://danmcleran.github.io/tinymind-rs/>
 
 ```toml
 [dependencies]
-tinymind = "0.8.0"
+tinymind = "0.9.0"
 # On the host, to turn a network into int8, and for tanh, sigmoid, AdamFloat and RmsPropFloat in f32 and f64:
-# tinymind = { version = "0.8.0", features = ["std"] }
+# tinymind = { version = "0.9.0", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.8.0", features = ["libm"] }
+# tinymind = { version = "0.9.0", features = ["libm"] }
 ```
 
 The importers, the examples and the board project below are in this repository, not in
-the published crate: `git clone https://github.com/danmcleran/tinymind-rs`. What the
-importers write fits the crate of the same version.
-
-Until the next release, this page describes `master`, which is newer than the published
-crate. With a clone of it, use the crate from there too:
-`tinymind = { git = "https://github.com/danmcleran/tinymind-rs" }`.
+the published crate:
+`git clone --branch v0.9.0 https://github.com/danmcleran/tinymind-rs`. What the importers
+write fits the crate of the same version.
 
 ### Run a model from TensorFlow Lite
 
@@ -129,7 +126,7 @@ For version 0.8.0 and the few changes since:
 - **The work on the proofs found seventeen faults** that no test, fuzzer or
   comparison here had found.
   [Most need unusual sizes, settings or values, two do not](https://danmcleran.github.io/tinymind-rs/rattle#what-the-proofs-found).
-  All are fixed, the last one in 0.9.0, which is not released yet.
+  All are fixed, the last one in 0.9.0.
 - **99% of its functions, and every public one, have a proved contract on what
   they return or change**, for every input that the contract allows: the
   fixed-point arithmetic, the int8 and 16x8 layers, the builders that turn a
@@ -231,7 +228,7 @@ Run the examples from a clone of the repository, because some of their data
 files are not in the published crate:
 
 ```bash
-git clone https://github.com/danmcleran/tinymind-rs && cd tinymind-rs
+git clone --branch v0.9.0 https://github.com/danmcleran/tinymind-rs && cd tinymind-rs
 cargo run --release --example xor -- output                              # learn XOR in Q16.16
 cargo run --release --example iris -- output                             # train a small classifier
 cargo run --release --features std --example vibration_anomaly -- output # find faults in a vibration signal
