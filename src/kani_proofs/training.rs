@@ -1,7 +1,7 @@
 //! The training controls (`crate::training`).
 
 use crate::neuralnet::Connection;
-use crate::qformat::{Q8_8, Q16_16, Scalar};
+use crate::qformat::{Q8_8, Q16_16};
 use crate::training::{EarlyStopping, ScheduledSampling, StepDecay, decay_weights};
 
 /// Weight decay with lambda 0 leaves every weight as it is, for any

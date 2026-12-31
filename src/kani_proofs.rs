@@ -292,7 +292,7 @@ macro_rules! format_proofs {
             /// types.
             #[kani::proof]
             fn round_product_rounds_half_away() {
-                use crate::int8::train::sealed::TrainArith;
+                use crate::int8::train::values::sealed::TrainArith;
                 let (a, b) = (any(), any());
                 let p = i128::from(wide(a)) * i128::from(wide(b));
                 let n: i64 = kani::any();

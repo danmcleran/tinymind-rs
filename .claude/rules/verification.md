@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/kani_proofs.rs"
+  - "src/kani_proofs/**"
   - "ci/**"
   - "tests/qformat_oracle.rs"
   - "tests/sweeps/**"
@@ -56,7 +57,7 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   detect. `unsafe` is ruled out for good in the library (Dan, 2026-11-11;
   CLAUDE.md), SIMD intrinsics and `asm!` included; only unpublished FFI test
   tooling has it (`tests/glibc_rand.rs`, `ci/fuzz-diff`).
-- **Kani proofs** (`src/kani_proofs.rs`, `cfg(kani)` only; CI job `kani`, 53 to
+- **Kani proofs** (`src/kani_proofs/`, one file per module; `cfg(kani)` only; CI job `kani`, 53 to
   77 minutes on CI over 12 successful runs on 2026-12-13 (the harnesses' own verification times sum to 74 minutes, so the run is nearly
   all proving; slowest in PR #197's run: `fomo_decoder_never_panics` 344 s,
   `conv::pointwise_pairs_never_panic` 324 s, `int8::broadcast_never_panics`

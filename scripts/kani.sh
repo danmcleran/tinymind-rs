@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the Kani proofs (src/kani_proofs.rs), several at a time.
+# Run the Kani proofs (src/kani_proofs/), several at a time.
 #
 #   scripts/kani.sh               every proof
 #   scripts/kani.sh PART          one of PARTS below

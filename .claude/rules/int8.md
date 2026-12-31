@@ -118,6 +118,11 @@ Porting notes moved out of CLAUDE.md (2026-11-11). They load when a file under
 `paths:` is read. The Rust <- C++ map is the layout table in CLAUDE.md; add new
 hard-won detail here, and new files to `paths:`.
 
+**Files since 2026-12-31:** `src/int8.rs` is the module's page and its re-exports; its code is
+in `requantize.rs`, `dense.rs`, `activation.rs` and `softmax.rs`. `conv`, `calibration`,
+`anomaly`, `train` and `tta` are directories with one file per topic and their unit tests in
+`tests.rs`. The sections below name the files as they were; the code only moved.
+
 ## `src/int8.rs`
 
 C++ source: `cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qactivations.hpp`, `cpp/include/simd/simd_dispatch.hpp` (scalar dot)
@@ -2065,7 +2070,7 @@ tinymind's in `compare-with-cpp.sh`, and `detection_refusals` in
 
 Unusable scales are refused (2026-12-30, from the clean-slate review; no C++
 counterpart yet): every `build_` function that takes a scale returns `Option`, with
-`usable` / `check_scales` in `src/int8/calibration.rs` as the one rule (finite and
+`usable` / `check_scales` in `src/int8/calibration/scales.rs` as the one rule (finite and
 above zero); `affine_params_*` too. `RangeObserver` keeps a NaN for good (the C++
 drops a later one) and `per_channel_symmetric_scales` gives a NaN scale for a channel
 with one, so both reach a refusal. The `quantize*` functions still saturate. Five

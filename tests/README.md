@@ -615,7 +615,7 @@ The crate, `ci/fuzz-diff`, uses `unsafe` for the FFI only and is never published
 
 ## Proofs with Kani
 
-`src/kani_proofs.rs` holds properties that Kani checks for every input, not a sample. `scripts/kani.sh` runs them.
+`src/kani_proofs/` holds properties that Kani checks for every input, not a sample. `scripts/kani.sh` runs them.
 
 **These never panic:**
 
