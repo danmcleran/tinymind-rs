@@ -1,4 +1,5 @@
-//! Every optimizer learns, with its default settings.
+//! Every optimizer learns, with the settings its documentation gives, and the known
+//! exceptions stay as documented.
 //!
 //! The other suites compare training with tinymind (C++) bit for bit, which says
 //! nothing about a setting that is as poor in both libraries. Here a 2-12-2 network
@@ -7,7 +8,8 @@
 
 use tinymind::rand::GlibcRand;
 use tinymind::{
-    Activation, Adam, MultilayerPerceptron, Optimizer, Q16_16, RmsProp, Scalar, Sgd, Sigmoid, Tanh,
+    Activation, Adam, MultilayerPerceptron, Optimizer, Q8_8, Q16_16, RmsProp, Scalar, Sgd, Sigmoid,
+    Tanh,
 };
 #[cfg(any(feature = "std", feature = "libm"))]
 use tinymind::{AdamFloat, RmsPropFloat};
@@ -117,6 +119,18 @@ fn rmsprop_default_in_fixed_point() {
     let fixed = lowest(q16, RmsProp::<Q16_16>::default, 0.01);
     println!("RMSprop's default: Q16.16 {fixed}%");
     assert!(fixed < 70.0);
+}
+
+/// In Q8.8 plain SGD learns, and the optimizers that square a gradient do not: another
+/// known limit that the documentation states.
+#[test]
+fn q8_8_is_for_sgd() {
+    let q8 = |x: f64| Q8_8::from_raw((x * 256.0).round() as i16);
+    let sgd = lowest(q8, || Sgd, 0.1);
+    let adam = lowest(q8, Adam::<Q8_8>::default, 0.1);
+    let rmsprop = lowest(q8, RmsProp::<Q8_8>::default, 0.1);
+    println!("Q8.8: SGD {sgd}%, Adam {adam}%, RMSprop {rmsprop}%");
+    assert!(sgd > 88.0 && adam < 70.0 && rmsprop < 70.0);
 }
 
 #[cfg(any(feature = "std", feature = "libm"))]

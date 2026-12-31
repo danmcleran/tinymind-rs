@@ -618,12 +618,28 @@ static void builders()
         int8_t codes[8];
         float scales[2];
         quantizeInt4PerChannel(&w[0][0], 2, 4, codes, scales);
-        for (int k = 0; k < 8; ++k)
+        for (int c = 0; c < 2; ++c)
         {
-            h.addI(codes[k]);
+            // The Rust gives a channel with a NaN the scale NaN, and one whose
+            // scale is 0 in a float the scale 1.
+            float largest = 0.0f;
+            bool nan = false;
+            for (int k = 0; k < 4; ++k)
+            {
+                nan = nan || std::isnan(w[c][k]);
+                largest = std::fmax(largest, std::fabs(w[c][k]));
+            }
+            if (nan || (largest > 0.0f && largest / 7.0f == 0.0f))
+            {
+                h.refuse();
+                continue;
+            }
+            for (int k = 0; k < 4; ++k)
+            {
+                h.addI(codes[c * 4 + k]);
+            }
+            h.add(bits(scales[c]));
         }
-        h.add(bits(scales[0]));
-        h.add(bits(scales[1]));
     }
     print("int4", h);
 

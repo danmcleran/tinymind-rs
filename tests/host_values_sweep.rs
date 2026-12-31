@@ -548,11 +548,21 @@ fn builders(rng: &mut Rng, out: &mut String) {
             })
         });
         let (codes, scales) = quantize_int4_per_channel(&w);
-        for &c in codes.as_flattened() {
-            h.add_i(c);
-        }
-        for s in scales {
-            h.add(bits(s));
+        // tinymind (C++) leaves a NaN out, and divides by a scale that became 0.
+        for ((w, codes), scale) in w.iter().zip(codes).zip(scales) {
+            let largest = w.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+            if w.iter().any(|v| v.is_nan()) {
+                assert!(scale.is_nan());
+                h.refuse();
+            } else if largest > 0.0 && largest / 7.0 == 0.0 {
+                assert_eq!((codes, scale), ([0; 4], 1.0));
+                h.refuse();
+            } else {
+                for c in codes {
+                    h.add_i(c);
+                }
+                h.add(bits(scale));
+            }
         }
     }
     h.print(out, "int4");

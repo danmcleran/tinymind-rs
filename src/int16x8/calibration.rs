@@ -4,6 +4,9 @@
 //! Run these functions on the host and embed the results as constants. Their
 //! documentation names the tinymind (C++) counterparts. The float arithmetic follows the C++ step for step,
 //! so the tables match the C++ ones on the same platform.
+//!
+//! **Unusable values are refused**, as in [`int8::calibration`](crate::int8::calibration):
+//! a function that takes a scale returns `None` for one that is not finite and above zero.
 
 use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer, Requantizer32};
 use crate::int8::calibration::{check_scales, quantize_multiplier, usable};
@@ -12,6 +15,8 @@ use crate::int8::calibration::{check_scales, quantize_multiplier, usable};
 /// ratio in `f64` from the `f32` scales, as
 /// [`int8::calibration::build_requantizer`](crate::int8::calibration::build_requantizer)
 /// forms it. TFLite's int16 tensors have zero point 0 and the full range.
+///
+/// `None` for a scale that is not finite and above zero.
 ///
 /// ```
 /// use tinymind::int16x8::calibration::build_requantizer;
@@ -43,6 +48,8 @@ pub fn build_requantizer(
 /// `buildQAddParams` with TFLite's int16 left shift of 15): both inputs are
 /// rescaled to twice the larger input scale, the ratios formed in `f64` from
 /// the `f32` scales.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_add(
     input_a: (f32, i16),
     input_b: (f32, i16),
@@ -85,6 +92,8 @@ pub fn build_add(
 /// function at the knot `-32768 + 128 i`, less half the linear
 /// interpolation's error at the interval's midpoint, as TFLite's
 /// `LUTPopulateInt16` does, but with the samples exactly on the knots.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_lut(
     input_scale: f64,
     input_zero_point: i32,
@@ -114,6 +123,8 @@ pub fn build_lut(
 
 /// The int16 sigmoid table (C++ `buildQSigmoidLUT16`); an output scale of
 /// 2^-15 covers `(0, 1)`.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_sigmoid_lut(
     input_scale: f64,
     input_zero_point: i32,
@@ -126,6 +137,8 @@ pub fn build_sigmoid_lut(
 
 /// The int16 tanh table (C++ `buildQTanhLUT16`); an output scale of 2^-15
 /// covers `(-1, 1)`.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_tanh_lut(
     input_scale: f64,
     input_zero_point: i32,
@@ -292,6 +305,8 @@ fn sigmoid_int16_params(input_scale: f32, max_pot_shift: i32) -> (i32, i32) {
 /// prepares its int16 LOGISTIC (C++ `buildQSigmoidInt16Params`). Pass the
 /// tensor's `f32` scale.
 ///
+/// `None` for a scale that is not finite and above zero.
+///
 /// ```
 /// use tinymind::int16x8::calibration::build_sigmoid_int16_params;
 ///
@@ -306,6 +321,8 @@ pub fn build_sigmoid_int16_params(input_scale: f32) -> Option<(i32, i32)> {
 /// [`tanh_int16`](super::tanh_int16)'s `(multiplier, shift)` for an int16
 /// input of scale `input_scale` (zero point 0), as TFLite Micro prepares its
 /// int16 TANH (C++ `buildQTanhInt16Params`).
+///
+/// `None` for a scale that is not finite and above zero.
 ///
 /// ```
 /// use tinymind::int16x8::calibration::build_tanh_int16_params;
@@ -322,6 +339,8 @@ pub fn build_tanh_int16_params(input_scale: f32) -> Option<(i32, i32)> {
 /// `buildQSoftmaxInt16Params`): `input_scale * beta / (10 / 65535)`. Pass the
 /// `f32` scale and beta widened to `f64`, as TFLite does, to get its
 /// multiplier exactly.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_softmax(input_scale: f64, beta: f64) -> Option<QSoftmax> {
     if !usable(input_scale) || !usable(beta) {
         return None;

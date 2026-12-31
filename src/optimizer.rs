@@ -116,12 +116,13 @@ impl Default for Adam<crate::Q8_8> {
 /// tinymind (C++)'s defaults: decay 0.9 and epsilon 1e-8, each rounded to the
 /// format and kept above 0 (epsilon is then one LSB).
 ///
-/// **In fixed point, set a larger epsilon than the default.** Squares of small
-/// gradients round to zero there, and an epsilon of one LSB then lets a step grow
+/// **In Q16.16, set a larger epsilon than the default, and in Q8.8 use [`Sgd`].** Squares
+/// of small gradients round to zero in fixed point, and an epsilon of one LSB then lets a step grow
 /// far beyond the learning rate. On two small classification tasks, `Q16_16` networks
 /// with the default learned little or nothing at learning rates from 0.0003 to 0.03.
 /// With the epsilon of [`Adam`]'s default (0.039) and a learning rate of 0.01, they did
-/// as well as `f64` networks with `RmsPropFloat`:
+/// as well as `f64` networks with `RmsPropFloat`. In Q8.8, which has too few fractional
+/// bits for the squares, no epsilon that was tried helped.
 ///
 /// ```
 /// use tinymind::{Q16_16, RmsProp};

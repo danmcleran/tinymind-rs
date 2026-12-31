@@ -2045,5 +2045,9 @@ with one, so both reach a refusal. The `quantize*` functions still saturate. Fiv
 sweeps draw such scales on purpose: their C++ programs test the same rule and print
 `refused` (`Hash::refuse` in `host_values_sweep.cpp` counts them), so the goldens
 show the refusals are the only difference. A new builder that takes a scale needs a
-row in `unusable_scales_are_refused`. Eleven planted defects fail the unit tests;
+row in `unusable_scales_are_refused`. The rule
+is for `build_` functions; `quantize*` stay total, except that `quantize_int4_per_channel`
+also gives a channel with a NaN the scale NaN. A scale that underflows to 0 counts as a channel
+of zeros (1.0). The PyTorch importer stops at the first tensor that is not finite
+(`require_finite`). Eleven planted defects fail the unit tests;
 the sweep alone misses five of them (LSTM recurrent scales, the 16x8 ones, lost NaNs).

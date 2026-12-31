@@ -619,22 +619,32 @@ def run_float(layers: Sequence[Layer], x: np.ndarray) -> np.ndarray:
     return y
 
 
+def require_finite(values: object, what: str) -> None:
+    """Stop on a NaN or an infinity, which would make a scale meaningless. The observers
+    leave a NaN out."""
+    if not np.all(np.isfinite(np.asarray(values))):
+        raise ValueError(f"{what} has a NaN or an infinity")
+
+
 def calibrate(layers: Sequence[Layer], input_name: str, input_observer: object,
               dataset: Iterable[np.ndarray]) -> dict[str, tuple[float, int]]:
     """Stream `dataset` through the float model, observe ranges. Returns
     tensor_name -> (scale, zero_point)."""
     for x in dataset:
         x_f = x.astype(np.float32)
+        require_finite(x_f, f"the calibration data of '{input_name}'")
         input_observer.observe(x_f)
         per_sample: dict[str, np.ndarray] = {input_name: x_f}
         for layer in layers:
             if isinstance(layer, LSTM):
                 hs, cs = lstm_ref(layer, per_sample[layer.input_name])
+                require_finite([hs, cs], f"the output of layer '{layer.name}' on the calibration data")
                 layer.observer.observe(np.stack(hs))
                 layer.cell_observer.observe(np.stack(cs))
                 per_sample[layer.name] = hs[-1]
                 continue
             y = _float_step(layer, per_sample[layer.input_name])
+            require_finite(y, f"the output of layer '{layer.name}' on the calibration data")
             if not isinstance(layer, PASS_THROUGH):
                 layer.observer.observe(y)
             per_sample[layer.name] = y
@@ -671,6 +681,9 @@ def calibrate(layers: Sequence[Layer], input_name: str, input_observer: object,
 def quantize_weights(layers: Sequence[Layer], ranges: dict[str, tuple[float, int]]) -> None:
     """Symmetric per-tensor weight quantization. Mutates each Dense / Conv2D."""
     for layer in layers:
+        for field in ("weight", "weight_ih", "weight_hh", "bias"):
+            if getattr(layer, field, None) is not None:
+                require_finite(getattr(layer, field), f"the {field} of layer '{layer.name}'")
         if isinstance(layer, LSTM):
             # Symmetric per gate, input and recurrent weights separately.
             hid = layer.hidden_size

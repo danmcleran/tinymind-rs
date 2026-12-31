@@ -63,6 +63,6 @@ gaussian place 13 accepts 110000101111 470872b12426e5da
 gaussian place 14 accepts 000000100110 4c77a78e317f29f4
 gaussian place 15 accepts 111000101111 9aefedf89a97fdb2
 gaussian random accepted=2693 d2bc46720d6abe9a
-int4 09651f43cd1fdf78
+int4 6563972aec6c118e refused=95
 softmax_exp efe41ade96a8e075 refused=98
 lut16 5e7967ca1a75b5aa refused=156

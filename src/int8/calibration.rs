@@ -14,7 +14,8 @@
 //!
 //! **Unusable values are refused.** Every `build_` function that takes a scale returns
 //! `None` for one that is not finite and above zero, and so do the range functions for a
-//! NaN or an infinity. A scale is a constant of your model, so `expect` is usually the
+//! NaN or an infinity. The `quantize` functions, which run once per value, do not: a
+//! value past the ends of the integer becomes the nearest end, and a NaN 0. A scale is a constant of your model, so `expect` is usually the
 //! right way to unwrap the result: it stops on the host, not on the device.
 //!
 //! Each function names its tinymind (C++) counterpart. The float arithmetic follows the
@@ -153,6 +154,8 @@ pub fn build_requantizer(
 /// weight: for [`QConcat`](super::QConcat) inputs and anything else that
 /// copies values from one grid to another (C++ `buildRescaler`, which is
 /// `buildRequantizer` with a weight scale of 1).
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_rescaler(
     input_scale: f32,
     output_scale: f32,
@@ -174,6 +177,8 @@ pub fn build_rescaler(
 /// output_scale`, in `f64` from the `f32` scales (C++ `buildQMulRequantizer`;
 /// the same ratio as [`build_requantizer`] with the second input's scale as the
 /// weight scale).
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_mul_requantizer(
     input_a_scale: f32,
     input_b_scale: f32,
@@ -198,6 +203,8 @@ pub fn build_mul_requantizer(
 /// are formed in `f64` from the `f32` scales, as the C++ does. A zero point or
 /// bound that `i8` cannot hold becomes the nearest one it can; raise `qmin` to
 /// the output zero point to fuse a ReLU.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_add(
     input_a: (f32, i32),
     input_b: (f32, i32),
@@ -330,11 +337,18 @@ pub fn affine_params_asymmetric(fmin: f32, fmax: f32, qmin: i32, qmax: i32) -> O
     Some((scale, round_to_range(zp, qmin, qmax)))
 }
 
+/// `scale`, or 1.0 for a scale that is too small for an `f32` and became 0: every
+/// weight then quantizes to 0, as in a channel of zeros.
+fn above_zero(scale: f32) -> f32 {
+    if scale == 0.0 { 1.0 } else { scale }
+}
+
 /// One symmetric weight scale per output channel, `max |w| / qmax` over each
 /// channel's weights (C++ `computePerChannelSymmetricScales`), as TFLite
 /// quantizes depthwise and convolution weights. A channel of zeros, or a
-/// `qmax` of 0 or below, gets scale 1.0. A channel with a NaN gets the scale NaN,
-/// which the builders refuse; the C++ leaves the NaN out.
+/// `qmax` of 0 or below, gets scale 1.0, and so does a channel whose weights are too
+/// small for a scale above zero. A channel with a NaN gets the scale NaN, which the
+/// builders refuse; the C++ leaves the NaN out.
 pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
     weights: &[[f32; N]; C],
     qmax: i32,
@@ -353,7 +367,7 @@ pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
             }
         }
         if absmax != 0.0 && qmax > 0 {
-            *scale = absmax / qmax as f32;
+            *scale = above_zero(absmax / qmax as f32);
         }
     }
     scales
@@ -398,6 +412,8 @@ fn build_lut(
 
 /// Sigmoid lookup table, `1 / (1 + exp(-x))` (C++ `buildQSigmoidLUT`). An output
 /// grid of scale 1/256 and zero point -128 uses the full int8 range.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_sigmoid_lut(
     input_scale: f32,
     input_zero_point: i32,
@@ -416,6 +432,8 @@ pub fn build_sigmoid_lut(
 
 /// Tanh lookup table (C++ `buildQTanhLUT`). An output grid of scale 1/128 and
 /// zero point 0 uses the full int8 range.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_tanh_lut(
     input_scale: f32,
     input_zero_point: i32,
@@ -438,6 +456,8 @@ pub fn build_tanh_lut(
 /// `CalculateInputRadius`; C++ `buildQSoftmaxFixedPointParams`). With a scale
 /// so small that no difference of two logits matters (which TFLite Micro
 /// refuses), the multiplier is 0: every logit gets the same probability.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_softmax(input_scale: f64, beta: f64) -> Option<QSoftmax> {
     if !usable(input_scale) || !usable(beta) {
         return None;
@@ -554,6 +574,8 @@ fn gate_rescales<const G: usize>(
 /// Build a [`QLstmCell`]'s multipliers and shifts from its float scales (C++
 /// `buildQLSTMParams`). The ratios are formed in `f64` from the `f32` scales,
 /// as the C++ does.
+///
+/// `None` for a scale that is not finite and above zero.
 ///
 /// ```
 /// use tinymind::int8::calibration::{
@@ -707,6 +729,8 @@ pub struct GruParams {
 
 /// Build a [`QGruCell`]'s multipliers and shifts from its float scales (C++
 /// `buildQGRUParams`). Use the LUTs and biases as for [`build_lstm_params`].
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_gru_params(scales: &GruScales) -> Option<GruParams> {
     check_scales(&[
         scales.input_scale,
@@ -973,6 +997,9 @@ pub fn build_mel_filterbank<const N: usize, const BANDS: usize, const CAP: usize
             "at most 65535 bins (N / 2 + 1): the band tables are 16-bit"
         )
     };
+    if ![sample_rate, f_min, f_max].iter().all(|hz| hz.is_finite()) {
+        return None;
+    }
     let bins = N / 2 + 1;
     let weight = |m: usize, k: usize| {
         (mel_filter_weight(N, sample_rate, BANDS, f_min, f_max, m, k) * 65536.0).round() as i64
@@ -1359,7 +1386,9 @@ pub fn build_reconstruction_error<T: ReconstructionValue>(
 /// Symmetric per-channel int4 quantization of a `[C][N]` float matrix (C++
 /// `quantizeInt4PerChannel`): `scale_c = max_i |w[c][i]| / 7` (in `f32`) and
 /// `q = round(w / scale_c)` in `-7..=7`, the symmetric range (-8 is not
-/// used). A channel of zeros gets scale 1 and all-zero codes. Returns the
+/// used). A channel of zeros, or of weights too small for a scale above zero, gets
+/// scale 1 and all-zero codes. A channel with a NaN gets the scale NaN, which
+/// [`build_requantizer`] refuses; the C++ leaves the NaN out. Returns the
 /// codes (pack them with [`pack_int4`](super::pack_int4)) and the scales.
 ///
 /// ```
@@ -1382,7 +1411,11 @@ pub fn quantize_int4_per_channel<const C: usize, const N: usize>(
                 largest = a;
             }
         }
-        *scale = if largest > 0.0 { largest / 7.0 } else { 1.0 };
+        *scale = if w.iter().any(|v| v.is_nan()) {
+            f32::NAN
+        } else {
+            above_zero(largest / 7.0)
+        };
         for (q, &v) in row.iter_mut().zip(w) {
             // C `lround` on the double quotient, then the clamp to -7..=7.
             *q = (f64::from(v) / f64::from(*scale)).round().clamp(-7.0, 7.0) as i8;
@@ -1397,6 +1430,8 @@ pub fn quantize_int4_per_channel<const C: usize, const N: usize>(
 /// for the int8 value `k - 128` dequantized to `f32` as `v`, the quotient and
 /// `exp` in `f64`, as TFLite Micro decodes. `size_scale` is TFLite's
 /// `h_scale` or `w_scale`.
+///
+/// `None` for a scale that is not finite and above zero.
 ///
 /// ```
 /// use tinymind::int8::calibration::build_detection_half_size_table;
@@ -1421,6 +1456,8 @@ pub fn build_detection_half_size_table(
 /// `buildQDetectionCenterTable`): entry `k` is `v / center_scale` for the
 /// int8 value `k - 128` dequantized to `f32` as `v`, the quotient in `f64`.
 /// `center_scale` is TFLite's `y_scale` or `x_scale`.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_detection_center_table(
     box_scale: f32,
     box_zero_point: i32,
@@ -1483,6 +1520,9 @@ pub struct SsmParams<const C: usize> {
 /// [`quantize_multiplier`] with its sign. The state is stored in `i32` at
 /// `s_scale`; |a| < 1 keeps it bounded. `d` `None` leaves the skip out.
 ///
+/// Returns `None` for a scale that is not finite and above zero, or a coefficient that
+/// is not finite.
+///
 /// ```
 /// use tinymind::int8::calibration::build_ssm_params;
 ///
@@ -1531,6 +1571,8 @@ pub fn build_ssm_params<const C: usize>(
 /// coefficient is `wg * x_scale * 2^15` (applied to the input minus its zero
 /// point) and the bias `bg * 2^15` rounded half away from zero. Returns
 /// `(gate, gate_bias)`.
+///
+/// `None` for a scale that is not finite and above zero.
 ///
 /// ```
 /// use tinymind::int8::calibration::build_selective_gate_params;
@@ -1587,6 +1629,8 @@ pub fn quantize_layer_norm_beta(beta: &[f32], output_scale: f32, out: &mut [i32]
 /// `buildQLayerNormOutputParams`): [`quantize_multiplier`] of
 /// `1 / (2^28 * output_scale)`, which undoes the Q?.28 of the normalized value
 /// times `gamma`.
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_layer_norm_output_params(output_scale: f32) -> Option<(i32, i32)> {
     check_scales(&[output_scale])?;
     Some(quantize_multiplier(
@@ -1628,6 +1672,8 @@ pub fn sinusoidal_positional_table(seq_len: usize, dim: usize, out: &mut [f32]) 
 /// [`softmax_lut_index`](super::softmax_lut_index). Used by
 /// [`QAttentionSoftmax1D`](super::QAttentionSoftmax1D) and
 /// [`QCausalAttentionSoftmax1D`](super::QCausalAttentionSoftmax1D).
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_softmax_exp_lut(input_scale: f32) -> Option<[i32; super::SOFTMAX_EXP_LUT_SIZE]> {
     check_scales(&[input_scale])?;
     let scale = f64::from(1u32 << 30);
@@ -1724,6 +1770,8 @@ pub fn fold_batch_norm<const F: usize>(
 /// Parameters of the integer bridge from the int8 grid `(scale,
 /// zero_point)` into the Q format `Q` (C++ `buildAffineToQValueIntParams`):
 /// [`quantize_multiplier`] of `scale * 2^FRAC` (in `f64`).
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
     scale: f32,
     zero_point: i32,
@@ -1742,6 +1790,8 @@ pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
 /// grid `(scale, zero_point)` with outputs in `qmin..=qmax` (C++
 /// `buildQValueToAffineIntParams`): [`quantize_multiplier`] of `1 / (scale
 /// * 2^FRAC)` (in `f64`).
+///
+/// `None` for a scale that is not finite and above zero.
 pub fn build_qvalue_to_affine_int_params<Q: QFormat>(
     scale: f32,
     zero_point: i32,
@@ -1866,7 +1916,31 @@ mod tests {
             let [first, second] = per_channel_symmetric_scales(&[values, [1.27; 3]], 127);
             assert!(build_requantizer(0.5, first, 0.5, 0, -128, 127).is_none());
             assert!(build_requantizer(0.5, second, 0.5, 0, -128, 127).is_some());
+
+            let (codes, [first, second]) = quantize_int4_per_channel(&[values, [1.4; 3]]);
+            assert!(first.is_nan());
+            assert_eq!((codes[1], second), ([7; 3], 1.4 / 7.0));
         }
+        for hz in [
+            [f64::NAN, 20.0, 8000.0],
+            [16000.0, f64::NAN, 8000.0],
+            [16000.0, 20.0, f64::INFINITY],
+        ] {
+            assert!(build_mel_filterbank::<16, 2, 18>(hz[0], hz[1], hz[2]).is_none());
+        }
+        assert!(build_mel_filterbank::<16, 2, 18>(16000.0, 20.0, 8000.0).is_some());
+    }
+
+    /// Weights so small that their scale is 0 in an `f32` make a channel of zeros, not
+    /// a refused model.
+    #[test]
+    fn a_channel_of_tiny_weights_is_a_channel_of_zeros() {
+        let tiny = [f32::from_bits(1), 0.0];
+        let scales = per_channel_symmetric_scales(&[tiny, [1.27, 0.0]], 127);
+        assert_eq!(scales, [1.0, 1.27 / 127.0]);
+        assert_eq!(quantize(tiny[0], scales[0], 0, -127, 127), 0);
+        let (codes, scales) = quantize_int4_per_channel(&[tiny, [0.7, 0.0]]);
+        assert_eq!((codes, scales), ([[0, 0], [7, 0]], [1.0, 0.7 / 7.0]));
     }
 
     #[test]
