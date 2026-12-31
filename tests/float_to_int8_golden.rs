@@ -17,16 +17,29 @@ mod example;
 #[path = "../examples/common/float_to_int8_model.rs"]
 mod model;
 
-fn data() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("data")
+/// The directory of the digit images, or `None` in a copy of the published crate, which
+/// leaves them out (`exclude` in Cargo.toml). A git checkout must have them.
+fn data() -> Option<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let data = root.join("data");
+    if data.join("optdigits.tra").exists() {
+        return Some(data);
+    }
+    assert!(
+        !root.join(".git").exists(),
+        "data/optdigits.tra is missing from the checkout"
+    );
+    eprintln!("skipping: data/optdigits.* not in this copy of the crate");
+    None
 }
 
 #[test]
 fn output_is_the_committed_one() {
+    let Some(data) = data() else { return };
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("float_to_int8");
     fs::create_dir_all(&out).unwrap();
     let mut stdout = Vec::new();
-    example::run(&out, &data(), &mut stdout).unwrap();
+    example::run(&out, &data, &mut stdout).unwrap();
     assert_eq!(
         String::from_utf8(stdout).unwrap(),
         include_str!("golden/float_to_int8/stdout.txt")
@@ -38,7 +51,8 @@ fn output_is_the_committed_one() {
 
 #[test]
 fn the_written_module_runs() {
-    let images = fs::read_to_string(data().join("optdigits.tes")).unwrap();
+    let Some(data) = data() else { return };
+    let images = fs::read_to_string(data.join("optdigits.tes")).unwrap();
     let report = include_str!("golden/float_to_int8/float_to_int8.csv");
     let mut tested = 0;
     for (image, row) in images.lines().zip(report.lines().skip(1)) {
