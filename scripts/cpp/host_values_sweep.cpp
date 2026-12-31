@@ -89,18 +89,6 @@ static float wideReal()
     return static_cast<float>(range(-1000000, 1000000)) / 1000.0f;
 }
 
-// What the Rust builders accept as a scale; they refuse the others, so the
-// builders here are not asked about those either (Hash::refuse).
-static bool usable(const double scale)
-{
-    return scale > 0.0 && std::isfinite(scale);
-}
-
-static bool finite(const float (&values)[3])
-{
-    return std::isfinite(values[0]) && std::isfinite(values[1]) && std::isfinite(values[2]);
-}
-
 // A scale: half in (0, 2], half as wideReal() without its sign.
 static float wideScale()
 {
@@ -143,7 +131,7 @@ struct Hash
 {
     uint64_t h = 0xcbf29ce484222325ull;
     uint32_t refused = 0;
-    // A case that the Rust builder refuses: marked in the hash, and counted.
+    // A case that both libraries refuse: marked in the hash, and counted.
     void refuse()
     {
         add(0xDEADu);
@@ -224,7 +212,7 @@ static void grids()
         const float weight = wideScale();
         const float output = wideScale();
         const int32_t zp = range(-128, 127);
-        if (!usable(input) || !usable(weight) || !usable(output))
+        if (!isUsableScale(input) || !isUsableScale(weight) || !isUsableScale(output))
         {
             h.refuse();
             continue;
@@ -242,7 +230,9 @@ static void grids()
         const float lo = wideReal();
         const float hi = wideReal();
         const AffineParams p = computeAffineParamsAsymmetric(lo, hi, -128, 127);
-        if (!std::isfinite(lo) || !std::isfinite(hi) || !usable(p.scale))
+        // The Rust refuses every infinite bound; here one on the wrong side of 0
+        // becomes 0.
+        if (!std::isfinite(lo) || !std::isfinite(hi) || !isUsableScale(p.scale))
         {
             h.refuse();
             continue;
@@ -284,13 +274,12 @@ static void grids()
         const int32_t zpIn = range(-128, 127);
         const float output = wideScale();
         const int32_t zpOut = wideInt();
-        if (!usable(output))
+        int8_t lut[256];
+        if (!buildQSigmoidLUT(input, zpIn, output, zpOut, lut))
         {
             h.refuse();
             continue;
         }
-        int8_t lut[256];
-        buildQSigmoidLUT(input, zpIn, output, zpOut, lut);
         for (int k = 0; k < 256; ++k)
         {
             h.addI(lut[k]);
@@ -348,11 +337,10 @@ static void layers()
             h.addI(gamma[k]);
             h.addI(beta[k]);
         }
-        if (usable(scale))
+        int32_t m = 0;
+        int32_t s = 0;
+        if (buildQLayerNormOutputParams(scale, m, s))
         {
-            int32_t m = 0;
-            int32_t s = 0;
-            buildQLayerNormOutputParams(scale, m, s);
             h.addI(m);
             h.addI(s);
         }
@@ -380,11 +368,9 @@ static void layers()
         const float y = wideScale();
         int32_t m[4][3];
         int32_t sh[4][3];
-        if (usable(x) && usable(s) && usable(y) && finite(real[0]) && finite(real[1]) && finite(real[2]) &&
-            finite(real[3]))
+        if (buildQSSMParams(real[0], real[1], real[2], real[3], x, s, y, 3, m[0], sh[0], m[1], sh[1], m[2], sh[2],
+                            m[3], sh[3]))
         {
-            buildQSSMParams(real[0], real[1], real[2], real[3], x, s, y, 3, m[0], sh[0], m[1], sh[1], m[2], sh[2],
-                            m[3], sh[3]);
             for (int r = 0; r < 4; ++r)
             {
                 for (int k = 0; k < 3; ++k)
@@ -398,13 +384,12 @@ static void layers()
         {
             h.refuse();
         }
-        if (!usable(x) || !finite(real[0]) || !finite(real[1]))
+        int32_t bias[3];
+        if (!buildQSelectiveGateParams(real[0], real[1], x, 3, m[0], sh[0], bias))
         {
             h.refuse();
             continue;
         }
-        int32_t bias[3];
-        buildQSelectiveGateParams(real[0], real[1], x, 3, m[0], sh[0], bias);
         for (int k = 0; k < 3; ++k)
         {
             h.addI(m[0][k]);
@@ -427,20 +412,12 @@ static void layers()
         }
         const float input = wideScale();
         const float output = wideScale();
-        bool accepted = usable(input) && usable(output);
-        for (int k = 0; k < 3; ++k)
-        {
-            const float scale = real[0][k] / std::sqrt(real[3][k] + 0.001f);
-            const float offset = real[1][k] - scale * real[2][k];
-            accepted = accepted && std::isfinite(scale) && std::isfinite(offset);
-        }
-        if (!accepted)
+        QBatchNormChannelParams p[3];
+        if (!buildQBatchNormChannelParams(real[0], real[1], real[2], real[3], 0.001f, input, output, 3, p))
         {
             h.refuse();
             continue;
         }
-        QBatchNormChannelParams p[3];
-        buildQBatchNormChannelParams(real[0], real[1], real[2], real[3], 0.001f, input, output, 3, p);
         for (int k = 0; k < 3; ++k)
         {
             h.addI(p[k].multiplier);
@@ -493,7 +470,7 @@ static void formats(const char* name)
         h.addI(qValueToAffine<Q, int8_t>(v, scale, zp, -128, 127));
         const double wide = static_cast<double>(x) * static_cast<double>(scale);
         h.addI(static_cast<int32_t>(ValueConverter<double, Q>::convertToDestinationType(wide).getValue()));
-        if (!usable(scale))
+        if (!isUsableScale(scale))
         {
             h.refuse();
             continue;
@@ -620,20 +597,6 @@ static void builders()
         quantizeInt4PerChannel(&w[0][0], 2, 4, codes, scales);
         for (int c = 0; c < 2; ++c)
         {
-            // The Rust gives a channel with a NaN the scale NaN, and one whose
-            // scale is 0 in a float the scale 1.
-            float largest = 0.0f;
-            bool nan = false;
-            for (int k = 0; k < 4; ++k)
-            {
-                nan = nan || std::isnan(w[c][k]);
-                largest = std::fmax(largest, std::fabs(w[c][k]));
-            }
-            if (nan || (largest > 0.0f && largest / 7.0f == 0.0f))
-            {
-                h.refuse();
-                continue;
-            }
             for (int k = 0; k < 4; ++k)
             {
                 h.addI(codes[c * 4 + k]);
@@ -648,12 +611,11 @@ static void builders()
     {
         int32_t table[kQSoftmaxExpLUTSize];
         const float scale = wideReal();
-        if (!usable(scale))
+        if (!buildQSoftmaxExpLUT(scale, table))
         {
             h.refuse();
             continue;
         }
-        buildQSoftmaxExpLUT(scale, table);
         for (std::size_t k = 0; k < kQSoftmaxExpLUTSize; ++k)
         {
             h.addI(table[k]);
@@ -668,18 +630,71 @@ static void builders()
         const int32_t zp = range(-32768, 32767);
         const double output = static_cast<double>(wideReal());
         int16_t table[kQActivationLUT16Size];
-        if (!usable(input) || !usable(output))
+        if (!buildQLUT16(input, zp, output, same, table))
         {
             h.refuse();
             continue;
         }
-        buildQLUT16(input, zp, output, same, table);
         for (std::size_t k = 0; k < kQActivationLUT16Size; ++k)
         {
             h.addI(table[k]);
         }
     }
     print("lut16", h);
+}
+
+// Ranges and weight scales, with NaNs and values so small that a scale would be 0.
+static void ranges()
+{
+    Hash observed;
+    Hash symmetric;
+    Hash channels;
+    for (int i = 0; i < 4000; ++i)
+    {
+        float w[2][4];
+        for (int k = 0; k < 8; ++k)
+        {
+            const uint32_t kind = draw(8);
+            const float x = wideReal();
+            const float tiny = std::ldexp(static_cast<float>(range(-9, 9)), -149);
+            w[k / 4][k % 4] = (kind < 2) ? x : tiny;
+        }
+        const int32_t qmax = (draw(8) == 0) ? range(-1, 1) : 127;
+        RangeObserver range;
+        for (int k = 0; k < 4; ++k)
+        {
+            range.observe(w[0][k]);
+        }
+        observed.add(bits(range.min_value));
+        observed.add(bits(range.max_value));
+        const AffineParams asymmetric = computeAffineParamsAsymmetric(range.min_value, range.max_value, -128, 127);
+        const AffineParams centered = computeAffineParamsSymmetric(range.min_value, range.max_value, 127);
+        if (isUsableScale(asymmetric.scale))
+        {
+            observed.add(bits(asymmetric.scale));
+            observed.addI(asymmetric.zero_point);
+        }
+        else
+        {
+            observed.refuse();
+        }
+        if (isUsableScale(centered.scale))
+        {
+            symmetric.add(bits(centered.scale));
+            symmetric.addI(centered.zero_point);
+        }
+        else
+        {
+            symmetric.refuse();
+        }
+        float scales[2];
+        computePerChannelSymmetricScales(&w[0][0], 2, 4, qmax, scales);
+        channels.add(bits(scales[0]));
+        channels.add(bits(scales[1]));
+    }
+    print("observed_range", observed);
+    print("symmetric", symmetric);
+    print("channel_scales", channels);
 }
 
 int main()
@@ -692,5 +707,6 @@ int main()
     formats<QValue<1, 15, true> >("q1.15");
     formats<QValue<24, 8, true> >("q24.8");
     builders();
+    ranges();
     return 0;
 }

@@ -209,14 +209,11 @@ pub fn build_add(
     })
 }
 
-/// What the error of a range names when both of its ends are usable.
-const RANGE_SCALE: &str = "the range's scale";
-
 /// Symmetric affine parameters `(scale, 0)` covering `[fmin, fmax]`: the scale maps the
 /// larger magnitude to `qmax`. A range of zeros, or a `qmax` of 0 or below, gives scale
-/// 1.0.
+/// 1.0, and so does a range too narrow for a scale above zero.
 ///
-/// An error for a bound that is not finite, or a range too narrow for a scale above zero.
+/// An error for a bound that is not finite.
 #[doc(alias = "computeAffineParamsSymmetric")]
 pub fn affine_params_symmetric(
     fmin: f32,
@@ -231,9 +228,7 @@ pub fn affine_params_symmetric(
     if absmax == 0.0 || qmax <= 0 {
         return Ok((1.0, 0));
     }
-    let scale = absmax / qmax as f32;
-    check_scale(RANGE_SCALE, scale)?;
-    Ok((scale, 0))
+    Ok((above_zero(absmax / qmax as f32), 0))
 }
 
 /// The running minimum and maximum of the values it has observed, for fitting an
@@ -241,8 +236,7 @@ pub fn affine_params_symmetric(
 /// `[0, 0]`.
 ///
 /// One NaN among the values makes both ends NaN for good, so that
-/// [`affine_params_asymmetric`] and [`affine_params_symmetric`] refuse the range; the C++
-/// leaves out a NaN that is not the first value.
+/// [`affine_params_asymmetric`] and [`affine_params_symmetric`] refuse the range.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RangeObserver {
     /// Smallest value observed.
@@ -284,11 +278,11 @@ impl RangeObserver {
 }
 
 /// Asymmetric per-tensor affine parameters `(scale, zero_point)` that map the real range
-/// `[fmin, fmax]`, widened to include 0, onto `[qmin, qmax]`. An empty range gives
-/// `(1.0, qmin)`.
+/// `[fmin, fmax]`, widened to include 0, onto `[qmin, qmax]`. An empty range, or one too
+/// narrow for a scale above zero, gives `(1.0, qmin)`.
 ///
-/// An error for a bound that is not finite, for `qmax < qmin`, and for a range too
-/// narrow or too wide for a finite scale above zero.
+/// An error for a bound that is not finite, for `qmax < qmin`, and for a range too wide for
+/// a finite scale.
 ///
 /// ```
 /// use tinymind::int8::calibration::affine_params_asymmetric;
@@ -316,7 +310,10 @@ pub fn affine_params_asymmetric(
         return Err(CalibrationError::new("qmax", f64::from(qmax), must_be));
     }
     let scale = (fmax - fmin) / qrange;
-    check_scale(RANGE_SCALE, scale)?;
+    if scale == 0.0 {
+        return Ok((1.0, qmin));
+    }
+    check_scale("the range's scale", scale)?;
     let zp = f64::from(qmin) - f64::from(fmin) / f64::from(scale);
     Ok((scale, round_to_range(zp, qmin, qmax)))
 }
@@ -331,7 +328,7 @@ fn above_zero(scale: f32) -> f32 {
 /// weights, as TFLite quantizes depthwise and convolution weights. A channel of zeros, or a
 /// `qmax` of 0 or below, gets scale 1.0, and so does a channel whose weights are too small
 /// for a scale above zero. A channel with a NaN gets the scale NaN, which the builders
-/// refuse; the C++ leaves the NaN out.
+/// refuse.
 #[doc(alias = "computePerChannelSymmetricScales")]
 pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
     weights: &[[f32; N]; C],
@@ -339,14 +336,11 @@ pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
 ) -> [f32; C] {
     let mut scales = [1.0f32; C];
     for (scale, channel) in scales.iter_mut().zip(weights) {
-        if channel.iter().any(|v| v.is_nan()) {
-            *scale = f32::NAN;
-            continue;
-        }
         let mut absmax = 0.0f32;
         for &v in channel {
-            let a = if v < 0.0 { -v } else { v };
-            if a > absmax {
+            let a = v.abs();
+            // Once `absmax` is a NaN, no comparison replaces it.
+            if a > absmax || a.is_nan() {
                 absmax = a;
             }
         }
@@ -381,7 +375,7 @@ pub(super) fn saturate_round_to_i8(v: f32) -> i8 {
 /// `scale_c = max_i |w[c][i]| / 7` (in `f32`) and `q = round(w / scale_c)` in `-7..=7`, the
 /// symmetric range (-8 is not used). A channel of zeros, or of weights too small for a
 /// scale above zero, gets scale 1 and all-zero codes. A channel with a NaN gets the scale
-/// NaN, which [`build_requantizer`] refuses; the C++ leaves the NaN out. Returns the codes
+/// NaN, which [`build_requantizer`] refuses. Returns the codes
 /// (pack them with [`pack_int4`](crate::int8::pack_int4)) and the scales.
 ///
 /// ```
@@ -401,15 +395,12 @@ pub fn quantize_int4_per_channel<const C: usize, const N: usize>(
         let mut largest = 0.0f32;
         for &v in w {
             let a = v.abs();
-            if a > largest {
+            // Once `largest` is a NaN, no comparison replaces it.
+            if a > largest || a.is_nan() {
                 largest = a;
             }
         }
-        *scale = if w.iter().any(|v| v.is_nan()) {
-            f32::NAN
-        } else {
-            above_zero(largest / 7.0)
-        };
+        *scale = above_zero(largest / 7.0);
         for (q, &v) in row.iter_mut().zip(w) {
             // C `lround` on the double quotient, then the clamp to -7..=7.
             *q = (f64::from(v) / f64::from(*scale)).round().clamp(-7.0, 7.0) as i8;
