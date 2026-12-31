@@ -176,6 +176,29 @@ impl<const F: usize, const K: usize> QKMeansAnomaly<'_, F, K> {
 /// [`set_feature_weighting(false)`](Self::set_feature_weighting) before
 /// calibrating gives the plain Euclidean distance instead.
 ///
+/// Learn only from windows of a working sensor ([`QTimeStats`](crate::int8::QTimeStats) shows a
+/// check). A feature that barely moved while learning, as from a stuck sensor, gets a weight
+/// of up to 256, and normal values then score as anomalies once the sensor works again:
+///
+/// ```
+/// use tinymind::int8::QKMeansAnomalyTrainer;
+///
+/// let score = |stuck: bool| {
+///     let mut trainer = QKMeansAnomalyTrainer::<2, 1>::new();
+///     // The second feature should wobble like the first one.
+///     let sample = |i: i8| [i % 8, if stuck { i8::from(i % 32 == 0) } else { i / 8 }];
+///     for i in 0..64 {
+///         trainer.learn(&sample(i));
+///     }
+///     for i in 0..64 {
+///         trainer.calibrate(&sample(i));
+///     }
+///     trainer.model().score(&[4, 4])
+/// };
+/// assert!(score(false) < 512); // normal
+/// assert!(score(true) > 10 * 512);
+/// ```
+///
 /// [`model`](Self::model) then gives the [`QKMeansAnomaly`], borrowing this
 /// object. A cluster that no calibration sample reached is left out of the
 /// score. Passing the learning data several times through `learn` brings
