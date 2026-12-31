@@ -16,8 +16,23 @@ The `vibration_anomaly` example is a port of tinymind (C++)'s [vibration anomaly
 - **Learn** (120 s of normal running): an `int8::QKMeansAnomalyTrainer` with 8 clusters learns its centroids one frame at a time, by online k-means, and measures how much each feature varies within its cluster, which sets a weight per feature.
 - **Calibrate** (60 s): the trainer freezes the centroids and measures each cluster's radius.
 - **Threshold** (60 s): the largest score seen on normal running, times 1.25, becomes the alarm threshold.
-- **Test**: normal running, then three faults whose severity grows from nothing to full over 60 s each, with normal running between them: an outer-race bearing defect (impacts ringing a 900 Hz resonance), imbalance (the shaft-speed component grows to three times its normal size) and mechanical looseness (half-order and high-order harmonics).
-- For comparison, the same trainer with feature weighting off (a plain Euclidean distance) learns alongside, and two Gaussians with one component each are fitted on the host to the same learning frames: an `int8::QDiagGaussianAnomaly` (`calibration::build_diag_gaussian_anomaly`) and an `int8::QGaussianAnomaly` with a full covariance matrix (`calibration::build_gaussian_anomaly`). The features sum to about zero, since the frame's mean band is subtracted, so the covariance is nearly singular; a regularization of 0.01 LSB² on every variance keeps it invertible. All four detectors are thresholded the same way, and every score is integer arithmetic.
+- **Test**: normal running, then three faults whose severity grows from nothing to full over 60 s each, with normal running between them.
+
+The faults:
+
+- **outer-race bearing defect**: impacts that ring a 900 Hz resonance;
+- **imbalance**: the shaft-speed component grows to three times its normal size;
+- **mechanical looseness**: half-order and high-order harmonics.
+
+Three other detectors learn from the same frames, for comparison:
+
+| Detector | Where it learns |
+|---|---|
+| The same k-means with feature weighting off, a plain Euclidean distance | on the device |
+| Diagonal Gaussian: `int8::QDiagGaussianAnomaly` (`calibration::build_diag_gaussian_anomaly`) | on the host |
+| Full-covariance Gaussian: `int8::QGaussianAnomaly` (`calibration::build_gaussian_anomaly`) | on the host |
+
+Each Gaussian has one component. The features sum to about zero, since the frame's mean band is subtracted, so the covariance is nearly singular; a regularization of 0.01 LSB² on every variance keeps it invertible. All four detectors are thresholded the same way, and every score is integer arithmetic.
 
 ## Run it
 
@@ -37,7 +52,19 @@ The second argument is the machine's seed (default 11, as the C++ example's, whi
 
 ![Anomaly score over threshold through the test run, alarm rates per fault, and the severity at the first sustained alarm]({{ site.baseurl }}/assets/plots/vibration_anomaly.png)
 
-Learned from 2,998 frames, the weighted k-means raises false alarms on 0.17% of 3,000 normal frames. It flags the bearing defect on 92.9% of its frames (AUC 0.985) and sustains an alarm from 8% severity, imbalance on 69.0% (AUC 0.943) from 36%, and looseness on 84.5% (AUC 0.961) from 16%. The Euclidean k-means never alarms on imbalance (AUC 0.761): that fault changes a few low-frequency bands, and an unweighted distance over 32 features loses the change among bands that vary a lot in normal running. With the weights, a band that is normally steady counts for more when it moves. The diagonal Gaussian performs like the weighted k-means. The full-covariance Gaussian sees what both miss in imbalance: the fault moves bands that normally move together apart from each other, so it keeps 83.9% of those frames in alarm (AUC 0.965) and alarms from 17% severity, at a small cost on looseness (80.3%, AUC 0.957, from 22%) and with 0.10% false alarms. The on-device state is the 1,248-byte trainer and the 1,028-byte log-mel workspace.
+All four detectors learned from 2,998 frames. False alarms are over 3,000 normal frames. Each fault's columns give the share of its frames in alarm, the AUC, and the severity from which the alarm holds:
+
+| Detector | False alarms | Bearing defect | Imbalance | Looseness |
+|---|---:|---|---|---|
+| Weighted k-means | 0.17% | 92.9%, AUC 0.985, from 8% | 69.0%, AUC 0.943, from 36% | 84.5%, AUC 0.961, from 16% |
+| Euclidean k-means | 0.07% | 91.9%, AUC 0.985, from 10% | never, AUC 0.761 | 82.3%, AUC 0.958, from 21% |
+| Diagonal Gaussian | 0.13% | 92.7%, AUC 0.984, from 8% | 69.1%, AUC 0.946, from 36% | 85.5%, AUC 0.964, from 16% |
+| Full-covariance Gaussian | 0.10% | 91.5%, AUC 0.984, from 10% | 83.9%, AUC 0.965, from 17% | 80.3%, AUC 0.957, from 22% |
+
+- **Weights matter for imbalance.** That fault changes a few low-frequency bands, and an unweighted distance over 32 features loses the change among bands that vary a lot in normal running. With the weights, a band that is normally steady counts for more when it moves.
+- **Covariance helps more.** Imbalance moves bands apart that normally move together. Only the full covariance sees that, at a small cost on looseness.
+
+The on-device state is the 1,248-byte trainer and the 1,028-byte log-mel workspace.
 
 The [vibration fault example]({{ site.baseurl }}/vibration-faults) goes one step further: it tells which of the three faults a machine has, on machines it was not trained on.
 

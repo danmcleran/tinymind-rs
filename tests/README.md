@@ -470,8 +470,9 @@ Each suite runs an example and compares what it writes, stdout included, with th
   bridges against tinymind (C++)'s on real values that the integer they are
   converted to cannot hold: large values, infinities, NaNs, scales of 0 and
   zero points anywhere in the `i32` range. Each result is the nearest value
-  the integer holds. Where the builders here refuse a scale and tinymind (C++)'s do
-  not, both programs count the case as refused. It also checks which fits the two Gaussian anomaly builders
+  the integer holds. Both libraries refuse a scale that cannot be
+  used, and the programs count such cases. The range functions here also refuse an infinite
+  bound on the wrong side of zero, which tinymind (C++) takes as zero. It also checks which fits the two Gaussian anomaly builders
   refuse, with such values in every place of a fit.
 
 - `tests/stated_limits_sweep.rs` checks the layers against tinymind (C++)'s on
@@ -488,6 +489,13 @@ Each suite runs an example and compares what it writes, stdout included, with th
 ## Importers and tools
 
 `scripts/compare-with-cpp.sh` runs these.
+
+- The PyTorch importer (`tools/import_pytorch`): `scripts/compare/pytorch.sh`
+  sends the example models (two dense, three convolutional) through this importer
+  and tinymind (C++)'s and compares the outputs byte for byte. `test_parity.py`
+  compares the calibration and the quantized weights on more models. tinymind (C++)'s
+  importer takes no LSTM, so for the two LSTM models the C++ program builds every
+  integer parameter itself, with its own calibration functions.
 
 - The ONNX importer (`tools/import_onnx`): `scripts/compare-with-cpp.sh` runs
   its five example models (two residual networks with max, average and global

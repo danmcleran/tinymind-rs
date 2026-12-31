@@ -45,3 +45,11 @@ An example's page has `parent: <group title>` and a `nav_order` such as 30.09; t
 page lists no single example. `check-docs.sh` fails for a parent that no page with
 children has. The README's Rust blocks run as doctests (`Readme` in `src/lib.rs`); mark
 one that cannot compile `rust,ignore`.
+
+**Pages for readers, not for the record** (2026-12-31): a paragraph has at most about 500
+visible characters and a table cell about 150. A page says what a reader can do or rely on.
+The configurations of a test go in `tests/README.md`, the files behind a type in
+`docs/ported.md`, measurements in `docs/benchmarks.md`. An example's "How it is checked" is
+two to four sentences and a link to `docs/equivalence.md`. `docs/int8.md` has three child
+pages: `int8-network-layers.md`, `int8-weights.md` and `int8-signals.md`. When a claim about
+the Rattle proofs is shortened, it must claim less than before, never more.

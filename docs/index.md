@@ -106,9 +106,11 @@ tinymind-rs is a partial port of tinymind (C++). It is on [crates.io](https://cr
 | Area | What it covers |
 |---|---|
 | **Arithmetic** | Q16.16 and Q8.8 fixed point, wrapping or saturating; `f32` and `f64` |
-| **Networks and training** | Up to seven hidden layers; SGD with momentum, Adam or RMSprop; gradient clipping, weight decay, learning-rate schedule, early stopping. Inference-only networks that are just their weights |
+| **Networks** | Up to seven hidden layers, trained on the device; inference-only networks that are just their weights |
+| **Training** | SGD with momentum, Adam or RMSprop; gradient clipping, weight decay, learning-rate schedule, early stopping |
 | **Recurrent networks** | LSTM, GRU and Elman, trained on the device |
-| **Int8 inference** | The layers of TFLite's int8 model: dense, convolution, pooling, elementwise, softmax, resizing, LSTM, SVDF and more. Also GRU, state-space layers, layer and batch normalization, and bridges to the Q formats |
+| **Int8 inference** | The layers of TFLite's int8 model: dense, convolution, pooling, elementwise, softmax, resizing, LSTM, SVDF and more |
+| **More int8 layers** | GRU, state-space layers, layer and batch normalization, bridges to the Q formats |
 | **Transformers** | Int8 self-attention and cross-attention: linear or softmax, causal with a cache, multi-head |
 | **16x8 inference** | TFLite's scheme with int16 activations and int8 weights |
 | **Compact weights** | Int4, palettized (1 to 7 bits), and weight files bound at run time |

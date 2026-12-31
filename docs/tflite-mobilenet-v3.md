@@ -12,10 +12,18 @@ The `tflite_mobilenet_v3_int8` example is a port of tinymind (C++)'s [TFLite Mob
 ## How it works
 
 - The network keeps MobileNetV3's building blocks at the size of an 8x8 digit: a 3x3 stem with hard-swish; a stride-2 depthwise block with a squeeze-excite gate; an expansion block; a block with hard-swish, a 5x5 depthwise convolution, a second squeeze-excite gate and a residual add; then a 1x1 head, global average pooling, two dense layers and a softmax. Every convolution uses SAME padding.
-- A squeeze-excite gate averages the map over its pixels, runs two 1x1 convolutions and a hard-sigmoid, and multiplies the map, channel by channel, by the result. The converter writes Keras' hard-sigmoid as a convolution with a fused ReLU6 followed by a multiplication by the constant 1/6, and the gate as a multiplication of the `[H, W, C]` map by the `[1, 1, C]` gate. The importer turns them into a constant `QMulBroadcast` and a broadcast `QMulBroadcast`, hard-swish into a 256-entry table of TFLite Micro's integer kernel, and the three global poolings (MEAN) into TFLite Micro's integer mean.
+- A squeeze-excite gate averages the map over its pixels, runs two 1x1 convolutions and a hard-sigmoid, and multiplies the map, channel by channel, by the result.
+- The importer turns Keras' operations into this crate's layers, as the table below shows.
 - The model is the `.tflite` file tinymind (C++)'s example commits. `tools/import_tflite/example_mobilenet_v3.py` turns its 30 operators into a Rust module with the [TFLite importer]({{ site.baseurl }}/import#importing-a-tensorflow-lite-model), a port of tinymind (C++)'s.
 - The 30 layers share one 2,688-byte activation arena, planned by tinymind (C++)'s planner, against 15,380 bytes with a buffer per output; 2,688 bytes is the minimum, the bytes live while the busiest layer runs. The weights take 21,738 bytes. The arena form of the importer needs Rust 1.88.
 - For each of the 1,797 test digits, the program runs the model through `forward_with_hook`, compares all 10 outputs with TFLite Micro's (from the C++ example's `reference.hpp`), and its class with the label and with the float Keras model's class. The hook adds each squeeze-excite gate's output, dequantized, to that digit's sums.
+
+| In the network | In the `.tflite` file | In the Rust module |
+|---|---|---|
+| hard-sigmoid | a convolution with a fused ReLU6, then a multiplication by the constant 1/6 | the convolution and a constant `QMulBroadcast` |
+| squeeze-excite gate | the `[H, W, C]` map times the `[1, 1, C]` gate | a broadcast `QMulBroadcast` |
+| hard-swish | HARD_SWISH | a 256-entry table of TFLite Micro's integer kernel |
+| the three global poolings | MEAN | TFLite Micro's integer mean |
 
 ## Run it
 

@@ -36,8 +36,6 @@ All four cases are classified correctly: 0.047 for 0 XOR 0, 0.933 and 0.934 for 
 
 ## How it is checked
 
-- The example's stdout and both CSVs are byte-identical to the C++ example's.
-- A C++ program on tinymind (C++)'s `GruNeuralNetwork` (`scripts/cpp/rnn_sweep.cpp`, shared with the [Elman network]({{ site.baseurl }}/elman)) trains ten networks on short sequences with resets: Q16.16 and Q8.8, each with truncating and round-up multiplies, sigmoid or linear outputs, symmetric and asymmetric gradient clipping, Adam, and L2 weight decay with a step-decay learning-rate schedule. It hashes the outputs and every weight after every step; the Rust networks give the same hashes, on the host and on Cortex-M under QEMU. Four more GRU networks in `f32` and `f64` (SGD, Adam and RMSprop) are compared the same way.
-- Kani proves that two steps of a GRU network, with training and a reset, never panic for any weights, rates, clipping range, inputs and targets (Q8.8, plain and round-up). The Cortex-M panic gate builds five GRU configurations.
+The example's output and both CSV files are byte-identical to the C++ example's. Ten GRU networks, in Q16.16 and Q8.8, also train on short sequences beside tinymind (C++)'s `GruNeuralNetwork` and give the same outputs and weights after every step, on the host and on an emulated Cortex-M; four in `f32` and `f64` do the same on the host. Kani proves that a small Q8.8 GRU network never panics while it trains, whatever its weights, rates, inputs and targets. More: [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence).
 
 [Source on GitHub](https://github.com/danmcleran/tinymind-rs/blob/master/examples/gru_xor.rs)

@@ -47,13 +47,22 @@ The other parity plots: [encoder]({{ site.baseurl }}/assets/plots/transformer_en
 
 ## Generating tokens
 
-`tiny_generate_int8` is a decoder-only model over an 8-token vocabulary (width 8, feed-forward width 16) whose weights make it count: one-hot embeddings and a head that reads token `c - 1` into logit `c`. From a two-token prompt it generates 12 tokens, each step an embedding, a positional add, a layer norm, `QCausalAttention1D::step`, a residual add, a layer norm, the feed-forward network, a residual add and the head; the arg-max is fed back. The whole history lives in one 8 x 8 state. The int8 decode picks the same token as the float model at all 48 steps of the four prompts.
+`tiny_generate_int8` is a decoder-only model over an 8-token vocabulary (width 8, feed-forward width 16). Its weights make it count: the embeddings are one-hot, and the head reads token `c - 1` into logit `c`. From a two-token prompt it generates 12 tokens, feeding the arg-max back each time.
+
+One step runs:
+
+1. an embedding and a positional add;
+2. a layer norm, `QCausalAttention1D::step` and a residual add;
+3. a layer norm, the feed-forward network and a residual add;
+4. the head.
+
+The whole history lives in one 8 x 8 state. The int8 model picks the same token as the float model at all 48 steps of the four prompts.
 
 ![Each prompt's generated tokens, float against int8]({{ site.baseurl }}/assets/plots/tiny_generate_int8.png)
 
 ## How it is checked
 
 - Each example's three outputs (the report, the CSV and the golden dump) are byte-identical to the C++ example's, in `scripts/compare-with-cpp.sh` and in `tests/transformer_examples_golden.rs`.
-- The layers have their own sweeps against tinymind (C++): see [Int8 inference]({{ site.baseurl }}/int8), "How it is checked".
+- The layers have their own sweeps against tinymind (C++): see [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence).
 
 [Source on GitHub](https://github.com/danmcleran/tinymind-rs/tree/master/examples)

@@ -36,9 +36,7 @@ The Elman network gets all 599 held-out bits right (100%); the feed-forward netw
 
 ## How it is checked
 
-- The example's stdout and CSV are byte-identical to the C++ example's.
-- A C++ program on tinymind (C++)'s `ElmanNeuralNetwork` (`scripts/cpp/rnn_sweep.cpp`) trains ten networks on short sequences with resets: Q16.16 and Q8.8, each with truncating and round-up multiplies, tanh or ReLU hidden layers, sigmoid or linear outputs, symmetric and asymmetric gradient clipping, Adam, and L2 weight decay with a step-decay learning-rate schedule. It hashes the outputs and every weight after every step; the Rust networks give the same hashes, on the host and on Cortex-M under QEMU.
-- Kani proves that two steps of an Elman network, with training and a reset, never panic for any weights, rates, clipping range, inputs and targets (Q8.8, plain and round-up). The Cortex-M panic gate builds five Elman configurations.
+The example's output and CSV file are byte-identical to the C++ example's. Ten Elman networks, in Q16.16 and Q8.8, also train on short sequences beside tinymind (C++)'s `ElmanNeuralNetwork` and give the same outputs and weights after every step, on the host and on an emulated Cortex-M. Kani proves that a small Q8.8 Elman network never panics while it trains, whatever its weights, rates, inputs and targets. More: [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence).
 
 The [speaker recognition example]({{ site.baseurl }}/vowels) trains an Elman network in `f64` and deploys its weights in Q8.8.
 
