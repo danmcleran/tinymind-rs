@@ -6,11 +6,12 @@ nav_order: 5
 
 # Proved with Rattle
 
-Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. Rattle's compiler proves programs memory safe. On top of that, the project proves what the functions return or change. For version 0.9.0:
+Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. Rattle's compiler proves programs memory safe. On top of that, the project proves what the functions return or change. For version 0.9.1:
 
 - **The whole copy is proved memory safe**, the parts of the standard library that it calls included. No input can make it read or write memory that it should not.
-- **99% of the functions have a proved contract on what they return or change**, for every input that the contract allows. That is 1,303 of the copy's 1,321 functions, and every public one but `DenseParams::rust_source`, which writes text. The number does not say how much each contract says: some state everything about a result, a few only one property.
+- **99% of the functions have a proved contract on what they return or change**, for every input that the contract allows. That is 1,312 of the copy's 1,330 functions, and every public one but `DenseParams::rust_source`, which writes text. The number does not say how much each contract says: some state everything about a result, a few only one property.
 - **Every layer's `forward` and every training step of a network or head is proved to return without a panic**, under [stated conditions](#what-the-proofs-do-not-say), such as sizes that fit a machine word. An overflow counts as a panic there.
+- **Both ways of rounding are covered.** The copy is built and proved twice, once rounding twice, as by default, and once rounding once, as with [`--cfg tinymind_single_rounding`]({{ site.baseurl }}/import#which-tflite-micro-build).
 - **The work on the proofs found seventeen faults** that no test, fuzzer or comparison here had found. All are fixed, the last one in 0.9.0.
 
 > Rattle accepted almost all of the crate unchanged: the copy keeps more than 90% of its lines of code as they are. The proofs cover that adapted copy, compiled for x86-64 Linux, and not this crate as rustc compiles it for your target. [What the proofs do not say](#what-the-proofs-do-not-say) has the details.
@@ -26,7 +27,7 @@ This table says what kind of thing is proved in each area. [What is proved](http
 |---|---|
 | Fixed point | Q-format arithmetic and the square root, for any number of fractional bits. The results of `Tanh`, `Sigmoid` and the softmax's exponential |
 | Conversions (`int8::bridge`) | Between int8, Q formats and floating point, with the rounding |
-| Rescaling | The int8 and int16 requantizers, for any shift |
+| Rescaling | The int8 and int16 requantizers, for any shift, with two roundings and with one |
 | Settings (the two `calibration` modules) | Which operations give each setting, in which order and with which rounding, up to the whole int8 layer that `build_dense` makes. Which values the builders refuse |
 | Int8 layers | The outputs of dense, convolution, pooling, normalization, addition, embedding, softmax and other layers |
 | Int4 and palettized layers | Their outputs |
@@ -172,7 +173,7 @@ A proof shows that the code does what its contract says. It does not show that t
 
 ## What the proofs do not say
 
-- **They are of version 0.9.0**, whose code is that of the commit [`4097fed6`](https://github.com/danmcleran/tinymind-rs/commit/4097fed6). tinymind-rattle keeps them under the tag [`tinymind-rs-v0.9.0`](https://github.com/danmcleran/tinymind-rattle/tree/tinymind-rs-v0.9.0). They do not cover what changes after that, until the copy moves to a later version.
+- **They are of version 0.9.1**, whose code is that of the commit [`966b29fa`](https://github.com/danmcleran/tinymind-rs/commit/966b29fa). In tinymind-rattle they are in the commit [`60288c2`](https://github.com/danmcleran/tinymind-rattle/tree/60288c2). They do not cover what changes after that, until the copy moves to a later version.
 - **They cover a copy**, compiled by Rattle for x86-64 Linux and not by rustc for your target. [How the copy differs](#how-the-copy-differs) has the numbers.
 - **A panic is ruled out only as far as a contract says so.** A contract on what a function returns does not by itself say that the function never panics. [When a panic is ruled out](#when-a-panic-is-ruled-out) has the numbers.
 - **Some contracts state only part of a result.**
@@ -193,13 +194,13 @@ Some results have no proof yet:
 
 ### When a panic is ruled out
 
-The files with contracts hold 1,416 functions:
+The files with contracts hold 1,425 functions:
 
 | What is proved about panics | Functions |
 |---|---:|
-| Never panics, whatever the arguments | 637 |
+| Never panics, whatever the arguments | 644 |
 | Never panics if the operations of the types it is given don't, which is proved of those of the Q formats, `f32` and `f64` | 305 |
-| A condition is stated, or only that it doesn't panic | 374 |
+| A condition is stated, or only that it doesn't panic | 376 |
 | Nothing | 100 |
 
 The 100 are 95 declarations in traits, without code, three functions of `QNetwork` that call a function you pass to it, `DenseParams::rust_source`, and the conversion of a `CalibrationError` into an `io::Error`.

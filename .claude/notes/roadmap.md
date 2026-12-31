@@ -8,7 +8,7 @@ what to port next, and update it when a step is done.
 - **v29.5 (2026-12-31; `c429bd2`):** #478 (actions and new states of an experience), #479
   (ranges and rates that describe nothing) and #480 (a NaN with an empty integer range)
   ported, then #481 (2026-12-31, `6ea6bb5`, untagged: a lower limit on a feature's variance in
-  the k-means trainer). Then #482 (`57110c9`), one rounding as an option, ported (int8.md "One rounding or two"); its importer half, #483 (`8ebfa38`), too. #484 (`7545cd7`) only renames there; pinned, nothing to port.
+  the k-means trainer). Then #482 (`57110c9`), one rounding as an option, ported (int8.md "One rounding or two"); its importer half, #483 (`8ebfa38`), too. #484 (`7545cd7`) only renames there. All in v29.6 (`4d68a12`), the pin; nothing to port.
 - **After v29.4 (2026-12-30; `3c7bf92`):** #474 (pools refuse a map without rows or
   columns) ported; #472 (the error bound in `qLog2Q16`'s comment) was already right
   here since #330. The pool check refuses code that compiled, so the next release is

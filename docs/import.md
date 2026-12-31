@@ -6,7 +6,7 @@ nav_order: 4
 
 # Import a model
 
-Tools in the repository turn a trained model into one Rust file: weights as constants, and a `forward` function that computes with integers only and needs no heap. They are Python scripts, so they run on your computer, not on the device: `git clone --branch v0.9.0 https://github.com/danmcleran/tinymind-rs`. What they write fits the crate of the same version.
+Tools in the repository turn a trained model into one Rust file: weights as constants, and a `forward` function that computes with integers only and needs no heap. They are Python scripts, so they run on your computer, not on the device: `git clone --branch v0.9.1 https://github.com/danmcleran/tinymind-rs`. What they write fits the crate of the same version.
 
 | You have | Section | Python 3.10 or later with |
 |---|---|---|
@@ -95,7 +95,7 @@ TFLite Micro rescales a layer's sum by a multiplier and a shift. Until 2026-12-1
 
 This crate rounds twice by default, as tinymind (C++) does. "Equal to TFLite Micro's" on this site therefore means a TFLite Micro from before that change, or a later one built with `TFLITE_SINGLE_ROUNDING=0`. The last pip package that rounds twice is `tflite-micro==0.dev20261214014540`.
 
-**To match a TFLite Micro that rounds once,** compile your program with a flag, for example in its `.cargo/config.toml`:
+**To match a TFLite Micro that rounds once,** use version 0.9.1 or later and compile your program with a flag, for example in its `.cargo/config.toml`:
 
 ```toml
 [build]

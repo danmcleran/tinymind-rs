@@ -188,7 +188,7 @@ The other checks have commands of their own:
 
 ## An experiment with Rattle
 
-Separately from these checks, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds an adapted copy of this crate with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. The copy is of version 0.9.0, compiled for x86-64 Linux. More than 90% of its lines of code are unchanged.
+Separately from these checks, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds an adapted copy of this crate with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. The copy is of version 0.9.1, compiled for x86-64 Linux. More than 90% of its lines of code are unchanged.
 
 - The whole copy is proved memory safe.
 - 99% of its functions have a proved contract on what they return or change, for every input that the contract allows.

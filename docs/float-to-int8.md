@@ -9,7 +9,7 @@ nav_order: 3
 The `float_to_int8` example goes all the way with this crate alone: it trains a network in `f32`, turns it into an int8 network whose weights take a quarter of the memory, checks that nothing was lost, and writes the result as a Rust module for a microcontroller. If your model comes from PyTorch, ONNX or TensorFlow Lite, an [importer]({{ site.baseurl }}/import) does these steps for you.
 
 ```bash
-git clone --branch v0.9.0 https://github.com/danmcleran/tinymind-rs
+git clone --branch v0.9.1 https://github.com/danmcleran/tinymind-rs
 cd tinymind-rs
 cargo run --release --features std --example float_to_int8 -- output
 ```
