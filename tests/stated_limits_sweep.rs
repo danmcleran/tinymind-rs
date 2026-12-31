@@ -17,8 +17,8 @@ use std::fmt::Write as _;
 use tinymind::int8::bridge::{affine_quantize, qvalue_to_affine, qvalue_to_affine_int};
 use tinymind::int8::calibration::{
     build_band_edges_from_hz, build_fft_twiddles, build_log_spaced_band_edges,
-    build_mul_requantizer, build_qvalue_to_affine_int_params, build_requantizer, build_rescaler,
-    build_softmax, quantize,
+    build_mel_filterbank, build_mul_requantizer, build_qvalue_to_affine_int_params,
+    build_requantizer, build_rescaler, build_softmax, quantize,
 };
 use tinymind::int8::{
     QAdd, QAddBroadcast, QBandEnergies, QEmbedding, QLogMelSpectrogram, QMelWorkspace, QMfcc,
@@ -544,13 +544,42 @@ fn log_edges<const EDGES: usize>(rng: &mut Rng, cases: usize, out: &mut String) 
 }
 
 fn hz_edges<const N: usize>(out: &mut String) {
-    // The builder refuses edges that decrease and other rates: see its unit tests.
-    let inf = f64::INFINITY;
-    let hz = [-inf, -1.0, -0.0, 0.0, 1.0, 1.0, 65535.0, 1e300, inf];
-    let rates = [1.0, 262144.0, 1e-300, 1e300];
+    let (inf, nan) = (f64::INFINITY, f64::NAN);
+    let hz = [
+        [-inf, -1.0, -0.0, 0.0, 1.0, 1.0, 65535.0, 1e300, inf],
+        [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 6.5],
+        [1.0, 0.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+        [nan, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+        [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, nan],
+    ];
+    let rates = [
+        0.0, -0.0, 1.0, -1.0, 262144.0, 1e-300, 1e300, inf, -inf, nan,
+    ];
     for (r, rate) in rates.into_iter().enumerate() {
-        let edges = build_band_edges_from_hz::<N, 9>(rate, &hz).unwrap();
-        writeln!(out, "hz {N} rate={r} edges={},", list(&edges)).unwrap();
+        for (k, hz) in hz.iter().enumerate() {
+            let edges = build_band_edges_from_hz::<N, 9>(rate, hz)
+                .map_or("none".into(), |edges| list(&edges) + ",");
+            writeln!(out, "hz {N} rate={r} list={k} edges={edges}").unwrap();
+        }
+    }
+}
+
+/// The weights used for five mel bands, 0 where the arguments are refused.
+fn mel_limits(out: &mut String) {
+    let (inf, nan) = (f64::INFINITY, f64::NAN);
+    let values = [
+        0.0, -0.0, 20.0, -20.0, 4000.0, 8000.0, 16000.0, inf, -inf, nan,
+    ];
+    for (r, rate) in values.into_iter().enumerate() {
+        write!(out, "mel rate={r} used=").unwrap();
+        for low in values {
+            for high in values {
+                let used = build_mel_filterbank::<64, 5, 66>(rate, low, high)
+                    .map_or(0, |bank| bank.weights().len());
+                write!(out, "{used},").unwrap();
+            }
+        }
+        writeln!(out).unwrap();
     }
 }
 
@@ -638,6 +667,7 @@ fn stated_limits_sweep_matches_cpp() {
     log_edges::<34>(&mut rng, 60, &mut out);
     hz_edges::<64>(&mut out);
     hz_edges::<262144>(&mut out);
+    mel_limits(&mut out);
     most_bands(&mut rng, &mut out);
     sums16(&mut rng, 400, &mut out);
 

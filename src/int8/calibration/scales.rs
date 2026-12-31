@@ -354,7 +354,7 @@ pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
                 absmax = a;
             }
         }
-        if absmax != 0.0 && qmax > 0 {
+        if absmax.is_nan() || (absmax != 0.0 && qmax > 0) {
             *scale = above_zero(absmax / qmax as f32);
         }
     }

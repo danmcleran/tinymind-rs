@@ -359,6 +359,13 @@ fn impossible_ranges_are_refused() {
     assert_eq!(affine_params_symmetric(-1.0, 1.0, 0), Ok((1.0, 0)));
     assert!(per_channel_symmetric_scales(&[[1.0]], -1)[0].is_nan());
     assert_eq!(per_channel_symmetric_scales(&[[1.0]], 0), [1.0]);
+    // A NaN is refused, or kept, also where the scale would be 1 for any other value.
+    assert_eq!(asymmetric(f32::NAN, 1.0, 3, 3), Err("fmin"));
+    assert_eq!(
+        argument(affine_params_symmetric(0.0, f32::NAN, 0)),
+        Err("fmax")
+    );
+    assert!(per_channel_symmetric_scales(&[[f32::NAN]], 0)[0].is_nan());
 }
 
 #[test]

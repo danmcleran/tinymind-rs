@@ -517,13 +517,13 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
     }
 
     /// Learns from a step: updates the Q value of `experience.action` in
-    /// `experience.state` (unless the learning rate is 0 or the state is out of
+    /// `experience.state` (unless the learning rate is 0 or one of the two is out of
     /// range), whatever the learner's current state, and moves to
     /// `experience.new_state`. A new state that is not below `STATES` ends the episode: its
     /// value is 0, and the learner then has no current state.
     pub fn update_from_experience(&mut self, experience: &Experience<V>) {
         let learning_rate = self.learning_rate;
-        if learning_rate > V::ZERO && experience.state < STATES {
+        if learning_rate > V::ZERO && experience.state < STATES && experience.action < ACTIONS {
             let one_minus_learning_rate = V::ONE - learning_rate;
             let discount_factor = self.discount_factor;
             let old_q_value = self.q_values.q_value(experience.state, experience.action);
@@ -706,6 +706,7 @@ mod tests {
             assert_eq!(learner.q_value(0, 1), expected);
         }
     }
+
     /// Q values that count what the learner stores.
     struct Stored(usize);
 
@@ -719,9 +720,25 @@ mod tests {
         }
 
         fn set_q_value(&mut self, _state: usize, _action: usize, value: f32) {
-            // The reward alone: the new state is out of range, so its value is 0.
+            // The reward alone: the new state is out of range or the discount is 0.
             assert_eq!(value, 1.0);
             self.0 += 1;
+        }
+    }
+
+    #[test]
+    fn an_action_out_of_range_learns_nothing() {
+        let mut learner: QLearner<f32, Pair, 2, 2, Stored> =
+            QLearner::with_q_values(Pair { ends: false }, Stored(0), 1.0, 0.0, 0).unwrap();
+        for (action, stored) in [(1, 1), (2, 1), (99, 1), (0, 2)] {
+            learner.update_from_experience(&Experience {
+                state: 0,
+                action,
+                reward: 1.0,
+                new_state: 1,
+            });
+            assert_eq!(learner.state(), Some(1));
+            assert_eq!(learner.q_values().0, stored);
         }
     }
 

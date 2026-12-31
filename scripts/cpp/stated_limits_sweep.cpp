@@ -554,18 +554,47 @@ static void logEdges(const int cases)
 
 static void hzEdges(const std::size_t fft)
 {
-    // The Rust refuses edges that decrease and rates that are not finite and above 0.
     const double inf = std::numeric_limits<double>::infinity();
-    const double hz[9] = {-inf, -1.0, -0.0, 0.0, 1.0, 1.0, 65535.0, 1e300, inf};
-    const double rates[4] = {1.0, 262144.0, 1e-300, 1e300};
-    for (int r = 0; r < 4; ++r)
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double hz[5][9] = {{-inf, -1.0, -0.0, 0.0, 1.0, 1.0, 65535.0, 1e300, inf},
+                             {0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 6.5},
+                             {1.0, 0.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0},
+                             {nan, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0},
+                             {0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, nan}};
+    const double rates[10] = {0.0, -0.0, 1.0, -1.0, 262144.0, 1e-300, 1e300, inf, -inf, nan};
+    for (int r = 0; r < 10; ++r)
     {
-        uint16_t edges[9];
-        buildQBandEdgesFromHz(fft, rates[r], hz, 9, edges);
-        std::printf("hz %d rate=%d edges=", static_cast<int>(fft), r);
-        for (const uint16_t e : edges)
+        for (int k = 0; k < 5; ++k)
         {
-            std::printf("%u,", e);
+            uint16_t edges[9];
+            const bool built = buildQBandEdgesFromHz(fft, rates[r], hz[k], 9, edges);
+            std::printf("hz %d rate=%d list=%d edges=", static_cast<int>(fft), r, k);
+            for (std::size_t j = 0; built && (j < 9); ++j)
+            {
+                std::printf("%u,", edges[j]);
+            }
+            std::printf(built ? "\n" : "none\n");
+        }
+    }
+}
+
+// The weights used for five mel bands, 0 where the arguments are refused.
+static void melLimits()
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double values[10] = {0.0, -0.0, 20.0, -20.0, 4000.0, 8000.0, 16000.0, inf, -inf, nan};
+    for (int r = 0; r < 10; ++r)
+    {
+        std::printf("mel rate=%d used=", r);
+        for (const double low : values)
+        {
+            for (const double high : values)
+            {
+                uint16_t start[5], length[5], weights[66];
+                std::printf("%d,", static_cast<int>(buildQMelFilterbank(64, values[r], 5, low, high, start, length,
+                                                                        weights, 66)));
+            }
         }
         std::printf("\n");
     }
@@ -644,6 +673,7 @@ int main()
     logEdges<33>(60);
     hzEdges(64);
     hzEdges(262144);
+    melLimits();
     mostBands();
     sums16(400);
     return 0;

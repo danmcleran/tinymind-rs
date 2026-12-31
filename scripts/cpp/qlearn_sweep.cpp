@@ -370,6 +370,18 @@ static void randomEnv(const char* name, const int trials)
                 }
             }
         }
+        // States and actions that may be just past the last one.
+        for (int k = 0; k < 40; ++k)
+        {
+            typename Env::experience_t e;
+            e.state = static_cast<state_t>(draw(S + 2));
+            e.action = static_cast<action_t>(draw(A + 2));
+            e.reward = V(static_cast<int32_t>(draw(1000)) - 500);
+            e.newState = static_cast<state_t>(draw(S + 2));
+            q.updateFromExperience(e);
+            h = fnv(h, (q.getState() < S) ? q.getState() : 255u);
+            h = hashTable<V, S, A>(h, q);
+        }
         std::printf("%s %d lr=%d df=%d point=%u steps=%u hash=0x%08X\n", name, t, lr, df,
                     static_cast<unsigned>(point), steps, h);
     }
