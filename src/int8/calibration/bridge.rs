@@ -1,6 +1,7 @@
 //! Batch normalization and the bridges to and from the Q formats.
 
-use super::scales::{check_scales, quantize_multiplier, round_to_i32};
+use super::error::{CalibrationError, check_finite, check_scale};
+use super::scales::{quantize_multiplier, round_to_i32};
 use crate::int8::QBatchNormChannelParams;
 use crate::int8::bridge::{AffineToQValueIntParams, QValueToAffineIntParams};
 use crate::qformat::QFormat;
@@ -15,8 +16,10 @@ fn batch_norm_scale(gamma: f32, variance: f32, epsilon: f32) -> f32 {
 /// the float batch-norm constants (C++ `buildQBatchNormChannelParams`):
 /// channel `c`'s scale `s = gamma / sqrt(variance + epsilon)` (in `f32`),
 /// [`quantize_multiplier`] of `s * input_scale / output_scale` (in `f64`),
-/// and `bias_addend = round((beta - s * mean) / output_scale)`. `None` also for a
-/// channel whose scale or offset is not finite, as with a negative variance.
+/// and `bias_addend = round((beta - s * mean) / output_scale)`.
+///
+/// An error for a scale that is not finite and above zero, and for a channel whose `s` or
+/// offset is not finite, as with a negative variance.
 ///
 /// [`QBatchNorm1D`]: crate::int8::QBatchNorm1D
 /// [`QBatchNorm2D`]: crate::int8::QBatchNorm2D
@@ -28,24 +31,24 @@ pub fn build_batch_norm_params<const C: usize>(
     epsilon: f32,
     input_scale: f32,
     output_scale: f32,
-) -> Option<[QBatchNormChannelParams; C]> {
-    check_scales(&[input_scale, output_scale])?;
+) -> Result<[QBatchNormChannelParams; C], CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    check_scale("output_scale", output_scale)?;
     let mut params = [QBatchNormChannelParams::default(); C];
     for (c, out) in params.iter_mut().enumerate() {
         let scale = batch_norm_scale(gamma[c], variance[c], epsilon);
         let ratio = f64::from(scale) * f64::from(input_scale) / f64::from(output_scale);
         let (multiplier, shift) = quantize_multiplier(ratio);
         let offset = beta[c] - scale * mean[c];
-        if !scale.is_finite() || !offset.is_finite() {
-            return None;
-        }
+        check_finite("a channel's gamma / sqrt(variance + epsilon)", &[scale])?;
+        check_finite("a channel's offset", &[offset])?;
         *out = QBatchNormChannelParams {
             multiplier,
             shift,
             bias_addend: round_to_i32(f64::from(offset) / f64::from(output_scale)),
         };
     }
-    Some(params)
+    Ok(params)
 }
 
 /// Fold a batch norm into the convolution before it, in place (C++
@@ -85,15 +88,15 @@ pub fn fold_batch_norm<const F: usize>(
 /// zero_point)` into the Q format `Q` (C++ `buildAffineToQValueIntParams`):
 /// [`quantize_multiplier`] of `scale * 2^FRAC` (in `f64`).
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
     scale: f32,
     zero_point: i32,
-) -> Option<AffineToQValueIntParams> {
-    check_scales(&[scale])?;
+) -> Result<AffineToQValueIntParams, CalibrationError> {
+    check_scale("scale", scale)?;
     let frac = (1u64 << Q::FRAC) as f64;
     let (multiplier, shift) = quantize_multiplier(f64::from(scale) * frac);
-    Some(AffineToQValueIntParams {
+    Ok(AffineToQValueIntParams {
         multiplier,
         shift,
         zero_point,
@@ -105,17 +108,17 @@ pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
 /// `buildQValueToAffineIntParams`): [`quantize_multiplier`] of `1 / (scale
 /// * 2^FRAC)` (in `f64`).
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_qvalue_to_affine_int_params<Q: QFormat>(
     scale: f32,
     zero_point: i32,
     qmin: i32,
     qmax: i32,
-) -> Option<QValueToAffineIntParams> {
-    check_scales(&[scale])?;
+) -> Result<QValueToAffineIntParams, CalibrationError> {
+    check_scale("scale", scale)?;
     let frac = (1u64 << Q::FRAC) as f64;
     let (multiplier, shift) = quantize_multiplier(1.0 / (f64::from(scale) * frac));
-    Some(QValueToAffineIntParams {
+    Ok(QValueToAffineIntParams {
         multiplier,
         shift,
         zero_point,

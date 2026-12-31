@@ -1,5 +1,6 @@
 //! Tables of the FFTs, the mel filters and the frequency bands.
 
+use super::error::{CalibrationError, check_finite};
 #[cfg(doc)]
 use crate::int8::{QBandEnergies, QFft1D, QLogMelSpectrogram, QMfcc, bands_from_edges};
 
@@ -187,9 +188,10 @@ impl<const BANDS: usize, const CAP: usize> MelFilterbank<BANDS, CAP> {
 /// Build a [`QLogMelSpectrogram`]'s filter tables for an `N`-point FFT at
 /// `sample_rate` (C++ `buildQMelFilterbank`): `BANDS` triangular filters from
 /// `f_min` to `f_max` Hz ([`mel_filter_weight`]), each covering the bins whose
-/// rounded Q0.16 weight is nonzero. `None` if the weights need more than
-/// `CAP` entries (`2 * (N / 2 + 1)` always suffices: each bin lies in at most
-/// two bands).
+/// rounded Q0.16 weight is nonzero.
+///
+/// An error for a frequency that is not finite, or if the weights need more than `CAP`
+/// entries (`2 * (N / 2 + 1)` always suffices: each bin lies in at most two bands).
 ///
 /// The starts and lengths are 16-bit, so an FFT of more than 65,535 bins
 /// (`N / 2 + 1`) does not compile, as with [`QLogMelSpectrogram`] (the C++
@@ -214,16 +216,16 @@ pub fn build_mel_filterbank<const N: usize, const BANDS: usize, const CAP: usize
     sample_rate: f64,
     f_min: f64,
     f_max: f64,
-) -> Option<MelFilterbank<BANDS, CAP>> {
+) -> Result<MelFilterbank<BANDS, CAP>, CalibrationError> {
     const {
         assert!(
             N / 2 < 65535,
             "at most 65535 bins (N / 2 + 1): the band tables are 16-bit"
         )
     };
-    if ![sample_rate, f_min, f_max].iter().all(|hz| hz.is_finite()) {
-        return None;
-    }
+    check_finite("sample_rate", &[sample_rate])?;
+    check_finite("f_min", &[f_min])?;
+    check_finite("f_max", &[f_max])?;
     let bins = N / 2 + 1;
     let weight = |m: usize, k: usize| {
         (mel_filter_weight(N, sample_rate, BANDS, f_min, f_max, m, k) * 65536.0).round() as i64
@@ -247,7 +249,10 @@ pub fn build_mel_filterbank<const N: usize, const BANDS: usize, const CAP: usize
             continue;
         }
         let length = last - first + 1;
-        let slots = fb.weight_storage.get_mut(fb.len..fb.len + length)?;
+        let Some(slots) = fb.weight_storage.get_mut(fb.len..fb.len + length) else {
+            let must_be = "large enough for every weight";
+            return Err(CalibrationError::new("CAP", CAP as f64, must_be));
+        };
         for (slot, k) in slots.iter_mut().zip(first..=last) {
             *slot = weight(m, k).min(65535) as u16;
         }
@@ -255,7 +260,7 @@ pub fn build_mel_filterbank<const N: usize, const BANDS: usize, const CAP: usize
         fb.band_length[m] = length as u16;
         fb.len += length;
     }
-    Some(fb)
+    Ok(fb)
 }
 
 /// Orthonormal DCT-II matrix in Q1.15 for [`QMfcc`] (C++ `buildQDctMatrix`):
@@ -314,24 +319,34 @@ pub fn build_band_edges_from_hz<const N: usize, const EDGES: usize>(
 /// With `B = EDGES - 1` bands, edge `j` is
 /// `round(first_bin * (end_bin / first_bin)^(j / B))`, pushed up past the
 /// edge before it and then, from the top down, pulled below the edge after
-/// it. `None` if `first_bin` is 0 or there are fewer bins than bands (the C++
-/// returns `false`).
+/// it.
+///
+/// An error if `first_bin` is 0 or there are fewer bins than bands (the C++ returns
+/// `false`).
 ///
 /// ```
 /// use tinymind::int8::calibration::build_log_spaced_band_edges;
 ///
-/// assert_eq!(build_log_spaced_band_edges(1, 129), Some([1, 5, 26, 129]));
+/// assert_eq!(build_log_spaced_band_edges(1, 129), Ok([1, 5, 26, 129]));
 /// // Too few bins for three bands.
-/// assert_eq!(build_log_spaced_band_edges::<4>(1, 3), None);
+/// assert!(build_log_spaced_band_edges::<4>(1, 3).is_err());
 /// ```
 pub fn build_log_spaced_band_edges<const EDGES: usize>(
     first_bin: u16,
     end_bin: u16,
-) -> Option<[u16; EDGES]> {
+) -> Result<[u16; EDGES], CalibrationError> {
     const { assert!(EDGES >= 2, "at least one band") };
     let bands = EDGES - 1;
-    if first_bin == 0 || usize::from(end_bin.checked_sub(first_bin)?) < bands {
-        return None;
+    if first_bin == 0 {
+        return Err(CalibrationError::new("first_bin", 0.0, "above zero"));
+    }
+    if usize::from(end_bin.saturating_sub(first_bin)) < bands {
+        let must_be = "at least one bin per band past first_bin";
+        return Err(CalibrationError::new(
+            "end_bin",
+            f64::from(end_bin),
+            must_be,
+        ));
     }
     let low = f64::from(first_bin);
     let ratio = f64::from(end_bin) / low;
@@ -345,5 +360,5 @@ pub fn build_log_spaced_band_edges<const EDGES: usize>(
     for j in (1..bands).rev() {
         edges[j] = edges[j].min(edges[j + 1] - 1);
     }
-    Some(edges.map(|e| e as u16))
+    Ok(edges.map(|e| e as u16))
 }

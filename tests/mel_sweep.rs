@@ -33,14 +33,14 @@ impl mel::Calibrate for Host {
         f_min: f64,
         f_max: f64,
     ) -> Option<mel::Tables<N, BANDS, COEFFS, CAP>> {
-        let fb = build_mel_filterbank::<N, BANDS, CAP>(sample_rate, f_min, f_max)?;
+        let fb = build_mel_filterbank::<N, BANDS, CAP>(sample_rate, f_min, f_max).ok()?;
         Some(mel::Tables {
             window: build_hann_window::<N>(periodic),
             band_start: fb.band_start,
             band_length: fb.band_length,
             weights: fb.weight_storage,
             used: fb.len,
-            // The C++ reports 0 from a call with too little room; here that is None.
+            // The C++ reports 0 from a call with too little room; here that is an error.
             short: build_mel_filterbank::<N, BANDS, 1>(sample_rate, f_min, f_max)
                 .map_or(0, |f| f.len),
             dct: build_dct_matrix::<BANDS, COEFFS>(),

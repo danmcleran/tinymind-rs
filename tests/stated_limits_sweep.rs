@@ -272,7 +272,7 @@ fn softmax_scales(rng: &mut Rng, out: &mut String) {
             None => (1.0 + f64::from(rng.draw(8)) / 8.0) * 2f64.powi(c as i32 - 8 - 60),
         };
         let beta = if rng.draw(3) == 0 { 2.5 } else { 1.0 };
-        let Some(softmax) = build_softmax(scale, beta) else {
+        let Ok(softmax) = build_softmax(scale, beta) else {
             // The C++ program draws this case's logits all the same.
             if scale >= 0.0 || scale.is_nan() {
                 let unused = QSoftmax {

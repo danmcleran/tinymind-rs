@@ -308,11 +308,11 @@ fn valid(v: &[f32; 8]) -> bool {
     let at = |k: usize| f64::from(0.05f32 * (k as f32 - 128.0));
     let center = |scale: f32| {
         build_detection_center_table(0.05, 0, scale)
-            .unwrap_or_else(|| core::array::from_fn(|k| at(k) / f64::from(scale)))
+            .unwrap_or_else(|_| core::array::from_fn(|k| at(k) / f64::from(scale)))
     };
     let half_size = |scale: f32| {
         build_detection_half_size_table(0.05, 0, scale)
-            .unwrap_or_else(|| core::array::from_fn(|k| 0.5 * (at(k) / f64::from(scale)).exp()))
+            .unwrap_or_else(|_| core::array::from_fn(|k| 0.5 * (at(k) / f64::from(scale)).exp()))
     };
     let (y, x) = (center(v[4]), center(v[5]));
     let (h, w) = (half_size(v[6]), half_size(v[7]));

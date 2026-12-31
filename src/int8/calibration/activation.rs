@@ -1,6 +1,7 @@
 //! Activation tables and the softmax.
 
-use super::scales::{check_scales, offset_from, quantize_multiplier, saturate_round_to_i8, usable};
+use super::error::{CalibrationError, check_scale};
+use super::scales::{offset_from, quantize_multiplier, saturate_round_to_i8};
 use crate::int8::{LUT_SIZE, QSoftmax};
 
 /// A 256-entry lookup table for `f` from the input tensor's grid to the output
@@ -23,15 +24,16 @@ fn build_lut(
 /// Sigmoid lookup table, `1 / (1 + exp(-x))` (C++ `buildQSigmoidLUT`). An output
 /// grid of scale 1/256 and zero point -128 uses the full int8 range.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_sigmoid_lut(
     input_scale: f32,
     input_zero_point: i32,
     output_scale: f32,
     output_zero_point: i32,
-) -> Option<[i8; LUT_SIZE]> {
-    check_scales(&[input_scale, output_scale])?;
-    Some(build_lut(
+) -> Result<[i8; LUT_SIZE], CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    check_scale("output_scale", output_scale)?;
+    Ok(build_lut(
         input_scale,
         input_zero_point,
         output_scale,
@@ -43,15 +45,16 @@ pub fn build_sigmoid_lut(
 /// Tanh lookup table (C++ `buildQTanhLUT`). An output grid of scale 1/128 and
 /// zero point 0 uses the full int8 range.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_tanh_lut(
     input_scale: f32,
     input_zero_point: i32,
     output_scale: f32,
     output_zero_point: i32,
-) -> Option<[i8; LUT_SIZE]> {
-    check_scales(&[input_scale, output_scale])?;
-    Some(build_lut(
+) -> Result<[i8; LUT_SIZE], CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    check_scale("output_scale", output_scale)?;
+    Ok(build_lut(
         input_scale,
         input_zero_point,
         output_scale,
@@ -67,11 +70,10 @@ pub fn build_tanh_lut(
 /// so small that no difference of two logits matters (which TFLite Micro
 /// refuses), the multiplier is 0: every logit gets the same probability.
 ///
-/// `None` for a scale that is not finite and above zero.
-pub fn build_softmax(input_scale: f64, beta: f64) -> Option<QSoftmax> {
-    if !usable(input_scale) || !usable(beta) {
-        return None;
-    }
+/// An error for a scale that is not finite and above zero.
+pub fn build_softmax(input_scale: f64, beta: f64) -> Result<QSoftmax, CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    check_scale("beta", beta)?;
     const INPUT_INTEGER_BITS: i32 = 5;
     let max_real_multiplier = ((1i64 << 31) - 1) as f64;
     let mut real_multiplier = beta * input_scale * (1i64 << (31 - INPUT_INTEGER_BITS)) as f64;
@@ -94,7 +96,7 @@ pub fn build_softmax(input_scale: f64, beta: f64) -> Option<QSoftmax> {
     let max_input_rescaled = f64::from((1 << INPUT_INTEGER_BITS) - 1)
         * (1i64 << (31 - INPUT_INTEGER_BITS)) as f64
         / 2f64.powi(input_left_shift);
-    Some(QSoftmax {
+    Ok(QSoftmax {
         input_multiplier,
         input_left_shift,
         diff_min: (max_input_rescaled.floor() as i32).saturating_neg(),

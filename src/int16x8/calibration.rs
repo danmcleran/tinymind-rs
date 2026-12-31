@@ -6,17 +6,18 @@
 //! so the tables match the C++ ones on the same platform.
 //!
 //! **Unusable values are refused**, as in [`int8::calibration`](crate::int8::calibration):
-//! a function that takes a scale returns `None` for one that is not finite and above zero.
+//! a function that takes a scale returns a
+//! [`CalibrationError`] for one that is not finite and above zero.
 
 use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer, Requantizer32};
-use crate::int8::calibration::{check_scales, quantize_multiplier, usable};
+use crate::int8::calibration::{CalibrationError, check_scale, quantize_multiplier};
 
 /// A [`Requantizer`] for `(input_scale * weight_scale) / output_scale`: the
 /// ratio in `f64` from the `f32` scales, as
 /// [`int8::calibration::build_requantizer`](crate::int8::calibration::build_requantizer)
 /// forms it. TFLite's int16 tensors have zero point 0 and the full range.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 ///
 /// ```
 /// use tinymind::int16x8::calibration::build_requantizer;
@@ -31,11 +32,13 @@ pub fn build_requantizer(
     output_zero_point: i16,
     qmin: i16,
     qmax: i16,
-) -> Option<Requantizer> {
-    check_scales(&[input_scale, weight_scale, output_scale])?;
+) -> Result<Requantizer, CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    check_scale("weight_scale", weight_scale)?;
+    check_scale("output_scale", output_scale)?;
     let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output_scale);
     let (multiplier, shift) = quantize_multiplier(ratio);
-    Some(Requantizer {
+    Ok(Requantizer {
         multiplier,
         shift,
         zero_point: output_zero_point,
@@ -49,15 +52,17 @@ pub fn build_requantizer(
 /// rescaled to twice the larger input scale, the ratios formed in `f64` from
 /// the `f32` scales.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_add(
     input_a: (f32, i16),
     input_b: (f32, i16),
     output: (f32, i16),
     qmin: i16,
     qmax: i16,
-) -> Option<QAdd> {
-    check_scales(&[input_a.0, input_b.0, output.0])?;
+) -> Result<QAdd, CalibrationError> {
+    check_scale("input_a scale", input_a.0)?;
+    check_scale("input_b scale", input_b.0)?;
+    check_scale("output scale", output.0)?;
     const LEFT_SHIFT: i32 = 15;
     let (a_scale, b_scale) = (input_a.0, input_b.0);
     let max_in = if a_scale > b_scale { a_scale } else { b_scale };
@@ -68,7 +73,7 @@ pub fn build_add(
     let (input_a_multiplier, input_a_shift) = quantize_multiplier(real_a);
     let (input_b_multiplier, input_b_shift) = quantize_multiplier(real_b);
     let (multiplier, shift) = quantize_multiplier(real_out);
-    Some(QAdd {
+    Ok(QAdd {
         input_a_zero_point: input_a.1,
         input_b_zero_point: input_b.1,
         left_shift: LEFT_SHIFT,
@@ -93,20 +98,19 @@ pub fn build_add(
 /// interpolation's error at the interval's midpoint, as TFLite's
 /// `LUTPopulateInt16` does, but with the samples exactly on the knots.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_lut(
     input_scale: f64,
     input_zero_point: i32,
     output_scale: f64,
     transform: impl Fn(f64) -> f64,
-) -> Option<[i16; LUT_SIZE]> {
-    if !usable(input_scale) || !usable(output_scale) {
-        return None;
-    }
+) -> Result<[i16; LUT_SIZE], CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    check_scale("output_scale", output_scale)?;
     const STEPS: i32 = 512;
     let inv = 1.0 / output_scale;
     let knot = |i: i32| input_scale * (f64::from(-32768 + 128 * i) - f64::from(input_zero_point));
-    Some(core::array::from_fn(|i| {
+    Ok(core::array::from_fn(|i| {
         let i = i as i32;
         let x = knot(i);
         let sample = (transform(x) * inv).round();
@@ -124,12 +128,12 @@ pub fn build_lut(
 /// The int16 sigmoid table (C++ `buildQSigmoidLUT16`); an output scale of
 /// 2^-15 covers `(0, 1)`.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_sigmoid_lut(
     input_scale: f64,
     input_zero_point: i32,
     output_scale: f64,
-) -> Option<[i16; LUT_SIZE]> {
+) -> Result<[i16; LUT_SIZE], CalibrationError> {
     build_lut(input_scale, input_zero_point, output_scale, |x| {
         1.0 / (1.0 + (-x).exp())
     })
@@ -138,12 +142,12 @@ pub fn build_sigmoid_lut(
 /// The int16 tanh table (C++ `buildQTanhLUT16`); an output scale of 2^-15
 /// covers `(-1, 1)`.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 pub fn build_tanh_lut(
     input_scale: f64,
     input_zero_point: i32,
     output_scale: f64,
-) -> Option<[i16; LUT_SIZE]> {
+) -> Result<[i16; LUT_SIZE], CalibrationError> {
     build_lut(input_scale, input_zero_point, output_scale, f64::tanh)
 }
 
@@ -305,7 +309,7 @@ fn sigmoid_int16_params(input_scale: f32, max_pot_shift: i32) -> (i32, i32) {
 /// prepares its int16 LOGISTIC (C++ `buildQSigmoidInt16Params`). Pass the
 /// tensor's `f32` scale.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 ///
 /// ```
 /// use tinymind::int16x8::calibration::build_sigmoid_int16_params;
@@ -313,25 +317,25 @@ fn sigmoid_int16_params(input_scale: f32, max_pot_shift: i32) -> (i32, i32) {
 /// assert_eq!(build_sigmoid_int16_params(1.0 / 4096.0).unwrap(), (3, 0)); // exact
 /// assert_eq!(build_sigmoid_int16_params(1.0 / 2048.0).unwrap(), (24576, 12));
 /// ```
-pub fn build_sigmoid_int16_params(input_scale: f32) -> Option<(i32, i32)> {
-    check_scales(&[input_scale])?;
-    Some(sigmoid_int16_params(input_scale, 0))
+pub fn build_sigmoid_int16_params(input_scale: f32) -> Result<(i32, i32), CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    Ok(sigmoid_int16_params(input_scale, 0))
 }
 
 /// [`tanh_int16`](super::tanh_int16)'s `(multiplier, shift)` for an int16
 /// input of scale `input_scale` (zero point 0), as TFLite Micro prepares its
 /// int16 TANH (C++ `buildQTanhInt16Params`).
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 ///
 /// ```
 /// use tinymind::int16x8::calibration::build_tanh_int16_params;
 ///
 /// assert_eq!(build_tanh_int16_params(1.0 / 2048.0).unwrap(), (6, 0)); // exact for TANH
 /// ```
-pub fn build_tanh_int16_params(input_scale: f32) -> Option<(i32, i32)> {
-    check_scales(&[input_scale])?;
-    Some(sigmoid_int16_params(input_scale, 1))
+pub fn build_tanh_int16_params(input_scale: f32) -> Result<(i32, i32), CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    Ok(sigmoid_int16_params(input_scale, 1))
 }
 
 /// The [`QSoftmax`] for an int16 input of scale `input_scale` (zero point 0)
@@ -340,14 +344,13 @@ pub fn build_tanh_int16_params(input_scale: f32) -> Option<(i32, i32)> {
 /// `f32` scale and beta widened to `f64`, as TFLite does, to get its
 /// multiplier exactly.
 ///
-/// `None` for a scale that is not finite and above zero.
-pub fn build_softmax(input_scale: f64, beta: f64) -> Option<QSoftmax> {
-    if !usable(input_scale) || !usable(beta) {
-        return None;
-    }
+/// An error for a scale that is not finite and above zero.
+pub fn build_softmax(input_scale: f64, beta: f64) -> Result<QSoftmax, CalibrationError> {
+    check_scale("input_scale", input_scale)?;
+    check_scale("beta", beta)?;
     let (input_multiplier, input_shift) =
         quantize_multiplier(input_scale * beta / (10.0 / 65535.0));
-    Some(QSoftmax {
+    Ok(QSoftmax {
         input_multiplier,
         input_shift,
     })
@@ -365,15 +368,15 @@ mod tests {
                 let wide = |k: usize| f64::from(s(k));
                 let all = |scales: usize| bad >= scales || value == 0.5;
                 let requantizer = build_requantizer(s(0), s(1), s(2), 0, -32768, 32767);
-                assert_eq!(requantizer.is_some(), all(3));
+                assert_eq!(requantizer.is_ok(), all(3));
                 let add = build_add((s(0), 0), (s(1), 0), (s(2), 0), -32768, 32767);
-                assert_eq!(add.is_some(), all(3));
-                assert_eq!(build_lut(wide(0), 0, wide(1), |x| x).is_some(), all(2));
-                assert_eq!(build_sigmoid_lut(wide(0), 0, wide(1)).is_some(), all(2));
-                assert_eq!(build_tanh_lut(wide(0), 0, wide(1)).is_some(), all(2));
-                assert_eq!(build_softmax(wide(0), wide(1)).is_some(), all(2));
-                assert_eq!(build_sigmoid_int16_params(s(0)).is_some(), all(1));
-                assert_eq!(build_tanh_int16_params(s(0)).is_some(), all(1));
+                assert_eq!(add.is_ok(), all(3));
+                assert_eq!(build_lut(wide(0), 0, wide(1), |x| x).is_ok(), all(2));
+                assert_eq!(build_sigmoid_lut(wide(0), 0, wide(1)).is_ok(), all(2));
+                assert_eq!(build_tanh_lut(wide(0), 0, wide(1)).is_ok(), all(2));
+                assert_eq!(build_softmax(wide(0), wide(1)).is_ok(), all(2));
+                assert_eq!(build_sigmoid_int16_params(s(0)).is_ok(), all(1));
+                assert_eq!(build_tanh_int16_params(s(0)).is_ok(), all(1));
             }
         }
     }

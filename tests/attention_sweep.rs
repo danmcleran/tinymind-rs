@@ -756,7 +756,7 @@ fn builders(rng: &mut Rng, out: &mut String) {
             2 => rng.range(1, 100) as f32 / 10.0,
             _ => 0.0,
         };
-        let Some(lut) = build_softmax_exp_lut(scale) else {
+        let Ok(lut) = build_softmax_exp_lut(scale) else {
             writeln!(out, "exp_lut case={c} refused").unwrap();
             continue;
         };

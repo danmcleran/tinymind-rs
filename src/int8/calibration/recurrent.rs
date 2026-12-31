@@ -1,7 +1,8 @@
 //! The LSTM and GRU cells and the state-space layers.
 
 use super::activation::{SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE};
-use super::scales::{check_scales, quantize_multiplier, round_to_i32, signed_quantize_multiplier};
+use super::error::{CalibrationError, check_finite, check_scale, check_scales};
+use super::scales::{quantize_multiplier, round_to_i32, signed_quantize_multiplier};
 use crate::int8::{GruParams, LstmParams, Requantizer, SsmCoefficients};
 #[cfg(doc)]
 use crate::int8::{QGruCell, QLstmCell};
@@ -50,7 +51,7 @@ fn gate_rescales<const G: usize>(
 /// as the C++ does. The hidden state is rescaled to `hidden_zero_point` and held
 /// in `-128..=127`.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero.
 ///
 /// ```
 /// use tinymind::int8::calibration::{
@@ -102,15 +103,16 @@ fn gate_rescales<const G: usize>(
 /// }
 /// println!("h = {:?}", h.map(|v| f32::from(v) * scales.hidden_scale));
 /// ```
-pub fn build_lstm_params(scales: &LstmScales, hidden_zero_point: i8) -> Option<LstmParams> {
-    check_scales(&[
-        scales.input_scale,
-        scales.hidden_scale,
-        scales.cell_scale,
-        scales.lut_input_scale,
-    ])?;
-    check_scales(&scales.input_weight_scales)?;
-    check_scales(&scales.recurrent_weight_scales)?;
+pub fn build_lstm_params(
+    scales: &LstmScales,
+    hidden_zero_point: i8,
+) -> Result<LstmParams, CalibrationError> {
+    check_scale("input_scale", scales.input_scale)?;
+    check_scale("hidden_scale", scales.hidden_scale)?;
+    check_scale("cell_scale", scales.cell_scale)?;
+    check_scale("lut_input_scale", scales.lut_input_scale)?;
+    check_scales("input_weight_scales", &scales.input_weight_scales)?;
+    check_scales("recurrent_weight_scales", &scales.recurrent_weight_scales)?;
     let (in_m, in_s, rec_m, rec_s) = gate_rescales(
         scales.input_scale,
         scales.hidden_scale,
@@ -127,7 +129,7 @@ pub fn build_lstm_params(scales: &LstmScales, hidden_zero_point: i8) -> Option<L
     let (cell_to_tanh_multiplier, cell_to_tanh_shift) =
         quantize_multiplier(c / f64::from(scales.lut_input_scale));
     let (output_multiplier, output_shift) = quantize_multiplier(sig * tanh / h);
-    Some(LstmParams {
+    Ok(LstmParams {
         input_to_lut_multiplier: in_m,
         input_to_lut_shift: in_s,
         recurrent_to_lut_multiplier: rec_m,
@@ -167,15 +169,13 @@ pub struct GruScales {
 /// Build a [`QGruCell`]'s multipliers and shifts from its float scales (C++
 /// `buildQGRUParams`). Use the LUTs and biases as for [`build_lstm_params`].
 ///
-/// `None` for a scale that is not finite and above zero.
-pub fn build_gru_params(scales: &GruScales) -> Option<GruParams> {
-    check_scales(&[
-        scales.input_scale,
-        scales.hidden_scale,
-        scales.lut_input_scale,
-    ])?;
-    check_scales(&scales.input_weight_scales)?;
-    check_scales(&scales.recurrent_weight_scales)?;
+/// An error for a scale that is not finite and above zero.
+pub fn build_gru_params(scales: &GruScales) -> Result<GruParams, CalibrationError> {
+    check_scale("input_scale", scales.input_scale)?;
+    check_scale("hidden_scale", scales.hidden_scale)?;
+    check_scale("lut_input_scale", scales.lut_input_scale)?;
+    check_scales("input_weight_scales", &scales.input_weight_scales)?;
+    check_scales("recurrent_weight_scales", &scales.recurrent_weight_scales)?;
     let (in_m, in_s, rec_m, rec_s) = gate_rescales(
         scales.input_scale,
         scales.hidden_scale,
@@ -190,7 +190,7 @@ pub fn build_gru_params(scales: &GruScales) -> Option<GruParams> {
     let (one_minus_z_times_n_multiplier, one_minus_z_times_n_shift) =
         quantize_multiplier(sig * tanh / h);
     let (z_times_h_multiplier, z_times_h_shift) = quantize_multiplier(sig);
-    Some(GruParams {
+    Ok(GruParams {
         input_to_lut_multiplier: in_m,
         input_to_lut_shift: in_s,
         recurrent_to_lut_multiplier: rec_m,
@@ -239,7 +239,7 @@ pub struct SsmParams<const C: usize> {
 /// [`quantize_multiplier`] with its sign. The state is stored in `i32` at
 /// `s_scale`; |a| < 1 keeps it bounded. `d` `None` leaves the skip out.
 ///
-/// Returns `None` for a scale that is not finite and above zero, or a coefficient that
+/// An error for a scale that is not finite and above zero, or a coefficient that
 /// is not finite.
 ///
 /// ```
@@ -258,11 +258,15 @@ pub fn build_ssm_params<const C: usize>(
     x_scale: f32,
     s_scale: f32,
     y_scale: f32,
-) -> Option<SsmParams<C>> {
-    check_scales(&[x_scale, s_scale, y_scale])?;
-    let finite = |real: &[f32; C]| real.iter().all(|r| r.is_finite());
-    if !(finite(a) && finite(b) && finite(c) && d.is_none_or(finite)) {
-        return None;
+) -> Result<SsmParams<C>, CalibrationError> {
+    check_scale("x_scale", x_scale)?;
+    check_scale("s_scale", s_scale)?;
+    check_scale("y_scale", y_scale)?;
+    check_finite("a", a)?;
+    check_finite("b", b)?;
+    check_finite("c", c)?;
+    if let Some(d) = d {
+        check_finite("d", d)?;
     }
     let (x, s, y) = (f64::from(x_scale), f64::from(s_scale), f64::from(y_scale));
     let build = |real: &[f32; C], ratio: &dyn Fn(f64) -> f64| {
@@ -276,7 +280,7 @@ pub fn build_ssm_params<const C: usize>(
         k
     };
     // The C++ expression order: (real * scale) / scale.
-    Some(SsmParams {
+    Ok(SsmParams {
         a: build(a, &|r| r),
         b: build(b, &|r| r * x / s),
         c: build(c, &|r| r * s / y),
@@ -291,7 +295,8 @@ pub fn build_ssm_params<const C: usize>(
 /// point) and the bias `bg * 2^15` rounded half away from zero. Returns
 /// `(gate, gate_bias)`.
 ///
-/// `None` for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero, or a weight or bias that is
+/// not finite.
 ///
 /// ```
 /// use tinymind::int8::calibration::build_selective_gate_params;
@@ -303,11 +308,10 @@ pub fn build_selective_gate_params<const C: usize>(
     wg: &[f32; C],
     bg: &[f32; C],
     x_scale: f32,
-) -> Option<(SsmCoefficients<C>, [i32; C])> {
-    check_scales(&[x_scale])?;
-    if !wg.iter().chain(bg).all(|r| r.is_finite()) {
-        return None;
-    }
+) -> Result<(SsmCoefficients<C>, [i32; C]), CalibrationError> {
+    check_scale("x_scale", x_scale)?;
+    check_finite("wg", wg)?;
+    check_finite("bg", bg)?;
     const Q15: f64 = 32768.0;
     let mut gate = SsmCoefficients {
         multiplier: [0; C],
@@ -323,5 +327,5 @@ pub fn build_selective_gate_params<const C: usize>(
         (*m, *sh) = signed_quantize_multiplier(f64::from(w) * f64::from(x_scale) * Q15);
         *out = round_to_i32(f64::from(b) * Q15);
     }
-    Some((gate, bias))
+    Ok((gate, bias))
 }

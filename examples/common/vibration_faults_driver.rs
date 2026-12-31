@@ -34,8 +34,8 @@ use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
 use tinymind::int8::calibration::{
-    MelFilterbank, build_band_edges_from_hz, build_fft_twiddles, build_gaussian_anomaly,
-    build_hann_window, build_mel_filterbank, hz_to_mel, mel_to_hz,
+    CalibrationError, MelFilterbank, build_band_edges_from_hz, build_fft_twiddles,
+    build_gaussian_anomaly, build_hann_window, build_mel_filterbank, hz_to_mel, mel_to_hz,
 };
 use tinymind::int8::{
     QBandEnergies, QGaussianAnomaly, QLogMelSpectrogram, QMelWorkspace, QTimeStats,
@@ -485,7 +485,7 @@ impl<const F: usize, const W: usize> Classifier<F, W> {
 
     /// Fits the map and the Gaussians to `frames` (float, on the host);
     /// `None` if a condition's covariance is not positive definite.
-    fn fit(frames: &[Frame], first: usize, mode: usize) -> Option<Self> {
+    fn fit(frames: &[Frame], first: usize, mode: usize) -> Result<Self, CalibrationError> {
         // Centre and spread of each feature over every training frame.
         let (mut sum, mut sum_squares) = ([0f64; F], [0f64; F]);
         for frame in frames {
@@ -545,7 +545,7 @@ impl<const F: usize, const W: usize> Classifier<F, W> {
                 1.0 / 12.0,
             )?);
         }
-        Some(classifier)
+        Ok(classifier)
     }
 }
 
@@ -556,7 +556,7 @@ fn evaluate<const F: usize, const W: usize>(
     mode: usize,
     train: &[Frame],
     test: &[Frame],
-) -> Option<(Vec<usize>, usize)> {
+) -> Result<(Vec<usize>, usize), CalibrationError> {
     let classifier = Classifier::<F, W>::fit(train, set.first, mode)?;
     let predicted = test
         .iter()
@@ -565,7 +565,7 @@ fn evaluate<const F: usize, const W: usize>(
             classifier.classify(&classifier.quantize(raw))
         })
         .collect();
-    Some((predicted, Classifier::<F, W>::TABLE_BYTES))
+    Ok((predicted, Classifier::<F, W>::TABLE_BYTES))
 }
 
 const fn triangle(f: usize) -> usize {
@@ -577,7 +577,7 @@ fn evaluate_set(
     mode: usize,
     train: &[Frame],
     test: &[Frame],
-) -> Option<(Vec<usize>, usize)> {
+) -> Result<(Vec<usize>, usize), CalibrationError> {
     const B: usize = BANDS + 1;
     const BS: usize = BANDS + 1 + STATS;
     let set = &SET[s];
@@ -671,11 +671,8 @@ fn run_fleet(seed: u32, fronts: &mut FrontEnds, csv: Option<&mut dyn Write>) -> 
     for (mode, sets) in predicted.iter_mut().enumerate() {
         for (s, out) in sets.iter_mut().enumerate() {
             (*out, fleet.table_bytes[s]) =
-                evaluate_set(s, mode, &train, &test).ok_or_else(|| {
-                    io::Error::other(format!(
-                        "a class covariance of {} is not positive definite",
-                        SET[s].name
-                    ))
+                evaluate_set(s, mode, &train, &test).map_err(|error| {
+                    io::Error::other(format!("a class covariance of {}: {error}", SET[s].name))
                 })?;
             fleet.metrics[mode][s] = Metrics::new(&test, out);
         }

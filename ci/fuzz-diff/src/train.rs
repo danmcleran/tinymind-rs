@@ -872,7 +872,7 @@ fn diag_build<const F: usize, const K: usize>(r: &mut Reader, mode: Mode, d: &mu
         *v = fit_value(r, mode, false, 1024.0);
     }
     let (weights, scale, zero_point, floor) = fit_tail::<K>(r, mode, 64.0);
-    let Some((means_out, precision, bias)) =
+    let Ok((means_out, precision, bias)) =
         build_diag_gaussian_anomaly(&means, &variances, &weights, scale, zero_point, floor)
     else {
         return;
@@ -912,8 +912,8 @@ fn gaussian_build<const F: usize, const K: usize, const W: usize>(
         zero_point,
         regularization,
     );
-    emit_u32(d, u32::from(built.is_some()));
-    let Some((whitening, offset, shift, bias)) = built else {
+    emit_u32(d, u32::from(built.is_ok()));
+    let Ok((whitening, offset, shift, bias)) = built else {
         return;
     };
     for &w in whitening.as_flattened() {
