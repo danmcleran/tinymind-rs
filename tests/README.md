@@ -110,8 +110,8 @@ Each suite runs an example and compares what it writes, stdout included, with th
 - `tests/optimizers_learn.rs` trains a small network on two tasks that no straight
   line solves, with every optimizer, in Q16.16 and in floating point, and asks for
   a stated accuracy on new points. The comparisons with tinymind (C++) cannot see a
-  setting that is as poor in both libraries: `RmsProp`'s default epsilon is one, and
-  a test here pins that until it changes.
+  setting that is as poor in both libraries, as `RmsProp`'s default epsilon was until
+  0.9.0.
 
 - `tests/float_mlp.rs` (feature `std`) trains `f32` and `f64` networks beside
   tinymind (C++)'s `NeuralNetwork` instantiated with `float` and `double` (its

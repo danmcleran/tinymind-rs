@@ -66,10 +66,10 @@ q16.16 2-4-4-1 rmsprop step=500 error=0 hash=0x4C07E7F0
 q16.16 2-4-4-1 rmsprop step=1000 error=0 hash=0x924DECC9
 q16.16 2-4-4-1 rmsprop step=1500 error=1 hash=0x2DD004D8
 q16.16 2-4-4-1 rmsprop step=2000 error=0 hash=0x96860076
-q8.8 4-8-6-3 rmsprop step=500 error=84 hash=0x5797699F
-q8.8 4-8-6-3 rmsprop step=1000 error=84 hash=0x14EF9DFF
-q8.8 4-8-6-3 rmsprop step=1500 error=84 hash=0xF0DAD85F
-q8.8 4-8-6-3 rmsprop step=2000 error=85 hash=0x03CBD4BF
+q8.8 4-8-6-3 rmsprop step=500 error=65 hash=0x31A4E730
+q8.8 4-8-6-3 rmsprop step=1000 error=59 hash=0xF206126D
+q8.8 4-8-6-3 rmsprop step=1500 error=74 hash=0xC1224821
+q8.8 4-8-6-3 rmsprop step=2000 error=77 hash=0x62FD4E83
 q16.16 3-6-4-2 linear clip[-1,1] adam step=500 error=3804 hash=0xD1F2FA83
 q16.16 3-6-4-2 linear clip[-1,1] adam step=1000 error=55368 hash=0x5A8FF620
 q16.16 3-6-4-2 linear clip[-1,1] adam step=1500 error=126550 hash=0xF3DA7499

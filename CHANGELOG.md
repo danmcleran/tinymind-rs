@@ -49,9 +49,12 @@ break the API).
   the separate Rattle proofs cover now: also that every layer's `forward` and every
   training step of a network or head returns without a panic, under stated
   conditions.
-- The docs of `RmsProp` say to set a larger epsilon than its default in fixed
-  point, with a value that works: with the default, `Q16_16` networks learned
-  little or nothing in our tests. The default itself has not changed.
+- **Different results:** the default epsilon of `RmsProp` in fixed point is now the one of
+  `Adam`'s defaults (0.039 in Q16.16, 0.625 in Q8.8) instead of one LSB, as in tinymind (C++)
+  since its #475. With the old value `Q16_16` networks learned little or nothing in our tests;
+  now they do as well as `f64` ones. To get the old results, pass it to `RmsProp::new`:
+  `Q16_16::from_raw(1)` or `Q8_8::from_raw(1)`. In Q8.8, use `Sgd`: neither `Adam` nor
+  `RmsProp` learned there with any epsilon we tried.
 
 ## [0.8.0] - 2026-12-30
 

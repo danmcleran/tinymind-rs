@@ -384,9 +384,9 @@ fn deep_mlp_matches_cpp() {
         2000
     );
 
-    // Adaptive optimizers: tinymind's default hyperparameters in Q8.8 (raw 230,
-    // 255 and 1), and Q16.16 values (0.9 = raw 58982, 0.999 = raw 65470,
-    // epsilon raw 16), as the C++ program sets them.
+    // Adaptive optimizers: the defaults in Q8.8, and in Q16.16 other values than the
+    // defaults (0.9 = raw 58982, 0.999 = raw 65470, epsilon raw 16), as the C++ program
+    // sets them.
     // tinymind (C++)'s AdamOptimizer<Q8> and RmsPropOptimizer<Q8> defaults.
     let adam8 = Adam::<Q8_8>::default();
     let adam16 = Adam::new(
