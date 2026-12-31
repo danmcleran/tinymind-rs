@@ -37,6 +37,7 @@ fn dot2x2_zp0(x0: &[i16], x1: &[i16], w0: &[i8], w1: &[i8]) -> [i32; 4] {
 /// nothing.
 #[allow(clippy::too_many_arguments)]
 fn conv2d<
+    'r,
     const C: usize,
     const KH: usize,
     const KW: usize,
@@ -45,7 +46,7 @@ fn conv2d<
     const W: usize,
     const OH: usize,
     const OW: usize,
-    R: LayerRequantizer,
+    R: LayerRequantizer + 'r,
 >(
     input: &[[[i16; C]; W]; H],
     output: &mut [[[i16; F]; OW]; OH],
@@ -54,7 +55,7 @@ fn conv2d<
     zp: i16,
     stride: (usize, usize),
     pad: (usize, usize),
-    requantizer: impl Fn(usize) -> Option<R>,
+    requantizer: impl Fn(usize) -> Option<&'r R>,
 ) {
     let zp = i32::from(zp);
     let output_of =
@@ -252,7 +253,7 @@ conv_layer!(
     QConv2D,
     requantizer: R,
     "Rescales each accumulator to the output tensor's grid.",
-    |s, _f| Some(s.requantizer),
+    |s, _f| Some(&s.requantizer),
     core::slice::from_ref(&s.requantizer)
 );
 
@@ -262,7 +263,7 @@ conv_layer!(
     QConv2DPerChannel,
     requantizers: &'a [R; F],
     "`requantizers[f]` rescales filter `f`.",
-    |s, f| s.requantizers.get(f).copied(),
+    |s, f| s.requantizers.get(f),
     s.requantizers
 );
 
