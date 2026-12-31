@@ -470,7 +470,7 @@ ResNet-8 then takes 17% fewer cycles on the F411 and 4% fewer on the H753, but t
 
 ### Double arithmetic on a Cortex-M4F
 
-Only detection post-processing uses `f64` whatever types you choose. Networks, optimizers and training deltas use it if you pick `f64`. To replace Rust's software routines with those of GCC's library, libgcc, take three object files out of it and pass them to the linker:
+Detection post-processing uses `f64` whatever types you choose, and so do `AdamFloat` and `RmsPropFloat`, which take a square root in `f64` for each weight, also in an `f32` network. Networks, the other optimizers and training deltas use it only if you pick `f64`. To replace Rust's software routines with those of GCC's library, libgcc, take three object files out of it and pass them to the linker:
 
 ```bash
 LIBGCC=$(arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -print-libgcc-file-name)

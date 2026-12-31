@@ -40,7 +40,7 @@
 //! | [Mixing with the Q formats](#batch-normalization-and-the-q-format-bridges) | [`bridge`] |
 //! | Replacing a model's weights | [`weight_blob`]: a model's trained values in one checked byte image |
 //!
-//! Each item can be found by its tinymind (C++) name too, in the search box above. The
+//! Most items can be found by their tinymind (C++) name too, in the search box above. The
 //! [list of ported files](https://danmcleran.github.io/tinymind-rs/ported) names the C++
 //! header of each part.
 //!
@@ -165,8 +165,8 @@
 //! [`QDepthwiseConv2D`] computes on the decoded weights.
 //!
 //! - **Size.** 3-bit indices take 3/8 of the flash of int8 weights, plus the tables.
-//! - **Values.** They need not lie on a grid, as int4's do. The ONNX importers'
-//!   `palette_bits` option clusters each channel's weights to pick them.
+//! - **Values.** They need not lie on a grid, as int4's do. The `palette_bits` option of
+//!   the ONNX and TFLite importers clusters each channel's weights to pick them.
 //! - **Packing.** The indices are one big-endian bit stream, so a row may start
 //!   mid-byte. The index width and the packed length are const parameters, checked
 //!   at compile time. [`pack_palette_indices`] packs a tensor and [`palette_index`]

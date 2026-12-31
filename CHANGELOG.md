@@ -32,26 +32,29 @@ Entries marked **Breaking** need a change in code that uses the item.
   training passes) no longer compile for an input without rows or columns, as in
   tinymind (C++) since its #474. With padding such an input was accepted, although
   no window held an input value; a maximum was then the lowest value of the type
-  and an average 0.
+  and an average 0. `int16x8::QMaxPool2D` also no longer compiles for an input without
+  channels, like the `int8` one.
 - **Breaking:** the functions of `int8::calibration` and `int16x8::calibration` that
-  take a scale (`build_requantizer`, `build_add`, `build_lstm_params` and the other
+  build a layer's parameters from a scale (`build_requantizer`, `build_add`, `build_lstm_params` and the other
   `build_` functions) return a `Result`, and so do `affine_params_asymmetric` and
   `affine_params_symmetric`. The new `CalibrationError` names the argument that was refused
   and its value: a scale that is not finite and above zero, or a range with a NaN or an
   infinity. Before, such a value often gave a layer whose output never changes. The functions
   that returned an `Option` (`build_mel_filterbank`, `build_log_spaced_band_edges` and the
   anomaly detectors' builders) return the same `Result`. Add `?` or `.unwrap()` to a call. A value
-  that is accepted gives the same results as before.
+  that is accepted gives the same results as before, except a range or weights too small for a
+  scale above zero (see the entry on a NaN below). `quantize`, `dequantize`, `quantize_gate_biases`
+  and `detection_score_threshold` still return plain values.
 - **Breaking:** the calibration functions refuse a `qmin` above `qmax`, and
   `quantize_layer_norm_beta` and `quantize_layer_norm_epsilon` return a `Result` like the
-  others that take a scale.
+  `build_` functions.
 - **Breaking:** an integer layer whose output is an array writes it into one that the
   caller owns, and one that keeps a state from one call to the next has `step` instead of
   `forward`:
 
   | Before | Now |
   |---|---|
-  | `let y = layer.forward(&x)` for `QDense`, `QDensePerChannel`, `QDenseInt4`, `QDensePalettized`, `QSoftmax` and the dense layers of `int16x8` | `layer.forward(&x, &mut y)` |
+  | `let y = layer.forward(&x)` for `QDense`, `QDensePerChannel`, `QDenseInt4`, `QDensePalettized`, `QSoftmax`, `QGlobalAvgPool2D` (`int8` and `int16x8`) and the dense layers of `int16x8` | `layer.forward(&x, &mut y)` |
   | `forward` of `QLstmCell`, `QGruCell` and `QSvdf` | `step` |
   | `QGbdt::forward` | `scores` |
   | `forward` of `InferenceDense` and `DenseHead` (Q formats, `f32`, `f64`) | `feed_forward`, as the networks |
@@ -68,7 +71,10 @@ Entries marked **Breaking** need a change in code that uses the item.
   code that is generic over it can convert: `from_f64` and `to_f64`. Only this crate can
   implement it now, for its own number types and `f32` and `f64`.
 - **Breaking:** `MultilayerPerceptron` and `InferencePerceptron` are now names for a
-  `NeuralNetwork` and an `InferenceNetwork` with one hidden layer, no types of their own.
+  `NeuralNetwork` and an `InferenceNetwork` with one hidden layer, no types of their own. The
+  module `neuralnet` is gone: use `tinymind::MultilayerPerceptron` and
+  `tinymind::InferencePerceptron`. `QNetwork` states the bounds of its parameters
+  (`V: Scalar`, `H` and `O: Activation<V>`), so generic code that names it needs them too.
   Results are the same, and a trainable one takes less memory: 344 bytes instead of 384 for
   2-4-1 in Q16.16. The weights are those of its two layers, `layers().0` (hidden) and
   `layers().1` (output):
@@ -79,6 +85,7 @@ Entries marked **Breaking** need a change in code that uses the item.
   | `hidden_weights()`, `hidden_bias_weights()` | `layers().1.weights()`, `layers().1.bias_weights()` |
   | the four setters, as `set_input_weights(..)` | `layers_mut().0.set_weights(..)` and `set_bias_weights(..)`, and the same for `.1` |
   | `hidden_values()` | `layers().0.outputs()` |
+  | the fields `input_weights`, `input_bias_weights`, `hidden_weights`, `hidden_bias_weights` of `InferencePerceptron` | `layers.0.weights`, `layers.0.bias_weights`, `layers.1.weights`, `layers.1.bias_weights` |
   | `InferencePerceptron::new(a, b, c, d)` | `InferencePerceptron::new((InferenceDense::new(a, b), InferenceDense::new(c, d)))` |
 
 - **Breaking:** the attention layers no longer have `q_zero_point`, `k_zero_point`,
@@ -118,16 +125,18 @@ Entries marked **Breaking** need a change in code that uses the item.
   step in it could raise an alarm. Features that vary by more keep their relative weights.
 - `feed_forward` of `NeuralNetwork`, `LstmNetwork`, `GruNetwork` and `ElmanNetwork` returns
   the outputs. `learned_values()` still gives those of the latest pass.
-- `QLearner::update_from_experience` with a `new_state` that is not a state of the
+- **Different results:** `QLearner::update_from_experience` with a `new_state` that is not a state of the
   environment learns from the reward alone and leaves the learner without a current state. It used to ask
   the environment about that state. An experience whose action is not below `ACTIONS` changes no
   Q value; a `QValues` of your own no longer sees such an action.
-- The ONNX importer's command takes the same options as the TFLite importer's, with `--arena` and
-  `--activation-bits`. Both commands report a refused, damaged or missing model in one line
+- The ONNX importer's command takes the options that shape the module, as the TFLite importer's
+  does (not `--streaming` or `--decode-luts`), and has `--arena` and `--activation-bits`. Both
+  commands report a refused, damaged or missing model in one line
   instead of a Python traceback.
+- `QEmbedding::forward` is `#[must_use]`: it returns `false` for a token outside the table.
 - More types implement `Debug`: the networks, the heads, `QLearner`, `QNetwork` and the
   activations.
-- A NaN among the values of a `RangeObserver`, or among the weights that
+- **Different results:** a NaN among the values of a `RangeObserver`, or among the weights that
   `per_channel_symmetric_scales` reads, is no longer left out: it makes the range or
   the channel's scale NaN, whatever the integer range, which the functions above refuse.
   `quantize_int4_per_channel`
@@ -152,8 +161,7 @@ Entries marked **Breaking** need a change in code that uses the item.
 - The weight layers of `int16x8` and `int16x8::acc32` are now one type each, with the
   requantizer as a parameter (`LayerRequantizer`) that also decides the type of the
   biases. The names in `acc32` stay, and results are the same. The
-  `acc32` convolutions are faster and use about 1.2 KB more stack, as the others do. `int16x8::QMaxPool2D` no longer
-  compiles for an input without channels, like the `int8` one. The digits model with 16x8
+  `acc32` convolutions are faster and use about 1.2 KB more stack, as the others do. The digits model with 16x8
   layers takes 2.8 to 3.4 KB less flash on our boards, at about the same speed (2.4% fewer
   cycles on a Cortex-M4, 0.8% fewer on a Cortex-M0+, 0.4% more on a Cortex-M7).
 

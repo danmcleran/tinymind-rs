@@ -482,7 +482,7 @@ Two results differ from ONNX Runtime's by design:
   16 inputs per model; `tests/onnx_layers_golden.rs` runs the modules written
   here, requires the default and arena forms to agree, traces the arena form
   through its hook, and must print the same (`tests/golden/onnx_layers/`).
-  The 45 modules and ten blobs are regenerated and compared. Planted defects in the back
+  The 50 modules and eleven blobs are regenerated and compared. Planted defects in the back
   end (dilation height and width swapped, a transposed convolution's top
   padding dropped, pool padding in the wrong order, a constant operand
   reversed, a `Mul`'s zero points swapped, a requantized concatenation slice

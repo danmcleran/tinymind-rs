@@ -46,7 +46,7 @@ Everything that involves real numbers happens once, on the host. The functions f
 3. **Build the requantizers** with [`build_requantizer`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_requantizer.html). Layers with other parameters have a function of their own, named in the [tables of layers]({{ site.baseurl }}/int8-network-layers).
 4. **Write the integers into your firmware** as `const` or `static` items and call each layer's `forward`. Layers borrow their weights, so these can stay in flash.
 
-A builder refuses a scale that is not finite and above zero, and an output range whose `qmin` is above its `qmax`. The range functions refuse a NaN and a range that is upside down. The [`CalibrationError`]({{ site.baseurl }}/api/tinymind/int8/calibration/struct.CalibrationError.html) names the argument.
+A builder refuses a scale that is not finite and above zero, and an output range whose `qmin` is above its `qmax`. The range functions refuse a NaN and an infinity, and `affine_params_asymmetric` also a range that ends before it starts, unless one end is 0. The [`CalibrationError`]({{ site.baseurl }}/api/tinymind/int8/calibration/struct.CalibrationError.html) names the argument.
 
 One mistake gets through, because each scale is fine on its own. If the input scale times the weight scale is less than about 2<sup>-32</sup> of the output scale, the multiplier becomes 0 and the layer's output never changes.
 

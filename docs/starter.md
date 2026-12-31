@@ -44,4 +44,4 @@ The project's [README](https://github.com/danmcleran/tinymind-rs/blob/master/sta
 
 ## How it is checked
 
-CI builds the project on every pull request, both with the published `tinymind` crate and with the crate as it is in the repository, and checks that its model and samples are the ones the importer and the test set give. The output above is from the board.
+CI builds the project on every pull request with the crate as it is in the repository, and also with the published `tinymind` crate unless a breaking change lies between the two. It checks that its model and samples are the ones the importer and the test set give. The output above is from the board.

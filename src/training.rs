@@ -25,8 +25,7 @@
 //! [`WeightDecay`] and [`Scheduled`] wrap an optimizer ([`Sgd`](crate::Sgd),
 //! [`Adam`](crate::Adam), ...) and are passed to `with_optimizer` on
 //! [`MultilayerPerceptron`](crate::MultilayerPerceptron),
-//! [`NeuralNetwork`](crate::NeuralNetwork) or
-//! [`LstmNetwork`](crate::recurrent::LstmNetwork), as tinymind (C++) takes
+//! [`NeuralNetwork`](crate::NeuralNetwork) or a [recurrent network](crate::recurrent), as tinymind (C++) takes
 //! `L2WeightDecay` and `StepDecaySchedule` as policies. A network built
 //! without them compiles no decay or schedule code and stores nothing for
 //! them. With them, fixed-point results are bit-identical to the C++ network
