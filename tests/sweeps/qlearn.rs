@@ -217,6 +217,22 @@ fn random_env<V: Format, const S: usize, const A: usize>(
                 }
             }
         }
+        // States and actions that may be just past the last one.
+        for _ in 0..40 {
+            let lcg = &mut q.environment_mut().lcg;
+            let state = lcg.draw(S as u32 + 2) as usize;
+            let action = lcg.draw(A as u32 + 2) as usize;
+            let reward = V::from_raw32(lcg.draw(1000) as i32 - 500);
+            let new_state = lcg.draw(S as u32 + 2) as usize;
+            q.update_from_experience(&Experience {
+                state,
+                action,
+                reward,
+                new_state,
+            });
+            h = fnv(h, q.state().map_or(255, |s| s as u32));
+            h = hash_table(h, &q);
+        }
         *lcg = q.environment().lcg;
         writeln!(
             out,

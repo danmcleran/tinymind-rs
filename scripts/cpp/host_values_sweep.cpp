@@ -238,9 +238,8 @@ static void grids()
         const float hi = wideReal();
         const AffineParams p = computeAffineParamsAsymmetric(lo, hi, -128, 127);
         // The Rust refuses every infinite bound; here one on the wrong side of 0
-        // becomes 0. It refuses a reversed range too, unless one end is 0.
-        const bool reversed = (lo > hi) && (lo != 0.0f) && (hi != 0.0f);
-        if (!std::isfinite(lo) || !std::isfinite(hi) || reversed || !isUsableScale(p.scale))
+        // becomes 0.
+        if (!std::isfinite(lo) || !std::isfinite(hi) || !isUsableScale(p.scale))
         {
             h.refuse();
             continue;
@@ -249,6 +248,47 @@ static void grids()
         h.addI(p.zero_point);
     }
     print("affine_params", h);
+
+    // Reversed and empty ranges, real and quantized.
+    h = Hash();
+    const float ends[] = {0.0f, -0.0f, 1.0f, -1.0f, 3.0f, -3.0f, 1e-45f, std::numeric_limits<float>::quiet_NaN()};
+    const int32_t steps[] = {-128, 0, 127, 1, INT32_MIN, INT32_MAX};
+    for (const float lo : ends)
+    {
+        for (const float hi : ends)
+        {
+            for (const int32_t qmin : steps)
+            {
+                for (const int32_t qmax : steps)
+                {
+                    const AffineParams p = computeAffineParamsAsymmetric(lo, hi, qmin, qmax);
+                    if (isUsableScale(p.scale))
+                    {
+                        h.add(bits(p.scale));
+                        h.addI(p.zero_point);
+                    }
+                    else
+                    {
+                        h.refuse();
+                    }
+                }
+                const float channel[2] = {lo, hi};
+                float scale = 0.0f;
+                computePerChannelSymmetricScales(channel, 1, 2, qmin, &scale);
+                h.add(bits(scale));
+                const AffineParams s = computeAffineParamsSymmetric(lo, hi, qmin);
+                if (isUsableScale(s.scale))
+                {
+                    h.add(bits(s.scale));
+                }
+                else
+                {
+                    h.refuse();
+                }
+            }
+        }
+    }
+    print("affine_ends", h);
 
     h = Hash();
     for (int i = 0; i < 8000; ++i)
@@ -684,7 +724,7 @@ static void ranges()
             const float tiny = std::ldexp(static_cast<float>(range(-9, 9)), -149);
             w[k / 4][k % 4] = (kind < 2) ? x : tiny;
         }
-        const int32_t qmax = (draw(8) == 0) ? range(0, 1) : 127;
+        const int32_t qmax = (draw(8) == 0) ? range(-1, 1) : 127;
         RangeObserver range;
         for (int k = 0; k < 4; ++k)
         {

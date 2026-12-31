@@ -21,6 +21,7 @@ edge dequantize 4f000000 cf000000 4f000000 cf000000
 multiplier 2d04accd6547bfbc
 requantizer 4b5aaa815aee0695 refused=127
 affine_params 995f001d78c84991 refused=1023
+affine_ends 37d7aa30ab281de4 refused=1673
 quantize 7caa421ac47a6bc5
 dequantize 24a1f4b84e4147c5
 lut 47b5bf75bc82332b refused=6
@@ -68,4 +69,4 @@ softmax_exp efe41ade96a8e075 refused=98
 lut16 5e7967ca1a75b5aa refused=156
 observed_range ab68819032382e77 refused=370
 symmetric 5e9288528a288c93 refused=370
-channel_scales 91208cefc56a9cfd
+channel_scales ed8fb2260c6ed40d

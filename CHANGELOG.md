@@ -103,7 +103,8 @@ break the API).
   `WeightBlobError` may get more variants, and implements `core::error::Error`.
 - `QLearner::update_from_experience` with a `new_state` that is not a state of the
   environment learns from the reward alone and leaves the learner without a current state. It used to ask
-  the environment about that state.
+  the environment about that state. An experience whose action is not below `ACTIONS` changes no
+  Q value; a `QValues` of your own no longer sees such an action.
 - The ONNX importer's command takes the same options as the TFLite importer's, with `--arena` and
   `--activation-bits`. Both commands report a refused, damaged or missing model in one line
   instead of a Python traceback.
@@ -114,7 +115,8 @@ break the API).
   activations.
 - A NaN among the values of a `RangeObserver`, or among the weights that
   `per_channel_symmetric_scales` reads, is no longer left out: it makes the range or
-  the channel's scale NaN, which the functions above refuse. `quantize_int4_per_channel`
+  the channel's scale NaN, whatever the integer range, which the functions above refuse.
+  `quantize_int4_per_channel`
   does the same, and `build_mel_filterbank` refuses a frequency that is not
   finite. Weights, and ranges, too small for a scale above zero now count as zeros. All of
   this is as in tinymind (C++) since its #476.

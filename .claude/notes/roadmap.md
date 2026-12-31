@@ -5,6 +5,9 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **v29.5 (2026-12-31; `c429bd2`):** #478 (actions and new states of an experience), #479
+  (ranges and rates that describe nothing) and #480 (a NaN with an empty integer range)
+  ported. Next from the C++, once it is there: the single-rounding option of TFLite Micro.
 - **After v29.4 (2026-12-30; `3c7bf92`):** #474 (pools refuse a map without rows or
   columns) ported; #472 (the error bound in `qLog2Q16`'s comment) was already right
   here since #330. The pool check refuses code that compiled, so the next release is

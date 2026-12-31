@@ -25,6 +25,7 @@ for bit. A port of tinymind (C++)'s apps/features/test_features.py, the same
 inputs with the Rust layers (built by cargo) in place of the C++ header. Run
 with `python3 -I test_features.py -v` (numpy and cargo)."""
 
+import math
 import os
 import shutil
 import subprocess
@@ -296,13 +297,22 @@ class MirrorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             tf.emit_rust(tf.BandEnergies(16, start, length, 1, 4, window=[0] * 15))
 
+    def test_unusable_band_edges_are_refused(self):
+        for rate in (0.0, -3200.0, math.inf, math.nan):
+            with self.assertRaisesRegex(ValueError, "sample rate"):
+                tf.band_edges_from_hz(64, rate, [0.0, 100.0])
+        for hz in ([100.0, 99.0], [math.nan, 100.0], [0.0, math.nan]):
+            with self.assertRaisesRegex(ValueError, "band edge"):
+                tf.band_edges_from_hz(64, 3200.0, hz)
+        self.assertEqual(tf.band_edges_from_hz(64, 6400.0, [-math.inf, -1.0, 100.0, 100.0, math.inf]).tolist(),
+                         [0, 0, 1, 1, 33])
+        self.assertEqual(tf.band_edges_from_hz(262144, 1.0, [100.0]).tolist(), [65535])
+
     def test_impossible_band_tables_are_refused(self):
         for first, end, bands in ((1, 33, 0), (0, 33, 4), (3, 5, 4), (5, 3, 1), (1, 65536, 4)):
             with self.assertRaises(ValueError):
                 tf.log_spaced_band_edges(first, end, bands)
         self.assertEqual(tf.log_spaced_band_edges(3, 7, 4).tolist(), [3, 4, 5, 6, 7])
-        with self.assertRaises((ValueError, ZeroDivisionError)):
-            tf.band_edges_from_hz(64, 0.0, [0.0, 100.0])
 
     def test_time_stats_match_scipy_definitions(self):
         # The fields' float definitions (scipy.stats.skew and kurtosis with

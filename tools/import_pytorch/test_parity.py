@@ -110,6 +110,7 @@ def main():
     failures += not softmax_params_match(ours)
     failures += not weighted_sums_checked(ours)
     failures += not values_that_are_not_finite_are_refused(ours)
+    failures += not reversed_ranges_are_refused(ours)
     failures += not elu_tables_match(ours, tm)
     sys.exit(1 if failures else 0)
 
@@ -380,6 +381,27 @@ def values_that_are_not_finite_are_refused(mod):
                         print(f"not finite: {value} in {place}: {got}")
                         bad += 1
     print(f"not finite: 18 models refused, 6 accepted: {'as expected' if not bad else f'{bad} WRONG'}")
+    return bad == 0
+
+
+def reversed_ranges_are_refused(mod):
+    """Percentiles in the wrong order give a range that ends before it starts."""
+    bad = 0
+    layer = mod.Dense(name="out", input_name="input", weight=np.ones((2, 2), np.float32),
+                      bias=np.zeros(2, np.float32), forward=lambda x: x)
+    for lower, upper in ((99.95, 0.05), (100.0, 0.0)):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "m.rs")
+            try:
+                mod.import_pytorch_model([layer], "input", mod.PercentileObserver(lower, upper),
+                                         [np.array([-1.0, 2.0], np.float32)], path, "m")
+                got = None
+            except ValueError as e:
+                got = str(e)
+            if "reversed" not in str(got) or os.path.exists(path):
+                print(f"reversed range: percentiles {lower} to {upper}: {got}")
+                bad += 1
+    print(f"reversed range: 2 models refused: {'as expected' if not bad else f'{bad} WRONG'}")
     return bad == 0
 
 

@@ -218,6 +218,33 @@ fn grids(rng: &mut Rng, out: &mut String) {
     }
     h.print(out, "affine_params");
 
+    // Reversed and empty ranges, real and quantized.
+    let mut h = Hash::new();
+    let ends = [0.0, -0.0, 1.0, -1.0, 3.0, -3.0, 1e-45, f32::NAN];
+    let steps = [-128, 0, 127, 1, i32::MIN, i32::MAX];
+    for lo in ends {
+        for hi in ends {
+            for qmin in steps {
+                for qmax in steps {
+                    match affine_params_asymmetric(lo, hi, qmin, qmax) {
+                        Ok((scale, zero_point)) => {
+                            h.add(bits(scale));
+                            h.add_i(zero_point);
+                        }
+                        Err(_) => h.refuse(),
+                    }
+                }
+                let [scale] = per_channel_symmetric_scales(&[[lo, hi]], qmin);
+                h.add(bits(scale));
+                match affine_params_symmetric(lo, hi, qmin) {
+                    Ok((scale, _)) => h.add(bits(scale)),
+                    Err(_) => h.refuse(),
+                }
+            }
+        }
+    }
+    h.print(out, "affine_ends");
+
     let mut h = Hash::new();
     for _ in 0..8000 {
         let x = rng.wide_real();
@@ -607,7 +634,7 @@ fn ranges(rng: &mut Rng, out: &mut String) {
             })
         });
         let qmax = if rng.draw(8) == 0 {
-            rng.range(0, 1)
+            rng.range(-1, 1)
         } else {
             127
         };
