@@ -124,9 +124,9 @@ fn activation_case(out: &mut String, name: &str, sigmoid: bool) {
     let case = tflm_case(name);
     let scale = f32::from_bits(case.scale_bits);
     let (m, s) = if sigmoid {
-        build_sigmoid_int16_params(scale)
+        build_sigmoid_int16_params(scale).unwrap()
     } else {
-        build_tanh_int16_params(scale)
+        build_tanh_int16_params(scale).unwrap()
     };
     let n = case.inputs.len();
     writeln!(
@@ -164,7 +164,7 @@ fn rows<const F: usize>(softmax: &QSoftmax, x: &[i16]) -> ([i16; F], [i16; F]) {
 fn softmax_case<const F: usize>(out: &mut String, name: &str) {
     let case = tflm_case(name);
     assert_eq!(case.features, F, "{name}");
-    let softmax = build_softmax(f64::from(f32::from_bits(case.scale_bits)), 1.0);
+    let softmax = build_softmax(f64::from(f32::from_bits(case.scale_bits)), 1.0).unwrap();
     let n_rows = case.inputs.len() / F;
     writeln!(
         out,
@@ -200,7 +200,7 @@ fn softmax_case<const F: usize>(out: &mut String, name: &str) {
 fn random_softmax<const F: usize>(out: &mut String, rng: &mut Lcg, n: usize) {
     for _ in 0..n {
         let scale = (1 + rng.pick(1000)) as f32 * 1e-5;
-        let softmax = build_softmax(f64::from(scale), 1.0);
+        let softmax = build_softmax(f64::from(scale), 1.0).unwrap();
         let spread = 1 + rng.pick(65535) as i32;
         let x: Vec<i16> = (0..F)
             .map(|_| (rng.pick(spread as u32) as i32 - spread / 2) as i16)
@@ -291,8 +291,8 @@ fn sweep() -> String {
     }
     for &bits in &scales {
         let scale = f32::from_bits(bits);
-        let (sm, ss) = build_sigmoid_int16_params(scale);
-        let (tm, ts) = build_tanh_int16_params(scale);
+        let (sm, ss) = build_sigmoid_int16_params(scale).unwrap();
+        let (tm, ts) = build_tanh_int16_params(scale).unwrap();
         writeln!(
             out,
             "params scale=0x{bits:08X} sigmoid={sm},{ss} tanh={tm},{ts}"
@@ -353,8 +353,13 @@ fn sweep() -> String {
         0x7FC0_0000,
     ];
     for bits in any_scales {
-        let (sm, ss) = build_sigmoid_int16_params(f32::from_bits(bits));
-        let (tm, ts) = build_tanh_int16_params(f32::from_bits(bits));
+        let sigmoid = build_sigmoid_int16_params(f32::from_bits(bits));
+        let tanh = build_tanh_int16_params(f32::from_bits(bits));
+        assert_eq!(sigmoid.is_none(), tanh.is_none());
+        let (Some((sm, ss)), Some((tm, ts))) = (sigmoid, tanh) else {
+            writeln!(out, "params scale=0x{bits:08X} refused").unwrap();
+            continue;
+        };
         writeln!(
             out,
             "params scale=0x{bits:08X} sigmoid={sm},{ss} tanh={tm},{ts}"

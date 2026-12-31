@@ -20,19 +20,19 @@ struct Host;
 
 impl int16x8::Calibrate for Host {
     fn add(&mut self, sa: f32, sb: f32, so: f32) -> QAdd {
-        build_add((sa, 0), (sb, 0), (so, 0), -32768, 32767)
+        build_add((sa, 0), (sb, 0), (so, 0), -32768, 32767).unwrap()
     }
 
     fn lut(&mut self, sigmoid: bool, in_scale: f64, in_zp: i32) -> Option<[i16; LUT_SIZE]> {
         Some(if sigmoid {
-            build_sigmoid_lut(in_scale, in_zp, 1.0 / 32768.0)
+            build_sigmoid_lut(in_scale, in_zp, 1.0 / 32768.0).unwrap()
         } else {
-            build_tanh_lut(in_scale, in_zp, 1.0 / 32768.0)
+            build_tanh_lut(in_scale, in_zp, 1.0 / 32768.0).unwrap()
         })
     }
 
     fn softmax(&mut self, scale: f64, beta: f64) -> QSoftmax {
-        build_softmax(scale, beta)
+        build_softmax(scale, beta).unwrap()
     }
 }
 

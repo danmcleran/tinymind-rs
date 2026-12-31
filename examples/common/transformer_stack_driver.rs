@@ -220,8 +220,10 @@ impl<'a> QBlock<'a> {
         let attn = match attention {
             Attention::Linear => {
                 // Linear: Q' and K' follow a ReLU, so their grids start at 0.
-                let p_q = affine_params_asymmetric(0.0, q.max_value, -128, 127);
-                let p_k = affine_params_asymmetric(0.0, k.max_value, -128, 127);
+                let p_q =
+                    affine_params_asymmetric(0.0, q.max_value, -128, 127).expect("usable scales");
+                let p_k =
+                    affine_params_asymmetric(0.0, k.max_value, -128, 127).expect("usable scales");
                 let (p_v, p_kv) = (grid(v), grid(last));
                 QAttn::Linear(QAttention1D {
                     weights: &t.attn.weights,
@@ -231,13 +233,18 @@ impl<'a> QBlock<'a> {
                     k_zero_point: p_k.1 as i8,
                     v_zero_point: p_v.1 as i8,
                     kv_zero_point: p_kv.1 as i8,
-                    q_requantizer: build_requantizer(g.ln1.0, wq_scale, p_q.0, p_q.1, p_q.1, 127),
-                    k_requantizer: build_requantizer(g.ln1.0, wk_scale, p_k.0, p_k.1, p_k.1, 127),
-                    v_requantizer: build_requantizer(g.ln1.0, wv_scale, p_v.0, p_v.1, -128, 127),
-                    kv_requantizer: build_requantizer(p_k.0, p_v.0, p_kv.0, p_kv.1, -128, 127),
+                    q_requantizer: build_requantizer(g.ln1.0, wq_scale, p_q.0, p_q.1, p_q.1, 127)
+                        .expect("usable scales"),
+                    k_requantizer: build_requantizer(g.ln1.0, wk_scale, p_k.0, p_k.1, p_k.1, 127)
+                        .expect("usable scales"),
+                    v_requantizer: build_requantizer(g.ln1.0, wv_scale, p_v.0, p_v.1, -128, 127)
+                        .expect("usable scales"),
+                    kv_requantizer: build_requantizer(p_k.0, p_v.0, p_kv.0, p_kv.1, -128, 127)
+                        .expect("usable scales"),
                     output_requantizer: build_requantizer(
                         p_q.0, p_kv.0, g.attn.0, g.attn.1, -128, 127,
-                    ),
+                    )
+                    .expect("usable scales"),
                 })
             }
             Attention::Softmax => {
@@ -254,9 +261,12 @@ impl<'a> QBlock<'a> {
                     k_zero_point: 0,
                     v_zero_point: 0,
                     attn_zero_point: -128,
-                    q_requantizer: build_requantizer(g.ln1.0, wq_scale, qs, 0, -128, 127),
-                    k_requantizer: build_requantizer(g.ln1.0, wk_scale, ks, 0, -128, 127),
-                    v_requantizer: build_requantizer(g.ln1.0, wv_scale, vs, 0, -128, 127),
+                    q_requantizer: build_requantizer(g.ln1.0, wq_scale, qs, 0, -128, 127)
+                        .expect("usable scales"),
+                    k_requantizer: build_requantizer(g.ln1.0, wk_scale, ks, 0, -128, 127)
+                        .expect("usable scales"),
+                    v_requantizer: build_requantizer(g.ln1.0, wv_scale, vs, 0, -128, 127)
+                        .expect("usable scales"),
                     score_requantizer: Requantizer {
                         multiplier,
                         shift,
@@ -274,14 +284,15 @@ impl<'a> QBlock<'a> {
                         g.attn.1,
                         -128,
                         127,
-                    ),
+                    )
+                    .expect("usable scales"),
                 })
             }
         };
         QBlock {
             ln1: t.ln1.layer::<S>(g.input.0, g.ln1),
             attn,
-            add1: build_add(g.attn, g.input, g.skip1, -128, 127),
+            add1: build_add(g.attn, g.input, g.skip1, -128, 127).expect("usable scales"),
             ln2: t.ln2.layer::<S>(g.skip1.0, g.ln2),
             ff1: QDense {
                 weights: &t.ff1.weights,
@@ -294,15 +305,17 @@ impl<'a> QBlock<'a> {
                     g.ff1.1,
                     g.ff1.1,
                     127,
-                ),
+                )
+                .expect("usable scales"),
             },
             ff2: QDense {
                 weights: &t.ff2.weights,
                 biases: Some(&FF2_BIASES),
                 input_zero_point: g.ff1.1 as i8,
-                requantizer: build_requantizer(g.ff1.0, t.ff2.scale, g.ff2.0, g.ff2.1, -128, 127),
+                requantizer: build_requantizer(g.ff1.0, t.ff2.scale, g.ff2.0, g.ff2.1, -128, 127)
+                    .expect("usable scales"),
             },
-            add2: build_add(g.skip1, g.ff2, g.out, -128, 127),
+            add2: build_add(g.skip1, g.ff2, g.out, -128, 127).expect("usable scales"),
         }
     }
 
@@ -395,7 +408,7 @@ pub fn run(
     let q_pos_table: [[i8; E]; S] = rows(&quantize_all(&pos_table, p_pos));
     let qpos = QPositionalEncoding1D {
         table: &q_pos_table,
-        adder: build_add(p_emb, p_pos, p_x0, -128, 127),
+        adder: build_add(p_emb, p_pos, p_x0, -128, 127).expect("usable scales"),
     };
 
     let mut grids = Vec::with_capacity(NUM_BLOCKS);
@@ -420,7 +433,9 @@ pub fn run(
             ln2: LayerNormTables::new(&w.gamma, &w.beta, g.ln2.0),
             exp_lut: match attention {
                 Attention::Linear => [0; SOFTMAX_EXP_LUT_SIZE],
-                Attention::Softmax => build_softmax_exp_lut(sym_scale(&obs_inner[b][3])),
+                Attention::Softmax => {
+                    build_softmax_exp_lut(sym_scale(&obs_inner[b][3])).expect("usable scales")
+                }
             },
         });
         grids.push(g);

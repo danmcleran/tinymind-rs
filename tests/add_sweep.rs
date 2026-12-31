@@ -28,6 +28,7 @@ impl add::Calibrate for Calibrate {
             qmin.into(),
             qmax.into(),
         )
+        .unwrap()
     }
 }
 

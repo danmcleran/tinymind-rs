@@ -30,11 +30,11 @@ impl compose::Calibrate for Calibrate {
         qmin: i32,
         qmax: i32,
     ) -> Requantizer {
-        build_mul_requantizer(sa, sb, so, zo.into(), qmin, qmax)
+        build_mul_requantizer(sa, sb, so, zo.into(), qmin, qmax).unwrap()
     }
 
     fn rescaler(&mut self, s: f32, so: f32, zo: i8, qmin: i32, qmax: i32) -> Requantizer {
-        build_rescaler(s, so, zo.into(), qmin, qmax)
+        build_rescaler(s, so, zo.into(), qmin, qmax).unwrap()
     }
 }
 

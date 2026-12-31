@@ -265,12 +265,20 @@ fn softmax_scales(rng: &mut Rng, out: &mut String) {
             None => (1.0 + f64::from(rng.draw(8)) / 8.0) * 2f64.powi(c as i32 - 8 - 60),
         };
         let beta = if rng.draw(3) == 0 { 2.5 } else { 1.0 };
-        let softmax = build_softmax(scale, beta);
-        let h = if softmax.input_multiplier < 0 {
-            0
-        } else {
-            softmax_hash(rng, &softmax)
+        let Some(softmax) = build_softmax(scale, beta) else {
+            // The C++ program draws this case's logits all the same.
+            if scale >= 0.0 || scale.is_nan() {
+                let unused = QSoftmax {
+                    input_multiplier: 0,
+                    input_left_shift: 0,
+                    diff_min: 0,
+                };
+                softmax_hash(rng, &unused);
+            }
+            writeln!(out, "scale {c} beta={} refused", u8::from(beta > 2.0)).unwrap();
+            continue;
         };
+        let h = softmax_hash(rng, &softmax);
         writeln!(
             out,
             "scale {c} beta={} params={},{},{} hash=0x{h:08X}",
@@ -392,7 +400,7 @@ fn bridged_outputs<Q: QFormat>(
     from_raw: fn(i32) -> Q,
     [zp, qmin, qmax]: [i32; 3],
 ) {
-    let p = build_qvalue_to_affine_int_params::<Q>(0.25, zp, qmin, qmax);
+    let p = build_qvalue_to_affine_int_params::<Q>(0.25, zp, qmin, qmax).unwrap();
     write!(out, " {name}=").unwrap();
     for _ in 0..4 {
         let v = from_raw(rng.range(-32768, 32767));
@@ -408,12 +416,15 @@ fn output_bounds(rng: &mut Rng, cases: usize, out: &mut String) {
         for (name, r) in [
             (
                 "requantizer",
-                build_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax),
+                build_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax).unwrap(),
             ),
-            ("rescaler", build_rescaler(0.5, 0.75, zp, qmin, qmax)),
+            (
+                "rescaler",
+                build_rescaler(0.5, 0.75, zp, qmin, qmax).unwrap(),
+            ),
             (
                 "mul",
-                build_mul_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax),
+                build_mul_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax).unwrap(),
             ),
         ] {
             write!(

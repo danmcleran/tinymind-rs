@@ -1663,7 +1663,7 @@ fn svdf_i16_state_has_no_zero_point() {
 #[test]
 #[cfg(feature = "std")]
 fn add_builder_bounds() {
-    let build = |v: i32| calibration::build_add((0.5, v), (0.25, v), (0.75, v), v, v);
+    let build = |v: i32| calibration::build_add((0.5, v), (0.25, v), (0.75, v), v, v).unwrap();
     for v in [i32::MIN, -129, -128, 0, 127, 128, 200, 255, i32::MAX] {
         let add = build(v);
         let held = v.clamp(-128, 127) as i8;

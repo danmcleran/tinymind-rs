@@ -322,6 +322,12 @@ int main()
         0x7F61B1E6u, 0x7F800000u, 0u, bitsOf(-1.0f), 0xFF800000u, 0x7FC00000u};
     for (uint32_t bits : anyScales)
     {
+        // The Rust builders refuse a scale that is not finite and above 0.
+        if (!(scaleOf(bits) > 0.0f) || !std::isfinite(scaleOf(bits)))
+        {
+            std::printf("params scale=0x%08X refused\n", bits);
+            continue;
+        }
         int32_t sm = 0, ss = 0, tm = 0, ts = 0;
         tinymind::buildQSigmoidInt16Params(scaleOf(bits), sm, ss);
         tinymind::buildQTanhInt16Params(scaleOf(bits), tm, ts);

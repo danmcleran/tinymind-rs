@@ -151,10 +151,10 @@ fn run<
     mut inputs: impl FnMut(usize) -> (Vec<i8>, Vec<i8>, bool),
 ) {
     let anchors: Box<[[f32; 4]; NB]> = anchors.to_vec().into_boxed_slice().try_into().unwrap();
-    let y = build_detection_center_table(o.box_scale, o.box_zero_point, o.scales[0]);
-    let x = build_detection_center_table(o.box_scale, o.box_zero_point, o.scales[1]);
-    let h = build_detection_half_size_table(o.box_scale, o.box_zero_point, o.scales[2]);
-    let w = build_detection_half_size_table(o.box_scale, o.box_zero_point, o.scales[3]);
+    let y = build_detection_center_table(o.box_scale, o.box_zero_point, o.scales[0]).unwrap();
+    let x = build_detection_center_table(o.box_scale, o.box_zero_point, o.scales[1]).unwrap();
+    let h = build_detection_half_size_table(o.box_scale, o.box_zero_point, o.scales[2]).unwrap();
+    let w = build_detection_half_size_table(o.box_scale, o.box_zero_point, o.scales[3]).unwrap();
     let post: QDetectionPostProcess<'_, NB, NCB, NC, MAX, REGULAR, DPC, STRIDE> =
         QDetectionPostProcess {
             params: QDetectionParams {
@@ -303,10 +303,19 @@ fn random_case<
 /// The C++ `valid`: one anchor and the scales y, x, h, w; box scale 0.05,
 /// zero point 0.
 fn valid(v: &[f32; 8]) -> bool {
-    let y = build_detection_center_table(0.05, 0, v[4]);
-    let x = build_detection_center_table(0.05, 0, v[5]);
-    let h = build_detection_half_size_table(0.05, 0, v[6]);
-    let w = build_detection_half_size_table(0.05, 0, v[7]);
+    // The builders refuse some of these scales. A table that did not come from
+    // them can still hold such values, so they are computed here then.
+    let at = |k: usize| f64::from(0.05f32 * (k as f32 - 128.0));
+    let center = |scale: f32| {
+        build_detection_center_table(0.05, 0, scale)
+            .unwrap_or_else(|| core::array::from_fn(|k| at(k) / f64::from(scale)))
+    };
+    let half_size = |scale: f32| {
+        build_detection_half_size_table(0.05, 0, scale)
+            .unwrap_or_else(|| core::array::from_fn(|k| 0.5 * (at(k) / f64::from(scale)).exp()))
+    };
+    let (y, x) = (center(v[4]), center(v[5]));
+    let (h, w) = (half_size(v[6]), half_size(v[7]));
     let anchors = [[v[0], v[1], v[2], v[3]]];
     QDetectionPostProcess::<1, 1, 1, 1, false> {
         params: QDetectionParams {

@@ -54,7 +54,7 @@ impl recurrent_int8::Calibrate for Calibrate {
             input_weight_scales: core::array::from_fn(|g| absmax_scale(&wf_in[g])),
             recurrent_weight_scales: core::array::from_fn(|g| absmax_scale(&wf_rec[g])),
         };
-        let p = build_lstm_params(&scales);
+        let p = build_lstm_params(&scales).unwrap();
         Some(LstmCalibration {
             input_to_lut: (p.input_to_lut_multiplier, p.input_to_lut_shift),
             recurrent_to_lut: (p.recurrent_to_lut_multiplier, p.recurrent_to_lut_shift),
@@ -69,9 +69,9 @@ impl recurrent_int8::Calibrate for Calibrate {
                 quantize_weights(&wf_rec[g], scales.recurrent_weight_scales[g])
             }),
             biases: quantize_gate_biases(bf, s.lut_input),
-            sigmoid_lut: build_sigmoid_lut(s.lut_input, 0, SIGMOID_LUT_OUTPUT_SCALE, -128),
-            tanh_lut: build_tanh_lut(s.lut_input, 0, TANH_LUT_OUTPUT_SCALE, 0),
-            tanh_cell_lut: build_tanh_lut(s.lut_input, 0, TANH_LUT_OUTPUT_SCALE, 0),
+            sigmoid_lut: build_sigmoid_lut(s.lut_input, 0, SIGMOID_LUT_OUTPUT_SCALE, -128).unwrap(),
+            tanh_lut: build_tanh_lut(s.lut_input, 0, TANH_LUT_OUTPUT_SCALE, 0).unwrap(),
+            tanh_cell_lut: build_tanh_lut(s.lut_input, 0, TANH_LUT_OUTPUT_SCALE, 0).unwrap(),
         })
     }
 
@@ -89,7 +89,7 @@ impl recurrent_int8::Calibrate for Calibrate {
             input_weight_scales: core::array::from_fn(|g| absmax_scale(&wf_in[g])),
             recurrent_weight_scales: core::array::from_fn(|g| absmax_scale(&wf_rec[g])),
         };
-        let p = build_gru_params(&scales);
+        let p = build_gru_params(&scales).unwrap();
         Some(GruCalibration {
             input_to_lut: (p.input_to_lut_multiplier, p.input_to_lut_shift),
             recurrent_to_lut: (p.recurrent_to_lut_multiplier, p.recurrent_to_lut_shift),
@@ -106,8 +106,8 @@ impl recurrent_int8::Calibrate for Calibrate {
                 quantize_weights(&wf_rec[g], scales.recurrent_weight_scales[g])
             }),
             biases: quantize_gate_biases(bf, s.lut_input),
-            sigmoid_lut: build_sigmoid_lut(s.lut_input, 0, SIGMOID_LUT_OUTPUT_SCALE, -128),
-            tanh_lut: build_tanh_lut(s.lut_input, 0, TANH_LUT_OUTPUT_SCALE, 0),
+            sigmoid_lut: build_sigmoid_lut(s.lut_input, 0, SIGMOID_LUT_OUTPUT_SCALE, -128).unwrap(),
+            tanh_lut: build_tanh_lut(s.lut_input, 0, TANH_LUT_OUTPUT_SCALE, 0).unwrap(),
         })
     }
 }

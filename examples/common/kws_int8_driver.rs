@@ -181,7 +181,9 @@ fn float_forward(m: &FloatModel, input: &[[f32; 20]; 20]) -> FloatActivations {
 
 /// The symmetric int8 scale covering an observed range.
 fn activation_scale(obs: &RangeObserver) -> f32 {
-    affine_params_symmetric(obs.min_value, obs.max_value, QMAX).0
+    affine_params_symmetric(obs.min_value, obs.max_value, QMAX)
+        .expect("usable scales")
+        .0
 }
 
 /// The first index of the largest value.
@@ -275,7 +277,7 @@ pub fn run(out: &mut impl Write, mut clock: impl FnMut() -> u32) -> io::Result<T
     let dense_scale = activation_scale(&obs_dense);
 
     let rq = |input: f32, weight: f32, output: f32| {
-        build_requantizer(input, weight, output, ZERO_POINT, QMIN, QMAX)
+        build_requantizer(input, weight, output, ZERO_POINT, QMIN, QMAX).expect("usable scales")
     };
     let rq_conv1 = rq(IN_SCALE, W_SCALE, conv1_scale);
     // Depthwise reads the max pool's output, at conv1's scale.

@@ -173,14 +173,19 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
 
     // Affine grids of the int8 tensors. The ReLU output stays on h1's grid
     // (clamped at its zero point).
-    let (in_scale, in_zp) = affine_params_asymmetric(o_in.min_value, o_in.max_value, -128, 127);
-    let (h1_scale, h1_zp) = affine_params_asymmetric(o_h1.min_value, o_h1.max_value, -128, 127);
-    let (h2_scale, h2_zp) = affine_params_asymmetric(o_h2.min_value, o_h2.max_value, -128, 127);
-    let (out_scale, out_zp) = affine_params_asymmetric(o_out.min_value, o_out.max_value, -128, 127);
+    let (in_scale, in_zp) =
+        affine_params_asymmetric(o_in.min_value, o_in.max_value, -128, 127).expect("usable scales");
+    let (h1_scale, h1_zp) =
+        affine_params_asymmetric(o_h1.min_value, o_h1.max_value, -128, 127).expect("usable scales");
+    let (h2_scale, h2_zp) =
+        affine_params_asymmetric(o_h2.min_value, o_h2.max_value, -128, 127).expect("usable scales");
+    let (out_scale, out_zp) = affine_params_asymmetric(o_out.min_value, o_out.max_value, -128, 127)
+        .expect("usable scales");
 
     // The two precision bridges, built on the host.
-    let to_q = build_affine_to_qvalue_int_params::<Q8_8>(h1_scale, h1_zp);
-    let to_i8 = build_qvalue_to_affine_int_params::<Q8_8>(h2_scale, h2_zp, -128, 127);
+    let to_q = build_affine_to_qvalue_int_params::<Q8_8>(h1_scale, h1_zp).expect("usable scales");
+    let to_i8 = build_qvalue_to_affine_int_params::<Q8_8>(h2_scale, h2_zp, -128, 127)
+        .expect("usable scales");
 
     // Symmetric int8 weights and i32 biases for the two int8 layers.
     let ws_front = weight_scale(w_front.as_flattened());
@@ -196,13 +201,15 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         weights: &qw_front,
         biases: Some(&qb_front),
         input_zero_point: in_zp as i8,
-        requantizer: build_requantizer(in_scale, ws_front, h1_scale, h1_zp, -128, 127),
+        requantizer: build_requantizer(in_scale, ws_front, h1_scale, h1_zp, -128, 127)
+            .expect("usable scales"),
     };
     let back = QDense {
         weights: &qw_back,
         biases: Some(&qb_back),
         input_zero_point: h2_zp as i8,
-        requantizer: build_requantizer(h2_scale, ws_back, out_scale, out_zp, -128, 127),
+        requantizer: build_requantizer(h2_scale, ws_back, out_scale, out_zp, -128, 127)
+            .expect("usable scales"),
     };
 
     // The mixed-precision forward pass.

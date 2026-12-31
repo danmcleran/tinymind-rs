@@ -102,6 +102,12 @@ Each suite runs an example and compares what it writes, stdout included, with th
   Q16.16 (`Saturating`), including a regression whose targets overflow the
   wrapping network.
 
+- `tests/optimizers_learn.rs` trains a small network on two tasks that no straight
+  line solves, with every optimizer, in Q16.16 and in floating point, and asks for
+  a stated accuracy on new points. The comparisons with tinymind (C++) cannot see a
+  setting that is as poor in both libraries: `RmsProp`'s default epsilon is one, and
+  a test here pins that until it changes.
+
 - `tests/float_mlp.rs` (feature `std`) trains `f32` and `f64` networks beside
   tinymind (C++)'s `NeuralNetwork` instantiated with `float` and `double` (its
   floating-point activations and transfer-function bundle), in nine
@@ -459,7 +465,8 @@ Each suite runs an example and compares what it writes, stdout included, with th
   bridges against tinymind (C++)'s on real values that the integer they are
   converted to cannot hold: large values, infinities, NaNs, scales of 0 and
   zero points anywhere in the `i32` range. Each result is the nearest value
-  the integer holds. It also checks which fits the two Gaussian anomaly builders
+  the integer holds. Where the builders here refuse a scale and tinymind (C++)'s do
+  not, both programs count the case as refused. It also checks which fits the two Gaussian anomaly builders
   refuse, with such values in every place of a fit.
 
 - `tests/stated_limits_sweep.rs` checks the layers against tinymind (C++)'s on

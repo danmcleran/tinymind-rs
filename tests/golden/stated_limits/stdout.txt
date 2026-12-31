@@ -658,12 +658,12 @@ softmax 196 fields=528394809,2147483647,-1 hash=0xA83975BF
 softmax 197 fields=2023994432,1730205294,-17 hash=0x7D3CBBBF
 softmax 198 fields=1129264519,1760513991,-2147483648 hash=0x2D76A0B6
 softmax 199 fields=1177737823,15,-2147483648 hash=0x81A7592E
-scale 0 beta=0 params=0,0,-2080374784 hash=0xA0306F7D
-scale 1 beta=1 params=-1342177280,27,-15 hash=0x00000000
+scale 0 beta=0 refused
+scale 1 beta=1 refused
 scale 2 beta=0 params=0,0,-2080374784 hash=0xA0306F7D
 scale 3 beta=0 params=2147483647,31,0 hash=0x8676AD28
-scale 4 beta=1 params=2147483647,31,0 hash=0xFC574764
-scale 5 beta=0 params=0,0,-2080374784 hash=0xA0306F7D
+scale 4 beta=1 refused
+scale 5 beta=0 refused
 scale 6 beta=0 params=1073741824,0,-2080374784 hash=0xA0306F7D
 scale 7 beta=0 params=1073741824,0,-2080374784 hash=0xA0306F7D
 scale 8 beta=1 params=0,0,-2080374784 hash=0xA0306F7D

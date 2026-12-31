@@ -109,6 +109,7 @@ def main():
     failures += not lstm_models_match(ours, theirs)
     failures += not softmax_params_match(ours)
     failures += not weighted_sums_checked(ours)
+    failures += not values_that_are_not_finite_are_refused(ours)
     failures += not elu_tables_match(ours, tm)
     sys.exit(1 if failures else 0)
 
@@ -349,6 +350,36 @@ def weighted_sums_checked(mod):
             bad += 1
     print(f"weighted sums: {len(cases) + 10} layers at and past the i32 limit, "
           f"{'as expected' if not bad else f'{bad} WRONG'}")
+    return bad == 0
+
+
+def values_that_are_not_finite_are_refused(mod):
+    """A NaN or an infinity in one calibration sample, a weight or a bias stops the
+    import with a message that names where it is, and no module is written."""
+    bad = 0
+    places = {"sample": "the calibration data of 'input'", "weight": "layer 'out'", "bias": "layer 'out'", None: None}
+    for value in (np.nan, np.inf, -np.inf):
+        for place, named in places.items():
+            weight, bias = np.ones((2, 3), np.float32), np.zeros(2, np.float32)
+            samples = [np.full(3, k, np.float32) for k in range(5)]
+            target = {"sample": samples[2], "weight": weight[1], "bias": bias, None: np.zeros(2)}[place]
+            target[1] = value
+            # As a model whose own forward hides the bad weight, too.
+            for forward in (lambda x: x @ weight.T + bias, lambda x: np.nan_to_num(x[:2])):
+                layer = mod.Dense(name="out", input_name="input", weight=weight, bias=bias, forward=forward)
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = os.path.join(tmp, "m.rs")
+                    try:
+                        with np.errstate(invalid="ignore"):
+                            mod.import_pytorch_model([layer], "input", mod.MinMaxObserver(), samples, path, "m")
+                        got = None
+                    except ValueError as e:
+                        got = str(e)
+                    ok = got is None if named is None else named in str(got) and "NaN or an infinity" in str(got)
+                    if not ok or os.path.exists(path) != (named is None):
+                        print(f"not finite: {value} in {place}: {got}")
+                        bad += 1
+    print(f"not finite: 18 models refused, 6 accepted: {'as expected' if not bad else f'{bad} WRONG'}")
     return bad == 0
 
 

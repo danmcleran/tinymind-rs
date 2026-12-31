@@ -74,7 +74,8 @@ impl Model {
                     HIDDEN_ZERO_POINT,
                     -128,
                     127,
-                ),
+                )
+                .expect("usable scales"),
             },
             fc2: QDense {
                 weights: &FC2_WEIGHTS,
@@ -87,14 +88,16 @@ impl Model {
                     LOGIT_ZERO_POINT,
                     -128,
                     127,
-                ),
+                )
+                .expect("usable scales"),
             },
             sigmoid: build_sigmoid_lut(
                 LOGIT_SCALE,
                 LOGIT_ZERO_POINT,
                 SIGMOID_OUT_SCALE,
                 SIGMOID_OUT_ZERO_POINT,
-            ),
+            )
+            .expect("usable scales"),
         }
     }
 

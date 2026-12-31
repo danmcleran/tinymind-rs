@@ -245,7 +245,7 @@ fn positional<const S: usize, const E: usize>(rng: &mut Rng, cases: usize, out: 
             rng.range(-128, 127),
         );
         let (qmin, qmax) = (rng.range(-128, 0), rng.range(0, 127));
-        let adder = build_add((sa, za), (sb, zb), (so, zo), qmin, qmax);
+        let adder = build_add((sa, za), (sb, zb), (so, zo), qmin, qmax).unwrap();
         let mut table = [[0i8; E]; S];
         let mut input = [[0i8; E]; S];
         for (t, x) in table.iter_mut().flatten().zip(input.iter_mut().flatten()) {
@@ -290,7 +290,7 @@ fn builders(rng: &mut Rng, out: &mut String) {
         let so = rng.scale();
         quantize_layer_norm_gamma(&g, &mut gq);
         quantize_layer_norm_beta(&b, so, &mut bq);
-        let (m, s) = build_layer_norm_output_params(so);
+        let (m, s) = build_layer_norm_output_params(so).unwrap();
         let (eps, si) = match rng.draw(4) {
             0 => (1e-5, rng.scale()),
             1 => (rng.range(0, 1000) as f32 / 1000.0, rng.scale()),
