@@ -298,7 +298,8 @@ impl FrontEnds {
         let (low, high) = (hz_to_mel(5.0), hz_to_mel(1600.0));
         let hz: [f64; BANDS + 1] =
             core::array::from_fn(|j| mel_to_hz(low + (high - low) * j as f64 / BANDS as f64));
-        let mut edges = build_band_edges_from_hz::<N, { BANDS + 1 }>(RATE, &hz);
+        let mut edges =
+            build_band_edges_from_hz::<N, { BANDS + 1 }>(RATE, &hz).expect("the edges increase");
         edges[BANDS] = BINS as u16;
         let (band_start, band_length) = bands_from_edges(&edges);
         FrontEnds {

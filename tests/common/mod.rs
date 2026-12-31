@@ -19,3 +19,11 @@ pub fn assert_same(name: &str, actual: &[u8], expected: &[u8]) {
         }
     }
 }
+
+/// 64-bit FNV-1a, for outputs too large to commit: their golden is a length and a hash.
+#[allow(dead_code)] // Not every test crate that includes this file has one.
+pub fn fnv1a(data: &[u8]) -> u64 {
+    data.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}

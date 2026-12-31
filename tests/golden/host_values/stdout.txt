@@ -20,7 +20,7 @@ edge 11 quantize 12 affine 12 q8.8 128 q16.16 32768 epsilon 4
 edge dequantize 4f000000 cf000000 4f000000 cf000000
 multiplier 2d04accd6547bfbc
 requantizer 4b5aaa815aee0695 refused=127
-affine_params f23197af3a71f37a refused=244
+affine_params 995f001d78c84991 refused=1023
 quantize 7caa421ac47a6bc5
 dequantize 24a1f4b84e4147c5
 lut 47b5bf75bc82332b refused=6
@@ -68,4 +68,4 @@ softmax_exp efe41ade96a8e075 refused=98
 lut16 5e7967ca1a75b5aa refused=156
 observed_range ab68819032382e77 refused=370
 symmetric 5e9288528a288c93 refused=370
-channel_scales d650ccbb06ba500d
+channel_scales 91208cefc56a9cfd

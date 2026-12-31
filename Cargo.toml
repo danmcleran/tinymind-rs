@@ -31,6 +31,10 @@ std = []
 # `std` the platform's math library is used instead).
 libm = ["dep:libm"]
 
+# Optimized: a debug build of the sweeps runs for many minutes. Overflow checks stay on.
+[profile.test]
+opt-level = 1
+
 [package.metadata.docs.rs]
 all-features = true
 

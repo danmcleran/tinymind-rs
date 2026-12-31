@@ -554,11 +554,11 @@ static void logEdges(const int cases)
 
 static void hzEdges(const std::size_t fft)
 {
+    // The Rust refuses edges that decrease and rates that are not finite and above 0.
     const double inf = std::numeric_limits<double>::infinity();
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    const double hz[9] = {0.0, -0.0, 1.0, -1.0, 65535.0, 1e300, inf, -inf, nan};
-    const double rates[8] = {0.0, 1.0, -1.0, 262144.0, 1e-300, inf, -inf, nan};
-    for (int r = 0; r < 8; ++r)
+    const double hz[9] = {-inf, -1.0, -0.0, 0.0, 1.0, 1.0, 65535.0, 1e300, inf};
+    const double rates[4] = {1.0, 262144.0, 1e-300, 1e300};
+    for (int r = 0; r < 4; ++r)
     {
         uint16_t edges[9];
         buildQBandEdgesFromHz(fft, rates[r], hz, 9, edges);

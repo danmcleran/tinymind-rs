@@ -55,7 +55,7 @@ These need only Rust, and cover most changes:
 ```bash
 cargo fmt --check
 cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all-features
+cargo test --all-features          # a few minutes
 ```
 
 The full comparison with the C++ library also needs `g++`, a checkout of

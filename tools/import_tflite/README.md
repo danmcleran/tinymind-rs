@@ -40,54 +40,37 @@ DEQUANTIZE last) is imported from the int8 tensors behind them, so the caller
 quantizes the input with those constants. The module also exports the plan:
 `ARENA_BYTES`, `ARENA_ALIGNMENT`, `BUFFERS`, `UNSHARED_BYTES`,
 `PEAK_LIVE_BYTES`, `LAYER_NAMES`, `WEIGHT_BYTES` and `INPUT_LAST_READER`. Its arena views use `as_chunks`, which needs Rust 1.88 (the
-crate itself needs 1.85); `--no-arena` writes `forward(&Input) -> Output` with
-local buffers instead, which builds on 1.85. `--streaming` writes a model
-over a window of frames that runs one new frame per call (below).
-`--int4-dense` and `--int4-conv`
-requantize those layers' weights to packed int4, as for an ONNX model (the
-result then no longer matches TFLite Micro bit for bit). `--palette-bits N`
-(1 to 7) stores every weight layer as `N`-bit indices into int8 value tables,
-one per output channel (`--palette-per-tensor`: one per layer), as
-tinymind (C++)'s importer does, in the layout of TFLite Micro's own LUT
-compression:
-the model still matches TFLite Micro when every output channel already takes
-at most 2^N distinct codes (a weight-clustered model), and otherwise each
-channel's codes are clustered first. `--weights-blob` writes a module that
-keeps no trained value: `bind_weights(&blob)` checks a weight blob
-(`tinymind::int8::weight_blob`) and fills the module's `Params`, which
-`forward` then takes; the blob goes to `--blob` (default: the module's path
-with `.bin`), with `--model-version` in its header. `--blob-for HASH` writes
-only the blob, refused unless the model's architecture has that
-`LAYOUT_HASH`. Blob and layout are tinymind (C++)'s, byte for byte. `--train
-LAYER=WHAT` (repeatable; WHAT is `bias`, `weights` or a comma-separated list
-of output channels) trains those layers on the device, with
-`--train-value-type` `float` (default), `double` or `qI.F` (such as
-`q12.20`): the module gets a `Trainable` that `forward` reads, a
-`backward` that takes one SGD step from the logits' deltas, and for a
-softmax model `cross_entropy_deltas`, as tinymind (C++)'s importer's options
-of those names (see the ONNX importer's README, "On-device training").
-`--adapt LAYER[,LAYER...]` (repeatable) adapts those convolution or
-depthwise layers to a drifting input at test time, every
-`--adapt-pixel-step N`-th output pixel feeding the statistics: the module
-gets `calibrate`, `calibration_targets`, `init_adaptation` and
-`forward_adapted` (see the ONNX importer's README, "Test-time
-adaptation"). `--no-overlap` keeps every layer's output apart from its input in the
-arena (by default a convolution or pool whose input dies with it may write
-over it); `--overlap-all` also lets depthwise and pointwise layers do so, in
-bands of `--overlap-band-rows N` output rows (see the ONNX importer's README,
-"One planned arena"). `--row-stream [N]` (`row_stream=`) runs the first `N`
-layers, or with no `N` the stage length whose arena is smallest, as one
-row-streamed stage whose inner activations live only in windows of rows
-(same README, same section); the importer prints the
-stage and its window sizes.
-`--uncertainty` (`uncertainty=True`) also writes `model_uncertainty(&output)
--> (score, class)`, the prediction's uncertainty score, as tinymind (C++)'s
-importer writes `modelUncertainty` (see the ONNX importer's README,
-"Uncertainty").
-`--reconstruction` (`reconstruction=True`) is for an autoencoder: it also
-writes `model_reconstruction_error(&input, &output)`, the root mean squared
-error between its input and its output, as an anomaly score (see the ONNX
-importer's README, "Reconstruction error").
+crate itself needs 1.85); with `--no-arena` it builds on 1.85.
+
+These flags change the module. All but the first three are the ONNX importer's too, whose
+[README](../import_onnx/README.md) describes them in full:
+
+| Flag | What it does |
+|---|---|
+| `--no-arena` | `forward(&Input) -> Output` with local buffers |
+| `--streaming` | A model over a window of frames runs one new frame per call ([below](#streaming)) |
+| `--decode-luts` | Weights that the model keeps LUT-compressed become plain int8 instead of palettized |
+| `--int4-dense`, `--int4-conv` | Those layers' weights as packed int4. The result no longer matches TFLite Micro bit for bit |
+| `--palette-bits N` (1 to 7) | Every weight layer as `N`-bit indices into int8 value tables, one per output channel. It still matches TFLite Micro when every channel has at most 2^N distinct codes; otherwise each channel's codes are clustered first |
+| `--palette-per-tensor` | One value table per layer |
+| `--weights-blob` | No trained value in the module: `bind_weights(&blob)` checks a weight blob (`tinymind::int8::weight_blob`) and fills the `Params` that `forward` takes |
+| `--blob FILE` | Where that blob goes (default: the module's path with `.bin`) |
+| `--model-version N` | The version in the blob's header |
+| `--blob-for HASH` | Writes only the blob, and refuses a model whose architecture does not have that `LAYOUT_HASH` |
+| `--train LAYER=WHAT` | Trains the layer on the device ("On-device training"). `WHAT` is `bias`, `weights` or a list of output channels, such as `0,3`. Repeatable |
+| `--train-value-type T` | The type of the deltas: `float` (default), `double` or `qI.F`, such as `q12.20` |
+| `--adapt LAYER[,LAYER...]` | Adapts convolution or depthwise layers to a drifting input ("Test-time adaptation"). Repeatable |
+| `--adapt-pixel-step N` | Takes the statistics from every `N`-th output pixel |
+| `--no-overlap` | Every layer's output stays apart from its input in the arena. By default a convolution or pool may write over an input that nothing reads later ("One planned arena") |
+| `--overlap-all` | Depthwise and pointwise layers may do so too, in bands of `--overlap-band-rows N` output rows |
+| `--row-stream [N]` | The first `N` layers, or as many as give the smallest arena, run as one stage whose inner activations live only in windows of rows. The importer prints the stage and its windows |
+| `--uncertainty` | Adds `model_uncertainty(&output) -> (score, class)` ("Uncertainty") |
+| `--fomo N` | Adds `FomoDecoder`, which finds at most `N` objects in a per-cell class map |
+| `--reconstruction` | For an autoencoder: adds `model_reconstruction_error(&input, &output)` ("Reconstruction error") |
+
+Weight blobs and their layout are tinymind (C++)'s, byte for byte. A model that is refused,
+damaged or missing ends the command with one line; `TINYMIND_TRACEBACK=1` shows where it was
+refused. In Python, `import_tflite_model` takes the same options as arguments.
 
 Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
 code, unchanged: TFLite Micro's integer arithmetic (requantizer multipliers

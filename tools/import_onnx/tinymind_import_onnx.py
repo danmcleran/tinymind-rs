@@ -2174,6 +2174,7 @@ def check_layer_graph(graph, inits, layers: list[OnnxQuantizedLayer]) -> None:
 # back end.
 # ----------------------------------------------------------------------------
 
+import argparse  # noqa: E402
 import ctypes  # noqa: E402
 import ctypes.util  # noqa: E402
 import os  # noqa: E402
@@ -3383,7 +3384,7 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
         elif f.kind == "i8":
             ty, get = "i8", f"weight_blob::read_i8(p, {off})"
         elif f.kind == "f32":
-            ty, get = "f32", f"Some(weight_blob::read_f32(p, {off}))"
+            ty, get = "f32", f"weight_blob::read_f32(p, {off})"
         else:
             raise ValueError(f"{f.name}: unknown blob field kind {f.kind}")
         params.append(f"    /// `{f.name}` ({f.kind}, {f.count}), at payload byte {off}.")
@@ -3422,7 +3423,10 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
         params += [f"/// `[[{et}; B]; A]` decoded from byte `at` of the payload (C++ `readInt{et[1:]}s`).",
                    f"fn blob_{et}_array2<const A: usize, const B: usize>(p: &[i8], at: usize) -> Option<[[{et}; B]; A]> {{",
                    f"    let mut out = [[0; B]; A];",
-                   f"    weight_blob::read_{et}s(p, at, out.as_flattened_mut()).then_some(out)",
+                   f"    for (i, row) in out.iter_mut().enumerate() {{",
+                   f"        *row = weight_blob::{et}_array(p, at + i * B * size_of::<{et}>())?;",
+                   f"    }}",
+                   f"    Some(out)",
                    "}", ""]
     weight_bytes = sum(bl.weight_bytes for bl in blob_layers)
     return dict(decls=kept, chunks=new_chunks, params=params + BLOB_VIEWS, weight_bytes=weight_bytes,
@@ -6049,9 +6053,33 @@ def write_weights_blob(path: str, layers: list[OnnxQuantizedLayer], palette_bits
     return blob
 
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import command_line  # noqa: E402
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Import an int8 ONNX model into a tinymind Rust module "
+                                             "(layers and forward()).")
+    command_line.add_module_options(ap)
+    ap.add_argument("--arena", action="store_true",
+                    help="one caller-owned arena for all activations: forward(&Input, &mut Arena) -> Output. "
+                         "Most options need it, and so do some layers (a module that is not supported without "
+                         "it says so)")
+    ap.add_argument("--activation-bits", type=int, choices=(8, 16), default=8,
+                    help="16: int16 activations with the model's int8 weights (default: 8)")
+    args = ap.parse_args(argv)
+    if args.blob_for is not None:
+        command_line.write_blob_only(args, parse_onnx_model(args.model), write_weights_blob)
+        return 0
+    options = command_line.module_arguments(args, _codegen())
+    layers = import_onnx_model(args.model, args.output, args.name, arena=args.arena,
+                               activation_bits=args.activation_bits, **options)
+    if args.weights_blob:
+        print(f"wrote {options['blob_path']}")
+    print(f"wrote {args.output}: {len(layers)} layers ({', '.join(layer.op_type for layer in layers)}) "
+          f"from {os.path.basename(args.model)}")
+    return 0
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("usage: tinymind_import_onnx.py <model.onnx> <out.rs> <name>")
-    parsed = import_onnx_model(sys.argv[1], sys.argv[2], sys.argv[3])
-    print(f"wrote {sys.argv[2]}: {len(parsed)} layers "
-          f"({', '.join(layer.op_type for layer in parsed)}) from {os.path.basename(sys.argv[1])}")
+    command_line.run(main, "ONNX")

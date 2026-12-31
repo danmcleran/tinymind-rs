@@ -2116,3 +2116,14 @@ gets a larger weight scale, so that the bias stays below 2^30. The example uses 
 function, so its goldens (its own output) hold on every platform. The module it writes ran
 on the F411 in the starter project, with the three changes its page lists (115 us, 19 KB):
 after a change of the module's shape, run that again.
+
+Ranges and rates that describe nothing (2026-12-31, from the sixth review; tinymind has the
+same on a branch, `fix/host-ranges`, not merged when this was written):
+`affine_params_asymmetric` refuses `fmin > fmax` unless an end is exactly 0 (what a ReLU makes of
+negative inputs), the symmetric one and the per-channel scales a negative `qmax`,
+`build_mel_filterbank` and `build_band_edges_from_hz` a rate that is not finite and above 0 and
+frequencies out of order. Infinite and equal band edges are fine. Unit tests
+`impossible_ranges_are_refused` and `impossible_frequencies_are_refused`. Until
+`TINYMIND_REF` has the C++'s, `host_values_sweep` treats a reversed range as refused on the C++ side
+too and draws `qmax` from 0, and `stated_limits_sweep`'s `hz` lines hold only accepted values: then
+print the refusals on both sides instead.

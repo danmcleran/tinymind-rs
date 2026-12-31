@@ -346,7 +346,7 @@ pub struct Experience<V> {
     pub action: usize,
     /// The reward it earned.
     pub reward: V,
-    /// The state it led to.
+    /// The state it led to. One of `STATES` or more ends the episode.
     pub new_state: usize,
 }
 
@@ -519,7 +519,8 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
     /// Learns from a step: updates the Q value of `experience.action` in
     /// `experience.state` (unless the learning rate is 0 or the state is out of
     /// range), whatever the learner's current state, and moves to
-    /// `experience.new_state`.
+    /// `experience.new_state`. A new state that is not below `STATES` ends the episode: its
+    /// value is 0, and the learner then has no current state.
     pub fn update_from_experience(&mut self, experience: &Experience<V>) {
         let learning_rate = self.learning_rate;
         if learning_rate > V::ZERO && experience.state < STATES {
@@ -532,14 +533,18 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
             self.q_values
                 .set_q_value(experience.state, experience.action, q_value);
         }
-        self.state = Some(experience.new_state);
+        self.state = None;
+        self.set_state(experience.new_state);
     }
 
     /// max over the actions valid in `state` of their Q value, from the action
     /// [`best_action`](Self::best_action) picks (the first valid one when all
-    /// tie, since each is then the maximum); 0 when none is valid. Never draws
-    /// from the generator.
+    /// tie, since each is then the maximum); 0 when none is valid or `state` is out of
+    /// range. Never draws from the generator.
     fn future_q_value(&mut self, state: usize) -> V {
+        if state >= STATES {
+            return V::ZERO;
+        }
         let mut buffer = [0; ACTIONS];
         let count = self.environment.valid_actions(state, &mut buffer);
         let valid = buffer.get(..count).unwrap_or(&buffer);
@@ -629,7 +634,7 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
     }
 }
 
-/// Whether a rate is usable. A NaN is not (tinymind (C++)'s `isInUnitInterval` lets it pass).
+/// Whether a rate is usable. A NaN is not.
 fn is_in_unit_interval<V: Scalar>(value: V) -> bool {
     V::ZERO <= value && value <= V::ONE
 }
@@ -700,5 +705,43 @@ mod tests {
             });
             assert_eq!(learner.q_value(0, 1), expected);
         }
+    }
+    /// Q values that count what the learner stores.
+    struct Stored(usize);
+
+    impl QValues<f32> for Stored {
+        fn q_value(&self, _state: usize, _action: usize) -> f32 {
+            8.0
+        }
+
+        fn future_q_value(&mut self, _state: usize, _action: usize) -> f32 {
+            8.0
+        }
+
+        fn set_q_value(&mut self, _state: usize, _action: usize, value: f32) {
+            // The reward alone: the new state is out of range, so its value is 0.
+            assert_eq!(value, 1.0);
+            self.0 += 1;
+        }
+    }
+
+    #[test]
+    fn a_state_out_of_range_learns_nothing_and_ends_the_episode() {
+        let pair = Pair { ends: false };
+        let mut learner: QLearner<f32, Pair, 2, 2, Stored> =
+            QLearner::with_q_values(pair, Stored(0), 1.0, 0.5, 0).unwrap();
+        for (state, new_state, stored) in [(1, 2, 1), (2, 2, 1), (0, 99, 2), (99, 99, 2)] {
+            learner.set_state(1);
+            learner.update_from_experience(&Experience {
+                state,
+                action: 0,
+                reward: 1.0,
+                new_state,
+            });
+            assert_eq!(learner.state(), None);
+            assert_eq!(learner.q_values().0, stored);
+        }
+        learner.set_state(2);
+        assert_eq!(learner.state(), None);
     }
 }

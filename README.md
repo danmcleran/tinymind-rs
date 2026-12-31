@@ -325,7 +325,7 @@ they pass:
 |---|---|
 | **Golden tests** | The examples write the same files as the C++ examples, byte for byte |
 | **Sweeps** | The layers give the C++ layers' results on random and extreme inputs, sizes and parameters |
-| **Live comparison** | `scripts/compare-with-cpp.sh` builds the C++, runs both sides and compares every file: 444 checks today |
+| **Live comparison** | `scripts/compare-with-cpp.sh` builds the C++, runs both sides and compares every file: 445 checks today |
 | **Importers** | The model importers give what tinymind (C++)'s importers give, and the TFLite one also gives the outputs of a TFLite Micro that rounds twice |
 | **Arithmetic oracle** | Every `QValue` operation matches exact arithmetic, on every pair of operands in Q8.8 |
 | **Kani proofs** | For every input, with layers of small sizes: no panics in the layers and networks, and exact rounding and limits in the arithmetic (`src/kani_proofs/`) |
@@ -358,7 +358,7 @@ does not decide whether a pull request can be merged. To run one yourself:
   port was last verified against.
 - **A new check must fail first**, on a defect planted for it, before it is trusted.
 
-`cargo test --all-features` runs the golden tests and the sweeps.
+`cargo test --all-features` runs the golden tests and the sweeps, in a few minutes.
 [`tests/README.md`](https://github.com/danmcleran/tinymind-rs/blob/master/tests/README.md)
 says what each suite covers, and
 [Equivalence with tinymind (C++)](https://danmcleran.github.io/tinymind-rs/equivalence)

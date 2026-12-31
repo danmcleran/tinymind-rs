@@ -47,7 +47,7 @@ The arena is one buffer that all layers share. The importer plans it, so that a 
 
 | Module | How you call it | Rust |
 |---|---|---|
-| TensorFlow Lite; ONNX with `arena=True` | `forward(&input, &mut arena)` | 1.88 |
+| TensorFlow Lite; ONNX with `--arena` | `forward(&input, &mut arena)` | 1.88 |
 | ONNX by default; TensorFlow Lite with `--no-arena`; PyTorch | `forward(&input)`, with buffers on the stack | 1.85 |
 | With `--streaming` | `step(&frame, &mut state, &mut arena)` | 1.88 |
 | With an SVDF layer | `forward(&input, &mut state, &mut arena)` | 1.88 |
@@ -117,14 +117,7 @@ It refuses a model that is not this chain of operators. The [micro_speech exampl
 python3 tools/import_onnx/tinymind_import_onnx.py model_int8.onnx my_model.rs my_model
 ```
 
-The command has no options and writes a module without an arena. For an arena, or for any other [option](#options), call the importer from Python, here from the root of the clone:
-
-```python
-import sys; sys.path.insert(0, "tools/import_onnx")
-import tinymind_import_onnx as ti
-
-ti.import_onnx_model("model_int8.onnx", "my_model.rs", "my_model", arena=True)
-```
+This writes a module without an arena. Add `--arena` for one. Some layers and most of the other [options](#options) need it, and the importer says so.
 
 **What it accepts:**
 
@@ -204,37 +197,37 @@ Three examples run models from this importer: `imported_mlp` two dense ones, `im
 
 ## Options
 
-The options of the TensorFlow Lite importer are flags of its command. The ONNX importer has the same ones as arguments of `import_onnx_model`, where most need `arena=True`. The PyTorch importer has none of them.
+The TensorFlow Lite and ONNX importers take the same flags, except where a table names only one of them. With the ONNX importer most need `--arena` too. The PyTorch importer has none of them. In Python the flags are arguments of `import_tflite_model` and `import_onnx_model`.
 
 **To change how much RAM is used:**
 
-| TensorFlow Lite | ONNX | What it does | When you want it |
-|---|---|---|---|
-| `--no-arena` | the default | Keeps activations in local buffers instead of an arena | Rust older than 1.88 |
-| `--row-stream [N]` | `row_stream=True` or `N` | Runs the first layers together and keeps only a few rows of each result | RAM is short and the first feature maps are the largest |
-| `--overlap-all` | `overlap="all"` | Lets depthwise and pointwise layers write over their input, as other convolutions and pools do by default | RAM is short and time is not |
-| `--no-overlap` | `overlap=False` | Never writes a layer's output over its input | Speed matters more than RAM |
+| Flag | What it does | When you want it |
+|---|---|---|
+| `--no-arena` (TensorFlow Lite), no `--arena` (ONNX) | Keeps activations in local buffers instead of an arena | Rust older than 1.88 |
+| `--row-stream [N]` | Runs the first layers together and keeps only a few rows of each result | RAM is short and the first feature maps are the largest |
+| `--overlap-all` | Lets depthwise and pointwise layers write over their input, as other convolutions and pools do by default | RAM is short and time is not |
+| `--no-overlap` | Never writes a layer's output over its input | Speed matters more than RAM |
 
 **To change how weights are stored:**
 
-| TensorFlow Lite | ONNX | What it does | When you want it |
-|---|---|---|---|
-| `--int4-dense`, `--int4-conv` | `int4_dense=True`, `int4_conv=True` | Stores weights in 4 bits | Flash is short. For better accuracy, train for it first with `tools/import_onnx/tinymind_qat.py` |
-| `--palette-bits N` | `palette_bits=N` | Stores weights as indices of 1 to 7 bits into small tables | Flash is short |
-| `--decode-luts` | | Stores a compressed model's weights as plain int8 | RAM is shorter than flash |
-| none: import a 16x8 model | `activation_bits=16` | Uses int16 activations with the int8 weights | int8 loses too much accuracy |
-| `--weights-blob` | `weights_blob=True` | Writes the weights to a file of their own, which the module checks and loads at run time | You want to update the model without new firmware |
+| Flag | What it does | When you want it |
+|---|---|---|
+| `--int4-dense`, `--int4-conv` | Stores weights in 4 bits | Flash is short. For better accuracy, train for it first with `tools/import_onnx/tinymind_qat.py` |
+| `--palette-bits N` | Stores weights as indices of 1 to 7 bits into small tables | Flash is short |
+| `--decode-luts` (TensorFlow Lite) | Stores a compressed model's weights as plain int8 | RAM is shorter than flash |
+| `--activation-bits 16` (ONNX); for TensorFlow Lite, import a 16x8 model | Uses int16 activations with the int8 weights | int8 loses too much accuracy |
+| `--weights-blob` | Writes the weights to a file of their own, which the module checks and loads at run time | You want to update the model without new firmware |
 
 **To add functions to the module:**
 
-| TensorFlow Lite | ONNX | What it does | When you want it |
-|---|---|---|---|
-| `--streaming` | | Writes `step`, which takes one new frame per call | The model looks at a sliding window of a signal |
-| `--train LAYER=WHAT` | `trainable={...}` | Adds `backward`, which trains the layers you name | The device should [learn]({{ site.baseurl }}/int8-on-device-training) |
-| `--adapt LAYER` | `adapt=[...]` | Adds `forward_adapted`, which recalibrates the convolutions you name | The [sensor drifts]({{ site.baseurl }}/onnx-digits#test-time-adaptation-under-sensor-drift) |
-| `--uncertainty` | `uncertainty=True` | Adds `model_uncertainty`, a score for how unsure a classifier is | You want to reject doubtful results |
-| `--reconstruction` | `reconstruction=True` | Adds `model_reconstruction_error`, an anomaly score | The model is an [autoencoder]({{ site.baseurl }}/tflite-autoencoder-digits) |
-| `--fomo N` | `fomo=N` | Adds a decoder that finds up to `N` objects | The model is a [FOMO detector]({{ site.baseurl }}/tflite-fomo-digits) |
+| Flag | What it does | When you want it |
+|---|---|---|
+| `--streaming` (TensorFlow Lite) | Writes `step`, which takes one new frame per call | The model looks at a sliding window of a signal |
+| `--train LAYER=WHAT` | Adds `backward`, which trains the layers you name | The device should [learn]({{ site.baseurl }}/int8-on-device-training) |
+| `--adapt LAYER` | Adds `forward_adapted`, which recalibrates the convolutions you name | The [sensor drifts]({{ site.baseurl }}/onnx-digits#test-time-adaptation-under-sensor-drift) |
+| `--uncertainty` | Adds `model_uncertainty`, a score for how unsure a classifier is | You want to reject doubtful results |
+| `--reconstruction` | Adds `model_reconstruction_error`, an anomaly score | The model is an [autoencoder]({{ site.baseurl }}/tflite-autoencoder-digits) |
+| `--fomo N` | Adds a decoder that finds up to `N` objects | The model is a [FOMO detector]({{ site.baseurl }}/tflite-fomo-digits) |
 
 The READMEs of the [TensorFlow Lite](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite) and [ONNX](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_onnx) importers describe every option in full. Where an option takes the name of a layer, use one from `LAYER_NAMES` in the generated module. The [on-board results]({{ site.baseurl }}/benchmarks#person-detection-three-arena-plans) show what several of them cost in time.
 

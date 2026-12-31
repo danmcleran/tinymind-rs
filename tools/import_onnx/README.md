@@ -29,6 +29,11 @@ mod model;
 let y = model::forward(&input); // &model::Input -> model::Output
 ```
 
+`--arena` puts all activations into one buffer that the caller owns ("One planned
+arena" below). Most of the other options need it, and so do some layers. `--help` lists the options;
+the sections below show them as arguments of `import_onnx_model`, which have the same names
+(`trainable` is `--train`, `overlap="all"` is `--overlap-all`).
+
 Quantize the model with ONNX Runtime first, int8 weights and activations,
 QDQ (the default) or QOperator format, per tensor or per channel:
 
@@ -369,6 +374,7 @@ Two results differ from ONNX Runtime's by design:
 
 - `tinymind_import_onnx.py`: the importer (`import_onnx_model(model, out, name)`,
   or the command line above).
+- `command_line.py`: the options that the ONNX and TFLite importers' commands share.
 - `tinymind_model_codegen.py`: tinymind (C++)'s code generator's int4 and
   16x8 helpers, its arena planner (`plan_memory`), its streaming planner
   (`plan_stream`), its weight-blob writer, its training planner

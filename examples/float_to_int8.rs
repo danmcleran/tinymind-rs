@@ -92,7 +92,7 @@ fn train(images: &[Image]) -> Network {
     network
 }
 
-/// Step 2: `None` if the training left a weight or an output that is not finite.
+/// Step 2. An error if the training left a weight or an output that is not finite.
 fn to_int8(network: &mut Network, images: &[Image]) -> Result<Int8Network, CalibrationError> {
     // The range of each tensor. The training images are enough: only the ranges
     // are taken from them, no labels.
