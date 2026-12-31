@@ -7,6 +7,8 @@ break the API).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-31
+
 ### Changed
 
 - `QMaxPool2D` and `QAvgPool2D` (`int8` and `int16x8`, `forward` and the int8
@@ -2205,7 +2207,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.3...v0.7.0
 [0.6.3]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.2...v0.6.3
