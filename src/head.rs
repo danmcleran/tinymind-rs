@@ -419,7 +419,7 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L> DenseHead<V, IN, OUT, L> {
 
 impl<V: Scalar, const IN: usize, const OUT: usize, L: HeadLoss<V>> DenseHead<V, IN, OUT, L> {
     /// The output deltas (`t - y` under the loss) for logits from
-    /// [`forward`](Self::forward).
+    /// [`feed_forward`](Self::feed_forward).
     pub fn output_deltas(&self, logits: &[V; OUT], targets: &[V; OUT]) -> [V; OUT] {
         L::output_deltas(logits, targets)
     }
