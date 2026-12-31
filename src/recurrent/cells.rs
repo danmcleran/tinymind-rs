@@ -4,6 +4,11 @@
 //! trains the weights; a [`Cell`] turns the sums into the cell's output, and the output's
 //! error into an error for each gate. The products keep the order in which tinymind (C++)
 //! writes them, because fixed-point multiplication truncates.
+//!
+//! There are three traits because they hold under different conditions. [`CellKind`] is all
+//! that the network's type and its weight getters need, for any value type. [`Cell`] needs
+//! the activations in the value type, as running and training do. [`GatedCell`] marks the
+//! kinds whose weights have a gate index; an Elman network's getters have none.
 
 use core::marker::PhantomData;
 
@@ -19,7 +24,7 @@ mod sealed {
 pub trait CellKind: sealed::Sealed {
     /// What a cell keeps from its latest step.
     #[doc(hidden)]
-    type State<V: Scalar>: Copy;
+    type State<V>;
 
     /// The state of a new cell.
     #[doc(hidden)]
@@ -83,7 +88,7 @@ impl<H> sealed::Sealed for Lstm<H> {}
 impl<H> GatedCell for Lstm<H> {}
 
 impl<H> CellKind for Lstm<H> {
-    type State<V: Scalar> = LstmState<V>;
+    type State<V> = LstmState<V>;
 
     fn start<V: Scalar>() -> LstmState<V> {
         LstmState {
@@ -171,7 +176,7 @@ impl sealed::Sealed for Gru {}
 impl GatedCell for Gru {}
 
 impl CellKind for Gru {
-    type State<V: Scalar> = GruState<V>;
+    type State<V> = GruState<V>;
 
     fn start<V: Scalar>() -> GruState<V> {
         GruState {
@@ -244,7 +249,7 @@ pub struct Elman<H>(PhantomData<fn() -> H>);
 impl<H> sealed::Sealed for Elman<H> {}
 
 impl<H> CellKind for Elman<H> {
-    type State<V: Scalar> = ();
+    type State<V> = ();
 
     fn start<V: Scalar>() {}
 }

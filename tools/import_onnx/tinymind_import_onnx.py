@@ -5972,7 +5972,31 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     output must have the input's size and, where the records give them, its
     height, width and channels; a softmax, an argmax, detections, streaming
     and weights_blob are refused."""
-    return _ModuleWriter(path, name, layers, model_note, int4_dense, int4_conv, activation_bits, arena, source, streaming, palette_bits, palette_per_channel, weights_blob, trainable, train_value_type, adapt, adapt_pixel_step, overlap, overlap_band_rows, lut_palettes, fomo, uncertainty, row_stream, reconstruction).write()
+    return _ModuleWriter(
+        path=path,
+        name=name,
+        layers=layers,
+        model_note=model_note,
+        int4_dense=int4_dense,
+        int4_conv=int4_conv,
+        activation_bits=activation_bits,
+        arena=arena,
+        source=source,
+        streaming=streaming,
+        palette_bits=palette_bits,
+        palette_per_channel=palette_per_channel,
+        weights_blob=weights_blob,
+        trainable=trainable,
+        train_value_type=train_value_type,
+        adapt=adapt,
+        adapt_pixel_step=adapt_pixel_step,
+        overlap=overlap,
+        overlap_band_rows=overlap_band_rows,
+        lut_palettes=lut_palettes,
+        fomo=fomo,
+        uncertainty=uncertainty,
+        row_stream=row_stream,
+        reconstruction=reconstruction).write()
 
 
 def import_onnx_model(model_path: str, output_path: str, name: str,

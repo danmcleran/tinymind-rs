@@ -49,9 +49,9 @@ pub(crate) fn bias_of<B: Copy + Default, const N: usize>(biases: Option<&[B; N]>
 }
 
 /// The pass of both dense layers: `requantizers` holds one per output, or a single one
-/// for all.
+/// for all, and `requantizer` picks an output's from them.
 ///
-/// `requantizer` returns a copy, where the convolutions' returns a reference. Each form was
+/// It returns a copy, where the convolutions' returns a reference. Each form was
 /// the faster and smaller one in its place on a Cortex-M0+ and a Cortex-M4.
 #[inline]
 fn dense<const IN: usize, const OUT: usize, R: LayerRequantizer>(
@@ -96,7 +96,7 @@ fn dense<const IN: usize, const OUT: usize, R: LayerRequantizer>(
 pub struct QDense<'a, const IN: usize, const OUT: usize, R: LayerRequantizer = Requantizer> {
     /// `weights[o][i]`: weight from input `i` to output `o`.
     pub weights: &'a [[i8; IN]; OUT],
-    /// One bias per output, or `None`.
+    /// One bias per output (`i64`, or `i32` in [`acc32`](super::acc32)), or `None`.
     pub biases: Option<&'a [R::Bias; OUT]>,
     /// The input tensor's zero point (TFLite: 0).
     pub input_zero_point: i16,
@@ -129,7 +129,7 @@ pub struct QDensePerChannel<
 > {
     /// `weights[o][i]`: weight from input `i` to output `o`.
     pub weights: &'a [[i8; IN]; OUT],
-    /// One bias per output, or `None`.
+    /// One bias per output (`i64`, or `i32` in [`acc32`](super::acc32)), or `None`.
     pub biases: Option<&'a [R::Bias; OUT]>,
     /// The input tensor's zero point (TFLite: 0).
     pub input_zero_point: i16,

@@ -433,6 +433,9 @@ type's `MAX_TAPS`). The sections below predate this; the arithmetic did not chan
 Text on the F411: 30,420 / 24,660 / 30,404 / 27,396 B. With a copy LLVM stops unrolling the
 convolutions' constant weights. Looking the bias up once per filter pair instead of once per
 output changed nothing. int8 images: the same size and cycles (KWS within 7 cycles).
+The `acc32` convolutions now take about 1.2 KB of stack for their two gathered windows (3x3x4
+to 8, thumbv7em at 3: 152 -> 1,376 B). Pools on the host, 32x32x16: the global average takes
+twice as long (channel by channel, 1.15 -> 2.35 us), the padded 3x3 maximum a ninth.
 
 ## `src/int16x8.rs`, `src/int16x8/{calibration,softmax_tables}.rs`
 

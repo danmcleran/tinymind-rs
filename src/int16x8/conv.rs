@@ -187,7 +187,7 @@ macro_rules! conv_layer {
         > {
             /// OHWI weights, `[F][KH][KW][C]`.
             pub weights: &'a [[[[i8; C]; KW]; KH]; F],
-            /// One bias per filter, or `None`.
+            /// One bias per filter (`i64`, or `i32` in [`acc32`](super::acc32)), or `None`.
             pub biases: Option<&'a [R::Bias; F]>,
             /// The input tensor's zero point (also the padding's value).
             pub input_zero_point: i16,
@@ -288,7 +288,7 @@ pub struct QDepthwiseConv2D<
 > {
     /// `[C][KH][KW]` weights.
     pub weights: &'a [[[i8; KW]; KH]; C],
-    /// One bias per channel, or `None`.
+    /// One bias per channel (`i64`, or `i32` in [`acc32`](super::acc32)), or `None`.
     pub biases: Option<&'a [R::Bias; C]>,
     /// The input tensor's zero point (also the padding's value).
     pub input_zero_point: i16,

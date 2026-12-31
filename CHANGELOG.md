@@ -58,11 +58,13 @@ break the API).
 - `recurrent::LstmNetwork`, `GruNetwork` and `ElmanNetwork` are now names for one type,
   `RecurrentNetwork`, with the kind of cell as a parameter (`Lstm`, `Gru`, `Elman`), so
   that a function can take any of them (`CellKind`, `Cell` and `GatedCell` describe a kind of
-  cell; `LstmState` and `GruState` are what one keeps). Their parameters, methods and results are the
+  cell; its state, `LstmState` or `GruState`, is private). Their parameters, methods and results are the
   same as before.
 - The weight layers of `int16x8` and `int16x8::acc32` are now one type each, with the
   requantizer as a parameter (`LayerRequantizer`) that also decides the type of the
-  biases. The names in `acc32` stay, and results are the same. The digits model with 16x8
+  biases. The names in `acc32` stay, and results are the same. The
+  `acc32` convolutions are faster and use about 1.2 KB more stack, as the others do. `int16x8::QMaxPool2D` no longer
+  compiles for an input without channels, like the `int8` one. The digits model with 16x8
   layers takes 2.8 to 3.4 KB less flash on our boards, at about the same speed (2.4% fewer
   cycles on a Cortex-M4, 0.8% fewer on a Cortex-M0+, 0.4% more on a Cortex-M7).
 
