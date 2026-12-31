@@ -126,8 +126,10 @@ const fn scale10(input: usize, output: usize, align_corners: bool) -> i32 {
 
 /// Bilinear resizing (C++ `QResizeBilinear2D`, TFLite RESIZE_BILINEAR):
 /// TFLite's integer kernel (`ResizeBilinearInteger`), coordinates in Q10,
-/// four taps weighted by their Q10 distances and the Q20 sum rounded half
-/// away from zero, bit for bit. `ALIGN_CORNERS` and `HALF_PIXEL_CENTERS` are
+/// four taps weighted by their Q10 distances and the Q20 sum rounded to
+/// nearest, bit for bit. A tie goes away from zero, or up if the program is
+/// compiled for one rounding ([`SINGLE_ROUNDING`](super::SINGLE_ROUNDING)).
+/// `ALIGN_CORNERS` and `HALF_PIXEL_CENTERS` are
 /// TFLite's options; they cannot both be set (a compile error).
 ///
 /// ```

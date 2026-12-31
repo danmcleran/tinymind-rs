@@ -30,10 +30,11 @@
 //!
 //! # Rounding
 //!
-//! [`QAdd`] and the layers of [`acc32`] rescale in 32 bits and round twice, as TFLite
-//! Micro did by default until 2026-12-16, or once if the program is compiled for that
-//! ([`SINGLE_ROUNDING`](crate::int8::SINGLE_ROUNDING)). The other layers round once in
-//! both cases.
+//! [`QAdd`], [`QSoftmax`] and the layers of [`acc32`] rescale in 32 bits and round twice,
+//! as TFLite Micro did by default until 2026-12-16, or once if the program is compiled for
+//! that ([`SINGLE_ROUNDING`](crate::int8::SINGLE_ROUNDING)). For the softmax this changes
+//! results only if its input scale times its beta is below about 7.6e-5. The other layers
+//! give the same results either way.
 
 mod activation;
 mod add;

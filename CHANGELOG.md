@@ -7,17 +7,24 @@ break the API).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-31
+
 ### Added
 
 - A program compiled with `--cfg tinymind_single_rounding` rescales with one rounding, as
   TensorFlow Lite Micro does by default since 2026-12-16. Its int8 outputs then equal
   those of such a TensorFlow Lite Micro. Without the flag nothing changes: this crate
   rounds twice. `int8::SINGLE_ROUNDING` tells which way the program was compiled.
-  The importers write modules that work either way. A model with a `LEAKY_RELU`, or with
-  a softmax whose input scale is above 16, has to be imported again before the flag is
-  set.
   [Which TFLite Micro build](https://danmcleran.github.io/tinymind-rs/import#which-tflite-micro-build)
   says when to use it.
+  - The flag also applies to 16x8 additions, 16x8 layers with 32-bit biases, a 16x8
+    softmax with a very small input scale, the ties of `QResizeBilinear2D` and the
+    multiplier that `calibration::build_softmax` makes for a large input scale.
+  - The importers write modules that work either way, with one exception: a model that
+    keeps its weights in a blob does not compile with the flag if it has a `LEAKY_RELU`,
+    or an int8 softmax whose input scale, times its beta, is 16 or more.
+  - Without a blob, a model with one of these two layers has to be imported again before
+    the flag is set.
 
 ## [0.9.0] - 2026-12-31
 
@@ -2367,7 +2374,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/danmcleran/tinymind-rs/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.6.3...v0.7.0

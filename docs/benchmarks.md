@@ -73,6 +73,8 @@ All figures on this page are for the default, two roundings per rescale. A progr
 | digits CNN, 16x8 | 313,098 / 309,516 | 156,118 / 157,060 | – |
 | MobileNetV3 | 1,235,755 / 1,178,355 | 645,883 / 601,110 | – |
 
+Runs on the H753 vary a little, so its figures here can differ slightly from those below.
+
 ## Cortex-M7 (NUCLEO-H753ZI)
 
 The main workloads on the H753, with the F411's figures for this crate in the last column:

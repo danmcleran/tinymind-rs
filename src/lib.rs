@@ -68,7 +68,7 @@
 //! hangs.
 //!
 //! Separately, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle)
-//! proves things about an adapted copy of version 0.9.0, on x86-64 Linux, with the
+//! proves things about an adapted copy of version 0.9.1, on x86-64 Linux, with the
 //! research-preview language Rattle. More than 90% of the lines of code are
 //! unchanged in it.
 //!

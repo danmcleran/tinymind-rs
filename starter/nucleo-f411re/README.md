@@ -10,10 +10,10 @@ USB cable. Copy this directory anywhere and build on it: it uses the published
 
 You need Rust 1.88 or later, the target for the board's Cortex-M4F, and
 [OpenOCD](https://openocd.org) (`apt install openocd` on Debian and Ubuntu). Take the
-project from the release whose number `Cargo.toml` gives for `tinymind`:
+project from the latest release:
 
 ```bash
-git clone --branch v0.9.0 https://github.com/danmcleran/tinymind-rs
+git clone --branch v0.9.1 https://github.com/danmcleran/tinymind-rs
 cd tinymind-rs/starter/nucleo-f411re
 rustup target add thumbv7em-none-eabihf
 cargo run --release

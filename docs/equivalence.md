@@ -54,11 +54,11 @@ The `tflite_*` examples also compare every output with one recorded from TensorF
 
 The tests of the TFLite importer can run TensorFlow Lite Micro itself, if the `tflite-micro` Python package is installed. CI does not install it, so that part runs only on a developer's machine. It was run with a version that [rounds twice]({{ site.baseurl }}/import#which-tflite-micro-build) when it rescales, and with one that rounds once, for which this crate and the C++ are compiled that way.
 
+One difference remains. Where a 32-bit sum in TensorFlow Lite Micro wraps, this crate and tinymind (C++) hold it at the end of the range, and the outputs then differ. The importer warns about 16x8 and SVDF layers where that can happen.
+
 ### One rounding or two
 
 This crate and tinymind (C++) round twice when they rescale, and can be compiled to round once. The sweeps whose results depend on it, 20 of them, run a second time with one rounding on both sides. The output of the C++ is not stored for these: it is computed on every run.
-
-One difference remains. Where a 32-bit sum in TensorFlow Lite Micro wraps, this crate and tinymind (C++) hold it at the end of the range, and the outputs then differ. The importer warns about 16x8 and SVDF layers where that can happen.
 
 ## How a comparison works
 
@@ -175,7 +175,7 @@ A full run needs these packages too:
 | `onnx` | The ONNX importer | The run fails |
 | `tflite==2.18.0`, `flatbuffers==25.12.19`, `ai-edge-litert==2.3.0` | The TFLite importer and translator, which download the MLPerf Tiny models once | The run fails |
 | `xgboost-cpu==3.4.1`, `lightgbm==4.7.0` | More models for the tree importer | Those models are skipped |
-| `tflite-micro==0.dev20261214014540` (Python 3.12) | The TFLite importer against TensorFlow Lite Micro itself. Later builds round once and differ | That comparison is skipped |
+| `tflite-micro==0.dev20261214014540` (Python 3.12) | The TFLite importer against TensorFlow Lite Micro itself. For a later build, which rounds once, run `test_import_tflite.py --single-rounding` by itself | That comparison is skipped |
 
 The other checks have commands of their own:
 
@@ -188,7 +188,7 @@ The other checks have commands of their own:
 
 ## An experiment with Rattle
 
-Separately from these checks, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds an adapted copy of this crate with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. The copy is of version 0.9.0, compiled for x86-64 Linux. More than 90% of its lines of code are unchanged.
+Separately from these checks, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds an adapted copy of this crate with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. The copy is of version 0.9.1, compiled for x86-64 Linux. More than 90% of its lines of code are unchanged.
 
 - The whole copy is proved memory safe.
 - 99% of its functions have a proved contract on what they return or change, for every input that the contract allows.

@@ -13,7 +13,7 @@ nav_order: 2
 With Rust 1.88 or later and [OpenOCD](https://openocd.org) installed:
 
 ```bash
-git clone --branch v0.9.0 https://github.com/danmcleran/tinymind-rs
+git clone --branch v0.9.1 https://github.com/danmcleran/tinymind-rs
 cd tinymind-rs/starter/nucleo-f411re
 rustup target add thumbv7em-none-eabihf
 cargo run --release
