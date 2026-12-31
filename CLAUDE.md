@@ -33,7 +33,8 @@ project skill `.claude/skills/crate-release/SKILL.md`** (Dan asked for a
 repeatable process, 2026-11-08; it is the single source for the steps): docs
 audit as a hard gate (`scripts/check-docs.sh`, a judgment checklist and a
 fresh-eyes subagent), the release PR (`scripts/check-docs.sh --release X.Y.Z`
-must pass), `cargo publish`, an annotated tag (`--cleanup=verbatim`), the GitHub
+must pass), a full proof run by `rattle` on the exact merge commit, before anything
+is published (Dan, 2026-12-31), `cargo publish`, an annotated tag (`--cleanup=verbatim`), the GitHub
 release ending with the Pages link, verification on crates.io, docs.rs and
 Pages, and the LinkedIn post. Standing rules it repeats: Dan's crates.io token
 (scoped to `tinymind`) is in `~/.cargo/credentials.toml`; he runs `cargo login`
@@ -113,9 +114,11 @@ down that list, findings flow back up.
 
 - **tinymind-rattle is read-only from here too**, under the same rules as tinymind
   above. Don't change either repo's pull requests unless Dan asks.
-- **After a release,** message `rattle` with the tag and what changed in the
-  functions it has contracts for (its `docs/what-is-proved.md` lists them). When it
-  has moved to that version, update what `docs/rattle.md`, README.md ("Proved with
+- **Before a release,** `rattle` runs everything on the exact commit to be released;
+  nothing is published or tagged until it reports a pass with that hash (Dan,
+  2026-12-31, for every release; the release skill's step 4b). Tell it what changed
+  in the functions it has contracts for (its `docs/what-is-proved.md` lists them).
+  Afterwards send it the tag. The release PR itself updates what `docs/rattle.md`, README.md ("Proved with
   Rattle"), the crate docs in `src/lib.rs` ("How it is checked"), `docs/index.md`, `docs/equivalence.md` and `docs/bit-for-bit.md` say about
   it. Dan wants these proofs up front in the README and on the site (2026-12-28),
   always with their scope: an adapted copy, for x86-64, of a named version, and "returns X" is not "never

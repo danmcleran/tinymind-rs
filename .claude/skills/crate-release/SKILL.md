@@ -46,6 +46,14 @@ stays stale on crates.io until the next release.
 8. **PR flow** for every change: branch, PR, CI green, squash-merge, delete the
    branch. Never push to `master`.
 
+9. **`rattle` runs the exact commit first** (Dan, 2026-12-31: "A Rust release
+   doesn't go out until we've run here on the commit to be released"). No
+   publish, tag or GitHub release before the `rattle` session reports a full
+   passing run on the merge commit of the release PR, with its full hash. If
+   `master` moves or the commit changes, it runs again. Its report is a check,
+   not the go-ahead of rule 1. If `rattle` cannot be reached or its run fails,
+   stop and ask Dan.
+
 ## Steps
 
 ### 1. Version and state
@@ -144,6 +152,22 @@ Open the PR, wait for every check (`rust`, `kani`, `cpp-equivalence`, `bench-qem
 site`), squash-merge, delete the branch, and wait for CI and Pages to pass on
 `master`.
 
+Send `rattle` the PR's head commit as soon as it is pushed, with what changed
+under `src/`, and ask it to check what the pages say about its proofs: a problem
+then shows before the merge.
+
+### 4b. Proof run on the release commit (hard gate, rule 9)
+
+Send `rattle` the full hash of the merge commit (`git rev-parse origin/master`)
+and wait for its report: both builds proved, the unit tests in both, the
+integration tests, the comparison with rustc. Merge nothing else until the tag is
+pushed. Before step 5, the hash in its report must equal the commit you publish:
+
+```bash
+git fetch -q && [ "$(git rev-parse origin/master)" = "<hash in rattle's report>" ] \
+  && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] && echo OK || echo STOP
+```
+
 ### 5. Publish
 
 From a clean `master` at the merge commit:
@@ -241,7 +265,7 @@ recent activity and report its URL.
 ### 10. Report
 
 The audit result (what Step 3 found and the PR that fixed it, or nothing), the
-release PR, crates.io / docs.rs / Pages verification, the release URL with
+release PR, `rattle`'s run and the hash it names (Step 4b), crates.io / docs.rs / Pages verification, the release URL with
 Step 7's checks, any deferred upstream changes, and the LinkedIn file with its
 length and the offer to post it (Step 9b). Do not report success unless Step 3, Step 4's `--release` check and
 Step 7 all passed.
