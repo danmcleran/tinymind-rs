@@ -69,6 +69,9 @@ git -C ../tinymind checkout "$(cat TINYMIND_REF)"
 PYTHON=/path/to/venv/bin/python scripts/compare-with-cpp.sh
 ```
 
+The comparisons are in `scripts/compare/`, one file per group. With group names as arguments,
+such as `networks trees`, the script runs only those.
+
 If you changed what an importer in `tools/` writes, `scripts/regenerate-models.sh` (same
 `PYTHON`) rewrites the committed modules.
 
