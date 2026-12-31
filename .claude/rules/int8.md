@@ -2085,15 +2085,17 @@ nothing here, since `as` gives 0 for a NaN. The importer's helpers are compared 
 tinymind's in `compare-with-cpp.sh`, and `detection_refusals` in
 `test_import_tflite.py` covers what it refuses.
 
-Unusable scales are refused (2026-12-30, from the clean-slate review; no C++
-counterpart yet): every `build_` function that takes a scale returns an error, with
+Unusable scales are refused (2026-12-30, from the clean-slate review; in tinymind since its
+#476 and #477, whose builders return `false` and whose `isUsableScale` is our rule): every `build_` function that takes a scale returns an error, with
 `check_scale` in `src/int8/calibration/error.rs` as the one rule (finite and
-above zero); `affine_params_*` too. `RangeObserver` keeps a NaN for good (the C++
-drops a later one) and `per_channel_symmetric_scales` gives a NaN scale for a channel
+above zero); `affine_params_*` too. The four functions that compute a scale from values
+(`affine_params_*`, `per_channel_symmetric_scales`, `quantize_int4_per_channel`) give 1 where it
+would be 0. `RangeObserver` keeps a NaN for good and `per_channel_symmetric_scales` gives a NaN scale for a channel
 with one, so both reach a refusal. The `quantize*` functions still saturate. Five
-sweeps draw such scales on purpose: their C++ programs test the same rule and print
-`refused` (`Hash::refuse` in `host_values_sweep.cpp` counts them), so the goldens
-show the refusals are the only difference. A new builder that takes a scale needs a
+sweeps draw such scales on purpose: their C++ programs print `refused` where the C++ builder
+returns `false` (`Hash::refuse` in `host_values_sweep.cpp` counts them), so both sides refuse
+the same cases. One difference: `affine_params_*` refuse every infinite bound, the C++ takes one
+on the wrong side of 0 as 0 (`[+inf, -5]`). A new builder that takes a scale needs a
 row in `unusable_scales_are_refused`. The rule
 is for `build_` functions; `quantize*` stay total, except that `quantize_int4_per_channel`
 also gives a channel with a NaN the scale NaN. A scale that underflows to 0 counts as a channel

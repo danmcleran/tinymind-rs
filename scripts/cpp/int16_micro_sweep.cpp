@@ -322,15 +322,14 @@ int main()
         0x7F61B1E6u, 0x7F800000u, 0u, bitsOf(-1.0f), 0xFF800000u, 0x7FC00000u};
     for (uint32_t bits : anyScales)
     {
-        // The Rust builders refuse a scale that is not finite and above 0.
-        if (!(scaleOf(bits) > 0.0f) || !std::isfinite(scaleOf(bits)))
+        int32_t sm = 0, ss = 0, tm = 0, ts = 0;
+        const bool sigmoidBuilt = tinymind::buildQSigmoidInt16Params(scaleOf(bits), sm, ss);
+        const bool tanhBuilt = tinymind::buildQTanhInt16Params(scaleOf(bits), tm, ts);
+        if (!sigmoidBuilt && !tanhBuilt)
         {
             std::printf("params scale=0x%08X refused\n", bits);
             continue;
         }
-        int32_t sm = 0, ss = 0, tm = 0, ts = 0;
-        tinymind::buildQSigmoidInt16Params(scaleOf(bits), sm, ss);
-        tinymind::buildQTanhInt16Params(scaleOf(bits), tm, ts);
         std::printf("params scale=0x%08X sigmoid=%d,%d tanh=%d,%d\n", bits, sm, ss, tm, ts);
         exhaustive("scale", sm, ss);
     }

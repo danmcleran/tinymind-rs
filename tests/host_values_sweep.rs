@@ -15,11 +15,12 @@ use tinymind::int8::bridge::{
     qvalue_to_affine, qvalue_to_affine_int,
 };
 use tinymind::int8::calibration::{
-    affine_params_asymmetric, build_affine_to_qvalue_int_params, build_batch_norm_params,
-    build_diag_gaussian_anomaly, build_gaussian_anomaly, build_layer_norm_output_params,
-    build_qvalue_to_affine_int_params, build_requantizer, build_selective_gate_params,
-    build_sigmoid_lut, build_softmax_exp_lut, build_ssm_params, build_tanh_lut, dequantize,
-    quantize, quantize_gate_biases, quantize_int4_per_channel, quantize_layer_norm_beta,
+    RangeObserver, affine_params_asymmetric, affine_params_symmetric,
+    build_affine_to_qvalue_int_params, build_batch_norm_params, build_diag_gaussian_anomaly,
+    build_gaussian_anomaly, build_layer_norm_output_params, build_qvalue_to_affine_int_params,
+    build_requantizer, build_selective_gate_params, build_sigmoid_lut, build_softmax_exp_lut,
+    build_ssm_params, build_tanh_lut, dequantize, per_channel_symmetric_scales, quantize,
+    quantize_gate_biases, quantize_int4_per_channel, quantize_layer_norm_beta,
     quantize_layer_norm_epsilon, quantize_layer_norm_gamma, quantize_multiplier,
 };
 use tinymind::int16x8::calibration::build_lut;
@@ -548,21 +549,11 @@ fn builders(rng: &mut Rng, out: &mut String) {
             })
         });
         let (codes, scales) = quantize_int4_per_channel(&w);
-        // tinymind (C++) leaves a NaN out, and divides by a scale that became 0.
-        for ((w, codes), scale) in w.iter().zip(codes).zip(scales) {
-            let largest = w.iter().fold(0.0f32, |a, v| a.max(v.abs()));
-            if w.iter().any(|v| v.is_nan()) {
-                assert!(scale.is_nan());
-                h.refuse();
-            } else if largest > 0.0 && largest / 7.0 == 0.0 {
-                assert_eq!((codes, scale), ([0; 4], 1.0));
-                h.refuse();
-            } else {
-                for c in codes {
-                    h.add_i(c);
-                }
-                h.add(bits(scale));
+        for (codes, scale) in codes.into_iter().zip(scales) {
+            for c in codes {
+                h.add_i(c);
             }
+            h.add(bits(scale));
         }
     }
     h.print(out, "int4");
@@ -595,6 +586,49 @@ fn builders(rng: &mut Rng, out: &mut String) {
     h.print(out, "lut16");
 }
 
+/// Ranges and weight scales, with NaNs and values so small that a scale would be 0.
+fn ranges(rng: &mut Rng, out: &mut String) {
+    let (mut observed, mut symmetric, mut channels) = (Hash::new(), Hash::new(), Hash::new());
+    for _ in 0..4000 {
+        let w: [[f32; 4]; 2] = core::array::from_fn(|_| {
+            core::array::from_fn(|_| {
+                let kind = rng.draw(8);
+                let x = rng.wide_real();
+                let tiny = rng.range(-9, 9) as f32 * f32::from_bits(1);
+                if kind < 2 { x } else { tiny }
+            })
+        });
+        let qmax = if rng.draw(8) == 0 {
+            rng.range(-1, 1)
+        } else {
+            127
+        };
+        let mut range = RangeObserver::new();
+        range.observe_all(&w[0]);
+        let (lo, hi) = (range.min_value, range.max_value);
+        observed.add(bits(lo));
+        observed.add(bits(hi));
+        for (h, fitted) in [
+            (&mut observed, affine_params_asymmetric(lo, hi, -128, 127)),
+            (&mut symmetric, affine_params_symmetric(lo, hi, 127)),
+        ] {
+            match fitted {
+                Ok((scale, zero_point)) => {
+                    h.add(bits(scale));
+                    h.add_i(zero_point);
+                }
+                Err(_) => h.refuse(),
+            }
+        }
+        for scale in per_channel_symmetric_scales(&w, qmax) {
+            channels.add(bits(scale));
+        }
+    }
+    observed.print(out, "observed_range");
+    symmetric.print(out, "symmetric");
+    channels.print(out, "channel_scales");
+}
+
 #[test]
 fn host_values_sweep_matches_cpp() {
     let mut rng = Rng(0x4057_17A1);
@@ -607,6 +641,7 @@ fn host_values_sweep_matches_cpp() {
     formats::<QValue<i16, 15>>(&mut rng, &mut out, "q1.15");
     formats::<QValue<i32, 8>>(&mut rng, &mut out, "q24.8");
     builders(&mut rng, &mut out);
+    ranges(&mut rng, &mut out);
 
     let golden = include_str!("golden/host_values/stdout.txt");
     let differing: Vec<_> = out

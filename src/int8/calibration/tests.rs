@@ -336,11 +336,16 @@ fn ranges_without_a_scale_are_refused() {
     assert!(params(0.0, f32::INFINITY, -128, 127).is_err());
     assert!(params(f32::NEG_INFINITY, 0.0, -128, 127).is_err());
     assert!(params(-f32::MAX, f32::MAX, -128, 127).is_err()); // too wide
-    assert!(params(0.0, f32::from_bits(1), -128, 127).is_err()); // too narrow
+    // Too narrow for a scale above zero.
+    assert_eq!(params(0.0, f32::from_bits(1), -128, 127), Ok((1.0, -128)));
+    assert_eq!(params(-f32::from_bits(1), 0.0, -128, 127), Ok((1.0, -128)));
     assert!(params(0.0, 1.0, 127, -128).is_err());
     assert_eq!(params(0.0, 0.0, -128, 127), Ok((1.0, -128)));
     assert!(affine_params_symmetric(0.0, f32::INFINITY, 127).is_err());
-    assert!(affine_params_symmetric(0.0, f32::from_bits(1), 127).is_err());
+    assert_eq!(
+        affine_params_symmetric(0.0, f32::from_bits(1), 127),
+        Ok((1.0, 0))
+    );
     assert_eq!(affine_params_symmetric(0.0, 0.0, 127), Ok((1.0, 0)));
 }
 

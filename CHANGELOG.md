@@ -70,7 +70,8 @@ break the API).
   `per_channel_symmetric_scales` reads, is no longer left out: it makes the range or
   the channel's scale NaN, which the functions above refuse. `quantize_int4_per_channel`
   does the same, and `build_mel_filterbank` refuses a frequency that is not
-  finite. Weights too small for a scale above zero now count as zeros.
+  finite. Weights, and ranges, too small for a scale above zero now count as zeros. All of
+  this is as in tinymind (C++) since its #476.
 - The PyTorch importer refuses a model with a NaN or an infinity in its weights, or in what
   a layer computes from the calibration data, and names the layer. A NaN in the calibration
   data was left out before.

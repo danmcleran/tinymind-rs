@@ -300,11 +300,11 @@ static void softmaxScales()
         }
         const double beta = (draw(3) == 0) ? 2.5 : 1.0;
         int32_t p[3] = {0, 0, 0};
-        buildQSoftmaxFixedPointParams(scale, beta, p[0], p[1], p[2]);
-        // A negative scale is no softmax: its parameters only.
+        const bool built = buildQSoftmaxFixedPointParams(scale, beta, p[0], p[1], p[2]);
+        // Computed also for a refused scale, but not for a negative one: later
+        // cases depend on what this draws.
         const uint32_t h = (p[0] < 0) ? 0u : softmaxHash(p);
-        // The Rust builder refuses a scale that is not finite and above 0.
-        if (!(scale > 0.0) || !std::isfinite(scale))
+        if (!built)
         {
             std::printf("scale %d beta=%d refused\n", c, beta > 2.0 ? 1 : 0);
             continue;
