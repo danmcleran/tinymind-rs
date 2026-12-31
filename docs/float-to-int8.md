@@ -9,14 +9,14 @@ nav_order: 3
 The `float_to_int8` example goes all the way with this crate alone: it trains a network in `f32`, turns it into an int8 network whose weights take a quarter of the memory, checks that nothing was lost, and writes the result as a Rust module for a microcontroller. If your model comes from PyTorch, ONNX or TensorFlow Lite, an [importer]({{ site.baseurl }}/import) does these steps for you.
 
 ```bash
-git clone https://github.com/danmcleran/tinymind-rs
+git clone --branch v0.9.0 https://github.com/danmcleran/tinymind-rs
 cd tinymind-rs
 cargo run --release --features std --example float_to_int8 -- output
 ```
 
 The task is to read handwritten digits from 8x8 images. The [source](https://github.com/danmcleran/tinymind-rs/blob/master/examples/float_to_int8.rs) is one file, with a function for each step.
 
-**Which version.** `build_dense` is newer than version 0.8.0. Until the next release, use this in your own project on the host: `tinymind = { git = "https://github.com/danmcleran/tinymind-rs", features = ["std"] }`. The module that comes out needs the same version on the device: leave `features` out there.
+**Which version.** `build_dense` needs version 0.9.0 or later, and the `std` feature on the host: `tinymind = { version = "0.9.0", features = ["std"] }`. The module that comes out needs the same version on the device: leave `features` out there.
 
 ## 1. Train
 
@@ -88,8 +88,6 @@ The [starter project]({{ site.baseurl }}/starter) for ST's NUCLEO-F411RE has a [
 cd starter/nucleo-f411re
 cargo run --release --example float_to_int8
 ```
-
-Until the next release, first replace the version of `tinymind` in the project's `Cargo.toml` by `{ path = "../.." }`.
 
 For your own network, replace its `model.rs` and fill `model::Input` from your data. The input must go through the same scale as in training, and `INPUT_SCALE` and `INPUT_ZERO_POINT` in the module say which:
 

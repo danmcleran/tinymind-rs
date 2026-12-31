@@ -32,8 +32,8 @@ what fits, which rules are firm, and how to get a change merged.
   belongs to.
 - **Expected outputs come from the C++ build, or from the definition** of what is
   computed, not from this crate's own output. The files in `tests/golden/` come
-  from the C++ build, except the one for the anomaly demo, which has no C++
-  counterpart.
+  from the C++ build, except those of the `anomaly` and `float_to_int8` examples, which
+  have no C++ counterpart.
 - **No `unsafe`** in the library, not even behind a feature. It is
   `#![forbid(unsafe_code)]`.
 - **`no_std` and no allocation** in the library. Code that needs `std` goes behind

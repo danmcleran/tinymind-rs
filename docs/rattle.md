@@ -6,12 +6,12 @@ nav_order: 5
 
 # Proved with Rattle
 
-Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. Rattle's compiler proves programs memory safe. On top of that, the project proves what the functions return or change. For version 0.8.0 and the few changes since:
+Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. Rattle's compiler proves programs memory safe. On top of that, the project proves what the functions return or change. For version 0.9.0:
 
 - **The whole copy is proved memory safe**, the parts of the standard library that it calls included. No input can make it read or write memory that it should not.
-- **99% of the functions, and every public one, have a proved contract on what they return or change**, for every input that the contract allows. That is 1,337 of the copy's 1,350 functions. The number does not say how much each contract says: some state everything about a result, a few only one property.
+- **99% of the functions have a proved contract on what they return or change**, for every input that the contract allows. That is 1,303 of the copy's 1,321 functions, and every public one but `DenseParams::rust_source`, which writes text. The number does not say how much each contract says: some state everything about a result, a few only one property.
 - **Every layer's `forward` and every training step of a network or head is proved to return without a panic**, under [stated conditions](#what-the-proofs-do-not-say), such as sizes that fit a machine word. An overflow counts as a panic there.
-- **The work on the proofs found seventeen faults** that no test, fuzzer or comparison here had found. All are fixed, the last one in 0.9.0, which is not released yet.
+- **The work on the proofs found seventeen faults** that no test, fuzzer or comparison here had found. All are fixed, the last one in 0.9.0.
 
 > Rattle accepted almost all of the crate unchanged: the copy keeps more than 90% of its lines of code as they are. The proofs cover that adapted copy, compiled for x86-64 Linux, and not this crate as rustc compiles it for your target. [What the proofs do not say](#what-the-proofs-do-not-say) has the details.
 
@@ -27,7 +27,7 @@ This table says what kind of thing is proved in each area. [What is proved](http
 | Fixed point | Q-format arithmetic and the square root, for any number of fractional bits. The results of `Tanh`, `Sigmoid` and the softmax's exponential |
 | Conversions (`int8::bridge`) | Between int8, Q formats and floating point, with the rounding |
 | Rescaling | The int8 and int16 requantizers, for any shift |
-| Settings (the two `calibration` modules) | Which operations give each setting, in which order and with which rounding |
+| Settings (the two `calibration` modules) | Which operations give each setting, in which order and with which rounding, up to the whole int8 layer that `build_dense` makes. Which values the builders refuse |
 | Int8 layers | The outputs of dense, convolution, pooling, normalization, addition, embedding, softmax and other layers |
 | Int4 and palettized layers | Their outputs |
 | 16x8 layers | Their outputs, with 64-bit or 32-bit biases. The int16 softmax, sigmoid and tanh |
@@ -113,7 +113,7 @@ For `f32` and `f64`, the contracts of the networks and of `int8::train` say whic
 
 ### What is not claimed
 
-- **Settings:** how close a setting is to the exact real number, but for the four tables above.
+- **Settings:** how close a setting is to the exact real number, but for the four tables above, or how close an int8 layer from `build_dense` comes to the one with real weights. Which argument an error names.
 - **Tables that you pass in:** that an interpolated int16 table, or a table of the LSTM and GRU cells, holds the function you mean.
 - **The int8 softmax:** that its shares add up to 1. Each is rounded by itself.
 - **Window statistics (`QTimeStats`):** that skewness and kurtosis are the nearest numbers. Their errors before the last rounding have proved bounds. The other statistics are rounded to nearest.
@@ -166,11 +166,13 @@ Four more faults were in proved code and were not found by the proofs. For the f
 - The periodic Hann window of one sample was 0 instead of 1.
 - `boxes_always_valid` could also say yes for a negative box size scale, though some boxes were then empty. Its proof held, because the contract asked for tables that rise, and with such a scale they fall. This turned up while the fault of 0.8.0 in the table was being fixed.
 
+Moving the copy to 0.9.0 showed another gap. Since 0.9.0 this crate refuses a NaN as a learning rate or a discount. One line of the copy still had the old check, and its contract described that, so the proof passed. A unit test of this crate failed on the copy. After that, every line that is new in 0.9.0 and written another way in the copy was compared by hand.
+
 A proof shows that the code does what its contract says. It does not show that the contract asks for enough.
 
 ## What the proofs do not say
 
-- **They are of version 0.8.0 and the few changes since**, up to [`4ba29b7a`](https://github.com/danmcleran/tinymind-rs/commit/4ba29b7a). They do not cover what changes after that, until the copy moves to a later version.
+- **They are of version 0.9.0**, whose code is that of the commit [`4097fed6`](https://github.com/danmcleran/tinymind-rs/commit/4097fed6). They do not cover what changes after that, until the copy moves to a later version.
 - **They cover a copy**, compiled by Rattle for x86-64 Linux and not by rustc for your target. [How the copy differs](#how-the-copy-differs) has the numbers.
 - **A panic is ruled out only as far as a contract says so.** A contract on what a function returns does not by itself say that the function never panics. [When a panic is ruled out](#when-a-panic-is-ruled-out) has the numbers.
 - **Some contracts state only part of a result.**
@@ -186,19 +188,21 @@ Some results have no proof yet:
 - how often Q-learning picks each action at random
 - that a `QNetwork`'s value is the one for the given state
 - how near a sum of `f32` or `f64` deltas in `int8::train` is to the exact one
+- that `from_f64` gives the nearest value of a Q format
+- that a Q value prints the right digits; it is proved only that printing never panics
 
 ### When a panic is ruled out
 
-The files with contracts hold 1,429 functions:
+The files with contracts hold 1,416 functions:
 
 | What is proved about panics | Functions |
 |---|---:|
-| Never panics, whatever the arguments | 626 |
-| Never panics if the operations of the types it is given don't, which is proved of those of the Q formats, `f32` and `f64` | 352 |
-| A condition is stated, or only that it doesn't panic | 373 |
-| Nothing | 78 |
+| Never panics, whatever the arguments | 637 |
+| Never panics if the operations of the types it is given don't, which is proved of those of the Q formats, `f32` and `f64` | 305 |
+| A condition is stated, or only that it doesn't panic | 374 |
+| Nothing | 100 |
 
-The 78 are 74 declarations in traits, without code, three functions of `QNetwork` that call a function you pass to it, and the `Debug` output of `RangeObserver`.
+The 100 are 95 declarations in traits, without code, three functions of `QNetwork` that call a function you pass to it, `DenseParams::rust_source`, and the conversion of a `CalibrationError` into an `io::Error`.
 
 The main conditions:
 
@@ -213,8 +217,8 @@ In that build an overflow in ordinary arithmetic or a bad index is a panic too. 
 
 More than 90% of this crate's lines of code are in the copy unchanged. For that commit, without comments and tests:
 
-- 93% of the lines lose nothing, and 92% neither lose nor gain anything but a contract.
-- A script changes about 2%, mostly constants that Rattle wants as functions.
+- 92% of the lines lose nothing, and 91% neither lose nor gain anything but a contract.
+- A script changes about 2.5%, mostly constants that Rattle wants as functions.
 - The rest was changed by hand, such as loops written another way for a proof. Some helper functions were added.
 
 Nothing proves that these changes keep the behaviour. The same unit tests pass on both. [What Rattle needed](https://danmcleran.github.io/tinymind-rattle/what-rattle-needed) lists the changes.

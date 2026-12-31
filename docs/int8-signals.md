@@ -20,12 +20,12 @@ A network rarely works alone. This page lists what the crate has for the steps a
 
 A stuck or saturated sensor gives samples that every layer computes on correctly, and an answer that means nothing. Check each window before the model sees it:
 
-- **Stuck.** The standard deviation from [`QTimeStats`]({{ site.baseurl }}/api/tinymind/int8/struct.QTimeStats.html) is near 0.
+- **Stuck.** The standard deviation from [`QTimeStats`]({{ site.baseurl }}/api/tinymind/int8/struct.QTimeStats.html) is near 0, but seldom exactly 0, because the converter still adds a little noise. Measure a healthy sensor at rest, and set a minimum below its standard deviation and above the converter's noise alone. If the two are about the same, this check cannot tell a stuck sensor from one at rest.
 - **Saturated.** Count the samples at the sensor's limits, such as 0 and 4095 for a 12-bit converter. The library does not know these limits. Light clipping may change the statistics and an anomaly score too little to notice.
 
 The documentation of [`QTimeStats`]({{ site.baseurl }}/api/tinymind/int8/struct.QTimeStats.html) has such a check in code.
 
-If the model [adapts to its input](#test-time-adaptation), do not let it observe a frame that fails the check, or it adapts to the fault.
+If the model learns on the device, keep such windows out of it. One that [adapts to its input](#test-time-adaptation) adapts to the fault. [`QKMeansAnomalyTrainer`]({{ site.baseurl }}/api/tinymind/int8/struct.QKMeansAnomalyTrainer.html) gives an input that barely moved while learning a weight of up to 256, so once the sensor works again, normal values look like an anomaly.
 
 ## Features from a signal
 

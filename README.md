@@ -29,20 +29,17 @@ Documentation and API reference: <https://danmcleran.github.io/tinymind-rs/>
 
 ```toml
 [dependencies]
-tinymind = "0.8.0"
+tinymind = "0.9.0"
 # On the host, to turn a network into int8, and for tanh, sigmoid, AdamFloat and RmsPropFloat in f32 and f64:
-# tinymind = { version = "0.8.0", features = ["std"] }
+# tinymind = { version = "0.9.0", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.8.0", features = ["libm"] }
+# tinymind = { version = "0.9.0", features = ["libm"] }
 ```
 
 The importers, the examples and the board project below are in this repository, not in
-the published crate: `git clone https://github.com/danmcleran/tinymind-rs`. What the
-importers write fits the crate of the same version.
-
-Until the next release, this page describes `master`, which is newer than the published
-crate. With a clone of it, use the crate from there too:
-`tinymind = { git = "https://github.com/danmcleran/tinymind-rs" }`.
+the published crate:
+`git clone --branch v0.9.0 https://github.com/danmcleran/tinymind-rs`. What the importers
+write fits the crate of the same version.
 
 ### Run a model from TensorFlow Lite
 
@@ -124,18 +121,17 @@ this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic, and proves what its functions
 return or change. Rattle accepted almost all of the crate unchanged: the copy keeps
 more than 90% of its lines of code as they are, and adds the contracts and proofs.
-For version 0.8.0 and the few changes since:
+For version 0.9.0:
 
 - **The work on the proofs found seventeen faults** that no test, fuzzer or
   comparison here had found.
   [Most need unusual sizes, settings or values, two do not](https://danmcleran.github.io/tinymind-rs/rattle#what-the-proofs-found).
-  All are fixed, the last one in 0.9.0, which is not released yet.
-- **99% of its functions, and every public one, have a proved contract on what
-  they return or change**, for every input that the contract allows: the
-  fixed-point arithmetic, the int8 and 16x8 layers, the builders that turn a
-  model's real-valued ranges into their settings, attention, the FFTs and audio
-  front ends, decision trees, SSD detection, and the training step of every
-  network. Many layers are proved for any size. This counts functions, not how
+  All are fixed, the last one in 0.9.0.
+- **99% of its functions have a proved contract on what they return or change**,
+  for every input that the contract allows: the fixed-point arithmetic, the int8
+  and 16x8 layers, the builders that turn a model's real-valued ranges into their
+  settings, attention, the FFTs and audio front ends, decision trees, SSD
+  detection, and the training step of every network. Many layers are proved for any size. This counts functions, not how
   much a contract says: some state everything about a result, a few only one
   property.
 - **Every layer's `forward` and every training step of a network or head is proved
@@ -159,8 +155,16 @@ cover, what they found and what they do not say:
 ## Status
 
 tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit
-for bit against it. The API is not stable yet: before 1.0, a minor version may break it. The
-[changelog](https://github.com/danmcleran/tinymind-rs/blob/master/CHANGELOG.md) marks every such change as **Breaking** and says what to do.
+for bit against it.
+
+- **The API is not stable yet.** Before 1.0, a new minor version (0.8 to 0.9) may break
+  code that uses the crate. A patch version (0.9.0 to 0.9.1) will not. The
+  [changelog](https://github.com/danmcleran/tinymind-rs/blob/master/CHANGELOG.md) marks
+  every such change as **Breaking** and says what to do.
+- **Much of the code is written with an AI assistant, Claude,** under the maintainer's
+  direction. That is one reason for checks that do not trust the author:
+  [comparison with the C++](#how-equivalence-is-proven), fuzzing and
+  [proofs](#proved-with-rattle).
 
 | Area | What it covers |
 |---|---|
@@ -231,7 +235,7 @@ Run the examples from a clone of the repository, because some of their data
 files are not in the published crate:
 
 ```bash
-git clone https://github.com/danmcleran/tinymind-rs && cd tinymind-rs
+git clone --branch v0.9.0 https://github.com/danmcleran/tinymind-rs && cd tinymind-rs
 cargo run --release --example xor -- output                              # learn XOR in Q16.16
 cargo run --release --example iris -- output                             # train a small classifier
 cargo run --release --features std --example vibration_anomaly -- output # find faults in a vibration signal

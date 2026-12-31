@@ -410,7 +410,8 @@ softmax covers more than one frame.
   tinymind (C++)'s `TM_PERSON_HASH` (`0x9602DBF1`); the board benchmark's
   `person`, `person-all` and `person-rows` workloads time them.
 - `example_digits.py`, `example_mobilenet_v3.py`, `example_streaming.py`,
-  `example_fomo.py`, `example_autoencoder.py` and `example_micro_speech.py`
+  `example_fomo.py`, `example_autoencoder.py`, `example_eegnet.py` and
+  `example_micro_speech.py`
   write the examples' modules
   and reference tables; the compare script regenerates them and
   checks the committed ones are current.

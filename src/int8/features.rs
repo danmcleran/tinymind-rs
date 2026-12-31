@@ -490,19 +490,24 @@ pub(crate) fn sum_fourths<const N: usize, const NARROW: bool>(x: &[i16; N]) -> u
 /// ```
 ///
 /// Check the sensor before trusting what is computed from it. A stuck sensor
-/// has a standard deviation near 0. A saturated one may not show in these
+/// has a standard deviation near 0, but seldom exactly 0: its converter still
+/// adds a little noise. So compare with a minimum, not with 0. Measure the
+/// standard deviation of a healthy sensor at rest, and set the minimum below
+/// it and above the noise of the converter alone. If the two are about the same, this
+/// check cannot tell a stuck sensor from one at rest. A saturated one may not show in these
 /// statistics while only a few samples are clipped, so count the samples at
 /// the limits of the sensor, which are often not the limits of `i16`:
 ///
 /// ```
 /// use tinymind::int8::QTimeStats;
 ///
+/// /// One step of standard deviation, in Q8. Measure this for your own sensor.
+/// const MIN_STDDEV: i32 = 1 << 8;
+///
 /// /// For a 12-bit converter that reads 0 to 4095.
 /// fn sensor_is_healthy(window: &[i16; 8]) -> bool {
 ///     let clipped = window.iter().filter(|&&x| x <= 0 || x >= 4095).count();
-///     // At least one step of standard deviation (Q8); choose the limit from
-///     // the noise of your own sensor.
-///     clipped == 0 && QTimeStats::<8>::forward(window).stddev >= 1 << 8
+///     clipped == 0 && QTimeStats::<8>::forward(window).stddev >= MIN_STDDEV
 /// }
 ///
 /// assert!(sensor_is_healthy(&[2048, 3000, 3400, 3000, 2048, 1100, 700, 1100]));
