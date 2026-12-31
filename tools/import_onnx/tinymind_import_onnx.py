@@ -5001,7 +5001,7 @@ class _ModuleWriter:
                               f"output_multiplier: {layer.multipliers[0]}, output_shift: {layer.shifts[0]} }};\n")
             self.stateful.append((sanitize(layer.name), tag, f"[[{st}; {memory}]; {filters}]",
                                   f"[[0; {memory}]; {filters}]"))
-            call = f"{tag}.forward({{x0}}, &mut state.{sanitize(layer.name)}, {{y}})"
+            call = f"{tag}.step({{x0}}, &mut state.{sanitize(layer.name)}, {{y}})"
         elif layer.op_type in ("ReduceMax", "ArgMax"):
             tag = f"{layer.op_type.upper()}{i}"
             ty = "QReduceMax" if layer.op_type == "ReduceMax" else "QArgMax"

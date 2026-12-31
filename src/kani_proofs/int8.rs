@@ -222,27 +222,29 @@ fn lstm_step<C: crate::int8::CellStorage + kani::Arbitrary + PartialOrd>() {
         input_zero_point: kani::any(),
         hidden_zero_point: kani::any(),
         cell_zero_point: kani::any(),
-        input_to_lut_multiplier: kani::any(),
-        input_to_lut_shift: kani::any(),
-        recurrent_to_lut_multiplier: kani::any(),
-        recurrent_to_lut_shift: kani::any(),
+        params: crate::int8::LstmParams {
+            input_to_lut_multiplier: kani::any(),
+            input_to_lut_shift: kani::any(),
+            recurrent_to_lut_multiplier: kani::any(),
+            recurrent_to_lut_shift: kani::any(),
+            f_times_c_multiplier: kani::any(),
+            f_times_c_shift: kani::any(),
+            i_times_g_multiplier: kani::any(),
+            i_times_g_shift: kani::any(),
+            cell_to_tanh_multiplier: kani::any(),
+            cell_to_tanh_shift: kani::any(),
+            output_requantizer: any_requantizer(),
+        },
         sigmoid_lut: &sigmoid,
         tanh_lut: &tanh,
-        f_times_c_multiplier: kani::any(),
-        f_times_c_shift: kani::any(),
-        i_times_g_multiplier: kani::any(),
-        i_times_g_shift: kani::any(),
         cell_qmin: kani::any(),
         cell_qmax: kani::any(),
-        cell_to_tanh_multiplier: kani::any(),
-        cell_to_tanh_shift: kani::any(),
         tanh_cell_lut: &tanh_cell,
-        output_requantizer: any_requantizer(),
     };
     let x: [i8; 1] = kani::any();
     let mut h: [i8; 2] = kani::any();
     let mut c: [C; 2] = kani::any();
-    cell.forward(&x, &mut h, &mut c);
+    cell.step(&x, &mut h, &mut c);
     if cell.cell_qmin <= cell.cell_qmax {
         assert!(
             c.iter()
@@ -279,24 +281,26 @@ fn gru_cell_never_panics() {
         biases: &biases,
         input_zero_point: kani::any(),
         hidden_zero_point: kani::any(),
-        input_to_lut_multiplier: kani::any(),
-        input_to_lut_shift: kani::any(),
-        recurrent_to_lut_multiplier: kani::any(),
-        recurrent_to_lut_shift: kani::any(),
+        params: crate::int8::GruParams {
+            input_to_lut_multiplier: kani::any(),
+            input_to_lut_shift: kani::any(),
+            recurrent_to_lut_multiplier: kani::any(),
+            recurrent_to_lut_shift: kani::any(),
+            r_times_h_multiplier: kani::any(),
+            r_times_h_shift: kani::any(),
+            one_minus_z_times_n_multiplier: kani::any(),
+            one_minus_z_times_n_shift: kani::any(),
+            z_times_h_multiplier: kani::any(),
+            z_times_h_shift: kani::any(),
+        },
         sigmoid_lut: &sigmoid,
         tanh_lut: &tanh,
-        r_times_h_multiplier: kani::any(),
-        r_times_h_shift: kani::any(),
-        one_minus_z_times_n_multiplier: kani::any(),
-        one_minus_z_times_n_shift: kani::any(),
-        z_times_h_multiplier: kani::any(),
-        z_times_h_shift: kani::any(),
         output_qmin: kani::any(),
         output_qmax: kani::any(),
     };
     let x: [i8; 1] = kani::any();
     let mut h: [i8; 2] = kani::any();
-    cell.forward(&x, &mut h);
+    cell.step(&x, &mut h);
     if cell.output_qmin <= cell.output_qmax {
         assert!(
             h.iter()

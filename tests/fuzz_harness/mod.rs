@@ -217,15 +217,14 @@ fn lstm<const IN: usize, const HID: usize, C: FuzzCell>(r: &mut Reader, d: &mut 
         input_weight_scales[g] = r.f(1.0 / 256.0, 1.0);
         recurrent_weight_scales[g] = r.f(1.0 / 256.0, 1.0);
     }
-    let p = build_lstm_params(&LstmScales {
+    let scales = LstmScales {
         input_scale,
         hidden_scale,
         cell_scale,
         lut_input_scale,
         input_weight_scales,
         recurrent_weight_scales,
-    })
-    .unwrap();
+    };
 
     let sigmoid_lut =
         build_sigmoid_lut(lut_input_scale, 0, SIGMOID_LUT_OUTPUT_SCALE, -128).unwrap();
@@ -251,28 +250,12 @@ fn lstm<const IN: usize, const HID: usize, C: FuzzCell>(r: &mut Reader, d: &mut 
         input_zero_point,
         hidden_zero_point,
         cell_zero_point,
-        input_to_lut_multiplier: p.input_to_lut_multiplier,
-        input_to_lut_shift: p.input_to_lut_shift,
-        recurrent_to_lut_multiplier: p.recurrent_to_lut_multiplier,
-        recurrent_to_lut_shift: p.recurrent_to_lut_shift,
+        params: build_lstm_params(&scales, hidden_zero_point).unwrap(),
         sigmoid_lut: &sigmoid_lut,
         tanh_lut: &tanh_lut,
-        f_times_c_multiplier: p.f_times_c_multiplier,
-        f_times_c_shift: p.f_times_c_shift,
-        i_times_g_multiplier: p.i_times_g_multiplier,
-        i_times_g_shift: p.i_times_g_shift,
         cell_qmin: C::from_i32(C::LO),
         cell_qmax: C::from_i32(C::HI),
-        cell_to_tanh_multiplier: p.cell_to_tanh_multiplier,
-        cell_to_tanh_shift: p.cell_to_tanh_shift,
         tanh_cell_lut: &tanh_lut,
-        output_requantizer: Requantizer {
-            multiplier: p.output_multiplier,
-            shift: p.output_shift,
-            zero_point: hidden_zero_point,
-            qmin: -128,
-            qmax: 127,
-        },
     };
 
     let mut hidden: [i8; HID] = r.i8_array();
@@ -290,7 +273,7 @@ fn lstm<const IN: usize, const HID: usize, C: FuzzCell>(r: &mut Reader, d: &mut 
     let steps = 1 + usize::from(r.u8() & 0x03);
     for _ in 0..steps {
         let x: [i8; IN] = r.i8_array();
-        cell.forward(&x, &mut hidden, &mut cell_state);
+        cell.step(&x, &mut hidden, &mut cell_state);
     }
     d.i8s(&hidden);
     C::emit(d, &cell_state);
@@ -320,7 +303,7 @@ fn gru<const IN: usize, const HID: usize>(r: &mut Reader, d: &mut Digest) {
         input_weight_scales[g] = r.f(1.0 / 256.0, 1.0);
         recurrent_weight_scales[g] = r.f(1.0 / 256.0, 1.0);
     }
-    let p = build_gru_params(&GruScales {
+    let params = build_gru_params(&GruScales {
         input_scale,
         hidden_scale,
         lut_input_scale,
@@ -351,18 +334,9 @@ fn gru<const IN: usize, const HID: usize>(r: &mut Reader, d: &mut Digest) {
         biases: &biases,
         input_zero_point,
         hidden_zero_point,
-        input_to_lut_multiplier: p.input_to_lut_multiplier,
-        input_to_lut_shift: p.input_to_lut_shift,
-        recurrent_to_lut_multiplier: p.recurrent_to_lut_multiplier,
-        recurrent_to_lut_shift: p.recurrent_to_lut_shift,
+        params,
         sigmoid_lut: &sigmoid_lut,
         tanh_lut: &tanh_lut,
-        r_times_h_multiplier: p.r_times_h_multiplier,
-        r_times_h_shift: p.r_times_h_shift,
-        one_minus_z_times_n_multiplier: p.one_minus_z_times_n_multiplier,
-        one_minus_z_times_n_shift: p.one_minus_z_times_n_shift,
-        z_times_h_multiplier: p.z_times_h_multiplier,
-        z_times_h_shift: p.z_times_h_shift,
         output_qmin: -128,
         output_qmax: 127,
     };
@@ -371,7 +345,7 @@ fn gru<const IN: usize, const HID: usize>(r: &mut Reader, d: &mut Digest) {
     let steps = 1 + usize::from(r.u8() & 0x03);
     for _ in 0..steps {
         let x: [i8; IN] = r.i8_array();
-        cell.forward(&x, &mut hidden);
+        cell.step(&x, &mut hidden);
     }
     d.i8s(&hidden);
 }

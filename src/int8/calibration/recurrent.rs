@@ -2,7 +2,7 @@
 
 use super::activation::{SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE};
 use super::scales::{check_scales, quantize_multiplier, round_to_i32, signed_quantize_multiplier};
-use crate::int8::SsmCoefficients;
+use crate::int8::{GruParams, LstmParams, Requantizer, SsmCoefficients};
 #[cfg(doc)]
 use crate::int8::{QGruCell, QLstmCell};
 
@@ -22,37 +22,6 @@ pub struct LstmScales {
     pub input_weight_scales: [f32; 4],
     /// Per gate, the scale of the symmetric recurrent weights.
     pub recurrent_weight_scales: [f32; 4],
-}
-
-/// The multipliers and shifts of a [`QLstmCell`] (C++ `QLSTMParams`), with the
-/// same field names as the cell. `output_multiplier` and `output_shift` go in
-/// the cell's `output_requantizer`, with the hidden zero point and bounds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LstmParams {
-    /// Per gate, the cell's `input_to_lut_multiplier`.
-    pub input_to_lut_multiplier: [i32; 4],
-    /// Per gate, the cell's `input_to_lut_shift`.
-    pub input_to_lut_shift: [i32; 4],
-    /// Per gate, the cell's `recurrent_to_lut_multiplier`.
-    pub recurrent_to_lut_multiplier: [i32; 4],
-    /// Per gate, the cell's `recurrent_to_lut_shift`.
-    pub recurrent_to_lut_shift: [i32; 4],
-    /// The cell's `f_times_c_multiplier`.
-    pub f_times_c_multiplier: i32,
-    /// The cell's `f_times_c_shift`.
-    pub f_times_c_shift: i32,
-    /// The cell's `i_times_g_multiplier`.
-    pub i_times_g_multiplier: i32,
-    /// The cell's `i_times_g_shift`.
-    pub i_times_g_shift: i32,
-    /// The cell's `cell_to_tanh_multiplier`.
-    pub cell_to_tanh_multiplier: i32,
-    /// The cell's `cell_to_tanh_shift`.
-    pub cell_to_tanh_shift: i32,
-    /// The `multiplier` of the cell's `output_requantizer`.
-    pub output_multiplier: i32,
-    /// The `shift` of the cell's `output_requantizer`.
-    pub output_shift: i32,
 }
 
 /// Per gate, the multipliers rescaling the input and recurrent sums to the LUT
@@ -78,7 +47,8 @@ fn gate_rescales<const G: usize>(
 
 /// Build a [`QLstmCell`]'s multipliers and shifts from its float scales (C++
 /// `buildQLSTMParams`). The ratios are formed in `f64` from the `f32` scales,
-/// as the C++ does.
+/// as the C++ does. The hidden state is rescaled to `hidden_zero_point` and held
+/// in `-128..=127`.
 ///
 /// `None` for a scale that is not finite and above zero.
 ///
@@ -87,7 +57,7 @@ fn gate_rescales<const G: usize>(
 ///     LstmScales, SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE, build_lstm_params,
 ///     build_sigmoid_lut, build_tanh_lut, quantize, quantize_gate_biases,
 /// };
-/// use tinymind::int8::{QLstmCell, Requantizer};
+/// use tinymind::int8::QLstmCell;
 ///
 /// // A float LSTM with 1 input and 2 hidden units.
 /// let w_in = [[[0.5f32], [-0.25]], [[0.3], [0.1]], [[-0.4], [0.2]], [[0.25], [0.5]]];
@@ -102,7 +72,6 @@ fn gate_rescales<const G: usize>(
 ///     input_weight_scales: [0.5 / 127.0, 0.3 / 127.0, 0.4 / 127.0, 0.5 / 127.0],
 ///     recurrent_weight_scales: [0.2 / 127.0; 4],
 /// };
-/// let p = build_lstm_params(&scales).unwrap();
 /// let q = |w: f32, s: f32| quantize(w, s, 0, -127, 127);
 /// let input_weights: [[[i8; 1]; 2]; 4] =
 ///     core::array::from_fn(|g| w_in[g].map(|row| row.map(|w| q(w, scales.input_weight_scales[g]))));
@@ -120,36 +89,20 @@ fn gate_rescales<const G: usize>(
 ///     input_zero_point: 0,
 ///     hidden_zero_point: 0,
 ///     cell_zero_point: 0,
-///     input_to_lut_multiplier: p.input_to_lut_multiplier,
-///     input_to_lut_shift: p.input_to_lut_shift,
-///     recurrent_to_lut_multiplier: p.recurrent_to_lut_multiplier,
-///     recurrent_to_lut_shift: p.recurrent_to_lut_shift,
+///     params: build_lstm_params(&scales, 0).unwrap(),
 ///     sigmoid_lut: &sigmoid,
 ///     tanh_lut: &tanh,
-///     f_times_c_multiplier: p.f_times_c_multiplier,
-///     f_times_c_shift: p.f_times_c_shift,
-///     i_times_g_multiplier: p.i_times_g_multiplier,
-///     i_times_g_shift: p.i_times_g_shift,
 ///     cell_qmin: -127,
 ///     cell_qmax: 127,
-///     cell_to_tanh_multiplier: p.cell_to_tanh_multiplier,
-///     cell_to_tanh_shift: p.cell_to_tanh_shift,
 ///     tanh_cell_lut: &tanh,
-///     output_requantizer: Requantizer {
-///         multiplier: p.output_multiplier,
-///         shift: p.output_shift,
-///         zero_point: 0,
-///         qmin: -128,
-///         qmax: 127,
-///     },
 /// };
 /// let (mut h, mut c) = ([0i8; 2], [0i8; 2]);
 /// for x in [0.5f32, -0.3, 0.7] {
-///     cell.forward(&[quantize(x, scales.input_scale, 0, -128, 127)], &mut h, &mut c);
+///     cell.step(&[quantize(x, scales.input_scale, 0, -128, 127)], &mut h, &mut c);
 /// }
 /// println!("h = {:?}", h.map(|v| f32::from(v) * scales.hidden_scale));
 /// ```
-pub fn build_lstm_params(scales: &LstmScales) -> Option<LstmParams> {
+pub fn build_lstm_params(scales: &LstmScales, hidden_zero_point: i8) -> Option<LstmParams> {
     check_scales(&[
         scales.input_scale,
         scales.hidden_scale,
@@ -185,8 +138,13 @@ pub fn build_lstm_params(scales: &LstmScales) -> Option<LstmParams> {
         i_times_g_shift,
         cell_to_tanh_multiplier,
         cell_to_tanh_shift,
-        output_multiplier,
-        output_shift,
+        output_requantizer: Requantizer {
+            multiplier: output_multiplier,
+            shift: output_shift,
+            zero_point: hidden_zero_point,
+            qmin: -128,
+            qmax: 127,
+        },
     })
 }
 
@@ -204,32 +162,6 @@ pub struct GruScales {
     pub input_weight_scales: [f32; 3],
     /// Per gate, the scale of the symmetric recurrent weights.
     pub recurrent_weight_scales: [f32; 3],
-}
-
-/// The multipliers and shifts of a [`QGruCell`] (C++ `QGRUParams`), with the
-/// same field names as the cell.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GruParams {
-    /// Per gate, the cell's `input_to_lut_multiplier`.
-    pub input_to_lut_multiplier: [i32; 3],
-    /// Per gate, the cell's `input_to_lut_shift`.
-    pub input_to_lut_shift: [i32; 3],
-    /// Per gate, the cell's `recurrent_to_lut_multiplier`.
-    pub recurrent_to_lut_multiplier: [i32; 3],
-    /// Per gate, the cell's `recurrent_to_lut_shift`.
-    pub recurrent_to_lut_shift: [i32; 3],
-    /// The cell's `r_times_h_multiplier`.
-    pub r_times_h_multiplier: i32,
-    /// The cell's `r_times_h_shift`.
-    pub r_times_h_shift: i32,
-    /// The cell's `one_minus_z_times_n_multiplier`.
-    pub one_minus_z_times_n_multiplier: i32,
-    /// The cell's `one_minus_z_times_n_shift`.
-    pub one_minus_z_times_n_shift: i32,
-    /// The cell's `z_times_h_multiplier`.
-    pub z_times_h_multiplier: i32,
-    /// The cell's `z_times_h_shift`.
-    pub z_times_h_shift: i32,
 }
 
 /// Build a [`QGruCell`]'s multipliers and shifts from its float scales (C++

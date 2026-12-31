@@ -658,7 +658,7 @@ fn svdf<
         let mut x = [0i8; I];
         r.fill(&mut x);
         let mut y = [0i8; U];
-        layer.forward(&x, &mut state, &mut y);
+        layer.step(&x, &mut state, &mut y);
         emit8(d, &y);
         let mut wide = [[0i16; M]; F];
         for (w, &s) in wide.as_flattened_mut().iter_mut().zip(state.as_flattened()) {

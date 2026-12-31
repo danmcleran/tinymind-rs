@@ -960,22 +960,24 @@ fn recurrent_gates() {
                     biases: &[[127], [-128], [bias]],
                     input_zero_point: 0,
                     hidden_zero_point: 0,
-                    input_to_lut_multiplier: [HALF; 3],
-                    input_to_lut_shift: [-30; 3],
-                    recurrent_to_lut_multiplier: [HALF; 3],
-                    recurrent_to_lut_shift: [-30; 3],
+                    params: GruParams {
+                        input_to_lut_multiplier: [HALF; 3],
+                        input_to_lut_shift: [-30; 3],
+                        recurrent_to_lut_multiplier: [HALF; 3],
+                        recurrent_to_lut_shift: [-30; 3],
+                        r_times_h_multiplier: HALF,
+                        r_times_h_shift: 7, // r = 255/256: about h / 1
+                        one_minus_z_times_n_multiplier: HALF,
+                        one_minus_z_times_n_shift: 7,
+                        z_times_h_multiplier: 0,
+                        z_times_h_shift: 0,
+                    },
                     sigmoid_lut: &identity,
                     tanh_lut: &identity,
-                    r_times_h_multiplier: HALF,
-                    r_times_h_shift: 7, // r = 255/256: about h / 1
-                    one_minus_z_times_n_multiplier: HALF,
-                    one_minus_z_times_n_shift: 7,
-                    z_times_h_multiplier: 0,
-                    z_times_h_shift: 0,
                     output_qmin: -128,
                     output_qmax: 127,
                 }
-                .forward(&[x], &mut h);
+                .step(&[x], &mut h);
                 // 1 - z = 256/256 here, and 256 * n / 256 = n.
                 assert_eq!(i64::from(h[0]), gate, "GRU {x} {h0} {bias}");
 
@@ -990,30 +992,32 @@ fn recurrent_gates() {
                     input_zero_point: 0,
                     hidden_zero_point: 0,
                     cell_zero_point: 0,
-                    input_to_lut_multiplier: [HALF; 4],
-                    input_to_lut_shift: [-30; 4],
-                    recurrent_to_lut_multiplier: [HALF; 4],
-                    recurrent_to_lut_shift: [-30; 4],
+                    params: LstmParams {
+                        input_to_lut_multiplier: [HALF; 4],
+                        input_to_lut_shift: [-30; 4],
+                        recurrent_to_lut_multiplier: [HALF; 4],
+                        recurrent_to_lut_shift: [-30; 4],
+                        f_times_c_multiplier: HALF,
+                        f_times_c_shift: 0,
+                        i_times_g_multiplier: HALF,
+                        i_times_g_shift: -1,
+                        cell_to_tanh_multiplier: HALF,
+                        cell_to_tanh_shift: 0,
+                        output_requantizer: Requantizer {
+                            multiplier: HALF,
+                            shift: 7,
+                            zero_point: 0,
+                            qmin: -128,
+                            qmax: 127,
+                        },
+                    },
                     sigmoid_lut: &identity,
-                    tanh_lut: &identity,
-                    f_times_c_multiplier: HALF,
-                    f_times_c_shift: 0,
-                    i_times_g_multiplier: HALF,
-                    i_times_g_shift: -1, // i * g, times 255
+                    tanh_lut: &identity, // i * g, times 255
                     cell_qmin: i16::MIN,
                     cell_qmax: i16::MAX,
-                    cell_to_tanh_multiplier: HALF,
-                    cell_to_tanh_shift: 0,
                     tanh_cell_lut: &identity,
-                    output_requantizer: Requantizer {
-                        multiplier: HALF,
-                        shift: 7,
-                        zero_point: 0,
-                        qmin: -128,
-                        qmax: 127,
-                    },
                 }
-                .forward(&[x], &mut h, &mut c);
+                .step(&[x], &mut h, &mut c);
                 assert_eq!(i64::from(c[0]), gate * 255, "LSTM {x} {h0} {bias}");
             }
         }
@@ -1066,30 +1070,32 @@ fn recurrent_states() {
                 input_zero_point: 0,
                 hidden_zero_point: 0,
                 cell_zero_point: 50 * sign,
-                input_to_lut_multiplier: [0; 4],
-                input_to_lut_shift: [0; 4],
-                recurrent_to_lut_multiplier: [0; 4],
-                recurrent_to_lut_shift: [0; 4],
+                params: LstmParams {
+                    input_to_lut_multiplier: [0; 4],
+                    input_to_lut_shift: [0; 4],
+                    recurrent_to_lut_multiplier: [0; 4],
+                    recurrent_to_lut_shift: [0; 4],
+                    f_times_c_multiplier: keeps,
+                    f_times_c_shift: RAIL.1,
+                    i_times_g_multiplier: RAIL.0,
+                    i_times_g_shift: RAIL.1,
+                    cell_to_tanh_multiplier: 0,
+                    cell_to_tanh_shift: 0,
+                    output_requantizer: Requantizer {
+                        multiplier: 0,
+                        shift: 0,
+                        zero_point: 0,
+                        qmin: -128,
+                        qmax: 127,
+                    },
+                },
                 sigmoid_lut: &open,
                 tanh_lut: &tanh,
-                f_times_c_multiplier: keeps,
-                f_times_c_shift: RAIL.1,
-                i_times_g_multiplier: RAIL.0,
-                i_times_g_shift: RAIL.1,
                 cell_qmin: -128,
                 cell_qmax: 127,
-                cell_to_tanh_multiplier: 0,
-                cell_to_tanh_shift: 0,
                 tanh_cell_lut: &open,
-                output_requantizer: Requantizer {
-                    multiplier: 0,
-                    shift: 0,
-                    zero_point: 0,
-                    qmin: -128,
-                    qmax: 127,
-                },
             }
-            .forward(&[0], &mut h, &mut c);
+            .step(&[0], &mut h, &mut c);
             assert_eq!(c, [end], "LSTM cell state");
 
             // The GRU's z half open (0: 1 - z = 128, z = 128), so both terms
@@ -1103,22 +1109,24 @@ fn recurrent_states() {
                 biases: &[[0]; 3],
                 input_zero_point: 0,
                 hidden_zero_point: 50 * sign,
-                input_to_lut_multiplier: [0; 3],
-                input_to_lut_shift: [0; 3],
-                recurrent_to_lut_multiplier: [HALF; 3],
-                recurrent_to_lut_shift: [0; 3],
+                params: GruParams {
+                    input_to_lut_multiplier: [0; 3],
+                    input_to_lut_shift: [0; 3],
+                    recurrent_to_lut_multiplier: [HALF; 3],
+                    recurrent_to_lut_shift: [0; 3],
+                    r_times_h_multiplier: RAIL.0,
+                    r_times_h_shift: RAIL.1,
+                    one_minus_z_times_n_multiplier: RAIL.0,
+                    one_minus_z_times_n_shift: RAIL.1,
+                    z_times_h_multiplier: keeps,
+                    z_times_h_shift: RAIL.1,
+                },
                 sigmoid_lut: &half,
                 tanh_lut: &identity,
-                r_times_h_multiplier: RAIL.0,
-                r_times_h_shift: RAIL.1,
-                one_minus_z_times_n_multiplier: RAIL.0,
-                one_minus_z_times_n_shift: RAIL.1,
-                z_times_h_multiplier: keeps,
-                z_times_h_shift: RAIL.1,
                 output_qmin: -128,
                 output_qmax: 127,
             }
-            .forward(&[0], &mut h);
+            .step(&[0], &mut h);
             assert_eq!(h, [end], "GRU hidden state");
         }
 
@@ -1598,7 +1606,7 @@ fn svdf_history_sum() {
         // The oldest entry leaves and a 0 joins: five entries count.
         let mut state = [[32767i16; 6]];
         let mut y = [0i8; 1];
-        svdf.forward(&[0], &mut state, &mut y);
+        svdf.step(&[0], &mut state, &mut y);
         y[0]
     };
     let (m, n) = (32767, -32767);
@@ -1634,7 +1642,7 @@ fn svdf_history_entries() {
         svdf.reset(&mut state);
         let initial = state[0][0];
         let mut y = [0i8; 1];
-        svdf.forward(&[x], &mut state, &mut y);
+        svdf.step(&[x], &mut state, &mut y);
         assert_eq!(state[0][0], initial);
         (initial, state[0][1], y[0])
     };
@@ -1669,8 +1677,8 @@ fn svdf_i16_state_has_no_zero_point() {
         let mut state = [[0i16; 2]; 1];
         svdf.reset(&mut state);
         let mut y = [0i8; 1];
-        svdf.forward(&[10], &mut state, &mut y);
-        svdf.forward(&[20], &mut state, &mut y);
+        svdf.step(&[10], &mut state, &mut y);
+        svdf.step(&[20], &mut state, &mut y);
         (state, y)
     };
     assert_eq!(run(0), ([[30, 60]], [45]));

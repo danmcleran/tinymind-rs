@@ -15,14 +15,14 @@ use tinymind::head::{
 };
 use tinymind::int8::bridge::{self as qbridge, AffineToQValueIntParams, QValueToAffineIntParams};
 use tinymind::int8::{
-    self, Palette, QAdd, QAddBroadcast, QArgMax, QAvgPool2D, QBandEnergies, QBatchMatMul, QConcat,
-    QConcatSlice, QConcatSliceRequantized, QConv2D, QConv2DGeneral, QConv2DInt4, QConv2DPalettized,
-    QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4, QDensePalettized, QDensePerChannel,
-    QDepthwiseConv2D, QDepthwiseConv2DInt4, QDepthwiseConv2DPalettized, QDiagGaussianAnomaly,
-    QEmbedding, QFft1D, QFomoDecoder, QFomoDetection, QFomoWorkspace, QGaussianAnomaly,
-    QGlobalAvgPool2D, QGruCell, QKMeansAnomaly, QKMeansAnomalyTrainer, QLayerNorm1D,
-    QLogMelSpectrogram, QLstmCell, QLstmSequence, QMaxPool2D, QMelWorkspace, QMfcc,
-    QMinMaxBroadcast, QMul, QMulBroadcast, QPRelu, QPad2D, QPointwiseConv2D,
+    self, GruParams, LstmParams, Palette, QAdd, QAddBroadcast, QArgMax, QAvgPool2D, QBandEnergies,
+    QBatchMatMul, QConcat, QConcatSlice, QConcatSliceRequantized, QConv2D, QConv2DGeneral,
+    QConv2DInt4, QConv2DPalettized, QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4,
+    QDensePalettized, QDensePerChannel, QDepthwiseConv2D, QDepthwiseConv2DInt4,
+    QDepthwiseConv2DPalettized, QDiagGaussianAnomaly, QEmbedding, QFft1D, QFomoDecoder,
+    QFomoDetection, QFomoWorkspace, QGaussianAnomaly, QGlobalAvgPool2D, QGruCell, QKMeansAnomaly,
+    QKMeansAnomalyTrainer, QLayerNorm1D, QLogMelSpectrogram, QLstmCell, QLstmSequence, QMaxPool2D,
+    QMelWorkspace, QMfcc, QMinMaxBroadcast, QMul, QMulBroadcast, QPRelu, QPad2D, QPointwiseConv2D,
     QPointwiseConv2DPerChannel, QPositionalEncoding1D, QRFft1D, QReconstructionError, QReduceMax,
     QResizeBilinear2D, QResizeNearest2D, QSelectiveStateSpace1D, QSlice, QSoftmax, QStateSpace1D,
     QSub, QSubBroadcast, QSvdf, QTimeStats, QTranspose, QTtaAdapter, QTtaCalibrator, QTtaTargets,
@@ -1736,27 +1736,29 @@ fn int8_recurrent<C: int8::CellStorage, const IN: usize, const HID: usize>(cell_
         input_zero_point: black_box(1),
         hidden_zero_point: black_box(-1),
         cell_zero_point: black_box(cell_value),
-        input_to_lut_multiplier: black_box([1 << 30; 4]),
-        input_to_lut_shift: black_box([8; 4]),
-        recurrent_to_lut_multiplier: black_box([1 << 30; 4]),
-        recurrent_to_lut_shift: black_box([8; 4]),
+        params: LstmParams {
+            input_to_lut_multiplier: black_box([1 << 30; 4]),
+            input_to_lut_shift: black_box([8; 4]),
+            recurrent_to_lut_multiplier: black_box([1 << 30; 4]),
+            recurrent_to_lut_shift: black_box([8; 4]),
+            f_times_c_multiplier: black_box(1 << 30),
+            f_times_c_shift: black_box(7),
+            i_times_g_multiplier: black_box(1 << 30),
+            i_times_g_shift: black_box(7),
+            cell_to_tanh_multiplier: black_box(1 << 30),
+            cell_to_tanh_shift: black_box(0),
+            output_requantizer: rq,
+        },
         sigmoid_lut: &lut,
         tanh_lut: &lut,
-        f_times_c_multiplier: black_box(1 << 30),
-        f_times_c_shift: black_box(7),
-        i_times_g_multiplier: black_box(1 << 30),
-        i_times_g_shift: black_box(7),
         cell_qmin: black_box(cell_value),
         cell_qmax: black_box(cell_value),
-        cell_to_tanh_multiplier: black_box(1 << 30),
-        cell_to_tanh_shift: black_box(0),
         tanh_cell_lut: &lut,
-        output_requantizer: rq,
     };
     let x = black_box([2i8; IN]);
     let mut h = black_box([3i8; HID]);
     let mut c = black_box([cell_value; HID]);
-    lstm.forward(&x, &mut h, &mut c);
+    lstm.step(&x, &mut h, &mut c);
     black_box((&h, &c));
 
     let g_in = black_box([[[1i8; IN]; HID]; 3]);
@@ -1768,22 +1770,24 @@ fn int8_recurrent<C: int8::CellStorage, const IN: usize, const HID: usize>(cell_
         biases: &g_biases,
         input_zero_point: black_box(1),
         hidden_zero_point: black_box(-1),
-        input_to_lut_multiplier: black_box([1 << 30; 3]),
-        input_to_lut_shift: black_box([8; 3]),
-        recurrent_to_lut_multiplier: black_box([1 << 30; 3]),
-        recurrent_to_lut_shift: black_box([8; 3]),
+        params: GruParams {
+            input_to_lut_multiplier: black_box([1 << 30; 3]),
+            input_to_lut_shift: black_box([8; 3]),
+            recurrent_to_lut_multiplier: black_box([1 << 30; 3]),
+            recurrent_to_lut_shift: black_box([8; 3]),
+            r_times_h_multiplier: black_box(1 << 30),
+            r_times_h_shift: black_box(7),
+            one_minus_z_times_n_multiplier: black_box(1 << 30),
+            one_minus_z_times_n_shift: black_box(7),
+            z_times_h_multiplier: black_box(1 << 30),
+            z_times_h_shift: black_box(7),
+        },
         sigmoid_lut: &lut,
         tanh_lut: &lut,
-        r_times_h_multiplier: black_box(1 << 30),
-        r_times_h_shift: black_box(7),
-        one_minus_z_times_n_multiplier: black_box(1 << 30),
-        one_minus_z_times_n_shift: black_box(7),
-        z_times_h_multiplier: black_box(1 << 30),
-        z_times_h_shift: black_box(7),
         output_qmin: black_box(-128),
         output_qmax: black_box(127),
     };
-    gru.forward(&x, &mut h);
+    gru.step(&x, &mut h);
     black_box(&h);
 }
 
@@ -1854,9 +1858,9 @@ fn int8_sequence<const IN: usize, const HID: usize, const T: usize>() {
     let mut st16 = black_box([[0i16; 5]; 6]);
     let mut out = [0i8; 3];
     s8.reset(&mut st8);
-    s8.forward(&x[0], &mut st8, &mut out);
+    s8.step(&x[0], &mut st8, &mut out);
     s16.reset(&mut st16);
-    s16.forward(&x[0], &mut st16, &mut out);
+    s16.step(&x[0], &mut st16, &mut out);
     black_box((&st8, &st16, &out));
 
     // Slices as the importer writes them: a time step, a channel, a middle run.

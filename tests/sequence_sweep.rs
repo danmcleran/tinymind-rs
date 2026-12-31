@@ -380,7 +380,7 @@ fn svdf_case<
         for v in &mut x {
             *v = rng.range(-128, 127) as i8;
         }
-        layer.forward(&x, &mut state, &mut y);
+        layer.step(&x, &mut state, &mut y);
         seen.0.extend(y);
         check_svdf(&layer, &x, &state, &y, reached);
         write!(out, " {:08x}", S::hash(fnv8(FNV, &y), state.as_flattened())).unwrap();
@@ -479,7 +479,7 @@ fn svdf_extreme_case<
                 rng.range(-128, 127) as i8
             };
         }
-        layer.forward(&x, &mut state, &mut y);
+        layer.step(&x, &mut state, &mut y);
         check_svdf(&layer, &x, &state, &y, reached);
         write!(out, " {:08x}", S::hash(fnv8(FNV, &y), state.as_flattened())).unwrap();
     }

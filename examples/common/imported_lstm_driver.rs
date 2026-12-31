@@ -44,19 +44,22 @@ fn print_cell<const IN: usize, const HID: usize, C: CellStorage>(
     writeln!(
         out,
         "{model} lstm in={} rec={} fc={},{} ig={},{} ct={},{} out={},{} cell={},{}",
-        pairs(&cell.input_to_lut_multiplier, &cell.input_to_lut_shift),
         pairs(
-            &cell.recurrent_to_lut_multiplier,
-            &cell.recurrent_to_lut_shift
+            &cell.params.input_to_lut_multiplier,
+            &cell.params.input_to_lut_shift
         ),
-        cell.f_times_c_multiplier,
-        cell.f_times_c_shift,
-        cell.i_times_g_multiplier,
-        cell.i_times_g_shift,
-        cell.cell_to_tanh_multiplier,
-        cell.cell_to_tanh_shift,
-        cell.output_requantizer.multiplier,
-        cell.output_requantizer.shift,
+        pairs(
+            &cell.params.recurrent_to_lut_multiplier,
+            &cell.params.recurrent_to_lut_shift
+        ),
+        cell.params.f_times_c_multiplier,
+        cell.params.f_times_c_shift,
+        cell.params.i_times_g_multiplier,
+        cell.params.i_times_g_shift,
+        cell.params.cell_to_tanh_multiplier,
+        cell.params.cell_to_tanh_shift,
+        cell.params.output_requantizer.multiplier,
+        cell.params.output_requantizer.shift,
         cell.cell_qmin.into(),
         cell.cell_qmax.into(),
     )?;
@@ -113,7 +116,7 @@ fn run_lstm(out: &mut dyn Write) -> io::Result<()> {
         let mut cell = [0i16; lstm::LSTM1_HIDDEN];
         let mut h = 0x811C_9DC5;
         for step in &x {
-            lstm::LSTM1.forward(step, &mut hidden, &mut cell);
+            lstm::LSTM1.step(step, &mut hidden, &mut cell);
             h = fnv(h, hidden.iter().map(|&v| v as u8));
             h = fnv(h, cell.iter().flat_map(|c| c.to_le_bytes()));
         }
@@ -136,7 +139,7 @@ fn run_lstm_i8(out: &mut dyn Write) -> io::Result<()> {
         let mut cell = [0i8; lstm_i8::LSTM1_HIDDEN];
         let mut h = 0x811C_9DC5;
         for step in &x {
-            lstm_i8::LSTM1.forward(step, &mut hidden, &mut cell);
+            lstm_i8::LSTM1.step(step, &mut hidden, &mut cell);
             h = fnv(h, hidden.iter().map(|&v| v as u8));
             h = fnv(h, cell.iter().map(|&v| v as u8));
         }

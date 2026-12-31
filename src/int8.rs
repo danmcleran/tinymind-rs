@@ -514,7 +514,7 @@ pub use palette::{
 };
 pub use pool::{QAvgPool2D, QGlobalAvgPool2D, QMaxPool2D};
 pub use prelu::QPRelu;
-pub use recurrent::{CellStorage, QGruCell, QLstmCell};
+pub use recurrent::{CellStorage, GruParams, LstmParams, QGruCell, QLstmCell};
 pub use resize::{QResizeBilinear2D, QResizeNearest2D};
 pub use sequence::{QLstmSequence, QSvdf, SvdfState};
 pub use ssm::{QSelectiveStateSpace1D, QStateSpace1D, SsmCoefficients};

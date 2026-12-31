@@ -27,14 +27,17 @@ fn accepted(builder: usize, bad: usize, value: f32) -> bool {
         4 => build_sigmoid_lut(s(0), 0, s(1), 0).is_some(),
         5 => build_tanh_lut(s(0), 0, s(1), 0).is_some(),
         6 => build_softmax(f64::from(s(0)), f64::from(s(1))).is_some(),
-        7 => build_lstm_params(&LstmScales {
-            input_scale: s(0),
-            hidden_scale: s(1),
-            cell_scale: s(2),
-            lut_input_scale: s(3),
-            input_weight_scales: four(4),
-            recurrent_weight_scales: four(8),
-        })
+        7 => build_lstm_params(
+            &LstmScales {
+                input_scale: s(0),
+                hidden_scale: s(1),
+                cell_scale: s(2),
+                lut_input_scale: s(3),
+                input_weight_scales: four(4),
+                recurrent_weight_scales: four(8),
+            },
+            0,
+        )
         .is_some(),
         8 => build_gru_params(&GruScales {
             input_scale: s(0),

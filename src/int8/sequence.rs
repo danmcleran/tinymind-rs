@@ -337,7 +337,7 @@ pub(crate) fn add_zero_point(scaled: i32, zero_point: i8) -> i8 {
 /// svdf.reset(&mut state);
 /// let mut y = [0i8; 1];
 /// for (x, want) in [(5, 5), (2, 7), (-1, 6), (4, 5)] {
-///     svdf.forward(&[x], &mut state, &mut y);
+///     svdf.step(&[x], &mut state, &mut y);
 ///     assert_eq!(y, [want]);
 /// }
 /// ```
@@ -393,7 +393,7 @@ impl<
 
     /// Consume one input frame, update `state` (`[filter][m]`, oldest first)
     /// and write the layer's output.
-    pub fn forward(
+    pub fn step(
         &self,
         input: &[i8; IN],
         state: &mut [[S; MEMORY]; FILTERS],

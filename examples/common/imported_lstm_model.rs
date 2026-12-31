@@ -10,7 +10,7 @@
 // Not every program uses every constant.
 #![allow(dead_code)]
 
-use tinymind::int8::{LUT_SIZE, QDense, QLstmCell, QSoftmax, Requantizer};
+use tinymind::int8::{LUT_SIZE, LstmParams, QDense, QLstmCell, QSoftmax, Requantizer};
 
 /// Steps in the input sequence.
 pub const SEQUENCE_LENGTH: usize = 12;
@@ -184,28 +184,30 @@ pub static LSTM1: QLstmCell<'static, 3, 8, i16> = QLstmCell {
     input_zero_point: -1,
     hidden_zero_point: 0,
     cell_zero_point: 0,
-    input_to_lut_multiplier: [1616928960, 1616928960, 1616928960, 1616928960],
-    input_to_lut_shift: [10, 10, 10, 10],
-    recurrent_to_lut_multiplier: [1658546560, 1658546560, 1658546560, 1658546560],
-    recurrent_to_lut_shift: [11, 11, 11, 11],
+    params: LstmParams {
+        input_to_lut_multiplier: [1616928960, 1616928960, 1616928960, 1616928960],
+        input_to_lut_shift: [10, 10, 10, 10],
+        recurrent_to_lut_multiplier: [1658546560, 1658546560, 1658546560, 1658546560],
+        recurrent_to_lut_shift: [11, 11, 11, 11],
+        f_times_c_multiplier: 1073741824,
+        f_times_c_shift: 7,
+        i_times_g_multiplier: 1316091209,
+        i_times_g_shift: 0,
+        cell_to_tanh_multiplier: 1738351114,
+        cell_to_tanh_shift: 10,
+        output_requantizer: Requantizer {
+            multiplier: 1390279335,
+            shift: 7,
+            zero_point: 0,
+            qmin: -128,
+            qmax: 127,
+        },
+    },
     sigmoid_lut: &LSTM1_SIGMOID_LUT,
     tanh_lut: &LSTM1_TANH_LUT,
-    f_times_c_multiplier: 1073741824,
-    f_times_c_shift: 7,
-    i_times_g_multiplier: 1316091209,
-    i_times_g_shift: 0,
     cell_qmin: -32768,
     cell_qmax: 32767,
-    cell_to_tanh_multiplier: 1738351114,
-    cell_to_tanh_shift: 10,
     tanh_cell_lut: &LSTM1_TANH_LUT,
-    output_requantizer: Requantizer {
-        multiplier: 1390279335,
-        shift: 7,
-        zero_point: 0,
-        qmin: -128,
-        qmax: 127,
-    },
 };
 
 /// `fc1` int8 weights, `[output][input]` (weight scale 0.007874016).
@@ -252,7 +254,7 @@ pub fn forward(input: &Input) -> [i8; NUM_OUTPUTS] {
     let mut hidden = [LSTM1_ZERO_POINT; LSTM1_HIDDEN];
     let mut cell = [0i16; LSTM1_HIDDEN];
     for step in input {
-        LSTM1.forward(step, &mut hidden, &mut cell);
+        LSTM1.step(step, &mut hidden, &mut cell);
     }
     head(&hidden)
 }

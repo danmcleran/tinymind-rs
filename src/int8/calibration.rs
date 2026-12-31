@@ -52,7 +52,7 @@ pub use detection::{
     build_detection_center_table, build_detection_half_size_table, detection_score_threshold,
 };
 pub use recurrent::{
-    GruParams, GruScales, LstmParams, LstmScales, SsmParams, build_gru_params, build_lstm_params,
+    GruScales, LstmScales, SsmParams, build_gru_params, build_lstm_params,
     build_selective_gate_params, build_ssm_params, quantize_gate_biases,
 };
 pub use scales::{
