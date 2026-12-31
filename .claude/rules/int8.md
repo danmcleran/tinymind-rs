@@ -410,6 +410,33 @@ padded), depthwise 144 and 1296; planted `packed[k / 2]` fails the link. Kani
 `mod int4`: nibbles sign-extend (spec via `<< 4 >> 4`), dense 3x2, conv
 (conv_never_panics' shape), depthwise 2 channels (unwind 5); planted OOB
 `packed[(k + 1) / 2]` fails dense.
+## `src/int16x8/`: one implementation for `i64` and `i32` sums (2026-12-30)
+
+`src/int16x8.rs` is the module's page and its re-exports. The code is in `requantize.rs`,
+`dense.rs`, `conv.rs`, `pool.rs`, `add.rs` and `activation.rs`. The weight layers take their
+requantizer as a type parameter `R: LayerRequantizer` (sealed), which decides the type of the
+biases and how a sum becomes an output: `Requantizer` (`i64`, wrapping, then `settle` for the
+biases beyond 2^62) or `Requantizer32` (`i32`, the exact total held). `acc32` is five aliases
+with `Requantizer32`; the copies it held are gone, and its layers got the gathered and 2x2
+paths. The int16 pools call the int8 pools' passes (`PoolValue`: `i8` or `i16`, with each
+type's `MAX_TAPS`). The sections below predate this; the arithmetic did not change.
+
+**Borrow the requantizer in `conv2d`, copy it in `dense`** (three boards, digits 16x8):
+
+| | F411 | L031 | H753 |
+|---|---|---|---|
+| before | 317,503 | 858,766 | 155,954 |
+| copied in both | 357,023 | 895,619 | 171,509 |
+| borrowed in both | 316,054 | 858,992 | 155,155 |
+| as it is | 309,951 | 851,536 | 156,632 |
+
+Text on the F411: 30,420 / 24,660 / 30,404 / 27,396 B. With a copy LLVM stops unrolling the
+convolutions' constant weights. Looking the bias up once per filter pair instead of once per
+output changed nothing. int8 images: the same size and cycles (KWS within 7 cycles).
+The `acc32` convolutions now take about 1.2 KB of stack for their two gathered windows (3x3x4
+to 8, thumbv7em at 3: 152 -> 1,376 B). Pools on the host, 32x32x16: the global average takes
+twice as long (channel by channel, 1.15 -> 2.35 us), the padded 3x3 maximum a ninth.
+
 ## `src/int16x8.rs`, `src/int16x8/{calibration,softmax_tables}.rs`
 
 C++ source: the int16 paths of `cpp/qaffine.hpp` (`Requantizer<int64_t, int16_t>`), `qdense.hpp`, `qconv2d.hpp`, `qdepthwiseconv2d.hpp`, `qpool2d.hpp`, `qadd.hpp`, `qactivations.hpp` (`qApplyLUT16`, `buildQLUT16`, sigmoid/tanh 16), `qsoftmax_fixedpoint.hpp` (`QSoftmaxInt16`, `populateTFLiteLUT16`, `buildQSoftmaxInt16Params`), `qsoftmax16_tables.hpp` (tinymind #300, #303-#305, #308; v19.0)

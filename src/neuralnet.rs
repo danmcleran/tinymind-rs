@@ -168,38 +168,7 @@ where
         nn
     }
 
-    /// Replace the learning rate (default `2^-2`, tinymind (C++)'s
-    /// `DefaultNetworkInitializer`).
-    pub fn set_learning_rate(&mut self, rate: V) {
-        self.learning_rate = rate;
-    }
-
-    /// Replace the momentum rate (default `2^-1`).
-    pub fn set_momentum_rate(&mut self, rate: V) {
-        self.momentum_rate = rate;
-    }
-
-    /// Replace the acceleration rate, the weight on the delta weight from two
-    /// steps back (default `2^-4`).
-    pub fn set_acceleration_rate(&mut self, rate: V) {
-        self.acceleration_rate = rate;
-    }
-
-    /// Clip each weight's and bias weight's gradient to `[min, max]` before
-    /// the update, or `None` (the default) to leave gradients alone. C++
-    /// `GradientClipByValue<ValueType, I, F>` is `Some((-b, b))` with `b =
-    /// QValue(I, F)`, so the default `GradientClipByValue<ValueType>` is
-    /// `Some((-1.0, 1.0))`.
-    pub fn set_gradient_clip(&mut self, range: Option<(V, V)>) {
-        self.gradient_clip = range;
-    }
-
-    /// The learning rate the next training step will use: the one set with
-    /// [`set_learning_rate`](Self::set_learning_rate), as a
-    /// [`Scheduled`](crate::training::Scheduled) optimizer has decayed it so far.
-    pub fn learning_rate(&self) -> V {
-        self.learning_rate
-    }
+    crate::optimizer::training_settings!(V);
 
     /// Run one forward pass: load `inputs`, then compute the hidden and output
     /// activations. Read the result with [`learned_values`](Self::learned_values).

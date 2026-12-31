@@ -529,7 +529,7 @@ C++'s text, static RAM and stack.
 | int8 | 238,543 (2.39 ms) | **233,161** | **726,830** (22.7 ms) | 745,360 |
 | int4 weights | 263,662 | **241,842** | **749,240** | 778,395 |
 | palettized weights, 3-bit | 294,722 | **247,949** | **795,126** | 817,039 |
-| 16x8 (int16 activations) | 317,503 | **246,343** | 858,766 | **673,564** |
+| 16x8 (int16 activations) | 309,951 | **246,343** | 851,536 | **673,564** |
 | MobileNetV3, 30 layers | 1,239,478 (12.4 ms) | **1,213,197** | - | - |
 
 | Memory (B) | F411 Rust text / stack | F411 C++ text / static / stack | L031 Rust text / stack | L031 C++ text / static / stack |
@@ -537,7 +537,7 @@ C++'s text, static RAM and stack.
 | int8 | 27,292 / 2,868 | 30,208 / 3,128 / 824 | 25,404 / 5,088 | 22,032 / 1,684 / 1,628 |
 | int4 | 28,044 / 3,452 | 23,128 / 3,128 / 1,576 | 26,080 / 6,180 | 22,756 / 1,684 / 2,292 |
 | palettized | 31,728 / 3,624 | 30,256 / 3,128 / 1,464 | 28,552 / 6,420 | 24,676 / 1,684 / 2,180 |
-| 16x8 | 30,420 / 4,676 | 35,896 / 5,192 / 1,220 | 28,188 / 4,752 | 25,216 / 3,228 / 1,764 |
+| 16x8 | 27,396 / 4,676 | 35,896 / 5,192 / 1,220 | 24,828 / 4,768 | 25,216 / 3,228 / 1,764 |
 | MobileNetV3 | 100,044 / 4,600 | 70,768 / 3,348 / 836 | - | - |
 
 The figures of 2026-11-25 for int8, int4 and 16x8 differed by at most 242
@@ -617,14 +617,14 @@ the M4F (its portable kernels now run two output pixels and two filters per
 pass, the blocks this crate uses, and since its #388 its dense layers read
 each input once for four weight rows, and since v26.2 its one-channel stem
 convolutions compute four outputs at a time): the Rust takes 2% more in
-int8, 9% more with int4 weights, 19% more palettized, 29% more in 16x8 and
+int8, 9% more with int4 weights, 19% more palettized, 26% more in 16x8 and
 2% more on the MobileNetV3 (before 2026-12-26, when the multi-channel
 convolutions reached `SMLAD` and the addition dropped its tables, 22%, 23%,
 35%, 29% and 2%). On the M0+, where the C++ keeps one dot
 product per output, the Rust takes 2% fewer cycles in int8, 4% fewer with
 int4 weights and 3% fewer palettized; in 16x8 the C++ runs its convolutions in
 two-by-two blocks there too (#386), where this crate's ARMv6-M path takes one
-pixel and one filter at a time, and the Rust takes 27% more. The 16x8 layers started at
+pixel and one filter at a time, and the Rust takes 26% more. The 16x8 layers started at
 517,458 and 1,122,048 cycles (14% and 31% behind); 2026-11-25 they gained,
 all with the same results: sums of up to 255 products in `i32` (exact)
 before the `i64` accumulator, a one-multiply requantizer for an `i32`
@@ -637,7 +637,7 @@ on ARMv6-M only, the 64-bit requantizer in 32-bit arithmetic (its 16-bit
 multiplier splits the product into two 32-bit halves). On the M4F, per
 layer: stem convolution 112,077 -> 86,903 cycles, addition 80,034 ->
 34,912, depthwise 25,970 -> 6,221. The L031 16x8 image was then 32,648 B, 120 B
-under its 32 KB (28,188 B now).
+under its 32 KB (24,828 B since 2026-12-30).
 
 2026-12-13 the 16x8 model went from 408,880 to 309,392 cycles on the M4F
 and from 188,965 to 155,414 on the M7, with the same results. A gathered
@@ -1278,7 +1278,7 @@ Gaussian score 1.1% more, with the library unchanged.
 | int8 MLP per layer: fc0 / fc1 / fc2 (profile image) | **4,070** / **1,157** / **545** | 5,704 / 1,939 / 1,098 | 3,547 / 1,299 / 632 | 10,887 / 2,970 / 1,249 | 2.67 / 2.57 / 2.29 |
 | KWS-shaped CNN | **93,585** | 114,267 | 104,839 | 190,939 | 2.04 |
 | Digits CNN, int8 | 134,257 | **130,357** | 99,395 | 238,543 | 1.78 |
-| Digits CNN, int4 / palettized / 16x8 | 156,499 / 179,151 / 155,980 | **142,328** / **147,226** / **147,345** | 104,724 / 114,026 / 108,384 | 263,662 / 294,722 / 317,503 | 1.68 / 1.65 / 2.04 |
+| Digits CNN, int4 / palettized / 16x8 | 156,499 / 179,151 / 156,632 | **142,328** / **147,226** / **147,345** | 104,724 / 114,026 / 108,384 | 263,662 / 294,722 / 309,951 | 1.68 / 1.65 / 1.98 |
 | Digits CNN bound from its weight blob: bind / forward | 60,420 / 157,018 | **57,428** / **136,212** | 57,440 / 103,149 | 78,734 / 284,509 | 1.30 / 1.81 |
 | MobileNetV3 | **652,811** | 786,761 | 563,631 | 1,239,478 | 1.90 |
 | Test-time adaptation: forward / calibrate | 134,366 / 251,514 | **130,547** / **185,958** | 98,611 / 154,579 | 241,224 / 454,476 | 1.80 / 1.81 |

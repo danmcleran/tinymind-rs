@@ -2432,6 +2432,8 @@ mod int4 {
 
 /// The 16x8 layers (`int16x8`).
 mod int16x8 {
+    use crate::int16x8::dense::{dot, dot32};
+    use crate::int16x8::requantize::{LayerRequantizer, held};
     use crate::int16x8::{
         LUT_SIZE, QAdd, QAvgPool2D, QConv2DPerChannel, QDense, QDepthwiseConv2D, QGlobalAvgPool2D,
         QMaxPool2D, QSoftmax, Requantizer, Requantizer32, acc32, apply_lut, sigmoid_int16,
@@ -2483,19 +2485,34 @@ mod int16x8 {
     }
 
     /// The `i32`-accumulator layers' sum is the exact one, held at the ends of
-    /// `i32`, for any bias, zero point, inputs and weights: three terms, so a
-    /// partial sum can leave the range and come back.
+    /// `i32`, for any bias, zero point, inputs and weights, through both ways to an output:
+    /// a window that sums in `i32` and a longer one, which sums in `i64`.
     #[kani::proof]
     #[kani::unwind(5)]
     fn acc32_sum_is_the_exact_sum_held() {
         let (bias, zp): (i32, i16) = (kani::any(), kani::any());
         let (x, w): ([i16; 3], [i8; 3]) = (kani::any(), kani::any());
-        let mut exact = i64::from(bias);
+        let mut exact = 0;
         for (&x, &w) in x.iter().zip(&w) {
             exact += (i64::from(x) - i64::from(zp)) * i64::from(w);
         }
-        let held = acc32::dot_held(bias, &x, &w, i32::from(zp));
-        assert!(i64::from(held) == exact.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
+        let sum = dot32(&x, &w, i32::from(zp));
+        assert!(i64::from(sum) == exact);
+        assert!(dot(&x, &w, i32::from(zp)) == exact);
+        let total = held(bias, exact);
+        // A ratio of 1, so that the output is the total, saturated to `i16`.
+        let rq = Requantizer32 {
+            multiplier: 1 << 30,
+            shift: -1,
+            zero_point: 0,
+            qmin: i16::MIN,
+            qmax: i16::MAX,
+        };
+        let expected = total.clamp(i32::from(i16::MIN), i32::from(i16::MAX));
+        assert!(i32::from(rq.output(bias, sum)) == expected);
+        assert!(i32::from(rq.output_wide(bias, exact)) == expected);
+        let exact = i64::from(bias) + exact;
+        assert!(i64::from(total) == exact.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
     }
 
     /// The `i32`-accumulator layers (v22.0): dense, a padded convolution and

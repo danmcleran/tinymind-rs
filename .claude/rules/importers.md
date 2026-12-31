@@ -1181,3 +1181,15 @@ largest `f32` below 0.5 (equal to the C++'s for all 2^32 `f32`, NaN included; th
 old one differed on 8,388,610). `test_parity.py` `rounding_matches` runs the edges
 through both importers' references and both compiled quantizers; the old
 rounding planted in either of ours fails it.
+
+## `_ModuleWriter` in `tools/import_onnx/tinymind_import_onnx.py` (2026-12-30)
+
+`emit_rust_module` was one function of 1,764 lines. It is now a call of the private class
+`_ModuleWriter`: `write` runs the steps, `WRITERS` maps each layer kind to its method, and
+the `..._lines` methods return the parts of the module. `emit_rust_module` keeps the
+options' documentation. A new layer kind needs a method and an entry in `WRITERS`.
+
+The split changed no output: 26 ONNX models times every single option, pair of options and
+pair with `arena` (26,780 calls, 20,027 of them refused, with the same 98 messages), and the 236
+modules that the example generators and the importer tests write. Before a change to the
+class that should not change the output, record the same.

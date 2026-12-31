@@ -37,7 +37,7 @@ The left column is this repository, the right one tinymind (C++)'s.
 | `src/qlearn.rs` | `cpp/qlearn.hpp`: Q-learning (`QLearner` with `ArgMaxPolicy` and `DefaultLearningPolicy`), its Q values in a `QTable` (`QValueTablePolicy`) or a deep Q-network, `QNetwork` (`QValueNeuralNetworkPolicy`) |
 | `examples/maze.rs` | `examples/maze/maze.cpp`, `mazelearner.h` |
 | `examples/dqn_maze.rs` | `examples/dqn_maze/dqn_maze.cpp`, `dqn_mazelearner.h` |
-| `src/recurrent.rs` | `cpp/neuralnet.hpp` (`LstmNeuralNetwork`, `GruNeuralNetwork`, `ElmanNeuralNetwork`): an LSTM network (`LstmNetwork`), a GRU network (`GruNetwork`) and an Elman network (`ElmanNetwork`) with one hidden layer, trained one step back in time with SGD with momentum, Adam or RMSprop and optional gradient clipping, and `output_pre_activations` and `predicted_class`; and the Elman network's inference-only form (`InferenceElman`, `IsTrainable = false`) |
+| `src/recurrent.rs`, `src/recurrent/` | `cpp/neuralnet.hpp` (`LstmNeuralNetwork`, `GruNeuralNetwork`, `ElmanNeuralNetwork`): one network (`RecurrentNetwork`) with LSTM, GRU or Elman cells (`LstmNetwork`, `GruNetwork`, `ElmanNetwork`) and one hidden layer, trained one step back in time with SGD with momentum, Adam or RMSprop and optional gradient clipping, and `output_pre_activations` and `predicted_class`; and the Elman network's inference-only form (`InferenceElman`, `IsTrainable = false`) |
 | `examples/har_activity.rs` | `examples/har_activity/har_activity.cpp` |
 | `examples/air_quality.rs` | `examples/air_quality/air_quality.cpp` |
 | `examples/elman_temporal_xor.rs` | `examples/elman_temporal_xor/elman_temporal_xor.cpp` |

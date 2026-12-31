@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/recurrent.rs"
+  - "src/recurrent/**"
   - "examples/har_activity.rs"
   - "examples/common/har_driver.rs"
   - "tests/lstm_sweep.rs"
@@ -34,6 +35,24 @@ Porting notes moved out of CLAUDE.md (2026-11-11). They load when a file under
 hard-won detail here, and new files to `paths:`.
 The history of the C++ recurrent fixes (R1-R5) and what is next
 is in `.claude/notes/roadmap.md`. The int8 cells are in `int8.md`.
+
+## One network, three kinds of cells (2026-12-30)
+
+`LstmNetwork`, `GruNetwork` and `ElmanNetwork` were three copies of one network. Now
+`src/recurrent.rs` holds `RecurrentNetwork<V, C, O, IN, HID, OUT, G, Opt>` and the three
+names are aliases; `src/recurrent/cells.rs` holds what differs (sealed `CellKind` for the
+associated types, `Cell` and `GatedCell` for the arithmetic; `Lstm<H>`, `Gru`,
+`Elman<H>`), and `src/recurrent/inference.rs` holds `InferenceElman`. `CellKind` is apart
+from `Cell` so that a user's struct naming a network needs no activation bounds. The sections
+below still describe the arithmetic, which did not change: every recurrent sweep and golden
+passes unchanged. Host times of the four recurrent examples: equal or up to 6% faster.
+Kani: the five recurrent proofs take 68 to 187 s each.
+
+**Never copy the cells to the stack** (2026-12-30, found in review): `self.hidden.map(..)` moves
+the whole layer, and an array of gate deltas is as large as the gates. `set_gradients` takes an
+iterator that computes each cell's deltas as they are needed. Frames of `train` on thumbv7em at
+3 (`objdump`, LSTM 9-32-6 / Elman 1-32-6 / GRU 2-8-1): 248 / 144 / 648 B in 0.8.0, 5,704 / 432 /
+352 B with arrays, 240 / 136 / 648 B now. Getters use `each_ref()`.
 
 ## `src/recurrent.rs`, `examples/har_activity.rs`, `examples/common/har_driver.rs`
 
