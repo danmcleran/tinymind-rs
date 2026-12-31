@@ -1,5 +1,5 @@
-//! Centroid detection from a per-cell class map, ported from tinymind (C++)
-//! v25.0's `cpp/qfomo.hpp`: the decoder of a FOMO model (Edge Impulse's
+//! Centroid detection from a per-cell class map, ported from tinymind (C++)'s
+//! `cpp/qfomo.hpp`: the decoder of a FOMO model (Edge Impulse's
 //! "Faster Objects, More Objects"). Re-exported from [`int8`](super).
 //!
 //! A FOMO network ends in a softmax over the classes of every cell of a
@@ -18,7 +18,7 @@
 //! centroid at `(256 r + 128, 256 c + 128)`; [`fomo_to_pixels`] turns a
 //! coordinate into input pixels.
 
-/// One detection (C++ `QFomoDetection`).
+/// One detection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QFomoDetection {
     /// Centroid row, in 1/256 of a cell.
@@ -33,9 +33,9 @@ pub struct QFomoDetection {
     pub score: i8,
 }
 
-/// A centroid coordinate (1/256 cell) in input pixels, rounded to nearest,
-/// for a grid whose cells are `cell_pixels` input pixels wide, or `u32::MAX`
-/// if it is larger (C++ `qFomoToPixels`).
+/// A centroid coordinate (1/256 cell) in input pixels, rounded to nearest, for a grid whose
+/// cells are `cell_pixels` input pixels wide, or `u32::MAX` if it is larger.
+#[doc(alias = "qFomoToPixels")]
 pub const fn fomo_to_pixels(coordinate: u16, cell_pixels: u32) -> u32 {
     // Below 2^48, so nothing wraps in 64 bits.
     let pixels = ((coordinate as u64) * (cell_pixels as u64) + 128) >> 8;
@@ -46,9 +46,9 @@ pub const fn fomo_to_pixels(coordinate: u16, cell_pixels: u32) -> u32 {
     }
 }
 
-/// The work space of [`QFomoDecoder::decode`] for a `GH` x `GW` grid (C++
-/// `QFomoDecoder::Workspace`): 3 bytes per cell. Its contents between calls
-/// mean nothing.
+/// The work space of [`QFomoDecoder::decode`] for a `GH` x `GW` grid: 3 bytes per cell. Its
+/// contents between calls mean nothing.
+#[doc(alias = "Workspace")]
 #[derive(Clone, Debug)]
 pub struct QFomoWorkspace<const GH: usize, const GW: usize> {
     cell_class: [[u8; GW]; GH],

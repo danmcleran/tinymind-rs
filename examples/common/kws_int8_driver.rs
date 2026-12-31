@@ -13,7 +13,7 @@
 // Weights and inputs are drawn from std::mt19937(42) through libstdc++'s
 // uniform_real_distribution<float>, in the C++ order. Each layer's activation
 // scale is fitted from a float reference forward pass over 32 calibration
-// inputs (RangeObserver), as the C++ does since tinymind (C++) #255. Every
+// inputs (RangeObserver), as the C++ does. Every
 // tensor and the logits report match the C++ byte for byte
 // (tests/kws_int8_golden.rs). Shared by examples/kws_cortex_m_int8.rs and the
 // golden test.

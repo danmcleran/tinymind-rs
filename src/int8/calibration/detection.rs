@@ -4,10 +4,9 @@ use super::error::{CalibrationError, check_scale};
 use super::scales::offset_from;
 
 /// The 256-entry half-size table of one box dimension for
-/// [`QDetectionParams`](crate::int8::detection::QDetectionParams) (C++
-/// `buildQDetectionHalfSizeTable`): entry `k` is `0.5 * exp(v / size_scale)`
-/// for the int8 value `k - 128` dequantized to `f32` as `v`, the quotient and
-/// `exp` in `f64`, as TFLite Micro decodes. `size_scale` is TFLite's
+/// [`QDetectionParams`](crate::int8::detection::QDetectionParams): entry `k` is
+/// `0.5 * exp(v / size_scale)` for the int8 value `k - 128` dequantized to `f32` as `v`,
+/// the quotient and `exp` in `f64`, as TFLite Micro decodes. `size_scale` is TFLite's
 /// `h_scale` or `w_scale`.
 ///
 /// An error for a scale that is not finite and above zero.
@@ -18,6 +17,7 @@ use super::scales::offset_from;
 /// let table = build_detection_half_size_table(0.05, 0, 5.0).unwrap();
 /// assert_eq!(table[128], 0.5); // the value 0: 0.5 * exp(0)
 /// ```
+#[doc(alias = "buildQDetectionHalfSizeTable")]
 pub fn build_detection_half_size_table(
     box_scale: f32,
     box_zero_point: i32,
@@ -32,12 +32,12 @@ pub fn build_detection_half_size_table(
 }
 
 /// The 256-entry center table of one box coordinate for
-/// [`QDetectionParams`](crate::int8::detection::QDetectionParams) (C++
-/// `buildQDetectionCenterTable`): entry `k` is `v / center_scale` for the
-/// int8 value `k - 128` dequantized to `f32` as `v`, the quotient in `f64`.
-/// `center_scale` is TFLite's `y_scale` or `x_scale`.
+/// [`QDetectionParams`](crate::int8::detection::QDetectionParams): entry `k` is
+/// `v / center_scale` for the int8 value `k - 128` dequantized to `f32` as `v`, the
+/// quotient in `f64`. `center_scale` is TFLite's `y_scale` or `x_scale`.
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQDetectionCenterTable")]
 pub fn build_detection_center_table(
     box_scale: f32,
     box_zero_point: i32,
@@ -51,9 +51,8 @@ pub fn build_detection_center_table(
     }))
 }
 
-/// The smallest int8 score whose dequantized value is at least `threshold`
-/// (TFLite keeps scores `>= threshold`), or 128 when none is (C++
-/// `qDetectionScoreThreshold`).
+/// The smallest int8 score whose dequantized value is at least `threshold` (TFLite keeps
+/// scores `>= threshold`), or 128 when none is.
 ///
 /// ```
 /// use tinymind::int8::calibration::detection_score_threshold;
@@ -62,6 +61,7 @@ pub fn build_detection_center_table(
 /// assert_eq!(detection_score_threshold(1.0 / 256.0, -128, 0.3), -51);
 /// assert_eq!(detection_score_threshold(1.0 / 256.0, -128, 1.0), 128);
 /// ```
+#[doc(alias = "qDetectionScoreThreshold")]
 pub fn detection_score_threshold(score_scale: f32, score_zero_point: i32, threshold: f32) -> i32 {
     (-128..=127)
         .find(|&v| score_scale * offset_from(v, score_zero_point) >= threshold)

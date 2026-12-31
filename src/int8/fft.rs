@@ -140,12 +140,11 @@ impl<const N: usize, const HALF: usize> QFft1D<'_, N, HALF> {
         }
     }
 
-    /// Squared magnitude of each bin, `real^2 + imag^2`, in `i32`, into the
-    /// caller's `mag_sq` (C++ `magnitudeSquared`). The output is in the square
-    /// of the working scale;
-    /// a [`Requantizer`](super::Requantizer) can rescale it to an int8 grid.
-    /// The only sum that does not fit, `(-32768)^2 + (-32768)^2 = 2^31`,
-    /// saturates to `i32::MAX`.
+    /// Squared magnitude of each bin, `real^2 + imag^2`, in `i32`, into the caller's `mag_sq`.
+    /// The output is in the square of the working scale; a [`Requantizer`](super::Requantizer)
+    /// can rescale it to an int8 grid. The only sum that does not fit,
+    /// `(-32768)^2 + (-32768)^2 = 2^31`, saturates to `i32::MAX`.
+    #[doc(alias = "magnitudeSquared")]
     pub fn magnitude_squared(&self, real: &[i16; N], imag: &[i16; N], mag_sq: &mut [i32; N]) {
         let _ = Self::STAGES;
         magnitude_squared(real, imag, mag_sq);

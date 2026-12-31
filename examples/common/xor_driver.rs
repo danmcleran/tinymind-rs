@@ -69,8 +69,7 @@ macro_rules! impl_format {
             fn random_weight(rand: i32) -> Self {
                 // C++: `static_cast<FullWidthValueType>((rand() % (2 * half + 1)) - half)`
                 // with `half` = 0.5: a weight in [-0.5, 0.5], computed in int and
-                // then narrowed. (Before tinymind #239 the cast came first, which
-                // truncated rand() for 16-bit storage.)
+                // then narrowed.
                 let half = i32::from(<$v>::ONE.raw() / 2);
                 let weight = rand % (2 * half + 1) - half;
                 <$v>::from_raw(weight as $s)
@@ -117,9 +116,7 @@ where
     // The C++ example seeds rand() twice: srand(WEIGHT_INIT_SEED = 1), construct
     // the network (which draws the initial weights), then srand(7) for the
     // training samples. Re-seeding a global generator becomes two independent
-    // generator values in Rust. (The two seeds exist because the C++ network used
-    // to be a global, built before main() seeded rand(), i.e. from glibc's default
-    // seed of 1; tinymind PR #236 made that explicit without changing any output.)
+    // generator values in Rust.
     let mut init_rng = GlibcRand::new(WEIGHT_INIT_SEED);
     let mut nn = NeuralNetwork::<V>::new(|| V::random_weight(init_rng.next_i32()));
     let mut rng = GlibcRand::new(RANDOM_SEED);

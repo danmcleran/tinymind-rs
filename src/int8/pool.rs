@@ -110,9 +110,9 @@ pub(crate) fn pool_window(o: usize, s: usize, p: usize, k: usize, n: usize) -> (
     (first, last)
 }
 
-/// Max pooling over `PH` x `PW` windows at strides `SH`, `SW` (default: the
-/// window size, non-overlapping), with `PT`, `PB`, `PL` and `PR` rows and
-/// columns of padding (default none) (C++ `QMaxPool2D`).
+/// Max pooling over `PH` x `PW` windows at strides `SH`, `SW` (default: the window size,
+/// non-overlapping), with `PT`, `PB`, `PL` and `PR` rows and columns of padding (default
+/// none).
 ///
 /// A padded tap is no tap: the maximum is over the window's input taps, as
 /// TFLite's SAME max pooling and ONNX's padded MaxPool take it. The input
@@ -285,11 +285,10 @@ pub(crate) fn wide_mean<T: Copy + Into<i64>, const C: usize, const W: usize>(
     NonZeroU64::new(taps).map_or(0, |taps| div_round(sum, taps) as i32)
 }
 
-/// Average pooling over `PH` x `PW` windows at strides `SH`, `SW` (default: the
-/// window size), with `PT`, `PB`, `PL` and `PR` rows and columns of padding
-/// (default none): the sum of the window's input taps divided by their
-/// count, rounded half away from zero, then clamped to `[qmin, qmax]` (C++
-/// `QAvgPool2D`).
+/// Average pooling over `PH` x `PW` windows at strides `SH`, `SW` (default: the window
+/// size), with `PT`, `PB`, `PL` and `PR` rows and columns of padding (default none): the
+/// sum of the window's input taps divided by their count, rounded half away from zero, then
+/// clamped to `[qmin, qmax]`.
 ///
 /// A padded tap is no tap, so a window over the border divides by fewer
 /// taps: TFLite Micro's AVERAGE_POOL_2D, and ONNX's AveragePool with
@@ -465,10 +464,9 @@ impl<
     }
 }
 
-/// Global average pooling: one value per channel, the mean over every pixel,
-/// rounded and clamped as in [`QAvgPool2D`] (C++ `QGlobalAvgPool2D`). Its
-/// output can feed a dense head in place of a large flatten-to-dense layer.
-/// Any size gives the right average, as there.
+/// Global average pooling: one value per channel, the mean over every pixel, rounded and
+/// clamped as in [`QAvgPool2D`]. Its output can feed a dense head in place of a large
+/// flatten-to-dense layer. Any size gives the right average, as there.
 #[derive(Clone, Copy, Debug)]
 pub struct QGlobalAvgPool2D {
     /// Lowest output value.

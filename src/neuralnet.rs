@@ -226,20 +226,20 @@ where
     }
 
     /// The output layer's pre-activations (the logits) for the latest
-    /// [`feed_forward`](Self::feed_forward) (C++ `getOutputPreActivations`).
+    /// [`feed_forward`](Self::feed_forward).
     ///
     /// Recomputed from the hidden layer with the sum `feed_forward` forms, so
     /// they match it bit for bit and cost no memory.
     ///
     /// Call it before [`train`](Self::train): training changes the weights it
     /// is recomputed from.
+    #[doc(alias = "getOutputPreActivations")]
     pub fn output_pre_activations(&self) -> [V; OUT] {
         core::array::from_fn(|o| weighted_sum(&self.hidden_bias, &self.hidden, o))
     }
 
-    /// The index of the largest [output pre-activation](Self::output_pre_activations)
-    /// for the latest [`feed_forward`](Self::feed_forward), ties to the lower
-    /// index (C++ `getPredictedClass`).
+    /// The index of the largest [output pre-activation](Self::output_pre_activations) for the
+    /// latest [`feed_forward`](Self::feed_forward), ties to the lower index.
     ///
     /// Use it, not an argmax of [`learned_values`](Self::learned_values), to
     /// pick a class: the fixed-point sigmoid table is flat beyond ±6, so
@@ -247,6 +247,7 @@ where
     ///
     /// Call it before [`train`](Self::train): training changes the weights it
     /// is recomputed from.
+    #[doc(alias = "getPredictedClass")]
     pub fn predicted_class(&self) -> usize {
         argmax(&self.output_pre_activations())
     }
@@ -260,14 +261,15 @@ where
         self.hidden.map(|n| n.output)
     }
 
-    /// Mean-squared error against `targets` (C++ `MeanSquaredErrorCalculator`).
-    /// In a Q format an error that does not fit is the format's largest value.
+    /// Mean-squared error against `targets`. In a Q format an error that does not fit is the
+    /// format's largest value.
+    #[doc(alias = "MeanSquaredErrorCalculator")]
     pub fn calculate_error(&self, targets: &[V; OUT]) -> V {
         V::mean_squared_error(targets, &self.learned_values())
     }
 
-    /// One back-propagation step with the network's optimizer (C++
-    /// `ChainBackPropagationPolicy`).
+    /// One back-propagation step with the network's optimizer.
+    #[doc(alias = "ChainBackPropagationPolicy")]
     pub fn train(&mut self, targets: &[V; OUT]) {
         self.calculate_node_deltas(targets);
         self.calculate_gradients();
@@ -428,16 +430,16 @@ impl<V: Copy, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>
         }
     }
 
-    /// Replace the input-layer bias weights (C++
-    /// `setInputLayerBiasWeightForConnection`).
+    /// Replace the input-layer bias weights.
+    #[doc(alias = "setInputLayerBiasWeightForConnection")]
     pub fn set_input_bias_weights(&mut self, weights: &[V; HID]) {
         for (c, &w) in self.input_bias.connections.iter_mut().zip(weights) {
             c.weight = w;
         }
     }
 
-    /// Replace the hidden-to-output weights (C++
-    /// `setHiddenLayerWeightForNeuronAndConnection`).
+    /// Replace the hidden-to-output weights.
+    #[doc(alias = "setHiddenLayerWeightForNeuronAndConnection")]
     pub fn set_hidden_weights(&mut self, weights: &[[V; OUT]; HID]) {
         for (neuron, row) in self.hidden.iter_mut().zip(weights) {
             for (c, &w) in neuron.connections.iter_mut().zip(row) {
@@ -446,8 +448,8 @@ impl<V: Copy, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>
         }
     }
 
-    /// Replace the hidden-layer bias weights (C++
-    /// `setHiddenLayerBiasNeuronWeightForConnection`).
+    /// Replace the hidden-layer bias weights.
+    #[doc(alias = "setHiddenLayerBiasNeuronWeightForConnection")]
     pub fn set_hidden_bias_weights(&mut self, weights: &[V; OUT]) {
         for (c, &w) in self.hidden_bias.connections.iter_mut().zip(weights) {
             c.weight = w;
@@ -673,10 +675,9 @@ pub(crate) fn update_connection<V: Scalar>(
         Some(range) => clip_gradient(c.gradient, range),
         None => c.gradient,
     };
-    // The step rounds to nearest (C++ `multiplyRoundNearest`, since tinymind
-    // (C++) #267), so steps below one LSB do not drift one way; the momentum
-    // terms round toward zero (C++ `multiplyRoundTowardZero`, since #266), so
-    // an undriven delta weight decays to 0.
+    // The step rounds to nearest, so steps below one LSB do not drift one way;
+    // the momentum terms round toward zero, so an undriven delta weight decays
+    // to 0.
     let new_delta_weight = lr.mul_round_nearest(gradient)
         + momentum.mul_round_toward_zero(c.delta_weight)
         + acceleration.mul_round_toward_zero(c.previous_delta_weight);

@@ -1,5 +1,5 @@
 //! Detection post-processing for an SSD-style int8 detector, ported from
-//! tinymind (C++) v22.0's `cpp/qdetection.hpp`: box decoding against anchors
+//! tinymind (C++)'s `cpp/qdetection.hpp`: box decoding against anchors
 //! and non-maximum suppression, the work of TensorFlow Lite's
 //! `TFLite_Detection_PostProcess` operator, with TensorFlow Lite Micro's
 //! results bit for bit.
@@ -43,8 +43,7 @@
 //!   `MAX + min(DPC, NB)`. The results are the same, since an entry pushed past `MAX` is
 //!   never ranked back in.
 
-/// A decoded box, corners as TensorFlow Lite reports them (C++
-/// `QDetectionBox`).
+/// A decoded box, corners as TensorFlow Lite reports them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct QDetectionBox {
     /// Top.
@@ -57,8 +56,7 @@ pub struct QDetectionBox {
     pub xmax: f32,
 }
 
-/// Detections in score order: `count` valid entries, the rest zero (C++
-/// `QDetections`).
+/// Detections in score order: `count` valid entries, the rest zero.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QDetections<const MAX: usize> {
     /// Each detection's box.
@@ -118,9 +116,9 @@ pub struct QDetectionParams<'a, const NB: usize> {
     pub iou_threshold: f32,
 }
 
-/// The work space of [`QDetectionPostProcess::forward`] for `NB` anchors and
-/// at most `MAX` detections (C++ `QDetectionPostProcess::Scratch`). Its
-/// contents between calls mean nothing.
+/// The work space of [`QDetectionPostProcess::forward`] for `NB` anchors and at most `MAX`
+/// detections. Its contents between calls mean nothing.
+#[doc(alias = "Scratch")]
 #[derive(Clone, Debug)]
 pub struct QDetectionScratch<const NB: usize, const MAX: usize> {
     decoded: [QDetectionBox; NB],
@@ -327,8 +325,7 @@ impl<
         out.count = count;
     }
 
-    /// The box TFLite Micro decodes for `anchor` (C++ `decode`): a zero box
-    /// for an anchor past `NB`.
+    /// The box TFLite Micro decodes for `anchor`: a zero box for an anchor past `NB`.
     pub fn decode(&self, box_encodings: &[[i8; STRIDE]; NB], anchor: usize) -> QDetectionBox {
         const { Self::check() };
         let (Some(e), Some(a)) = (box_encodings.get(anchor), self.params.anchors.get(anchor))
@@ -736,8 +733,8 @@ mod tests {
         .boxes_always_valid()
     }
 
-    // tinymind #466: a NaN center passed the comparison that finds the largest
-    // center magnitude.
+    // A NaN center would pass the comparison that finds the largest center
+    // magnitude.
     #[test]
     fn an_anchor_that_is_not_finite_is_not_always_valid() {
         let good = [0.5, 0.5, 0.2, 0.2];
@@ -751,8 +748,8 @@ mod tests {
         }
     }
 
-    // tinymind #466: with a negative `h_scale` or `w_scale` the table falls, and
-    // its last entry is the narrowest.
+    // With a negative `h_scale` or `w_scale` the table falls, and its last entry
+    // is the narrowest.
     #[test]
     fn a_half_size_table_that_falls_is_checked_at_its_narrow_end() {
         let anchor = [0.5, 0.5, 0.2, 0.2];

@@ -57,12 +57,14 @@
 
 use super::Requantizer;
 
-/// The blob's first four bytes, "TMWB" read little-endian (C++
-/// `kWeightBlobMagic`).
+/// The blob's first four bytes, "TMWB" read little-endian.
+#[doc(alias = "kWeightBlobMagic")]
 pub const WEIGHT_BLOB_MAGIC: u32 = 0x4257_4D54;
-/// The format version this code reads (C++ `kWeightBlobFormatVersion`).
+/// The format version this code reads.
+#[doc(alias = "kWeightBlobFormatVersion")]
 pub const WEIGHT_BLOB_FORMAT_VERSION: u16 = 1;
-/// Bytes before the payload (C++ `kWeightBlobHeaderSize`).
+/// Bytes before the payload.
+#[doc(alias = "kWeightBlobHeaderSize")]
 pub const WEIGHT_BLOB_HEADER_SIZE: usize = 32;
 
 /// Why a blob was refused (C++ `WeightBlobStatus`, without `Ok`).
@@ -108,8 +110,7 @@ impl core::fmt::Display for WeightBlobError {
     }
 }
 
-/// The header fields a caller may want after a successful check (C++
-/// `WeightBlobHeader`).
+/// The header fields a caller may want after a successful check.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct WeightBlobHeader {
     /// The architecture the blob is for.
@@ -162,13 +163,14 @@ fn crc_byte(crc: u32, byte: u8) -> u32 {
     (crc >> 4) ^ CRC_TABLE[(crc & 15) as usize]
 }
 
-/// Continue a CRC-32 (IEEE, zlib's) over `data` (C++ `crc32Update`): start
-/// from 0; the result after the last byte is the CRC.
+/// Continue a CRC-32 (IEEE, zlib's) over `data`: start from 0; the result after the last
+/// byte is the CRC.
+#[doc(alias = "crc32Update")]
 pub fn crc32_update(crc: u32, data: &[u8]) -> u32 {
     !data.iter().fold(!crc, |crc, &b| crc_byte(crc, b))
 }
 
-/// The CRC-32 (IEEE, zlib's) of `data` (C++ `crc32`).
+/// The CRC-32 (IEEE, zlib's) of `data`.
 pub fn crc32(data: &[u8]) -> u32 {
     crc32_update(0, data)
 }
@@ -251,7 +253,8 @@ pub fn payload(blob: &[i8]) -> &[i8] {
 // caller then refuses the blob. They stay out of line, as in the C++:
 // `bind_weights` calls them once per field.
 
-/// `out.len()` little-endian `i32`s from `offset` (C++ `readInt32s`).
+/// `out.len()` little-endian `i32`s from `offset`.
+#[doc(alias = "readInt32s")]
 #[inline(never)]
 pub fn read_i32s(payload: &[i8], offset: usize, out: &mut [i32]) -> bool {
     let mut ok = true;
@@ -278,22 +281,23 @@ pub fn read_i16s(payload: &[i8], offset: usize, out: &mut [i16]) -> bool {
     ok
 }
 
-/// One little-endian `i32` at `offset`, if it lies in `lo..=hi` (C++
-/// `readInt32`).
+/// One little-endian `i32` at `offset`, if it lies in `lo..=hi`.
+#[doc(alias = "readInt32")]
 #[inline(never)]
 pub fn read_i32(payload: &[i8], offset: usize, lo: i32, hi: i32) -> Option<i32> {
     let v = le32(payload, offset)? as i32;
     (lo <= v && v <= hi).then_some(v)
 }
 
-/// An `i8` scalar, stored as a little-endian `i32` (C++ `readInt8`), if it
-/// lies in `-128..=127`.
+/// An `i8` scalar, stored as a little-endian `i32`, if it lies in `-128..=127`.
+#[doc(alias = "readInt8")]
 #[inline(never)]
 pub fn read_i8(payload: &[i8], offset: usize) -> Option<i8> {
     i8::try_from(le32(payload, offset)? as i32).ok()
 }
 
-/// An `f32` stored as its IEEE 754 bits (C++ `readFloat`); 0 past the end.
+/// An `f32` stored as its IEEE 754 bits; 0 past the end.
+#[doc(alias = "readFloat")]
 #[inline(never)]
 pub fn read_f32(payload: &[i8], offset: usize) -> f32 {
     f32::from_bits(le32(payload, offset).unwrap_or(0))
@@ -312,10 +316,10 @@ pub fn read_u8s(payload: &[i8], offset: usize, out: &mut [u8]) -> bool {
     true
 }
 
-/// `out.len()` requantizers from `offset`, 12 bytes each: multiplier, shift
-/// (little-endian `i32`s), then zero point, qmin and qmax (`i8`s) and one
-/// byte of padding (C++ `readRequantizers`). `false` unless every one has a
-/// multiplier >= 0, a shift in `-31..=31` and `qmin <= qmax`.
+/// `out.len()` requantizers from `offset`, 12 bytes each: multiplier, shift (little-endian
+/// `i32`s), then zero point, qmin and qmax (`i8`s) and one byte of padding. `false` unless
+/// every one has a multiplier >= 0, a shift in `-31..=31` and `qmin <= qmax`.
+#[doc(alias = "readRequantizers")]
 #[inline(never)]
 pub fn read_requantizers(payload: &[i8], offset: usize, out: &mut [Requantizer]) -> bool {
     let mut ok = true;

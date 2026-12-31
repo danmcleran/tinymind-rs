@@ -5,9 +5,8 @@ use super::standard::QConv2D;
 use crate::int8::conv::{Window, bias_of, folded_bias, prepared, tap, window_fits};
 use crate::int8::{Requantizer, held_total, weight_sum_fits};
 
-/// A quantized depthwise 2D convolution: one `KH` x `KW` filter per channel,
-/// channels never mixed, one requantizer per channel as TFLite requires (C++
-/// `QDepthwiseConv2D`).
+/// A quantized depthwise 2D convolution: one `KH` x `KW` filter per channel, channels never
+/// mixed, one requantizer per channel as TFLite requires.
 ///
 /// Weights are `weights[channel][row][column]`; strides and padding as in
 /// [`QConv2D`]. The output has the input's `C` channels.
@@ -49,14 +48,13 @@ impl<
     /// One forward pass over an `H` x `W` x `C` input into an `OH` x `OW` x
     /// `C` output; `OH` and `OW` as in [`QConv2D::forward`].
     ///
-    /// Channel by channel, as tinymind (C++) runs it: each channel's taps, its
+    /// Channel by channel: each channel's taps, its
     /// bias folded with the zero point (`bias - zp * sum w`) and its prepared
     /// requantizer stay put across the pixels. With one output pixel (a
     /// window over the whole input, as every depthwise layer of a streaming
     /// `step` has) the fold would read the weights a second time for one sum,
-    /// so each input has the zero point subtracted instead (tinymind (C++)
-    /// #326). The `i32` sums are the same integers as the per-tap form,
-    /// modulo 2^32.
+    /// so each input has the zero point subtracted instead. The `i32`
+    /// sums are the same integers as the per-tap form, modulo 2^32.
     pub fn forward<const H: usize, const W: usize, const OH: usize, const OW: usize>(
         &self,
         input: &[[[i8; C]; W]; H],

@@ -59,7 +59,7 @@ pub(crate) fn learn_square_as<const IN_32_BITS: bool>(d: i32) -> u64 {
         let m = d.unsigned_abs();
         u64::from(m.wrapping_mul(m))
     } else {
-        // One 32x32 -> 64 multiply (`smull`/`smlal`), as tinymind (C++) #383.
+        // One 32x32 -> 64 multiply (`smull`/`smlal`).
         (i64::from(d) * i64::from(d)) as u64
     }
 }
@@ -89,8 +89,7 @@ pub(crate) fn rounded_divide(a: i32, b: i32) -> i32 {
     }
 }
 
-/// K-means anomaly score over `F` int8 features and `K` clusters (C++
-/// `QKMeansAnomaly`).
+/// K-means anomaly score over `F` int8 features and `K` clusters.
 ///
 /// ```text
 /// score(x) = min over clusters k of |x - c_k|_w^2 / r_k^2, in Q8
@@ -151,8 +150,8 @@ impl<const F: usize, const K: usize> QKMeansAnomaly<'_, F, K> {
     }
 }
 
-/// Learns a [`QKMeansAnomaly`] from normal samples on the device, one sample
-/// at a time, in two phases (C++ `QKMeansAnomalyTrainer`):
+/// Learns a [`QKMeansAnomaly`] from normal samples on the device, one sample at a time, in
+/// two phases:
 ///
 /// - [`learn`](Self::learn): online (MacQueen) k-means. The first `K` samples
 ///   seed the centroids; after that each sample moves its nearest centroid by

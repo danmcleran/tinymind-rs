@@ -5,30 +5,30 @@ use super::scales::{quantize_multiplier, round_to_i32, round_to_range};
 #[cfg(doc)]
 use crate::int8::{QLayerNorm1D, QPositionalEncoding1D};
 
-/// Quantize a [`QLayerNorm1D`] `gamma` to Q1.14 (C++ `quantizeLayerNormGamma`):
-/// `round(gamma * 2^14)`, saturated to `i16`. Fills as many entries as both
-/// slices hold.
+/// Quantize a [`QLayerNorm1D`] `gamma` to Q1.14: `round(gamma * 2^14)`, saturated to `i16`.
+/// Fills as many entries as both slices hold.
+#[doc(alias = "quantizeLayerNormGamma")]
 pub fn quantize_layer_norm_gamma(gamma: &[f32], out: &mut [i16]) {
     for (o, &g) in out.iter_mut().zip(gamma) {
         *o = round_to_range(f64::from(g) * f64::from(1 << 14), -32768, 32767) as i16;
     }
 }
 
-/// Quantize a [`QLayerNorm1D`] `beta` to output codes (C++
-/// `quantizeLayerNormBeta`): `round(beta / output_scale)`. Fills as many
-/// entries as both slices hold.
+/// Quantize a [`QLayerNorm1D`] `beta` to output codes: `round(beta / output_scale)`. Fills
+/// as many entries as both slices hold.
+#[doc(alias = "quantizeLayerNormBeta")]
 pub fn quantize_layer_norm_beta(beta: &[f32], output_scale: f32, out: &mut [i32]) {
     for (o, &b) in out.iter_mut().zip(beta) {
         *o = round_to_i32(f64::from(b) / f64::from(output_scale));
     }
 }
 
-/// A [`QLayerNorm1D`]'s `(output_multiplier, output_shift)` (C++
-/// `buildQLayerNormOutputParams`): [`quantize_multiplier`] of
-/// `1 / (2^28 * output_scale)`, which undoes the Q?.28 of the normalized value
-/// times `gamma`.
+/// A [`QLayerNorm1D`]'s `(output_multiplier, output_shift)`: [`quantize_multiplier`] of
+/// `1 / (2^28 * output_scale)`, which undoes the Q?.28 of the normalized value times
+/// `gamma`.
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQLayerNormOutputParams")]
 pub fn build_layer_norm_output_params(output_scale: f32) -> Result<(i32, i32), CalibrationError> {
     check_scale("output_scale", output_scale)?;
     Ok(quantize_multiplier(
@@ -36,10 +36,10 @@ pub fn build_layer_norm_output_params(output_scale: f32) -> Result<(i32, i32), C
     ))
 }
 
-/// A [`QLayerNorm1D`]'s `epsilon_q` (C++ `quantizeLayerNormEpsilon`):
-/// `round(epsilon / input_scale^2)`, at least 1 (also for a scale whose
-/// square is not positive), so a constant row never divides by zero, and at
+/// A [`QLayerNorm1D`]'s `epsilon_q`: `round(epsilon / input_scale^2)`, at least 1 (also for
+/// a scale whose square is not positive), so a constant row never divides by zero, and at
 /// most `i32::MAX`.
+#[doc(alias = "quantizeLayerNormEpsilon")]
 pub fn quantize_layer_norm_epsilon(epsilon: f32, input_scale: f32) -> i32 {
     let s2 = f64::from(input_scale) * f64::from(input_scale);
     if s2 <= 0.0 {
@@ -48,11 +48,11 @@ pub fn quantize_layer_norm_epsilon(epsilon: f32, input_scale: f32) -> i32 {
     round_to_range(f64::from(epsilon) / s2, 1, i32::MAX)
 }
 
-/// The fixed sinusoidal positional encoding of "Attention Is All You Need"
-/// for a [`QPositionalEncoding1D`] (C++ `sinusoidalPositionalTable`), in
-/// `f32`: `out[pos * dim + 2i] = sin(pos / 10000^(2i / dim))` and
-/// `out[pos * dim + 2i + 1] = cos(...)`, for `pos < seq_len` and as many
-/// entries as `out` holds. Quantize it onto the table's grid before use.
+/// The fixed sinusoidal positional encoding of "Attention Is All You Need" for a
+/// [`QPositionalEncoding1D`], in `f32`: `out[pos * dim + 2i] = sin(pos / 10000^(2i / dim))`
+/// and `out[pos * dim + 2i + 1] = cos(...)`, for `pos < seq_len` and as many entries as
+/// `out` holds. Quantize it onto the table's grid before use.
+#[doc(alias = "sinusoidalPositionalTable")]
 pub fn sinusoidal_positional_table(seq_len: usize, dim: usize, out: &mut [f32]) {
     let positions = (0..seq_len).flat_map(|pos| (0..dim).map(move |i| (pos, i)));
     for (o, (pos, i)) in out.iter_mut().zip(positions) {
@@ -64,14 +64,14 @@ pub fn sinusoidal_positional_table(seq_len: usize, dim: usize, out: &mut [f32]) 
     }
 }
 
-/// The exp table of a LUT softmax over scores on a grid of `input_scale`
-/// (C++ `buildQSoftmaxExpLUT`): entry `i` is `exp((i - 255) * input_scale)`
-/// in Q2.30 (`2^30` is 1.0), rounded half away from zero; index it with
-/// [`softmax_lut_index`](crate::int8::softmax_lut_index). Used by
+/// The exp table of a LUT softmax over scores on a grid of `input_scale`: entry `i` is
+/// `exp((i - 255) * input_scale)` in Q2.30 (`2^30` is 1.0), rounded half away from zero;
+/// index it with [`softmax_lut_index`](crate::int8::softmax_lut_index). Used by
 /// [`QAttentionSoftmax1D`](crate::int8::QAttentionSoftmax1D) and
 /// [`QCausalAttentionSoftmax1D`](crate::int8::QCausalAttentionSoftmax1D).
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQSoftmaxExpLUT")]
 pub fn build_softmax_exp_lut(
     input_scale: f32,
 ) -> Result<[i32; crate::int8::SOFTMAX_EXP_LUT_SIZE], CalibrationError> {
@@ -85,8 +85,9 @@ pub fn build_softmax_exp_lut(
     }))
 }
 
-/// `1 / sqrt(n)` (C++ `qAttentionInvSqrt`), the factor a softmax
-/// attention's score requantizer folds in for a projection width `n`.
+/// `1 / sqrt(n)`, the factor a softmax attention's score requantizer folds in for a
+/// projection width `n`.
+#[doc(alias = "qAttentionInvSqrt")]
 pub fn attention_inv_sqrt(n: usize) -> f64 {
     1.0 / (n as f64).sqrt()
 }

@@ -32,10 +32,9 @@ use core::num::NonZeroU64;
 use super::mel::{log2_q30, natural_log_from_log2_q30};
 use super::{QMelWorkspace, QRFft1D};
 
-/// [`QTimeStats`]'s outputs (C++ `QTimeStatsResult`). Every field but
-/// `zero_crossings` is in the Q(`FRAC_BITS`) of the `QTimeStats` that
-/// computed it: `mean` to `peak_to_peak` in sample units, `crest`, `skewness`
-/// and `kurtosis` plain numbers.
+/// [`QTimeStats`]'s outputs. Every field but `zero_crossings` is in the Q(`FRAC_BITS`) of
+/// the `QTimeStats` that computed it: `mean` to `peak_to_peak` in sample units, `crest`,
+/// `skewness` and `kurtosis` plain numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QTimeStatsResult {
     /// The mean.
@@ -459,10 +458,9 @@ pub(crate) fn sum_fourths<const N: usize, const NARROW: bool>(x: &[i16; N]) -> u
     (u128::from(hh) << 30) + (u128::from(hl) << 16) + u128::from(ll)
 }
 
-/// Time-domain statistics of one window of `N` `i16` samples (C++
-/// `QTimeStats`), as [`QTimeStatsResult`] describes them. Skewness and
-/// kurtosis are `scipy.stats.skew` and `scipy.stats.kurtosis` with their
-/// defaults.
+/// Time-domain statistics of one window of `N` `i16` samples, as [`QTimeStatsResult`]
+/// describes them. Skewness and kurtosis are `scipy.stats.skew` and `scipy.stats.kurtosis`
+/// with their defaults.
 ///
 /// - `N`: window length, 2 to 16,384, not only powers of two
 /// - `FRAC_BITS`: fractional bits of the outputs, 0 to 14 (default 8)
@@ -565,8 +563,7 @@ impl<const N: usize, const FRAC_BITS: u32> QTimeStats<N, FRAC_BITS> {
     }
 }
 
-/// [`QBandEnergies`]'s summary of the power spectrum over its bins
-/// `first_bin..=last_bin` (C++ `QSpectralSummary`).
+/// [`QBandEnergies`]'s summary of the power spectrum over its bins `first_bin..=last_bin`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QSpectralSummary {
     /// The natural log of the energy over the whole range, in
@@ -580,8 +577,8 @@ pub struct QSpectralSummary {
     pub centroid: u32,
 }
 
-/// Log energies in rectangular bands of one frame's power spectrum, and a
-/// summary of the spectrum (C++ `QBandEnergies`).
+/// Log energies in rectangular bands of one frame's power spectrum, and a summary of the
+/// spectrum.
 ///
 /// The frame goes through a window and [`QRFft1D`], block-scaled to full
 /// range first as in [`QLogMelSpectrogram`](super::QLogMelSpectrogram), so a
@@ -822,11 +819,9 @@ impl<const N: usize, const HALF: usize, const BANDS: usize, const LOG_FRAC_BITS:
     }
 }
 
-/// [`QBandEnergies`]'s `(band_start, band_length)` from `EDGES = BANDS + 1`
-/// increasing bin edges: band `m` covers the bins `edges[m]` to
-/// `edges[m + 1] - 1` (C++ `buildQBandsFromEdges`). An edge that does not
-/// increase gives an empty band. A `const fn`, so the tables can be built at
-/// compile time.
+/// [`QBandEnergies`]'s `(band_start, band_length)` from `EDGES = BANDS + 1` increasing bin
+/// edges: band `m` covers the bins `edges[m]` to `edges[m + 1] - 1`. An edge that does not
+/// increase gives an empty band. A `const fn`, so the tables can be built at compile time.
 ///
 /// ```
 /// use tinymind::int8::bands_from_edges;
@@ -834,6 +829,7 @@ impl<const N: usize, const HALF: usize, const BANDS: usize, const LOG_FRAC_BITS:
 /// static BANDS: ([u16; 3], [u16; 3]) = bands_from_edges(&[1, 4, 4, 10]);
 /// assert_eq!(BANDS, ([1, 4, 4], [3, 0, 6]));
 /// ```
+#[doc(alias = "buildQBandsFromEdges")]
 pub const fn bands_from_edges<const EDGES: usize, const BANDS: usize>(
     edges: &[u16; EDGES],
 ) -> ([u16; BANDS], [u16; BANDS]) {

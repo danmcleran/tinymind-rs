@@ -600,12 +600,11 @@ impl QSub {
     }
 }
 
-/// [`QSub`] with the second operand broadcast, as [`QAddBroadcast`]: `a`
-/// holds `N` values and `b` holds `NB`, `NB` dividing `N`, and `a[i]` meets
-/// `b[i % NB]` (C++ `QSubBroadcast`). Subtraction does not commute, so
-/// `REVERSED` says which operand is the minuend: `false` (the default)
-/// computes `a - b`, `true` computes `b - a`, a SUB whose first operand is
-/// the broadcast one (passed as `b`, with its own parameters).
+/// [`QSub`] with the second operand broadcast, as [`QAddBroadcast`]: `a` holds `N` values
+/// and `b` holds `NB`, `NB` dividing `N`, and `a[i]` meets `b[i % NB]`. Subtraction does
+/// not commute, so `REVERSED` says which operand is the minuend: `false` (the default)
+/// computes `a - b`, `true` computes `b - a`, a SUB whose first operand is the broadcast
+/// one (passed as `b`, with its own parameters).
 ///
 /// ```
 /// use tinymind::int8::{QSubBroadcast, Requantizer};

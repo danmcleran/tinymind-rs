@@ -81,7 +81,7 @@ fn one_pixel_pointwise_equals_dense() {
 }
 
 /// A depthwise layer with one output pixel (its window covers the whole
-/// input; the zero point comes off each input, tinymind (C++) #326)
+/// input; the zero point comes off each input)
 /// computes `bias + sum w * (x - zp)` through each channel's requantizer,
 /// also with a negative-multiplier requantizer (the general path).
 fn one_output_depthwise<const KH: usize, const KW: usize, const C: usize>(seed: u64) {

@@ -45,15 +45,16 @@ pub(super) fn offset_from(q: i32, zero_point: i32) -> f32 {
     (i64::from(q) - i64::from(zero_point)) as f32
 }
 
-/// Decompose a positive real scale ratio into a Q0.31 multiplier and a shift
-/// (C++ `quantizeMultiplier`). Returns `(multiplier, shift)`: `shift < 0` for a
-/// ratio above 1, `shift > 0` below 1. A zero ratio gives `(0, 0)`.
+/// Decompose a positive real scale ratio into a Q0.31 multiplier and a shift. Returns
+/// `(multiplier, shift)`: `shift < 0` for a ratio above 1, `shift > 0` below 1. A zero
+/// ratio gives `(0, 0)`.
 ///
 /// The shift always lies in `-31..=31`. A ratio
 /// below 2^-32 rounds every `i32` accumulator to 0 and comes back as `(0, 0)`;
 /// a ratio of 2^31 or more gets shift -31, which already saturates every
 /// non-zero accumulator. An infinite ratio gets the largest multiplier, with its
 /// sign, and that shift; a NaN gives `(0, 0)`.
+#[doc(alias = "quantizeMultiplier")]
 pub fn quantize_multiplier(ratio: f64) -> (i32, i32) {
     if ratio == 0.0 || ratio.is_nan() {
         return (0, 0);
@@ -211,11 +212,12 @@ pub fn build_add(
 /// What the error of a range names when both of its ends are usable.
 const RANGE_SCALE: &str = "the range's scale";
 
-/// Symmetric affine parameters `(scale, 0)` covering `[fmin, fmax]`: the scale
-/// maps the larger magnitude to `qmax` (C++ `computeAffineParamsSymmetric`).
-/// A range of zeros, or a `qmax` of 0 or below, gives scale 1.0.
+/// Symmetric affine parameters `(scale, 0)` covering `[fmin, fmax]`: the scale maps the
+/// larger magnitude to `qmax`. A range of zeros, or a `qmax` of 0 or below, gives scale
+/// 1.0.
 ///
 /// An error for a bound that is not finite, or a range too narrow for a scale above zero.
+#[doc(alias = "computeAffineParamsSymmetric")]
 pub fn affine_params_symmetric(
     fmin: f32,
     fmax: f32,
@@ -234,9 +236,9 @@ pub fn affine_params_symmetric(
     Ok((scale, 0))
 }
 
-/// The running minimum and maximum of the values it has observed, for fitting
-/// an activation's scale from calibration inputs (C++ `RangeObserver`). Before
-/// any observation the range is `[0, 0]`.
+/// The running minimum and maximum of the values it has observed, for fitting an
+/// activation's scale from calibration inputs. Before any observation the range is
+/// `[0, 0]`.
 ///
 /// One NaN among the values makes both ends NaN for good, so that
 /// [`affine_params_asymmetric`] and [`affine_params_symmetric`] refuse the range; the C++
@@ -281,9 +283,9 @@ impl RangeObserver {
     }
 }
 
-/// Asymmetric per-tensor affine parameters `(scale, zero_point)` that map the
-/// real range `[fmin, fmax]`, widened to include 0, onto `[qmin, qmax]` (C++
-/// `computeAffineParamsAsymmetric`). An empty range gives `(1.0, qmin)`.
+/// Asymmetric per-tensor affine parameters `(scale, zero_point)` that map the real range
+/// `[fmin, fmax]`, widened to include 0, onto `[qmin, qmax]`. An empty range gives
+/// `(1.0, qmin)`.
 ///
 /// An error for a bound that is not finite, for `qmax < qmin`, and for a range too
 /// narrow or too wide for a finite scale above zero.
@@ -294,6 +296,7 @@ impl RangeObserver {
 /// assert_eq!(affine_params_asymmetric(0.0, 255.0, -128, 127), Ok((1.0, -128)));
 /// assert!(affine_params_asymmetric(0.0, f32::NAN, -128, 127).is_err());
 /// ```
+#[doc(alias = "computeAffineParamsAsymmetric")]
 pub fn affine_params_asymmetric(
     fmin: f32,
     fmax: f32,
@@ -324,12 +327,12 @@ fn above_zero(scale: f32) -> f32 {
     if scale == 0.0 { 1.0 } else { scale }
 }
 
-/// One symmetric weight scale per output channel, `max |w| / qmax` over each
-/// channel's weights (C++ `computePerChannelSymmetricScales`), as TFLite
-/// quantizes depthwise and convolution weights. A channel of zeros, or a
-/// `qmax` of 0 or below, gets scale 1.0, and so does a channel whose weights are too
-/// small for a scale above zero. A channel with a NaN gets the scale NaN, which the
-/// builders refuse; the C++ leaves the NaN out.
+/// One symmetric weight scale per output channel, `max |w| / qmax` over each channel's
+/// weights, as TFLite quantizes depthwise and convolution weights. A channel of zeros, or a
+/// `qmax` of 0 or below, gets scale 1.0, and so does a channel whose weights are too small
+/// for a scale above zero. A channel with a NaN gets the scale NaN, which the builders
+/// refuse; the C++ leaves the NaN out.
+#[doc(alias = "computePerChannelSymmetricScales")]
 pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
     weights: &[[f32; N]; C],
     qmax: i32,
@@ -374,13 +377,12 @@ pub(super) fn saturate_round_to_i8(v: f32) -> i8 {
     round_to_range(f64::from(v), -128, 127) as i8
 }
 
-/// Symmetric per-channel int4 quantization of a `[C][N]` float matrix (C++
-/// `quantizeInt4PerChannel`): `scale_c = max_i |w[c][i]| / 7` (in `f32`) and
-/// `q = round(w / scale_c)` in `-7..=7`, the symmetric range (-8 is not
-/// used). A channel of zeros, or of weights too small for a scale above zero, gets
-/// scale 1 and all-zero codes. A channel with a NaN gets the scale NaN, which
-/// [`build_requantizer`] refuses; the C++ leaves the NaN out. Returns the
-/// codes (pack them with [`pack_int4`](crate::int8::pack_int4)) and the scales.
+/// Symmetric per-channel int4 quantization of a `[C][N]` float matrix:
+/// `scale_c = max_i |w[c][i]| / 7` (in `f32`) and `q = round(w / scale_c)` in `-7..=7`, the
+/// symmetric range (-8 is not used). A channel of zeros, or of weights too small for a
+/// scale above zero, gets scale 1 and all-zero codes. A channel with a NaN gets the scale
+/// NaN, which [`build_requantizer`] refuses; the C++ leaves the NaN out. Returns the codes
+/// (pack them with [`pack_int4`](crate::int8::pack_int4)) and the scales.
 ///
 /// ```
 /// use tinymind::int8::calibration::quantize_int4_per_channel;
@@ -389,6 +391,7 @@ pub(super) fn saturate_round_to_i8(v: f32) -> i8 {
 /// assert_eq!(scales, [0.5, 1.0]);
 /// assert_eq!(codes, [[7, -3, 1], [0; 3]]); // -2.5 rounds away from zero
 /// ```
+#[doc(alias = "quantizeInt4PerChannel")]
 pub fn quantize_int4_per_channel<const C: usize, const N: usize>(
     weights: &[[f32; N]; C],
 ) -> ([[i8; N]; C], [f32; C]) {

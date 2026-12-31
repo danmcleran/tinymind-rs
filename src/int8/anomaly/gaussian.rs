@@ -3,8 +3,7 @@
 use super::kmeans::SQUARE_IN_32_BITS;
 use crate::int8::anomaly::check;
 
-/// Mixture of `K` diagonal Gaussians over `F` int8 features, scored by hard
-/// assignment (C++ `QDiagGaussianAnomaly`):
+/// Mixture of `K` diagonal Gaussians over `F` int8 features, scored by hard assignment:
 ///
 /// ```text
 /// score(x) = min over k of sum_f (x_f - mu_kf)^2 / (2 sigma_kf^2) + b_k
@@ -95,9 +94,8 @@ pub(crate) fn capped_square_as<const HALVES: bool>(z: i32) -> u64 {
     }
 }
 
-/// Mixture of `K` Gaussians with full covariance matrices over `F` int8
-/// features, scored by hard assignment like [`QDiagGaussianAnomaly`] (C++
-/// `QGaussianAnomaly`):
+/// Mixture of `K` Gaussians with full covariance matrices over `F` int8 features, scored by
+/// hard assignment like [`QDiagGaussianAnomaly`]:
 ///
 /// ```text
 /// score(x) = min over k of |W_k (x - mu_k)|^2 / 2 + b_k

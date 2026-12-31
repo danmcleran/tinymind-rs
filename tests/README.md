@@ -35,7 +35,7 @@ Each suite runs an example and compares what it writes, stdout included, with th
 | `int8_xor_golden` | `int8_xor` | `int8_xor/` |  |
 | `imported_mlp_golden`, `imported_cnn_golden`, `imported_lstm_golden` | the PyTorch importer's models | `imported_mlp/`, `imported_cnn/`, `imported_lstm/` |  |
 | `imported_onnx_golden` | the ONNX importer's models | `imported_onnx/` |  |
-| `onnx_layers_golden` | the ONNX importer's modules of the layers of tinymind (C++) v21.0, v22.0, v24.0 and v25.0 | `onnx_layers/` | Seventeen models, every layer's output, the int8 ones also bound from their weight blobs; four modules with v26.0's row-streamed stage; an autoencoder with v28.0's reconstruction error, int8 and 16x8; two models with ELU |
+| `onnx_layers_golden` | the ONNX importer's modules of the layers of tinymind (C++) | `onnx_layers/` | Seventeen models, every layer's output, the int8 ones also bound from their weight blobs; four modules with a row-streamed stage; an autoencoder with a reconstruction error, int8 and 16x8; two models with ELU |
 | `onnx_train_golden` | the importer's trainable modules | `onnx_train/` | Seven cases, four training steps each |
 | `onnx_adapt_golden` | the importer's adaptive modules | `onnx_adapt/` | Five cases, clean and drifting frames, every adapter's state |
 | `onnx_digits_golden` | `onnx_digits_int8` | `onnx_digits/` | The drift and uncertainty studies in release, with `--ignored` |
@@ -217,7 +217,7 @@ Each suite runs an example and compares what it writes, stdout included, with th
   and their calibration against tinymind (C++)'s `QMul`, `QConcat2_2D`,
   `QPad2D`, `buildQMulRequantizer` and `buildRescaler`.
 
-- `tests/elementwise_sweep.rs` checks v24.0's elementwise layers against
+- `tests/elementwise_sweep.rs` checks the elementwise layers against
   tinymind (C++)'s: `QSub` with `buildQAddParams`'s parameters on every
   pair of int8 inputs and with random parameters, `QSubBroadcast` with the
   broadcast operand on either side, `QMinMaxBroadcast`, `QReduceMax` and
@@ -225,7 +225,7 @@ Each suite runs an example and compares what it writes, stdout included, with th
   for the whole tensor, and channel padding; the in-place forms against
   `forward`.
 
-- `tests/layout_sweep.rs` checks v24.0's layout layers against
+- `tests/layout_sweep.rs` checks the layout layers against
   tinymind (C++)'s: `QTranspose` in all 24 permutations of two 4-D shapes,
   `QResizeNearest2D` with random index tables, `QResizeBilinear2D` with
   each option set, upsampling and downsampling by integer and fractional
@@ -505,9 +505,9 @@ Each suite runs an example and compares what it writes, stdout included, with th
 
   - two models streaming over time, four 16x8 models, a GELU model, and an ELU model (with the ELU table at 161 grids against TFLite Micro's);
   - two SSD detectors ending in TFLite's detection post-processing, compared detection for detection;
-  - v24.0's operators: two Keras LSTM models, five SVDF models run as one stream from `reset`, and elementwise, constant-operand, resize, layout and overlap models;
+  - later operators: two Keras LSTM models, five SVDF models run as one stream from `reset`, and elementwise, constant-operand, resize, layout and overlap models;
   - four models compressed by TFLite Micro's tool, whose palettized weights must take the bytes of TFLite Micro's compressed tensors;
-  - v25.0's FOMO model, whose decoder must give the detections of tinymind (C++)'s Python mirror of it at five settings;
+  - a FOMO model, whose decoder must give the detections of tinymind (C++)'s Python mirror of it at five settings;
   - four models with `uncertainty=`, whose `model_uncertainty` must be the score tinymind (C++)'s importer writes and give each score's definition on every output;
   - three autoencoders with `reconstruction=`, whose `model_reconstruction_error` must equal the C++ module's, its Python mirror's and, to the rounding, the error computed in float.
 

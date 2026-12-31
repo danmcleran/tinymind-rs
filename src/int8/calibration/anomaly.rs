@@ -6,11 +6,10 @@ use super::scales::{round_to_i32, round_to_range};
 use crate::int8::{QDiagGaussianAnomaly, QGaussianAnomaly};
 use crate::int8::{QReconstructionError, ReconstructionValue};
 
-/// Build [`QDiagGaussianAnomaly`] tables from a float fit (C++
-/// `buildQDiagGaussianAnomaly`). Returns `(means, precision, bias)`, or an
-/// error if the fit has no usable tables: `input_scale` is not a positive finite
-/// number, a weight is negative, infinite or a NaN, a mean is not finite on the
-/// grid, a floored variance is not a positive finite number, or
+/// Build [`QDiagGaussianAnomaly`] tables from a float fit. Returns
+/// `(means, precision, bias)`, or an error if the fit has no usable tables: `input_scale`
+/// is not a positive finite number, a weight is negative, infinite or a NaN, a mean is not
+/// finite on the grid, a floored variance is not a positive finite number, or
 /// `min_variance_lsb2` is a NaN. A weight of 0 gives a component that never wins.
 ///
 /// - `means`, `variances`: per component and feature, in the features' real
@@ -39,6 +38,7 @@ use crate::int8::{QReconstructionError, ReconstructionValue};
 /// // A fit that failed:
 /// assert!(build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[f64::NAN], 0.1, 0, 0.25).is_err());
 /// ```
+#[doc(alias = "buildQDiagGaussianAnomaly")]
 #[allow(clippy::type_complexity)]
 pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
     means: &[[f64; F]; K],
@@ -84,12 +84,11 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
     Ok((means_out, precision_out, bias_out))
 }
 
-/// Build [`QGaussianAnomaly`] tables from a float fit (C++
-/// `buildQGaussianAnomaly`). Returns `(whitening, offset, shift, bias)`, or
-/// an error if a regularized covariance is not positive definite and finite, a
-/// whitening matrix needs a scale below 2^4 (a variance below about 2^-22
-/// LSB^2), `input_scale` is not a positive finite number, a weight is negative,
-/// infinite or a NaN, or a mean is not finite on the grid or makes an offset
+/// Build [`QGaussianAnomaly`] tables from a float fit. Returns
+/// `(whitening, offset, shift, bias)`, or an error if a regularized covariance is not
+/// positive definite and finite, a whitening matrix needs a scale below 2^4 (a variance
+/// below about 2^-22 LSB^2), `input_scale` is not a positive finite number, a weight is
+/// negative, infinite or a NaN, or a mean is not finite on the grid or makes an offset
 /// overflow an `f64`. A weight of 0 gives a component that never wins.
 ///
 /// - `means`: per component and feature, in the features' real units
@@ -129,6 +128,7 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
 /// let (usual, unusual) = (model.score(&[10, 10]), model.score(&[10, -10]));
 /// assert!(unusual - usual > 95 * 256);
 /// ```
+#[doc(alias = "buildQGaussianAnomaly")]
 #[allow(clippy::type_complexity)]
 pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
     means: &[[f64; F]; K],
@@ -222,9 +222,8 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
     Ok((whitening_out, offset_out, shift_out, bias_out))
 }
 
-/// Build a [`QReconstructionError`] from the grids of an autoencoder's input
-/// and output, `real = scale * (q - zero_point)` (C++
-/// `buildQReconstructionError`).
+/// Build a [`QReconstructionError`] from the grids of an autoencoder's input and output,
+/// `real = scale * (q - zero_point)`.
 ///
 /// An error when a scale is not a positive finite number, when the input's
 /// scale is more than 8 times the output's (the output cannot then cover the
@@ -241,6 +240,7 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
 /// assert_eq!(model.score(&[-128, 126], &[-128, 127]), 0);
 /// assert!(build_reconstruction_error(1.0, 0i8, 0.1, 0).is_err()); // 10 to 1
 /// ```
+#[doc(alias = "buildQReconstructionError")]
 pub fn build_reconstruction_error<T: ReconstructionValue>(
     input_scale: f32,
     input_zero_point: T,

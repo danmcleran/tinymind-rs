@@ -28,7 +28,7 @@ fn any_requantizer() -> Requantizer {
     }
 }
 
-/// The int16 average pools (v22.0), unpadded and padded (windows that
+/// The int16 average pools, unpadded and padded (windows that
 /// reach into the padding), and the global one, for any input and range.
 #[kani::proof]
 #[kani::unwind(5)]
@@ -82,7 +82,7 @@ fn acc32_sum_is_the_exact_sum_held() {
     assert!(i64::from(total) == exact.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
 }
 
-/// The `i32`-accumulator layers (v22.0): dense, a padded convolution and
+/// The `i32`-accumulator layers: dense, a padded convolution and
 /// a padded depthwise one, every field symbolic.
 #[kani::proof]
 #[kani::unwind(5)]

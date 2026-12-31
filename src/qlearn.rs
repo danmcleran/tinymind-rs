@@ -116,9 +116,9 @@ pub trait QValues<V> {
     fn set_q_value(&mut self, state: usize, action: usize, value: V);
 }
 
-/// A Q table, `values[state][action]` (tinymind (C++)'s `QValueTablePolicy`).
-/// Reading a state or action out of range gives 0 and writing one does nothing,
-/// as in the C++.
+/// A Q table, `values[state][action]`. Reading a state or action out of range gives 0 and
+/// writing one does nothing, as in the C++.
+#[doc(alias = "QValueTablePolicy")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QTable<V, const STATES: usize, const ACTIONS: usize> {
     /// The Q values, by state then action.
@@ -171,8 +171,7 @@ impl<V: Scalar, const STATES: usize, const ACTIONS: usize> QValues<V>
     }
 }
 
-/// Q values from a neural network: a deep Q-network (tinymind (C++)'s
-/// `QValueNeuralNetworkPolicy`), for [`QLearner::with_q_values`].
+/// Q values from a neural network: a deep Q-network, for [`QLearner::with_q_values`].
 ///
 /// The online network is a [`MultilayerPerceptron`] with `IN` inputs, `HID`
 /// hidden neurons and one output per action. `inputs` encodes a state as the
@@ -206,6 +205,7 @@ impl<V: Scalar, const STATES: usize, const ACTIONS: usize> QValues<V>
 /// let after = q.q_value(1, 0);
 /// assert!((after - target).raw().abs() < (before - target).raw().abs());
 /// ```
+#[doc(alias = "QValueNeuralNetworkPolicy")]
 pub struct QNetwork<V, H, O, const IN: usize, const HID: usize, const ACTIONS: usize, Opt = Sgd> {
     network: MultilayerPerceptron<V, H, O, IN, HID, ACTIONS, Opt>,
     target: InferencePerceptron<V, H, O, IN, HID, ACTIONS>,
@@ -299,8 +299,8 @@ where
     }
 }
 
-/// One step's outcome, reported to [`QLearner::update_from_experience`]
-/// (tinymind (C++)'s `experience_t`).
+/// One step's outcome, reported to [`QLearner::update_from_experience`].
+#[doc(alias = "experience_t")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Experience<V> {
     /// The state the step started in; the update changes its Q value. A state
@@ -314,9 +314,9 @@ pub struct Experience<V> {
     pub new_state: usize,
 }
 
-/// A Q-learning agent over `STATES` states and `ACTIONS` actions
-/// (tinymind (C++)'s `QLearner`). It owns its [`Environment`] and its Q values (a
-/// [`QTable`] unless built with [`with_q_values`](Self::with_q_values)).
+/// A Q-learning agent over `STATES` states and `ACTIONS` actions. It owns its
+/// [`Environment`] and its Q values (a [`QTable`] unless built with
+/// [`with_q_values`](Self::with_q_values)).
 #[derive(Clone, Debug)]
 pub struct QLearner<V, E, const STATES: usize, const ACTIONS: usize, Q = QTable<V, STATES, ACTIONS>>
 {

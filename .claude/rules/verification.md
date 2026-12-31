@@ -8,6 +8,8 @@ paths:
   - "bench/src/sweeps.rs"
   - ".github/workflows/*.yml"
   - "scripts/check-counts.sh"
+  - "scripts/compare-with-cpp.sh"
+  - "scripts/compare/**"
   - "tests/fuzz_replay.rs"
   - "tests/fuzz_harness/**"
   - "scripts/fuzz-diff.sh"
@@ -57,6 +59,12 @@ The goldens only prove the paths the examples execute. For the arithmetic:
   detect. `unsafe` is ruled out for good in the library (Dan, 2026-11-11;
   CLAUDE.md), SIMD intrinsics and `asm!` included; only unpublished FFI test
   tooling has it (`tests/glibc_rand.rs`, `ci/fuzz-diff`).
+- **The C++ comparison** (`scripts/compare-with-cpp.sh`, `scripts/compare/`, 2026-12-31): one file
+  per group, all groups at once, steps from `lib.sh` (`compare`, `golden`, `sweep`, `passes`,
+  `tool`, `verbatim`, `cxx`). A new sweep is one `sweep GOLDEN PROGRAM TEST` line; a new golden
+  also needs its line in `keep.sh`, which `KEEP_CPP_OUTPUT` reads. A group that stops early is
+  reported and fails the run. Planted and caught: a golden's last digit (the program and the
+  Rust test both), a helper copied from tinymind with one line changed, a failing Python test.
 - **Kani proofs** (`src/kani_proofs/`, one file per module; `cfg(kani)` only; CI job `kani`, 53 to
   77 minutes on CI over 12 successful runs on 2026-12-13 (the harnesses' own verification times sum to 74 minutes, so the run is nearly
   all proving; slowest in PR #197's run: `fomo_decoder_never_panics` 344 s,

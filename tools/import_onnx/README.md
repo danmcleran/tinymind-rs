@@ -132,7 +132,7 @@ output rows (tinymind (C++)'s `QBanded`): a smaller arena for more time,
 since every band repeats the layer's per-channel set-up. `overlap=False`
 keeps every output apart from its input.
 
-`row_stream=N` (tinymind (C++) v26.0) runs the first `N` layers as one
+`row_stream=N` runs the first `N` layers as one
 row-streamed stage: each of those layers' outputs but the last lives only in
 a window of the rows its reader's next band needs (`QRowBandRun::windowRows()`
 in tinymind (C++)'s `cpp/qrowband.hpp`), so no activation before the stage's
@@ -208,7 +208,7 @@ model::backward(&mut params, &input, &output, &arena, &mut deltas, learning_rate
 ```
 
 The module trains the named layers on the device, as tinymind (C++)'s
-generator does with the same option (its v23.0 `trainable=`): `"bias"`
+generator does with the same option (its `trainable=`): `"bias"`
 trains a layer's biases, `"weights"` its biases and every weight, a list of
 output channels its biases and those channels' weights. Only dense,
 convolution and depthwise layers train; `backward` passes deltas back
@@ -249,7 +249,7 @@ let output = model::forward_adapted(&mut adaptation, &input, &mut arena, true);
 
 The module recalibrates the named convolution and depthwise layers to a
 drifting input on the device, as tinymind (C++)'s generator does with the same
-option (its v24.0 `adapt=`, through `tinymind::int8::QTtaAdapter`):
+option (its `adapt=`, through `tinymind::int8::QTtaAdapter`):
 `calibrate` runs the model on a clean frame while measuring each adapted
 layer's per-channel accumulator statistics, `calibration_targets` copies them
 out, and `forward_adapted` runs the model with each adapted layer's
@@ -325,7 +325,7 @@ connection too):
 | `HardSwish`, `HardSigmoid` (opset 13 exports hard-swish as `x * HardSigmoid(x)`: a table and a `Mul`) | the 256-entry table tinymind (C++)'s parser computes |
 | `Gelu` (opset 20; exact or `approximate="tanh"`; below opset 20 torch writes `Erf` / `Tanh` arithmetic, refused) | the 256-entry table tinymind (C++)'s parser computes, as TensorFlow Lite's int8 GELU kernel builds it |
 | `Elu` (any `alpha`) | a 256-entry table of ONNX Runtime's float results, rounded half to even: ONNX Runtime has no quantized Elu and leaves it in float between a `DequantizeLinear` and a `QuantizeLinear` |
-| `Sub` (with a broadcast or constant operand on either side), `Max`, `Min` (operands on one grid), `PRelu`, `LeakyRelu` (tinymind (C++) v24.0; arena form only, as for every row from here) | `QSub` / `QSubBroadcast`, `QMinMaxBroadcast`, `QPRelu`, a table |
+| `Sub` (with a broadcast or constant operand on either side), `Max`, `Min` (operands on one grid), `PRelu`, `LeakyRelu` (arena form only, as for every row from here) | `QSub` / `QSubBroadcast`, `QMinMaxBroadcast`, `QPRelu`, a table |
 | `Pad` (H, W and the channels; a constant value) | `QPad2D` |
 | `Resize` (nearest or bilinear, H and W) | `QResizeNearest2D` with ONNX Runtime's own index tables, `QResizeBilinear2D` |
 | `Split`, `Slice` | one `QSlice` per output |
@@ -333,7 +333,7 @@ connection too):
 | `MatMul` / `QLinearMatMul` of two activations (either broadcast over the batches) | `QBatchMatMul` |
 | `ReduceMax`, `ArgMax` | `QReduceMax`, `QArgMax` |
 | `Softmax` / `QLinearSoftmax` over a vector, as the last layer | `QSoftmax` (TFLite Micro's int8 softmax) |
-| `Softmax` / `QLinearSoftmax` over the classes of each cell of a feature map, as the last layer (a FOMO model; tinymind (C++) v25.0) | `QSoftmax` once per cell; with `fomo=N`, also `FomoDecoder` (`QFomoDecoder` for the model's grid, keeping `N` objects) and `FomoWorkspace` |
+| `Softmax` / `QLinearSoftmax` over the classes of each cell of a feature map, as the last layer (a FOMO model) | `QSoftmax` once per cell; with `fomo=N`, also `FomoDecoder` (`QFomoDecoder` for the model's grid, keeping `N` objects) and `FomoWorkspace` |
 | `Flatten`, `Reshape` to 2D, `Identity` | no layer: a dense layer reads the feature map in place |
 
 Vectors are values on the stack. Feature maps live in buffers declared at the
@@ -391,20 +391,20 @@ Two results differ from ONNX Runtime's by design:
   `resnet_qop` (QOperator, per-tensor, `QLinearSoftmax`): max pooling, a
   depthwise and a pointwise convolution added to the tanh of the block's
   input, a sigmoid, average and global average pooling), the other twenty-one
-  the test models of the records of tinymind (C++) v21.0 to v28.0: eight of
-  v21.0's and v22.0's (`se`: hard-swish,
+  tinymind (C++)'s test models of its layers: eight for
+  convolutions, pools and activations (`se`: hard-swish,
   a squeeze-and-excite gate, element-wise, broadcast and constant `Mul`, a
   three-way `Concat`; `dilgroup`: dilated, grouped and depth-multiplier
   convolutions; `tconv`: transposed convolutions; `pools`: padded and
   `ceil_mode` max and average pools; `bcadd`: broadcast and constant `Add`;
   `maxpools`: padded max pools between layers the 16x8 form covers;
   `gelu` (QDQ) and `gelu_qop` (QOperator): GELU, exact and tanh, opset 20),
-  seven of v24.0's (`elt0`, `elt1`, `elt2`: `Sub`, `Max`, `Min`, `PRelu`,
+  seven for element-wise and layout operators (`elt0`, `elt1`, `elt2`: `Sub`, `Max`, `Min`, `PRelu`,
   `LeakyRelu` and tables, with maps, broadcast and constant operands;
   `layout` (QDQ) and `layout_qop` (QOperator): `Pad`, `Resize`, `Split`,
   `Slice`, `Transpose`; `attention` (QDQ) and `attention_qop` (QOperator):
-  `MatMul` of two activations, one broadcast, and `ReduceMax`), v25.0's FOMO
-  shape (`fomo`, QDQ; `fomo_qop`, QOperator) and v28.0's autoencoders (`ae`,
+  `MatMul` of two activations, one broadcast, and `ReduceMax`), a FOMO
+  model (`fomo`, QDQ; `fomo_qop`, QOperator) two autoencoders (`ae`,
   and `ae_flat`, which `reconstruction=True` must refuse), and two with ELU
   (`elu`, QDQ; `elu_qop`, QOperator: alpha 1 and 0.5), built by
   `make_models.py` (needs torch and onnxruntime).
@@ -414,15 +414,14 @@ Two results differ from ONNX Runtime's by design:
   runs. Four variants run the models with the options above (`cnn_int4`,
   `resnet_int4`, `cnn_16x8`, `resnet_qop_16x8`); for them `--cpp` runs
   tinymind (C++)'s own code generator, which writes the whole C++ model.
-- `example_layers.py`: writes `tests/onnx_layers/*.rs`, the five test
-  models of v21.0's records, `maxpools` with int16 activations
-  (`maxpools_16x8`) and v22.0's GELU models (`gelu`, QDQ, and `gelu_qop`,
-  QOperator), v25.0's FOMO models (`fomo`, `fomo_qop`) and v28.0's autoencoder
+- `example_layers.py`: writes `tests/onnx_layers/*.rs`, five of those test
+  models, `maxpools` with int16 activations
+  (`maxpools_16x8`) the GELU models (`gelu`, QDQ, and `gelu_qop`,
+  QOperator), the FOMO models (`fomo`, `fomo_qop`) the autoencoder
   with `reconstruction=True` (`ae`, and `ae_16x8` with int16 activations) and the
   ELU models (`elu`, `elu_qop`), each in the
-  default and the arena form, v24.0's seven in the arena form only, four
-  arena modules whose first layers run as a row-streamed stage (v26.0's
-  `row_stream`: `pools_rows` and `cnn_rows` at the length the planner picks,
+  default and the arena form, the element-wise and layout models in the arena form only, four
+  arena modules whose first layers run as a row-streamed stage (`row_stream`: `pools_rows` and `cnn_rows` at the length the planner picks,
   `pools_rows6` and `maxpools_rows5` at six and five layers), and ten int8 models in
   weight-blob form with their blobs (`<model>_blob.rs`, `.bin`;
   `pools_palette_blob` palettized too, `gelu_blob`, `elt1_blob`,

@@ -73,9 +73,9 @@ fn gate_preactivations<const IN: usize, const HID: usize>(
     pre
 }
 
-/// The multipliers and shifts of a [`QLstmCell`] (C++ `QLSTMParams`), from
-/// `calibration::build_lstm_params` or written out as constants. Gates are in
-/// the order i, f, g, o.
+/// The multipliers and shifts of a [`QLstmCell`], from `calibration::build_lstm_params` or
+/// written out as constants. Gates are in the order i, f, g, o.
+#[doc(alias = "QLSTMParams")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LstmParams {
     /// Per gate, the Q0.31 multiplier rescaling the input sum to the LUT input grid.
@@ -105,8 +105,8 @@ pub struct LstmParams {
     pub output_shift: i32,
 }
 
-/// One time step of a quantized LSTM cell with `IN` int8 inputs and `HID`
-/// hidden units (C++ `QLSTMCell`), in the TFLite / CMSIS-NN quantization model.
+/// One time step of a quantized LSTM cell with `IN` int8 inputs and `HID` hidden units, in
+/// the TFLite / CMSIS-NN quantization model.
 ///
 /// The cell borrows its weights, biases and lookup tables, so they can live in
 /// flash, and [`step`](Self::step) updates the caller's hidden and cell
@@ -174,6 +174,7 @@ pub struct LstmParams {
 /// assert_eq!(state, [50, -30, 4]); // 3.5 rounds away from zero
 /// assert_eq!(hidden, [0, 0, 0]);
 /// ```
+#[doc(alias = "QLSTMCell")]
 #[derive(Clone, Copy, Debug)]
 pub struct QLstmCell<'a, const IN: usize, const HID: usize, C: CellStorage = i8> {
     /// `input_weights[gate][unit][input]`, gates in the order i, f, g, o.
@@ -286,9 +287,9 @@ impl<const IN: usize, const HID: usize, C: CellStorage> QLstmCell<'_, IN, HID, C
     }
 }
 
-/// The multipliers and shifts of a [`QGruCell`] (C++ `QGRUParams`), from
-/// `calibration::build_gru_params` or written out as constants. Gates are in
-/// the order r, z, n.
+/// The multipliers and shifts of a [`QGruCell`], from `calibration::build_gru_params` or
+/// written out as constants. Gates are in the order r, z, n.
+#[doc(alias = "QGRUParams")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GruParams {
     /// Per gate, the Q0.31 multiplier rescaling the input sum to the LUT input grid.
@@ -314,8 +315,8 @@ pub struct GruParams {
     pub z_times_h_shift: i32,
 }
 
-/// One time step of a quantized GRU cell with `IN` int8 inputs and `HID`
-/// hidden units (C++ `QGRUCell`), the reset-before-multiply variant:
+/// One time step of a quantized GRU cell with `IN` int8 inputs and `HID` hidden units, the
+/// reset-before-multiply variant:
 ///
 /// - `r = sigmoid(W_r x + R_r h + b_r)`, `z = sigmoid(W_z x + R_z h + b_z)`
 /// - `n = tanh(W_n x + R_n (r * h) + b_n)`
@@ -372,6 +373,7 @@ pub struct GruParams {
 /// cell.step(&[10, -10], &mut hidden);
 /// assert_eq!(hidden, [32, -20, 4]); // 3.5 rounds away from zero
 /// ```
+#[doc(alias = "QGRUCell")]
 #[derive(Clone, Copy, Debug)]
 pub struct QGruCell<'a, const IN: usize, const HID: usize> {
     /// `input_weights[gate][unit][input]`, gates in the order r, z, n.

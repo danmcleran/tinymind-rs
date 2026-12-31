@@ -3,9 +3,9 @@
 use super::values::{TrainValue, sealed};
 use crate::int8::Requantizer;
 
-/// `sum[k] += deltas[k]`: the deltas of a tensor that feeds several layers (C++
-/// `qAddDeltas`). In fixed point a sum that does not fit is the nearest value
-/// that does. Deltas past the shorter of the two are left alone.
+/// `sum[k] += deltas[k]`: the deltas of a tensor that feeds several layers. In fixed point
+/// a sum that does not fit is the nearest value that does. Deltas past the shorter of the
+/// two are left alone.
 ///
 /// ```
 /// use tinymind::Q16_16;
@@ -15,16 +15,16 @@ use crate::int8::Requantizer;
 /// add_deltas(&[Q16_16::from_int(2), Q16_16::from_int(30_000)], &mut sum);
 /// assert_eq!(sum, [Q16_16::from_int(3), Q16_16::from_raw(i32::MAX)]);
 /// ```
+#[doc(alias = "qAddDeltas")]
 pub fn add_deltas<V: TrainValue>(deltas: &[V], sum: &mut [V]) {
     for (s, &d) in sum.iter_mut().zip(deltas) {
         *s = s.limited_add(d);
     }
 }
 
-/// The real scales one layer's backward pass needs, built on the host from
-/// the model's float scales (C++ `QTrainScales`). For a per-tensor layer
-/// every weight scale is the same. The reciprocals are stored so the target
-/// never divides.
+/// The real scales one layer's backward pass needs, built on the host from the model's
+/// float scales. For a per-tensor layer every weight scale is the same. The reciprocals are
+/// stored so the target never divides.
 #[derive(Clone, Copy, Debug)]
 pub struct QTrainScales<'a, V, const C: usize> {
     /// `s_x`, the input tensor's scale.
@@ -53,7 +53,7 @@ pub(super) fn step_weight<V: TrainValue>(weight: &mut i8, step: V, input_over_we
 
 /// Calls `f` with each listed channel below `count`, or with every channel
 /// when `channels` is `None`. A listed channel at or past `count` is
-/// skipped, as in the C++ since tinymind (C++) #341.
+/// skipped, as in the C++.
 pub(super) fn for_each_channel(channels: Option<&[u16]>, count: usize, mut f: impl FnMut(usize)) {
     match channels {
         Some(list) => list
@@ -90,8 +90,9 @@ pub fn mask_saturated_deltas_per_channel<V: TrainValue, const C: usize>(
     }
 }
 
-/// The same for a per-tensor layer: one requantizer for every output (C++
-/// `qMaskSaturatedDeltas`). Outputs past the shorter slice are left alone.
+/// The same for a per-tensor layer: one requantizer for every output. Outputs past the
+/// shorter slice are left alone.
+#[doc(alias = "qMaskSaturatedDeltas")]
 pub fn mask_saturated_deltas<V: TrainValue>(
     output: &[i8],
     requantizer: &Requantizer,
@@ -100,10 +101,10 @@ pub fn mask_saturated_deltas<V: TrainValue>(
     mask_clamped_deltas(output, requantizer.qmin, requantizer.qmax, deltas);
 }
 
-/// The same with the clamp given as bounds: an output equal to `qmin` or
-/// `qmax` takes no delta (C++ `qMaskClampedDeltas`). A fused activation's
-/// clamp is the same for every channel of a layer, and a standalone ReLU's
-/// is `(zero point, 127)`.
+/// The same with the clamp given as bounds: an output equal to `qmin` or `qmax` takes no
+/// delta. A fused activation's clamp is the same for every channel of a layer, and a
+/// standalone ReLU's is `(zero point, 127)`.
+#[doc(alias = "qMaskClampedDeltas")]
 pub fn mask_clamped_deltas<V: TrainValue>(output: &[i8], qmin: i8, qmax: i8, deltas: &mut [V]) {
     for (&y, d) in output.iter().zip(deltas) {
         if y == qmin || y == qmax {

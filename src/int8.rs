@@ -34,14 +34,15 @@
 //! | [Attention](#self-attention) | [`QAttention1D`], [`QAttentionSoftmax1D`], [`QMultiHeadLinearAttention1D`], [`QCausalAttention1D`], [`QCausalAttentionSoftmax1D`], [`QCrossAttention1D`], [`QCrossAttentionSoftmax1D`]; [`QEmbedding`], [`QPositionalEncoding1D`] |
 //! | [Audio and sensor features](#log-mel-and-sensor-features-and-anomaly-scores) | [`QFft1D`], [`QRFft1D`], [`QLogMelSpectrogram`], [`QMfcc`], [`QBandEnergies`], [`QTimeStats`], [`microfrontend`] |
 //! | [Anomaly scores](#log-mel-and-sensor-features-and-anomaly-scores) | [`QKMeansAnomaly`], [`QDiagGaussianAnomaly`], [`QGaussianAnomaly`], [`QReconstructionError`] |
-//! | Finding objects | [`detection`] (SSD boxes), [`QFomoDecoder`] (centroids) |
-//! | Knowing when to abstain | [`uncertainty`] |
-//! | Learning on the device | [`train`], [`QTtaAdapter`], [`QKMeansAnomalyTrainer`] |
+//! | Finding objects | [`detection`]: boxes and non-maximum suppression of an SSD detector. [`QFomoDecoder`]: centroids from a FOMO model's class map |
+//! | Knowing when to abstain | [`uncertainty`]: scores, thresholds and a gate for a classifier's output |
+//! | Learning on the device | [`train`]: gradient steps on int8 weights. [`QTtaAdapter`]: follows a drifting input without gradients. [`QKMeansAnomalyTrainer`]: learns what is normal |
 //! | [Mixing with the Q formats](#batch-normalization-and-the-q-format-bridges) | [`bridge`] |
-//! | Replacing a model's weights | [`weight_blob`] |
+//! | Replacing a model's weights | [`weight_blob`]: a model's trained values in one checked byte image |
 //!
-//! [What is ported](https://danmcleran.github.io/tinymind-rs/ported)
-//! names the tinymind (C++) header that each part is ported from.
+//! Each item can be found by its tinymind (C++) name too, in the search box above. The
+//! [list of ported files](https://danmcleran.github.io/tinymind-rs/ported) names the C++
+//! header of each part.
 //!
 //! # How a layer is called
 //!
@@ -174,75 +175,6 @@
 //!   the whole tensor onto the stack and the dense layer one row at a time, then run
 //!   the int8 kernels. Above that they read each weight where it is used.
 //!
-//! # Detection post-processing
-//!
-//! [`detection`] is tinymind (C++)'s post-processing for an SSD-style int8
-//! detector ([`detection::QDetectionPostProcess`]): box decoding against
-//! anchors and fast or regular non-maximum suppression, as TensorFlow Lite's
-//! `TFLite_Detection_PostProcess` operator computes it in TensorFlow Lite
-//! Micro, bit for bit, from the int8 heads; its tables are built on the host
-//! (`calibration::build_detection_center_table` and
-//! `build_detection_half_size_table`).
-//!
-//! # FOMO centroid detection
-//!
-//! [`QFomoDecoder`] is tinymind (C++)'s decoder for a FOMO-style detector:
-//! from a per-cell class map (a softmax over each cell's classes, background
-//! first), it groups the cells whose best foreground score reaches a
-//! threshold into objects of one class (4- or 8-connected) and reports each
-//! one's class, best score, size and score-weighted centroid, strongest
-//! first, in integer arithmetic with a caller-owned [`QFomoWorkspace`].
-//!
-//! # The micro_speech audio front end
-//!
-//! [`microfrontend`] is tinymind (C++)'s port of TensorFlow Lite Micro's
-//! audio preprocessor (the micro_speech example's front end):
-//! [`microfrontend::QMicroFrontend`] turns each frame of 16-bit audio into
-//! int8 or int16 log filterbank features (window, auto-scaled int16 real FFT,
-//! energy, mel filterbank, square root, spectral-subtraction noise reduction,
-//! PCAN gain control, log scaling), bit for bit as TFLite Micro computes them.
-//! Its tables come from the preprocessor model, through
-//! `tools/import_tflite/tinymind_import_frontend.py`.
-//!
-//! # Uncertainty gating
-//!
-//! [`uncertainty`] decides from an int8 or int16 classifier's own output whether to act on a
-//! prediction or to abstain:
-//!
-//! - **scores** of a single frame ([`uncertainty::margin_uncertainty`],
-//!   [`uncertainty::max_prob_uncertainty`]), or of a stream, by how much a frame
-//!   disagrees with the ones before it ([`uncertainty::QTemporalUncertainty`], whose
-//!   integer weights `tools/uncertainty` fits);
-//! - **thresholds** from clean data ([`uncertainty::QScoreHistogram`]) or from the
-//!   stream itself ([`uncertainty::QStreamingQuantile`]);
-//! - a **gate** that compares the two ([`uncertainty::QAbstentionGate`]).
-//!
-//! The importers' `uncertainty=` option writes a model's `model_uncertainty`.
-//!
-//! # On-device training
-//!
-//! [`train`] is tinymind (C++)'s on-device training of a frozen int8
-//! network: the backward passes of the dense, pointwise, convolution and
-//! depthwise layers and the pools, and SGD steps written back into the int8
-//! weights and `i32` biases in their own units (Quantization-Aware Scaling),
-//! for the biases alone, every weight or the weights of chosen output
-//! channels. Deltas are `f32`, `f64`, [`QValue`](crate::QValue) or
-//! [`QValueRoundUp`](crate::QValueRoundUp) values; the passes are associated
-//! functions of the layer types (`QConv2DPerChannel::<..>::update_weights`).
-//!
-//! # Weight blobs
-//!
-//! [`weight_blob`] is tinymind (C++)'s weight-blob format and runtime: a
-//! generated model's trained values in one byte image (header with a layout
-//! hash, CRC-32s, then the fields), so the code can be flashed once and the
-//! weights replaced later. A module the importers write with their
-//! `weights_blob` option binds a blob with `bind_weights(&blob)`, which
-//! checks it ([`weight_blob::check_weight_blob`]) and fills the module's
-//! `Params`: the int8 arrays borrowed from the blob, the rest decoded and
-//! range-checked; `forward` then takes the params. Blobs are byte-compatible
-//! with tinymind (C++)'s: either project's importer writes a blob that binds
-//! into either's code.
-//!
 //! # Recurrent cells
 //!
 //! [`QLstmCell`] and [`QGruCell`] run one time step of an int8 LSTM or GRU cell.
@@ -362,15 +294,6 @@
 //! RESIZE_BILINEAR). [`QBatchMatMul`] multiplies batches of int8 matrices,
 //! either operand transposed or shared by every batch (BATCH_MATMUL, the
 //! `Q K^T` and `weights V` products of an attention layer).
-//!
-//! # Test-time adaptation
-//!
-//! [`QTtaAdapter`] adapts a convolution ([`TtaLayer`]: [`QConv2DPerChannel`],
-//! [`QDepthwiseConv2D`], [`QPointwiseConv2DPerChannel`]) to a drifting input
-//! on the device, with no gradients and no float: it keeps running
-//! per-channel statistics of the layer's accumulator and folds the map back
-//! onto the clean statistics [`QTtaCalibrator`] measured into the layer's
-//! requantizers and biases (FORGE); [`QTtaAdapter`] describes the method.
 //!
 //! # FFT
 //!

@@ -69,8 +69,8 @@ pub const GATE_FORGET: usize = 2;
 /// Gate index of the output gate (sigmoid).
 pub const GATE_OUTPUT: usize = 3;
 
-/// The cell of an [`LstmNetwork`](super::LstmNetwork), with candidate activation `H`
-/// (C++ `TrainableLstmHiddenLayerNeuron`).
+/// The cell of an [`LstmNetwork`](super::LstmNetwork), with candidate activation `H`.
+#[doc(alias = "TrainableLstmHiddenLayerNeuron")]
 pub struct Lstm<H>(PhantomData<fn() -> H>);
 
 /// An LSTM cell's state c, and the gates of its latest step.
@@ -158,8 +158,8 @@ pub const GRU_GATE_RESET: usize = 1;
 /// Gate index of the candidate n (tanh).
 pub const GRU_GATE_CANDIDATE: usize = 2;
 
-/// The cell of a [`GruNetwork`](super::GruNetwork) (C++
-/// `TrainableGruHiddenLayerNeuron`).
+/// The cell of a [`GruNetwork`](super::GruNetwork).
+#[doc(alias = "TrainableGruHiddenLayerNeuron")]
 pub struct Gru;
 
 /// A GRU cell's gates, h[t-1] and the candidate's sum over h[t-1], of its latest step.

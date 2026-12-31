@@ -4,8 +4,9 @@
 use super::multiply_by_quantized_multiplier;
 use super::tta::sqrt_u64;
 
-/// `1 / sqrt(x)` in Q1.30 (C++ `qInvSqrtQ30`): `2^44 / floor(sqrt(x * 2^28))`,
-/// truncated, saturating to `0x7FFF_FFFF`; 0 gives `0x7FFF_FFFF` too.
+/// `1 / sqrt(x)` in Q1.30: `2^44 / floor(sqrt(x * 2^28))`, truncated, saturating to
+/// `0x7FFF_FFFF`; 0 gives `0x7FFF_FFFF` too.
+#[doc(alias = "qInvSqrtQ30")]
 pub fn inv_sqrt_q30(x: u32) -> u32 {
     if x == 0 {
         return 0x7FFF_FFFF;

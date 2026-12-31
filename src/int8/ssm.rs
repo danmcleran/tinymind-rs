@@ -87,9 +87,8 @@ pub struct QStateSpace1D<'a, const C: usize> {
     pub d: Option<&'a SsmCoefficients<C>>,
 }
 
-/// An input-gated ("selective") diagonal state space (C++
-/// `QSelectiveStateSpace1D`): [`QStateSpace1D`] with the input drive scaled
-/// per channel by a hard-sigmoid gate of the input,
+/// An input-gated ("selective") diagonal state space: [`QStateSpace1D`] with the input
+/// drive scaled per channel by a hard-sigmoid gate of the input,
 ///
 /// ```text
 /// g[c] = clamp(wg[c] * x[c] + bg[c], 0, 1)

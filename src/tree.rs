@@ -68,7 +68,7 @@
 //! trees as nested `if`s (`QTreeInlineEval`), and each tree packed into a
 //! [`QCompactTree`] the way `QTreeCompactEval` packs it at compile time.
 
-/// One node of a quantized decision tree (C++ `QTreeNode`).
+/// One node of a quantized decision tree.
 ///
 /// `feature >= 0` marks a split: go to `left` if `x[feature] <= threshold`,
 /// else to `right` (indices into the same node array). `feature < 0` marks a
@@ -93,10 +93,11 @@ fn node<T>(nodes: &[QTreeNode<T>], n: i16) -> Option<&QTreeNode<T>> {
     usize::try_from(n).ok().and_then(|i| nodes.get(i))
 }
 
-/// Walk the tree rooted at `root` in the pool `nodes` to a leaf and return its
-/// value (C++ `walkQTree`). At most `max_nodes` splits are followed, so a cyclic
-/// pool ends; the node reached then gives its `leaf_value`, as in the C++. An
-/// index outside `nodes` or `x` ends the walk with 0 (see the module docs).
+/// Walk the tree rooted at `root` in the pool `nodes` to a leaf and return its value. At
+/// most `max_nodes` splits are followed, so a cyclic pool ends; the node reached then gives
+/// its `leaf_value`, as in the C++. An index outside `nodes` or `x` ends the walk with 0
+/// (see the module docs).
+#[doc(alias = "walkQTree")]
 pub fn walk_tree<I, T>(nodes: &[QTreeNode<T>], root: i16, x: &[I], max_nodes: usize) -> i32
 where
     I: Copy + Into<i32>,
@@ -143,8 +144,8 @@ const fn pool_is_valid<T>(nodes: &[QTreeNode<T>], features: usize) -> bool {
     true
 }
 
-/// A single quantized decision tree over `FEATURES` inputs, with `NODES` nodes;
-/// `nodes[0]` is the root (C++ `QDecisionTree`).
+/// A single quantized decision tree over `FEATURES` inputs, with `NODES` nodes; `nodes[0]`
+/// is the root.
 #[derive(Clone, Copy, Debug)]
 pub struct QDecisionTree<'a, T, const NODES: usize, const FEATURES: usize> {
     /// The node pool.
@@ -174,12 +175,13 @@ impl<'a, T, const NODES: usize, const FEATURES: usize> QDecisionTree<'a, T, NODE
     }
 }
 
-/// A gradient-boosted ensemble of `TREES` trees sharing one pool of `NODES`
-/// nodes, scoring `CLASSES` classes from `FEATURES` inputs (C++ `QGBDT`).
+/// A gradient-boosted ensemble of `TREES` trees sharing one pool of `NODES` nodes, scoring
+/// `CLASSES` classes from `FEATURES` inputs.
 ///
 /// Tree `t` starts at `nodes[tree_root[t]]` and adds its leaf value to the
 /// score of class `tree_class[t]`. Scores start at `base_score` (zero when
 /// `None`).
+#[doc(alias = "QGBDT")]
 #[derive(Clone, Copy, Debug)]
 pub struct QGbdt<
     'a,
@@ -260,7 +262,7 @@ impl<T, const TREES: usize, const CLASSES: usize, const NODES: usize, const FEAT
     }
 }
 
-/// A decision node of a [`QCompactTree`] (C++ `QCompactTreeNode`).
+/// A decision node of a [`QCompactTree`].
 ///
 /// `left` and `right` are child references: a reference with the top bit of
 /// `R` set ([`CompactRef::LEAF_TAG`]) indexes the leaf table, any other is the
@@ -299,9 +301,8 @@ impl CompactRef for u16 {
     const LEAF_TAG: usize = 0x8000;
 }
 
-/// One decision tree in packed form, `QTreeCompactEval`'s table (C++
-/// `detail::QCompactTree`): `NODES` decision nodes in pre-order, so a
-/// decision child always follows its parent, and `LEAVES` distinct leaf
+/// One decision tree in packed form, `QTreeCompactEval`'s table: `NODES` decision nodes in
+/// pre-order, so a decision child always follows its parent, and `LEAVES` distinct leaf
 /// values, over `FEATURES` inputs.
 ///
 /// `F` is the feature type (`u8` when every split feature is below 256, else
@@ -356,7 +357,8 @@ pub struct QCompactTree<
 impl<F, T, R, L, const NODES: usize, const LEAVES: usize, const FEATURES: usize>
     QCompactTree<'_, F, T, R, L, NODES, LEAVES, FEATURES>
 {
-    /// The value of the leaf that `x` reaches (C++ `QTreeCompactEval::eval`).
+    /// The value of the leaf that `x` reaches.
+    #[doc(alias = "eval")]
     pub fn predict<I: Copy + Into<i32>>(&self, x: &[I; FEATURES]) -> i32
     where
         F: Copy + Into<usize>,

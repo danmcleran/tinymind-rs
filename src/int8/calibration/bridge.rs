@@ -12,17 +12,17 @@ fn batch_norm_scale(gamma: f32, variance: f32, epsilon: f32) -> f32 {
     gamma / (variance + epsilon).sqrt()
 }
 
-/// A [`QBatchNorm1D`]'s or [`QBatchNorm2D`]'s per-channel parameters from
-/// the float batch-norm constants (C++ `buildQBatchNormChannelParams`):
-/// channel `c`'s scale `s = gamma / sqrt(variance + epsilon)` (in `f32`),
-/// [`quantize_multiplier`] of `s * input_scale / output_scale` (in `f64`),
-/// and `bias_addend = round((beta - s * mean) / output_scale)`.
+/// A [`QBatchNorm1D`]'s or [`QBatchNorm2D`]'s per-channel parameters from the float
+/// batch-norm constants: channel `c`'s scale `s = gamma / sqrt(variance + epsilon)` (in
+/// `f32`), [`quantize_multiplier`] of `s * input_scale / output_scale` (in `f64`), and
+/// `bias_addend = round((beta - s * mean) / output_scale)`.
 ///
 /// An error for a scale that is not finite and above zero, and for a channel whose `s` or
 /// offset is not finite, as with a negative variance.
 ///
 /// [`QBatchNorm1D`]: crate::int8::QBatchNorm1D
 /// [`QBatchNorm2D`]: crate::int8::QBatchNorm2D
+#[doc(alias = "buildQBatchNormChannelParams")]
 pub fn build_batch_norm_params<const C: usize>(
     gamma: &[f32; C],
     beta: &[f32; C],
@@ -51,14 +51,14 @@ pub fn build_batch_norm_params<const C: usize>(
     Ok(params)
 }
 
-/// Fold a batch norm into the convolution before it, in place (C++
-/// `foldBatchNorm`): with `s = gamma / sqrt(variance + epsilon)` per
-/// filter, every weight of filter `f` becomes `w * s` and its bias `(b -
-/// mean) * s + beta`, all in `f32`. `weights` holds the `F` filters one
-/// after another (OHWI, the layout of the int8 convolutions), so its length
-/// must be a multiple of `F`; otherwise nothing changes and the result is
-/// `false`. Pass zero biases for a convolution without them. The folded
-/// float weights and biases are then quantized as any others.
+/// Fold a batch norm into the convolution before it, in place: with
+/// `s = gamma / sqrt(variance + epsilon)` per filter, every weight of filter `f` becomes
+/// `w * s` and its bias `(b - mean) * s + beta`, all in `f32`. `weights` holds the `F`
+/// filters one after another (OHWI, the layout of the int8 convolutions), so its length
+/// must be a multiple of `F`; otherwise nothing changes and the result is `false`. Pass
+/// zero biases for a convolution without them. The folded float weights and biases are then
+/// quantized as any others.
+#[doc(alias = "foldBatchNorm")]
 pub fn fold_batch_norm<const F: usize>(
     weights: &mut [f32],
     biases: &mut [f32; F],
@@ -84,11 +84,11 @@ pub fn fold_batch_norm<const F: usize>(
     true
 }
 
-/// Parameters of the integer bridge from the int8 grid `(scale,
-/// zero_point)` into the Q format `Q` (C++ `buildAffineToQValueIntParams`):
-/// [`quantize_multiplier`] of `scale * 2^FRAC` (in `f64`).
+/// Parameters of the integer bridge from the int8 grid `(scale, zero_point)` into the Q
+/// format `Q`: [`quantize_multiplier`] of `scale * 2^FRAC` (in `f64`).
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildAffineToQValueIntParams")]
 pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
     scale: f32,
     zero_point: i32,
@@ -104,11 +104,11 @@ pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
 }
 
 /// Parameters of the integer bridge from the Q format `Q` onto the int8
-/// grid `(scale, zero_point)` with outputs in `qmin..=qmax` (C++
-/// `buildQValueToAffineIntParams`): [`quantize_multiplier`] of `1 / (scale
+/// grid `(scale, zero_point)` with outputs in `qmin..=qmax`: [`quantize_multiplier`] of `1 / (scale
 /// * 2^FRAC)` (in `f64`).
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQValueToAffineIntParams")]
 pub fn build_qvalue_to_affine_int_params<Q: QFormat>(
     scale: f32,
     zero_point: i32,

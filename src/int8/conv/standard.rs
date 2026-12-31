@@ -543,8 +543,8 @@ impl<
     }
 }
 
-/// [`QConv2D`] with one requantizer per filter, the per-channel weight
-/// quantization TFLite applies to convolutions (C++ `QConv2DPerChannel`).
+/// [`QConv2D`] with one requantizer per filter, the per-channel weight quantization TFLite
+/// applies to convolutions.
 #[derive(Clone, Copy, Debug)]
 pub struct QConv2DPerChannel<
     'a,

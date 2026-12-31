@@ -37,10 +37,9 @@
 use super::multiply_by_quantized_multiplier;
 use crate::qformat::QFormat;
 
-/// Parameters of the integer bridge from the int8 affine grid into a Q
-/// format (C++ `AffineToQValueIntParams`): the ratio `scale * 2^FRAC` as a
-/// Q0.31 `multiplier` and power-of-two `shift`, and the int8 grid's zero
-/// point.
+/// Parameters of the integer bridge from the int8 affine grid into a Q format: the ratio
+/// `scale * 2^FRAC` as a Q0.31 `multiplier` and power-of-two `shift`, and the int8 grid's
+/// zero point.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AffineToQValueIntParams {
     /// Q0.31 multiplier.
@@ -51,10 +50,9 @@ pub struct AffineToQValueIntParams {
     pub zero_point: i32,
 }
 
-/// Parameters of the integer bridge from a Q format onto the int8 affine
-/// grid (C++ `QValueToAffineIntParams`): the ratio `1 / (scale * 2^FRAC)` as
-/// a Q0.31 `multiplier` and power-of-two `shift`, the grid's zero point and
-/// the output range.
+/// Parameters of the integer bridge from a Q format onto the int8 affine grid: the ratio
+/// `1 / (scale * 2^FRAC)` as a Q0.31 `multiplier` and power-of-two `shift`, the grid's zero
+/// point and the output range.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QValueToAffineIntParams {
     /// Q0.31 multiplier.
@@ -69,8 +67,9 @@ pub struct QValueToAffineIntParams {
     pub qmax: i32,
 }
 
-/// An int8 value into a Q format (C++ `affineToQValueInt`): `(q -
-/// zero_point)` rescaled to the format's raw word, saturated to its range.
+/// An int8 value into a Q format: `(q - zero_point)` rescaled to the format's raw word,
+/// saturated to its range.
+#[doc(alias = "affineToQValueInt")]
 pub fn affine_to_qvalue_int<Q: QFormat>(q: i8, params: &AffineToQValueIntParams) -> Q {
     // Held at the end of the range for a zero point near the i32 limits.
     let shifted = i32::from(q).saturating_sub(params.zero_point);
@@ -100,10 +99,10 @@ pub(super) fn limited_to_i8(v: i32) -> i8 {
     v.clamp(-128, 127) as i8
 }
 
-/// A Q-format value onto the int8 grid (C++ `qValueToAffineInt`): the raw
-/// word rescaled, plus the zero point, saturated to `qmin..=qmax` (the C++
-/// clamps low first, then high, so `qmin > qmax` gives `qmax`) and then to
-/// `i8`.
+/// A Q-format value onto the int8 grid: the raw word rescaled, plus the zero point,
+/// saturated to `qmin..=qmax` (the C++ clamps low first, then high, so `qmin > qmax` gives
+/// `qmax`) and then to `i8`.
+#[doc(alias = "qValueToAffineInt")]
 pub fn qvalue_to_affine_int<Q: QFormat>(value: Q, params: &QValueToAffineIntParams) -> i8 {
     let scaled = multiply_by_quantized_multiplier(value.raw_i32(), params.multiplier, params.shift);
     let mut q = scaled.saturating_add(params.zero_point);
@@ -116,8 +115,9 @@ pub fn qvalue_to_affine_int<Q: QFormat>(value: Q, params: &QValueToAffineIntPara
     limited_to_i8(q)
 }
 
-/// [`affine_to_qvalue_int`] over a buffer (C++ `affineToQValueIntBuffer`);
-/// converts as many elements as the shorter slice holds.
+/// [`affine_to_qvalue_int`] over a buffer; converts as many elements as the shorter slice
+/// holds.
+#[doc(alias = "affineToQValueIntBuffer")]
 pub fn affine_to_qvalue_int_buffer<Q: QFormat>(
     src: &[i8],
     dst: &mut [Q],
@@ -128,8 +128,9 @@ pub fn affine_to_qvalue_int_buffer<Q: QFormat>(
     }
 }
 
-/// [`qvalue_to_affine_int`] over a buffer (C++ `qValueToAffineIntBuffer`);
-/// converts as many elements as the shorter slice holds.
+/// [`qvalue_to_affine_int`] over a buffer; converts as many elements as the shorter slice
+/// holds.
+#[doc(alias = "qValueToAffineIntBuffer")]
 pub fn qvalue_to_affine_int_buffer<Q: QFormat>(
     src: &[Q],
     dst: &mut [i8],
@@ -164,15 +165,16 @@ fn pow2_neg(n: u32) -> f32 {
     result
 }
 
-/// An int8 value as a real number (C++ `affineDequantize`): `scale * (q -
-/// zero_point)` in `f32`, the difference held at the end of the `i32` range.
+/// An int8 value as a real number: `scale * (q - zero_point)` in `f32`, the difference held
+/// at the end of the `i32` range.
+#[doc(alias = "affineDequantize")]
 pub fn affine_dequantize(q: i8, scale: f32, zero_point: i32) -> f32 {
     scale * i32::from(q).saturating_sub(zero_point) as f32
 }
 
-/// A real number onto the int8 grid (C++ `affineQuantize`): `x * (1 /
-/// scale)` rounded half away from zero, plus the zero point, saturated to
-/// `qmin..=qmax` (low first, then high) and then to `i8`.
+/// A real number onto the int8 grid: `x * (1 / scale)` rounded half away from zero, plus
+/// the zero point, saturated to `qmin..=qmax` (low first, then high) and then to `i8`.
+#[doc(alias = "affineQuantize")]
 pub fn affine_quantize(x: f32, scale: f32, zero_point: i32, qmin: i32, qmax: i32) -> i8 {
     let reciprocal = 1.0 / scale;
     let mut q = round_float_to_int(x * reciprocal).saturating_add(zero_point);
@@ -185,21 +187,22 @@ pub fn affine_quantize(x: f32, scale: f32, zero_point: i32, qmin: i32, qmax: i32
     limited_to_i8(q)
 }
 
-/// A Q-format value as `f32` (C++ `qValueToFloat`): the raw word times
-/// `2^-FRAC`.
+/// A Q-format value as `f32`: the raw word times `2^-FRAC`.
+#[doc(alias = "qValueToFloat")]
 pub fn qvalue_to_float<Q: QFormat>(value: Q) -> f32 {
     value.raw_i32() as f32 * pow2_neg(Q::FRAC)
 }
 
-/// An `f32` into a Q format (C++ `floatToQValue`): `x * 2^FRAC` rounded
-/// half away from zero, saturated to the format's range.
+/// An `f32` into a Q format: `x * 2^FRAC` rounded half away from zero, saturated to the
+/// format's range.
+#[doc(alias = "floatToQValue")]
 pub fn float_to_qvalue<Q: QFormat>(x: f32) -> Q {
     let scale = (1u64 << Q::FRAC) as f32;
     saturate_raw(round_float_to_int(x * scale))
 }
 
-/// A Q-format value onto the int8 grid through `f32` (C++
-/// `qValueToAffine`).
+/// A Q-format value onto the int8 grid through `f32`.
+#[doc(alias = "qValueToAffine")]
 pub fn qvalue_to_affine<Q: QFormat>(
     value: Q,
     scale: f32,
@@ -210,20 +213,23 @@ pub fn qvalue_to_affine<Q: QFormat>(
     affine_quantize(qvalue_to_float(value), scale, zero_point, qmin, qmax)
 }
 
-/// An int8 value into a Q format through `f32` (C++ `affineToQValue`).
+/// An int8 value into a Q format through `f32`.
+#[doc(alias = "affineToQValue")]
 pub fn affine_to_qvalue<Q: QFormat>(q: i8, scale: f32, zero_point: i32) -> Q {
     float_to_qvalue(affine_dequantize(q, scale, zero_point))
 }
 
-/// [`affine_dequantize`] over a buffer (C++ `affineDequantizeBuffer`); as
-/// many elements as the shorter slice holds, as every buffer form here.
+/// [`affine_dequantize`] over a buffer; as many elements as the shorter slice holds, as
+/// every buffer form here.
+#[doc(alias = "affineDequantizeBuffer")]
 pub fn affine_dequantize_buffer(src: &[i8], dst: &mut [f32], scale: f32, zero_point: i32) {
     for (q, out) in src.iter().zip(dst.iter_mut()) {
         *out = affine_dequantize(*q, scale, zero_point);
     }
 }
 
-/// [`affine_quantize`] over a buffer (C++ `affineQuantizeBuffer`).
+/// [`affine_quantize`] over a buffer.
+#[doc(alias = "affineQuantizeBuffer")]
 pub fn affine_quantize_buffer(
     src: &[f32],
     dst: &mut [i8],
@@ -237,21 +243,24 @@ pub fn affine_quantize_buffer(
     }
 }
 
-/// [`qvalue_to_float`] over a buffer (C++ `qValueToFloatBuffer`).
+/// [`qvalue_to_float`] over a buffer.
+#[doc(alias = "qValueToFloatBuffer")]
 pub fn qvalue_to_float_buffer<Q: QFormat>(src: &[Q], dst: &mut [f32]) {
     for (value, out) in src.iter().zip(dst.iter_mut()) {
         *out = qvalue_to_float(*value);
     }
 }
 
-/// [`float_to_qvalue`] over a buffer (C++ `floatToQValueBuffer`).
+/// [`float_to_qvalue`] over a buffer.
+#[doc(alias = "floatToQValueBuffer")]
 pub fn float_to_qvalue_buffer<Q: QFormat>(src: &[f32], dst: &mut [Q]) {
     for (x, out) in src.iter().zip(dst.iter_mut()) {
         *out = float_to_qvalue(*x);
     }
 }
 
-/// [`qvalue_to_affine`] over a buffer (C++ `qValueToAffineBuffer`).
+/// [`qvalue_to_affine`] over a buffer.
+#[doc(alias = "qValueToAffineBuffer")]
 pub fn qvalue_to_affine_buffer<Q: QFormat>(
     src: &[Q],
     dst: &mut [i8],
@@ -265,7 +274,8 @@ pub fn qvalue_to_affine_buffer<Q: QFormat>(
     }
 }
 
-/// [`affine_to_qvalue`] over a buffer (C++ `affineToQValueBuffer`).
+/// [`affine_to_qvalue`] over a buffer.
+#[doc(alias = "affineToQValueBuffer")]
 pub fn affine_to_qvalue_buffer<Q: QFormat>(src: &[i8], dst: &mut [Q], scale: f32, zero_point: i32) {
     for (q, out) in src.iter().zip(dst.iter_mut()) {
         *out = affine_to_qvalue(*q, scale, zero_point);

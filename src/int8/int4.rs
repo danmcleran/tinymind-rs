@@ -20,13 +20,14 @@
 use super::conv::{tap, window_fits};
 use super::{QConv2DPerChannel, QDepthwiseConv2D, Requantizer, weight_sum_fits};
 
-/// The largest weight tensor, in weights, that [`QConv2DInt4`] and
-/// [`QDepthwiseConv2DInt4`] unpack onto the stack to run the int8 kernels
-/// (C++ `TINYMIND_INT4_CONV_UNPACK_MAX_BYTES`). A larger layer computes from
-/// the packed weights directly, with the same results.
+/// The largest weight tensor, in weights, that [`QConv2DInt4`] and [`QDepthwiseConv2DInt4`]
+/// unpack onto the stack to run the int8 kernels. A larger layer computes from the packed
+/// weights directly, with the same results.
+#[doc(alias = "TINYMIND_INT4_CONV_UNPACK_MAX_BYTES")]
 pub const INT4_UNPACK_MAX_WEIGHTS: usize = 1024;
 
-/// Bytes needed for `n` packed int4 values (C++ `int4PackedBytes`).
+/// Bytes needed for `n` packed int4 values.
+#[doc(alias = "int4PackedBytes")]
 pub const fn int4_packed_bytes(n: usize) -> usize {
     n.div_ceil(2)
 }
@@ -44,8 +45,7 @@ fn nibble<const P: usize>(packed: &[u8; P], k: usize) -> i8 {
     sign_extend(if k & 1 == 0 { byte } else { byte >> 4 })
 }
 
-/// Element `index` of a packed int4 tensor (C++ `unpackInt4`), or `None`
-/// past its end.
+/// Element `index` of a packed int4 tensor, or `None` past its end.
 ///
 /// ```
 /// use tinymind::int8::unpack_int4;
@@ -56,13 +56,14 @@ fn nibble<const P: usize>(packed: &[u8; P], k: usize) -> i8 {
 /// assert_eq!(unpack_int4(&packed, 2), Some(7));
 /// assert_eq!(unpack_int4(&packed, 4), None);
 /// ```
+#[doc(alias = "unpackInt4")]
 pub fn unpack_int4(packed: &[u8], index: usize) -> Option<i8> {
     let byte = *packed.get(index / 2)?;
     Some(sign_extend(if index & 1 == 0 { byte } else { byte >> 4 }))
 }
 
-/// Pack `N` values into `PACKED = (N + 1) / 2` bytes (C++ `packInt4`). A
-/// trailing high nibble is 0; values outside `-8..=7` keep their low 4 bits.
+/// Pack `N` values into `PACKED = (N + 1) / 2` bytes. A trailing high nibble is 0; values
+/// outside `-8..=7` keep their low 4 bits.
 ///
 /// ```
 /// use tinymind::int8::{pack_int4, unpack_int4};
@@ -71,6 +72,7 @@ pub fn unpack_int4(packed: &[u8], index: usize) -> Option<i8> {
 /// assert_eq!(packed, [0x8F, 0x07]);
 /// assert_eq!(unpack_int4(&packed, 2), Some(7));
 /// ```
+#[doc(alias = "packInt4")]
 pub fn pack_int4<const N: usize, const PACKED: usize>(values: &[i8; N]) -> [u8; PACKED] {
     const { assert!(PACKED == N.div_ceil(2), "PACKED must be (N + 1) / 2") };
     let mut packed = [0u8; PACKED];
@@ -151,11 +153,11 @@ impl<const IN: usize, const OUT: usize, const PACKED: usize> QDenseInt4<'_, IN, 
     }
 }
 
-/// 2D convolution over packed int4 weights, one [`Requantizer`] per filter,
-/// NHWC (C++ `QConv2DInt4`): [`QConv2DPerChannel`]'s parameters and results,
-/// with the OHWI weight tensor `[F][KH][KW][C]` packed as one tensor,
-/// `PACKED = (F * KH * KW * C + 1) / 2` bytes (so with an odd window every
-/// second filter starts mid-byte). A 1x1 kernel is a pointwise convolution.
+/// 2D convolution over packed int4 weights, one [`Requantizer`] per filter, NHWC:
+/// [`QConv2DPerChannel`]'s parameters and results, with the OHWI weight tensor
+/// `[F][KH][KW][C]` packed as one tensor, `PACKED = (F * KH * KW * C + 1) / 2` bytes (so
+/// with an odd window every second filter starts mid-byte). A 1x1 kernel is a pointwise
+/// convolution.
 ///
 /// A layer of up to [`INT4_UNPACK_MAX_WEIGHTS`] weights unpacks them onto the
 /// stack and runs [`QConv2DPerChannel`] over the `i8` copy; a larger one
@@ -296,9 +298,8 @@ impl<
     }
 }
 
-/// Depthwise 2D convolution over packed int4 weights (C++
-/// `QDepthwiseConv2DInt4`): [`QDepthwiseConv2D`]'s parameters and results,
-/// with the `[C][KH][KW]` weight tensor packed as one tensor,
+/// Depthwise 2D convolution over packed int4 weights: [`QDepthwiseConv2D`]'s parameters and
+/// results, with the `[C][KH][KW]` weight tensor packed as one tensor,
 /// `PACKED = (C * KH * KW + 1) / 2` bytes.
 ///
 /// A layer of up to [`INT4_UNPACK_MAX_WEIGHTS`] weights unpacks them onto the

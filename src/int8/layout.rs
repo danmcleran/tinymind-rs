@@ -6,13 +6,11 @@
 //! grid. Generic over the element type (`i8` or `i16`). Re-exported from
 //! [`int8`](super).
 
-/// One slice along an axis (C++ `QSlice`): the input viewed as
-/// `[OUTER][AXIS][INNER]`, the output `[OUTER][LEN][INNER]` taken from
-/// `OFFSET` along the axis. Any contiguous slice along one axis of an N-D
-/// tensor has this form: `OUTER` is the product of the dimensions before the
-/// axis, `INNER` the product of those after it. A SPLIT into k pieces is k of
-/// these over the same input. `OFFSET + LEN` must not pass the axis (a
-/// compile error otherwise).
+/// One slice along an axis: the input viewed as `[OUTER][AXIS][INNER]`, the output
+/// `[OUTER][LEN][INNER]` taken from `OFFSET` along the axis. Any contiguous slice along one
+/// axis of an N-D tensor has this form: `OUTER` is the product of the dimensions before the
+/// axis, `INNER` the product of those after it. A SPLIT into k pieces is k of these over
+/// the same input. `OFFSET + LEN` must not pass the axis (a compile error otherwise).
 ///
 /// ```
 /// use tinymind::int8::QSlice;

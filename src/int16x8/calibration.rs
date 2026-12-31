@@ -91,14 +91,14 @@ pub fn build_add(
     })
 }
 
-/// A 513-entry table for [`apply_lut`](super::apply_lut) with `transform(x)`,
-/// from the input grid (`input_scale`, `input_zero_point`) to the symmetric
-/// int16 output grid of `output_scale` (C++ `buildQLUT16`). Entry `i` is the
-/// function at the knot `-32768 + 128 i`, less half the linear
-/// interpolation's error at the interval's midpoint, as TFLite's
-/// `LUTPopulateInt16` does, but with the samples exactly on the knots.
+/// A 513-entry table for [`apply_lut`](super::apply_lut) with `transform(x)`, from the
+/// input grid (`input_scale`, `input_zero_point`) to the symmetric int16 output grid of
+/// `output_scale`. Entry `i` is the function at the knot `-32768 + 128 i`, less half the
+/// linear interpolation's error at the interval's midpoint, as TFLite's `LUTPopulateInt16`
+/// does, but with the samples exactly on the knots.
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQLUT16")]
 pub fn build_lut(
     input_scale: f64,
     input_zero_point: i32,
@@ -125,10 +125,10 @@ pub fn build_lut(
     }))
 }
 
-/// The int16 sigmoid table (C++ `buildQSigmoidLUT16`); an output scale of
-/// 2^-15 covers `(0, 1)`.
+/// The int16 sigmoid table; an output scale of 2^-15 covers `(0, 1)`.
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQSigmoidLUT16")]
 pub fn build_sigmoid_lut(
     input_scale: f64,
     input_zero_point: i32,
@@ -139,10 +139,10 @@ pub fn build_sigmoid_lut(
     })
 }
 
-/// The int16 tanh table (C++ `buildQTanhLUT16`); an output scale of 2^-15
-/// covers `(-1, 1)`.
+/// The int16 tanh table; an output scale of 2^-15 covers `(-1, 1)`.
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQTanhLUT16")]
 pub fn build_tanh_lut(
     input_scale: f64,
     input_zero_point: i32,
@@ -189,11 +189,11 @@ fn populate_tflite_lut(
     lut
 }
 
-/// [`QSoftmax`]'s two tables, `(exp, reciprocal)`, built as TFLite's
-/// `SoftmaxPrepare` builds them for an int16 softmax (C++
-/// `buildQSoftmaxInt16LUTs`): `exp(x)` over `[-10, 0]` and `1 / (1 + x)` over
-/// `[0, 1]`. The layer uses constant copies; this builds them on the host to
-/// check those copies.
+/// [`QSoftmax`]'s two tables, `(exp, reciprocal)`, built as TFLite's `SoftmaxPrepare`
+/// builds them for an int16 softmax: `exp(x)` over `[-10, 0]` and `1 / (1 + x)` over
+/// `[0, 1]`. The layer uses constant copies; this builds them on the host to check those
+/// copies.
+#[doc(alias = "buildQSoftmaxInt16LUTs")]
 pub fn build_softmax_luts() -> ([i16; LUT_SIZE], [i16; LUT_SIZE]) {
     let range = f64::from(32767 - (-32768));
     (
@@ -237,12 +237,12 @@ fn populate_tflite_lut_f32(
     lut
 }
 
-/// The tables of [`QSoftmax::forward_micro`], `(exp, reciprocal)`, built as
-/// TFLite Micro's softmax preparation builds them (C++
-/// `buildQSoftmaxInt16MicroLUTs`): [`build_softmax_luts`]'s two functions
-/// populated in `f32`. The layer uses constant copies; this builds them on
-/// the host to check those copies. Being `f32` with the system's `expf`, the
-/// result could depend on the C library; with glibc it equals the copies.
+/// The tables of [`QSoftmax::forward_micro`], `(exp, reciprocal)`, built as TFLite Micro's
+/// softmax preparation builds them: [`build_softmax_luts`]'s two functions populated in
+/// `f32`. The layer uses constant copies; this builds them on the host to check those
+/// copies. Being `f32` with the system's `expf`, the result could depend on the C library;
+/// with glibc it equals the copies.
+#[doc(alias = "buildQSoftmaxInt16MicroLUTs")]
 pub fn build_softmax_micro_luts() -> ([i16; LUT_SIZE], [i16; LUT_SIZE]) {
     let range = (32767 - (-32768)) as f32;
     (
@@ -252,11 +252,11 @@ pub fn build_softmax_micro_luts() -> ([i16; LUT_SIZE], [i16; LUT_SIZE]) {
 }
 
 /// The 256-entry table behind [`sigmoid_int16`](super::sigmoid_int16) and
-/// [`tanh_int16`](super::tanh_int16), regenerated (C++
-/// `buildQSigmoidInt16Table`): entry `i` (`i < 255`) is `65536 *
-/// sigmoid(i / 24)` less half the linear interpolation's error at the
-/// midpoint of `[i, i + 1]`, rounded half up, and entry 255 is 65535. The
-/// functions use a constant copy; this checks it.
+/// [`tanh_int16`](super::tanh_int16), regenerated: entry `i` (`i < 255`) is
+/// `65536 * sigmoid(i / 24)` less half the linear interpolation's error at the midpoint of
+/// `[i, i + 1]`, rounded half up, and entry 255 is 65535. The functions use a constant
+/// copy; this checks it.
+#[doc(alias = "buildQSigmoidInt16Table")]
 pub fn build_sigmoid_int16_table() -> [u16; 256] {
     let logistic = |x: f64| 1.0 / (1.0 + (-x).exp());
     let step = 1.0 / 24.0;
@@ -304,10 +304,9 @@ fn sigmoid_int16_params(input_scale: f32, max_pot_shift: i32) -> (i32, i32) {
     (m as i32, shift)
 }
 
-/// [`sigmoid_int16`](super::sigmoid_int16)'s `(multiplier, shift)` for an
-/// int16 input of scale `input_scale` (zero point 0), as TFLite Micro
-/// prepares its int16 LOGISTIC (C++ `buildQSigmoidInt16Params`). Pass the
-/// tensor's `f32` scale.
+/// [`sigmoid_int16`](super::sigmoid_int16)'s `(multiplier, shift)` for an int16 input of
+/// scale `input_scale` (zero point 0), as TFLite Micro prepares its int16 LOGISTIC. Pass
+/// the tensor's `f32` scale.
 ///
 /// An error for a scale that is not finite and above zero.
 ///
@@ -317,14 +316,14 @@ fn sigmoid_int16_params(input_scale: f32, max_pot_shift: i32) -> (i32, i32) {
 /// assert_eq!(build_sigmoid_int16_params(1.0 / 4096.0).unwrap(), (3, 0)); // exact
 /// assert_eq!(build_sigmoid_int16_params(1.0 / 2048.0).unwrap(), (24576, 12));
 /// ```
+#[doc(alias = "buildQSigmoidInt16Params")]
 pub fn build_sigmoid_int16_params(input_scale: f32) -> Result<(i32, i32), CalibrationError> {
     check_scale("input_scale", input_scale)?;
     Ok(sigmoid_int16_params(input_scale, 0))
 }
 
-/// [`tanh_int16`](super::tanh_int16)'s `(multiplier, shift)` for an int16
-/// input of scale `input_scale` (zero point 0), as TFLite Micro prepares its
-/// int16 TANH (C++ `buildQTanhInt16Params`).
+/// [`tanh_int16`](super::tanh_int16)'s `(multiplier, shift)` for an int16 input of scale
+/// `input_scale` (zero point 0), as TFLite Micro prepares its int16 TANH.
 ///
 /// An error for a scale that is not finite and above zero.
 ///
@@ -333,18 +332,18 @@ pub fn build_sigmoid_int16_params(input_scale: f32) -> Result<(i32, i32), Calibr
 ///
 /// assert_eq!(build_tanh_int16_params(1.0 / 2048.0).unwrap(), (6, 0)); // exact for TANH
 /// ```
+#[doc(alias = "buildQTanhInt16Params")]
 pub fn build_tanh_int16_params(input_scale: f32) -> Result<(i32, i32), CalibrationError> {
     check_scale("input_scale", input_scale)?;
     Ok(sigmoid_int16_params(input_scale, 1))
 }
 
-/// The [`QSoftmax`] for an int16 input of scale `input_scale` (zero point 0)
-/// and softmax `beta`, as TFLite computes its parameters (C++
-/// `buildQSoftmaxInt16Params`): `input_scale * beta / (10 / 65535)`. Pass the
-/// `f32` scale and beta widened to `f64`, as TFLite does, to get its
-/// multiplier exactly.
+/// The [`QSoftmax`] for an int16 input of scale `input_scale` (zero point 0) and softmax
+/// `beta`, as TFLite computes its parameters: `input_scale * beta / (10 / 65535)`. Pass the
+/// `f32` scale and beta widened to `f64`, as TFLite does, to get its multiplier exactly.
 ///
 /// An error for a scale that is not finite and above zero.
+#[doc(alias = "buildQSoftmaxInt16Params")]
 pub fn build_softmax(input_scale: f64, beta: f64) -> Result<QSoftmax, CalibrationError> {
     check_scale("input_scale", input_scale)?;
     check_scale("beta", beta)?;
