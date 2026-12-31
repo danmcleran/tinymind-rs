@@ -212,10 +212,10 @@ pub fn build_add(
 }
 
 /// Symmetric affine parameters `(scale, 0)` covering `[fmin, fmax]`: the scale maps the
-/// larger magnitude to `qmax`. A range of zeros, or a `qmax` of 0 or below, gives scale
-/// 1.0, and so does a range too narrow for a scale above zero.
+/// larger magnitude to `qmax`. A range of zeros, or a `qmax` of 0, gives scale 1.0, and so
+/// does a range too narrow for a scale above zero.
 ///
-/// An error for a bound that is not finite.
+/// An error for a bound that is not finite, and for a negative `qmax`.
 #[doc(alias = "computeAffineParamsSymmetric")]
 pub fn affine_params_symmetric(
     fmin: f32,
@@ -224,10 +224,13 @@ pub fn affine_params_symmetric(
 ) -> Result<(f32, i32), CalibrationError> {
     check_finite("fmin", &[fmin])?;
     check_finite("fmax", &[fmax])?;
+    if qmax < 0 {
+        return Err(CalibrationError::new("qmax", qmax.into(), "0 or more"));
+    }
     let abs_min = if fmin < 0.0 { -fmin } else { fmin };
     let abs_max = if fmax < 0.0 { -fmax } else { fmax };
     let absmax = if abs_min > abs_max { abs_min } else { abs_max };
-    if absmax == 0.0 || qmax <= 0 {
+    if absmax == 0.0 || qmax == 0 {
         return Ok((1.0, 0));
     }
     Ok((above_zero(absmax / qmax as f32), 0))
@@ -283,8 +286,10 @@ impl RangeObserver {
 /// `[fmin, fmax]`, widened to include 0, onto `[qmin, qmax]`. An empty range, or one too
 /// narrow for a scale above zero, gives `(1.0, qmin)`.
 ///
-/// An error for a bound that is not finite, for `qmin > qmax`, and for a range too wide for
-/// a finite scale.
+/// An error for a bound that is not finite, for `qmin > qmax`, for `fmin > fmax`, and for a
+/// range too wide for a finite scale. An end of 0 goes with any other end, because the
+/// range is widened to it: `(0.0, -3.0)`, from a ReLU whose inputs were all negative, is
+/// the empty range.
 ///
 /// ```
 /// use tinymind::int8::calibration::affine_params_asymmetric;
@@ -301,13 +306,16 @@ pub fn affine_params_asymmetric(
 ) -> Result<(f32, i32), CalibrationError> {
     check_finite("fmin", &[fmin])?;
     check_finite("fmax", &[fmax])?;
+    check_range(qmin, qmax)?;
+    if fmin > fmax && fmin != 0.0 && fmax != 0.0 {
+        return Err(CalibrationError::new("fmin", fmin.into(), "at most fmax"));
+    }
     let fmin = if fmin > 0.0 { 0.0 } else { fmin };
     let fmax = if fmax < 0.0 { 0.0 } else { fmax };
     let qrange = offset_from(qmax, qmin);
     if fmax == fmin || qrange == 0.0 {
         return Ok((1.0, qmin));
     }
-    check_range(qmin, qmax)?;
     let scale = (fmax - fmin) / qrange;
     if scale == 0.0 {
         return Ok((1.0, qmin));
@@ -325,14 +333,17 @@ fn above_zero(scale: f32) -> f32 {
 
 /// One symmetric weight scale per output channel, `max |w| / qmax` over each channel's
 /// weights, as TFLite quantizes depthwise and convolution weights. A channel of zeros, or a
-/// `qmax` of 0 or below, gets scale 1.0, and so does a channel whose weights are too small
-/// for a scale above zero. A channel with a NaN gets the scale NaN, which the builders
-/// refuse.
+/// `qmax` of 0, gets scale 1.0, and so does a channel whose weights are too small for a
+/// scale above zero. A channel with a NaN, or a negative `qmax`, gets the scale NaN, which
+/// the builders refuse.
 #[doc(alias = "computePerChannelSymmetricScales")]
 pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
     weights: &[[f32; N]; C],
     qmax: i32,
 ) -> [f32; C] {
+    if qmax < 0 {
+        return [f32::NAN; C];
+    }
     let mut scales = [1.0f32; C];
     for (scale, channel) in scales.iter_mut().zip(weights) {
         let mut absmax = 0.0f32;

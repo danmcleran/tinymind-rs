@@ -19,7 +19,6 @@ break the API).
   compares the two and writes the int8 network as a Rust module;
   [its page](https://danmcleran.github.io/tinymind-rs/float-to-int8) runs that module on
   a board, with a second program of the starter project.
-
 - `QValue::from_f64` and `QValueRoundUp::from_f64` give the nearest value of the format.
   `from_f64_trunc`, which cuts the rest off as tinymind (C++) does, stays.
 
@@ -91,6 +90,23 @@ break the API).
   and said nothing.
 - **Breaking:** `QStreamingQuantile::new` and `QAbstentionGate::new` take the settings that
   `init` took and return an `Option`, `None` for settings that `init` refused. `init` is gone.
+- **Breaking:** `build_band_edges_from_hz` returns a `Result`. It refuses a sample rate that is
+  not finite and above zero, and an edge that is a NaN or lower than the one before it.
+  `build_mel_filterbank` refuses such a rate too, and frequencies other than
+  `0 <= f_min < f_max`. Both gave tables with empty or wrong bands before.
+- **Breaking:** `affine_params_asymmetric` refuses `fmin` above `fmax`, unless one of them is 0,
+  and `affine_params_symmetric` a negative `qmax`; `per_channel_symmetric_scales` gives NaN
+  for one. They gave parameters that fit nothing.
+- **Breaking:** in `int8::weight_blob`, `read_f32` returns an `Option`, as `read_i32` and `read_i8` do,
+  and the functions that fill a slice (`read_i32s`, `read_i16s`, `read_u8s`,
+  `read_requantizers`) are gone: `i32_array` and the others return arrays.
+  `WeightBlobError` may get more variants, and implements `core::error::Error`.
+- `QLearner::update_from_experience` with a `new_state` that is not a state of the
+  environment learns from the reward alone and leaves the learner without a current state. It used to ask
+  the environment about that state.
+- The ONNX importer's command takes the same options as the TFLite importer's, with `--arena` and
+  `--activation-bits`. Both commands report a refused, damaged or missing model in one line
+  instead of a Python traceback.
 - **Breaking:** the calibration functions refuse a `qmin` above `qmax`, and
   `quantize_layer_norm_beta` and `quantize_layer_norm_epsilon` return a `Result` like the
   others that take a scale.

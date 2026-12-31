@@ -323,7 +323,7 @@ fn faults_tables_and_hashes_match_cpp() {
     let (low, high) = (hz_to_mel(5.0), hz_to_mel(1600.0));
     let hz: [f64; FAULT_BANDS + 1] =
         core::array::from_fn(|j| mel_to_hz(low + (high - low) * j as f64 / FAULT_BANDS as f64));
-    let mut edges = build_band_edges_from_hz::<MEL_N, { FAULT_BANDS + 1 }>(3200.0, &hz);
+    let mut edges = build_band_edges_from_hz::<MEL_N, { FAULT_BANDS + 1 }>(3200.0, &hz).unwrap();
     edges[FAULT_BANDS] = BINS as u16;
     let (band_start, band_length) = bands_from_edges(&edges);
     same(&header, "kFaultBandStart", &band_start);

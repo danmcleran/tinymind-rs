@@ -544,11 +544,12 @@ fn log_edges<const EDGES: usize>(rng: &mut Rng, cases: usize, out: &mut String) 
 }
 
 fn hz_edges<const N: usize>(out: &mut String) {
-    let (inf, nan) = (f64::INFINITY, f64::NAN);
-    let hz = [0.0, -0.0, 1.0, -1.0, 65535.0, 1e300, inf, -inf, nan];
-    let rates = [0.0, 1.0, -1.0, 262144.0, 1e-300, inf, -inf, nan];
+    // The builder refuses edges that decrease and other rates: see its unit tests.
+    let inf = f64::INFINITY;
+    let hz = [-inf, -1.0, -0.0, 0.0, 1.0, 1.0, 65535.0, 1e300, inf];
+    let rates = [1.0, 262144.0, 1e-300, 1e300];
     for (r, rate) in rates.into_iter().enumerate() {
-        let edges = build_band_edges_from_hz::<N, 9>(rate, &hz);
+        let edges = build_band_edges_from_hz::<N, 9>(rate, &hz).unwrap();
         writeln!(out, "hz {N} rate={r} edges={},", list(&edges)).unwrap();
     }
 }

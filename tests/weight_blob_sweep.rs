@@ -12,7 +12,7 @@ use std::fmt::Write;
 use tinymind::int8::Requantizer;
 use tinymind::int8::weight_blob::{
     WEIGHT_BLOB_MAGIC, WeightBlobError, check_weight_blob, crc32, crc32_update, i16_array,
-    read_f32, read_i8, read_i16s, read_i32, read_i32s, read_requantizers,
+    i32_array, read_f32, read_i8, read_i32, requantizer_array,
 };
 
 /// The C++ program's generator.
@@ -183,18 +183,19 @@ fn sweep() -> String {
         let i32ok = read_i32(&b, 4, lo, hi);
         let i8ok = read_i8(&b, 0);
         let i8v = i8ok.unwrap_or_else(|| raw(0).clamp(-128, 127) as i8);
-        let f = read_f32(&b, 8).to_bits();
-        let mut ints = [0i32; 3];
-        assert!(read_i32s(&b, 12, &mut ints));
-        let zero = Requantizer {
-            multiplier: 0,
-            shift: 0,
-            zero_point: 0,
-            qmin: 0,
-            qmax: 0,
-        };
-        let mut rq = [zero; 2];
-        let rqok = read_requantizers(&b, 0, &mut rq);
+        let f = read_f32(&b, 8).unwrap().to_bits();
+        let ints = i32_array::<3>(&b, 12).unwrap();
+        let read = requantizer_array::<2>(&b, 0);
+        let rqok = read.is_some();
+        let rq = read.unwrap_or_else(|| {
+            [0, 12].map(|at| Requantizer {
+                multiplier: raw(at),
+                shift: raw(at + 4),
+                zero_point: b[at + 8],
+                qmin: b[at + 9],
+                qmax: b[at + 10],
+            })
+        });
         let ok = |v: bool| if v { "ok" } else { "out" };
         writeln!(
             out,
@@ -220,16 +221,14 @@ fn sweep() -> String {
         .unwrap();
     }
 
-    // read_i16s (C++ readInt16s), appended after the lines above.
+    // i16_array (C++ readInt16s), appended after the lines above.
     for t in 0..40 {
         let mut p = [0i8; 16];
         for b in &mut p {
             *b = rng.byte() as i8;
         }
         let at = 1 + 2 * rng.pick(3) as usize;
-        let mut v = [0i16; 5];
-        assert!(read_i16s(&p, at, &mut v));
-        assert_eq!(i16_array::<5>(&p, at), Some(v));
+        let v = i16_array::<5>(&p, at).unwrap();
         writeln!(
             out,
             "i16s {t} at {at}: {} {} {} {} {}",
@@ -237,10 +236,7 @@ fn sweep() -> String {
         )
         .unwrap();
     }
-    // Past the end: false, and the values that fit are still read.
-    let mut v = [0i16; 3];
-    assert!(!read_i16s(&[1, 0, 2, 0, 3], 0, &mut v));
-    assert_eq!(v, [1, 2, 0]);
+    assert_eq!(i16_array::<3>(&[1, 0, 2, 0, 3], 0), None);
     out
 }
 

@@ -69,6 +69,7 @@ pub const WEIGHT_BLOB_HEADER_SIZE: usize = 32;
 
 /// Why a blob was refused (C++ `WeightBlobStatus`, without `Ok`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum WeightBlobError {
     /// Shorter than the header plus the payload it announces.
     TooSmall,
@@ -109,6 +110,8 @@ impl core::fmt::Display for WeightBlobError {
         f.write_str(self.name())
     }
 }
+
+impl core::error::Error for WeightBlobError {}
 
 /// The header fields a caller may want after a successful check.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -254,9 +257,8 @@ pub fn payload(blob: &[i8]) -> &[i8] {
 // `bind_weights` calls them once per field.
 
 /// `out.len()` little-endian `i32`s from `offset`.
-#[doc(alias = "readInt32s")]
 #[inline(never)]
-pub fn read_i32s(payload: &[i8], offset: usize, out: &mut [i32]) -> bool {
+fn read_i32s(payload: &[i8], offset: usize, out: &mut [i32]) -> bool {
     let mut ok = true;
     for (i, v) in out.iter_mut().enumerate() {
         match le32(payload, offset.wrapping_add(i.wrapping_mul(4))) {
@@ -270,7 +272,7 @@ pub fn read_i32s(payload: &[i8], offset: usize, out: &mut [i32]) -> bool {
 /// `out.len()` little-endian `i16`s from `offset` (C++ `readInt16s`: an
 /// SVDF's int16 time weights).
 #[inline(never)]
-pub fn read_i16s(payload: &[i8], offset: usize, out: &mut [i16]) -> bool {
+fn read_i16s(payload: &[i8], offset: usize, out: &mut [i16]) -> bool {
     let mut ok = true;
     for (i, v) in out.iter_mut().enumerate() {
         match le16(payload, offset.wrapping_add(i.wrapping_mul(2))) {
@@ -296,17 +298,17 @@ pub fn read_i8(payload: &[i8], offset: usize) -> Option<i8> {
     i8::try_from(le32(payload, offset)? as i32).ok()
 }
 
-/// An `f32` stored as its IEEE 754 bits; 0 past the end.
+/// An `f32` stored as its IEEE 754 bits; `None` past the end.
 #[doc(alias = "readFloat")]
 #[inline(never)]
-pub fn read_f32(payload: &[i8], offset: usize) -> f32 {
-    f32::from_bits(le32(payload, offset).unwrap_or(0))
+pub fn read_f32(payload: &[i8], offset: usize) -> Option<f32> {
+    le32(payload, offset).map(f32::from_bits)
 }
 
 /// `out.len()` bytes from `offset`, as `u8` (palette indices, which the
 /// layers read as `&[u8]`; the C++ points into the blob instead).
 #[inline(never)]
-pub fn read_u8s(payload: &[i8], offset: usize, out: &mut [u8]) -> bool {
+fn read_u8s(payload: &[i8], offset: usize, out: &mut [u8]) -> bool {
     let Some(src) = payload.get(offset..).and_then(|rest| rest.get(..out.len())) else {
         return false;
     };
@@ -318,10 +320,9 @@ pub fn read_u8s(payload: &[i8], offset: usize, out: &mut [u8]) -> bool {
 
 /// `out.len()` requantizers from `offset`, 12 bytes each: multiplier, shift (little-endian
 /// `i32`s), then zero point, qmin and qmax (`i8`s) and one byte of padding. `false` unless
-/// every one has a multiplier >= 0, a shift in `-31..=31` and `qmin <= qmax`.
-#[doc(alias = "readRequantizers")]
+/// every one is in range ([`read_requantizer`]).
 #[inline(never)]
-pub fn read_requantizers(payload: &[i8], offset: usize, out: &mut [Requantizer]) -> bool {
+fn read_requantizers(payload: &[i8], offset: usize, out: &mut [Requantizer]) -> bool {
     let mut ok = true;
     for (i, rq) in out.iter_mut().enumerate() {
         let at = offset.wrapping_add(i.wrapping_mul(12));
@@ -347,8 +348,10 @@ pub fn read_requantizers(payload: &[i8], offset: usize, out: &mut [Requantizer])
     ok
 }
 
-/// One requantizer at `offset` ([`read_requantizers`]; C++
-/// `readRequantizer`).
+/// The requantizer at `offset`, 12 bytes: multiplier, shift (little-endian `i32`s), then
+/// zero point, qmin and qmax (`i8`s) and one byte of padding. `None` unless the multiplier is
+/// 0 or more, the shift in `-31..=31` and `qmin <= qmax`.
+#[doc(alias = "readRequantizer")]
 pub fn read_requantizer(payload: &[i8], offset: usize) -> Option<Requantizer> {
     let mut rq = [Requantizer {
         multiplier: 0,
@@ -360,26 +363,28 @@ pub fn read_requantizer(payload: &[i8], offset: usize) -> Option<Requantizer> {
     read_requantizers(payload, offset, &mut rq).then_some(rq[0])
 }
 
-/// `N` little-endian `i32`s at `offset` ([`read_i32s`] into a new array).
+/// `N` little-endian `i32`s at `offset`.
+#[doc(alias = "readInt32s")]
 pub fn i32_array<const N: usize>(payload: &[i8], offset: usize) -> Option<[i32; N]> {
     let mut out = [0i32; N];
     read_i32s(payload, offset, &mut out).then_some(out)
 }
 
-/// `N` little-endian `i16`s at `offset` ([`read_i16s`] into a new array).
+/// `N` little-endian `i16`s at `offset`, an SVDF's int16 time weights.
+#[doc(alias = "readInt16s")]
 pub fn i16_array<const N: usize>(payload: &[i8], offset: usize) -> Option<[i16; N]> {
     let mut out = [0i16; N];
     read_i16s(payload, offset, &mut out).then_some(out)
 }
 
-/// `N` bytes at `offset` as `u8` ([`read_u8s`] into a new array).
+/// `N` bytes at `offset` as `u8`: palette indices, which the layers read as `&[u8]`.
 pub fn u8_array<const N: usize>(payload: &[i8], offset: usize) -> Option<[u8; N]> {
     let mut out = [0u8; N];
     read_u8s(payload, offset, &mut out).then_some(out)
 }
 
-/// `N` requantizers at `offset` ([`read_requantizers`] into a new array), if
-/// every one is in range.
+/// `N` requantizers at `offset`, if every one is in range ([`read_requantizer`]).
+#[doc(alias = "readRequantizers")]
 pub fn requantizer_array<const N: usize>(
     payload: &[i8],
     offset: usize,
@@ -505,12 +510,21 @@ mod tests {
         assert_eq!(read_i8(&p, 0), None);
         assert_eq!(read_i32(&p, 4, -2, 0), Some(-2));
         assert_eq!(read_i32(&p, 4, -1, 0), None);
-        assert_eq!(read_f32(&p, 16), 1.5);
+        assert_eq!(read_f32(&p, 16), Some(1.5));
+        assert_eq!(read_f32(&p, 21), None);
         assert_eq!(read_i32(&p, 21, i32::MIN, i32::MAX), None);
         let mut swapped = p;
         swapped[9] = 0x7F;
         swapped[10] = -128;
         assert!(read_requantizer(&swapped, 0).is_none());
+        for (shift, accepted) in [(-32i32, false), (-31, true), (31, true), (32, false)] {
+            let mut shifted = p;
+            for (at, byte) in shift.to_le_bytes().into_iter().enumerate() {
+                shifted[4 + at] = byte as i8;
+            }
+            let read = read_requantizer(&shifted, 0).map(|rq| rq.shift);
+            assert_eq!(read, accepted.then_some(shift));
+        }
         let mut four = [0i32; 2];
         assert!(read_i32s(&p, 0, &mut four));
         assert_eq!(four, [1 << 30, -2]);

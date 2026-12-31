@@ -238,8 +238,9 @@ static void grids()
         const float hi = wideReal();
         const AffineParams p = computeAffineParamsAsymmetric(lo, hi, -128, 127);
         // The Rust refuses every infinite bound; here one on the wrong side of 0
-        // becomes 0.
-        if (!std::isfinite(lo) || !std::isfinite(hi) || !isUsableScale(p.scale))
+        // becomes 0. It refuses a reversed range too, unless one end is 0.
+        const bool reversed = (lo > hi) && (lo != 0.0f) && (hi != 0.0f);
+        if (!std::isfinite(lo) || !std::isfinite(hi) || reversed || !isUsableScale(p.scale))
         {
             h.refuse();
             continue;
@@ -683,7 +684,7 @@ static void ranges()
             const float tiny = std::ldexp(static_cast<float>(range(-9, 9)), -149);
             w[k / 4][k % 4] = (kind < 2) ? x : tiny;
         }
-        const int32_t qmax = (draw(8) == 0) ? range(-1, 1) : 127;
+        const int32_t qmax = (draw(8) == 0) ? range(0, 1) : 127;
         RangeObserver range;
         for (int k = 0; k < 4; ++k)
         {

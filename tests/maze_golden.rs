@@ -15,22 +15,13 @@ mod maze_driver;
 
 use std::fs;
 
-use common::assert_same;
+use common::{assert_same, fnv1a};
 
 /// A large output file's byte length, newline count and FNV-1a hash.
 struct Pinned {
     len: usize,
     lines: usize,
     fnv1a: u64,
-}
-
-fn fnv1a(data: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in data {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
 }
 
 fn check_pinned(name: &str, data: &[u8], expected: Pinned) {

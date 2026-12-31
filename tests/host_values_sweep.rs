@@ -607,7 +607,7 @@ fn ranges(rng: &mut Rng, out: &mut String) {
             })
         });
         let qmax = if rng.draw(8) == 0 {
-            rng.range(-1, 1)
+            rng.range(0, 1)
         } else {
             127
         };

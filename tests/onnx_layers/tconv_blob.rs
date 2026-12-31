@@ -177,9 +177,9 @@ pub fn bind_weights_with_header(
     let header = weight_blob::check_weight_blob(blob, LAYOUT_HASH, BLOB_PAYLOAD_SIZE)?;
     let p = weight_blob::payload(blob);
     let params = Params {
-        input_scale: field(Some(weight_blob::read_f32(p, 0)))?,
+        input_scale: field(weight_blob::read_f32(p, 0))?,
         input_zero_point: field(weight_blob::read_i32(p, 4, -128, 127))?,
-        output_scale: field(Some(weight_blob::read_f32(p, 8)))?,
+        output_scale: field(weight_blob::read_f32(p, 8))?,
         output_zero_point: field(weight_blob::read_i32(p, 12, -128, 127))?,
         a_convtranspose_weights: field(blob_view4::<6, 3, 3, 3>(p, 16))?,
         a_convtranspose_biases: field(weight_blob::i32_array::<6>(p, 180))?,

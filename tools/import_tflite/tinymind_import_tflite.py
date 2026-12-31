@@ -1973,100 +1973,32 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     return (layers, generated) if return_generated else layers
 
 
+import command_line  # noqa: E402
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Import an int8 .tflite model into a tinymind Rust module "
                                              "(layers, arena plan, forward()).")
-    ap.add_argument("model", help="the .tflite file")
-    ap.add_argument("output", help="the Rust module to write")
-    ap.add_argument("name", help="the module's name, for its header")
+    command_line.add_module_options(ap)
     ap.add_argument("--no-arena", action="store_true",
                     help="local buffers instead of a caller-owned arena: forward(&Input) -> Output")
-    ap.add_argument("--int4-dense", action="store_true", help="requantize dense layers to packed int4")
-    ap.add_argument("--int4-conv", action="store_true", help="requantize convolutions to packed int4")
-    ap.add_argument("--palette-bits", type=int, default=None,
-                    help="store the weight layers as BITS-bit indices into int8 value tables (1 to 7), "
-                         "clustering each output channel's codes when they take more values")
-    ap.add_argument("--palette-per-tensor", action="store_true",
-                    help="with --palette-bits, one value table per layer instead of one per output channel")
-    ap.add_argument("--weights-blob", action="store_true",
-                    help="keep no trained value in the module: it binds them at run time from a weight blob, "
-                         "written to --blob")
-    ap.add_argument("--blob", default=None,
-                    help="weight blob file (default: the module's path with the extension .bin)")
-    ap.add_argument("--blob-for", default=None, metavar="HASH",
-                    help="write only the weight blob, for code generated with --weights-blob whose "
-                         "LAYOUT_HASH is HASH (refused when this model's architecture differs)")
-    ap.add_argument("--model-version", type=lambda v: int(v, 0), default=0,
-                    help="the model version stored in the blob's header")
     ap.add_argument("--streaming", action="store_true",
                     help="write step(), which takes one input frame per call, instead of forward()")
-    ap.add_argument("--train", action="append", default=None, metavar="LAYER=WHAT",
-                    help="train LAYER on the device: WHAT is bias, weights, or a comma-separated list of output "
-                         "channels (their weights and every bias); the module then has a backward(). Repeatable")
-    ap.add_argument("--train-value-type", default="float", metavar="TYPE",
-                    help="the type backward() computes deltas in: float (default), double, or qI.F, a signed "
-                         "fixed-point QValue of 16 or 32 bits such as q12.20 (no floating point on the target)")
-    ap.add_argument("--adapt", action="append", default=None, metavar="LAYER[,LAYER...]",
-                    help="adapt these convolution or depthwise layers at test time (tinymind::int8::QTtaAdapter): "
-                         "the module then has calibrate(), init_adaptation() and forward_adapted(). Repeatable")
-    ap.add_argument("--adapt-pixel-step", type=int, default=1, metavar="N",
-                    help="with --adapt, take the statistics from every N-th output pixel (default: 1)")
-    ap.add_argument("--no-overlap", action="store_true",
-                    help="keep every layer's output apart from its input in the arena (by default a convolution "
-                         "or pool whose input dies with it may write over that input)")
-    ap.add_argument("--overlap-all", action="store_true",
-                    help="also let depthwise and pointwise layers write over their dying input, running them in "
-                         "bands of rows (smaller arena, slower layers)")
-    ap.add_argument("--overlap-band-rows", type=int, default=1, metavar="N",
-                    help="with --overlap-all, output rows per band (default: 1)")
-    ap.add_argument("--row-stream", nargs="?", const="auto", default=None, metavar="N",
-                    help="run the first layers as one row-streamed stage, whose activations live in windows "
-                         "of a few rows: smaller arena, slower layers. Without N, the stage that gives the "
-                         "smallest arena; with N, the first N layers")
     ap.add_argument("--decode-luts", action="store_true",
                     help="store weights the model keeps LUT-compressed (TFLite Micro's DECODE) as plain int8 "
                          "instead of palettized: more flash, but those convolutions may then overlap their "
                          "input in the arena")
-    ap.add_argument("--uncertainty", action="store_true",
-                    help="also write model_uncertainty(output), the output's uncertainty score "
-                         "(tinymind::int8::uncertainty): the largest probability turned around after a softmax, "
-                         "the gap between the two largest outputs turned around otherwise")
-    ap.add_argument("--fomo", type=int, default=None, metavar="N",
-                    help="the output is a per-cell softmax over classes (FOMO; class 0 background): also write "
-                         "FomoDecoder (tinymind::int8::QFomoDecoder), which turns it into at most N centroid "
-                         "detections")
-    ap.add_argument("--reconstruction", action="store_true",
-                    help="the model is an autoencoder: also write model_reconstruction_error(input, output), the "
-                         "root mean squared error between its input and its output "
-                         "(tinymind::int8::QReconstructionError), as an anomaly score")
     args = ap.parse_args(argv)
-    trainable = ti._codegen().parse_train_args(args.train) if args.train else None
-    adapt = [n for item in args.adapt for n in item.split(",") if n] if args.adapt else None
-    blob_path = args.blob or os.path.splitext(args.output)[0] + ".bin"
     if args.blob_for is not None:
-        blob = ti.write_weights_blob(blob_path, parse_tflite_model(args.model), args.palette_bits,
-                                     not args.palette_per_tensor, args.model_version,
-                                     layout_hash=int(args.blob_for, 0))
-        print(f"wrote {blob_path}: {len(blob.data)} bytes for layout {blob.layout_hash:#010x}, "
-              f"model version {blob.model_version}")
+        command_line.write_blob_only(args, parse_tflite_model(args.model), ti.write_weights_blob)
         return 0
+    options = command_line.module_arguments(args, ti._codegen())
+    trainable, adapt = options["trainable"], options["adapt"]
     layers, gen = import_tflite_model(args.model, args.output, args.name, arena=not args.no_arena,
-                                 int4_dense=args.int4_dense, int4_conv=args.int4_conv,
-                                 streaming=args.streaming, palette_bits=args.palette_bits,
-                                 palette_per_channel=not args.palette_per_tensor,
-                                 weights_blob=args.weights_blob,
-                                 blob_path=blob_path if args.weights_blob else None,
-                                 model_version=args.model_version, trainable=trainable,
-                                 train_value_type=args.train_value_type, adapt=adapt,
-                                 adapt_pixel_step=args.adapt_pixel_step,
-                                 overlap=False if args.no_overlap else ("all" if args.overlap_all else True),
-                                 overlap_band_rows=args.overlap_band_rows, lut_palettes=not args.decode_luts,
-                                 fomo=args.fomo, uncertainty=args.uncertainty, reconstruction=args.reconstruction,
-                                 row_stream=(False if args.row_stream is None
-                                             else (True if args.row_stream == "auto" else int(args.row_stream))),
-                                 return_generated=True)
+                                      streaming=args.streaming, lut_palettes=not args.decode_luts,
+                                      return_generated=True, **options)
     if args.weights_blob:
-        print(f"wrote {blob_path}")
+        print(f"wrote {options['blob_path']}")
     io = model_io(args.model)
     print(f"wrote {args.output}: {len(layers)} layers ({', '.join(layer.op_type for layer in layers)})"
           + (", float input quantized by the caller" if io["float_input"] else "")
@@ -2084,4 +2016,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    command_line.run(main, ".tflite")

@@ -1,6 +1,6 @@
 //! Tables of the FFTs, the mel filters and the frequency bands.
 
-use super::error::{CalibrationError, check_finite};
+use super::error::{CalibrationError, check_finite, check_scale};
 #[cfg(doc)]
 use crate::int8::{QBandEnergies, QFft1D, QLogMelSpectrogram, QMfcc, bands_from_edges};
 
@@ -125,7 +125,7 @@ pub fn hz_to_mel(hz: f64) -> f64 {
 /// // 8 bands of a 256-point FFT at 3.2 kHz, from 5 to 1,600 Hz.
 /// let (low, high) = (hz_to_mel(5.0), hz_to_mel(1600.0));
 /// let hz: [f64; 9] = std::array::from_fn(|j| mel_to_hz(low + (high - low) * j as f64 / 8.0));
-/// let edges = build_band_edges_from_hz::<256, 9>(3200.0, &hz);
+/// let edges = build_band_edges_from_hz::<256, 9>(3200.0, &hz).unwrap();
 /// assert_eq!(edges, [1, 10, 20, 32, 46, 63, 81, 103, 128]);
 /// ```
 #[doc(alias = "qmelMelToHz")]
@@ -190,8 +190,9 @@ impl<const BANDS: usize, const CAP: usize> MelFilterbank<BANDS, CAP> {
 /// `BANDS` triangular filters from `f_min` to `f_max` Hz ([`mel_filter_weight`]), each
 /// covering the bins whose rounded Q0.16 weight is nonzero.
 ///
-/// An error for a frequency that is not finite, or if the weights need more than `CAP`
-/// entries (`2 * (N / 2 + 1)` always suffices: each bin lies in at most two bands).
+/// An error unless the sample rate is finite and above zero and `0 <= f_min < f_max`, or if
+/// the weights need more than `CAP` entries (`2 * (N / 2 + 1)` always suffices: each bin
+/// lies in at most two bands).
 ///
 /// The starts and lengths are 16-bit, so an FFT of more than 65,535 bins
 /// (`N / 2 + 1`) does not compile, as with [`QLogMelSpectrogram`] (the C++
@@ -224,9 +225,15 @@ pub fn build_mel_filterbank<const N: usize, const BANDS: usize, const CAP: usize
             "at most 65535 bins (N / 2 + 1): the band tables are 16-bit"
         )
     };
-    check_finite("sample_rate", &[sample_rate])?;
+    check_scale("sample_rate", sample_rate)?;
     check_finite("f_min", &[f_min])?;
     check_finite("f_max", &[f_max])?;
+    if f_min < 0.0 {
+        return Err(CalibrationError::new("f_min", f_min, "0 or more"));
+    }
+    if f_min >= f_max {
+        return Err(CalibrationError::new("f_min", f_min, "below f_max"));
+    }
     let bins = N / 2 + 1;
     let weight = |m: usize, k: usize| {
         (mel_filter_weight(N, sample_rate, BANDS, f_min, f_max, m, k) * 65536.0).round() as i64
@@ -288,15 +295,18 @@ pub fn build_dct_matrix<const BANDS: usize, const COEFFS: usize>() -> [[i16; BAN
 /// Bin edges for [`QBandEnergies`] bands whose edges are the frequencies `edges_hz`, for an
 /// `N`-point FFT at `sample_rate`. A band from `f_lo` to `f_hi` covers the bins whose
 /// frequency `k * sample_rate / N` lies in `[f_lo, f_hi)`, so an edge `e` becomes
-/// `ceil(e * N / sample_rate)`, limited to `0..=N / 2 + 1`. Pass the result to
-/// [`bands_from_edges`].
+/// `ceil(e * N / sample_rate)`, limited to `0..=N / 2 + 1`. Two equal edges make an empty
+/// band. Pass the result to [`bands_from_edges`].
+///
+/// An error unless the sample rate is finite and above zero, for an edge that is a NaN, and
+/// for one below the edge before it.
 ///
 /// ```
 /// use tinymind::int8::bands_from_edges;
 /// use tinymind::int8::calibration::build_band_edges_from_hz;
 ///
 /// // 256-point frames at 3,200 Hz: bins of 12.5 Hz.
-/// let edges = build_band_edges_from_hz::<256, 3>(3200.0, &[10.0, 100.0, 1600.1]);
+/// let edges = build_band_edges_from_hz::<256, 3>(3200.0, &[10.0, 100.0, 1600.1]).unwrap();
 /// assert_eq!(edges, [1, 8, 129]);
 /// let (start, length): ([u16; 2], [u16; 2]) = bands_from_edges(&edges);
 /// assert_eq!((start, length), ([1, 8], [7, 121]));
@@ -305,13 +315,21 @@ pub fn build_dct_matrix<const BANDS: usize, const COEFFS: usize>() -> [[i16; BAN
 pub fn build_band_edges_from_hz<const N: usize, const EDGES: usize>(
     sample_rate: f64,
     edges_hz: &[f64; EDGES],
-) -> [u16; EDGES] {
+) -> Result<[u16; EDGES], CalibrationError> {
+    check_scale("sample_rate", sample_rate)?;
+    let refused = |hz, must_be| Err(CalibrationError::new("edges_hz", hz, must_be));
+    if let Some(&hz) = edges_hz.iter().find(|hz| hz.is_nan()) {
+        return refused(hz, "a number");
+    }
+    if let Some(pair) = edges_hz.windows(2).find(|pair| pair[1] < pair[0]) {
+        return refused(pair[1], "at least the edge before it");
+    }
     let limit = (N / 2 + 1) as f64;
-    edges_hz.map(|hz| {
+    Ok(edges_hz.map(|hz| {
         let bin = (hz * N as f64 / sample_rate).ceil();
         let bin = if bin < 0.0 { 0.0 } else { bin };
         (if bin > limit { limit } else { bin }) as u16
-    })
+    }))
 }
 
 /// `EDGES` bin edges (one more than there are bands) spaced geometrically from `first_bin`

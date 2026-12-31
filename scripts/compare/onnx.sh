@@ -148,3 +148,6 @@ else
 fi
 # tinymind's int4 quantization-aware training helper, copied whole.
 compare "import_onnx tinymind_qat.py (tinymind's int4 QAT, verbatim)" "$TINYMIND_DIR/apps/import_onnx/tinymind_qat.py" "$ROOT/tools/import_onnx/tinymind_qat.py"
+# Both importers as commands: options, refused and damaged models, weight blobs.
+tool "importer commands (options, errors, weight blobs)" "$TMP/onnx/command_lines.txt" \
+  "$PYTHON" -I -B "$ROOT/tools/test_command_lines.py"

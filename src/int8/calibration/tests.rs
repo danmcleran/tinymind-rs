@@ -336,14 +336,57 @@ fn a_nan_is_not_lost() {
         assert!(first.is_nan());
         assert_eq!((codes[1], second), ([7; 3], 1.4 / 7.0));
     }
-    for hz in [
-        [f64::NAN, 20.0, 8000.0],
-        [16000.0, f64::NAN, 8000.0],
-        [16000.0, 20.0, f64::INFINITY],
-    ] {
-        assert!(build_mel_filterbank::<16, 2, 18>(hz[0], hz[1], hz[2]).is_err());
+}
+
+#[test]
+fn impossible_ranges_are_refused() {
+    let argument = |range: Result<(f32, i32), CalibrationError>| range.map_err(|e| e.argument());
+    let asymmetric =
+        |fmin, fmax, qmin, qmax| argument(affine_params_asymmetric(fmin, fmax, qmin, qmax));
+    assert_eq!(asymmetric(5.0, -5.0, -128, 127), Err("fmin"));
+    assert_eq!(asymmetric(-1.0, -5.0, -128, 127), Err("fmin"));
+    assert_eq!(asymmetric(5.0, 1.0, -128, 127), Err("fmin"));
+    assert_eq!(asymmetric(0.0, 0.0, 127, -128), Err("qmin"));
+    // An end of 0: the range is widened to 0 anyway.
+    assert_eq!(asymmetric(0.0, -3.0, -128, 127), Ok((1.0, -128)));
+    assert_eq!(asymmetric(3.0, 0.0, -128, 127), Ok((1.0, -128)));
+    assert_eq!(asymmetric(-3.0, -3.0, 0, 3), Ok((1.0, 3)));
+
+    assert_eq!(
+        argument(affine_params_symmetric(-1.0, 1.0, -1)),
+        Err("qmax")
+    );
+    assert_eq!(affine_params_symmetric(-1.0, 1.0, 0), Ok((1.0, 0)));
+    assert!(per_channel_symmetric_scales(&[[1.0]], -1)[0].is_nan());
+    assert_eq!(per_channel_symmetric_scales(&[[1.0]], 0), [1.0]);
+}
+
+#[test]
+fn impossible_frequencies_are_refused() {
+    let filters = |rate, low, high| {
+        build_mel_filterbank::<16, 2, 18>(rate, low, high)
+            .map(|_| ())
+            .map_err(|e| e.argument())
+    };
+    let edges =
+        |rate, hz: &[f64; 3]| build_band_edges_from_hz::<16, 3>(rate, hz).map_err(|e| e.argument());
+    for rate in [0.0, -16000.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(filters(rate, 20.0, 8000.0), Err("sample_rate"));
+        assert_eq!(edges(rate, &[0.0, 1.0, 2.0]), Err("sample_rate"));
     }
-    assert!(build_mel_filterbank::<16, 2, 18>(16000.0, 20.0, 8000.0).is_ok());
+    assert_eq!(filters(16000.0, 20.0, 8000.0), Ok(()));
+    assert_eq!(filters(16000.0, 0.0, 8000.0), Ok(()));
+    for low in [-700.0, -0.1, f64::NAN, 8000.0, 9000.0] {
+        assert_eq!(filters(16000.0, low, 8000.0), Err("f_min"));
+    }
+    assert_eq!(filters(16000.0, 20.0, f64::INFINITY), Err("f_max"));
+
+    // Bins of 1,000 Hz. Infinite edges are the first and the last bin limit.
+    assert_eq!(edges(16000.0, &[-5.0, 1000.0, 1000.0]), Ok([0, 1, 1]));
+    let all = [f64::NEG_INFINITY, 0.0, f64::INFINITY];
+    assert_eq!(edges(16000.0, &all), Ok([0, 0, 9]));
+    assert_eq!(edges(16000.0, &[0.0, f64::NAN, 1.0]), Err("edges_hz"));
+    assert_eq!(edges(16000.0, &[0.0, 2.0, 1.0]), Err("edges_hz"));
 }
 
 /// Weights so small that their scale is 0 in an `f32` make a channel of zeros, not

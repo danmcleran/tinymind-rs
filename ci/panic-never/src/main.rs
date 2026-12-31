@@ -2847,8 +2847,7 @@ fn training<V: tinymind::int8::train::TrainValue>(raw: fn(i32) -> V) {
 fn weight_blobs() {
     use tinymind::int8::weight_blob::{
         WeightBlobError, check_weight_blob, crc32, crc32_update, i16_array, i32_array, payload,
-        read_f32, read_i8, read_i16s, read_i32, read_i32s, read_requantizer, read_requantizers,
-        read_u8s, requantizer_array, u8_array, view_i8,
+        read_f32, read_i8, read_i32, read_requantizer, requantizer_array, u8_array, view_i8,
     };
     let bytes: &[i8] = black_box(&DIGITS_BLOB[..]);
     let at = black_box(7usize);
@@ -2870,12 +2869,6 @@ fn weight_blobs() {
     black_box(u8_array::<5>(p, at));
     black_box(requantizer_array::<2>(p, at));
     black_box(view_i8::<9>(p, at));
-    black_box(read_i32s(p, at, black_box(&mut [0; 3])));
-    black_box(read_i16s(p, at, black_box(&mut [0; 3])));
-    black_box(read_u8s(p, at, black_box(&mut [0; 5])));
-    if let Some(rq) = read_requantizer(p, at) {
-        black_box(read_requantizers(p, at, black_box(&mut [rq; 2])));
-    }
     black_box(int8::palette_packed_bytes(black_box(9), black_box(3)));
     if let Ok(params) = onnx_digits_blob::bind_weights(bytes) {
         let mut arena: onnx_digits_blob::Arena = [0; onnx_digits_blob::ARENA_BYTES];

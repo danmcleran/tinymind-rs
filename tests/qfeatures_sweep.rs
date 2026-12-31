@@ -88,7 +88,7 @@ fn from_hz<const N: usize>(out: &mut String, rate: f64) {
     let hz = [
         -5.0, 0.0, 10.0, 12.5, 12.6, 99.9, 100.0, 1600.0, 1600.1, 99999.0,
     ];
-    let edges = build_band_edges_from_hz::<N, 10>(rate, &hz);
+    let edges = build_band_edges_from_hz::<N, 10>(rate, &hz).unwrap();
     let (start, length): ([u16; 9], [u16; 9]) = bands_from_edges(&edges);
     writeln!(out, "hz {}", List(&edges, 10)).unwrap();
     writeln!(out, "start {}", List(&start, 9)).unwrap();

@@ -131,7 +131,7 @@ fn print_tables<const N: usize, const H: usize, const E: usize>(first: u16, end:
     line(cos.iter().zip(&sin).flat_map(|(&c, &s)| [i64::from(c), i64::from(s)]));
     line(build_log_spaced_band_edges::<E>(first, end).unwrap().map(i64::from));
     let hz = [0.0, 12.5, 30.0, 333.3, 1000.0, 1e6];
-    line(build_band_edges_from_hz::<N, 6>(3200.0, &hz).map(i64::from));
+    line(build_band_edges_from_hz::<N, 6>(3200.0, &hz).unwrap().map(i64::from));
 }
 
 fn main() {

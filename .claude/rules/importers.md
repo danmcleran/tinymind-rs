@@ -1193,3 +1193,11 @@ The split changed no output: 26 ONNX models times every single option, pair of o
 pair with `arena` (26,780 calls, 20,027 of them refused, with the same 98 messages), and the 236
 modules that the example generators and the importer tests write. Before a change to the
 class that should not change the output, record the same.
+
+## The two commands (2026-12-31)
+
+`tools/import_onnx/command_line.py` holds the options and the error handling of both importers'
+`main()`; the C++ project's importers have their own, so nothing there is verbatim. In
+`tinymind_import_tflite.py` the import of it stands after the verbatim part (`model_io`).
+`tools/test_command_lines.py` runs both, in `compare-with-cpp.sh`'s `onnx` group. A generated weight-blob
+binder reads `weight_blob::read_f32(p, off)`, an `Option` since the same day.

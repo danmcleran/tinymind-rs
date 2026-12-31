@@ -43,7 +43,7 @@ All of these take `i16` samples.
 
 - **Frame length.** The FFTs, and the features that use them, need a power of two.
 - **Tables from the host.** The window, FFT, filter and DCT tables come from [`build_hann_window`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_hann_window.html), [`build_fft_twiddles`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_fft_twiddles.html), [`build_mel_filterbank`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_mel_filterbank.html) and [`build_dct_matrix`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_dct_matrix.html).
-- **Band edges.** [`build_band_edges_from_hz`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_band_edges_from_hz.html) and [`build_log_spaced_band_edges`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_log_spaced_band_edges.html) compute them.
+- **Band edges.** [`build_band_edges_from_hz`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_band_edges_from_hz.html) and [`build_log_spaced_band_edges`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_log_spaced_band_edges.html) compute them. The first refuses edges that decrease.
 - **Which FFT.** For real input, [`QRFft1D`]({{ site.baseurl }}/api/tinymind/int8/struct.QRFft1D.html) does about half the work of [`QFft1D`]({{ site.baseurl }}/api/tinymind/int8/struct.QFft1D.html). Its largest error is somewhat larger: about 9 steps of the output against 6 at 256 points.
 - **Quiet signals.** [`QLogMelSpectrogram`]({{ site.baseurl }}/api/tinymind/int8/struct.QLogMelSpectrogram.html) and [`QBandEnergies`]({{ site.baseurl }}/api/tinymind/int8/struct.QBandEnergies.html) scale each frame up first, so quiet frames keep their precision.
 
