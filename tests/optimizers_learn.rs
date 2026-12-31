@@ -102,23 +102,11 @@ fn adam_learns() {
     assert!(fixed > 90.0);
 }
 
-/// With the epsilon that the documentation of [`RmsProp`] gives. The default, tinymind
-/// (C++)'s, is one LSB, and does not learn: see `rmsprop_default_in_fixed_point`.
 #[test]
-fn rmsprop_learns_with_the_documented_epsilon() {
-    let optimizer = || RmsProp::new(Q16_16::from_raw(58_982), Q16_16::from_raw(2_560));
-    let fixed = lowest(q16, optimizer, 0.01);
+fn rmsprop_learns() {
+    let fixed = lowest(q16, RmsProp::<Q16_16>::default, 0.01);
     println!("RMSprop: Q16.16 {fixed}%");
     assert!(fixed > 90.0);
-}
-
-/// A known limit, not a wish: when tinymind (C++)'s default epsilon changes, this
-/// fails, and the warning in the documentation of [`RmsProp`] has to go.
-#[test]
-fn rmsprop_default_in_fixed_point() {
-    let fixed = lowest(q16, RmsProp::<Q16_16>::default, 0.01);
-    println!("RMSprop's default: Q16.16 {fixed}%");
-    assert!(fixed < 70.0);
 }
 
 /// In Q8.8 plain SGD learns, and the optimizers that square a gradient do not: another

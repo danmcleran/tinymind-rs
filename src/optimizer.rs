@@ -113,26 +113,13 @@ impl Default for Adam<crate::Q8_8> {
 /// RMSprop (C++ `RmsPropOptimizer`): each weight's step is scaled by a running
 /// root mean square of its gradients. Uses the network's learning rate only.
 /// `RmsProp::<Q16_16>::default()` and `RmsProp::<Q8_8>::default()` are
-/// tinymind (C++)'s defaults: decay 0.9 and epsilon 1e-8, each rounded to the
-/// format and kept above 0 (epsilon is then one LSB).
+/// tinymind (C++)'s defaults: decay 0.9 and the epsilon of [`Adam`]'s defaults, each
+/// rounded to the format.
 ///
-/// **In Q16.16, set a larger epsilon than the default, and in Q8.8 use [`Sgd`].** Squares
-/// of small gradients round to zero in fixed point, and an epsilon of one LSB then lets a step grow
-/// far beyond the learning rate. On two small classification tasks, `Q16_16` networks
-/// with the default learned little or nothing at learning rates from 0.0003 to 0.03.
-/// With the epsilon of [`Adam`]'s default (0.039) and a learning rate of 0.01, they did
-/// as well as `f64` networks with `RmsPropFloat`. In Q8.8, which has too few fractional
-/// bits for the squares, no epsilon that was tried helped.
-///
-/// ```
-/// use tinymind::{Q16_16, RmsProp};
-///
-/// let optimizer = RmsProp::new(
-///     Q16_16::from_raw(58_982), // decay 0.9
-///     Q16_16::from_raw(2_560),  // epsilon 0.039
-/// );
-/// # assert_eq!(optimizer.decay, RmsProp::<Q16_16>::default().decay);
-/// ```
+/// That epsilon is not the textbook 1e-8. Squares of small gradients round to zero in fixed
+/// point, and an epsilon of one LSB then lets a step grow far beyond the learning rate: `Q16_16`
+/// networks learned little or nothing with it. In Q8.8, which has too few fractional bits for the
+/// squares, no epsilon that was tried helped: use [`Sgd`](crate::Sgd) there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RmsProp<V> {
     /// Decay of the running mean of squared gradients.
@@ -149,18 +136,19 @@ impl<V> RmsProp<V> {
 }
 
 impl Default for RmsProp<crate::Q16_16> {
-    /// tinymind (C++)'s Q16.16 defaults: decay 58982/65536, epsilon 1/65536.
+    /// tinymind (C++)'s Q16.16 defaults: decay 58982/65536, epsilon 2560/65536
+    /// (0.039).
     fn default() -> Self {
         use crate::Q16_16;
-        Self::new(Q16_16::from_raw(58_982), Q16_16::from_raw(1))
+        Self::new(Q16_16::from_raw(58_982), Q16_16::from_raw(2_560))
     }
 }
 
 impl Default for RmsProp<crate::Q8_8> {
-    /// tinymind (C++)'s Q8.8 defaults: decay 230/256, epsilon 1/256.
+    /// tinymind (C++)'s Q8.8 defaults: decay 230/256, epsilon 160/256 (0.625).
     fn default() -> Self {
         use crate::Q8_8;
-        Self::new(Q8_8::from_raw(230), Q8_8::from_raw(1))
+        Self::new(Q8_8::from_raw(230), Q8_8::from_raw(160))
     }
 }
 
@@ -500,8 +488,8 @@ mod tests {
             (230, 253, 160)
         );
         let r = RmsProp::<Q16_16>::default();
-        assert_eq!((r.decay.raw(), r.epsilon.raw()), (58_982, 1));
+        assert_eq!((r.decay.raw(), r.epsilon.raw()), (58_982, 2_560));
         let r = RmsProp::<Q8_8>::default();
-        assert_eq!((r.decay.raw(), r.epsilon.raw()), (230, 1));
+        assert_eq!((r.decay.raw(), r.epsilon.raw()), (230, 160));
     }
 }
