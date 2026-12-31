@@ -172,7 +172,7 @@ A proof shows that the code does what its contract says. It does not show that t
 
 ## What the proofs do not say
 
-- **They are of version 0.9.0**, whose code is that of the commit [`4097fed6`](https://github.com/danmcleran/tinymind-rs/commit/4097fed6). They do not cover what changes after that, until the copy moves to a later version.
+- **They are of version 0.9.0**, whose code is that of the commit [`4097fed6`](https://github.com/danmcleran/tinymind-rs/commit/4097fed6). tinymind-rattle keeps them under the tag [`tinymind-rs-v0.9.0`](https://github.com/danmcleran/tinymind-rattle/tree/tinymind-rs-v0.9.0). They do not cover what changes after that, until the copy moves to a later version.
 - **They cover a copy**, compiled by Rattle for x86-64 Linux and not by rustc for your target. [How the copy differs](#how-the-copy-differs) has the numbers.
 - **A panic is ruled out only as far as a contract says so.** A contract on what a function returns does not by itself say that the function never panics. [When a panic is ruled out](#when-a-panic-is-ruled-out) has the numbers.
 - **Some contracts state only part of a result.**
