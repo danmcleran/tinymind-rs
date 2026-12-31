@@ -734,6 +734,12 @@ negates with `saturating_neg`; `fomo_to_pixels` multiplies in 64 bits. The
 Gaussian's out-of-range offsets and shifts and the reconstruction error's
 fields already gave the C++'s new results.
 
+**Least variance** (2026-12-31, tinymind #481, `6ea6bb5`): `freeze` raises each residual sum to
+`residual_count * 5461` (1/12 LSB^2) before the total. Found through a reader's comment on stuck
+sensors: a constant feature got weight 65535. Golden: 18 lines changed (run 8, a constant
+stream, and trainers with a feature that never moved); the vibration example is the same. The unit test
+`a_constant_feature_counts_as_varying_by_the_rounding` has the C++'s numbers.
+
 ## `examples/logmel_vibration.rs`, `examples/vibration_anomaly.rs` (+ `examples/common/{logmel,vibration}_driver.rs`)
 
 C++ source: `examples/logmel_vibration`, `examples/vibration_anomaly` (tinymind #296, #297)

@@ -130,6 +130,10 @@ break the API).
   the separate Rattle proofs cover now: also that every layer's `forward` and every
   training step of a network or head returns without a panic, under stated
   conditions.
+- **Different results:** `QKMeansAnomalyTrainer` counts every feature as varying by at least
+  1/12 of a squared int8 step while it learns, the variance of rounding to int8, as in
+  tinymind (C++) since its #481. A feature that had kept one value got the largest weight, and one
+  step in it could raise an alarm. Features that vary by more keep their relative weights.
 - **Different results:** the default epsilon of `RmsProp` in fixed point is now the one of
   `Adam`'s defaults (0.039 in Q16.16, 0.625 in Q8.8) instead of one LSB, as in tinymind (C++)
   since its #475. With the old value `Q16_16` networks learned little or nothing in our tests;
