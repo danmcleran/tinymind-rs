@@ -8,9 +8,9 @@
 use std::fmt::Write as _;
 
 use tinymind::int8::uncertainty::{
-    QAbstentionGate, QScoreHistogram, QStreamingQuantile, QTemporalScores, QTemporalUncertainty,
-    ScoreCount, UncertaintyValue, cosine_drift_q16, entropy_q16, jensen_shannon_q16, log2_q16,
-    margin_uncertainty, max_prob_uncertainty, sigmoid_q16,
+    Prediction, QAbstentionGate, QScoreHistogram, QStreamingQuantile, QTemporalScores,
+    QTemporalUncertainty, ScoreCount, UncertaintyValue, cosine_drift_q16, entropy_q16,
+    jensen_shannon_q16, log2_q16, margin_uncertainty, max_prob_uncertainty, sigmoid_q16,
 };
 
 struct Rng(u32);
@@ -94,8 +94,14 @@ fn scores<T: Value>(r: &mut Rng, out: &mut String, name: &str, trials: usize) {
         let n = r.draw(12) as usize;
         let mode = r.draw(3);
         let v: Vec<T> = (0..n).map(|_| value::<T>(r, mode)).collect();
-        let (m, pm) = margin_uncertainty(&v);
-        let (p, pp) = max_prob_uncertainty(&v);
+        let Prediction {
+            class: pm,
+            uncertainty: m,
+        } = margin_uncertainty(&v);
+        let Prediction {
+            class: pp,
+            uncertainty: p,
+        } = max_prob_uncertainty(&v);
         let mut h = Hash::new();
         for &x in &v {
             h.add(x.into() as u32);
@@ -481,7 +487,10 @@ fn tracker<const C: usize, const F: usize, T: Value>(
             1 => 0xFFFF_FFFE - r.draw(3),
             _ => u32::MAX,
         };
-        let (s, predicted) = tr.observe(
+        let Prediction {
+            class: predicted,
+            uncertainty: s,
+        } = tr.observe(
             &probs,
             with_features.then_some(&feats),
             (kind < 2).then_some(confidence),

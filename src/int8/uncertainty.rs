@@ -23,7 +23,8 @@
 //! and [`cosine_drift_q16`] are the integer pieces the temporal score is
 //! built from.
 //!
-//! Scores are unsigned and larger means less certain: `0..=255` for int8
+//! The functions that look at an output return a [`Prediction`]: the class and how unsure
+//! it is. Scores are unsigned and larger means less certain: `0..=255` for int8
 //! values (`u8`), `0..=65535` for int16 (`u16`). Rates and fractions are Q16
 //! (65536 = 1).
 //!
@@ -43,14 +44,14 @@
 //! // Clean calibration frames: logits with a clear winner.
 //! let mut histogram: QScoreHistogram = QScoreHistogram::new();
 //! for gap in 60i32..160 {
-//!     let (score, _) = margin_uncertainty(&[(gap - 128) as i8, -128, -128]);
-//!     histogram.add(score.into());
+//!     let frame = margin_uncertainty(&[(gap - 128) as i8, -128, -128]);
+//!     histogram.add(frame.uncertainty.into());
 //! }
 //! // Abstain on at most a tenth of clean frames.
 //! let mut gate = QAbstentionGate::new(histogram.conformal_threshold(6554), 6, 0).unwrap();
-//! let (score, predicted) = margin_uncertainty(&[10i8, 9, -100]);
-//! assert_eq!(predicted, 0);
-//! assert!(gate.abstain(score.into())); // a near tie: abstain
+//! let prediction = margin_uncertainty(&[10i8, 9, -100]);
+//! assert_eq!(prediction.class, 0);
+//! assert!(gate.abstain(prediction.uncertainty.into())); // a near tie: abstain
 //! ```
 
 /// The values a score is taken from: `i8` (scores `u8`) or `i16` (scores
@@ -102,15 +103,29 @@ impl UncertaintyValue for i16 {
     }
 }
 
+/// The class that a classifier's output names, and how unsure it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Prediction<U> {
+    /// The index of the first largest value.
+    pub class: usize,
+    /// The score, larger for a less certain output. From
+    /// [`QTemporalUncertainty::observe`] it is the four features that a score is made of.
+    pub uncertainty: U,
+}
+
 /// The logit-gap score and the predicted class: `SCORE_MAX` minus the gap between the two
 /// largest logits, so 0 when one logit is as far ahead of the rest as the storage allows
 /// and `SCORE_MAX` on a tie. The logits must share one grid, as a layer's outputs do. The
 /// class is the index of the first largest. With fewer than two logits there is no
 /// runner-up: the score is 0.
 #[doc(alias = "qMarginUncertainty")]
-pub fn margin_uncertainty<T: UncertaintyValue>(logits: &[T]) -> (T::Score, usize) {
+pub fn margin_uncertainty<T: UncertaintyValue>(logits: &[T]) -> Prediction<T::Score> {
+    let none = Prediction {
+        class: 0,
+        uncertainty: T::score(0),
+    };
     let Some((&first, rest)) = logits.split_first() else {
-        return (T::score(0), 0);
+        return none;
     };
     let mut best = first.widen();
     let mut second = -T::STORAGE_MAX - 1;
@@ -126,9 +141,12 @@ pub fn margin_uncertainty<T: UncertaintyValue>(logits: &[T]) -> (T::Score, usize
         }
     }
     if rest.is_empty() {
-        return (T::score(0), 0);
+        return none;
     }
-    (T::score(T::SCORE_MAX - (best - second)), best_index)
+    Prediction {
+        class: best_index,
+        uncertainty: T::score(T::SCORE_MAX - (best - second)),
+    }
 }
 
 /// The probability score and the predicted class: `STORAGE_MAX` minus the largest
@@ -136,9 +154,9 @@ pub fn margin_uncertainty<T: UncertaintyValue>(logits: &[T]) -> (T::Score, usize
 /// TFLite's int8 softmax grid (scale 1/256, zero point -128) the score is
 /// `255 - 256 p_max`; on its int16 grid (scale 1/32768, zero point 0)
 /// `32767 - 32768 p_max`, so the int16 score uses only `0..=32767`. The class is the index
-/// of the first largest. Empty input: `(0, 0)`.
+/// of the first largest. Empty input gives class 0 and score 0.
 #[doc(alias = "qMaxProbUncertainty")]
-pub fn max_prob_uncertainty<T: UncertaintyValue>(probabilities: &[T]) -> (T::Score, usize) {
+pub fn max_prob_uncertainty<T: UncertaintyValue>(probabilities: &[T]) -> Prediction<T::Score> {
     let mut best = -T::STORAGE_MAX - 1;
     let mut best_index = 0;
     for (i, &v) in probabilities.iter().enumerate() {
@@ -148,10 +166,15 @@ pub fn max_prob_uncertainty<T: UncertaintyValue>(probabilities: &[T]) -> (T::Sco
             best_index = i;
         }
     }
-    if probabilities.is_empty() {
-        return (T::score(0), 0);
+    let score = if probabilities.is_empty() {
+        0
+    } else {
+        T::STORAGE_MAX - best
+    };
+    Prediction {
+        class: best_index,
+        uncertainty: T::score(score),
     }
-    (T::score(T::STORAGE_MAX - best), best_index)
 }
 
 /// The count types of a [`QScoreHistogram`]: `u8`, `u16` or `u32`. Sealed.
@@ -717,7 +740,7 @@ impl<const C: usize, const F: usize, T: UncertaintyValue> QTemporalUncertainty<C
     /// history. `features` may be `None` (drift then counts 0).
     /// `confidence_q16`, when given, replaces `1 - p_max` as the confidence
     /// feature (clamped to 65536): pass a sharper single-frame score, such
-    /// as the logit margin `margin_uncertainty(logits).0 * 257` for int8
+    /// as the logit margin `margin_uncertainty(logits).uncertainty * 257` for int8
     /// logits; a softmax on the int8 grid saturates near `p_max = 1`. (The
     /// C++ takes `0xFFFFFFFF` to mean "none"; here that is `None`.)
     pub fn observe(
@@ -725,7 +748,7 @@ impl<const C: usize, const F: usize, T: UncertaintyValue> QTemporalUncertainty<C
         probabilities: &[T; C],
         features: Option<&[T; F]>,
         confidence_q16: Option<u32>,
-    ) -> (QTemporalScores, usize) {
+    ) -> Prediction<QTemporalScores> {
         let zero_point = held_zero_point(self.probability_zero_point);
         let mut best = probabilities.first().map_or(0, |v| v.widen());
         let mut best_index = 0;
@@ -805,7 +828,10 @@ impl<const C: usize, const F: usize, T: UncertaintyValue> QTemporalUncertainty<C
         if self.held < 4 {
             self.held += 1;
         }
-        (scores, best_index)
+        Prediction {
+            class: best_index,
+            uncertainty: scores,
+        }
     }
 
     /// The combiner's logit for a set of features, Q12, rounded half away
@@ -838,9 +864,13 @@ impl<const C: usize, const F: usize, T: UncertaintyValue> QTemporalUncertainty<C
         probabilities: &[T; C],
         features: Option<&[T; F]>,
         confidence_q16: Option<u32>,
-    ) -> (u8, usize) {
-        let (scores, predicted) = self.observe(probabilities, features, confidence_q16);
-        (self.score(&scores), predicted)
+    ) -> Prediction<u8> {
+        let Prediction { class, uncertainty } =
+            self.observe(probabilities, features, confidence_q16);
+        Prediction {
+            class,
+            uncertainty: self.score(&uncertainty),
+        }
     }
 
     /// The frames held, `0..=4`.

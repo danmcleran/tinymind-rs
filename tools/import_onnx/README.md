@@ -275,8 +275,8 @@ generator (whose checks, `plan_adaptation`, are in
 ### Uncertainty (`uncertainty=`)
 
 With `uncertainty=True` the module also has `model_uncertainty(&output) ->
-(score, class)`, as tinymind (C++)'s generator writes `modelUncertainty`:
-the predicted class and how unsure the prediction is, from
+Prediction`, as tinymind (C++)'s generator writes `modelUncertainty`:
+the predicted `class` and its `uncertainty`, from
 `tinymind::int8::uncertainty` (`max_prob_uncertainty` when the model ends in
 a softmax, `margin_uncertainty` otherwise; `u8` for int8 outputs, `u16` for
 16x8). A detection or ArgMax output, a per-cell softmax and an output of

@@ -3925,9 +3925,9 @@ def _uncertainty_lines(last, shape, wide: bool) -> list:
     flat = "output" + ".as_flattened()" * (len(shape) - 2)
     fn = "max_prob_uncertainty" if softmax_out else "margin_uncertainty"
     return ["/// Uncertainty of an output (`tinymind::int8::uncertainty`), larger is less",
-            f"/// certain, in [0, {score_max}]: {what}; and the index of",
-            "/// the largest output.",
-            f"pub fn model_uncertainty(output: &Output) -> ({score_t}, usize) {{",
+            f"/// certain, in [0, {score_max}]: {what}; and the class,",
+            "/// the index of the largest output.",
+            f"pub fn model_uncertainty(output: &Output) -> tinymind::int8::uncertainty::Prediction<{score_t}> {{",
             f"    tinymind::int8::uncertainty::{fn}({flat})",
             "}"]
 
@@ -5987,7 +5987,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     fomo>`, and its `FomoWorkspace`, as tinymind (C++)'s generator writes
     ModelFomoDecoder.
 
-    uncertainty: also write `model_uncertainty(&Output) -> (score, class)`,
+    uncertainty: also write `model_uncertainty(&Output) -> Prediction`,
     the output's uncertainty score from `tinymind::int8::uncertainty`
     (larger is less certain), as tinymind (C++)'s generator writes
     modelUncertainty: the largest probability turned around when the model

@@ -1524,8 +1524,8 @@ C++ source: `cpp/quncertainty.hpp` (tinymind #367, #368; v25.0)
 2026-12-10 at `8b13400`, step D of the v25.0 plan. Sealed
 `UncertaintyValue` (i8 -> u8 scores, i16 -> u16) and `ScoreCount` (u8, u16,
 u32). `margin_uncertainty` / `max_prob_uncertainty` take slices and return
-`(score, class)` (C++ out-parameter; empty or one-element input gives (0,
-0), as the C++ for n < 2 margin). `QScoreHistogram<BINS = 256, C = u16>`
+`Prediction { class, uncertainty }`, as `observe` and `update` do (C++ out-parameter; empty or one-element input gives 0 and
+0, as the C++ for n < 2 margin). `QScoreHistogram<BINS = 256, C = u16>`
 (const assert 2..=65536 bins; counts saturate; `conformal_threshold(alpha)`
 = k-th smallest with k = ceil((n + 1)(1 - alpha))), `QStreamingQuantile`
 and `QAbstentionGate` (`init` -> bool as the C++; fields private, getters).

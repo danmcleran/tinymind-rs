@@ -64,7 +64,7 @@ These flags change the module. All but the first three are the ONNX importer's t
 | `--no-overlap` | Every layer's output stays apart from its input in the arena. By default a convolution or pool may write over an input that nothing reads later ("One planned arena") |
 | `--overlap-all` | Depthwise and pointwise layers may do so too, in bands of `--overlap-band-rows N` output rows |
 | `--row-stream [N]` | The first `N` layers, or as many as give the smallest arena, run as one stage whose inner activations live only in windows of rows. The importer prints the stage and its windows |
-| `--uncertainty` | Adds `model_uncertainty(&output) -> (score, class)` ("Uncertainty") |
+| `--uncertainty` | Adds `model_uncertainty(&output) -> Prediction` ("Uncertainty") |
 | `--fomo N` | Adds `FomoDecoder`, which finds at most `N` objects in a per-cell class map |
 | `--reconstruction` | For an autoencoder: adds `model_reconstruction_error(&input, &output)` ("Reconstruction error") |
 

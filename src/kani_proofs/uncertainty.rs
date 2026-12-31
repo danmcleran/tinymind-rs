@@ -1,5 +1,5 @@
 use crate::int8::uncertainty::{
-    QAbstentionGate, QScoreHistogram, QStreamingQuantile, log2_q16, margin_uncertainty,
+    Prediction, QAbstentionGate, QScoreHistogram, QStreamingQuantile, log2_q16, margin_uncertainty,
     max_prob_uncertainty, sigmoid_q16,
 };
 
@@ -12,8 +12,14 @@ fn scores_follow_their_definitions() {
     let values: [i8; 4] = kani::any();
     let n: usize = kani::any_where(|&n: &usize| n <= 4);
     let v = &values[..n];
-    let (m, pm) = margin_uncertainty(v);
-    let (p, pp) = max_prob_uncertainty(v);
+    let Prediction {
+        class: pm,
+        uncertainty: m,
+    } = margin_uncertainty(v);
+    let Prediction {
+        class: pp,
+        uncertainty: p,
+    } = max_prob_uncertainty(v);
     assert_eq!(pm, pp);
     if n == 0 {
         assert!(m == 0 && p == 0 && pm == 0);
