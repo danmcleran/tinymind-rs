@@ -64,7 +64,7 @@ fn palette_dense_never_panics() {
         requantizers: &requantizers,
     };
     let x: [i8; 3] = kani::any();
-    let _ = dense.forward(&x);
+    dense.forward(&x, &mut [0; 2]);
 }
 
 /// Nor does the convolution.

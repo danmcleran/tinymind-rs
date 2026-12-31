@@ -61,10 +61,10 @@ fn dense<const IN: usize, const OUT: usize, R: LayerRequantizer>(
     input_zero_point: i16,
     requantizers: &[R],
     requantizer: impl Fn(usize) -> Option<R>,
-) -> [i16; OUT] {
+    output: &mut [i16; OUT],
+) {
     let zp = i32::from(input_zero_point);
-    let mut out = [0i16; OUT];
-    for (o, (y, w)) in out.iter_mut().zip(weights).enumerate() {
+    for (o, (y, w)) in output.iter_mut().zip(weights).enumerate() {
         let bias = bias_of(biases, o);
         if let Some(rq) = requantizer(o) {
             *y = if IN <= SUM32_TERMS {
@@ -75,9 +75,8 @@ fn dense<const IN: usize, const OUT: usize, R: LayerRequantizer>(
         }
     }
     if let Some(biases) = biases {
-        R::settle(&mut out, biases, requantizers);
+        R::settle(output, biases, requantizers);
     }
-    out
 }
 
 /// 16x8 dense layer, one requantizer for every output (C++ `QDense` with
@@ -90,7 +89,9 @@ fn dense<const IN: usize, const OUT: usize, R: LayerRequantizer>(
 /// const RQ: Requantizer = Requantizer { multiplier: 1 << 30, shift: 0, zero_point: 0, qmin: -32768, qmax: 32767 };
 /// let dense: QDense<'_, 2, 1> =
 ///     QDense { weights: &WEIGHTS, biases: Some(&[100]), input_zero_point: 0, requantizer: RQ };
-/// assert_eq!(dense.forward(&[1000, -500]), [2050]); // (100 + 3000 + 1000) / 2
+/// let mut output = [0; 1];
+/// dense.forward(&[1000, -500], &mut output);
+/// assert_eq!(output, [2050]); // (100 + 3000 + 1000) / 2
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct QDense<'a, const IN: usize, const OUT: usize, R: LayerRequantizer = Requantizer> {
@@ -106,7 +107,7 @@ pub struct QDense<'a, const IN: usize, const OUT: usize, R: LayerRequantizer = R
 
 impl<const IN: usize, const OUT: usize, R: LayerRequantizer> QDense<'_, IN, OUT, R> {
     /// One forward pass.
-    pub fn forward(&self, input: &[i16; IN]) -> [i16; OUT] {
+    pub fn forward(&self, input: &[i16; IN], output: &mut [i16; OUT]) {
         dense(
             input,
             self.weights,
@@ -114,7 +115,8 @@ impl<const IN: usize, const OUT: usize, R: LayerRequantizer> QDense<'_, IN, OUT,
             self.input_zero_point,
             core::slice::from_ref(&self.requantizer),
             |_| Some(self.requantizer),
-        )
+            output,
+        );
     }
 }
 
@@ -139,7 +141,7 @@ pub struct QDensePerChannel<
 
 impl<const IN: usize, const OUT: usize, R: LayerRequantizer> QDensePerChannel<'_, IN, OUT, R> {
     /// One forward pass.
-    pub fn forward(&self, input: &[i16; IN]) -> [i16; OUT] {
+    pub fn forward(&self, input: &[i16; IN], output: &mut [i16; OUT]) {
         dense(
             input,
             self.weights,
@@ -147,6 +149,7 @@ impl<const IN: usize, const OUT: usize, R: LayerRequantizer> QDensePerChannel<'_
             self.input_zero_point,
             self.requantizers,
             |o| self.requantizers.get(o).copied(),
-        )
+            output,
+        );
     }
 }

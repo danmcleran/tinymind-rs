@@ -451,10 +451,13 @@ pub fn forward(input: &Input) -> Output {
     AVGPOOL4.forward(&b1, &mut b2);
     ADD5.forward(&b1, &b2, &mut b0);
     AVGPOOL6.forward(&b0, &mut b2);
+    let mut v7 = [0i8; 4];
     FC7.forward(
         b2.as_flattened()
             .as_flattened()
             .first_chunk::<6>()
             .expect("6 values"),
-    )
+        &mut v7,
+    );
+    v7
 }

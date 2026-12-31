@@ -1258,10 +1258,10 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
             out.append(f"    requantizer: Requantizer {{ multiplier: {m}, shift: {s}, zero_point: {zp}, qmin: {qmin}, qmax: {qmax} }},")
             out.append("};")
             out.append("")
+            body.append(f"    let mut {nvar} = [0i8; {o}];")
+            body.append(f"    {ident}.forward({arg}, &mut {nvar});")
             if extra is not None:
-                body.append(f"    let {nvar} = {ident}.forward({arg}).map(|v| qrelu(v, {_ident(extra.name)}_ZERO_POINT));")
-            else:
-                body.append(f"    let {nvar} = {ident}.forward({arg});")
+                body.append(f"    let {nvar} = {nvar}.map(|v| qrelu(v, {_ident(extra.name)}_ZERO_POINT));")
             current = target
         elif kind == "conv":
             target = extra.name if extra is not None else layer.name
@@ -1349,7 +1349,8 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
                        f"in the same grid.")
             out.append(f"pub static {ident}: QGlobalAvgPool2D = QGlobalAvgPool2D {{ qmin: -128, qmax: 127 }};")
             out.append("")
-            body.append(f"    let {nvar} = {ident}.forward({arg});")
+            body.append(f"    let mut {nvar} = [0i8; {st['out'][1]}];")
+            body.append(f"    {ident}.forward({arg}, &mut {nvar});")
             current = layer.name
         elif kind == "flatten":
             body.append(f"    // `{layer.name}`: flatten `{current}` ({describe(st['in'])}) in NHWC order.")
@@ -1366,7 +1367,8 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
             out.append(f"pub static {ident}: QSoftmax = QSoftmax {{ input_multiplier: {m}, "
                        f"input_left_shift: {ls}, diff_min: {dmin} }};")
             out.append("")
-            body.append(f"    let {nvar} = {ident}.forward(&{var});")
+            body.append(f"    let mut {nvar} = [0i8; {st['out'][1]}];")
+            body.append(f"    {ident}.forward(&{var}, &mut {nvar});")
             current = layer.name
         else:
             in_scale, in_zp = ranges[current]

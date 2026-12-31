@@ -117,7 +117,7 @@ impl QSoftmax {
     /// Softmax over one row of `N` int8 logits in the input tensor's grid. `N`
     /// must be in `1..512` (a compile error otherwise), as in TFLite: the sum
     /// of the exponentials must fit its Q12.19 accumulator.
-    pub fn forward<const N: usize>(&self, input: &[i8; N]) -> [i8; N] {
+    pub fn forward<const N: usize>(&self, input: &[i8; N], output: &mut [i8; N]) {
         const { assert!(N > 0 && N < 512, "QSoftmax needs 1 to 511 logits per row") };
         const ACCUMULATION_INTEGER_BITS: i32 = 12;
 
@@ -162,18 +162,18 @@ impl QSoftmax {
         let shifted_scale = one_over_one_plus_x(shifted_sum_minus_one);
         let exponent = (ACCUMULATION_INTEGER_BITS - headroom_plus_one as i32) + 31 - 8;
 
-        let mut output = [-128i8; N];
         for (out, &x) in output.iter_mut().zip(input) {
             let diff = i32::from(x) - max;
-            if diff >= diff_min {
+            *out = if diff >= diff_min {
                 // exponent >= 3, so the rounded value is within +-2^28.
                 let q = rounding_divide_by_pot(
                     saturating_rounding_doubling_high_mul(shifted_scale, exp_of(diff)),
                     exponent,
                 ) - 128;
-                *out = q.clamp(-128, 127) as i8;
-            }
+                q.clamp(-128, 127) as i8
+            } else {
+                -128
+            };
         }
-        output
     }
 }

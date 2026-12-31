@@ -121,5 +121,9 @@ static OUTPUT: QDensePerChannel<'static, 32, 10> = QDensePerChannel {
 
 /// Run the network.
 pub fn forward(input: &Input) -> Output {
-    OUTPUT.forward(&HIDDEN.forward(input))
+    let mut hidden = [0; 32];
+    HIDDEN.forward(input, &mut hidden);
+    let mut output = [0; 10];
+    OUTPUT.forward(&hidden, &mut output);
+    output
 }

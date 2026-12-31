@@ -515,7 +515,7 @@ fn dense_never_panics() {
         },
     };
     let input: [i8; 3] = kani::any();
-    let _ = layer.forward(&input);
+    layer.forward(&input, &mut [0; 2]);
 }
 
 /// The per-channel dense layer never panics either.
@@ -546,7 +546,7 @@ fn dense_per_channel_never_panics() {
         requantizers: &requantizers,
     };
     let input: [i8; 3] = kani::any();
-    let _ = layer.forward(&input);
+    layer.forward(&input, &mut [0; 2]);
 }
 
 /// Four rows at a time give the four rows' dot products.
@@ -589,7 +589,7 @@ fn softmax_never_panics() {
         diff_min: kani::any(),
     };
     let input: [i8; 2] = kani::any();
-    let _ = softmax.forward(&input);
+    softmax.forward(&input, &mut [0; 2]);
 }
 
 #[kani::proof]

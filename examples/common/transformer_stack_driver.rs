@@ -333,7 +333,7 @@ impl<'a> QBlock<'a> {
         self.ln2.forward(&skip1, &mut ln2);
         let mut ff1 = [[0i8; F]; S];
         for (row, o) in ln2.iter().zip(ff1.iter_mut()) {
-            *o = self.ff1.forward(row);
+            self.ff1.forward(row, o);
         }
         let zp = self.ff1.requantizer.zero_point;
         for v in ff1.iter_mut().flatten() {
@@ -341,7 +341,7 @@ impl<'a> QBlock<'a> {
         }
         let mut ff2 = [[0i8; E]; S];
         for (row, o) in ff1.iter().zip(ff2.iter_mut()) {
-            *o = self.ff2.forward(row);
+            self.ff2.forward(row, o);
         }
         self.add2.forward(&skip1, &ff2, output);
     }

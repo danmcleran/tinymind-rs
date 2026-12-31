@@ -26,6 +26,13 @@ use tinymind::int8::{
     palette_packed_bytes, unpack_int4,
 };
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 /// A shift byte outside the contract: -128..=127, and both `i32` extremes.
 fn wide_shift(s: u8) -> i32 {
     match s {
@@ -467,7 +474,7 @@ macro_rules! dense4 {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            emit(d, &layer.forward(&x));
+            emit(d, &output(|y| layer.forward(&x, y)));
         }
     };
 }
@@ -626,7 +633,7 @@ macro_rules! pdense {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            emit(d, &layer.forward(&x));
+            emit(d, &output(|y| layer.forward(&x, y)));
         }
     };
 }

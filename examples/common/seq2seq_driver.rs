@@ -350,11 +350,12 @@ impl Ffn<'_> {
         let zp = self.ff1.requantizer.zero_point;
         let mut out = [[0i8; E]; S];
         for (x, o) in input.iter().zip(out.iter_mut()) {
-            let mut mid = self.ff1.forward(x);
+            let mut mid = [0i8; F];
+            self.ff1.forward(x, &mut mid);
             for v in &mut mid {
                 *v = qrelu(*v, zp);
             }
-            *o = self.ff2.forward(&mid);
+            self.ff2.forward(&mid, o);
         }
         out
     }

@@ -78,7 +78,8 @@ fn run_cnn(out: &mut dyn Write) -> io::Result<()> {
         cnn::BN2.forward(&p1, &mut a2);
         let mut a3 = [[[0i8; 8]; 6]; 6];
         cnn::CONV3.forward(&a2, &mut a3);
-        let g = cnn::GAP.forward(&a3);
+        let mut g = [0i8; 8];
+        cnn::GAP.forward(&a3, &mut g);
         let mut h = 0x811C_9DC5;
         h = fnv(h, a1.iter().flatten().flatten());
         h = fnv(h, p1.iter().flatten().flatten());
@@ -121,10 +122,11 @@ fn run_cnn_flat(out: &mut dyn Write) -> io::Result<()> {
         for (o, &v) in flat.iter_mut().zip(p1.iter().flatten().flatten()) {
             *o = v;
         }
-        let h1 = cnn_flat::FC1
-            .forward(&flat)
-            .map(|v| qrelu(v, cnn_flat::RELU2_ZERO_POINT));
-        let lg = cnn_flat::FC2.forward(&h1);
+        let mut h1 = [0i8; 6];
+        cnn_flat::FC1.forward(&flat, &mut h1);
+        let h1 = h1.map(|v| qrelu(v, cnn_flat::RELU2_ZERO_POINT));
+        let mut lg = [0i8; 2];
+        cnn_flat::FC2.forward(&h1, &mut lg);
         let mut h = 0x811C_9DC5;
         h = fnv(h, a1.iter().flatten().flatten());
         h = fnv(h, p1.iter().flatten().flatten());
@@ -167,9 +169,9 @@ fn run_cnn_elu(out: &mut dyn Write) -> io::Result<()> {
         for (o, &v) in flat.iter_mut().zip(a2.iter().flatten().flatten()) {
             *o = apply_lut(v, &cnn_elu::ELU2_LUT);
         }
-        let h1 = cnn_elu::FC1
-            .forward(&flat)
-            .map(|v| apply_lut(v, &cnn_elu::ELU3_LUT));
+        let mut h1 = [0i8; 5];
+        cnn_elu::FC1.forward(&flat, &mut h1);
+        let h1 = h1.map(|v| apply_lut(v, &cnn_elu::ELU3_LUT));
         let mut h = 0x811C_9DC5;
         h = fnv(h, a1.iter().flatten().flatten());
         h = fnv(h, p1.iter().flatten().flatten());

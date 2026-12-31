@@ -194,7 +194,11 @@ pub fn forward(input: &Input) -> [i8; NUM_OUTPUTS] {
     BN2.forward(&x2, &mut x4);
     let mut x6 = [[[0i8; 8]; 6]; 6];
     CONV3.forward(&x4, &mut x6);
-    let x8 = GAP.forward(&x6);
-    let x9 = FC1.forward(&x8);
-    PROBS.forward(&x9)
+    let mut x8 = [0i8; 8];
+    GAP.forward(&x6, &mut x8);
+    let mut x10 = [0i8; 3];
+    FC1.forward(&x8, &mut x10);
+    let mut x12 = [0i8; 3];
+    PROBS.forward(&x10, &mut x12);
+    x12
 }

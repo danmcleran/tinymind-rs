@@ -69,6 +69,13 @@ impl Lcg {
     }
 }
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 /// `sum` held at the ends of `i32`, and whether it had to be.
 fn held(sum: i64) -> (i32, bool) {
     let v = sum.clamp(i32::MIN.into(), i32::MAX.into());
@@ -237,13 +244,15 @@ fn check_pointwise<const C: usize, const F: usize, const H: usize, const W: usiz
         .forward(&input, &mut got);
         assert_eq!(got, want, "QPointwiseConv2DPerChannel");
         if H * W == 1 {
-            let got = QDensePerChannel {
-                weights: &rows,
-                biases: Some(&biases),
-                input_zero_point: zp,
-                requantizers: &rqs,
-            }
-            .forward(&input[0][0]);
+            let got = output(|y| {
+                QDensePerChannel {
+                    weights: &rows,
+                    biases: Some(&biases),
+                    input_zero_point: zp,
+                    requantizers: &rqs,
+                }
+                .forward(&input[0][0], y)
+            });
             assert_eq!(got, want[0][0], "QDensePerChannel");
         }
         let rqs = [rqs[0]; F];
@@ -257,13 +266,15 @@ fn check_pointwise<const C: usize, const F: usize, const H: usize, const W: usiz
         .forward(&input, &mut got);
         assert_eq!(got, want, "QPointwiseConv2D");
         if H * W == 1 {
-            let got = QDense {
-                weights: &rows,
-                biases: Some(&biases),
-                input_zero_point: zp,
-                requantizer: rqs[0],
-            }
-            .forward(&input[0][0]);
+            let got = output(|y| {
+                QDense {
+                    weights: &rows,
+                    biases: Some(&biases),
+                    input_zero_point: zp,
+                    requantizer: rqs[0],
+                }
+                .forward(&input[0][0], y)
+            });
             assert_eq!(got, want[0][0], "QDense");
         }
     }
@@ -414,28 +425,34 @@ fn palettized_and_int4() {
             }
             let dense: [[i8; C]; F] =
                 core::array::from_fn(|f| core::array::from_fn(|c| flat[f * C + c]));
-            let want = QDensePerChannel {
-                weights: &dense,
-                biases: Some(&biases),
-                input_zero_point: zp,
-                requantizers: &rqs,
-            }
-            .forward(&row);
-            let got = QDensePalettized {
-                weights: table(&palette, &values),
-                biases: Some(&biases),
-                input_zero_point: zp,
-                requantizers: &rqs,
-            }
-            .forward(&row);
+            let want = output(|y| {
+                QDensePerChannel {
+                    weights: &dense,
+                    biases: Some(&biases),
+                    input_zero_point: zp,
+                    requantizers: &rqs,
+                }
+                .forward(&row, y)
+            });
+            let got = output(|y| {
+                QDensePalettized {
+                    weights: table(&palette, &values),
+                    biases: Some(&biases),
+                    input_zero_point: zp,
+                    requantizers: &rqs,
+                }
+                .forward(&row, y)
+            });
             assert_eq!(got, want, "QDensePalettized");
-            let got = QDenseInt4 {
-                weights: &int4,
-                biases: Some(&biases),
-                input_zero_point: zp,
-                requantizers: &rqs,
-            }
-            .forward(&row);
+            let got = output(|y| {
+                QDenseInt4 {
+                    weights: &int4,
+                    biases: Some(&biases),
+                    input_zero_point: zp,
+                    requantizers: &rqs,
+                }
+                .forward(&row, y)
+            });
             assert_eq!(got, want, "QDenseInt4");
 
             // A 3 x 1 kernel, padded.
@@ -1150,7 +1167,7 @@ fn int16_layers() {
             input_zero_point: 0,
             requantizer: RQ,
         };
-        assert_eq!(dense.forward(&[x; 4]), [want]);
+        assert_eq!(output(|y| dense.forward(&[x; 4], y)), [want]);
         let biases = [bias];
         let dense = int16x8::QDensePerChannel {
             weights: &[[127i8; 4]; 1],
@@ -1158,7 +1175,7 @@ fn int16_layers() {
             input_zero_point: 0,
             requantizers: &[RQ],
         };
-        assert_eq!(dense.forward(&[x; 4]), [want]);
+        assert_eq!(output(|y| dense.forward(&[x; 4], y)), [want]);
         // Two filters over two pixels, an odd third, with and without a zero
         // point (the two kernels), and a window too large for an i32.
         for zp in [0i16, 5] {
@@ -1214,14 +1231,14 @@ fn int16_layers() {
         input_zero_point: 0,
         requantizer: RQ,
     };
-    assert_eq!(dense.forward(&[32767; 4]), [1, 32767]);
+    assert_eq!(output(|y| dense.forward(&[32767; 4], y)), [1, 32767]);
     let dense = int16x8::QDensePerChannel {
         weights: &[[127i8; 4]; 2],
         biases: Some(&biases),
         input_zero_point: 0,
         requantizers: &[RQ, low],
     };
-    assert_eq!(dense.forward(&[32767; 4]), [1, 99]);
+    assert_eq!(output(|y| dense.forward(&[32767; 4], y)), [1, 99]);
     let conv = int16x8::QConv2D::<2, 1, 1, 2> {
         weights: &[[[[127i8; 2]; 1]; 1]; 2],
         biases: Some(&biases),
@@ -1321,7 +1338,7 @@ fn softmax_shifts() {
             diff_min: -255,
         };
         // 64 and 128 below the largest: shifted, both would wrap to 0.
-        let y = softmax.forward(&[100i8, 36, -28, -128]);
+        let y = output(|y| softmax.forward(&[100i8, 36, -28, -128], y));
         assert_eq!(y[0], 127, "{shift}");
         if shift > 26 {
             assert_eq!(y, [127, -128, -128, -128], "{shift}");
@@ -1338,7 +1355,7 @@ fn softmax_radius_above_zero() {
             input_left_shift: 20,
             diff_min,
         };
-        let y = softmax.forward(&[-128i8, 126, 127, 127]);
+        let y = output(|y| softmax.forward(&[-128i8, 126, 127, 127], y));
         assert_eq!(y, [-128, -128, 0, 0], "{diff_min}");
     }
 }
@@ -1353,7 +1370,7 @@ fn softmax_negative_multipliers() {
                 input_left_shift,
                 diff_min: -1,
             };
-            let y = softmax.forward(&[126i8, 126, 127, 127]);
+            let y = output(|y| softmax.forward(&[126i8, 126, 127, 127], y));
             assert_eq!(y, [-64; 4], "{input_multiplier} {input_left_shift}");
         }
         for input_shift in [i32::MIN, -31, -16, 0, 8, 31, i32::MAX] {
@@ -1506,14 +1523,18 @@ fn int16_layers_with_i32_sums() {
             input_zero_point: zp,
             requantizer: RQS[0],
         };
-        assert_eq!(dense.forward(&flat), one, "dense {N}");
+        assert_eq!(output(|y| dense.forward(&flat, y)), one, "dense {N}");
         let dense = QDensePerChannel {
             weights: &w,
             biases,
             input_zero_point: zp,
             requantizers: &RQS,
         };
-        assert_eq!(dense.forward(&flat), each, "dense per channel {N}");
+        assert_eq!(
+            output(|y| dense.forward(&flat, y)),
+            each,
+            "dense per channel {N}"
+        );
         let grid: [[[i8; KW]; KH]; 2] =
             w.map(|w| core::array::from_fn(|r| core::array::from_fn(|c| w[r * KW + c])));
         let input: [[[i16; 1]; KW]; KH] =

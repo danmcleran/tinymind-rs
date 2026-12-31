@@ -199,7 +199,7 @@ subset_nodes={SUBSET}"
         let _ = writeln!(
             out,
             "ram_matches={}",
-            u32::from(ram.forward(&gq) == gbdt::forward(&gq))
+            u32::from(ram.scores(&gq) == gbdt::forward(&gq))
         );
         report(
             out,

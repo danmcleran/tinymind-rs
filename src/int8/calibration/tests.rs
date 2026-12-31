@@ -5,6 +5,13 @@ use crate::int8::Requantizer;
 /// Scales that no grid can have.
 const UNUSABLE: [f32; 5] = [0.0, -0.5, f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
 
+/// What `run` writes into an array of zeros.
+fn written<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 /// Every builder, with 0.5 for each scale but the one numbered `bad`: whether
 /// it gave a result. The order is that of the list in `unusable_scales_are_refused`.
 fn accepted(builder: usize, bad: usize, value: f32) -> bool {
@@ -80,7 +87,7 @@ fn largest_dense_error<const IN: usize, const OUT: usize>(
     let mut worst = 0.0f64;
     for step in 0..=255usize {
         let x: [i8; IN] = core::array::from_fn(|i| ((step * (i + 1)) % 256) as u8 as i8);
-        let y = params.layer().forward(&x);
+        let y = written(|y| params.layer().forward(&x, y));
         for o in 0..OUT {
             let real: f64 = (0..IN)
                 .map(|i| f64::from(weights[i][o]) * f64::from(dequantize(x[i], input.0, input.1)))
@@ -146,9 +153,10 @@ fn a_tanh_layer_becomes_a_dense_layer_and_a_table() {
     let table = build_tanh_lut(sums.0, sums.1, output.0, output.1).unwrap();
 
     for x in inputs() {
-        let q = int8
-            .layer()
-            .forward(&x.map(|v| quantize(v, input.0, input.1, -128, 127)));
+        let q = written(|y| {
+            int8.layer()
+                .forward(&x.map(|v| quantize(v, input.0, input.1, -128, 127)), y)
+        });
         for (q, sum) in q.into_iter().zip(layer.pre_activations(&x)) {
             let y = dequantize(crate::int8::apply_lut(q, &table), output.0, output.1);
             assert!((y - sum.tanh()).abs() < 0.03, "{x:?}: {y} for tanh {sum}");

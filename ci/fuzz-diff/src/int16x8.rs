@@ -27,6 +27,13 @@ use tinymind::int16x8::{
     apply_lut, sigmoid_int16, tanh_int16,
 };
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 fn emit_u32(d: &mut Digest, v: u32) {
     d.bytes(&v.to_le_bytes());
 }
@@ -196,7 +203,7 @@ macro_rules! dense {
             let mut x = [0i16; $in];
             r.fill_i16(&mut x);
             let layer: $ty = <$ty>::new_for_fuzz(&weights, use_biases.then_some(&b), zp, dense!(@rq $field, rqs));
-            emit16(d, &layer.forward(&x));
+            emit16(d, &output(|y| layer.forward(&x, y)));
         }
     };
     (@rq requantizer, $rqs:ident) => {
@@ -325,7 +332,10 @@ macro_rules! global_avg_pool {
             let qmax = r.i16();
             let mut x = [[[0i16; $c]; $w]; $h];
             r.fill_i16(x.as_flattened_mut().as_flattened_mut());
-            emit16(d, &QGlobalAvgPool2D { qmin, qmax }.forward(&x));
+            emit16(
+                d,
+                &output(|y| QGlobalAvgPool2D { qmin, qmax }.forward(&x, y)),
+            );
         }
     };
 }
@@ -468,7 +478,7 @@ fn softmax8<const N: usize>(r: &mut Reader, _: Mode, d: &mut Digest) {
     };
     let mut x = [0i8; N];
     r.fill(&mut x);
-    emit8(d, &softmax.forward(&x));
+    emit8(d, &output(|y| softmax.forward(&x, y)));
 }
 
 const MAX_FRAMES: usize = 8;

@@ -228,6 +228,13 @@ impl Hash {
     }
 }
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 fn nested<const A: usize, const B: usize, const C: usize, T: Copy + Default>(
     mut f: impl FnMut() -> T,
 ) -> [[[T; C]; B]; A] {
@@ -274,7 +281,7 @@ fn dense<const IN: usize, const OUT: usize>(out: &mut impl Write, rng: &mut Lcg,
             input_zero_point: zp,
             requantizer: if t == 1 { rng.fine_rq() } else { rng.rq() },
         };
-        h.add_all(&layer.forward(&x));
+        h.add_all(&output(|y| layer.forward(&x, y)));
     }
     writeln!(out, "dense {name} 0x{:08X}", h.0).unwrap();
 }
@@ -559,7 +566,7 @@ fn dense32<const IN: usize, const OUT: usize>(out: &mut impl Write, rng: &mut Lc
                 input_zero_point: zp,
                 requantizer: rqs[0],
             };
-            layer.forward(&x)
+            output(|y| layer.forward(&x, y))
         } else {
             let layer: acc32::QDensePerChannel<'_, IN, OUT> = acc32::QDensePerChannel {
                 weights: &w,
@@ -567,7 +574,7 @@ fn dense32<const IN: usize, const OUT: usize>(out: &mut impl Write, rng: &mut Lc
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            layer.forward(&x)
+            output(|y| layer.forward(&x, y))
         };
         h.add_all(&y);
     }
@@ -726,7 +733,7 @@ fn global_avg_pool<const H: usize, const W: usize, const C: usize>(
     for t in 0..3 {
         let x = nested::<H, W, C, i16>(|| rng.i16());
         let (qmin, qmax) = pool_range(t);
-        h.add_all(&QGlobalAvgPool2D { qmin, qmax }.forward(&x));
+        h.add_all(&output(|y| QGlobalAvgPool2D { qmin, qmax }.forward(&x, y)));
     }
     writeln!(out, "globalavgpool {name} 0x{:08X}", h.0).unwrap();
 }

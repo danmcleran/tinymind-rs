@@ -286,7 +286,10 @@ pub fn forward(input: &Input) -> [i8; NUM_OUTPUTS] {
     for (out, &v) in x8.iter_mut().zip(x7.iter().flatten().flatten()) {
         *out = v;
     }
-    let x13 = FC1.forward(&x8);
-    let x14 = x13.map(|v| apply_lut(v, &ELU3_LUT));
-    FC2.forward(&x14)
+    let mut x13 = [0i8; 5];
+    FC1.forward(&x8, &mut x13);
+    let x15 = x13.map(|v| apply_lut(v, &ELU3_LUT));
+    let mut x16 = [0i8; 3];
+    FC2.forward(&x15, &mut x16);
+    x16
 }

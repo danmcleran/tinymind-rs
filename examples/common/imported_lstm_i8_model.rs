@@ -225,9 +225,12 @@ pub static OUT_LUT: [i8; LUT_SIZE] = [
 
 /// The network after `LSTM1` on one of its hidden states (int8, `LSTM1` grid).
 pub fn head(input: &[i8; LSTM1_HIDDEN]) -> [i8; NUM_OUTPUTS] {
-    let x0 = FC1.forward(input).map(|v| qrelu(v, RELU1_ZERO_POINT));
-    let x1 = FC2.forward(&x0);
-    x1.map(|v| apply_lut(v, &OUT_LUT))
+    let mut x0 = [0i8; 6];
+    FC1.forward(input, &mut x0);
+    let x0 = x0.map(|v| qrelu(v, RELU1_ZERO_POINT));
+    let mut x3 = [0i8; 1];
+    FC2.forward(&x0, &mut x3);
+    x3.map(|v| apply_lut(v, &OUT_LUT))
 }
 
 /// Run the network on an int8 sequence in the `INPUT` grid, from zero state.

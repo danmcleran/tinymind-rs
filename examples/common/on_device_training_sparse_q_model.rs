@@ -1175,7 +1175,7 @@ pub fn forward_with_hook<H: Hook>(
     }
     hook.after(5, &arena[0..256]);
     hook.before(6);
-    *output = fc6_layer(params).forward(view1::<_, 256>(&arena[0..256]));
+    fc6_layer(params).forward(view1::<_, 256>(&arena[0..256]), output);
     hook.after(6, &output[..]);
     out
 }
@@ -1224,7 +1224,7 @@ pub fn forward_layer(
             pw5_layer(params).forward(view::<_, 4, 4, 8>(&hi[0..128]), view_mut::<_, 4, 4, 16>(y));
         }
         6 => {
-            *output = fc6_layer(params).forward(view1::<_, 256>(&arena[0..256]));
+            fc6_layer(params).forward(view1::<_, 256>(&arena[0..256]), output);
         }
         _ => {}
     }

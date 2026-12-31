@@ -38,7 +38,7 @@ fn avg_pool16_never_panics() {
     let mut output = [[[0i16; 1]; 2]; 2];
     QAvgPool2D::<1, 1> { qmin, qmax }.forward(&input, &mut output);
     QAvgPool2D::<2, 2, 1, 1, 1, 0, 0, 1> { qmin, qmax }.forward(&input, &mut output);
-    let _ = QGlobalAvgPool2D { qmin, qmax }.forward(&input);
+    QGlobalAvgPool2D { qmin, qmax }.forward(&input, &mut [0; 1]);
 }
 
 fn any_requantizer32() -> Requantizer32 {
@@ -95,7 +95,7 @@ fn acc32_layers_never_panic() {
         input_zero_point: kani::any(),
         requantizer: any_requantizer32(),
     };
-    let _ = dense.forward(&kani::any());
+    dense.forward(&kani::any(), &mut [0; 1]);
     let cw: [[[[i8; 1]; 2]; 2]; 1] = kani::any();
     let rqs = [any_requantizer32()];
     let conv: acc32::QConv2DPerChannel<'_, 1, 2, 2, 1, 2, 1, 1, 0, 0, 1> =
@@ -250,7 +250,7 @@ fn dense16_never_panics() {
         input_zero_point: kani::any(),
         requantizer: any_requantizer(),
     };
-    layer.forward(&kani::any());
+    layer.forward(&kani::any(), &mut [0; 1]);
 }
 
 /// A 2x2 kernel over a 2x2 input, padded so that windows reach into the

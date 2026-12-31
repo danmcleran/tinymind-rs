@@ -25,7 +25,9 @@ use super::Requantizer32;
 ///     Requantizer32 { multiplier: 1 << 30, shift: 0, zero_point: 0, qmin: -32768, qmax: 32767 };
 /// let dense: QDense<'_, 2, 1> =
 ///     QDense { weights: &WEIGHTS, biases: Some(&[100]), input_zero_point: 0, requantizer: RQ };
-/// assert_eq!(dense.forward(&[1000, -500]), [2050]); // (100 + 3000 + 1000) / 2
+/// let mut output = [0; 1];
+/// dense.forward(&[1000, -500], &mut output);
+/// assert_eq!(output, [2050]); // (100 + 3000 + 1000) / 2
 /// ```
 pub type QDense<'a, const IN: usize, const OUT: usize> = super::QDense<'a, IN, OUT, Requantizer32>;
 

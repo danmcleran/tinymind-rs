@@ -245,14 +245,14 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         qln2.forward(&q_skip1, &mut q_ln2);
         let mut q_ff1 = [[0i8; F]; S];
         for (row, o) in q_ln2.iter().zip(q_ff1.iter_mut()) {
-            *o = qff1.forward(row);
+            qff1.forward(row, o);
         }
         for v in q_ff1.iter_mut().flatten() {
             *v = qrelu(*v, p_ff1.1 as i8);
         }
         let mut q_ff2 = [[0i8; E]; S];
         for (row, o) in q_ff1.iter().zip(q_ff2.iter_mut()) {
-            *o = qff2.forward(row);
+            qff2.forward(row, o);
         }
         let mut q_out = [[0i8; E]; S];
         qadd2.forward(&q_skip1, &q_ff2, &mut q_out);

@@ -1822,11 +1822,11 @@ pub fn step_with_hook<H: Hook>(
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, hi) = rest.split_at_mut(2);
-        *view1_mut::<_, 2>(y) = FC7.forward(view1::<_, 8>(&hi[14..22]));
+        FC7.forward(view1::<_, 8>(&hi[14..22]), view1_mut::<_, 2>(y));
     }
     hook.after(7, &arena[0..2]);
     hook.before(8);
-    *output = SOFTMAX8.forward(view1::<_, 2>(&arena[0..2]));
+    SOFTMAX8.forward(view1::<_, 2>(&arena[0..2]), output);
     hook.after(8, &output[..]);
     out
 }

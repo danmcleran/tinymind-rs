@@ -103,8 +103,12 @@ static SOFTMAX3: QSoftmax = QSoftmax {
 
 /// Run the network on an int8 input in the `INPUT` grid.
 pub fn forward(input: &Input) -> Output {
-    let v0 = FC0.forward(input);
+    let mut v0 = [0i8; 9];
+    FC0.forward(input, &mut v0);
     let v1 = v0.map(|x| apply_lut(x, &TANH1_LUT));
-    let v2 = FC2.forward(&v1);
-    SOFTMAX3.forward(&v2)
+    let mut v2 = [0i8; 5];
+    FC2.forward(&v1, &mut v2);
+    let mut v3 = [0i8; 5];
+    SOFTMAX3.forward(&v2, &mut v3);
+    v3
 }

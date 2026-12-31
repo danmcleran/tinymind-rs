@@ -140,7 +140,8 @@ impl QGlobalAvgPool2D {
     pub fn forward<const H: usize, const W: usize, const C: usize>(
         &self,
         input: &[[[i16; C]; W]; H],
-    ) -> [i16; C] {
-        int8::QGlobalAvgPool2D::average(input, (self.qmin, self.qmax))
+        output: &mut [i16; C],
+    ) {
+        int8::QGlobalAvgPool2D::average(input, output, (self.qmin, self.qmax));
     }
 }

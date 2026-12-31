@@ -3808,7 +3808,7 @@ fn softmax_cells<const H: usize, const W: usize, const C: usize>(
     output: &mut [[[i8; C]; W]; H],
 ) {
     for (row, out) in input.as_flattened().iter().zip(output.as_flattened_mut()) {
-        *out = softmax.forward(row);
+        softmax.forward(row, out);
     }
 }
 

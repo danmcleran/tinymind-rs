@@ -606,7 +606,9 @@ pub fn forward_with_hook<H: Hook>(
     }
     hook.after(13, &arena[180..186]);
     hook.before(14);
-    *output = params.fc14().forward(view1::<_, 6>(&arena[180..186]));
+    params
+        .fc14()
+        .forward(view1::<_, 6>(&arena[180..186]), output);
     hook.after(14, &output[..]);
     out
 }
@@ -710,7 +712,9 @@ pub fn forward_layer(
             }
         }
         14 => {
-            *output = params.fc14().forward(view1::<_, 6>(&arena[180..186]));
+            params
+                .fc14()
+                .forward(view1::<_, 6>(&arena[180..186]), output);
         }
         _ => {}
     }

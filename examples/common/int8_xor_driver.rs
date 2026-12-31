@@ -107,12 +107,12 @@ impl Model {
 
     /// Returns the int8 logit and the int8 sigmoid output.
     fn predict(&self, input: &[i8; NUM_INPUTS]) -> (i8, i8) {
-        let hidden = self
-            .fc1
-            .forward(input)
-            .map(|h| qrelu(h, HIDDEN_ZERO_POINT as i8));
-        let logit = self.fc2.forward(&hidden)[0];
-        (logit, apply_lut(logit, &self.sigmoid))
+        let mut hidden = [0; HIDDEN_SIZE];
+        self.fc1.forward(input, &mut hidden);
+        let hidden = hidden.map(|h| qrelu(h, HIDDEN_ZERO_POINT as i8));
+        let mut logit = [0];
+        self.fc2.forward(&hidden, &mut logit);
+        (logit[0], apply_lut(logit[0], &self.sigmoid))
     }
 }
 

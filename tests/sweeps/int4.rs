@@ -108,6 +108,13 @@ impl Hash {
     }
 }
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 /// Unpack `packed` into `out` in memory order.
 fn unpack_into<const P: usize>(packed: &[u8; P], out: &mut [i8]) {
     for (k, d) in out.iter_mut().enumerate() {
@@ -136,7 +143,7 @@ fn dense<const IN: usize, const OUT: usize, const P: usize>(
             input_zero_point: zp,
             requantizers: &rqs,
         };
-        let y = layer.forward(&x);
+        let y = output(|y| layer.forward(&x, y));
         hash.add(y);
         let mut rows = [[0i8; IN]; OUT];
         unpack_into(&w, rows.as_flattened_mut());
@@ -146,7 +153,7 @@ fn dense<const IN: usize, const OUT: usize, const P: usize>(
             input_zero_point: zp,
             requantizers: &rqs,
         };
-        same &= reference.forward(&x) == y;
+        same &= output(|y| reference.forward(&x, y)) == y;
     }
     writeln!(out, "dense {name} 0x{:08X} same={}", hash.0, u8::from(same)).unwrap();
 }

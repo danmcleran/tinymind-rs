@@ -1054,7 +1054,7 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     }
     hook.after(14, &arena[648..1068]);
     hook.before(15);
-    *output = FC15.forward(view1::<_, 420>(&arena[648..1068]));
+    FC15.forward(view1::<_, 420>(&arena[648..1068]), output);
     hook.after(15, &output[..]);
     out
 }
@@ -1167,7 +1167,7 @@ pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mu
             CONV14.forward(view::<_, 12, 9, 6>(&lo[0..648]), view_mut::<_, 10, 7, 6>(y));
         }
         15 => {
-            *output = FC15.forward(view1::<_, 420>(&arena[648..1068]));
+            FC15.forward(view1::<_, 420>(&arena[648..1068]), output);
         }
         _ => {}
     }

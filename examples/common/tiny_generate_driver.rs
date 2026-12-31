@@ -313,14 +313,18 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
             q_add1.forward(&attn, &x, &mut skip1);
             let mut ln2 = [[0i8; E]; 1];
             q_ln2.forward(&skip1, &mut ln2);
-            let mut ff1 = q_ff1.forward(&ln2[0]);
+            let mut ff1 = [0i8; F];
+            q_ff1.forward(&ln2[0], &mut ff1);
             for v in &mut ff1 {
                 *v = qrelu(*v, q_ff1.requantizer.zero_point);
             }
-            let ff2 = q_ff2.forward(&ff1);
+            let mut ff2 = [0i8; E];
+            q_ff2.forward(&ff1, &mut ff2);
             let mut h = [0i8; E];
             q_add2.forward(&skip1[0], &ff2, &mut h);
-            argmax(&q_head.forward(&h))
+            let mut logits = [0i8; VOCAB];
+            q_head.forward(&h, &mut logits);
+            argmax(&logits)
         }
     });
     let total = PROMPTS.len() * GEN;

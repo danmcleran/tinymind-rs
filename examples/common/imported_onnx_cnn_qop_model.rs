@@ -221,12 +221,15 @@ pub fn forward(input: &Input) -> Output {
     let mut b1 = [[[0i8; 3]; 6]; 6];
     CONV0.forward(input, &mut b0);
     PW1.forward(&b0, &mut b1);
-    let v2 = FC2.forward(
+    let mut v2 = [0i8; 10];
+    FC2.forward(
         b1.as_flattened()
             .as_flattened()
             .first_chunk::<108>()
             .expect("108 values"),
+        &mut v2,
     );
-    let v3 = FC3.forward(&v2);
+    let mut v3 = [0i8; 3];
+    FC3.forward(&v2, &mut v3);
     v3.map(|x| apply_lut(x, &SIGMOID4_LUT))
 }

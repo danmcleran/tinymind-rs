@@ -479,7 +479,7 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     }
     hook.after(4, &arena[64..128]);
     hook.before(5);
-    *output = FC5.forward(view1::<_, 64>(&arena[64..128]));
+    FC5.forward(view1::<_, 64>(&arena[64..128]), output);
     hook.after(5, &output[..]);
     out
 }
@@ -538,7 +538,7 @@ pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mu
             PW4.forward(view::<_, 4, 4, 4>(&lo[0..64]), view_mut::<_, 4, 4, 4>(y));
         }
         5 => {
-            *output = FC5.forward(view1::<_, 64>(&arena[64..128]));
+            FC5.forward(view1::<_, 64>(&arena[64..128]), output);
         }
         _ => {}
     }
@@ -643,7 +643,7 @@ pub fn calibrate(calib: &mut Calibration, input: &Input, arena: &mut Arena) -> O
         calib.pw4.observe(&PW4, view::<_, 4, 4, 4>(&lo[0..64]));
         PW4.forward(view::<_, 4, 4, 4>(&lo[0..64]), view_mut::<_, 4, 4, 4>(y));
     }
-    *output = FC5.forward(view1::<_, 64>(&arena[64..128]));
+    FC5.forward(view1::<_, 64>(&arena[64..128]), output);
     out
 }
 
@@ -750,6 +750,6 @@ pub fn forward_adapted(
         };
         layer.forward(view::<_, 4, 4, 4>(&lo[0..64]), view_mut::<_, 4, 4, 4>(y));
     }
-    *output = FC5.forward(view1::<_, 64>(&arena[64..128]));
+    FC5.forward(view1::<_, 64>(&arena[64..128]), output);
     out
 }

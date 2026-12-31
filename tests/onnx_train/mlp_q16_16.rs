@@ -315,7 +315,7 @@ pub fn forward_with_hook<H: Hook>(
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, _) = rest.split_at_mut(9);
-        *view1_mut::<_, 9>(y) = FC0.forward(input);
+        FC0.forward(input, view1_mut::<_, 9>(y));
     }
     hook.after(0, &arena[0..9]);
     hook.before(1);
@@ -331,11 +331,11 @@ pub fn forward_with_hook<H: Hook>(
     {
         let (lo, rest) = arena.split_at_mut(12);
         let (y, _) = rest.split_at_mut(5);
-        *view1_mut::<_, 5>(y) = fc2_layer(params).forward(view1::<_, 9>(&lo[0..9]));
+        fc2_layer(params).forward(view1::<_, 9>(&lo[0..9]), view1_mut::<_, 5>(y));
     }
     hook.after(2, &arena[12..17]);
     hook.before(3);
-    *output = SOFTMAX3.forward(view1::<_, 5>(&arena[12..17]));
+    SOFTMAX3.forward(view1::<_, 5>(&arena[12..17]), output);
     hook.after(3, &output[..]);
     out
 }
@@ -356,7 +356,7 @@ pub fn forward_layer(
         0 => {
             let (_, rest) = arena.split_at_mut(0);
             let (y, _) = rest.split_at_mut(9);
-            *view1_mut::<_, 9>(y) = FC0.forward(input);
+            FC0.forward(input, view1_mut::<_, 9>(y));
         }
         1 => {
             let (_, rest) = arena.split_at_mut(0);
@@ -368,10 +368,10 @@ pub fn forward_layer(
         2 => {
             let (lo, rest) = arena.split_at_mut(12);
             let (y, _) = rest.split_at_mut(5);
-            *view1_mut::<_, 5>(y) = fc2_layer(params).forward(view1::<_, 9>(&lo[0..9]));
+            fc2_layer(params).forward(view1::<_, 9>(&lo[0..9]), view1_mut::<_, 5>(y));
         }
         3 => {
-            *output = SOFTMAX3.forward(view1::<_, 5>(&arena[12..17]));
+            SOFTMAX3.forward(view1::<_, 5>(&arena[12..17]), output);
         }
         _ => {}
     }

@@ -38,7 +38,9 @@ sum_limit!(
         "let d: QDense<'_, N, 1> = QDense {
     weights: core::array::from_ref(&W), biases: None, input_zero_point: 127, requantizer: RQ,
 };
-assert_eq!(d.forward(&X), [127]);"
+let mut y = [0; 1];
+d.forward(&X, &mut y);
+assert_eq!(y, [127]);"
     )
 );
 sum_limit!(
@@ -47,7 +49,9 @@ sum_limit!(
         "let d: QDensePerChannel<'_, N, 1> = QDensePerChannel {
     weights: core::array::from_ref(&W), biases: None, input_zero_point: 127, requantizers: &[RQ],
 };
-assert_eq!(d.forward(&X), [127]);"
+let mut y = [0; 1];
+d.forward(&X, &mut y);
+assert_eq!(y, [127]);"
     )
 );
 // Four outputs take the four-rows-at-a-time path.
@@ -58,7 +62,9 @@ sum_limit!(
 let d: QDense<'_, N, 4> = QDense {
     weights: &W4, biases: None, input_zero_point: 127, requantizer: RQ,
 };
-assert_eq!(d.forward(&X), [127; 4]);"
+let mut y = [0; 4];
+d.forward(&X, &mut y);
+assert_eq!(y, [127; 4]);"
     )
 );
 sum_limit!(
@@ -190,7 +196,9 @@ sum_limit!(
         "let d: QDensePalettized<'_, N, 1, 1, PACKED> = QDensePalettized {
     weights, biases: None, input_zero_point: 127, requantizers: &[RQ],
 };
-assert_eq!(d.forward(&X), [127]);"
+let mut y = [0; 1];
+d.forward(&X, &mut y);
+assert_eq!(y, [127]);"
     )
 );
 sum_limit!(
@@ -359,7 +367,9 @@ static X: [i8; N] = [-128; N];
 let d: QDenseInt4<'_, N, 1, PACKED> = QDenseInt4 {
     weights: &W, biases: None, input_zero_point: 127, requantizers: &[RQ],
 };
-assert_eq!(d.forward(&X), [127]);\n```"
+let mut y = [0; 1];
+d.forward(&X, &mut y);
+assert_eq!(y, [127]);\n```"
         )
     };
 }

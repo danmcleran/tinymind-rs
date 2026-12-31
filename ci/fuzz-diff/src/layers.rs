@@ -18,6 +18,13 @@ use tinymind::int8::{
     QPointwiseConv2DPerChannel, Requantizer,
 };
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 fn requantizer(r: &mut Reader, mode: Mode) -> Requantizer {
     let m = r.u32();
     let s = r.u8();
@@ -177,7 +184,7 @@ macro_rules! dense {
                 input_zero_point: zp,
                 $field: conv!(@rq $field, rqs),
             };
-            emit(d, &layer.forward(&x));
+            emit(d, &output(|y| layer.forward(&x, y)));
         }
     };
 }
@@ -294,7 +301,10 @@ macro_rules! global_avg_pool {
             let qmax = r.i8();
             let mut x = [[[0i8; $c]; $w]; $h];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            emit(d, &QGlobalAvgPool2D { qmin, qmax }.forward(&x));
+            emit(
+                d,
+                &output(|y| QGlobalAvgPool2D { qmin, qmax }.forward(&x, y)),
+            );
         }
     };
 }

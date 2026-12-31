@@ -64,9 +64,11 @@ impl Int8Network {
     fn forward(&self, pixels: &[f32; PIXELS]) -> [i8; DIGITS] {
         let (scale, zero_point) = self.input_grid;
         let input = pixels.map(|x| quantize(x, scale, zero_point, -128, 127));
-        self.output
-            .layer()
-            .forward(&self.hidden.layer().forward(&input))
+        let mut hidden = [0; HIDDEN];
+        self.hidden.layer().forward(&input, &mut hidden);
+        let mut output = [0; DIGITS];
+        self.output.layer().forward(&hidden, &mut output);
+        output
     }
 }
 
@@ -150,12 +152,18 @@ pub const OUTPUT_ZERO_POINT: i8 = {};
     );
     s = s + "\n" + &network.hidden.rust_source("HIDDEN");
     s = s + "\n" + &network.output.rust_source("OUTPUT");
-    s += "
+    s += &format!(
+        "
 /// Run the network.
-pub fn forward(input: &Input) -> Output {
-    OUTPUT.forward(&HIDDEN.forward(input))
-}
-";
+pub fn forward(input: &Input) -> Output {{
+    let mut hidden = [0; {HIDDEN}];
+    HIDDEN.forward(input, &mut hidden);
+    let mut output = [0; {DIGITS}];
+    OUTPUT.forward(&hidden, &mut output);
+    output
+}}
+"
+    );
     s
 }
 

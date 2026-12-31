@@ -1104,7 +1104,7 @@ const _: () = assert!(MODEL.is_valid());
 
 /// Raw int32 outputs (walking the node pool).
 pub fn forward(x: &[InputType; NUM_FEATURES]) -> [i32; NUM_OUTPUTS] {
-    MODEL.forward(x)
+    MODEL.scores(x)
 }
 
 /// Raw int32 outputs (nested `if`s).

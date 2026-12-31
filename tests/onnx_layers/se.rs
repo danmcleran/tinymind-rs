@@ -920,10 +920,13 @@ pub fn forward(input: &Input) -> Output {
     CONCAT12_1.forward(&b3, &mut b8);
     CONCAT12_2.forward(&b1, &mut b8);
     AVGPOOL13.forward(&b8, &mut b9);
+    let mut v14 = [0i8; 4];
     FC14.forward(
         b9.as_flattened()
             .as_flattened()
             .first_chunk::<19>()
             .expect("19 values"),
-    )
+        &mut v14,
+    );
+    v14
 }

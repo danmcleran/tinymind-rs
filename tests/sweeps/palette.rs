@@ -93,6 +93,13 @@ impl Lcg {
     }
 }
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 fn fnv(bytes: impl IntoIterator<Item = u8>) -> u32 {
     bytes.into_iter().fold(0x811C_9DC5, |h, v| {
         (h ^ u32::from(v)).wrapping_mul(0x0100_0193)
@@ -129,7 +136,7 @@ macro_rules! dense {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            let y = layer.forward(&x);
+            let y = output(|y| layer.forward(&x, y));
             writeln!(
                 $out,
                 "dense {} {t} packed=0x{:08X} hash=0x{:08X}",

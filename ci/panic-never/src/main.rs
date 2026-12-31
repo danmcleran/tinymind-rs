@@ -49,6 +49,13 @@ use tinymind::{
     RmsPropFloat, Saturating, Scalar, Sgd, Sigmoid, Sqrt, Tanh,
 };
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 /// Every `QValue` operation on run-time operands.
 fn arithmetic() {
     let (a, b) = (
@@ -685,7 +692,7 @@ fn int8_inference() {
         input_zero_point: black_box(-128),
         requantizer: rq,
     };
-    let out = layer.forward(&black_box([1i8; 4]));
+    let out = output(|y| layer.forward(&black_box([1i8; 4]), y));
     let rqs: [Requantizer; 3] = black_box([rq; 3]);
     let per_channel = QDensePerChannel {
         weights: &weights,
@@ -693,7 +700,7 @@ fn int8_inference() {
         input_zero_point: black_box(-128),
         requantizers: &rqs,
     };
-    black_box(per_channel.forward(&black_box([1i8; 4])));
+    black_box(output(|y| per_channel.forward(&black_box([1i8; 4]), y)));
     let lut: [i8; int8::LUT_SIZE] = black_box([0; int8::LUT_SIZE]);
     for y in out {
         black_box((int8::qrelu(y, -128), int8::qrelu6(y, -128, 100)));
@@ -704,8 +711,8 @@ fn int8_inference() {
         input_left_shift: black_box(23),
         diff_min: black_box(-248),
     };
-    black_box(softmax.forward(&black_box([0i8; 1])));
-    black_box(softmax.forward(&black_box([0i8; 10])));
+    black_box(output(|y| softmax.forward(&black_box([0i8; 1]), y)));
+    black_box(output(|y| softmax.forward(&black_box([0i8; 10]), y)));
 }
 
 /// The quantized FFT: forward, inverse and magnitudes, on tables the compiler
@@ -924,7 +931,9 @@ fn int8_int4() {
         input_zero_point: black_box(-1),
         requantizers: &rqs16,
     });
-    black_box(dense.forward(&black_box([black_box(5i8); 64])));
+    black_box(output(|y| {
+        dense.forward(&black_box([black_box(5i8); 64]), y)
+    }));
     let w5 = black_box([black_box(0x7Fu8); 5]);
     let rqs3 = black_box([rq; 3]);
     let odd: QDenseInt4<'_, 3, 3, 5> = black_box(QDenseInt4 {
@@ -933,7 +942,7 @@ fn int8_int4() {
         input_zero_point: black_box(4),
         requantizers: &rqs3,
     });
-    black_box(odd.forward(&black_box([black_box(-7i8); 3])));
+    black_box(output(|y| odd.forward(&black_box([black_box(-7i8); 3]), y)));
 
     let map = black_box([[[black_box(9i8); 16]; 6]; 6]);
     let w288 = black_box([black_box(0x81u8); 288]);
@@ -1010,14 +1019,14 @@ fn int16x8_layers() {
         input_zero_point: black_box(2),
         requantizer: rq,
     });
-    black_box(dense.forward(&x));
+    black_box(output(|y| dense.forward(&x, y)));
     let per: int16x8::QDensePerChannel<'_, 16, 4> = black_box(int16x8::QDensePerChannel {
         weights: &w,
         biases: None,
         input_zero_point: black_box(2),
         requantizers: &rqs,
     });
-    black_box(per.forward(&x));
+    black_box(output(|y| per.forward(&x, y)));
 
     let map = black_box([[[black_box(100i16); 2]; 6]; 5]);
     let cw = black_box([[[[black_box(-5i8); 2]; 3]; 3]; 4]);
@@ -1110,7 +1119,9 @@ fn int16x8_layers() {
     let mut padded = black_box([[[0i16; 2]; 3]; 3]);
     int16x8::QAvgPool2D::<3, 3, 2, 2, 1, 1, 1, 1> { qmin: lo, qmax: hi }.forward(&map, &mut padded);
     black_box((&pooled, &padded));
-    black_box(int16x8::QGlobalAvgPool2D { qmin: lo, qmax: hi }.forward(&map));
+    black_box(output(|y| {
+        int16x8::QGlobalAvgPool2D { qmin: lo, qmax: hi }.forward(&map, y)
+    }));
     // Maps too large to average in 32 bits.
     static WIDE16: [[[i16; 1]; 256]; 256] = [[[0; 1]; 256]; 256];
     static WIDE8: [[[i8; 1]; 4096]; 4097] = [[[0; 1]; 4096]; 4097];
@@ -1125,14 +1136,16 @@ fn int16x8_layers() {
     }
     .forward(wide8, &mut one8);
     black_box((&one16, &one8));
-    black_box(int16x8::QGlobalAvgPool2D { qmin: lo, qmax: hi }.forward(wide16));
-    black_box(
+    black_box(output(|y| {
+        int16x8::QGlobalAvgPool2D { qmin: lo, qmax: hi }.forward(wide16, y)
+    }));
+    black_box(output(|y| {
         QGlobalAvgPool2D {
             qmin: lo8,
             qmax: hi8,
         }
-        .forward(wide8),
-    );
+        .forward(wide8, y)
+    }));
     let rq32 = black_box(int16x8::Requantizer32 {
         multiplier: black_box(1 << 30),
         shift: black_box(4),
@@ -1148,7 +1161,7 @@ fn int16x8_layers() {
         input_zero_point: black_box(0),
         requantizer: rq32,
     });
-    black_box(dense32.forward(&x));
+    black_box(output(|y| dense32.forward(&x, y)));
     let per32: int16x8::acc32::QDensePerChannel<'_, 16, 4> =
         black_box(int16x8::acc32::QDensePerChannel {
             weights: &w,
@@ -1156,7 +1169,7 @@ fn int16x8_layers() {
             input_zero_point: black_box(0),
             requantizers: &rqs32,
         });
-    black_box(per32.forward(&x));
+    black_box(output(|y| per32.forward(&x, y)));
     let conv32: int16x8::acc32::QConv2DPerChannel<'_, 2, 3, 3, 4, 2, 1, 1, 1, 1, 1> =
         black_box(int16x8::acc32::QConv2DPerChannel {
             weights: &cw,
@@ -1191,7 +1204,7 @@ fn int16x8_layers() {
         input_zero_point: black_box(1),
         requantizer: rq32,
     });
-    black_box(dense300.forward(&x300));
+    black_box(output(|y| dense300.forward(&x300, y)));
     let (map16, w16) = (
         black_box([[[black_box(5i16); 1]; 16]; 17]),
         black_box([[[black_box(2i8); 16]; 16]; 1]),
@@ -1392,7 +1405,7 @@ fn int8_conv() {
         qmin: black_box(-128),
         qmax: black_box(127),
     };
-    black_box(global.forward(&input));
+    black_box(output(|y| global.forward(&input, y)));
 
     // Elementwise addition over each tensor shape, every parameter opaque.
     let add = QAdd {
@@ -1615,7 +1628,7 @@ fn int8_conv() {
         input_zero_point: zp,
         requantizers: &[rq; 7],
     };
-    black_box(dense.forward(&black_box([1i8; 8])));
+    black_box(output(|y| dense.forward(&black_box([1i8; 8]), y)));
     // A row wider than PALETTE_DECODE_MAX_WEIGHTS: read where it is used.
     let wide_indices = black_box([0x5Au8; 2 * 1100 * 3 / 8]);
     let wide = QDensePalettized::<'_, 1100, 2, 3, 825> {
@@ -1629,7 +1642,7 @@ fn int8_conv() {
         input_zero_point: zp,
         requantizers: &[rq; 2],
     };
-    black_box(wide.forward(&black_box([1i8; 1100])));
+    black_box(output(|y| wide.forward(&black_box([1i8; 1100]), y)));
     let conv_indices = black_box([0xA5u8; 18]); // 4 x 3 x 3 x 2 2-bit indices
     let conv = QConv2DPalettized::<'_, 2, 3, 3, 4, 2, 18, 1, 1, 1, 1, 1, 1> {
         weights: Palette {
@@ -2541,7 +2554,7 @@ fn trees<T: Copy + Into<i32>>(threshold: T, input: T) {
         tree_class: &classes,
         base_score: if black_box(true) { Some(&base) } else { None },
     };
-    black_box((g.forward(&x), g.predict(&x), g.is_valid()));
+    black_box((g.scores(&x), g.predict(&x), g.is_valid()));
     // Packed trees in both reference widths, every field and the root opaque
     // (references and features out of range, back edges).
     let small = QCompactTreeNode {
@@ -2672,7 +2685,7 @@ fn heads<V: SoftmaxExp>(raw: fn(i32) -> V) {
     let mut deltas = [raw(0); 8];
     black_box(dense.train_class(&input, black_box(2), rate, Some(&mut deltas)));
     black_box(dense.train_class(&input, black_box(9), rate, None));
-    let logits = dense.forward(&input);
+    let logits = dense.feed_forward(&input);
     let targets = black_box([raw(65_536); 6]);
     let out = dense.output_deltas(&logits, &targets);
     black_box(dense.backward(&out));

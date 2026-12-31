@@ -217,13 +217,15 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
     let mut worst_err = 0.0f32;
     for (s, q_logits) in all_q_logits.iter_mut().enumerate() {
         let q_in = inputs[s].map(|v| quantize(v, in_scale, in_zp, -128, 127));
-        let q_h1 = front.forward(&q_in).map(|v| qrelu(v, h1_zp as i8));
+        let mut q_h1 = [0i8; E_HIDDEN];
+        front.forward(&q_in, &mut q_h1);
+        let q_h1 = q_h1.map(|v| qrelu(v, h1_zp as i8));
         let mut qf_h1 = [Q8_8::from_raw(0); E_HIDDEN];
         affine_to_qvalue_int_buffer(&q_h1, &mut qf_h1, &to_q);
         let qf_h2 = q_format_dense(&qf_h1, &qw_mid, &qb_mid);
         let mut q_h2 = [0i8; E_HIDDEN];
         qvalue_to_affine_int_buffer(&qf_h2, &mut q_h2, &to_i8);
-        *q_logits = back.forward(&q_h2);
+        back.forward(&q_h2, q_logits);
 
         let deq_logits = q_logits.map(|q| dequantize(q, out_scale, out_zp));
         let err = max_abs_diff(&deq_logits, &float_logits[s]);

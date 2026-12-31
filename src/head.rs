@@ -350,7 +350,7 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L> DenseHead<V, IN, OUT, L> {
 
     /// `logits[o] = bias[o] + sum_i weight[o][i] x input[i]`, or the nearest
     /// value a Q format has.
-    pub fn forward(&self, input: &[V; IN]) -> [V; OUT] {
+    pub fn feed_forward(&self, input: &[V; IN]) -> [V; OUT] {
         let mut logits = [V::ZERO; OUT];
         self.evaluate(input, |z, sum| *z = V::from_dot_sum(sum), &mut logits);
         logits
@@ -697,7 +697,7 @@ mod tests {
         let mut head = DenseHead::<Q8_8, 2, 3, SquaredErrorLoss>::from_weights(weights, [q(0); 3]);
         let input = [q(10); 2]; // logits 200, 20 and 210
         let ends = [Q8_8::from_raw(i16::MIN), Q8_8::from_raw(i16::MAX)];
-        assert_eq!(head.forward(&input), [ends[1], q(20), ends[1]]);
+        assert_eq!(head.feed_forward(&input), [ends[1], q(20), ends[1]]);
         assert_eq!(head.predict(&input), 2);
         let deltas = [q(-10), q(0), q(-10)];
         assert_eq!(head.backward(&deltas), [ends[0]; 2]); // -210 and -200

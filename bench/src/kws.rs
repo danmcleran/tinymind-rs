@@ -143,10 +143,11 @@ fn profile(out: &mut Uart) {
         PW.forward(&dw, &mut pw);
         (l2, l3, pw)
     };
+    let mut g = [[[0i8; 16]; 1]; 1];
     let (_, l4, _) = time(|_| {
-        black_box(GAP.forward(black_box(&mixed)));
+        GAP.forward(black_box(&mixed), black_box(&mut g[0][0]));
     });
-    let g = [[GAP.forward(&mixed)]];
+    GAP.forward(&mixed, &mut g[0][0]);
     let mut d = [[[0i8; 10]; 1]; 1];
     let (_, l5, _) = time(|_| D.forward(black_box(&g), black_box(&mut d)));
     let _ = writeln!(

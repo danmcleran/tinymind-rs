@@ -130,6 +130,13 @@ impl Hash {
     }
 }
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 /// Zeroed nested array. On the host it is heap-allocated: the larger tensors
 /// would crowd a test thread's stack in a debug build. On the device (no heap)
 /// it lives on the stack, which optimised builds share between the shapes.
@@ -316,7 +323,7 @@ fn dense<const IN: usize, const OUT: usize>(out: &mut impl Write, r: &mut Lcg, n
             input_zero_point,
             requantizer: r.requantizer(),
         };
-        hash.add(layer.forward(&input));
+        hash.add(output(|y| layer.forward(&input, y)));
     }
     writeln!(out, "dense {name} 0x{:08X}", hash.0).unwrap();
 }
@@ -358,7 +365,9 @@ macro_rules! global_avg_pool {
             let mut input = [[[0i8; $c]; $w]; $h];
             r.fill(&mut input);
             let (qmin, qmax) = r.range();
-            hash.add(QGlobalAvgPool2D { qmin, qmax }.forward(&input));
+            hash.add(output(|y| {
+                QGlobalAvgPool2D { qmin, qmax }.forward(&input, y)
+            }));
         }
         writeln!($out.0, "global_avg_pool {} 0x{:08X}", $name, hash.0).unwrap();
     }};

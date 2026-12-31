@@ -1195,14 +1195,15 @@ fn mean<const H: usize, const W: usize, const C: usize>(
     input: &[[[i8; C]; W]; H],
     zero_point: i32,
     requantizer: &Requantizer,
-) -> [i8; C] {
+    output: &mut [i8; C],
+) {
     let mut sums = [0i32; C];
     for pixel in input.as_flattened() {
         for (sum, &x) in sums.iter_mut().zip(pixel) {
             *sum = sum.wrapping_add(i32::from(x) - zero_point);
         }
     }
-    sums.map(|sum| requantizer.apply(sum))
+    *output = sums.map(|sum| requantizer.apply(sum));
 }
 
 /// The map `[..; H]` of `[..; W]` of `[T; C]` stored at the start of `s` (NHWC).
@@ -1322,22 +1323,23 @@ pub fn forward_with_hook<H: Hook>(
     {
         let (lo, rest) = arena.split_at_mut(2432);
         let (y, _) = rest.split_at_mut(16);
-        *view_mut::<_, 1, 1, 16>(y) = [[mean(
+        mean(
             view::<_, 4, 4, 16>(&lo[2048..2304]),
             -128,
             &MEAN6_REQUANTIZER,
-        )]];
+            &mut view_mut::<_, 1, 1, 16>(y)[0][0],
+        );
     }
     hook.after(6, &arena[2432..2448]);
     hook.before(7);
     {
         let (lo, rest) = arena.split_at_mut(2448);
         let (y, _) = rest.split_at_mut(10);
-        *view1_mut::<_, 10>(y) = fc7_layer(params).forward(view1::<_, 16>(&lo[2432..2448]));
+        fc7_layer(params).forward(view1::<_, 16>(&lo[2432..2448]), view1_mut::<_, 10>(y));
     }
     hook.after(7, &arena[2448..2458]);
     hook.before(8);
-    *output = SOFTMAX8.forward(view1::<_, 10>(&arena[2448..2458]));
+    SOFTMAX8.forward(view1::<_, 10>(&arena[2448..2458]), output);
     hook.after(8, &output[..]);
     out
 }
@@ -1399,19 +1401,20 @@ pub fn forward_layer(
         6 => {
             let (lo, rest) = arena.split_at_mut(2432);
             let (y, _) = rest.split_at_mut(16);
-            *view_mut::<_, 1, 1, 16>(y) = [[mean(
+            mean(
                 view::<_, 4, 4, 16>(&lo[2048..2304]),
                 -128,
                 &MEAN6_REQUANTIZER,
-            )]];
+                &mut view_mut::<_, 1, 1, 16>(y)[0][0],
+            );
         }
         7 => {
             let (lo, rest) = arena.split_at_mut(2448);
             let (y, _) = rest.split_at_mut(10);
-            *view1_mut::<_, 10>(y) = fc7_layer(params).forward(view1::<_, 16>(&lo[2432..2448]));
+            fc7_layer(params).forward(view1::<_, 16>(&lo[2432..2448]), view1_mut::<_, 10>(y));
         }
         8 => {
-            *output = SOFTMAX8.forward(view1::<_, 10>(&arena[2448..2458]));
+            SOFTMAX8.forward(view1::<_, 10>(&arena[2448..2458]), output);
         }
         _ => {}
     }

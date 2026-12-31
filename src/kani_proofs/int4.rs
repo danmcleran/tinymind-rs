@@ -36,7 +36,7 @@ fn int4_dense_never_panics() {
         requantizers: &requantizers,
     };
     let input: [i8; 3] = kani::any();
-    layer.forward(&input);
+    layer.forward(&input, &mut [0; 2]);
 }
 
 /// conv_never_panics' layer with packed weights (unpacked onto the stack).

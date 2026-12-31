@@ -67,7 +67,13 @@ const L2: QDensePerChannel<'static, 16, 10> = QDensePerChannel {
 #[cfg(feature = "mlp")]
 #[inline(never)]
 fn infer(x: &[i8; 64]) -> [i8; 10] {
-    L2.forward(&L1.forward(&L0.forward(x)))
+    let mut a0 = [0; 32];
+    L0.forward(x, &mut a0);
+    let mut a1 = [0; 16];
+    L1.forward(&a0, &mut a1);
+    let mut y = [0; 10];
+    L2.forward(&a1, &mut y);
+    y
 }
 
 /// Time `f` on sample `r % N_TEST` for each repetition.
@@ -93,17 +99,12 @@ pub fn run(out: &mut Uart) {
     // Per layer, on the activations each layer actually sees.
     #[cfg(feature = "profile")]
     {
-        let (_, l0, _) = time(|x| {
-            black_box(L0.forward(x));
-        });
-        let a0 = L0.forward(&X[0]);
-        let a1 = L1.forward(&a0);
-        let (_, l1, _) = time(|_| {
-            black_box(L1.forward(black_box(&a0)));
-        });
-        let (_, l2, _) = time(|_| {
-            black_box(L2.forward(black_box(&a1)));
-        });
+        let (mut a0, mut a1, mut y) = ([0; 32], [0; 16], [0; 10]);
+        let (_, l0, _) = time(|x| L0.forward(x, black_box(&mut a0)));
+        L0.forward(&X[0], &mut a0);
+        let (_, l1, _) = time(|_| L1.forward(black_box(&a0), black_box(&mut a1)));
+        L1.forward(&a0, &mut a1);
+        let (_, l2, _) = time(|_| L2.forward(black_box(&a1), black_box(&mut y)));
         let _ = writeln!(out, "layer.0.fc0={l0}\nlayer.1.fc1={l1}\nlayer.2.fc2={l2}");
     }
 

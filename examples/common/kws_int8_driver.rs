@@ -346,7 +346,7 @@ pub fn run(out: &mut impl Write, mut clock: impl FnMut() -> u32) -> io::Result<T
     let t3 = clock();
     pw.forward(&t.dw, &mut t.pw);
     let t4 = clock();
-    t.gap = gap.forward(&t.pw);
+    gap.forward(&t.pw, &mut t.gap);
     let t5 = clock();
     dense.forward(&[[t.gap]], &mut t.dense);
     let t6 = clock();

@@ -275,7 +275,7 @@ fn gbdt<
     );
     for _ in 0..r.u8() % 8 + 1 {
         let x: [I; F] = core::array::from_fn(|_| I::read(r));
-        for logit in model.forward(&x) {
+        for logit in model.scores(&x) {
             emit_u32(d, logit as u32);
         }
         emit_u32(d, model.predict(&x) as u32);
@@ -308,7 +308,7 @@ fn dense<V: Val + SoftmaxExp, const IN: usize, const OUT: usize, L: HeadLoss<V>>
         match kind % 8 {
             0 => {
                 let input: [V; IN] = read_values(r, raw);
-                emit_values(d, &head.forward(&input));
+                emit_values(d, &head.feed_forward(&input));
                 emit_u32(d, head.predict(&input) as u32);
             }
             1 => {
@@ -338,7 +338,7 @@ fn dense<V: Val + SoftmaxExp, const IN: usize, const OUT: usize, L: HeadLoss<V>>
             3 => {
                 let input: [V; IN] = read_values(r, raw);
                 let targets: [V; OUT] = read_values(r, raw);
-                let logits = head.forward(&input);
+                let logits = head.feed_forward(&input);
                 let output_deltas = head.output_deltas(&logits, &targets);
                 let input_deltas = head.backward(&output_deltas);
                 head.update(&output_deltas, &input, rate);

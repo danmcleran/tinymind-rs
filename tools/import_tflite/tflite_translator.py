@@ -281,8 +281,8 @@ class Translation:
 
     def _step(self, kind: str, code: str, ins, out_tensor, out_shape):
         """kind "buffer": `code` writes a feature map through `{y}`, a
-        `&mut` view of its place in the arena; kind "value": `code` is an expression, or, with `{y}`,
-        statements that fill the new value `{y}`. In both, `{x0}`, `{x1}` are
+        `&mut` view of its place in the arena; kind "value": `code` is the statements that declare
+        and fill the new value `{y}`. In both, `{x0}`, `{x1}` are
         references to the inputs and `{n0}` the first input's variable."""
         self.steps.append((kind, code, [self._src(t.index) for t in ins], out_tensor.index, out_shape))
         self.shapes[out_tensor.index] = out_shape
@@ -400,7 +400,7 @@ class Translation:
         tag = f"AVGPOOL{i}"
         self.decls.append(f"/// `{y.name}`: global average pool, {H}x{W}x{C} -> {C}.")
         self.decls.append(f"static {tag}: QGlobalAvgPool2D = QGlobalAvgPool2D {{ qmin: {qmin}, qmax: {qmax} }};\n")
-        self._step("value", f"{tag}.forward({{x0}})", [x], y, ("vec", C))
+        self._step("value", f"let mut {{y}} = [0i8; {C}]; {tag}.forward({{x0}}, &mut {{y}});", [x], y, ("vec", C))
 
     def fully_connected(self, op, ins, y):
         x, w, b = ins[0], ins[1], ins[2] if len(ins) > 2 else None
@@ -425,7 +425,8 @@ class Translation:
         r = rq(x.scale(), w.scale(), y.scale(), y.zp(), qmin, qmax)
         self.decls.append(f"static {tag}: QDense<'static, {n_in}, {n_out}> = QDense {{ weights: &{tag}_WEIGHTS, "
                           f"biases: {biases}, input_zero_point: {x.zp()}, requantizer: {_rq_literal(r)} }};\n")
-        self._step("value", f"{tag}.forward({{x0}})", [x], y, ("vec", n_out))
+        self._step("value", f"let mut {{y}} = [0i8; {n_out}]; {tag}.forward({{x0}}, &mut {{y}});", [x], y,
+                   ("vec", n_out))
 
     def softmax(self, op, ins, y):
         x = ins[0]
@@ -441,7 +442,7 @@ class Translation:
         self.decls.append(f"/// `{y.name}`: softmax over {shape[1]} logits.")
         self.decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
                           f"input_left_shift: {left}, diff_min: {diff_min} }};\n")
-        self._step("value", f"{tag}.forward({{x0}})", [x], y, shape)
+        self._step("value", f"let mut {{y}} = [0i8; {shape[1]}]; {tag}.forward({{x0}}, &mut {{y}});", [x], y, shape)
 
     def reshape(self, ins, y):
         x = ins[0]
@@ -673,21 +674,12 @@ class Translation:
                 for j, r in enumerate(refs):
                     code = code.replace("{x%d}" % j, r)
                 y = f"v{k}"
-                if "{y}" in code:
-                    body.append("    " + code.replace("{y}", y))
-                else:
-                    body.append(f"    let {y} = {code};")
+                body.append("    " + code.replace("{y}", y))
                 var[out] = y
         if out_src in place:
             body.append(f"    *{read(out_src)}")
         else:
-            cur = var[out_src]
-            # The last value is the function's value (clippy::let_and_return).
-            last = body[-1]
-            if last.startswith(f"    let {cur} = ") and last.endswith(";"):
-                body[-1] = "    " + last[len(f"    let {cur} = "):-1]
-            else:
-                body.append(f"    {cur}")
+            body.append(f"    {var[out_src]}")
         if place:
             lines += ["/// Feature map `[..; H]` of `[..; W]` of `[i8; C]` stored at `s` (its first",
                       "/// `H * W * C` bytes), as an NHWC tensor.",

@@ -143,6 +143,13 @@ const GOLDENS: [Golden; 6] = [
     },
 ];
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 #[cfg(feature = "std")]
 #[test]
 fn params_match_tflite_micro() {
@@ -158,7 +165,12 @@ fn rows_match_tflite_micro() {
         for r in 0..4 {
             let row: [i8; 12] = core::array::from_fn(|i| g.input[r * 12 + i]);
             let want: [i8; 12] = core::array::from_fn(|i| g.output[r * 12 + i]);
-            assert_eq!(g.params.forward(&row), want, "{:?} row {r}", g.params);
+            assert_eq!(
+                output(|y| g.params.forward(&row, y)),
+                want,
+                "{:?} row {r}",
+                g.params
+            );
         }
     }
 }
@@ -185,7 +197,7 @@ fn sweep_matches_tflite_micro() {
                     (v as i32 - 128) as i8
                 }
             });
-            for y in g.params.forward(&input) {
+            for y in output(|y| g.params.forward(&input, y)) {
                 hash ^= u32::from(y as u8);
                 hash = hash.wrapping_mul(0x0100_0193);
             }
@@ -199,5 +211,5 @@ fn sweep_matches_tflite_micro() {
 #[test]
 fn equal_inputs_split_evenly() {
     let softmax = tinymind::int8::calibration::build_softmax(0.1, 1.0).unwrap();
-    assert_eq!(softmax.forward(&[17i8; 4]), [-64; 4]); // 64 - 128
+    assert_eq!(output(|y| softmax.forward(&[17i8; 4], y)), [-64; 4]); // 64 - 128
 }

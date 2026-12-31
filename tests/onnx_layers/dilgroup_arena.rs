@@ -1112,7 +1112,7 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     }
     hook.after(4, &arena[0..16]);
     hook.before(5);
-    *output = FC5.forward(view1::<_, 16>(&arena[0..16]));
+    FC5.forward(view1::<_, 16>(&arena[0..16]), output);
     hook.after(5, &output[..]);
     out
 }
@@ -1162,7 +1162,7 @@ pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mu
             );
         }
         5 => {
-            *output = FC5.forward(view1::<_, 16>(&arena[0..16]));
+            FC5.forward(view1::<_, 16>(&arena[0..16]), output);
         }
         _ => {}
     }

@@ -20,6 +20,13 @@ impl Draws {
     }
 }
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 /// A pointwise layer on one pixel computes what the dense layer does on
 /// that pixel's channels (the C++'s pointwise layer, which the dense one
 /// ports): the widened four-filter path from 32 channels on included,
@@ -55,7 +62,7 @@ fn one_pixel_equals_dense<const C: usize, const F: usize>(seed: u64) {
         pointwise.forward(&[[input]], &mut out);
         assert_eq!(
             out[0][0],
-            dense.forward(&input),
+            output(|y| dense.forward(&input, y)),
             "C={C} F={F} trial {trial}"
         );
     }

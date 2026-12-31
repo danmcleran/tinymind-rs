@@ -95,6 +95,13 @@ impl Rng {
     }
 }
 
+/// What `run` writes into an array of zeros.
+fn output<T: Copy + Default, const N: usize>(run: impl FnOnce(&mut [T; N])) -> [T; N] {
+    let mut output = [T::default(); N];
+    run(&mut output);
+    output
+}
+
 fn fnv(h: u32, bytes: &[i8]) -> u32 {
     bytes.iter().fold(h, |h, &v| {
         (h ^ u32::from(v as u8)).wrapping_mul(0x0100_0193)
@@ -210,7 +217,7 @@ fn softmax_rows<const N: usize>(rng: &mut Rng, softmax: &QSoftmax, h: u32) -> u3
                 rng.range(90, 93) as i8
             }
         });
-        fnv(h, &softmax.forward(&input))
+        fnv(h, &output(|y| softmax.forward(&input, y)))
     })
 }
 

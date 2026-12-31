@@ -240,8 +240,11 @@ pub static PROBS: QSoftmax = QSoftmax {
 
 /// The network after `LSTM1` on one of its hidden states (int8, `LSTM1` grid).
 pub fn head(input: &[i8; LSTM1_HIDDEN]) -> [i8; NUM_OUTPUTS] {
-    let x0 = FC1.forward(input);
-    PROBS.forward(&x0)
+    let mut x0 = [0i8; 4];
+    FC1.forward(input, &mut x0);
+    let mut x2 = [0i8; 4];
+    PROBS.forward(&x0, &mut x2);
+    x2
 }
 
 /// Run the network on an int8 sequence in the `INPUT` grid, from zero state.
