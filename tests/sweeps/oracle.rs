@@ -170,7 +170,7 @@ pub trait Oracle: Scalar + Ord {
     fn q_from_int(n: i32) -> Self;
     fn q_within_zero_tolerance(self) -> bool;
     fn q_to_f64(self) -> f64;
-    fn q_from_f64_trunc(x: f64) -> Self;
+    fn q_from_f64(x: f64) -> Self;
     fn q_one() -> Self;
     fn q_zero() -> Self;
     fn q_mul_int(self, n: i32) -> Self;
@@ -202,8 +202,8 @@ macro_rules! impl_oracle_for {
             fn q_to_f64(self) -> f64 {
                 $get(self).to_f64()
             }
-            fn q_from_f64_trunc(x: f64) -> Self {
-                $wrap(<$inner>::from_f64_trunc(x))
+            fn q_from_f64(x: f64) -> Self {
+                $wrap(<$inner>::from_f64(x))
             }
             fn q_one() -> Self {
                 Self::ONE
@@ -734,13 +734,7 @@ pub fn check_value<Q: Oracle>(t: &mut Tally, a: Wide) {
     // raw / 2^FRAC is exact in f64 for up to 32-bit storage.
     let real = q.q_to_f64();
     t.check(f, "toF64", &[a], (real * f.one() as f64) as Wide, a);
-    t.check(
-        f,
-        "fromF64Trunc",
-        &[a],
-        Q::q_from_f64_trunc(real).to_wide(),
-        a,
-    );
+    t.check(f, "fromF64Trunc", &[a], Q::q_from_f64(real).to_wide(), a);
 }
 
 /// `ONE`, for the formats that can represent it. It does not compile in the

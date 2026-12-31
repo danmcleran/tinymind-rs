@@ -115,21 +115,37 @@ pub type Q16_16 = QValue<i32, 16>;
 /// Q8.8: 8 integer bits (including sign), 8 fractional bits, `i16` storage.
 pub type Q8_8 = QValue<i16, 8>;
 
-/// Prints the raw LSBs, matching the C++ `operator<<` (not the real value).
-impl<S: fmt::Display, const FRAC: u32> fmt::Display for QValue<S, FRAC> {
+/// Prints the value, not the stored integer: `Q8_8::from_raw(384)` prints `1.5`.
+///
+/// Precision and width work as for an `f64`, and without a precision every digit of the
+/// value is printed. This needs the `f64` formatting of `core`, which is several
+/// kilobytes of code: on a small device, print [`raw`](Self::raw).
+///
+/// ```
+/// use tinymind::Q8_8;
+///
+/// let x = Q8_8::from_f64(0.1); // the nearest value below: 25 / 256
+/// assert_eq!(format!("{x} {x:.3} {}", x.raw()), "0.09765625 0.098 25");
+/// ```
+impl<S: Copy + Into<f64>, const FRAC: u32> fmt::Display for QValue<S, FRAC> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+        fmt_value(self.0.into(), FRAC, f)
     }
 }
 
-/// Prints the raw LSBs, as [`QValue`] does.
-impl<S: fmt::Display, const FRAC: u32> fmt::Display for QValueRoundUp<S, FRAC> {
+/// Prints the value, as [`QValue`] does.
+impl<S: Copy + Into<f64>, const FRAC: u32> fmt::Display for QValueRoundUp<S, FRAC> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+        fmt_value(self.0.into(), FRAC, f)
     }
 }
 
-/// Prints the inner value's raw LSBs, as [`QValue`] does.
+/// `raw / 2^frac`, which an `f64` holds exactly for storage of up to 32 bits.
+fn fmt_value(raw: f64, frac: u32, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fmt::Display::fmt(&(raw / (1u64 << (frac & 63)) as f64), f)
+}
+
+/// Prints the inner value.
 impl<Q: fmt::Display> fmt::Display for Saturating<Q> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&self.0, f)
@@ -426,11 +442,17 @@ macro_rules! impl_qvalue {
                 f64::from(self.0) / f64::from(1u32 << FRAC)
             }
 
-            /// Truncating conversion from `f64` (C++
-            /// `ValueConverter<double, QValue>`). Out-of-range input saturates,
-            /// and a NaN gives 0.
-            pub fn from_f64_trunc(x: f64) -> Self {
+            /// The value of `x` in this format, truncated toward zero (C++
+            /// `ValueConverter<double, QValue>`). Input outside the format's range
+            /// saturates, and a NaN gives 0.
+            pub fn from_f64(x: f64) -> Self {
                 Self::from_raw((x * f64::from(1u32 << FRAC)) as $s)
+            }
+
+            /// The old name of [`from_f64`](Self::from_f64).
+            #[deprecated(since = "0.9.0", note = "renamed to `from_f64`")]
+            pub fn from_f64_trunc(x: f64) -> Self {
+                Self::from_f64(x)
             }
 
             /// `self * rhs` with the product rounded toward zero instead of

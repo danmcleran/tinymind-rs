@@ -117,7 +117,7 @@ macro_rules! impl_val_q {
             const NAME: &'static str = $name;
             const BYTES: usize = 4;
             fn of(x: f64) -> Self {
-                <$q>::from_f64_trunc(x)
+                <$q>::from_f64(x)
             }
             fn bits(self) -> u64 {
                 u64::from(i32::from(self.raw()) as u32)
@@ -660,7 +660,7 @@ fn run_layers<V: Val>(out: &mut String, round: (bool, u32)) {
 macro_rules! run_edge {
     ($out:expr, $name:literal, $v:ty, $layer:ty, $channels:literal, $w:expr, $x:expr, $id:expr, $d:expr) => {{
         type V = $v;
-        let largest = i64::from(V::from_f64_trunc(1e9).raw());
+        let largest = i64::from(V::from_f64(1e9).raw());
         let raw = |r: i64| V::from_raw(r.try_into().unwrap());
         let scales = QTrainScales {
             input_scale: V::ONE,
@@ -775,7 +775,7 @@ macro_rules! run_backs {
     ($out:expr, $v:ty) => {{
         type V = $v;
         let raw = |r: i64| V::from_raw(r.try_into().unwrap());
-        let largest = i64::from(V::from_f64_trunc(1e30).raw());
+        let largest = i64::from(V::from_f64(1e30).raw());
         let (smallest, one) = (-largest - 1, i64::from(V::ONE.raw()));
         let large = largest / 4 * 3;
         let (back, ends) = ([large, large, -large], [smallest, smallest / 2, 1]);

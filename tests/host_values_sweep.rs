@@ -389,7 +389,7 @@ macro_rules! impl_format {
                 i32::from(self.raw())
             }
             fn from_f64(x: f64) -> Self {
-                Self::from_f64_trunc(x)
+                Self::from_f64(x)
             }
         }
     )*};

@@ -73,7 +73,7 @@ fn arithmetic() {
     black_box((
         a.is_within_zero_tolerance(),
         a.to_f64(),
-        Q16_16::from_f64_trunc(black_box(0.5)),
+        Q16_16::from_f64(black_box(0.5)),
     ));
     let mut c = a;
     c += b;
@@ -103,7 +103,7 @@ fn arithmetic() {
     black_box((
         a.is_within_zero_tolerance(),
         a.to_f64(),
-        Q8_8::from_f64_trunc(black_box(0.5)),
+        Q8_8::from_f64(black_box(0.5)),
     ));
 }
 
