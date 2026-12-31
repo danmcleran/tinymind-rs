@@ -12,8 +12,18 @@ break the API).
 - `QMaxPool2D` and `QAvgPool2D` (`int8` and `int16x8`, `forward` and the int8
   training passes) no longer compile for an input without rows or columns, as in
   tinymind (C++) since its #474. With padding such an input was accepted, although
-  no window held an input value; the output was -128 or 0. No other layer or
-  result changes.
+  no window held an input value; a maximum was then the lowest value of the type
+  and an average 0. No other layer or result changes.
+- The README and the crate docs are easier to scan: the front page says where to
+  start and what each module holds, and `int8` has a list of its layers. What each
+  test suite covers moved to `tests/README.md`. The docs say to check the sensor before trusting a model's
+  output, that `DenseHead`'s softmax gets less exact with many classes, and what
+  the separate Rattle proofs cover now: also that every layer's `forward` and every
+  training step of a network or head returns without a panic, under stated
+  conditions.
+- The docs of `RmsProp` say to set a larger epsilon than its default in fixed
+  point, with a value that works: with the default, `Q16_16` networks learned
+  little or nothing in our tests. The default itself has not changed.
 
 ## [0.8.0] - 2026-12-30
 

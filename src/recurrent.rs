@@ -1,25 +1,32 @@
-//! Recurrent networks, ported from tinymind (C++)'s `cpp/neuralnet.hpp`:
-//! [`LstmNetwork`] is tinymind (C++)'s `LstmNeuralNetwork` with one LSTM hidden
-//! layer, [`GruNetwork`] its `GruNeuralNetwork` (gated recurrent units, three
-//! gates per cell), and [`ElmanNetwork`] its `ElmanNeuralNetwork`, the simple
-//! recurrent network: one hidden layer that also reads its own previous
-//! outputs, `h[t] = H(W x[t] + b + U h[t-1])`. [`InferenceElman`] is a trained
-//! Elman network's weights alone, to deploy.
+//! Recurrent networks, which read a sequence one step at a time. Ported from
+//! tinymind (C++)'s `cpp/neuralnet.hpp`.
 //!
-//! An LSTM network reads a sequence one step at a time: each
-//! [`feed_forward`](LstmNetwork::feed_forward) takes one input vector, updates
-//! the hidden layer's state from it and from the previous step's outputs, and
-//! produces the outputs for that step. [`reset_state`](LstmNetwork::reset_state)
-//! clears the state between independent sequences. To train a network on
-//! its own predictions, [`ScheduledSampling`](crate::training::ScheduledSampling)
-//! picks each step's input.
-//! [`train`](LstmNetwork::train) back-propagates the current step's error
-//! one step back in time (truncated back-propagation through time, as the C++
-//! does), so it is called after each step's forward pass. The gradient stops at
-//! h[t-1]: the network learns to use what its state already carries, but no
-//! step is trained to store something only a later step needs, so a task like
-//! "repeat the previous input" is learned poorly unless the current step's
-//! target also depends on it.
+//! | Network | Its hidden layer | C++ |
+//! |---|---|---|
+//! | [`LstmNetwork`] | LSTM cells, four gates each | `LstmNeuralNetwork` |
+//! | [`GruNetwork`] | Gated recurrent units, three gates each | `GruNeuralNetwork` |
+//! | [`ElmanNetwork`] | A layer that also reads its own last outputs, `h[t] = H(W x[t] + b + U h[t-1])` | `ElmanNeuralNetwork` |
+//! | [`InferenceElman`] | A trained Elman network's weights alone, to deploy | `ElmanNeuralNetwork`, not trainable |
+//!
+//! # Running and training
+//!
+//! 1. [`feed_forward`](LstmNetwork::feed_forward) takes one input vector, updates the
+//!    hidden state and produces the outputs of that step.
+//! 2. [`train`](LstmNetwork::train), called after a step's forward pass, trains on that
+//!    step's error.
+//! 3. [`reset_state`](LstmNetwork::reset_state) clears the state between independent
+//!    sequences.
+//!
+//! Training goes one step back in time, as in the C++ (truncated back-propagation
+//! through time). The network learns to use what its state already carries, but no step
+//! is trained to store something that only a later step needs. A task like "repeat the
+//! previous input" is therefore learned poorly, unless the target of the step that reads
+//! an input also depends on it.
+//!
+//! To train a network on its own predictions,
+//! [`ScheduledSampling`](crate::training::ScheduledSampling) picks each step's input.
+//!
+//! # The LSTM's gates
 //!
 //! Each of the `HID` hidden cells has four gates, each with its own weights
 //! from the inputs, the input bias and the previous step's hidden outputs:
@@ -73,15 +80,18 @@
 //! assert!(outputs[2..].iter().all(|&y| y > half));
 //! ```
 //!
-//! The value type is any [`Scalar`] for which [`Tanh`] and [`Sigmoid`] are
-//! implemented: `Q16_16`, `Q8_8`, their round-up forms
-//! ([`QValueRoundUp`](crate::QValueRoundUp), tinymind (C++)'s `RoundUpPolicy`),
-//! and `f32`/`f64` with the `std` or `libm` feature. All three networks train with
-//! SGD with momentum by default, or Adam or RMSprop
-//! ([`crate::optimizer`]), with optional gradient clipping and optional L2
-//! weight decay and a step-decay learning-rate schedule ([`crate::training`],
-//! wrapping the optimizer; fixed point only on the C++ side); every result is
-//! bit-identical to the C++ network with the same initial weights.
+//! # Value types and options
+//!
+//! For [`LstmNetwork`] and [`GruNetwork`] the value type is any [`Scalar`] that has
+//! [`Tanh`] and [`Sigmoid`]: `Q16_16` and `Q8_8`, plain or in
+//! [`Saturating`](crate::Saturating), their round-up forms
+//! ([`QValueRoundUp`](crate::QValueRoundUp)), and `f32` and `f64` with the `std` or `libm`
+//! feature. The Elman networks need only the activations that you give them.
+//!
+//! The three trainable networks use SGD with momentum by default. Adam or RMSprop
+//! ([`crate::optimizer`]), gradient clipping, and L2 weight decay and a learning-rate
+//! schedule ([`crate::training`]; in the C++ for fixed point only) are optional. Every
+//! result is bit-identical to the C++ network with the same initial weights.
 //!
 //! To pick a class, rank the output logits with `predicted_class()`
 //! (`output_pre_activations()` returns them) rather than `learned_values()`:

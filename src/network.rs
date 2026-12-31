@@ -43,13 +43,16 @@
 //! network uses one activation for every hidden layer, which is the special
 //! case where they are all the same. Tuples of 1 to 8 layers are supported.
 //!
-//! Training is SGD with momentum by default, or Adam or RMSprop ([`crate::optimizer`],
-//! through [`NeuralNetwork::with_optimizer`]), with optional gradient clipping
-//! ([`NeuralNetwork::set_gradient_clip`]) and optional L2 weight decay and a
-//! step-decay learning-rate schedule ([`crate::training`], wrapping the
-//! optimizer; fixed point only on the C++ side), and every result is bit-identical to the C++
-//! network with the same layer sizes, activations and initial weights (and to
-//! [`MultilayerPerceptron`](crate::MultilayerPerceptron) for one hidden layer).
+//! Training is SGD with momentum by default. These are optional:
+//!
+//! - Adam or RMSprop ([`crate::optimizer`]), through [`NeuralNetwork::with_optimizer`];
+//! - gradient clipping, with [`NeuralNetwork::set_gradient_clip`];
+//! - L2 weight decay and a learning-rate schedule ([`crate::training`]), which wrap the
+//!   optimizer (in the C++ for fixed point only).
+//!
+//! Every result is bit-identical to the C++ network with the same layer sizes, activations
+//! and initial weights, and to [`MultilayerPerceptron`](crate::MultilayerPerceptron) for
+//! one hidden layer.
 //!
 //! A trained network becomes an [`InferenceNetwork`] of [`InferenceDense`]
 //! layers, its weights only, with [`NeuralNetwork::to_inference`] (and back with

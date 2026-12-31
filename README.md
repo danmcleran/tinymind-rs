@@ -3,6 +3,7 @@
 [![crates.io](https://img.shields.io/crates/v/tinymind.svg)](https://crates.io/crates/tinymind)
 [![docs.rs](https://docs.rs/tinymind/badge.svg)](https://docs.rs/tinymind)
 [![CI](https://github.com/danmcleran/tinymind-rs/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/danmcleran/tinymind-rs/actions/workflows/ci.yml)
+[![Differential fuzz](https://github.com/danmcleran/tinymind-rs/actions/workflows/fuzz-diff.yml/badge.svg?branch=master&event=schedule)](https://github.com/danmcleran/tinymind-rs/actions/workflows/fuzz-diff.yml)
 
 tinymind-rs (crate `tinymind`) brings [tinymind (C++)](https://github.com/danmcleran/tinymind),
 a header-only C++ library for neural networks on embedded systems, to Rust. Like
@@ -26,10 +27,10 @@ return or change. Rattle accepted almost all of the crate unchanged: the copy ke
 more than 90% of its lines of code as they are, and adds the contracts and proofs.
 For version 0.8.0 and the few changes since:
 
-- **The work on the proofs found sixteen faults** that no test, fuzzer or
+- **The work on the proofs found seventeen faults** that no test, fuzzer or
   comparison here had found.
   [Most need unusual sizes, settings or values, two do not](https://danmcleran.github.io/tinymind-rs/rattle#what-the-proofs-found).
-  All are fixed, the last one in 0.8.0.
+  All are fixed, the last one in 0.9.0, which is not released yet.
 - **99% of its functions, and every public one, have a proved contract on what
   they return or change**, for every input that the contract allows: the
   fixed-point arithmetic, the int8 and 16x8 layers, the builders that turn a
@@ -268,14 +269,16 @@ PYTHON=<your python> scripts/compare-with-cpp.sh
 The script builds tinymind (C++), runs both sides and compares every file. It needs:
 
 - `g++` and a checkout of tinymind (C++) in `../tinymind`, or where `TINYMIND_DIR` says
-- a Python with numpy and scikit-learn; set `PYTHON` to it, for example to a virtual
+- a Python with numpy and `scikit-learn==1.9.1` (another version may train other trees,
+  which then differ); set `PYTHON` to it, for example to a virtual
   environment's interpreter
 
-These packages add more comparisons:
+A full run also needs these packages. Without `xgboost`, `lightgbm` or `tflite-micro`
+the script skips their comparisons; without one of the others it fails:
 
 | Package | What it adds |
 |---|---|
-| `xgboost`, `lightgbm` | The rest of the tree importer's models |
+| `xgboost-cpu==3.4.1`, `lightgbm==4.7.0` | The rest of the tree importer's models |
 | `onnx` | The ONNX importer |
 | `tflite==2.18.0`, `flatbuffers==25.12.19`, `ai-edge-litert==2.3.0` | The TFLite importer and translator; they download the MLPerf Tiny models once |
 | `tflite-micro==0.dev20261214014540` (Python 3.12) | The TFLite importer's models against TFLite Micro itself. Later builds round once where this crate rounds twice, and differ |
@@ -391,18 +394,31 @@ they pass:
 | **Golden tests** | The examples write the same files as the C++ examples, byte for byte |
 | **Sweeps** | The layers give the C++ layers' results on random and extreme inputs, sizes and parameters |
 | **Live comparison** | `scripts/compare-with-cpp.sh` builds the C++, runs both sides and compares every file: 443 checks today |
-| **Importers** | The model importers give what tinymind (C++)'s importers give, and the TFLite one also gives TFLite Micro's outputs |
+| **Importers** | The model importers give what tinymind (C++)'s importers give, and the TFLite one also gives the outputs of a TFLite Micro that rounds twice |
 | **Arithmetic oracle** | Every `QValue` operation matches exact arithmetic, on every pair of operands in Q8.8 |
 | **Kani proofs** | For every input, with layers of small sizes: no panics in the layers and networks, and exact rounding and limits in the arithmetic (`src/kani_proofs.rs`) |
-| **No reachable panics** | A Cortex-M image that calls every public function links without a panic handler (`ci/panic-never`) |
+| **No reachable panics** | A Cortex-M image that calls every public function that runs on a device links without a panic handler (`ci/panic-never`) |
 | **Cortex-M in QEMU** | The board workloads and most sweeps give the same results on a Cortex-M4 and a Cortex-M0 (`scripts/qemu-bench.sh`) |
 | **Lookup tables** | `src/lut.rs` is what `scripts/extract-luts.py` generates from the C++ source |
 
-A **differential fuzzer** (`scripts/fuzz-diff.sh`) also searches every night for an input
-on which the two libraries differ. A random search must not block unrelated work, so it
-does not decide whether a pull request can be merged.
+### Fuzzing in CI
 
-Three rules keep the checks honest:
+CI also fuzzes this crate against tinymind (C++). Fourteen libFuzzer harnesses give both
+libraries the same input and fail if the results differ, a sanitizer finds an error in
+the C++, the Rust panics, or an input hangs.
+
+| When | How long, for each harness |
+|---|---|
+| Every night | 30 minutes, three hours on Sundays |
+| Pull requests that change the library | One minute |
+
+The harnesses cover most int8 and 16x8 layers, the audio front ends, on-device training,
+the fine-tuning heads and the decision trees. The inputs found so far are kept from run to
+run, and replayed in 32-bit builds. A random search must not block unrelated work, so it
+does not decide whether a pull request can be merged. To run one yourself:
+`scripts/fuzz-diff.sh layers 60`.
+
+### Rules that keep the checks honest
 
 - **Goldens come from the C++ build**, never from this crate's output. The one exception
   is the `anomaly` example, which has no C++ counterpart.

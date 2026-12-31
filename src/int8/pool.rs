@@ -81,9 +81,9 @@ pub(crate) fn pool_window(o: usize, s: usize, p: usize, k: usize, n: usize) -> (
 /// columns of padding (default none) (C++ `QMaxPool2D`).
 ///
 /// A padded tap is no tap: the maximum is over the window's input taps, as
-/// TFLite's SAME max pooling and ONNX's padded MaxPool take it. Each padding
-/// must be below the window's extent on its axis, so every window holds an
-/// input tap.
+/// TFLite's SAME max pooling and ONNX's padded MaxPool take it. The input
+/// must have rows and columns, and each padding must be below the window's
+/// extent on its axis, so every window holds an input tap.
 ///
 /// ```
 /// use tinymind::int8::QMaxPool2D;

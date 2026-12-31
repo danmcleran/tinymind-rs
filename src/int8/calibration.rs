@@ -1,27 +1,20 @@
-//! Host-side calibration: turning float scales into the integer parameters the
-//! int8 layers use (C++ `quantizeMultiplier`, `buildRequantizer`, `quantize`,
-//! `dequantize`, `buildQSigmoidLUT`, `buildQTanhLUT`,
-//! `buildQSoftmaxFixedPointParams`, `computeAffineParamsAsymmetric`,
-//! `computeAffineParamsSymmetric`, `computePerChannelSymmetricScales`, the
-//! `RangeObserver`, `buildQAddParams`, `buildRescaler`,
-//! `buildQMulRequantizer`, `buildQLSTMParams`, `buildQGRUParams`,
-//! `quantizeQLSTMBiases`, `quantizeQGRUBiases`, `buildQFFTTwiddles`,
-//! `buildQHannWindow`, `buildQMelFilterbank`, `buildQDctMatrix`,
-//! `buildQDiagGaussianAnomaly`, `buildQGaussianAnomaly`,
-//! `buildQReconstructionError`, `quantizeInt4PerChannel`, `buildQSSMParams`,
-//! `buildQSelectiveGateParams`,
-//! `quantizeLayerNormGamma`, `quantizeLayerNormBeta`,
-//! `buildQLayerNormOutputParams`, `quantizeLayerNormEpsilon`,
-//! `sinusoidalPositionalTable`, `buildQBandEdgesFromHz`,
-//! `buildQLogSpacedBandEdges`).
+//! Host-side calibration: turning real scales into the integer parameters and tables
+//! that the int8 layers use. Needs the `std` feature.
 //!
-//! Needs the `std` feature, for `exp`, `tanh`, `cos`, `sin`, `log`, `log10`,
-//! `pow`, `sqrt` and `ceil`; tinymind (C++) gates the
-//! same functions on `TINYMIND_ENABLE_FLOAT && TINYMIND_ENABLE_STD`. On a device,
-//! run these on the host and embed the results as constants. The float
-//! arithmetic follows the C++ step for step, so the tables and requantizers match
-//! the C++ ones on the same platform: `exp` and `tanh` come from the system math
-//! library in both.
+//! Run these functions on the host and embed the results as constants. The
+//! [importers](https://danmcleran.github.io/tinymind-rs/int8) do that for a whole model.
+//!
+//! | For | Start with |
+//! |---|---|
+//! | A tensor's range and scale | [`RangeObserver`], [`affine_params_asymmetric`], [`affine_params_symmetric`] |
+//! | A layer's output scale | [`build_requantizer`] |
+//! | Weights | [`per_channel_symmetric_scales`], [`quantize`], [`quantize_int4_per_channel`] |
+//! | Biases | `round(bias / (input_scale * weight_scale))`, as an `i32`; for the LSTM and GRU cells [`quantize_gate_biases`] |
+//! | A layer with parameters or tables of its own | Mostly a `build_` function, such as [`build_add`] or [`build_lstm_params`]; the layer's documentation says what it needs |
+//!
+//! Each function names its tinymind (C++) counterpart. The float arithmetic follows the
+//! C++ step for step, and `exp`, `tanh` and the like come from the system's math library
+//! in both, so the results are the same on the same platform.
 
 use super::bridge::{AffineToQValueIntParams, QValueToAffineIntParams, limited_to_i8};
 use super::{

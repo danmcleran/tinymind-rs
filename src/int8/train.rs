@@ -49,32 +49,42 @@
 //! the sum of their deltas. [`add_deltas`] adds the deltas of a layer that only
 //! passes them on.
 //!
-//! In fixed point no delta, sum or step wraps: a wrapped one has the wrong sign
-//! and moves the weights away from the target. One that does not fit the
-//! format is the nearest value that does. A sum is limited once, at its end: one
-//! that leaves the format on the way and comes back is not changed by it. (So
-//! that the sum fits 64 bits, a delta times a weight scale is held at 2^55
-//! units of the format's last bit, divided by the number of weights that read
-//! one input: far past what a real model has.) A layer so large that a sum could
-//! still pass 64 bits does not compile: more than 2^24 output pixels in
-//! `update_biases` and `update_weights`, or more than 2^55 weights that read one
-//! input in `input_deltas`. Nor does a pool, in any type, whose window has 2^31
-//! taps or more. Each layer looks at the size of its deltas once per call, or
-//! per output channel for the weights, and where they are small enough that
-//! nothing can leave the format it adds them up in the format itself, which
-//! gives the same results and takes less time.
+//! # Limits in fixed point
 //!
-//! The passes are associated functions of the forward layer types, which
-//! carry the geometry (C++ `QBackward<Layer, ValueType>`): [`QDense`] and
-//! [`QDensePerChannel`] (one pixel), [`QPointwiseConv2D`] and
-//! [`QPointwiseConv2DPerChannel`], [`QConv2D`] and [`QConv2DPerChannel`]
-//! (a 1x1 kernel is a pointwise layer, with the same results), and
-//! [`QDepthwiseConv2D`]. The pools have no parameters and only pass deltas
-//! down: [`QMaxPool2D`] (to the window's first input equal to the max),
-//! [`QAvgPool2D`] and [`QGlobalAvgPool2D`] (shared equally among the
-//! window's input taps). The weights, biases and inputs are the caller's
-//! arrays, `&mut` where a pass updates them; tensors are NHWC, as in the
-//! forward layers.
+//! No delta, sum or step wraps, because a wrapped one has the wrong sign and moves the
+//! weights away from the target. A value that does not fit the format becomes the nearest
+//! one that does. A sum is limited once, at its end, so one that leaves the format on the
+//! way and comes back is not changed.
+//!
+//! So that every sum fits 64 bits, a delta times a weight scale is held at 2^55 units of
+//! the format's last bit, divided by the number of weights that read one input. That is
+//! far past what a real model has.
+//!
+//! These do not compile, since a sum could still pass 64 bits:
+//!
+//! - more than 2^24 output pixels in `update_biases` and `update_weights`,
+//! - more than 2^55 weights that read one input in `input_deltas`,
+//! - a pool, with any type of delta, whose window has 2^31 taps or more.
+//!
+//! Where the deltas are small enough that nothing can leave the format, a layer adds them
+//! up in the format itself. That gives the same results in less time.
+//!
+//! # Which layers
+//!
+//! The passes are associated functions of the forward layer types, which carry the
+//! geometry (C++ `QBackward<Layer, ValueType>`):
+//!
+//! | Layer | What its passes do |
+//! |---|---|
+//! | [`QDense`], [`QDensePerChannel`] | Input deltas, weights and biases |
+//! | [`QPointwiseConv2D`], [`QPointwiseConv2DPerChannel`] | The same |
+//! | [`QConv2D`], [`QConv2DPerChannel`] | The same. A 1x1 kernel gives the pointwise layer's results |
+//! | [`QDepthwiseConv2D`] | The same |
+//! | [`QMaxPool2D`] | Passes a delta to the window's first input equal to the maximum |
+//! | [`QAvgPool2D`], [`QGlobalAvgPool2D`] | Share a delta equally among the window's inputs |
+//!
+//! The weights, biases and inputs are the caller's arrays, `&mut` where a pass updates
+//! them. Tensors are NHWC, as in the forward layers.
 //!
 //! ```
 //! use tinymind::int8::QDense;
@@ -1406,7 +1416,7 @@ impl<
                 padding_fits((H, W), (PH, PW), (PT, PB), (PL, PR))
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
-                "QMaxPool2D: the output size does not match the input, window, strides and padding"
+                "QMaxPool2D: the output size does not match the input, window, strides and padding, or the input is empty"
             )
         };
         let windows = const { windows_per_input((PH, PW), (SH, SW), (OH, OW)) };
@@ -1594,7 +1604,7 @@ impl<
                 padding_fits((H, W), (PH, PW), (PT, PB), (PL, PR))
                     && window_fits(H, PH, SH, PT, PB, OH)
                     && window_fits(W, PW, SW, PL, PR, OW),
-                "QAvgPool2D: the output size does not match the input, window, strides and padding"
+                "QAvgPool2D: the output size does not match the input, window, strides and padding, or the input is empty"
             )
         };
         avg_pool_input_deltas(

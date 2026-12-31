@@ -1,30 +1,49 @@
-//! Int8 affine-quantized inference, ported from tinymind (C++) `cpp/qaffine.hpp`,
-//! `cpp/qdense.hpp`, `cpp/qconv2d.hpp`, `cpp/qdepthwiseconv2d.hpp`,
-//! `cpp/qpointwiseconv2d.hpp`, `cpp/qconvgeneral.hpp`, `cpp/qconvtranspose2d.hpp`,
-//! `cpp/qpool2d.hpp`, `cpp/qadd.hpp`, `cpp/qmul.hpp`, `cpp/qpad.hpp`, `cpp/qconcat.hpp`, `cpp/qactivations.hpp`,
-//! `cpp/qsoftmax_fixedpoint.hpp`, `cpp/qlstm.hpp`, `cpp/qgru.hpp`,
-//! `cpp/qfft1d.hpp`, `cpp/qmel.hpp`, `cpp/qfeatures.hpp`, `cpp/qanomaly.hpp`, `cpp/qint4.hpp`,
-//! `cpp/qpalette.hpp`, `cpp/qweightblob.hpp`, `cpp/qdetection.hpp`,
-//! `cpp/qtrain.hpp`, `cpp/qlstmsequence.hpp`, `cpp/qsvdf.hpp`, `cpp/qssm.hpp`,
-//! `cpp/qbatchnorm.hpp`, `cpp/qbridge.hpp`,
-//! `cpp/qlayernorm.hpp`, `cpp/qembedding.hpp`, `cpp/qpositional.hpp`,
-//! `cpp/qattention1d.hpp`, `cpp/qattention_softmax.hpp`,
-//! `cpp/qcausalattention1d.hpp`, `cpp/qcausalattention_softmax.hpp`,
-//! `cpp/qkvcache.hpp`, `cpp/qmha.hpp`, `cpp/qcrossattention.hpp`,
-//! `cpp/qlayout.hpp`, `cpp/qminmax.hpp`, `cpp/qprelu.hpp`, `cpp/qresize.hpp`,
-//! `cpp/qbatchmatmul.hpp`, `cpp/qtta.hpp`, `cpp/qfomo.hpp`,
-//! `cpp/qmicrofrontend.hpp` and `cpp/quncertainty.hpp`.
+//! Int8 layers, quantized as TensorFlow Lite and CMSIS-NN do it, with what goes
+//! around them: audio and sensor features, detection, anomaly scores and training
+//! on the device.
 //!
-//! This is the TFLite / CMSIS-NN quantization model, separate from the Q-format
-//! [`QValue`](crate::QValue) pipeline: a real value is `scale * (q - zero_point)`,
-//! with int8 activations (asymmetric, any zero point), int8 weights (symmetric,
-//! zero point 0) and int32 biases and accumulators. Everything here is pure
-//! integer arithmetic at run time; turning float scales into the integer
-//! parameters is host-side work, in `calibration` (`std` feature).
+//! An int8 value `q` stands for the real value `scale * (q - zero_point)`:
+//!
+//! - activations are int8 with any zero point,
+//! - weights are int8 with zero point 0,
+//! - biases and sums are int32.
 //!
 //! A layer computes `acc[o] = bias[o] + sum_i weight[o][i] * (input[i] - input_zero_point)`
-//! in `i32`, then a [`Requantizer`] rescales `acc` to the output tensor's int8 grid
-//! with a fixed-point multiplier, adds the output zero point and saturates.
+//! in `i32`. A [`Requantizer`] then rescales `acc` to the output's int8 grid with a
+//! fixed-point multiplier, adds the output's zero point and saturates.
+//!
+//! All of this is integer arithmetic. Turning real scales into the integer
+//! parameters is work for the host, in `calibration` (feature `std`), or for the
+//! [importers](https://danmcleran.github.io/tinymind-rs/int8), which write a whole
+//! model as Rust code. This scheme is separate from the Q formats
+//! ([`QValue`](crate::QValue)); [`bridge`] converts between the two.
+//!
+//! # Find a layer
+//!
+//! | For | Use |
+//! |---|---|
+//! | Dense layers | [`QDense`], [`QDensePerChannel`] |
+//! | [Convolution](#convolution-and-pooling) | [`QConv2D`], [`QConv2DPerChannel`], [`QDepthwiseConv2D`], [`QPointwiseConv2D`], [`QPointwiseConv2DPerChannel`]; dilated or grouped: [`QConv2DGeneral`]; transposed: [`QConvTranspose2D`] |
+//! | [Pooling](#convolution-and-pooling) | [`QMaxPool2D`], [`QAvgPool2D`], [`QGlobalAvgPool2D`] |
+//! | Activations | [`qrelu`], [`qrelu6`], [`QPRelu`], [`QSoftmax`], and any other through a table with [`apply_lut`] |
+//! | [Smaller weights](#int4-weights) | Int4: [`QDenseInt4`], [`QConv2DInt4`], [`QDepthwiseConv2DInt4`]; [palettized](#palettized-weights): [`QDensePalettized`], [`QConv2DPalettized`], [`QDepthwiseConv2DPalettized`] |
+//! | [Elementwise operations](#elementwise-operators-of-tensorflow-lite) | [`QAdd`], [`QSub`], [`QMul`] and their `Broadcast` forms, [`QMinMaxBroadcast`], [`QReduceMax`], [`QArgMax`] |
+//! | [Shape and layout](#layout-operators-of-tensorflow-lite) | [`QPad2D`], [`QConcat`], [`QConcatSlice`], [`QConcatSliceRequantized`], [`QSlice`], [`QTranspose`], [`QResizeNearest2D`], [`QResizeBilinear2D`], [`QBatchMatMul`] |
+//! | Normalization | [`QBatchNorm1D`], [`QBatchNorm2D`], [`QLayerNorm1D`] |
+//! | [Sequences](#recurrent-cells) | [`QLstmCell`], [`QGruCell`]; TensorFlow Lite's [`QLstmSequence`] and [`QSvdf`]; state space: [`QStateSpace1D`], [`QSelectiveStateSpace1D`] |
+//! | [Attention](#self-attention) | [`QAttention1D`], [`QAttentionSoftmax1D`], [`QMultiHeadLinearAttention1D`], [`QCausalAttention1D`], [`QCausalAttentionSoftmax1D`], [`QCrossAttention1D`], [`QCrossAttentionSoftmax1D`]; [`QEmbedding`], [`QPositionalEncoding1D`] |
+//! | [Audio and sensor features](#log-mel-and-sensor-features-and-anomaly-scores) | [`QFft1D`], [`QRFft1D`], [`QLogMelSpectrogram`], [`QMfcc`], [`QBandEnergies`], [`QTimeStats`], [`microfrontend`] |
+//! | [Anomaly scores](#log-mel-and-sensor-features-and-anomaly-scores) | [`QKMeansAnomaly`], [`QDiagGaussianAnomaly`], [`QGaussianAnomaly`], [`QReconstructionError`] |
+//! | Finding objects | [`detection`] (SSD boxes), [`QFomoDecoder`] (centroids) |
+//! | Knowing when to abstain | [`uncertainty`] |
+//! | Learning on the device | [`train`], [`QTtaAdapter`], [`QKMeansAnomalyTrainer`] |
+//! | [Mixing with the Q formats](#batch-normalization-and-the-q-format-bridges) | [`bridge`] |
+//! | Replacing a model's weights | [`weight_blob`] |
+//!
+//! The README's [table](https://github.com/danmcleran/tinymind-rs#what-is-ported)
+//! names the tinymind (C++) header that each part is ported from.
+//!
+//! # Speed
 //!
 //! Layers run fastest as `const` or `static` items, as the importers generate
 //! them: the compiler then folds their weights and requantizers into the code.
@@ -34,36 +53,42 @@
 //!
 //! # Convolution and pooling
 //!
-//! [`QConv2D`] (and [`QConv2DPerChannel`]), [`QDepthwiseConv2D`],
-//! [`QPointwiseConv2D`] (and [`QPointwiseConv2DPerChannel`]), [`QMaxPool2D`],
-//! [`QAvgPool2D`] and [`QGlobalAvgPool2D`] work on NHWC tensors without the batch
-//! axis, as nested arrays: an input is `[[[i8; C]; W]; H]`, indexed
-//! `[row][column][channel]`. Kernel, strides and padding are const parameters of
-//! the layer; the input and output sizes come from the arrays passed to
-//! `forward`, which writes into a caller-owned output so tensors can share
-//! buffers. The output must have the size the layer produces, `(H + PT + PB -
-//! KH) / SH + 1` rows and likewise columns, or the call does not compile; an
-//! invalid layer (a zero stride, a kernel larger than the padded input) does not
-//! compile either. Padding holds the input zero point, as TFLite pads, so a
-//! padded tap contributes nothing. Pooling keeps the input's scale and zero
-//! point: no requantizer. Max and average pooling take padding too, where a
-//! padded tap is no tap (TFLite's SAME pooling).
+//! Tensors are nested arrays in TensorFlow Lite's NHWC order, without the batch
+//! axis: an input is `[[[i8; C]; W]; H]`, indexed `[row][column][channel]`.
 //!
-//! [`QConv2DGeneral`] covers what those leave out: dilation, groups and
-//! depthwise convolutions with a depth multiplier. [`QConvTranspose2D`] is
-//! the transposed (upsampling) convolution. Both run one plain dot product per
-//! tap, so prefer the layers above for what they can run.
+//! - **Sizes.** Kernel, strides and padding are const parameters of the layer. The
+//!   input and output sizes come from the arrays passed to `forward`. The output
+//!   needs `(H + PT + PB - KH) / SH + 1` rows, and likewise columns, or the call
+//!   does not compile. Neither does an invalid layer, such as one with a stride of
+//!   0 or a kernel larger than the padded input.
+//! - **Buffers.** `forward` writes into an output that the caller owns, so tensors
+//!   can share memory.
+//! - **Padding.** A convolution pads with the input's zero point, as TensorFlow Lite
+//!   does, so a padded value adds nothing. In a pool, padded places do not count at
+//!   all (TensorFlow Lite's SAME pooling).
+//! - **Scale.** Pools keep the input's scale and zero point, so they have no
+//!   requantizer.
 //!
-//! A convolution over two or more input channels widens its input rows and
-//! each filter's weights to 16 bits and adds the products in pairs. On cores
-//! with the DSP extension (Cortex-M4, M7, M33), LLVM can turn each pair into
-//! one `SMLAD` instruction, from this plain Rust. It gives up on long unrolled
-//! sums, so the rows are added in blocks of eight products. Building with `-C
-//! llvm-args=-arm-parallel-dsp-load-limit=512 --cfg tinymind_unrolled_rows` (in
-//! the target's `rustflags`) lets it pair whole rows instead: on an STM32F411
-//! the MLPerf Tiny ResNet-8 then takes 17% fewer cycles, a smaller model 17%
-//! more, so measure yours. The first is an LLVM internal option, not a stable
-//! Rust one; the results are the same either way.
+//! [`QConv2DGeneral`] adds dilation, groups and depthwise convolutions with a depth
+//! multiplier. [`QConvTranspose2D`] is the transposed (upsampling) convolution. Both
+//! run one plain dot product per tap, so prefer the other layers where they fit. With
+//! dilation, the kernel's extent `DH * (KH - 1) + 1` takes the place of `KH` in the size
+//! above. A transposed convolution's output size is yours to choose.
+//!
+//! On cores with the DSP extension (Cortex-M4, M7 and M33), LLVM can turn pairs of
+//! products into one `SMLAD` instruction, from this plain Rust. A convolution over
+//! two or more input channels is written for that: it widens its rows to 16 bits
+//! and adds the products in blocks of eight, since LLVM gives up on longer sums.
+//!
+//! These flags, in the target's `rustflags`, let LLVM pair whole rows instead:
+//!
+//! ```text
+//! -C llvm-args=-arm-parallel-dsp-load-limit=512 --cfg tinymind_unrolled_rows
+//! ```
+//!
+//! On an STM32F411 the MLPerf Tiny ResNet-8 then takes 17% fewer cycles, but a
+//! smaller model takes 17% more, so measure yours. The results are the same either
+//! way. The first flag is an internal option of LLVM, not a stable one of Rust.
 //!
 //! ```
 //! use tinymind::int8::{QConv2D, QMaxPool2D, Requantizer};
@@ -121,18 +146,19 @@
 //! [`QDepthwiseConv2DPalettized`] hold each weight as a 1- to 7-bit index
 //! into a table of int8 values ([`Palette`]): one table per output channel or
 //! one for the whole tensor, the layout of TFLite Micro's LUT compression.
-//! The indices are packed big-endian into one bit stream, so a row may start
-//! mid-byte. Each layer computes exactly what [`QDensePerChannel`],
-//! [`QConv2DPerChannel`] or [`QDepthwiseConv2D`] computes on the decoded
-//! weights; 3-bit indices take 3/8 of the flash of int8 weights, plus the
-//! tables. The values need not lie on a grid, as int4's do: the ONNX
-//! importers' `palette_bits` option clusters each channel's weights to pick
-//! them. The index width and the packed length are const parameters, checked
-//! at compile time. Up to [`PALETTE_DECODE_MAX_WEIGHTS`] weights the
-//! convolutions decode the whole tensor onto the stack and the dense layer
-//! one row at a time, then run the int8 kernels; above that they read each
-//! weight where it is used. [`pack_palette_indices`] packs a tensor and
-//! [`palette_index`] reads one index back.
+//! Each layer computes exactly what [`QDensePerChannel`], [`QConv2DPerChannel`] or
+//! [`QDepthwiseConv2D`] computes on the decoded weights.
+//!
+//! - **Size.** 3-bit indices take 3/8 of the flash of int8 weights, plus the tables.
+//! - **Values.** They need not lie on a grid, as int4's do. The ONNX importers'
+//!   `palette_bits` option clusters each channel's weights to pick them.
+//! - **Packing.** The indices are one big-endian bit stream, so a row may start
+//!   mid-byte. The index width and the packed length are const parameters, checked
+//!   at compile time. [`pack_palette_indices`] packs a tensor and [`palette_index`]
+//!   reads one index back.
+//! - **Stack.** Up to [`PALETTE_DECODE_MAX_WEIGHTS`] weights, the convolutions decode
+//!   the whole tensor onto the stack and the dense layer one row at a time, then run
+//!   the int8 kernels. Above that they read each weight where it is used.
 //!
 //! # Detection post-processing
 //!
@@ -166,19 +192,18 @@
 //!
 //! # Uncertainty gating
 //!
-//! [`uncertainty`] is tinymind (C++)'s uncertainty gating for int8 and int16
-//! classifiers: decide from a model's own output whether to act on a
-//! prediction or to abstain. Single-frame scores
-//! ([`uncertainty::margin_uncertainty`],
-//! [`uncertainty::max_prob_uncertainty`]), thresholds from clean data
-//! ([`uncertainty::QScoreHistogram`]'s split-conformal threshold) or from
-//! the stream itself ([`uncertainty::QStreamingQuantile`],
-//! [`uncertainty::QAbstentionGate`]), and
-//! [`uncertainty::QTemporalUncertainty`], which scores each frame of a
-//! stream by how much it disagrees with the frames before it, through a
-//! logistic combiner with integer weights that `tools/uncertainty` fits.
-//! The importers' `uncertainty=` option writes a model's
-//! `model_uncertainty`.
+//! [`uncertainty`] decides from an int8 or int16 classifier's own output whether to act on a
+//! prediction or to abstain:
+//!
+//! - **scores** of a single frame ([`uncertainty::margin_uncertainty`],
+//!   [`uncertainty::max_prob_uncertainty`]), or of a stream, by how much a frame
+//!   disagrees with the ones before it ([`uncertainty::QTemporalUncertainty`], whose
+//!   integer weights `tools/uncertainty` fits);
+//! - **thresholds** from clean data ([`uncertainty::QScoreHistogram`]) or from the
+//!   stream itself ([`uncertainty::QStreamingQuantile`]);
+//! - a **gate** that compares the two ([`uncertainty::QAbstentionGate`]).
+//!
+//! The importers' `uncertainty=` option writes a model's `model_uncertainty`.
 //!
 //! # On-device training
 //!
@@ -206,35 +231,34 @@
 //!
 //! # Recurrent cells
 //!
-//! [`QLstmCell`] and [`QGruCell`] run one time step of an int8 LSTM or GRU
-//! cell, updating the caller's hidden state (and the LSTM's cell state, `i8`
-//! or `i16`) in place; the caller runs the time loop over a sequence. Weights
-//! are gate-major, `[gate][unit][input]`: PyTorch's `nn.LSTM` stacks its gates
-//! in the same order (i, f, g, o), so its weight matrices map onto them
-//! directly (add its two bias vectors, `bias_ih` and `bias_hh`, before
-//! quantizing them). The GRU applies its reset gate before the recurrent
-//! multiply, as Keras does with `reset_after=False` (whose kernels store the
-//! gates as update, reset, new, so reorder them); PyTorch's `nn.GRU` and Keras' default
-//! apply it after, which is a different function. The gate
-//! activations come from 256-entry sigmoid and tanh tables with fixed output
-//! grids; `calibration` builds the tables and the rescaling parameters from
-//! float scales.
+//! [`QLstmCell`] and [`QGruCell`] run one time step of an int8 LSTM or GRU cell.
+//! They update the caller's hidden state (and the LSTM's cell state, `i8` or `i16`)
+//! in place, and the caller runs the loop over a sequence. The gates' sigmoid and
+//! tanh come from 256-entry tables; `calibration` builds them, and the rescaling
+//! parameters from real scales.
+//!
+//! Weights are ordered `[gate][unit][input]`. To take them from another framework:
+//!
+//! | From | What to do |
+//! |---|---|
+//! | PyTorch `nn.LSTM` | The gates have the same order (i, f, g, o). Add the two bias vectors, `bias_ih` and `bias_hh`, before quantizing them |
+//! | Keras GRU with `reset_after=False` | The same function. Reorder the gates, which Keras stores as update, reset, new, into reset, update, new |
+//! | PyTorch `nn.GRU`, or Keras' default GRU | Not possible: they apply the reset gate after the recurrent multiply, which is a different function |
 //!
 //! # TensorFlow Lite sequence layers
 //!
-//! [`QLstmSequence`] is TFLite's integer UNIDIRECTIONAL_SEQUENCE_LSTM, the
-//! operator a Keras LSTM converts to, computed as TFLite Micro computes it:
-//! gate pre-activations rescaled into Q3.12, TFLite Micro's int16 sigmoid and
-//! tanh, an int16 cell state on a power-of-two scale, optionally clipped. It
-//! runs a whole sequence from a zero state (`forward`) or one step from the
-//! caller's state (`step`); the importers write its parameters from the
-//! model's scales. [`QSvdf`] is TFLite's SVDF, the layer of Google's
-//! keyword-spotting models: each frame, every filter's feature is pushed onto
-//! a history of the last `MEMORY` values (an `i8` or `i16` state the caller
-//! keeps between frames, as TFLite Micro keeps its variable tensor), and each
-//! unit sums its filters' histories against their time weights. [`QSlice`]
-//! copies one slice along an axis (SLICE, STRIDED_SLICE, a SPLIT output),
-//! as a Keras LSTM's graph reads its last time step.
+//! - [`QLstmSequence`] is TFLite's integer UNIDIRECTIONAL_SEQUENCE_LSTM, the operator
+//!   that a Keras LSTM converts to, computed as TFLite Micro computes it: gates in
+//!   Q3.12, TFLite Micro's int16 sigmoid and tanh, and an int16 cell state on a
+//!   power-of-two scale, optionally clipped. It runs a whole sequence from a zero
+//!   state (`forward`) or one step from the caller's state (`step`). The importers
+//!   write its parameters from the model's scales.
+//! - [`QSvdf`] is TFLite's SVDF, the layer of Google's keyword-spotting models. Each
+//!   frame, every filter's feature is pushed onto a history of its last `MEMORY`
+//!   values, and each unit sums its filters' histories against their time weights.
+//!   The caller keeps the history (`i8` or `i16`) between frames.
+//! - [`QSlice`] copies one slice along an axis (SLICE, STRIDED_SLICE, a SPLIT output),
+//!   as a Keras LSTM's graph reads its last time step.
 //!
 //! # State-space layers
 //!
@@ -267,45 +291,42 @@
 //!
 //! # Transformer building blocks
 //!
-//! [`QLayerNorm1D`] normalizes each row of a `[[i8; F]; R]` sequence to zero
-//! mean and unit variance in integer arithmetic (mean and variance rounded,
-//! [`inv_sqrt_q30`] for `1 / sqrt(var + epsilon)` in Q1.30), then scales by a
-//! Q1.14 `gamma`, rescales onto the output grid and adds `beta`. Its
-//! parameters come from `calibration::quantize_layer_norm_gamma`,
-//! `quantize_layer_norm_beta`, `build_layer_norm_output_params` and
-//! `quantize_layer_norm_epsilon`. [`QEmbedding`] looks token ids up in an int8
-//! table (requantized onto another grid if given a [`Requantizer`]), and
-//! [`QPositionalEncoding1D`] adds a positional table through a [`QAdd`]; the
-//! fixed sinusoidal table is `calibration::sinusoidal_positional_table`.
+//! - [`QLayerNorm1D`] normalizes each row of a `[[i8; F]; R]` sequence to zero mean and
+//!   unit variance, then scales it by `gamma` (Q1.14) and adds `beta`, all in integer
+//!   arithmetic ([`inv_sqrt_q30`] gives `1 / sqrt(var + epsilon)`). Its parameters come
+//!   from `calibration::quantize_layer_norm_gamma`, `quantize_layer_norm_beta`,
+//!   `build_layer_norm_output_params` and `quantize_layer_norm_epsilon`.
+//! - [`QEmbedding`] looks token ids up in an int8 table, and moves them to another
+//!   grid if it has a [`Requantizer`].
+//! - [`QPositionalEncoding1D`] adds a table of positions through a [`QAdd`].
+//!   `calibration::sinusoidal_positional_table` gives the usual fixed table.
 //!
 //! # Self-attention
 //!
-//! [`QAttention1D`] is linear attention over a `[[i8; E]; S]` sequence:
-//! each row is projected to a query, key and value of `P` features, and
-//! the output is `Q (K^T V)`, with no softmax, so its cost grows with `S`
-//! and not `S^2`. [`QMultiHeadLinearAttention1D`] runs several of them side
-//! by side, each head filling its own columns of the output.
-//! [`QAttentionSoftmax1D`] is softmax attention, `softmax(Q K^T) V`, the
-//! softmax through a 256-entry exp table from
-//! `calibration::build_softmax_exp_lut` (indexed by [`softmax_lut_index`]),
-//! the attention weights on a 1/256 grid. The causal forms decode one token
-//! at a time: [`QCausalAttention1D`] folds each key and value into a running
-//! `K^T V` sum ([`QLinearKvState`]); [`QCausalAttentionSoftmax1D`] appends
-//! them to a [`QSoftmaxKvCache`] of at most `MAX` rows and attends over the
-//! cache (when it is full, further tokens attend over it without being
-//! added). Their `forward` over a sequence equals `step` token by token from
-//! a reset state. Scratch buffers ([`QAttentionScratch`],
-//! [`QAttentionSoftmaxScratch`], [`QCausalSoftmaxScratch`]) belong to the
-//! caller; `calibration::attention_inv_sqrt` gives the usual `1 / sqrt(P)`
-//! score scale.
+//! Each row of a `[[i8; E]; S]` sequence is projected to a query, a key and a value
+//! of `P` features.
 //!
-//! [`QCrossAttention1D`] and [`QCrossAttentionSoftmax1D`] are encoder-decoder
-//! cross-attention: queries come from the decoder rows, keys and values from
-//! a fixed encoder memory (each with its own input zero point), with no
-//! mask. `prefill` projects the memory once (into a `K^T V` matrix, or a
-//! [`QSoftmaxKvCache`] of `ENC` rows), then `query` attends one decoder
-//! token at a time; `forward` does both over a decoder sequence, with
-//! scratch in [`QCrossAttentionScratch`] or [`QCrossSoftmaxScratch`].
+//! | Layer | What it computes |
+//! |---|---|
+//! | [`QAttention1D`] | Linear attention, `Q (K^T V)`: no softmax, so its cost grows with `S` and not `S^2` |
+//! | [`QMultiHeadLinearAttention1D`] | Several of them side by side, each head filling its own columns of the output |
+//! | [`QAttentionSoftmax1D`] | Softmax attention, `softmax(Q K^T) V`, with the attention weights on a 1/256 grid |
+//! | [`QCausalAttention1D`] | Linear, one token at a time: each key and value is folded into a running `K^T V` sum ([`QLinearKvState`]) |
+//! | [`QCausalAttentionSoftmax1D`] | Softmax, one token at a time, over a [`QSoftmaxKvCache`] of at most `MAX` rows. Once it is full, further tokens attend over it without being added |
+//! | [`QCrossAttention1D`], [`QCrossAttentionSoftmax1D`] | Queries from the decoder's rows, keys and values from a fixed encoder memory, with no mask |
+//!
+//! - **Causal layers:** `forward` over a sequence equals `step` token by token from a
+//!   reset state.
+//! - **Cross-attention:** `prefill` projects the memory once, into a `K^T V` matrix or a
+//!   [`QSoftmaxKvCache`] of `ENC` rows, then `query` attends one
+//!   decoder token at a time; `forward` does both. The memory has its own input zero
+//!   point.
+//! - **Softmax:** it reads a 256-entry table from `calibration::build_softmax_exp_lut`,
+//!   indexed by [`softmax_lut_index`]. `calibration::attention_inv_sqrt` gives the usual
+//!   `1 / sqrt(P)` score scale.
+//! - **Scratch buffers** belong to the caller: [`QAttentionScratch`],
+//!   [`QAttentionSoftmaxScratch`], [`QCausalSoftmaxScratch`], [`QCrossAttentionScratch`]
+//!   and [`QCrossSoftmaxScratch`].
 //!
 //! # Elementwise operators of TensorFlow Lite
 //!
@@ -349,52 +370,52 @@
 //!
 //! # Log-mel and sensor features, and anomaly scores
 //!
-//! [`QLogMelSpectrogram`] turns a frame of 16-bit samples into natural-log mel
-//! energies (torchaudio's `MelSpectrogram` followed by a log) in integer
-//! arithmetic: pre-emphasis, a window, a per-frame block scale that brings
-//! even a quiet frame to the FFT at full scale, [`QRFft1D`], the mel filters
-//! and a table-based log. [`QMfcc`] turns the bands into MFCCs.
-//! `calibration` builds the window, the filters and the DCT.
+//! Features of a frame of 16-bit samples:
 //!
-//! [`QBandEnergies`] takes the same frame to log energies in rectangular
-//! bands of FFT bins, laid out as the application needs
-//! ([`bands_from_edges`]), with the broadband energy, the spectral centroid
-//! and the peak bin. [`QTimeStats`] needs no FFT: it gives a window's mean,
-//! RMS, standard deviation, peak, peak-to-peak, crest factor, skewness, excess
-//! kurtosis and zero crossings, each exact up to its final rounding (skewness
-//! and kurtosis to a relative error near 2^-29).
+//! - [`QLogMelSpectrogram`]: natural-log mel energies (torchaudio's `MelSpectrogram`
+//!   followed by a log), after pre-emphasis and a window. It scales each frame so that even a quiet one reaches the
+//!   FFT at full scale. `calibration` builds the window, the filters and the DCT.
+//! - [`QMfcc`]: turns those bands into MFCCs.
+//! - [`QBandEnergies`]: log energies in any bands of FFT bins ([`bands_from_edges`]),
+//!   with the broadband energy, the spectral centroid and the peak bin.
+//! - [`QTimeStats`]: mean, RMS, standard deviation, peak, peak-to-peak, crest factor,
+//!   skewness, excess kurtosis and zero crossings, with no FFT. Each is exact up to its
+//!   final rounding (skewness and kurtosis to a relative error near 2^-29).
 //!
-//! [`QKMeansAnomaly`] scores an int8 feature vector (log-mel bands requantized
-//! to int8, a network's embedding, sensor readings) by its distance to the
-//! nearest of `K` centroids, in units of that cluster's radius;
-//! [`QKMeansAnomalyTrainer`] learns the centroids, the feature weights and the
-//! radii on the device, one normal sample at a time, with no float and no
-//! buffered data. [`QDiagGaussianAnomaly`] scores the negative log-likelihood
-//! under a diagonal Gaussian mixture fitted on the host, and
-//! [`QGaussianAnomaly`] under one with full covariance matrices, which also
-//! sees a sample that breaks the correlations between features.
+//! Scores of how unusual an int8 feature vector is, such as log-mel bands, a network's
+//! embedding or sensor readings:
 //!
-//! [`QReconstructionError`] scores a sample by how badly an int8 or 16x8
-//! autoencoder copies it: the root mean squared error between the network's
-//! input and its output, which sit on different grids. The importers write it
-//! into the module they generate for an autoencoder (`reconstruction=True`).
+//! - [`QKMeansAnomaly`]: the squared distance to the nearest of `K` centroids, in units of
+//!   that cluster's mean squared radius. [`QKMeansAnomalyTrainer`] learns the centroids, the feature
+//!   weights and the radii on the device, one normal sample at a time, with no float
+//!   and no stored data.
+//! - [`QDiagGaussianAnomaly`]: the negative log-likelihood under a diagonal Gaussian
+//!   mixture fitted on the host.
+//! - [`QGaussianAnomaly`]: the same with full covariance matrices, which also sees a
+//!   sample that breaks the correlations between features.
+//! - [`QReconstructionError`]: how badly an int8 or 16x8 autoencoder copies its input,
+//!   as a root mean squared error. The importers write it into the module they generate
+//!   for an autoencoder (`reconstruction=True`).
 //!
 //! # Equivalence with tinymind (C++)
 //!
-//! Results match tinymind (C++) bit for bit, and through it TFLite's reference
-//! kernels for the layers TFLite has (the recurrent cells' table-based gates
-//! are tinymind (C++)'s own, not TFLite's integer LSTM kernel). TFLite Micro
-//! rounded twice when rescaling by a multiplier and a shift, as this module
-//! does, until 2026-12-16; it now rounds once by default, so some outputs
-//! differ from it unless it is built with `TFLITE_SINGLE_ROUNDING=0`. A bias, an
-//! offset or a rescaled value that takes a layer's `i32` sum past its range does
-//! not wrap it: this module holds the sum at the end of the range, and so does
-//! tinymind (C++). Every function is total, whatever its arguments, and
-//! none panics. A layer whose sums could overflow by their length
-//! alone does not compile: at most 65,793 products of an `i8` weight and an
-//! input per sum (fewer than 2^20 in a [`QDenseInt4`], at most 33,025 products
-//! of two `i8` inputs in a [`QBatchMatMul`]). Test-time adaptation samples from 2 to
-//! 2^31 output pixels.
+//! Results match tinymind (C++) bit for bit, and through it TFLite's reference kernels
+//! for the layers that TFLite has.
+//!
+//! - **Recurrent cells.** The table-based gates of [`QLstmCell`] and [`QGruCell`] are
+//!   tinymind (C++)'s own, not TFLite's integer LSTM kernel.
+//! - **Rounding.** This module rounds twice when it rescales by a multiplier and a
+//!   shift, as TFLite Micro did until 2026-12-16. TFLite Micro now rounds once by
+//!   default, so some outputs differ from it unless it is built with
+//!   `TFLITE_SINGLE_ROUNDING=0`.
+//! - **Overflow.** Where a bias, an offset or a rescaled value takes a layer's `i32` sum
+//!   past its range, the sum is held at the end of the range, as in tinymind (C++). It
+//!   does not wrap.
+//! - **Panics.** Every function is total, whatever its arguments, and none panics.
+//! - **Sizes.** A layer whose sums could overflow by their length alone does not compile.
+//!   A sum takes at most 65,793 products of an `i8` weight and an input, fewer than 2^20
+//!   in a [`QDenseInt4`], and at most 33,025 products of two `i8` inputs in a
+//!   [`QBatchMatMul`]. Test-time adaptation samples from 2 to 2^31 output pixels.
 
 pub(crate) mod add;
 pub(crate) mod anomaly;

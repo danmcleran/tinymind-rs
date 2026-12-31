@@ -1,4 +1,5 @@
-//! Calls every public function of `tinymind` with inputs the optimiser cannot
+//! Calls every public function of `tinymind` that runs on a device (not the
+//! host-side builders, which need `std`) with inputs the optimiser cannot
 //! see (`black_box`), so no check can be folded away by knowing the values.
 //! Linking succeeds only if no panic is reachable from any of it.
 
@@ -265,6 +266,11 @@ fn deep_network<V: Scalar, H: Activation<V>, O: Activation<V>>(raw: fn(i32) -> V
     let inference = black_box(nn.to_inference());
     black_box(inference.feed_forward(&black_box([raw(1); 4])));
     nn.set_weights(&inference);
+    let one = black_box(InferenceDense::<V, H, 8, 6>::new(
+        [[raw(5); 6]; 8],
+        [raw(-5); 6],
+    ));
+    nn.layers_mut().1.set_from(&one);
     let single = InferenceNetwork::new((InferenceDense::<V, O, 2, 3>::new(
         black_box([[raw(5); 3]; 2]),
         black_box([raw(-5); 3]),
@@ -881,6 +887,7 @@ fn int8_reconstruction() {
     let sum = black_box(u64::MAX);
     black_box(QReconstructionError::<i8>::score_sum(sum, black_box(0)));
     black_box(QReconstructionError::<i16>::score_sum(sum, black_box(0)));
+    black_box(wide.squared_error(black_box(&x[..]), black_box(&y[..])));
     let total = wide.add_squared_error(sum, black_box(&x[..]), black_box(&y[..]));
     black_box(QReconstructionError::<i16>::score_total(
         total,
@@ -2291,6 +2298,8 @@ fn int8_uncertainty<
     let mut gate = QAbstentionGate::new();
     let gate_ok = gate.init(black_box(5), black_box(16), black_box(65536));
     let abstained = gate.abstain(black_box(7));
+    gate.set_threshold(black_box(u32::MAX));
+    black_box((hist.counts(), small.counts(), q.estimate_q8()));
     let masses = black_box([1u32; C]);
     let mut scratch = [[0u32; C]; 3];
     let zp = black_box(-128);
@@ -2301,6 +2310,7 @@ fn int8_uncertainty<
     tracker.set_combiner(black_box([1, -2, 3, i32::MIN]), black_box(i32::MAX));
     let (score, predicted) = tracker.update(&values, Some(&features), None);
     let (scores, _) = tracker.observe(&values, black_box(None), black_box(Some(70000)));
+    black_box(tracker.held());
     tracker.reset();
     black_box((
         m.into(),
@@ -2475,6 +2485,7 @@ fn int8_tta() {
     let mut y = [[[0i8; 4]; 7]; 2];
     adapted.forward(&x, &mut y);
     let scale = tta.scale_q16(black_box(5));
+    black_box(tta.momentum_shift());
     tta.reset();
 
     let dw_weights: [[[i8; 3]; 3]; 3] = black_box([[[1; 3]; 3]; 3]);
@@ -2602,7 +2613,12 @@ fn q_learning<V: Scalar>(raw: fn(i32) -> V) {
         q.q_value(black_box(2), black_box(5)),
         q.state(),
         q.q_values(),
+        q.discount_factor(),
+        q.random_action_decision_point(),
     ));
+    let table = qlearn::QTable::<V, 6, 4>::from_values(black_box([[raw(3); 4]; 6]));
+    black_box(qlearn::QValues::q_value(&table, black_box(7), black_box(5)));
+    let _: &mut OpaqueEnvironment = black_box(q.environment_mut());
 }
 
 /// The deep Q-network: a learner over a 6-8-4 tanh/linear perceptron, its
@@ -2634,6 +2650,7 @@ where
     }
     q.set_q_value(black_box(7), black_box(9), raw(black_box(1)));
     let values = q.q_values_mut();
+    values.network_mut().set_learning_rate(raw(black_box(1)));
     black_box((
         qlearn::QValues::q_value(values, black_box(2), black_box(5)),
         qlearn::QValues::future_q_value(values, black_box(1), black_box(3)),
@@ -2721,6 +2738,7 @@ fn detection() {
     black_box(&out);
     black_box(fast.decode(&enc, black_box(9)));
     black_box(fast.boxes_always_valid());
+    black_box(fast.dequantize_score(black_box(-7)));
     let regular: QDetectionPostProcess<'_, 8, 3, 2, 5, true, 3> = QDetectionPostProcess { params };
     regular.forward(&enc, &scores, &mut out, &mut scratch);
     black_box(&out);
@@ -2811,8 +2829,9 @@ fn training<V: tinymind::int8::train::TrainValue>(raw: fn(i32) -> V) {
 
 fn weight_blobs() {
     use tinymind::int8::weight_blob::{
-        check_weight_blob, crc32, i16_array, i32_array, payload, read_f32, read_i8, read_i32,
-        read_requantizer, requantizer_array, u8_array, view_i8,
+        WeightBlobError, check_weight_blob, crc32, crc32_update, i16_array, i32_array, payload,
+        read_f32, read_i8, read_i16s, read_i32, read_i32s, read_requantizer, read_requantizers,
+        read_u8s, requantizer_array, u8_array, view_i8,
     };
     let bytes: &[i8] = black_box(&DIGITS_BLOB[..]);
     let at = black_box(7usize);
@@ -2822,6 +2841,8 @@ fn weight_blobs() {
         black_box(4284),
     ));
     black_box(crc32(black_box(&[1u8, 2, 3])));
+    black_box(crc32_update(black_box(7), black_box(&[1u8, 2, 3])));
+    black_box(black_box(WeightBlobError::BadPayloadCrc).name());
     let p = payload(bytes);
     black_box(read_i32(p, at, -5, 5));
     black_box(read_i8(p, at));
@@ -2832,6 +2853,13 @@ fn weight_blobs() {
     black_box(u8_array::<5>(p, at));
     black_box(requantizer_array::<2>(p, at));
     black_box(view_i8::<9>(p, at));
+    black_box(read_i32s(p, at, black_box(&mut [0; 3])));
+    black_box(read_i16s(p, at, black_box(&mut [0; 3])));
+    black_box(read_u8s(p, at, black_box(&mut [0; 5])));
+    if let Some(rq) = read_requantizer(p, at) {
+        black_box(read_requantizers(p, at, black_box(&mut [rq; 2])));
+    }
+    black_box(int8::palette_packed_bytes(black_box(9), black_box(3)));
     if let Ok(params) = onnx_digits_blob::bind_weights(bytes) {
         let mut arena: onnx_digits_blob::Arena = [0; onnx_digits_blob::ARENA_BYTES];
         let x = black_box(onnx_digits_blob::Input::default());

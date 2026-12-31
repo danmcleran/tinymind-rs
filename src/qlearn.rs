@@ -1,19 +1,19 @@
-//! Q-learning, ported from tinymind (C++)'s `qlearn.hpp`: [`QLearner`]
-//! (`QLearner` with `DefaultLearningPolicy` and `ArgMaxPolicy`), its Q values
-//! in a [`QTable`] (`QValueTablePolicy`) or a [`QNetwork`]
-//! (`QValueNeuralNetworkPolicy`), and the [`Environment`] trait (what the C++
-//! example environments derive from `QLearningEnvironment` and supply as
-//! policies).
+//! Q-learning, ported from tinymind (C++)'s `qlearn.hpp`.
 //!
-//! The learner keeps a table of Q values, one per (state, action) pair, in
-//! the value type of your choice (`Q16_16`, `Q8_8`, `f32`, `f64`): a 6-state,
-//! 6-action Q16.16 table is 144 bytes. The value type must be able to represent
-//! 1.0, the upper limit of the rates, so Q1.15 and Q1.31 do not compile. You
-//! describe the world through [`Environment`]: which actions are valid in a
-//! state, and a source of random integers for exploration. The loop that moves
-//! through the world is yours:
-//! ask the learner for an action, apply it, and report the reward and the new
-//! state.
+//! - [`Environment`] is what you write: which actions are valid in a state, and a source
+//!   of random integers for exploration.
+//! - [`QLearner`] picks the actions and learns from the rewards.
+//! - [`QTable`] holds one Q value per state and action. For 6 states and 6 actions in
+//!   Q16.16 that is 144 bytes.
+//! - [`QNetwork`] holds them in a neural network instead (see [below](#deep-q-network)).
+//!
+//! The loop that moves through the world is yours: ask the learner for an action, apply
+//! it, and report the reward and the new state.
+//!
+//! The value type can be `Q16_16`, `Q8_8`, `f32` or `f64`. It must be able to represent
+//! 1.0, the upper limit of the rates, so Q1.15 and Q1.31 do not compile.
+//!
+//! # The update and the choice of an action
 //!
 //! The update is tinymind (C++)'s, operation for operation:
 //!
@@ -21,14 +21,15 @@
 //! Q(s, a) = (1 - lr) * Q(s, a) + lr * (reward + discount * max_a' Q(s', a'))
 //! ```
 //!
-//! for the experience's own state `s`, where the maximum runs over the actions
-//! valid in the next state `s'` (0 if there are none): the greedy value,
-//! whatever the learner explores, so the table converges to the optimal Q
-//! values. Action selection explores with probability
-//! `random_action_decision_point` percent; otherwise it takes the action with
-//! the largest Q value, as tinymind (C++)'s `ArgMaxPolicy` does (the first of
-//! equal maxima), unless every valid action has the same Q value (an unvisited
-//! state), in which case a random valid action is taken.
+//! Here `s` is the experience's own state, and the maximum runs over the actions valid
+//! in the next state `s'` (0 if there are none). It is the greedy value, whatever the
+//! learner explores, so the table converges to the optimal Q values.
+//!
+//! An action is chosen like this:
+//!
+//! - With a probability of `random_action_decision_point` percent, a random valid action.
+//! - Otherwise the action with the largest Q value, the first one if several are equal.
+//! - If all valid actions have the same Q value, as in a state never visited, a random one.
 //!
 //! ```
 //! use tinymind::qlearn::{Environment, Experience, QLearner};
@@ -73,15 +74,15 @@
 //!
 //! # Deep Q-network
 //!
-//! [`QNetwork`] (tinymind (C++)'s `QValueNeuralNetworkPolicy`) keeps the Q
-//! values in a [`MultilayerPerceptron`] instead of a table: the network maps a
-//! state, encoded as its input vector by a function you supply, to one Q
-//! value per action, so states that look alike share what they learn. Each
-//! update trains the network on the taken action's target. The update's
-//! lookahead reads a second, target network, a copy of the online one
-//! refreshed every so many training steps, which keeps the target from
-//! chasing its own updates. It is a drop-in replacement for the table: pass
-//! it to [`QLearner::with_q_values`].
+//! [`QNetwork`] (tinymind (C++)'s `QValueNeuralNetworkPolicy`) keeps the Q values in a
+//! [`MultilayerPerceptron`] instead of a table. A function that you supply turns a state
+//! into the network's input, and the network gives one Q value per action, so states that
+//! look alike share what they learn. Pass it to [`QLearner::with_q_values`] in place of
+//! the table.
+//!
+//! Each update trains the network on the target of the action taken. The target reads a
+//! second network, a copy that is refreshed every so many training steps, so that it does
+//! not chase its own updates.
 
 use crate::activation::Activation;
 use crate::neuralnet::{InferencePerceptron, MultilayerPerceptron};

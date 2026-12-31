@@ -1,30 +1,23 @@
 //! Signed fixed-point Q-format arithmetic, ported from tinymind (C++) `cpp/qformat.hpp`.
 //!
-//! The C++ `QValue<FixedBits, FractionalBits, IsSigned, RoundingPolicy, SaturatePolicy>`
-//! picks its storage type from `FixedBits + FractionalBits` at compile time
-//! (`QTypeChooser`). Stable Rust cannot compute a type from const-generic
-//! arithmetic (that needs the nightly `generic_const_exprs` feature), so here the
-//! storage type is an explicit parameter: `QValue<i32, 16>` is Q16.16 and
-//! `QValue<i16, 8>` is Q8.8. The methods and operators are generated for each
-//! supported storage type by a macro, each with the wider type C++ uses for
-//! products and quotients (`i64` for `i32`, `i32` for `i16`).
+//! | Type | What it does |
+//! |---|---|
+//! | [`QValue`] | The default: products are rounded down, and results that do not fit wrap (C++ `TruncatePolicy`, `WrapPolicy`) |
+//! | [`Q16_16`], [`Q8_8`] | `QValue<i32, 16>` and `QValue<i16, 8>`, the usual formats |
+//! | [`QValueRoundUp`] | Products are rounded to nearest, ties up (C++ `RoundUpPolicy`). Most of tinymind (C++)'s recurrent examples and its generated fixed-point training code use it |
+//! | [`Saturating`] | Wraps either of them: results that do not fit are held at the format's limits (C++ `MinMaxSaturatePolicy`) |
 //!
-//! tinymind (C++)'s default policies are ported: `TruncatePolicy` (multiplication
-//! drops the low bits) and `WrapPolicy` (addition and subtraction wrap modulo the
-//! storage width). [`QValueRoundUp`] is the same type with `RoundUpPolicy`
-//! (products rounded to nearest, ties up), the form tinymind (C++)'s
-//! generated training code uses and the format of its recurrent examples'
-//! networks (`QValueRoundUp<i32, 16>` and `QValueRoundUp<i16, 8>` have the
-//! tanh and sigmoid tables too). [`Saturating`] wraps either of them with
-//! tinymind (C++)'s `MinMaxSaturatePolicy`: results that do not fit clamp to
-//! the format's bounds instead of wrapping.
+//! Two traits name them in generic code:
 //!
-//! The module also defines [`Scalar`], the value-type trait every network is
-//! generic over, implemented for these formats and for `f32` and `f64` (and the
-//! deprecated [`Fixed`], its name up to 0.1.5), and [`QFormat`], the sealed
-//! trait naming the fixed-point formats (`QValue`, `QValueRoundUp` and
-//! `Saturating` of either) that the [`int8::bridge`](crate::int8::bridge)
-//! functions take.
+//! - [`Scalar`] is the value type of every network: these formats, `f32` and `f64`.
+//!   ([`Fixed`] is its deprecated name, up to 0.1.5.)
+//! - [`QFormat`] is any of these formats, for the functions of
+//!   [`int8::bridge`](crate::int8::bridge).
+//!
+//! The C++ picks the storage type from the number of bits. Stable Rust cannot compute a
+//! type that way, so the storage type is a parameter here: `QValue<i32, 16>` is Q16.16.
+//! Products and quotients use the wider type that the C++ uses (`i64` for `i32`, `i32`
+//! for `i16`).
 
 use core::fmt;
 use core::ops::{Add, AddAssign, Div, Mul, Sub};

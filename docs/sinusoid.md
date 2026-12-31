@@ -43,6 +43,6 @@ Side by side, the fixed-point network is no worse than `f64` here: one-step RMS 
 ## How it is checked
 
 - Both examples' stdout and CSVs are byte-identical to the C++ examples', the `f64` network included (`-ffp-contract=off` on the C++, as for the [activity recognition example]({{ site.baseurl }}/har)).
-- The LSTM network itself is checked by the LSTM sweep (seven fixed-point configurations, every weight hashed after every step) and four `f32`/`f64` networks, on the host and on Cortex-M under QEMU; see [Activity recognition]({{ site.baseurl }}/har).
+- The LSTM network itself is checked by the LSTM sweep (nine fixed-point configurations, every weight hashed after every step) and four `f32`/`f64` networks, on the host and on Cortex-M under QEMU; see [Activity recognition]({{ site.baseurl }}/har).
 
 [Source on GitHub](https://github.com/danmcleran/tinymind-rs/blob/master/examples/lstm_sinusoid.rs) · [float example](https://github.com/danmcleran/tinymind-rs/blob/master/examples/lstm_sinusoid_float.rs)

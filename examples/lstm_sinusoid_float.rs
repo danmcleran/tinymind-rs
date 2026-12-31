@@ -8,7 +8,7 @@
 //! - `lstm_sinusoid_float.csv`: the true signal and the four predictions over
 //!   two periods
 //!
-//! Run: `cargo run --release --example lstm_sinusoid_float -- [output_dir]`
+//! Run: `cargo run --release --features std --example lstm_sinusoid_float -- [output_dir]`
 //! (default `output`).
 //!
 //! [`LstmNetwork`]: tinymind::recurrent::LstmNetwork

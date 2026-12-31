@@ -1,18 +1,17 @@
-//! Activation policies, ported from tinymind (C++) `cpp/activationFunctions.hpp`,
-//! `cpp/lookupTable.hpp` and `cpp/interpolate.hpp`.
+//! Activation functions, as zero-sized types that a network takes as a parameter.
+//! Ported from tinymind (C++) `cpp/activationFunctions.hpp`, `cpp/lookupTable.hpp` and
+//! `cpp/interpolate.hpp`.
 //!
-//! C++ policy classes with static member functions become zero-sized Rust types
-//! implementing a trait. `Relu` and `Linear` need no table and work for every
-//! value type; their derivatives, which use 1.0, do not compile in Q1.15 and Q1.31.
-//! `Tanh` and `Sigmoid` are implemented for the formats that have lookup
-//! tables (`Q16_16`, `Q8_8`, their round-up forms [`QValueRoundUp<i32, 16>`]
-//! and [`QValueRoundUp<i16, 8>`], and both in [`Saturating`]): asking for `Tanh` on another format is a compile
-//! error, as it is in C++ when the matching `TINYMIND_USE_TANH_x_y` table is not
-//! compiled in. For `f32` and `f64` they compute `tanh(x)` and `1 / (1 +
-//! exp(-x))`, as tinymind (C++)'s floating-point activations do, with the `std`
-//! feature (the platform's math library, glibc on a Linux host, which the C++
-//! uses too: the results are bit-identical there) or the `libm` feature (the
-//! `libm` crate, for `no_std`: within a few ulps of glibc, not bit-identical).
+//! | Activation | Value types |
+//! |---|---|
+//! | [`Relu`], [`Linear`] | Every type. In Q1.15 and Q1.31, which have no 1.0, their derivatives do not compile |
+//! | [`Tanh`], [`Sigmoid`] | `Q16_16` and `Q8_8`, plain or in [`Saturating`], and their round-up forms [`QValueRoundUp<i32, 16>`] and [`QValueRoundUp<i16, 8>`], through lookup tables; `f32` and `f64` with the `std` or `libm` feature |
+//!
+//! Asking for [`Tanh`] or [`Sigmoid`] on another format is a compile error.
+//!
+//! For `f32` and `f64` they compute `tanh(x)` and `1 / (1 + exp(-x))`, as tinymind (C++)
+//! does. With `std` the math is the platform's: on a Linux host with glibc the results are
+//! bit-identical to the C++. With `libm` they are within a few units in the last place.
 
 use crate::lut::{
     NUMBER_OF_ACTIVATION_TABLE_VALUES, SIGMOID_Q8_8, SIGMOID_Q16_16, TANH_Q8_8, TANH_Q16_16,

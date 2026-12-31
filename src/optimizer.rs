@@ -1,15 +1,19 @@
 //! Weight-update rules for the trainable networks, ported from tinymind (C++)
 //! `cpp/adam.hpp` and `cpp/rmsprop.hpp` (C++ `TransferFunctionOptimizerPolicy`).
 //!
-//! A network's optimizer is a type parameter, as in C++: [`Sgd`] (the default,
-//! zero-sized, so a network without an adaptive optimizer pays nothing for this),
-//! [`Adam`] or [`RmsProp`], or for `f32` and `f64` networks `AdamFloat` and
-//! `RmsPropFloat` (C++ `AdamOptimizerFloat`, `RmsPropOptimizerFloat`; feature
-//! `std` or `libm`). Pass an adaptive optimizer with its hyperparameters to
-//! `with_optimizer` on [`NeuralNetwork`](crate::NeuralNetwork),
-//! [`MultilayerPerceptron`](crate::MultilayerPerceptron) or
-//! [`LstmNetwork`](crate::recurrent::LstmNetwork). Weight decay and a
-//! learning-rate schedule wrap any of them ([`training`](crate::training)).
+//! A network's optimizer is a type parameter:
+//!
+//! | Optimizer | For |
+//! |---|---|
+//! | [`Sgd`] | The default, with momentum. The type itself is zero-sized |
+//! | [`Adam`], [`RmsProp`] | Networks in a Q format |
+//! | `AdamFloat`, `RmsPropFloat` | `f32` and `f64` networks, with the `std` or `libm` feature |
+//!
+//! Pass an adaptive one with its hyperparameters to `with_optimizer` on
+//! [`NeuralNetwork`](crate::NeuralNetwork),
+//! [`MultilayerPerceptron`](crate::MultilayerPerceptron) or one of the
+//! [recurrent networks](crate::recurrent). Weight decay and a learning-rate schedule wrap
+//! any of them ([`training`](crate::training)).
 //!
 //! Every optimizer updates the bias weights as it updates the other weights,
 //! and the network's gradient clipping applies to both. Adam's step count `t`
@@ -111,6 +115,23 @@ impl Default for Adam<crate::Q8_8> {
 /// `RmsProp::<Q16_16>::default()` and `RmsProp::<Q8_8>::default()` are
 /// tinymind (C++)'s defaults: decay 0.9 and epsilon 1e-8, each rounded to the
 /// format and kept above 0 (epsilon is then one LSB).
+///
+/// **In fixed point, set a larger epsilon than the default.** Squares of small
+/// gradients round to zero there, and an epsilon of one LSB then lets a step grow
+/// far beyond the learning rate. On two small classification tasks, `Q16_16` networks
+/// with the default learned little or nothing at learning rates from 0.0003 to 0.03.
+/// With the epsilon of [`Adam`]'s default (0.039) and a learning rate of 0.01, they did
+/// as well as `f64` networks with `RmsPropFloat`:
+///
+/// ```
+/// use tinymind::{Q16_16, RmsProp};
+///
+/// let optimizer = RmsProp::new(
+///     Q16_16::from_raw(58_982), // decay 0.9
+///     Q16_16::from_raw(2_560),  // epsilon 0.039
+/// );
+/// # assert_eq!(optimizer.decay, RmsProp::<Q16_16>::default().decay);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RmsProp<V> {
     /// Decay of the running mean of squared gradients.

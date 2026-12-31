@@ -1,73 +1,54 @@
-//! Rust port of the tinymind (C++) neural network library. Both libraries run
-//! networks in fixed point (Q formats) and in floating point (`f32` and `f64`).
+//! Neural networks for microcontrollers, and for almost anything else that Rust
+//! compiles for: training and inference with no operating system, no heap and no
+//! required dependency.
 //!
-//! Scope: Q16.16 and Q8.8 arithmetic, wrapping or saturating
-//! ([`Saturating`], tinymind (C++)'s `MinMaxSaturatePolicy`), the round-half-up multiply of
-//! [`QValueRoundUp`] (the training passes' fixed-point deltas, and with tanh and
-//! sigmoid the format of the recurrent networks in tinymind (C++)'s examples), and a
-//! fixed-point square root ([`Sqrt`]); ReLU, [`Linear`] and the tanh and sigmoid
-//! lookup-table activations; `f32` and `f64` as network value types (their
-//! [`Tanh`] and [`Sigmoid`] need the `std` or `libm` feature, as do the
-//! floating-point `AdamFloat` and `RmsPropFloat` and the `f32`/`f64` softmax
-//! of `head::DenseHead`); trainable networks with up
-//! to seven hidden layers
-//! ([`NeuralNetwork`] over [`Dense`] layers, trained with SGD and momentum,
-//! [`Adam`] or [`RmsProp`], with optional gradient clipping, L2 weight decay
-//! and a step-decay learning-rate schedule ([`training`], which also has
-//! early stopping and scheduled sampling; the decay and the schedule also apply to
-//! [`MultilayerPerceptron`] and the recurrent networks)) and their
-//! inference-only form ([`InferenceNetwork`] over [`InferenceDense`] layers:
-//! the weights only, tinymind (C++)'s `IsTrainable = false`); a one-hidden-layer
-//! perceptron that
-//! trains on the device ([`MultilayerPerceptron`]) or only runs trained weights
-//! ([`InferencePerceptron`], tinymind (C++)'s `IsTrainable = false`); the
-//! trainable networks give a classifier's class from the output logits
-//! (`predicted_class`), which the saturating sigmoid table cannot tie; int8
-//! affine-quantized inference ([`int8`]: dense layers, 2D convolutions (standard,
-//! depthwise and pointwise; dilated, grouped or with a depth multiplier;
-//! transposed), pooling (also padded), elementwise addition, subtraction,
-//! multiplication, maximum and minimum (also with a broadcast operand), PReLU,
-//! padding (along the channels too), concatenation, the maximum and arg-max
-//! along an axis, quantized activations,
-//! a TFLite-exact softmax, LSTM and GRU cells, TFLite's integer LSTM over a
-//! whole sequence and SVDF, diagonal state-space layers (S4-style, also
-//! input-gated), standalone batch normalization, bridges between the int8
-//! grid and the Q formats ([`int8::bridge`], for models run part in int8 and
-//! part in fixed point), layer normalization, token embeddings and positional
-//! encodings, self-attention (linear, softmax, causal with a KV cache,
-//! multi-head) and cross-attention, slices, transposes, nearest and bilinear resizing,
-//! batched matrix products, int4 weights packed two per
-//! byte, palettized weights (TFLite Micro's LUT compression), weight blobs that
-//! bind a generated model's trained values at run time (tinymind (C++)'s
-//! format), SSD detection post-processing, FOMO centroid detection,
-//! on-device training of a frozen
-//! int8 network (backward passes and sparse SGD updates of its int8 weights
-//! and biases), test-time adaptation of int8 convolutions to a drifting input
-//! (FORGE, integer only), radix-2 FFTs on 16-bit
-//! samples, complex or real-input, a log-mel spectrogram and MFCC front end,
-//! integer sensor features (log energies in any bands of FFT bins, and a
-//! window's time-domain statistics up to kurtosis),
-//! TensorFlow Lite Micro's micro_speech audio front end (bit for bit),
-//! uncertainty gating (margin and probability scores, conformal and
-//! streaming thresholds, an abstention gate, and a temporal score over a
-//! stream with fitted integer weights), and anomaly scores (k-means with an on-device
-//! trainer, a Gaussian mixture with diagonal or full covariance matrices, or an
-//! autoencoder's reconstruction error)), TFLite's 16x8 scheme with int16 activations and int8
-//! weights ([`int16x8`]: dense, convolution, depthwise and pooling layers,
-//! addition, activation tables and softmax, TFLite Micro's int16 sigmoid, tanh
-//! and softmax), quantized decision trees and gradient-boosted
-//! ensembles ([`tree`], over a node pool or packed as tinymind (C++)'s compact
-//! policy packs them), Q-learning, tabular or with a deep Q-network
-//! ([`qlearn`]), recurrent networks
-//! ([`recurrent::LstmNetwork`], [`recurrent::GruNetwork`],
-//! [`recurrent::ElmanNetwork`], and an Elman network's weights alone,
-//! [`recurrent::InferenceElman`]), and head-only fine-tuning ([`head`]:
-//! a trainable dense head and a nearest-class-mean head that adapt a frozen
-//! model on the device from a few labelled samples). Every part produces the same bits as
-//! tinymind (C++) (floating point: with `std` on a glibc host). [`rand`] re-implements glibc's `rand()`, which tinymind (C++)'s
-//! examples use for weight initialisation and sampling, so they can be
-//! reproduced bit for bit. The library is `no_std` and allocation-free, like tinymind (C++)'s
-//! freestanding build.
+//! This is the Rust port of [tinymind (C++)](https://github.com/danmcleran/tinymind),
+//! and every part gives the same bits as the C++ (floating point: with `std` on a
+//! glibc host). Networks are plain fixed-size arrays, sized by const generics, so a
+//! size that does not fit is a compile error.
+//!
+//! # Where to start
+//!
+//! | To do this | Use |
+//! |---|---|
+//! | Train a small network on the device | [`MultilayerPerceptron`], as in the [example](#example) below |
+//! | Train a deeper one, with up to seven hidden layers | [`NeuralNetwork`] |
+//! | Learn from sequences | [`recurrent::LstmNetwork`], [`recurrent::GruNetwork`] or [`recurrent::ElmanNetwork`] |
+//! | Only run a trained network | [`InferencePerceptron`], [`InferenceNetwork`] or [`recurrent::InferenceElman`]: the weights alone |
+//! | Run a model from PyTorch, ONNX or TensorFlow Lite | [`int8`], or [`int16x8`] from ONNX and TensorFlow Lite, with the [importers](https://danmcleran.github.io/tinymind-rs/int8), which write the Rust code |
+//! | Run a scikit-learn, XGBoost or LightGBM tree model | [`tree`], with its [importer](https://danmcleran.github.io/tinymind-rs/trees) |
+//! | Adapt a shipped model on the device | [`head`], [`int8::train`] or [`int8::QTtaAdapter`] |
+//! | Learn by trial and error | [`qlearn`] |
+//! | Watch a sensor for unusual data | [`int8`]'s [features and anomaly scores](int8#log-mel-and-sensor-features-and-anomaly-scores) |
+//!
+//! # Modules
+//!
+//! | Module | What is in it |
+//! |---|---|
+//! | [`qformat`] | Fixed-point numbers: [`Q16_16`] and [`Q8_8`], rounding up ([`QValueRoundUp`]) or saturating ([`Saturating`]), a square root ([`Sqrt`]), and [`Scalar`], the trait of every network's value type |
+//! | [`activation`] | [`Relu`], [`Linear`], [`Tanh`] and [`Sigmoid`]; lookup tables in fixed point |
+//! | [`neuralnet`] | A perceptron with one hidden layer |
+//! | [`network`] | Networks of one to eight [`Dense`] layers |
+//! | [`recurrent`] | LSTM, GRU and Elman networks |
+//! | [`optimizer`] | [`Sgd`] with momentum, [`Adam`] and [`RmsProp`] |
+//! | [`training`] | Weight decay, a learning-rate schedule, early stopping and scheduled sampling |
+//! | [`head`] | A trainable last layer, or a nearest-class-mean classifier, on top of a frozen model |
+//! | [`qlearn`] | Q-learning, with a table or a deep Q-network |
+//! | [`tree`] | Decision trees and gradient-boosted ensembles |
+//! | [`int8`] | Int8 layers as TensorFlow Lite quantizes them, from dense and convolution to attention, with audio and sensor features, anomaly scores, on-device training and more; its page has a [list](int8#find-a-layer) |
+//! | [`int16x8`] | The same scheme with int16 activations, for more precision |
+//! | [`rand`] | glibc's `rand()`, so that the examples repeat the C++ runs bit for bit |
+//!
+//! # Value types
+//!
+//! Networks run in fixed point (Q formats) or in floating point (`f32` and `f64`).
+//! Fixed point needs no feature and no floating-point unit. In floating point,
+//! [`Tanh`], [`Sigmoid`], the optimizers `AdamFloat` and `RmsPropFloat`, and the
+//! softmax of [`head::DenseHead`] need the `std` or `libm` [feature](#features).
+//!
+//! To pick a class, use the trainable networks' `predicted_class`. It compares the
+//! values before the last activation, because the fixed-point sigmoid is flat for large inputs, so
+//! that confident outputs tie.
 //!
 //! # How it is checked
 //!
@@ -82,24 +63,32 @@
 //! - **For panics.** A Cortex-M firmware image that calls every public function of
 //!   the `no_std` library links only if no path to a panic is left in it.
 //!
+//! Every night, CI also fuzzes the two libraries against each other: fourteen
+//! libFuzzer harnesses fail if the results differ, the Rust panics or an input
+//! hangs.
+//!
 //! Separately, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle)
-//! proves what 99% of the functions of an adapted copy return or change, on
-//! x86-64 Linux, with the research-preview language Rattle. The copy is of version
-//! 0.8.0, with more than 90% of its lines of code unchanged. That work found sixteen
-//! faults, all fixed. Some contracts say only part of it: for training in `f32` and
-//! `f64` they give the operations and their order, not how near a result is to the
-//! exact one:
-//! [what is proved, and what is not](https://danmcleran.github.io/tinymind-rs/rattle).
+//! proves things about an adapted copy of version 0.8.0 and the few changes since, on x86-64 Linux, with the
+//! research-preview language Rattle. More than 90% of the lines of code are
+//! unchanged in it.
+//!
+//! - 99% of its functions have a proved contract on what they return or change.
+//! - Every layer's `forward` and every training step of a network or head is proved
+//!   to return without a panic, under stated conditions.
+//! - The work found seventeen faults, all fixed.
+//!
+//! Some contracts say only part of a result. For training in `f32` and `f64` they
+//! give the operations and their order, not how near a result is to the exact one.
+//! See [what is proved, and what is not](https://danmcleran.github.io/tinymind-rs/rattle).
 //!
 //! # Features
 //!
-//! - `std`: host-side calibration (`int8::calibration`,
-//!   `int16x8::calibration`), and the math
-//!   (`tanh`, `exp`, `pow`, `sqrt`) of the `f32`/`f64` [`Tanh`], [`Sigmoid`],
-//!   `AdamFloat`, `RmsPropFloat` and `head::SoftmaxExp`, from the platform (bit-identical to
-//!   tinymind (C++) on a glibc host).
-//! - `libm`: the same float math without `std`, from the `libm` crate (for a
-//!   Cortex-M4F, say); within a few ulps of glibc, not bit-identical.
+//! Both are off by default. The library is `no_std` and allocation-free without them.
+//!
+//! | Feature | What it adds | Compared with the C++ |
+//! |---|---|---|
+//! | `std` | Calibration on the host (`int8::calibration`, `int16x8::calibration`), and `tanh`, `exp`, `pow` and `sqrt` for `f32` and `f64` from the platform | Bit-identical on a glibc host |
+//! | `libm` | The same `f32` and `f64` math without `std`, from the `libm` crate, for example on a Cortex-M4F | Within a few units in the last place |
 //!
 //! # Example
 //!
