@@ -284,3 +284,28 @@ fn trainer_before_calibration_scores_max() {
     t.reset();
     assert_eq!(t.seeded_clusters(), 0);
 }
+
+/// A feature that keeps one value while the trainer learns counts as varying by the rounding
+/// to int8, 1/12 LSB^2, so one step in it does not look like a fault. The numbers are those
+/// of tinymind (C++).
+#[test]
+fn a_constant_feature_counts_as_varying_by_the_rounding() {
+    for (swing, weights, score) in [(1, [2373, 197], 1283), (2, [9305, 193], 1284)] {
+        let mut trainer = QKMeansAnomalyTrainer::<4, 1>::new();
+        let sample = |i: i32| {
+            let v = if i % 2 == 0 { swing } else { -swing };
+            [10, v, v, v]
+        };
+        (0..2000).for_each(|i| trainer.learn(&sample(i)));
+        (0..2000).for_each(|i| trainer.calibrate(&sample(i)));
+        let [constant, moving, ..] = *trainer.feature_weights();
+        assert_eq!([constant, moving], weights);
+        // One step in the constant feature; it scored 29,382 before the limit.
+        assert_eq!(trainer.model().score(&[11, swing, swing, swing]), score);
+    }
+    // Nothing varies: every feature counts the same.
+    let mut still = QKMeansAnomalyTrainer::<4, 1>::new();
+    (0..100).for_each(|_| still.learn(&[1, 2, 3, 4]));
+    still.calibrate(&[1, 2, 3, 4]);
+    assert_eq!(still.feature_weights(), &[256; 4]);
+}

@@ -170,7 +170,9 @@ impl<const F: usize, const K: usize> QKMeansAnomaly<'_, F, K> {
 ///
 /// Feature weights: `w_f = 256 * mean_g(v_g) / v_f` in Q8, clamped to
 /// `1..=65535`, where `v_f` is feature `f`'s mean squared deviation from its
-/// centroid during learning.
+/// centroid during learning, or 1/12 LSB^2 if that is more: rounding to int8
+/// alone has that variance, so a feature that kept one value is not known to
+/// vary less.
 /// [`set_feature_weighting(false)`](Self::set_feature_weighting) before
 /// calibrating gives the plain Euclidean distance instead.
 ///
@@ -485,9 +487,12 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
             }
         }
         if self.residual_count > 0 {
+            // The sums are in Q16, so 1/12 LSB^2 per sample is 65536 / 12.
+            let least = u64::from(self.residual_count) * (65536 / 12);
             let mut total = 0u64;
-            for &s in &self.residual_sum {
-                total = total.wrapping_add(s);
+            for s in &mut self.residual_sum {
+                *s = (*s).max(least);
+                total = total.wrapping_add(*s);
             }
             // w_f = 256 * (total / F) / sum_f, the residual count cancelling.
             let mean_variance = total / F as u64;
@@ -500,15 +505,13 @@ impl<const F: usize, const K: usize> QKMeansAnomalyTrainer<F, K> {
                     numerator >>= 1;
                     denominator >>= 1;
                 }
-                // Each is below 2^63.
-                let q = match (numerator * 256)
+                // Both terms of the sum are below 2^63. The denominator is above 0:
+                // the loop halves at most 9 times, and only after more than 2^23
+                // samples, when `least` is above 2^35.
+                let q = (numerator * 256)
                     .wrapping_add(denominator / 2)
-                    .checked_div(denominator)
-                {
-                    Some(q) => q.clamp(1, 65535),
-                    None => 65535,
-                };
-                *w = q as u16;
+                    .checked_div(denominator);
+                *w = q.unwrap_or(65535).clamp(1, 65535) as u16;
             }
         }
         self.frozen = true;
