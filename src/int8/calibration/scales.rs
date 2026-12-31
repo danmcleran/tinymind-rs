@@ -1,0 +1,414 @@
+//! Scales, ranges and requantizers: what most layers need.
+
+use crate::int8::bridge::limited_to_i8;
+use crate::int8::{QAdd, Requantizer};
+
+/// C `frexp`: `x = mantissa * 2^exponent` with `|mantissa|` in `[0.5, 1)`.
+/// Zero, infinities and NaN come back unchanged with exponent 0.
+pub(super) fn frexp(x: f64) -> (f64, i32) {
+    if x == 0.0 || !x.is_finite() {
+        return (x, 0);
+    }
+    let bits = x.to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i32;
+    if biased == 0 {
+        // Subnormal: scale into the normal range first.
+        let (m, e) = frexp(x * f64::from_bits(0x4350_0000_0000_0000)); // 2^54
+        return (m, e - 54);
+    }
+    let mantissa = f64::from_bits((bits & !(0x7ff << 52)) | (1022 << 52));
+    (mantissa, biased - 1022)
+}
+
+/// `x` rounded to the nearest integer, ties away from zero as C `lround`, and
+/// limited to `lowest..=highest`; a NaN gives 0, limited the same way (C++
+/// `detail::roundToRange`).
+pub(super) fn round_to_range(x: f64, lowest: i32, highest: i32) -> i32 {
+    let r = if x.is_nan() { 0.0 } else { x.round() };
+    if r <= f64::from(lowest) {
+        lowest
+    } else if r >= f64::from(highest) {
+        highest
+    } else {
+        r as i32
+    }
+}
+
+/// [`round_to_range`] over all of `i32` (C++ `detail::roundToInt32`).
+pub(super) fn round_to_i32(x: f64) -> i32 {
+    round_to_range(x, i32::MIN, i32::MAX)
+}
+
+/// Whether `scale` can be the step of a grid: finite and above zero.
+pub(crate) fn usable(scale: impl Into<f64>) -> bool {
+    let scale = scale.into();
+    scale > 0.0 && scale.is_finite()
+}
+
+/// `None` unless every one of `scales` is [`usable`].
+pub(crate) fn check_scales(scales: &[f32]) -> Option<()> {
+    scales.iter().all(|&s| usable(s)).then_some(())
+}
+
+/// `q - zero_point` as an `f32`, for a zero point anywhere in `i32`.
+pub(super) fn offset_from(q: i32, zero_point: i32) -> f32 {
+    (i64::from(q) - i64::from(zero_point)) as f32
+}
+
+/// Decompose a positive real scale ratio into a Q0.31 multiplier and a shift
+/// (C++ `quantizeMultiplier`). Returns `(multiplier, shift)`: `shift < 0` for a
+/// ratio above 1, `shift > 0` below 1. A zero ratio gives `(0, 0)`.
+///
+/// The shift always lies in `-31..=31`. A ratio
+/// below 2^-32 rounds every `i32` accumulator to 0 and comes back as `(0, 0)`;
+/// a ratio of 2^31 or more gets shift -31, which already saturates every
+/// non-zero accumulator. An infinite ratio gets the largest multiplier, with its
+/// sign, and that shift; a NaN gives `(0, 0)`.
+pub fn quantize_multiplier(ratio: f64) -> (i32, i32) {
+    if ratio == 0.0 || ratio.is_nan() {
+        return (0, 0);
+    }
+    if ratio.is_infinite() {
+        return (if ratio > 0.0 { i32::MAX } else { -i32::MAX }, -31);
+    }
+    let (mantissa, mut exponent) = frexp(ratio);
+    // C++ llround: round half away from zero, as f64::round does.
+    let mut q = (mantissa * (1i64 << 31) as f64).round() as i64;
+    // The mantissa can round up to exactly 2^31; renormalise.
+    if q == 1i64 << 31 {
+        q >>= 1;
+        exponent += 1;
+    }
+    let shift = -exponent;
+    if shift > 31 {
+        (0, 0)
+    } else {
+        (q as i32, shift.max(-31))
+    }
+}
+
+/// Build a [`Requantizer`] for `(input_scale * weight_scale) / output_scale`
+/// (C++ `buildRequantizer<int8_t>`). A zero point or bound that `i8` cannot
+/// hold becomes the nearest one it can. `None` for a scale that is not finite and
+/// above zero.
+///
+/// ```
+/// use tinymind::int8::calibration::build_requantizer;
+///
+/// let requantizer = build_requantizer(0.5, 0.25, 0.25, 0, -128, 127).expect("usable scales");
+/// assert_eq!(requantizer.apply(100), 50);
+/// assert!(build_requantizer(0.5, 0.25, f32::NAN, 0, -128, 127).is_none());
+/// ```
+pub fn build_requantizer(
+    input_scale: f32,
+    weight_scale: f32,
+    output_scale: f32,
+    output_zero_point: i32,
+    qmin: i32,
+    qmax: i32,
+) -> Option<Requantizer> {
+    check_scales(&[input_scale, weight_scale, output_scale])?;
+    let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output_scale);
+    let (multiplier, shift) = quantize_multiplier(ratio);
+    Some(Requantizer {
+        multiplier,
+        shift,
+        zero_point: limited_to_i8(output_zero_point),
+        qmin: limited_to_i8(qmin),
+        qmax: limited_to_i8(qmax),
+    })
+}
+
+/// A requantizer for a pure rescale, `input_scale / output_scale`, with no
+/// weight: for [`QConcat`](crate::int8::QConcat) inputs and anything else that
+/// copies values from one grid to another (C++ `buildRescaler`, which is
+/// `buildRequantizer` with a weight scale of 1).
+///
+/// `None` for a scale that is not finite and above zero.
+pub fn build_rescaler(
+    input_scale: f32,
+    output_scale: f32,
+    output_zero_point: i32,
+    qmin: i32,
+    qmax: i32,
+) -> Option<Requantizer> {
+    build_requantizer(
+        input_scale,
+        1.0,
+        output_scale,
+        output_zero_point,
+        qmin,
+        qmax,
+    )
+}
+
+/// The requantizer of a [`QMul`](crate::int8::QMul): `input_a_scale * input_b_scale /
+/// output_scale`, in `f64` from the `f32` scales (C++ `buildQMulRequantizer`;
+/// the same ratio as [`build_requantizer`] with the second input's scale as the
+/// weight scale).
+///
+/// `None` for a scale that is not finite and above zero.
+pub fn build_mul_requantizer(
+    input_a_scale: f32,
+    input_b_scale: f32,
+    output_scale: f32,
+    output_zero_point: i32,
+    qmin: i32,
+    qmax: i32,
+) -> Option<Requantizer> {
+    build_requantizer(
+        input_a_scale,
+        input_b_scale,
+        output_scale,
+        output_zero_point,
+        qmin,
+        qmax,
+    )
+}
+
+/// Build a [`QAdd`] for inputs `(scale, zero point)` `input_a` and `input_b`
+/// and output `output` (C++ `buildQAddParams` with its default left shift of 20,
+/// TFLite's). Both inputs are rescaled to twice the larger input scale; ratios
+/// are formed in `f64` from the `f32` scales, as the C++ does. A zero point or
+/// bound that `i8` cannot hold becomes the nearest one it can; raise `qmin` to
+/// the output zero point to fuse a ReLU.
+///
+/// `None` for a scale that is not finite and above zero.
+pub fn build_add(
+    input_a: (f32, i32),
+    input_b: (f32, i32),
+    output: (f32, i32),
+    qmin: i32,
+    qmax: i32,
+) -> Option<QAdd> {
+    check_scales(&[input_a.0, input_b.0, output.0])?;
+    const LEFT_SHIFT: i32 = 20;
+    let (a_scale, b_scale) = (input_a.0, input_b.0);
+    let max_in = if a_scale > b_scale { a_scale } else { b_scale };
+    let twice_max = 2.0 * f64::from(max_in);
+    let real_a = f64::from(a_scale) / twice_max;
+    let real_b = f64::from(b_scale) / twice_max;
+    let real_out = twice_max / ((1i64 << LEFT_SHIFT) as f64 * f64::from(output.0));
+    let (input_a_multiplier, input_a_shift) = quantize_multiplier(real_a);
+    let (input_b_multiplier, input_b_shift) = quantize_multiplier(real_b);
+    let (multiplier, shift) = quantize_multiplier(real_out);
+    Some(QAdd {
+        input_a_zero_point: limited_to_i8(input_a.1),
+        input_b_zero_point: limited_to_i8(input_b.1),
+        left_shift: LEFT_SHIFT,
+        input_a_multiplier,
+        input_a_shift,
+        input_b_multiplier,
+        input_b_shift,
+        output_requantizer: Requantizer {
+            multiplier,
+            shift,
+            zero_point: limited_to_i8(output.1),
+            qmin: limited_to_i8(qmin),
+            qmax: limited_to_i8(qmax),
+        },
+    })
+}
+
+/// Symmetric affine parameters `(scale, 0)` covering `[fmin, fmax]`: the scale
+/// maps the larger magnitude to `qmax` (C++ `computeAffineParamsSymmetric`).
+/// A range of zeros, or a `qmax` of 0 or below, gives scale 1.0. `None` for a
+/// bound that is not finite, or a range too narrow for a scale above zero.
+pub fn affine_params_symmetric(fmin: f32, fmax: f32, qmax: i32) -> Option<(f32, i32)> {
+    if !fmin.is_finite() || !fmax.is_finite() {
+        return None;
+    }
+    let abs_min = if fmin < 0.0 { -fmin } else { fmin };
+    let abs_max = if fmax < 0.0 { -fmax } else { fmax };
+    let absmax = if abs_min > abs_max { abs_min } else { abs_max };
+    if absmax == 0.0 || qmax <= 0 {
+        return Some((1.0, 0));
+    }
+    let scale = absmax / qmax as f32;
+    usable(scale).then_some((scale, 0))
+}
+
+/// The running minimum and maximum of the values it has observed, for fitting
+/// an activation's scale from calibration inputs (C++ `RangeObserver`). Before
+/// any observation the range is `[0, 0]`.
+///
+/// One NaN among the values makes both ends NaN for good, so that
+/// [`affine_params_asymmetric`] and [`affine_params_symmetric`] refuse the range; the C++
+/// leaves out a NaN that is not the first value.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RangeObserver {
+    /// Smallest value observed.
+    pub min_value: f32,
+    /// Largest value observed.
+    pub max_value: f32,
+    /// Whether anything has been observed.
+    pub has_data: bool,
+}
+
+impl RangeObserver {
+    /// An observer with nothing observed.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Widen the range to include `x`. The first value sets both ends.
+    pub fn observe(&mut self, x: f32) {
+        if !self.has_data || x.is_nan() {
+            self.min_value = x;
+            self.max_value = x;
+            self.has_data = true;
+        } else {
+            if x < self.min_value {
+                self.min_value = x;
+            }
+            if x > self.max_value {
+                self.max_value = x;
+            }
+        }
+    }
+
+    /// [`observe`](Self::observe) each value in order.
+    pub fn observe_all(&mut self, xs: &[f32]) {
+        for &x in xs {
+            self.observe(x);
+        }
+    }
+}
+
+/// Asymmetric per-tensor affine parameters `(scale, zero_point)` that map the
+/// real range `[fmin, fmax]`, widened to include 0, onto `[qmin, qmax]` (C++
+/// `computeAffineParamsAsymmetric`). An empty range gives `(1.0, qmin)`.
+///
+/// `None` for a bound that is not finite, for `qmax < qmin`, and for a range too
+/// narrow or too wide for a finite scale above zero.
+///
+/// ```
+/// use tinymind::int8::calibration::affine_params_asymmetric;
+///
+/// assert_eq!(affine_params_asymmetric(0.0, 255.0, -128, 127), Some((1.0, -128)));
+/// assert_eq!(affine_params_asymmetric(0.0, f32::NAN, -128, 127), None);
+/// ```
+pub fn affine_params_asymmetric(fmin: f32, fmax: f32, qmin: i32, qmax: i32) -> Option<(f32, i32)> {
+    if !fmin.is_finite() || !fmax.is_finite() {
+        return None;
+    }
+    let fmin = if fmin > 0.0 { 0.0 } else { fmin };
+    let fmax = if fmax < 0.0 { 0.0 } else { fmax };
+    let qrange = offset_from(qmax, qmin);
+    if fmax == fmin || qrange == 0.0 {
+        return Some((1.0, qmin));
+    }
+    let scale = (fmax - fmin) / qrange;
+    if !usable(scale) {
+        return None;
+    }
+    let zp = f64::from(qmin) - f64::from(fmin) / f64::from(scale);
+    Some((scale, round_to_range(zp, qmin, qmax)))
+}
+
+/// `scale`, or 1.0 for a scale that is too small for an `f32` and became 0: every
+/// weight then quantizes to 0, as in a channel of zeros.
+fn above_zero(scale: f32) -> f32 {
+    if scale == 0.0 { 1.0 } else { scale }
+}
+
+/// One symmetric weight scale per output channel, `max |w| / qmax` over each
+/// channel's weights (C++ `computePerChannelSymmetricScales`), as TFLite
+/// quantizes depthwise and convolution weights. A channel of zeros, or a
+/// `qmax` of 0 or below, gets scale 1.0, and so does a channel whose weights are too
+/// small for a scale above zero. A channel with a NaN gets the scale NaN, which the
+/// builders refuse; the C++ leaves the NaN out.
+pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
+    weights: &[[f32; N]; C],
+    qmax: i32,
+) -> [f32; C] {
+    let mut scales = [1.0f32; C];
+    for (scale, channel) in scales.iter_mut().zip(weights) {
+        if channel.iter().any(|v| v.is_nan()) {
+            *scale = f32::NAN;
+            continue;
+        }
+        let mut absmax = 0.0f32;
+        for &v in channel {
+            let a = if v < 0.0 { -v } else { v };
+            if a > absmax {
+                absmax = a;
+            }
+        }
+        if absmax != 0.0 && qmax > 0 {
+            *scale = above_zero(absmax / qmax as f32);
+        }
+    }
+    scales
+}
+
+/// Quantize a real value to int8: `round(x / scale) + zero_point`, ties away
+/// from zero (as TFLite), saturated to `[qmin, qmax]` and to `i8` (C++
+/// `quantize<int8_t>`). A NaN gives 0, saturated the same way.
+pub fn quantize(x: f32, scale: f32, zero_point: i32, qmin: i32, qmax: i32) -> i8 {
+    let q = (f64::from(x) / f64::from(scale)).round() + f64::from(zero_point);
+    limited_to_i8(round_to_range(q, qmin, qmax))
+}
+
+/// The real value an int8 stands for: `scale * (q - zero_point)` (C++
+/// `dequantize<int8_t>`).
+pub fn dequantize(q: i8, scale: f32, zero_point: i32) -> f32 {
+    scale * offset_from(i32::from(q), zero_point)
+}
+
+/// Round to nearest, ties away from zero, and saturate to int8 (C++
+/// `qSaturateRoundToInt8`).
+pub(super) fn saturate_round_to_i8(v: f32) -> i8 {
+    round_to_range(f64::from(v), -128, 127) as i8
+}
+
+/// Symmetric per-channel int4 quantization of a `[C][N]` float matrix (C++
+/// `quantizeInt4PerChannel`): `scale_c = max_i |w[c][i]| / 7` (in `f32`) and
+/// `q = round(w / scale_c)` in `-7..=7`, the symmetric range (-8 is not
+/// used). A channel of zeros, or of weights too small for a scale above zero, gets
+/// scale 1 and all-zero codes. A channel with a NaN gets the scale NaN, which
+/// [`build_requantizer`] refuses; the C++ leaves the NaN out. Returns the
+/// codes (pack them with [`pack_int4`](crate::int8::pack_int4)) and the scales.
+///
+/// ```
+/// use tinymind::int8::calibration::quantize_int4_per_channel;
+///
+/// let (codes, scales) = quantize_int4_per_channel(&[[3.5, -1.25, 0.5], [0.0; 3]]);
+/// assert_eq!(scales, [0.5, 1.0]);
+/// assert_eq!(codes, [[7, -3, 1], [0; 3]]); // -2.5 rounds away from zero
+/// ```
+pub fn quantize_int4_per_channel<const C: usize, const N: usize>(
+    weights: &[[f32; N]; C],
+) -> ([[i8; N]; C], [f32; C]) {
+    let mut codes = [[0i8; N]; C];
+    let mut scales = [0f32; C];
+    for ((row, scale), w) in codes.iter_mut().zip(scales.iter_mut()).zip(weights) {
+        let mut largest = 0.0f32;
+        for &v in w {
+            let a = v.abs();
+            if a > largest {
+                largest = a;
+            }
+        }
+        *scale = if w.iter().any(|v| v.is_nan()) {
+            f32::NAN
+        } else {
+            above_zero(largest / 7.0)
+        };
+        for (q, &v) in row.iter_mut().zip(w) {
+            // C `lround` on the double quotient, then the clamp to -7..=7.
+            *q = (f64::from(v) / f64::from(*scale)).round().clamp(-7.0, 7.0) as i8;
+        }
+    }
+    (codes, scales)
+}
+
+/// [`quantize_multiplier`] for a ratio of either sign: the magnitude's pair
+/// with the multiplier negated for a negative ratio (C++
+/// `signedQuantizeMultiplier`).
+pub(super) fn signed_quantize_multiplier(ratio: f64) -> (i32, i32) {
+    let magnitude = if ratio < 0.0 { -ratio } else { ratio };
+    let (m, shift) = quantize_multiplier(magnitude);
+    // quantize_multiplier's multiplier is 0 or at least 2^30: no overflow.
+    (if ratio < 0.0 { m.wrapping_neg() } else { m }, shift)
+}
