@@ -57,7 +57,7 @@ fn gate_rescales<const G: usize>(
 ///     LstmScales, SIGMOID_LUT_OUTPUT_SCALE, TANH_LUT_OUTPUT_SCALE, build_lstm_params,
 ///     build_sigmoid_lut, build_tanh_lut, quantize, quantize_gate_biases,
 /// };
-/// use tinymind::int8::QLstmCell;
+/// use tinymind::int8::{QLstmCell, Quantization};
 ///
 /// // A float LSTM with 1 input and 2 hidden units.
 /// let w_in = [[[0.5f32], [-0.25]], [[0.3], [0.1]], [[-0.4], [0.2]], [[0.25], [0.5]]];
@@ -79,8 +79,10 @@ fn gate_rescales<const G: usize>(
 ///     w_rec[g].map(|row| row.map(|w| q(w, scales.recurrent_weight_scales[g])))
 /// });
 /// let biases = quantize_gate_biases(&bias, scales.lut_input_scale);
-/// let sigmoid = build_sigmoid_lut(Quantization::new(scales.lut_input_scale, 0), Quantization::new(SIGMOID_LUT_OUTPUT_SCALE, -128)).unwrap();
-/// let tanh = build_tanh_lut(Quantization::new(scales.lut_input_scale, 0), Quantization::new(TANH_LUT_OUTPUT_SCALE, 0)).unwrap();
+/// let sums = Quantization::new(scales.lut_input_scale, 0);
+/// let gate = Quantization::new(SIGMOID_LUT_OUTPUT_SCALE, -128);
+/// let sigmoid = build_sigmoid_lut(sums, gate).unwrap();
+/// let tanh = build_tanh_lut(sums, Quantization::new(TANH_LUT_OUTPUT_SCALE, 0)).unwrap();
 ///
 /// let cell: QLstmCell<'_, 1, 2> = QLstmCell {
 ///     input_weights: &input_weights,
