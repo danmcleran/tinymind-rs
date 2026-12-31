@@ -1,15 +1,19 @@
 //! Weight-update rules for the trainable networks, ported from tinymind (C++)
 //! `cpp/adam.hpp` and `cpp/rmsprop.hpp` (C++ `TransferFunctionOptimizerPolicy`).
 //!
-//! A network's optimizer is a type parameter, as in C++: [`Sgd`] (the default,
-//! zero-sized, so a network without an adaptive optimizer pays nothing for this),
-//! [`Adam`] or [`RmsProp`], or for `f32` and `f64` networks `AdamFloat` and
-//! `RmsPropFloat` (C++ `AdamOptimizerFloat`, `RmsPropOptimizerFloat`; feature
-//! `std` or `libm`). Pass an adaptive optimizer with its hyperparameters to
-//! `with_optimizer` on [`NeuralNetwork`](crate::NeuralNetwork),
+//! A network's optimizer is a type parameter:
+//!
+//! | Optimizer | For |
+//! |---|---|
+//! | [`Sgd`] | The default. It takes no memory, so a network pays nothing for the choice |
+//! | [`Adam`], [`RmsProp`] | Networks in a Q format |
+//! | `AdamFloat`, `RmsPropFloat` | `f32` and `f64` networks, with the `std` or `libm` feature |
+//!
+//! Pass one with its hyperparameters to `with_optimizer` on
+//! [`NeuralNetwork`](crate::NeuralNetwork),
 //! [`MultilayerPerceptron`](crate::MultilayerPerceptron) or
-//! [`LstmNetwork`](crate::recurrent::LstmNetwork). Weight decay and a
-//! learning-rate schedule wrap any of them ([`training`](crate::training)).
+//! [`LstmNetwork`](crate::recurrent::LstmNetwork). Weight decay and a learning-rate
+//! schedule wrap any of them ([`training`](crate::training)).
 //!
 //! Every optimizer updates the bias weights as it updates the other weights,
 //! and the network's gradient clipping applies to both. Adam's step count `t`

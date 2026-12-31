@@ -16,8 +16,9 @@ break the API).
   tinymind (C++) since its #474. With padding such an input was accepted, although
   no window held an input value; a maximum was then the lowest value of the type
   and an average 0. No other layer or result changes.
-- The README is shorter and easier to scan; what each test suite covers moved to
-  `tests/README.md`. The docs say to check the sensor before trusting a model's
+- The README and the crate docs are easier to scan: the front page says where to
+  start and what each module holds, and `int8` has a list of its layers. What each
+  test suite covers moved to `tests/README.md`. The docs say to check the sensor before trusting a model's
   output, that `DenseHead`'s softmax gets less exact with many classes, and what
   the separate Rattle proofs cover now: also that every layer's `forward` and every
   training step of a network or head returns without a panic, under stated

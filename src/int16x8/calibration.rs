@@ -1,12 +1,9 @@
-//! Host-side calibration for the 16x8 layers: float scales to the integer
-//! parameters (C++ `buildQLUT16`, `buildQSigmoidLUT16`, `buildQTanhLUT16`,
-//! `buildQSoftmaxInt16LUTs`, `buildQSoftmaxInt16Params`, and
-//! `buildQAddParams` with TFLite's int16 left shift of 15; and, new in
-//! tinymind (C++) v22.0, `buildQSigmoidInt16Params`, `buildQTanhInt16Params`,
-//! `buildQSigmoidInt16Table` and `buildQSoftmaxInt16MicroLUTs`). Needs the `std`
-//! feature, for `exp` and `tanh`; on a device, run these on the host and
-//! embed the results as constants. The float arithmetic follows the C++ step
-//! for step, so the tables match the C++ ones on the same platform.
+//! Host-side calibration for the 16x8 layers: turning real scales into their integer
+//! parameters and tables. Needs the `std` feature, for `exp` and `tanh`.
+//!
+//! Run these functions on the host and embed the results as constants. Each one names
+//! its tinymind (C++) counterpart. The float arithmetic follows the C++ step for step,
+//! so the tables match the C++ ones on the same platform.
 
 use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer, Requantizer32};
 use crate::int8::calibration::quantize_multiplier;

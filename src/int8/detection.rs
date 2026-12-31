@@ -28,19 +28,20 @@
 //!   (`REGULAR`) suppresses each class on its own, at most `DPC` per class,
 //!   and keeps the `MAX` best overall, ties in the order found.
 //!
-//! As in the C++: output slots past the count are zero, the fast form
-//! reports one class per detection, and empty boxes are not checked in
-//! [`forward`](QDetectionPostProcess::forward) (TFLite Micro would fail the
-//! operator): [`boxes_always_valid`](QDetectionPostProcess::boxes_always_valid)
-//! checks on the host that no int8 encoding can give one. Rust never fuses a
-//! multiply and an add, which the C++ ensures with `volatile`s.
+//! Good to know:
 //!
-//! The work space is a caller-provided [`QDetectionScratch`]: about 29 bytes
-//! per anchor plus 512 (56 KB for SSD MobileNet's 1,917 anchors), so on a
-//! device it belongs in a `static` or a long-lived struct, not on a small
-//! stack. The C++ sizes the regular form's accumulator `MAX + min(DPC, NB)`;
-//! here it holds `MAX`, which gives the same results (an entry pushed past
-//! `MAX` is never ranked back in) and needs no arithmetic in a type.
+//! - Output slots past the count are zero, and the fast form reports one class per
+//!   detection.
+//! - [`forward`](QDetectionPostProcess::forward) does not check for empty boxes, for which
+//!   TFLite Micro would fail the operator. Check on the host, with
+//!   [`boxes_always_valid`](QDetectionPostProcess::boxes_always_valid), that no int8
+//!   encoding can give one.
+//! - The work space is a [`QDetectionScratch`] that the caller provides: about 29 bytes per
+//!   anchor plus 512, so 56 KB for SSD MobileNet's 1,917 anchors. On a device it belongs in
+//!   a `static` or a long-lived struct, not on a small stack.
+//! - The regular form's accumulator holds `MAX` entries, where the C++ holds
+//!   `MAX + min(DPC, NB)`. The results are the same, since an entry pushed past `MAX` is
+//!   never ranked back in.
 
 /// A decoded box, corners as TensorFlow Lite reports them (C++
 /// `QDetectionBox`).

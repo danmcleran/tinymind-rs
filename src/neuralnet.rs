@@ -1,19 +1,17 @@
-//! A multilayer perceptron with one hidden layer, ported from the
-//! `NeuralNetwork` / `MultilayerPerceptron` path of tinymind (C++) `cpp/neuralnet.hpp`,
-//! in two forms: [`MultilayerPerceptron`] trains on the device, and
-//! [`InferencePerceptron`] only runs a trained network (C++ `IsTrainable = false`).
+//! A multilayer perceptron with one hidden layer, ported from tinymind (C++)
+//! `cpp/neuralnet.hpp`. For more hidden layers see
+//! [`NeuralNetwork`](crate::NeuralNetwork).
 //!
-//! The C++ network is assembled from layer, neuron, connection, gradient-manager
-//! and training-policy templates, stored in placement-new byte buffers. This port
-//! keeps only what the default MLP configuration actually executes
-//! (`FixedPointTransferFunctions` with default policies, or tinymind (C++)'s
-//! floating-point bundle for `f32`/`f64`, plus optional
-//! `GradientClipByValue`, an optional Adam or RMSprop optimizer, and optional L2
-//! weight decay and a step-decay learning-rate schedule ([`crate::training`],
-//! wrapping the optimizer); batch size 1, no recurrence, one hidden layer; for more
-//! hidden layers see [`NeuralNetwork`](crate::NeuralNetwork)) and stores everything
-//! in plain fixed-size arrays:
-//! no heap, so the crate stays `#![no_std]`.
+//! - [`MultilayerPerceptron`] trains on the device, one sample at a time.
+//! - [`InferencePerceptron`] only runs a trained network (C++ `IsTrainable = false`).
+//!
+//! Training is SGD with momentum by default. Gradient clipping, Adam or RMSprop
+//! ([`crate::optimizer`]), and L2 weight decay and a learning-rate schedule
+//! ([`crate::training`]) are optional.
+//!
+//! The C++ assembles its network from templates for layers, neurons, connections and
+//! policies, in byte buffers. This port keeps what the C++'s default configuration runs,
+//! and stores it in plain fixed-size arrays, with no heap.
 //!
 //! Every arithmetic step keeps the C++ operation order, because fixed-point
 //! multiplication truncates and a reordered expression gives different bits.

@@ -1,37 +1,38 @@
-//! 16x8 quantized inference, ported from tinymind (C++) v19.0's int16 paths
-//! (`cpp/qaffine.hpp`, `cpp/qdense.hpp`, `cpp/qconv2d.hpp`,
-//! `cpp/qdepthwiseconv2d.hpp`, `cpp/qpointwiseconv2d.hpp`, `cpp/qpool2d.hpp`,
-//! `cpp/qadd.hpp`, `cpp/qactivations.hpp`, `cpp/qsoftmax_fixedpoint.hpp`):
-//! TFLite's 16x8 scheme, int16 activations with int8 weights.
+//! TensorFlow Lite's 16x8 scheme: int16 activations with int8 weights.
 //!
-//! Activations are `i16` with twice int8's resolution, for twice the
-//! activation RAM; weights stay `i8` (symmetric, zero point 0) and biases and
-//! accumulators are `i64`, as in TFLite and TFLite Micro. A layer computes
-//! `acc[o] = bias[o] + sum_i weight[o][i] * (input[i] - input_zero_point)` in
-//! `i64`, then a 64-bit [`Requantizer`] rescales it to the output's `i16`
-//! grid exactly as TFLite's 64-bit `MultiplyByQuantizedMultiplier` does.
-//! TFLite requires int16 tensors to have zero point 0; these layers accept
-//! any. [`QAdd`] and the layers of [`acc32`] rescale in 32 bits and round
-//! twice, as TFLite Micro did by default until 2026-12-16 (see the
+//! Compared with [`int8`](crate::int8), activations have more resolution and take twice
+//! the RAM. Weights stay `i8` with zero point 0. Biases and sums are `i64`, as in TFLite
+//! and TFLite Micro.
+//!
+//! A layer computes `acc[o] = bias[o] + sum_i weight[o][i] * (input[i] - input_zero_point)`
+//! in `i64`. A 64-bit [`Requantizer`] then rescales it to the output's `i16` grid, exactly
+//! as TFLite's 64-bit `MultiplyByQuantizedMultiplier` does. TFLite requires int16 tensors
+//! to have zero point 0; these layers accept any.
+//!
+//! # What is here
+//!
+//! | For | Use |
+//! |---|---|
+//! | Dense layers | [`QDense`], [`QDensePerChannel`] |
+//! | Convolution | [`QConv2D`], [`QConv2DPerChannel`], [`QDepthwiseConv2D`]; a pointwise one is a 1x1 [`QConv2D`] |
+//! | Pooling | [`QMaxPool2D`], [`QAvgPool2D`], [`QGlobalAvgPool2D`] |
+//! | Addition | [`QAdd`] (TFLite's int16 ADD) |
+//! | Sigmoid and tanh | [`sigmoid_int16`] and [`tanh_int16`] (TFLite Micro's), or a 513-entry interpolated table with [`apply_lut`] (TFLite's) |
+//! | Softmax | [`QSoftmax::forward`] (TFLite's) or [`QSoftmax::forward_micro`] (TFLite Micro's), bit for bit |
+//! | A model file with int32 biases | [`acc32`]: the same weight layers with `i32` biases and sums |
+//! | Parameters from real scales, on the host | `calibration` (feature `std`) |
+//!
+//! # From an int8 model to a 16x8 one
+//!
+//! The layers have the [`int8`](crate::int8) layers' names, shapes and conventions. To
+//! convert a model made of them, change the activation type, the bias type and the
+//! requantizers. The weights need no new calibration.
+//!
+//! # Rounding
+//!
+//! [`QAdd`] and the layers of [`acc32`] rescale in 32 bits and round twice, as TFLite
+//! Micro did by default until 2026-12-16 (see the
 //! [`int8`](crate::int8#equivalence-with-tinymind-c) module).
-//!
-//! The dense, convolution, depthwise, pooling and addition layers have
-//! the [`int8`](crate::int8) layers' names, shapes and conventions (NHWC
-//! nested arrays, kernel, strides and padding as const parameters, output
-//! sizes checked at compile time; a pointwise convolution is a 1x1
-//! [`QConv2D`] or [`QConv2DPerChannel`]): an int8 model made of them becomes
-//! a 16x8 one by changing the activation type, the bias type and the
-//! requantizers, with no recalibration of the weights. The weight layers
-//! here take `i64` biases (TFLite's default for 16x8); [`acc32`] has the
-//! same layers with `i32` biases and accumulators, for a model whose file
-//! holds int32 biases. [`QAdd`] adds two
-//! int16 tensors (TFLite's int16 ADD), [`apply_lut`] runs TFLite's 513-entry
-//! interpolated int16 table for sigmoid or tanh, [`sigmoid_int16`] and
-//! [`tanh_int16`] are TFLite Micro's own int16 LOGISTIC and TANH
-//! (`qSigmoidInt16` / `qTanhInt16` of tinymind (C++) v22.0), and [`QSoftmax`] is
-//! TFLite's int16 softmax, bit for bit ([`QSoftmax::forward_micro`]: TFLite
-//! Micro's). `calibration` (feature `std`) builds the parameters from float
-//! scales.
 
 use crate::int8::conv::{tap, window_fits};
 use crate::int8::pool::{
