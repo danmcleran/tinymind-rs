@@ -138,7 +138,8 @@ macro_rules! depthwise {
                     input_zero_point: zp,
                     requantizers: &rqs,
                 };
-            let mut y = [[[0x55i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y =
+                [[[0x55i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -270,7 +271,8 @@ macro_rules! max_pool {
         |r, _, _, d| {
             let mut x = [[[0i8; $c]; $w]; $h];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0x55i8; $c]; out($w, $pl + $pr, $pw, $sw)]; out($h, $pt + $pb, $ph, $sh)];
+            let mut y =
+                [[[0x55i8; $c]; out($w, $pl + $pr, $pw, $sw)]; out($h, $pt + $pb, $ph, $sh)];
             QMaxPool2D::<$ph, $pw, $sh, $sw, $pt, $pb, $pl, $pr>.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -285,7 +287,8 @@ macro_rules! avg_pool {
             let qmax = r.i8();
             let mut x = [[[0i8; $c]; $w]; $h];
             r.fill(x.as_flattened_mut().as_flattened_mut());
-            let mut y = [[[0x55i8; $c]; out($w, $pl + $pr, $pw, $sw)]; out($h, $pt + $pb, $ph, $sh)];
+            let mut y =
+                [[[0x55i8; $c]; out($w, $pl + $pr, $pw, $sw)]; out($h, $pt + $pb, $ph, $sh)];
             let layer: QAvgPool2D<$ph, $pw, $sh, $sw, $pt, $pb, $pl, $pr> =
                 QAvgPool2D { qmin, qmax };
             layer.forward(&x, &mut y);

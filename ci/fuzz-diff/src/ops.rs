@@ -498,7 +498,8 @@ macro_rules! conv4 {
                     input_zero_point: zp,
                     requantizers: &rqs,
                 };
-            let mut y = [[[0x55i8; $f]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y =
+                [[[0x55i8; $f]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -535,7 +536,8 @@ macro_rules! dw4 {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            let mut y = [[[0x55i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y =
+                [[[0x55i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -682,7 +684,8 @@ macro_rules! pconv {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            let mut y = [[[0x55i8; $f]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y =
+                [[[0x55i8; $f]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
@@ -732,7 +735,8 @@ macro_rules! pdw {
                 input_zero_point: zp,
                 requantizers: &rqs,
             };
-            let mut y = [[[0x55i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
+            let mut y =
+                [[[0x55i8; $c]; out($w, $pl + $pr, $kw, $sw)]; out($h, $pt + $pb, $kh, $sh)];
             layer.forward(&x, &mut y);
             emit(d, y.as_flattened().as_flattened());
         }
