@@ -68,7 +68,7 @@ The examples use only some of the paths through the library, so there are more c
 
 ### What a second kind of proof found
 
-A separate experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle), builds an adapted copy of version 0.8.0 and the few changes since, for x86-64 Linux, in the verified language Rattle. The copy is proved memory safe, and 99% of its functions have a proved contract on what they return or change.
+A separate experiment, [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle), builds an adapted copy of version 0.9.0, for x86-64 Linux, in the verified language Rattle. The copy is proved memory safe, and 99% of its functions have a proved contract on what they return or change.
 
 That work found seventeen faults that none of the checks above had found. All are fixed. Most came from writing down what a function promises, which raises the question of what happens in the cases that the promise leaves out: a sum that wraps for a very large map, a sigmoid that is wrong for a large input scale, a number just below one half that rounds up.
 

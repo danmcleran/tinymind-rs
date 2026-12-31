@@ -121,18 +121,17 @@ this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic, and proves what its functions
 return or change. Rattle accepted almost all of the crate unchanged: the copy keeps
 more than 90% of its lines of code as they are, and adds the contracts and proofs.
-For version 0.8.0 and the few changes since:
+For version 0.9.0:
 
 - **The work on the proofs found seventeen faults** that no test, fuzzer or
   comparison here had found.
   [Most need unusual sizes, settings or values, two do not](https://danmcleran.github.io/tinymind-rs/rattle#what-the-proofs-found).
   All are fixed, the last one in 0.9.0.
-- **99% of its functions, and every public one, have a proved contract on what
-  they return or change**, for every input that the contract allows: the
-  fixed-point arithmetic, the int8 and 16x8 layers, the builders that turn a
-  model's real-valued ranges into their settings, attention, the FFTs and audio
-  front ends, decision trees, SSD detection, and the training step of every
-  network. Many layers are proved for any size. This counts functions, not how
+- **99% of its functions have a proved contract on what they return or change**,
+  for every input that the contract allows: the fixed-point arithmetic, the int8
+  and 16x8 layers, the builders that turn a model's real-valued ranges into their
+  settings, attention, the FFTs and audio front ends, decision trees, SSD
+  detection, and the training step of every network. Many layers are proved for any size. This counts functions, not how
   much a contract says: some state everything about a result, a few only one
   property.
 - **Every layer's `forward` and every training step of a network or head is proved
