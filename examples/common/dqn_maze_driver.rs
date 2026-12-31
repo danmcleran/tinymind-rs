@@ -174,7 +174,7 @@ pub fn new_learner() -> Learner {
     // dqn_mazelearner.cpp: LEARNING_RATE 1/5, DISCOUNT_FACTOR 8/10, explore 100%.
     let learning_rate = Q16_16::from_int(1) / Q16_16::from_int(5);
     let discount_factor = Q16_16::from_int(8) / Q16_16::from_int(10);
-    QLearner::with_q_values(Maze::new(), q_values, learning_rate, discount_factor, 100)
+    QLearner::with_q_values(Maze::new(), q_values, learning_rate, discount_factor, 100).unwrap()
 }
 
 /// One episode from a random room until the goal or 100 more steps; returns
@@ -305,7 +305,7 @@ pub fn run(out_dir: &Path, out: &mut impl Write, err: &mut impl Write) -> io::Re
         if i >= NUMBER_OF_PURE_RANDOM_TRAINING_EPISODES {
             let point = learner.random_action_decision_point();
             if point > 0 {
-                learner.set_random_action_decision_point(point - 1);
+                learner.set_random_action_decision_point(point - 1).unwrap();
             }
         }
         let line = episode(&mut learner, i, out, err)?;
@@ -316,8 +316,8 @@ pub fn run(out_dir: &Path, out: &mut impl Write, err: &mut impl Write) -> io::Re
     report_distance_from_optimal(&learner, &out_dir.join("dqn_maze_qtable.csv"), out)?;
 
     // The test runs are greedy and learn nothing.
-    learner.set_random_action_decision_point(0);
-    learner.set_learning_rate(Q16_16::ZERO);
+    learner.set_random_action_decision_point(0).unwrap();
+    learner.set_learning_rate(Q16_16::ZERO).unwrap();
     let mut test = BufWriter::new(File::create(out_dir.join("dqn_maze_test.csv"))?);
     for i in 0..NUMBER_OF_TEST_EPISODES {
         let line = episode(&mut learner, i, out, err)?;

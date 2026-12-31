@@ -301,8 +301,8 @@ fn temporal<const C: usize, const F: usize, T: ReadValue>(
 fn gates(r: &mut Reader, _mode: Mode, d: &mut Digest) {
     let mut small = QScoreHistogram::<16, u8>::new();
     let mut large = Box::new(QScoreHistogram::<256, u16>::new());
-    let mut quantile = QStreamingQuantile::new();
-    let mut gate = QAbstentionGate::new();
+    let mut quantile = QStreamingQuantile::default();
+    let mut gate = QAbstentionGate::default();
     let count = r.u8() % 64;
     for _ in 0..count {
         let kind = r.u8();
@@ -320,7 +320,9 @@ fn gates(r: &mut Reader, _mode: Mode, d: &mut Digest) {
                 emit_u32(d, large.total());
             }
             5 => {
-                emit_u32(d, u32::from(quantile.init(a, b, c, e)));
+                let built = QStreamingQuantile::new(a, b, c, e);
+                emit_u32(d, u32::from(built.is_some()));
+                quantile = built.unwrap_or(quantile);
                 emit_u32(d, quantile.threshold());
             }
             6 => {
@@ -329,7 +331,9 @@ fn gates(r: &mut Reader, _mode: Mode, d: &mut Digest) {
                 emit_u32(d, quantile.estimate_q8() as u32);
             }
             7 => {
-                emit_u32(d, u32::from(gate.init(a, b, c)));
+                let built = QAbstentionGate::new(a, b, c);
+                emit_u32(d, u32::from(built.is_some()));
+                gate = built.unwrap_or(gate);
                 emit_u32(d, gate.threshold());
                 emit_u32(d, gate.rate_q16());
             }

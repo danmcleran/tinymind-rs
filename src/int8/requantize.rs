@@ -52,30 +52,7 @@ pub fn multiply_by_quantized_multiplier(x: i32, multiplier: i32, shift: i32) -> 
     let left_shift = if shift < 0 { shift.unsigned_abs() } else { 0 };
     let right_shift = shift.max(0);
 
-    let shifted = if left_shift > 30 {
-        // Any non-zero x saturates; 2^31 itself is not representable.
-        if x > 0 {
-            i32::MAX
-        } else if x < 0 {
-            i32::MIN
-        } else {
-            0
-        }
-    } else if left_shift > 0 {
-        // x * 2^left_shift fits i32 exactly when x lies in
-        // [-2^(31 - left_shift), 2^(31 - left_shift) - 1].
-        let limit = i32::MAX >> left_shift;
-        if x > limit {
-            i32::MAX
-        } else if x < -limit - 1 {
-            i32::MIN
-        } else {
-            x * (1 << left_shift)
-        }
-    } else {
-        x
-    };
-
+    let shifted = saturating_shl(x, left_shift);
     let scaled = saturating_rounding_doubling_high_mul(shifted, multiplier);
     if right_shift > 31 {
         0

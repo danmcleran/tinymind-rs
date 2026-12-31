@@ -20,27 +20,27 @@ Time for one run. In brackets: the difference in cycles from tinymind (C++)'s po
 
 | Workload | F411 | L031 | H753 |
 |---|---:|---:|---:|
-| [int8 digits classifier (dense)](#int8-mlp) | 146 µs (+9%) | 1.13 ms (+10%) | 14.3 µs (−24%) |
+| [int8 digits classifier (dense)](#int8-mlp) | 142 µs (+5%) | 1.14 ms (+12%) | 14.7 µs (−21%) |
 | [Keyword-spotting shaped CNN](#int8-convolutions-a-kws-shaped-cnn) | 1.91 ms (+7%) | 20.4 ms (−8%) | 234 µs (−18%) |
-| [Digits CNN from ONNX](#digits-model-from-onnx-mobilenetv3-from-tflite) | 2.39 ms (+2%) | 22.7 ms (−2%) | 336 µs (+3%) |
-| [MobileNetV3 from TFLite](#digits-model-from-onnx-mobilenetv3-from-tflite) | 12.4 ms (+2%) | does not fit | 1.63 ms (−17%) |
+| [Digits CNN from ONNX](#digits-model-from-onnx-mobilenetv3-from-tflite) | 2.38 ms (+2%) | 22.7 ms (−2%) | 335 µs (+3%) |
+| [MobileNetV3 from TFLite](#digits-model-from-onnx-mobilenetv3-from-tflite) | 12.4 ms (+2%) | does not fit | 1.61 ms (−18%) |
 | [MLPerf Tiny keyword spotting](#mlperf-tiny-keyword-spotting-ds-cnn) | 108 ms (−7%) | does not fit | 12.9 ms (−20%) |
-| [MLPerf Tiny image classification](#mlperf-tiny-image-classification-resnet-8) | 465 ms (−6%) | does not fit | 64.4 ms (−4%) |
-| [Person detection from TFLite](#person-detection-three-arena-plans) | 326 ms (+6%) | does not fit | 40.5 ms (−3%) |
+| [MLPerf Tiny image classification](#mlperf-tiny-image-classification-resnet-8) | 465 ms (−6%) | does not fit | 64.5 ms (−4%) |
+| [Person detection from TFLite](#person-detection-three-arena-plans) | 326 ms (+6%) | does not fit | 40.6 ms (−3%) |
 | [256-point FFT](#quantized-fft) | 420 µs (−16%) | 2.86 ms (−1%) | 63.3 µs (−7%) |
 | [SSD box decoding, 192 anchors](#detection-post-processing-and-on-device-training) | 1.07 ms (+42%) | 20.4 ms (+6%) | 120 µs (−1%) |
 
 - **The results are the same.** On every board, every output hash equals tinymind (C++)'s, or the desktop's where tinymind (C++) has no such program. Training on the chip gives the desktop's weights, byte for byte. The [list of checks](https://github.com/danmcleran/tinymind-rs/blob/master/bench/README.md#exactness) is in the repository.
 - **Against tinymind (C++) with DSP instructions**, the Rust is slower. That build uses `SMLAD` intrinsics, which stable Rust does not have. It wins on every model on the F411, and on all but the keyword-spotting shaped CNN on the H753.
-- **Against TFLM with CMSIS-NN**, the Rust takes 4% to 24% more cycles on the F411 and fewer on the H753. There are two exceptions: the keyword-spotting shaped CNN takes a third of TFLM's cycles or less on both boards, and ResNet-8 takes 21% more on the H753.
-- **Size.** The int8 digits classifier, the DS-CNN and ResNet-8 take 34% to 80% less flash than with TFLM and CMSIS-NN. They also take less RAM, except ResNet-8, which takes 1% more.
+- **Against TFLM with CMSIS-NN**, the Rust takes 1% to 24% more cycles on the F411 and fewer on the H753. There are two exceptions: the keyword-spotting shaped CNN takes a third of TFLM's cycles or less on both boards, and ResNet-8 takes 21% more on the H753.
+- **Size.** The int8 digits classifier, the DS-CNN and ResNet-8 take 33% to 80% less flash than with TFLM and CMSIS-NN. They also take less RAM, except ResNet-8, which takes 1% more.
 
 ## How it was measured
 
 These conditions hold for every table, unless its section says otherwise.
 
 - **Cycles** are the median of 33 runs after a warm-up. **Code + weights** leaves out the measuring program and the test data. **RAM** is static data plus the deepest stack, above what the measuring program needs by itself.
-- **The Rust figures** are from 2026-12-26, with Rust 1.101.0 (LLVM 23.1.8). The convolutional models and training ran the code of version 0.6.1, and the rest that of 0.6.0. Test-time adaptation was measured on 2026-12-28 with version 0.6.3, and detection with libgcc's routines on 2026-12-03.
+- **The Rust figures** are from 2026-12-31, with Rust 1.101.0 (LLVM 23.1.8) and the code of version 0.9.0. A few were not measured again. ResNet-8 with whole rows, the packed trees on the L031 and the comparisons of build settings are from 2026-12-26, with version 0.6.0 or 0.6.1. Overlapped layers are from 2026-12-06, and detection with libgcc's routines from 2026-12-03.
 - **The tinymind (C++) and TFLM figures** come from tinymind (C++)'s own [benchmarks](https://danmcleran.github.io/tinymind/benchmarks.html) on the same boards, clocks, models and inputs, built with gcc at `-O3`. They are for version 26.2 (commit `b082c67`), except where a section names another. TFLM is from 2026-10-12, when it still [rounded twice by default]({{ site.baseurl }}/import#which-tflite-micro-build).
 - **"Scalar"** is tinymind (C++)'s portable build, and **"+SMLAD"** the one with DSP instructions. Where a table has a Rust and a C++ column for each board, the C++ is the portable build and bold marks the fewer cycles.
 
@@ -67,15 +67,15 @@ The main workloads on the H753, with the F411's figures for this crate in the la
 
 | Median cycles | H753 | H753, tinymind (C++) | H753, tinymind (C++) +SMLAD | F411 |
 |---|---:|---:|---:|---:|
-| int8 digits MLP | **5,719** (14.3 µs) | 7,483 | 4,850 | 14,616 |
-| int8 KWS-shaped CNN | **93,585** | 114,267 | 104,839 | 190,939 |
-| digits CNN from ONNX, int8 | 134,257 (336 µs) | **130,357** | 99,395 | 238,543 |
-| autoencoder from TFLite | **16,018** (40 µs) | 20,117 | 12,923 | 38,490 |
-| MobileNetV3 from TFLite | **652,811** (1.63 ms) | 786,761 | 563,631 | 1,239,478 |
-| MLPerf DS-CNN | **5,159,910** (12.9 ms) | 6,454,845 | 4,567,546 | 10,793,119 |
-| MLPerf ResNet-8 | **25,773,163** (64.4 ms) | 26,941,550 | 17,140,872 | 46,454,727 |
-| MLPerf streaming wake word, one frame per `step` | **140,862** | 147,976 | 105,810 | 275,640 |
-| person detection from TFLite, default plan | **16,217,143** (40.5 ms) | 16,678,296 | 13,710,880 | 32,631,812 |
+| int8 digits MLP | **5,891** (14.7 µs) | 7,483 | 4,850 | 14,167 |
+| int8 KWS-shaped CNN | **93,548** | 114,267 | 104,839 | 190,600 |
+| digits CNN from ONNX, int8 | 134,033 (335 µs) | **130,357** | 99,395 | 237,779 |
+| autoencoder from TFLite | **15,705** (39 µs) | 20,117 | 12,923 | 37,842 |
+| MobileNetV3 from TFLite | **645,883** (1.61 ms) | 786,761 | 563,631 | 1,235,755 |
+| MLPerf DS-CNN | **5,172,272** (12.9 ms) | 6,454,845 | 4,567,546 | 10,794,152 |
+| MLPerf ResNet-8 | **25,806,902** (64.5 ms) | 26,941,550 | 17,140,872 | 46,468,290 |
+| MLPerf streaming wake word, one frame per `step` | **140,962** | 147,976 | 105,810 | 275,666 |
+| person detection from TFLite, default plan | **16,226,883** (40.6 ms) | 16,678,296 | 13,710,880 | 32,631,295 |
 | detection, SSD shape | **2,389,985** | 2,399,863 | - | 4,909,729 |
 | log-mel frame | **21,357** | 22,968 | - | 43,634 |
 | 256-point FFT / real-input FFT | **25,301** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 |
@@ -90,7 +90,7 @@ tinymind (C++)'s digits classifier: dense layers of 64, 32, 16 and 10 values, wi
 
 | | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
-| **tinymind-rs** | **14,616** | **146 µs** | **8,076 B** | **76 B** |
+| **tinymind-rs** | **14,167** | **142 µs** | **8,044 B** | **76 B** |
 | tinymind (C++), scalar | 13,464 | 135 µs | 9,352 B | 124 B |
 | tinymind (C++), +SMLAD | 9,664 | 97 µs | 7,676 B | 180 B |
 | TFLM int8 (CMSIS-NN) | 14,030 | 140 µs | 40,624 B | 2,600 B |
@@ -100,7 +100,7 @@ tinymind (C++)'s digits classifier: dense layers of 64, 32, 16 and 10 values, wi
 
 | | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
-| **tinymind-rs** | **36,066** | **1.13 ms** | **5,964 B** | **224 B** |
+| **tinymind-rs** | **36,521** | **1.14 ms** | **5,848 B** | **224 B** |
 | tinymind (C++) | 32,644 | 1.02 ms | 6,136 B | 224 B |
 | TFLM (any build) | does not fit in 32 KB | – | 38.3–50.0 KB | – |
 | emlearn float32 (software float) | 707,113 | 22.1 ms | 18,988 B | 972 B |
@@ -109,7 +109,7 @@ tinymind (C++)'s digits classifier: dense layers of 64, 32, 16 and 10 values, wi
 
 | | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
-| **tinymind-rs** | **5,719** | **14.3 µs** | **8,012 B** | **196 B** |
+| **tinymind-rs** | **5,891** | **14.7 µs** | **7,964 B** | **8 B** |
 | tinymind (C++), scalar | 7,483 | 18.7 µs | 9,884 B | 124 B |
 | tinymind (C++), +SMLAD | 4,850 | 12.1 µs | 8,040 B | 176 B |
 | TFLM int8 (CMSIS-NN) | 7,677 | 19.2 µs | 38,196 B | 2,600 B |
@@ -121,24 +121,24 @@ A small network with the shape of a keyword spotter and random weights: a 20x20x
 
 | | F411 (100 MHz) | L031 (32 MHz) | H753 (400 MHz) |
 |---|---:|---:|---:|
-| **tinymind-rs**, cycles | **190,939** (1.91 ms) | **653,022** (20.4 ms) | **93,585** (234 µs) |
+| **tinymind-rs**, cycles | **190,600** (1.91 ms) | **653,018** (20.4 ms) | **93,548** (234 µs) |
 | tinymind (C++) scalar, `-O3` | 178,691 | 711,057 | 114,267 |
 | tinymind (C++) +SMLAD, `-O3` | 166,194 | – (no SMLAD on the M0+) | 104,839 |
 | TFLM int8 (CMSIS-NN), `-O3` | 576,368 | does not fit in 32 KB | 363,757 |
-| **tinymind-rs**, code + weights / RAM | **6,476 B / 4,428 B** | **6,744 B / 4,596 B** | **6,284 B / 4,368 B** |
+| **tinymind-rs**, code + weights / RAM | **6,440 B / 4,428 B** | **6,732 B / 4,584 B** | **6,252 B / 4,368 B** |
 | tinymind (C++) scalar `-O3`, flash / RAM | 10,808 B / 5,120 B | 8,148 B / 5,588 B | 11,048 B / 5,124 B |
-| tinymind-rs at `opt-level = "s"`, cycles / code + weights | 537,458 / 4,112 B | 1,258,735 / 3,988 B | 304,302 / 4,140 B |
+| tinymind-rs at `opt-level = "s"`, cycles / code + weights | 537,490 / 4,112 B | 1,258,065 / 3,988 B | 304,306 / 4,128 B |
 
 Cycles per layer, each timed separately (tinymind (C++), scalar, in brackets):
 
 | Layer | F411 | L031 | H753 |
 |---|---:|---:|---:|
-| conv 3x3, 8 filters | 98,406 (109,339) | 403,494 (480,397) | 52,118 (67,333) |
-| max pool 2x2 | 9,446 (10,157) | 19,210 (24,921) | 5,740 (6,518) |
-| depthwise 3x3 | 21,734 (20,668) | 69,874 (72,544) | 10,444 (14,294) |
-| pointwise 8 -> 16 | 44,859 (35,710) | 139,635 (127,511) | 23,194 (24,422) |
-| global average pool | 2,583 (2,281) | 4,706 (5,756) | 1,018 (1,187) |
-| dense 16 -> 10 | 1,578 (1,057) | 3,378 (2,696) | 842 (1,099) |
+| conv 3x3, 8 filters | 98,410 (109,339) | 403,494 (480,397) | 52,118 (67,333) |
+| max pool 2x2 | 9,448 (10,157) | 19,210 (24,921) | 5,740 (6,518) |
+| depthwise 3x3 | 21,737 (20,668) | 69,874 (72,544) | 10,444 (14,294) |
+| pointwise 8 -> 16 | 44,863 (35,710) | 139,635 (127,511) | 23,195 (24,422) |
+| global average pool | 2,564 (2,281) | 4,596 (5,756) | 1,003 (1,187) |
+| dense 16 -> 10 | 1,581 (1,057) | 3,378 (2,696) | 843 (1,099) |
 
 ## MLPerf Tiny keyword spotting (DS-CNN)
 
@@ -148,7 +148,7 @@ None of the MLPerf figures on this page are MLPerf results. There was no accurac
 
 | F411, 100 MHz | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
-| **tinymind-rs** | **10,793,119** | **107.9 ms** | **50,140 B** | **16,844 B** |
+| **tinymind-rs** | **10,794,152** | **107.9 ms** | **50,216 B** | **16,844 B** |
 | tinymind (C++), scalar | 11,640,086 | 116.4 ms | 53,352 B | 17,256 B |
 | tinymind (C++), +SMLAD | 7,970,167 | 79.7 ms | 53,416 B | 17,268 B |
 | TFLM int8 (CMSIS-NN) | 9,583,099 | 95.8 ms | 148,864 B | 24,288 B |
@@ -156,7 +156,7 @@ None of the MLPerf figures on this page are MLPerf results. There was no accurac
 
 | H753, 400 MHz | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
-| **tinymind-rs** | **5,159,910** | **12.9 ms** | **50,492 B** | **16,792 B** |
+| **tinymind-rs** | **5,172,272** | **12.9 ms** | **50,444 B** | **16,792 B** |
 | tinymind (C++), scalar | 6,454,845 | 16.1 ms | 53,748 B | 17,252 B |
 | tinymind (C++), +SMLAD | 4,567,546 | 11.4 ms | 54,356 B | 17,300 B |
 | TFLM int8 (CMSIS-NN) | 5,506,628 | 13.8 ms | 143,956 B | 24,280 B |
@@ -168,7 +168,7 @@ The MLPerf Tiny reference model for 32x32 colour images: a 3x3 convolution, thre
 
 | F411, 100 MHz | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
-| **tinymind-rs** | **46,454,727** | **464.5 ms** | **125,032 B** | **57,308 B** |
+| **tinymind-rs** | **46,468,290** | **464.7 ms** | **125,372 B** | **57,300 B** |
 | tinymind-rs, whole rows (two options, below) | 38,562,411 | 385.6 ms | 123,592 B | 57,428 B |
 | tinymind (C++), scalar | 49,285,640 | 492.9 ms | 111,388 B | 54,356 B |
 | tinymind (C++), +SMLAD | 26,373,751 | 263.7 ms | 112,884 B | 54,440 B |
@@ -177,7 +177,7 @@ The MLPerf Tiny reference model for 32x32 colour images: a 3x3 convolution, thre
 
 | H753, 400 MHz | Cycles | Time | Code + weights | RAM |
 |---|---:|---:|---:|---:|
-| **tinymind-rs** | **25,773,163** | **64.4 ms** | **124,124 B** | **57,248 B** |
+| **tinymind-rs** | **25,806,902** | **64.5 ms** | **124,220 B** | **57,240 B** |
 | tinymind-rs, whole rows (two options, below) | 24,622,015 | 61.6 ms | 122,076 B | 57,376 B |
 | tinymind (C++), scalar | 26,941,550 | 67.4 ms | 112,052 B | 54,376 B |
 | tinymind (C++), +SMLAD | 17,140,872 | 42.9 ms | 117,160 B | 54,424 B |
@@ -192,7 +192,7 @@ The MLPerf Tiny v1.3 reference model: 30 frames of 40 audio features and 3 class
 
 | F411, 100 MHz, cycles | `forward`, one window | `step`, one frame |
 |---|---:|---:|
-| **tinymind-rs** | **3,429,497** (34.3 ms) | **275,640** (2.76 ms) |
+| **tinymind-rs** | **3,429,524** (34.3 ms) | **275,666** (2.76 ms) |
 | tinymind (C++), scalar | 3,266,795 | 235,568 |
 | tinymind (C++), +SMLAD | 2,110,104 | 164,422 |
 | TFLM int8 (CMSIS-NN), whole window | 2,917,973 | – |
@@ -200,7 +200,7 @@ The MLPerf Tiny v1.3 reference model: 30 frames of 40 audio features and 3 class
 
 | H753, 400 MHz, cycles | `forward`, one window | `step`, one frame |
 |---|---:|---:|
-| **tinymind-rs** | **1,546,397** (3.87 ms) | **140,862** (352 µs) |
+| **tinymind-rs** | **1,548,083** (3.87 ms) | **140,962** (352 µs) |
 | tinymind (C++), scalar | 1,613,956 | 147,976 |
 | tinymind (C++), +SMLAD | 1,280,122 | 105,810 |
 | TFLM int8 (CMSIS-NN), whole window | 1,631,439 | – |
@@ -214,16 +214,16 @@ TFLM's person detection model (MobileNet v1, 96x96x1 input, 2 classes) through t
 
 | F411, 100 MHz | Median cycles | RAM |
 |---|---:|---:|
-| **tinymind-rs**, default plan | **32,631,812** (326 ms) | 58,752 B |
-| **tinymind-rs**, row-streamed | 35,895,709 | **21,776 B** |
+| **tinymind-rs**, default plan | **32,631,295** (326 ms) | 58,256 B |
+| **tinymind-rs**, row-streamed | 35,904,702 | **21,272 B** |
 | tinymind (C++), default plan, scalar / +SMLAD | 30,691,215 / 22,175,144 | 65,312 B |
 | tinymind (C++), row-streamed, scalar / +SMLAD | 33,370,255 / 24,969,016 | 27,616 B |
 | TFLM int8 (CMSIS-NN) | 29,257,710 | 83,908 B |
 
 | H753, 400 MHz | Median cycles | RAM |
 |---|---:|---:|
-| **tinymind-rs**, default plan | **16,217,143** (40.5 ms) | 58,700 B |
-| **tinymind-rs**, row-streamed | 18,299,976 | **21,732 B** |
+| **tinymind-rs**, default plan | **16,226,883** (40.6 ms) | 58,204 B |
+| **tinymind-rs**, row-streamed | 18,308,513 | **21,220 B** |
 | tinymind (C++), default plan, scalar / +SMLAD | 16,678,296 / 13,710,880 | 65,320 B |
 | tinymind (C++), row-streamed, scalar / +SMLAD | 17,598,152 / 14,841,214 | 27,624 B |
 | TFLM int8 (CMSIS-NN) | 16,486,785 | 83,916 B |
@@ -240,34 +240,34 @@ The residual CNN of the [Digits from ONNX]({{ site.baseurl }}/onnx-digits) examp
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust | H753 C++ |
 |---|---:|---:|---:|---:|---:|---:|
-| int8 | 238,543 (2.39 ms) | **233,161** | **726,830** (22.7 ms) | 745,360 | 134,257 (336 µs) | **130,357** |
-| int4 weights | 263,662 | **241,842** | **749,240** | 778,395 | 156,499 | **142,328** |
-| palettized weights, 3-bit | 294,722 | **247,949** | **795,126** | 817,039 | 179,151 | **147,226** |
-| 16x8 (int16 activations) | 309,951 | **246,343** | 851,536 | **673,564** | 156,632 | **147,345** |
-| MobileNetV3, 30 layers | 1,239,478 (12.4 ms) | **1,213,197** | does not fit | does not fit | **652,811** (1.63 ms) | 786,761 |
+| int8 | 237,779 (2.38 ms) | **233,161** | **726,933** (22.7 ms) | 745,360 | 134,033 (335 µs) | **130,357** |
+| int4 weights | 263,665 | **241,842** | **749,235** | 778,395 | 156,003 | **142,328** |
+| palettized weights, 3-bit | 294,702 | **247,949** | **795,002** | 817,039 | 178,549 | **147,226** |
+| 16x8 (int16 activations) | 313,098 | **246,343** | 850,539 | **673,564** | 156,080 | **147,345** |
+| MobileNetV3, 30 layers | 1,235,755 (12.4 ms) | **1,213,197** | does not fit | does not fit | **645,883** (1.61 ms) | 786,761 |
 
 With its DSP instructions, tinymind (C++) runs the int8 model in 162,063 cycles on the F411, the palettized one in 179,224 and the MobileNetV3 in 896,682 (99,395, 114,026 and 563,631 on the H753).
 
-The palettized weights take 1,678 bytes instead of 3,408. The MobileNetV3's image is 100,044 bytes on the F411, against 70,768 for tinymind (C++); 21,738 of them are weights.
+The palettized weights take 1,678 bytes instead of 3,408. The MobileNetV3's image is 99,992 bytes on the F411, against 70,768 for tinymind (C++); 21,738 of them are weights.
 
 **Weights loaded at run time.** The int8 model with its weights in a separate [weight blob]({{ site.baseurl }}/import#options) of 4,316 bytes in flash. The bound parameters take 892 bytes of RAM. The L031's code only fits at `opt-level = 2`, so its columns compare that with the C++ at `-O2`.
 
 | Median cycles | F411 Rust, opt 3 | F411 C++ `-O3` | L031 Rust, opt 2 | L031 C++ `-O2` | H753 Rust, opt 3 | H753 C++ `-O3` |
 |---|---:|---:|---:|---:|---:|---:|
-| bind: both CRCs, every field decoded and checked | 78,734 | **72,533** | 123,813 | **118,001** | 60,420 | **57,428** |
-| the model bound from the blob | 284,509 | **245,498** | 892,924 | **846,601** | 157,018 | **136,212** |
-| int8 model, same build | 238,543 | **233,367** | 835,573 | **782,672** | 134,257 | **130,379** |
+| bind: both CRCs, every field decoded and checked | 78,734 | **72,533** | 123,813 | **118,001** | 60,429 | **57,428** |
+| the model bound from the blob | 283,370 | **245,498** | 895,128 | **846,601** | 157,209 | **136,212** |
+| int8 model, same build | 237,779 | **233,367** | 835,573 | **782,672** | 134,033 | **130,379** |
 
-The blob costs 19% more cycles than the plain int8 model on the F411, 7% on the L031 and 17% on the H753, because the compiler can no longer build the weights into the code.
+The blob costs 19% more cycles than the plain int8 model on the F411, 7% on the L031 and 17% on the H753, because the compiler can no longer build the weights into the code. The L031's 835,573 cycles are from 2026-12-26.
 
 **Test-time adaptation.** The int8 model with its four convolutions [adapting to a drifting sensor]({{ site.baseurl }}/onnx-digits#test-time-adaptation-under-sensor-drift). "Observing" a frame also updates the statistics. The L031 holds only `forward_adapted`, at `opt-level = 2`.
 
 | Median cycles | F411 Rust, opt 3 | F411 C++ `-O3` | L031 Rust, opt 2 | L031 C++ `-O2` | H753 Rust, opt 3 | H753 C++ `-O3` |
 |---|---:|---:|---:|---:|---:|---:|
-| `forward` | 241,224 | **235,234** | | | 134,366 | **130,547** |
-| `calibrate`, a clean frame | 454,476 | **333,218** | | | 251,514 | **185,958** |
-| `forward_adapted`, observing the frame | 512,721 | **366,294** | 1,393,188 | **1,185,569** | 290,008 | **208,257** |
-| `forward_adapted`, not observing | 253,762 | **234,249** | 829,836 | **784,853** | 141,530 | **131,460** |
+| `forward` | 241,293 | **235,234** | | | 134,356 | **130,547** |
+| `calibrate`, a clean frame | 454,563 | **333,218** | | | 252,012 | **185,958** |
+| `forward_adapted`, observing the frame | 513,569 | **366,294** | 1,399,232 | **1,185,569** | 289,440 | **208,257** |
+| `forward_adapted`, not observing | 254,657 | **234,249** | 838,462 | **784,853** | 141,282 | **131,460** |
 
 The adapted parameters and statistics take 1,344 bytes, the targets 640 and the calibration 672. Observing every frame doubles the cycles of a run on the F411. A device can observe one frame in several to spread that cost.
 
@@ -277,7 +277,7 @@ The model of the [autoencoder example]({{ site.baseurl }}/tflite-autoencoder-dig
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust | H753 C++ |
 |---|---:|---:|---:|---:|---:|---:|
-| Autoencoder, 64-48-8-48-64 | 38,490 | **37,309** | **93,008** | 94,010 | **16,018** | 20,117 |
+| Autoencoder, 64-48-8-48-64 | 37,842 | **37,309** | **92,505** | 94,010 | **15,705** | 20,117 |
 | Reconstruction error, 64 values | **1,015** | 1,203 | 2,244 | **2,209** | **530** | 1,026 |
 
 With DSP instructions, tinymind (C++) runs the model in 25,271 cycles on the F411 and 12,923 on the H753.
@@ -288,12 +288,12 @@ The box decoding at the end of an SSD detector, and training steps for the digit
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust | H753 C++ |
 |---|---:|---:|---:|---:|---:|---:|
-| detection, 192 anchors, fast NMS | 106,741 | **75,411** | 653,836 | **616,184** | **48,098** | 48,447 |
-| detection, 192 anchors, regular NMS | 111,953 | **88,855** | 727,101 | **700,163** | **51,399** | 52,723 |
+| detection, 192 anchors, fast NMS | 106,822 | **75,411** | 653,836 | **616,184** | **48,106** | 48,447 |
+| detection, 192 anchors, regular NMS | 111,703 | **88,855** | 727,101 | **700,163** | **51,403** | 52,723 |
 | detection, SSD MobileNet v1 shape (1,917 x 90) | 4,909,729 | **3,663,992** | - | - | **2,389,985** | 2,399,863 |
-| training the dense head: `forward` | 243,679 | **233,661** | | | 136,628 | **130,496** |
-| training the dense head: `backward` (f32 / Q12.20) | 136,729 / 123,539 | **125,708 / 104,758** | | | 160,698 / 86,684 | **144,285 / 76,951** |
-| training the biases: `backward` (f32 / Q12.20) | **56,685 / 42,592** | 67,818 / 58,250 | | | **32,129 / 21,195** | 58,067 / 32,596 |
+| training the dense head: `forward` | 243,731 | **233,661** | | | 136,474 | **130,496** |
+| training the dense head: `backward` (f32 / Q12.20) | 136,740 / 123,539 | **125,708 / 104,758** | | | 160,472 / 86,750 | **144,285 / 76,951** |
+| training the biases: `backward` (f32 / Q12.20) | **56,694 / 42,591** | 67,818 / 58,250 | | | **32,196 / 20,592** | 58,067 / 32,596 |
 
 **Detection** is slower than the C++ on the F411 because it computes in `double`, as TFLM does, and this chip's floating-point unit is single-precision. Rust's software routines for `double` take about twice the cycles of the C++ toolchain's. You can [link the faster ones](#double-arithmetic-on-a-cortex-m4f): the three detection rows then take 79,937, 84,923 and 3,817,734 cycles.
 
@@ -305,9 +305,9 @@ The [XOR network]({{ site.baseurl }}/xor) (2-4-1, tanh and sigmoid, gradient des
 
 | | F411 Q16.16 | F411 Q8.8 | L031 Q16.16 | L031 Q8.8 | H753 Q16.16 | H753 Q8.8 |
 |---|---:|---:|---:|---:|---:|---:|
-| Cycles per training step | 1,241 | 483 | 5,956 | 3,057 | 689 | 310 |
-| Time per step | 12.4 µs | 4.8 µs | 186 µs | 96 µs | 1.7 µs | 0.8 µs |
-| Inference cycles | 1,104 | 368 | 4,157 | 1,572 | 618 | 260 |
+| Cycles per training step | 1,260 | 439 | 4,749 | 2,169 | 710 | 291 |
+| Time per step | 12.6 µs | 4.4 µs | 148 µs | 68 µs | 1.8 µs | 0.7 µs |
+| Inference cycles | 1,119 | 315 | 3,758 | 1,543 | 623 | 226 |
 
 Cycles per step are averages over all 20,000 steps. The example skips training while its error is within tolerance, and both networks solve XOR within about 2,000 steps.
 
@@ -317,9 +317,9 @@ The [anomaly-detection example]({{ site.baseurl }}/anomaly): an 8-4-8 autoencode
 
 | | F411 | L031 | H753 |
 |---|---:|---:|---:|
-| Training, 3,000 steps (signal generation included) | 0.27 s | 4.5 s | 29 ms |
-| One training step | 8,430 cycles | 39,101 cycles | 3,621 cycles |
-| One detection | 1,556 cycles | 8,252 cycles | 768 cycles |
+| Training, 3,000 steps (signal generation included) | 0.27 s | 4.3 s | 30 ms |
+| One training step | 8,442 cycles | 39,065 cycles | 3,633 cycles |
+| One detection | 1,568 cycles | 8,213 cycles | 777 cycles |
 
 ## Fine-tuning heads
 
@@ -328,7 +328,7 @@ The two [heads]({{ site.baseurl }}/fine-tuning) of the gas sensor example, `Dens
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust |
 |---|---:|---:|---:|---:|---:|
 | `DenseHead` training step | 11,380 (114 µs) | **7,391** | 59,873 (1.87 ms) | **52,223** | **5,826** (15 µs) |
-| the same, with the embedding's gradient | 14,332 | **9,190** | 76,794 | **68,591** | **6,921** |
+| the same, with the embedding's gradient | 14,332 | **9,190** | 76,794 | **68,591** | **6,922** |
 | `DenseHead` prediction | 3,675 | **2,247** | 17,686 | **15,864** | **1,265** |
 | `PrototypeHead` update | **792** | - | **7,568** | - | **601** |
 | `PrototypeHead` prediction | **3,128** | - | **18,127** | - | **1,981** |
@@ -347,7 +347,7 @@ One 256-sample audio or vibration frame turned into 32 log-mel bands and 13 MFCC
 | k-means score, 32 features, 8 clusters | 3,698 | **3,559** | 24,672 | **23,570** | **1,726** | 2,026 |
 | Gaussian score, 32 features, 4 components | **1,786** | 1,964 | **12,170** | 12,435 | **783** | 1,022 |
 | Full-covariance Gaussian score, 32 features, 1 component | **5,334** | 5,686 | **9,826** | 12,153 | 2,527 | **2,463** |
-| k-means learning step | **2,471** | 2,930 | **11,529** | 25,550 | **1,275** | 2,058 |
+| k-means learning step | **2,471** | 2,930 | **11,529** | 25,550 | **1,276** | 2,058 |
 
 At a frame every 40 ms (128 samples at 3.2 kHz), the log-mel frame takes 0.4 ms on the F411 and 4.9 ms on the L031. Scoring it or learning from it takes less than 1 ms on either.
 
@@ -357,12 +357,12 @@ The front ends and classifiers of the [vibration fault example]({{ site.baseurl 
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust | H753 C++ |
 |---|---:|---:|---:|---:|---:|---:|
-| Log-mel frame, 256 samples to 32 bands, no pre-emphasis | 43,628 | **39,322** | 157,564 | **130,800** | **21,349** | 22,568 |
-| Log-mel frame, 256 samples to 8 bands | 40,022 | **36,947** | 144,815 | **122,102** | **19,876** | 21,269 |
-| `QBandEnergies`, 256 samples to 8 bands and the spectral summary | 35,600 | **35,077** | 79,358 | **75,866** | **18,512** | 20,702 |
-| `QTimeStats`, 256 samples | **13,465** | 16,341 | **40,258** | 45,542 | **8,118** | 10,418 |
+| Log-mel frame, 256 samples to 32 bands, no pre-emphasis | 43,630 | **39,322** | 157,564 | **130,800** | **21,350** | 22,568 |
+| Log-mel frame, 256 samples to 8 bands | 40,021 | **36,947** | 144,815 | **122,102** | **19,875** | 21,269 |
+| `QBandEnergies`, 256 samples to 8 bands and the spectral summary | 35,602 | **35,077** | 79,358 | **75,866** | **18,514** | 20,702 |
+| `QTimeStats`, 256 samples | **13,465** | 16,341 | **40,258** | 45,542 | **8,124** | 10,418 |
 | Fault classifier, 9 features, 4 conditions | 3,071 | **2,451** | 7,586 | **6,641** | 1,717 | **1,438** |
-| Fault classifier, 32 features, 4 conditions | **22,263** | 29,312 | **43,491** | 49,807 | **10,444** | 12,888 |
+| Fault classifier, 32 features, 4 conditions | **22,257** | 29,312 | **43,491** | 49,807 | **10,444** | 12,888 |
 
 On the L031, 8 rectangular bands (`QBandEnergies`) with their classifier take 86,944 cycles, 2.7 ms of the 40 ms between frames. That is 45% less than the 32 log-mel bands alone.
 
@@ -379,7 +379,7 @@ One 256-point forward transform on 16-bit samples. The C++ figures are from its 
 | **tinymind-rs** real-input FFT, `opt-level = "s"` | **27,132** | **60,619** | **12,979** |
 | tinymind (C++) `QRFFT1D`, gcc `-O3` | 24,103 | 48,943 | 12,969 |
 
-On the L031 the complex transform's code takes 2,056 bytes at `opt-level = "s"` and 3,808 at 3. The C++'s takes 416 bytes at `-Os`, and 696 at `-O3` with a 256-byte table. The transform works in the caller's buffers and needs no memory of its own.
+On the L031 the complex transform's code takes 2,048 bytes at `opt-level = "s"` and 3,808 at 3. The C++'s takes 416 bytes at `-Os`, and 696 at `-O3` with a 256-byte table. The transform works in the caller's buffers and needs no memory of its own.
 
 ## Decision trees, imported from scikit-learn
 
@@ -417,7 +417,7 @@ panic = "abort"
 | Setting | When | Effect |
 |---|---|---|
 | `target-cpu` | Always | Up to a third of the cycles: see the two tables below |
-| `opt-level = "s"` | Flash is short | The KWS-shaped CNN shrinks from 6,476 to 4,112 bytes on the F411 and takes 2.8 times the cycles |
+| `opt-level = "s"` | Flash is short | The KWS-shaped CNN shrinks from 6,440 to 4,112 bytes on the F411 and takes 2.8 times the cycles |
 | Scheduler off | Small Q16.16 networks on a Cortex-M4 | The anomaly demo's training step takes 23% fewer cycles, most int8 networks more |
 | Two options for [whole rows](#more-smlad-on-convolutions) | Large multi-channel convolutions on a Cortex-M4 or M7 | ResNet-8 takes 17% fewer cycles on the F411 |
 | [libgcc's `double` routines](#double-arithmetic-on-a-cortex-m4f) | Detection, or networks in `f64`, on a Cortex-M4F | Detection takes 22% to 25% fewer cycles |
@@ -426,11 +426,11 @@ At `opt-level = "s"` most workloads on the H753 take 1.2 to 3.3 times the cycles
 
 ### `target-cpu` and the scheduler
 
-Set `target-cpu` to your core. It decides how LLVM, the Rust compiler's back end, orders instructions. "Scheduler off" adds `-C llvm-args=-enable-misched=false`, and "top-down" adds `-C llvm-args=-misched-prera-direction=topdown`. Each column is compared with the first.
+Set `target-cpu` to your core. It decides how LLVM, the Rust compiler's back end, orders instructions. "Scheduler off" adds `-C llvm-args=-enable-misched=false`, and "top-down" adds `-C llvm-args=-misched-prera-direction=topdown`. Each column is compared with the first. These tables are from 2026-12-26, with the code of version 0.6.0 (ResNet-8: 0.6.1), so their first column differs a little from the figures above.
 
 F411 cycles:
 
-| | `target-cpu=cortex-m4` (the figures above) | no `target-cpu` (the `thumbv7em` target's generic tuning) | `cortex-m4`, scheduler off | `cortex-m4`, top-down scheduling |
+| | `target-cpu=cortex-m4` | no `target-cpu` (the `thumbv7em` target's generic tuning) | `cortex-m4`, scheduler off | `cortex-m4`, top-down scheduling |
 |---|---:|---:|---:|---:|
 | int8 MLP | 14,616 | +12.1% | −7.5% | −4.1% |
 | KWS-shaped CNN | 190,939 | −3.4% | +3.1% | −8.7% |
@@ -441,7 +441,7 @@ F411 cycles:
 
 H753 cycles:
 
-| | `target-cpu=cortex-m7` (the figures above) | no `target-cpu` | `cortex-m7`, scheduler off | `cortex-m7`, top-down scheduling |
+| | `target-cpu=cortex-m7` | no `target-cpu` | `cortex-m7`, scheduler off | `cortex-m7`, top-down scheduling |
 |---|---:|---:|---:|---:|
 | int8 MLP | 5,719 | +48.7% | +14.0% | +9.3% |
 | KWS-shaped CNN | 93,585 | +16.9% | +24.6% | +1.1% |
@@ -466,7 +466,7 @@ H753 cycles:
 -C llvm-args=-arm-parallel-dsp-load-limit=512 --cfg tinymind_unrolled_rows
 ```
 
-ResNet-8 then takes 17% fewer cycles on the F411 and 4% fewer on the H753, but the int8 digits CNN takes 17% and 5% more.
+ResNet-8 then takes 17% fewer cycles on the F411 and 4% fewer on the H753, but the int8 digits CNN takes 17% and 5% more (measured on 2026-12-26).
 
 ### Double arithmetic on a Cortex-M4F
 

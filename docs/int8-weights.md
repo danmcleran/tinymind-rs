@@ -22,10 +22,10 @@ This is one small network, a CNN that reads handwritten digits, in each form:
 
 | Form | Weights | Activation memory | Accuracy | Cycles, Cortex-M4F | Cycles, Cortex-M0+ |
 |---|---:|---:|---:|---:|---:|
-| int8 | 3,408 bytes | 1,024 bytes | 96.99% | 238,543 | 726,830 |
-| int4, retrained for it | 1,704 bytes | 1,024 bytes | 97.05% | 263,662 | 749,240 |
-| Palettized, 3 bits | 1,678 bytes | 1,024 bytes | 97.33% | 294,722 | 795,126 |
-| 16x8 | 3,408 bytes | 2,048 bytes | 96.88% | 309,951 | 851,536 |
+| int8 | 3,408 bytes | 1,024 bytes | 96.99% | 237,779 | 726,933 |
+| int4, retrained for it | 1,704 bytes | 1,024 bytes | 97.05% | 263,665 | 749,235 |
+| Palettized, 3 bits | 1,678 bytes | 1,024 bytes | 97.33% | 294,702 | 795,002 |
+| 16x8 | 3,408 bytes | 2,048 bytes | 96.88% | 313,098 | 850,539 |
 
 The [digits example]({{ site.baseurl }}/onnx-digits) has the details, and [On-board results]({{ site.baseurl }}/benchmarks#digits-model-from-onnx-mobilenetv3-from-tflite) the timings.
 
@@ -76,7 +76,7 @@ At startup, the generated `bind_weights(&blob)` checks the blob and fills the mo
 
 - **What is checked.** The checksums must be right, the layout must be that of the code, and every decoded value must be in its valid range. Otherwise `bind_weights` returns a [`WeightBlobError`]({{ site.baseurl }}/api/tinymind/int8/weight_blob/enum.WeightBlobError.html).
 - **What is not checked.** The checksum finds corruption, not tampering. If the blob comes over a channel you do not trust, authenticate it first.
-- **Cost.** Weights that are only known at run time make the model slower. The digits network took 284,509 cycles from its blob on a Cortex-M4F, against 238,543 as constants. The blob has 4,316 bytes, and `Params` takes 892 bytes of RAM.
+- **Cost.** Weights that are only known at run time make the model slower. The digits network took 283,370 cycles from its blob on a Cortex-M4F, against 237,779 as constants. The blob has 4,316 bytes, and `Params` takes 892 bytes of RAM.
 - **Compatibility.** The format is the same as tinymind (C++)'s, so either project's code reads the other's blobs.
 
 The module [`weight_blob`]({{ site.baseurl }}/api/tinymind/int8/weight_blob/) describes the format and how to pass a blob that lies in flash.

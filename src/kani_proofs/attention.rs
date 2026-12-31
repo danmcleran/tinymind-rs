@@ -34,10 +34,6 @@ fn any_linear<'a>(
         weights,
         biases: if kani::any() { Some(biases) } else { None },
         input_zero_point: kani::any(),
-        q_zero_point: kani::any(),
-        k_zero_point: kani::any(),
-        v_zero_point: kani::any(),
-        kv_zero_point: kani::any(),
         q_requantizer: any_requantizer(),
         k_requantizer: any_requantizer(),
         v_requantizer: any_requantizer(),
@@ -70,10 +66,6 @@ fn causal_attention_never_panics() {
         weights: l.weights,
         biases: l.biases,
         input_zero_point: l.input_zero_point,
-        q_zero_point: l.q_zero_point,
-        k_zero_point: l.k_zero_point,
-        v_zero_point: l.v_zero_point,
-        kv_zero_point: l.kv_zero_point,
         q_requantizer: l.q_requantizer,
         k_requantizer: l.k_requantizer,
         v_requantizer: l.v_requantizer,
@@ -85,8 +77,8 @@ fn causal_attention_never_panics() {
     let mut one = QAttentionScratch::<1, 1>::new();
     let mut o = [0i8; 1];
     c.step(&kani::any(), &mut state, &mut one, &mut o);
-    let k = i64::from(one.k[0][0]) - i64::from(c.k_zero_point);
-    let v = i64::from(one.v[0][0]) - i64::from(c.v_zero_point);
+    let k = i64::from(one.k[0][0]) - i64::from(c.k_requantizer.zero_point);
+    let v = i64::from(one.v[0][0]) - i64::from(c.v_requantizer.zero_point);
     let sum = (before + k * v).clamp(i64::from(i32::MIN), i64::from(i32::MAX));
     assert!(i64::from(state.kv[0][0]) == sum);
     in_range(o[0], &c.output_requantizer);
@@ -109,10 +101,6 @@ fn multi_head_never_panics() {
         weights: &weights,
         biases: None,
         input_zero_point: kani::any(),
-        q_zero_point: kani::any(),
-        k_zero_point: kani::any(),
-        v_zero_point: kani::any(),
-        kv_zero_point: kani::any(),
         q_requantizer: rq,
         k_requantizer: rq,
         v_requantizer: rq,
@@ -141,9 +129,6 @@ fn softmax_attention_never_panics() {
         weights: &weights,
         biases: if kani::any() { Some(&biases) } else { None },
         input_zero_point: kani::any(),
-        q_zero_point: kani::any(),
-        k_zero_point: kani::any(),
-        v_zero_point: kani::any(),
         attn_zero_point: kani::any(),
         q_requantizer: any_requantizer(),
         k_requantizer: any_requantizer(),
@@ -173,9 +158,6 @@ fn causal_softmax_never_panics() {
         weights: &weights,
         biases: None,
         input_zero_point: kani::any(),
-        q_zero_point: kani::any(),
-        k_zero_point: kani::any(),
-        v_zero_point: kani::any(),
         attn_zero_point: kani::any(),
         q_requantizer: any_requantizer(),
         k_requantizer: any_requantizer(),
@@ -211,10 +193,6 @@ fn cross_attention_never_panics() {
         biases: l.biases,
         q_input_zero_point: kani::any(),
         kv_input_zero_point: kani::any(),
-        q_zero_point: l.q_zero_point,
-        k_zero_point: l.k_zero_point,
-        v_zero_point: l.v_zero_point,
-        kv_zero_point: l.kv_zero_point,
         q_requantizer: l.q_requantizer,
         k_requantizer: l.k_requantizer,
         v_requantizer: l.v_requantizer,
@@ -239,9 +217,6 @@ fn cross_softmax_never_panics() {
         biases: None,
         q_input_zero_point: kani::any(),
         kv_input_zero_point: kani::any(),
-        q_zero_point: kani::any(),
-        k_zero_point: kani::any(),
-        v_zero_point: kani::any(),
         attn_zero_point: kani::any(),
         q_requantizer: any_requantizer(),
         k_requantizer: any_requantizer(),

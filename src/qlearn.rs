@@ -40,9 +40,9 @@
 //! struct Corridor(GlibcRand);
 //!
 //! impl Environment<2> for Corridor {
-//!     fn valid_actions(&self, _state: usize, actions: &mut [usize; 2]) -> usize {
+//!     fn valid_actions(&self, state: usize, actions: &mut [usize; 2]) -> usize {
 //!         *actions = [0, 1];
-//!         2
+//!         if state == 3 { 0 } else { 2 } // The episode ends in cell 3.
 //!     }
 //!     fn random_int(&mut self, min: usize, max: usize) -> usize {
 //!         self.0.next_i32() as usize % (max + 1 - min) + min
@@ -53,7 +53,7 @@
 //! let discount = Q16_16::from_int(8) / Q16_16::from_int(10);
 //! // Explore 100% of the time while learning.
 //! let mut learner =
-//!     QLearner::<Q16_16, Corridor, 4, 2>::new(Corridor(GlibcRand::new(7)), rate, discount, 100);
+//!     QLearner::<Q16_16, Corridor, 4, 2>::new(Corridor(GlibcRand::new(7)), rate, discount, 100)?;
 //! for _ in 0..200 {
 //!     learner.start_new_episode();
 //!     let mut state = 0;
@@ -66,10 +66,11 @@
 //!     }
 //! }
 //! // Now exploit: from every cell the learner heads right.
-//! learner.set_random_action_decision_point(0);
+//! learner.set_random_action_decision_point(0)?;
 //! for cell in 0..3 {
 //!     assert_eq!(learner.take_action(cell), Some(1));
 //! }
+//! # Ok::<(), tinymind::qlearn::SettingError>(())
 //! ```
 //!
 //! # Deep Q-network
@@ -83,9 +84,14 @@
 //! Each update trains the network on the target of the action taken. The target reads a
 //! second network, a copy that is refreshed every so many training steps, so that it does
 //! not chase its own updates.
+//!
+//! A state that ends the episode must have no valid actions
+//! ([`Environment::valid_actions`]). Nothing trains the network on such a state, so its
+//! outputs there are arbitrary, and with valid actions they would become part of the target.
+//! A table holds 0 for a state that was never updated, which hides the mistake.
 
 use crate::activation::Activation;
-use crate::neuralnet::{InferencePerceptron, MultilayerPerceptron};
+use crate::network::{InferencePerceptron, MultilayerPerceptron};
 use crate::optimizer::{Optimizer, Sgd};
 use crate::qformat::Scalar;
 
@@ -94,8 +100,9 @@ use crate::qformat::Scalar;
 /// number policy's `randInt`).
 pub trait Environment<const ACTIONS: usize> {
     /// Writes the actions valid in `state` to the front of `actions` and
-    /// returns how many there are (0 if none; values above `ACTIONS` count as
-    /// `ACTIONS`).
+    /// returns how many there are (values above `ACTIONS` count as `ACTIONS`).
+    ///
+    /// Return 0 for a state that ends the episode: the value of what follows it is then 0.
     fn valid_actions(&self, state: usize, actions: &mut [usize; ACTIONS]) -> usize;
 
     /// A uniformly distributed integer in `min..=max`, for exploration. The
@@ -206,7 +213,13 @@ impl<V: Scalar, const STATES: usize, const ACTIONS: usize> QValues<V>
 /// assert!((after - target).raw().abs() < (before - target).raw().abs());
 /// ```
 #[doc(alias = "QValueNeuralNetworkPolicy")]
-pub struct QNetwork<V, H, O, const IN: usize, const HID: usize, const ACTIONS: usize, Opt = Sgd> {
+#[derive(Debug)]
+pub struct QNetwork<V, H, O, const IN: usize, const HID: usize, const ACTIONS: usize, Opt = Sgd>
+where
+    V: Scalar,
+    H: Activation<V>,
+    O: Activation<V>,
+{
     network: MultilayerPerceptron<V, H, O, IN, HID, ACTIONS, Opt>,
     target: InferencePerceptron<V, H, O, IN, HID, ACTIONS>,
     inputs: fn(usize) -> [V; IN],
@@ -282,8 +295,7 @@ where
     /// Trains the online network once towards `value` for `action`, unless
     /// its output already equals it (an action out of range is ignored).
     fn set_q_value(&mut self, state: usize, action: usize, value: V) {
-        self.network.feed_forward(&(self.inputs)(state));
-        let mut targets = self.network.learned_values();
+        let mut targets = self.network.feed_forward(&(self.inputs)(state));
         let Some(target) = targets.get_mut(action) else {
             return;
         };
@@ -298,6 +310,30 @@ where
         }
     }
 }
+
+/// A setting that a [`QLearner`] refuses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SettingError {
+    /// The learning rate is not in `0..=1`.
+    LearningRate,
+    /// The discount factor is not in `0..=1`.
+    DiscountFactor,
+    /// The exploration percentage is above 100.
+    RandomActionPercent,
+}
+
+impl core::fmt::Display for SettingError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::LearningRate => "the learning rate must be between 0 and 1",
+            Self::DiscountFactor => "the discount factor must be between 0 and 1",
+            Self::RandomActionPercent => "the exploration percentage must be at most 100",
+        })
+    }
+}
+
+impl core::error::Error for SettingError {}
 
 /// One step's outcome, reported to [`QLearner::update_from_experience`].
 #[doc(alias = "experience_t")]
@@ -331,16 +367,16 @@ pub struct QLearner<V, E, const STATES: usize, const ACTIONS: usize, Q = QTable<
 impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usize>
     QLearner<V, E, STATES, ACTIONS>
 {
-    /// A learner with a zeroed [`QTable`]. `learning_rate` and
-    /// `discount_factor` must be in [0, 1] and `random_action_decision_point`
-    /// (the exploration percentage) at most 100; a value outside that range
-    /// is ignored, leaving 0, as in the C++.
+    /// A learner with a zeroed [`QTable`].
+    ///
+    /// An error unless `learning_rate` and `discount_factor` are in `0..=1` and
+    /// `random_action_decision_point`, the exploration percentage, is at most 100.
     pub fn new(
         environment: E,
         learning_rate: V,
         discount_factor: V,
         random_action_decision_point: usize,
-    ) -> Self {
+    ) -> Result<Self, SettingError> {
         Self::with_q_values(
             environment,
             QTable::new(),
@@ -361,7 +397,7 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
         learning_rate: V,
         discount_factor: V,
         random_action_decision_point: usize,
-    ) -> Self {
+    ) -> Result<Self, SettingError> {
         // The C++ static_asserts.
         const {
             assert!(STATES > 1, "a QLearner needs at least two states");
@@ -375,10 +411,10 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
             discount_factor: V::ZERO,
             random_action_decision_point: 0,
         };
-        learner.set_learning_rate(learning_rate);
-        learner.set_discount_factor(discount_factor);
-        learner.set_random_action_decision_point(random_action_decision_point);
-        learner
+        learner.set_learning_rate(learning_rate)?;
+        learner.set_discount_factor(discount_factor)?;
+        learner.set_random_action_decision_point(random_action_decision_point)?;
+        Ok(learner)
     }
 
     /// The environment.
@@ -416,11 +452,13 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
         self.learning_rate
     }
 
-    /// Sets the learning rate if it is in [0, 1]; otherwise keeps the old one.
-    pub fn set_learning_rate(&mut self, rate: V) {
-        if is_in_unit_interval(rate) {
-            self.learning_rate = rate;
+    /// Sets the learning rate. One outside `0..=1` is an error and changes nothing.
+    pub fn set_learning_rate(&mut self, rate: V) -> Result<(), SettingError> {
+        if !is_in_unit_interval(rate) {
+            return Err(SettingError::LearningRate);
         }
+        self.learning_rate = rate;
+        Ok(())
     }
 
     /// The discount factor.
@@ -428,12 +466,13 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
         self.discount_factor
     }
 
-    /// Sets the discount factor if it is in [0, 1]; otherwise keeps the old
-    /// one.
-    pub fn set_discount_factor(&mut self, factor: V) {
-        if is_in_unit_interval(factor) {
-            self.discount_factor = factor;
+    /// Sets the discount factor. One outside `0..=1` is an error and changes nothing.
+    pub fn set_discount_factor(&mut self, factor: V) -> Result<(), SettingError> {
+        if !is_in_unit_interval(factor) {
+            return Err(SettingError::DiscountFactor);
         }
+        self.discount_factor = factor;
+        Ok(())
     }
 
     /// How often the learner explores, in percent: 0 never, 100 always.
@@ -441,12 +480,13 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
         self.random_action_decision_point
     }
 
-    /// Sets the exploration percentage if it is at most 100; otherwise keeps
-    /// the old one.
-    pub fn set_random_action_decision_point(&mut self, percent: usize) {
-        if percent <= 100 {
-            self.random_action_decision_point = percent;
+    /// Sets the exploration percentage. One above 100 is an error and changes nothing.
+    pub fn set_random_action_decision_point(&mut self, percent: usize) -> Result<(), SettingError> {
+        if percent > 100 {
+            return Err(SettingError::RandomActionPercent);
         }
+        self.random_action_decision_point = percent;
+        Ok(())
     }
 
     /// The current state, `None` at the start of an episode.
@@ -589,9 +629,76 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
     }
 }
 
-/// tinymind (C++)'s `isInUnitInterval`: `!(v < 0) && !(1 < v)`, so a float NaN
-/// passes, as in the C++.
-#[allow(clippy::neg_cmp_op_on_partial_ord)]
+/// Whether a rate is usable. A NaN is not (tinymind (C++)'s `isInUnitInterval` lets it pass).
 fn is_in_unit_interval<V: Scalar>(value: V) -> bool {
-    !(value < V::ZERO) && !(V::ONE < value)
+    V::ZERO <= value && value <= V::ONE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Q16_16;
+
+    /// Two cells in a row: action 1 leads from cell 0 to cell 1, which ends the episode if
+    /// `ends`.
+    struct Pair {
+        ends: bool,
+    }
+
+    impl Environment<2> for Pair {
+        fn valid_actions(&self, state: usize, actions: &mut [usize; 2]) -> usize {
+            *actions = [0, 1];
+            if state == 1 && self.ends { 0 } else { 2 }
+        }
+
+        fn random_int(&mut self, min: usize, _max: usize) -> usize {
+            min
+        }
+    }
+
+    type Learner<V> = QLearner<V, Pair, 2, 2>;
+
+    fn new<V: Scalar>(rate: V, discount: V, percent: usize) -> Result<Learner<V>, SettingError> {
+        Learner::new(Pair { ends: true }, rate, discount, percent)
+    }
+
+    #[test]
+    fn settings_out_of_range_are_errors_that_change_nothing() {
+        let error = |built: Result<Learner<Q16_16>, _>| built.err();
+        let (zero, one) = (Q16_16::ZERO, Q16_16::ONE);
+        let (below, above) = (Q16_16::from_raw(-1), Q16_16::from_raw(one.raw() + 1));
+        assert_eq!(error(new(zero, one, 100)), None);
+        for bad in [below, above] {
+            assert_eq!(error(new(bad, one, 0)), Some(SettingError::LearningRate));
+            assert_eq!(error(new(one, bad, 0)), Some(SettingError::DiscountFactor));
+        }
+        let percent = Some(SettingError::RandomActionPercent);
+        assert_eq!(error(new(one, one, 101)), percent);
+
+        let mut learner = new(0.25f32, 0.5, 10).unwrap();
+        for bad in [-0.01, 1.01, f32::NAN, f32::INFINITY] {
+            assert!(learner.set_learning_rate(bad).is_err());
+            assert!(learner.set_discount_factor(bad).is_err());
+        }
+        assert!(learner.set_random_action_decision_point(101).is_err());
+        assert_eq!(learner.learning_rate(), 0.25);
+        assert_eq!(learner.discount_factor(), 0.5);
+        assert_eq!(learner.random_action_decision_point(), 10);
+    }
+
+    /// The value of a state without valid actions is 0, whatever is stored for it.
+    #[test]
+    fn a_state_without_actions_adds_nothing_to_the_target() {
+        for (ends, expected) in [(true, 1.0f32), (false, 4.0)] {
+            let mut learner = Learner::new(Pair { ends }, 1.0, 0.5, 0).unwrap();
+            learner.set_q_value(1, 0, 6.0);
+            learner.update_from_experience(&Experience {
+                state: 0,
+                action: 1,
+                reward: 1.0,
+                new_state: 1,
+            });
+            assert_eq!(learner.q_value(0, 1), expected);
+        }
+    }
 }

@@ -71,6 +71,7 @@ pub const GATE_OUTPUT: usize = 3;
 
 /// The cell of an [`LstmNetwork`](super::LstmNetwork), with candidate activation `H`.
 #[doc(alias = "TrainableLstmHiddenLayerNeuron")]
+#[derive(Debug)]
 pub struct Lstm<H>(PhantomData<fn() -> H>);
 
 /// An LSTM cell's state c, and the gates of its latest step.
@@ -160,6 +161,7 @@ pub const GRU_GATE_CANDIDATE: usize = 2;
 
 /// The cell of a [`GruNetwork`](super::GruNetwork).
 #[doc(alias = "TrainableGruHiddenLayerNeuron")]
+#[derive(Debug)]
 pub struct Gru;
 
 /// A GRU cell's gates, h[t-1] and the candidate's sum over h[t-1], of its latest step.
@@ -244,6 +246,7 @@ where
 
 /// The hidden neuron of an [`ElmanNetwork`](super::ElmanNetwork), with activation `H`: one
 /// sum, no gates.
+#[derive(Debug)]
 pub struct Elman<H>(PhantomData<fn() -> H>);
 
 impl<H> sealed::Sealed for Elman<H> {}

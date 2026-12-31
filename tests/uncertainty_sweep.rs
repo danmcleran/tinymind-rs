@@ -163,8 +163,9 @@ fn quantile(r: &mut Rng, out: &mut String) {
         } else {
             1 + r.draw(65536)
         };
-        let mut q = QStreamingQuantile::new();
-        let ok = q.init(seed, exceed, step, max_score);
+        let built = QStreamingQuantile::new(seed, exceed, step, max_score);
+        let ok = built.is_some();
+        let mut q = built.unwrap_or_default();
         write!(
             out,
             "quantile trial={t} init({seed},{exceed},{step},{max_score})={} estimate={}",
@@ -198,8 +199,9 @@ fn gate(r: &mut Rng, out: &mut String) {
         } else {
             r.draw(65537)
         };
-        let mut g = QAbstentionGate::new();
-        let ok = g.init(threshold, shift, rate);
+        let built = QAbstentionGate::new(threshold, shift, rate);
+        let ok = built.is_some();
+        let mut g = built.unwrap_or_default();
         write!(
             out,
             "gate trial={t} init({threshold},{shift},{rate})={}",

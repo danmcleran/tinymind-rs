@@ -141,7 +141,11 @@ fn random_env<V: Format, const S: usize, const A: usize>(
                 env.reward[s][a] = V::from_raw32(env.lcg.draw((2 * span + 1) as u32) as i32 - span);
             }
         }
-        let mut q = QLearner::<V, _, S, A>::new(env, V::from_raw32(lr), V::from_raw32(df), point);
+        // The C++ ignores a setting out of range and keeps 0.
+        let mut q = QLearner::<V, _, S, A>::new(env, V::ZERO, V::ZERO, 0).unwrap();
+        let _ = q.set_learning_rate(V::from_raw32(lr));
+        let _ = q.set_discount_factor(V::from_raw32(df));
+        let _ = q.set_random_action_decision_point(point);
         let goal = S - 1;
         let mut h = 0x811C_9DC5u32;
         let mut steps = 0u32;
@@ -149,7 +153,7 @@ fn random_env<V: Format, const S: usize, const A: usize>(
             if ep >= 30 {
                 let p = q.random_action_decision_point();
                 if p > 0 {
-                    q.set_random_action_decision_point(p - 1);
+                    q.set_random_action_decision_point(p - 1).unwrap();
                 }
             }
             q.start_new_episode();

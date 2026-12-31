@@ -130,20 +130,20 @@ where
             nn.train(&target);
         }
         if let Some(w) = line.as_deref_mut() {
-            for row in nn.input_weights() {
+            for row in nn.layers().0.weights() {
                 for v in row {
                     let _ = write!(w, "{},", v.raw());
                 }
             }
-            for v in nn.input_bias_weights() {
+            for v in nn.layers().0.bias_weights() {
                 let _ = write!(w, "{},", v.raw());
             }
-            for row in nn.hidden_weights() {
+            for row in nn.layers().1.weights() {
                 for v in row {
                     let _ = write!(w, "{},", v.raw());
                 }
             }
-            for v in nn.hidden_bias_weights() {
+            for v in nn.layers().1.bias_weights() {
                 let _ = write!(w, "{},", v.raw());
             }
             let _ = writeln!(

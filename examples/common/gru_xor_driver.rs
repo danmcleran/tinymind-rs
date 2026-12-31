@@ -49,8 +49,7 @@ fn random_weight(rng: &mut GlibcRand) -> Value {
 /// The network's output for one input pair, from a cleared state.
 fn predict(net: &mut Gru, inputs: [Value; 2]) -> f64 {
     net.reset_state();
-    net.feed_forward(&inputs);
-    from_q(net.learned_values()[0])
+    from_q(net.feed_forward(&inputs)[0])
 }
 
 /// C++ `evaluateXorError`: the mean absolute error over the four cases.

@@ -1,6 +1,6 @@
 //! Batch normalization and the bridges to and from the Q formats.
 
-use super::error::{CalibrationError, check_finite, check_scale};
+use super::error::{CalibrationError, check_finite, check_range, check_scale};
 use super::scales::{quantize_multiplier, round_to_i32};
 use crate::int8::QBatchNormChannelParams;
 use crate::int8::bridge::{AffineToQValueIntParams, QValueToAffineIntParams};
@@ -107,7 +107,7 @@ pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
 /// grid `(scale, zero_point)` with outputs in `qmin..=qmax`: [`quantize_multiplier`] of `1 / (scale
 /// * 2^FRAC)` (in `f64`).
 ///
-/// An error for a scale that is not finite and above zero.
+/// An error for a scale that is not finite and above zero, and for `qmin > qmax`.
 #[doc(alias = "buildQValueToAffineIntParams")]
 pub fn build_qvalue_to_affine_int_params<Q: QFormat>(
     scale: f32,
@@ -116,6 +116,7 @@ pub fn build_qvalue_to_affine_int_params<Q: QFormat>(
     qmax: i32,
 ) -> Result<QValueToAffineIntParams, CalibrationError> {
     check_scale("scale", scale)?;
+    check_range(qmin, qmax)?;
     let frac = (1u64 << Q::FRAC) as f64;
     let (multiplier, shift) = quantize_multiplier(1.0 / (f64::from(scale) * frac));
     Ok(QValueToAffineIntParams {

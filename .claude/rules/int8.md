@@ -135,6 +135,11 @@ older forms):
 - A `build_` function returns `Result<_, CalibrationError>`; the error names the argument.
   Where a section below says `Option`, read that. `unusable_scales_are_refused` has the
   name that every builder's error has to give: a new builder needs a row.
+- A builder refuses `qmin > qmax` (`check_range`), also where the C++ takes it: the sweeps
+  build with -128 to 127 and set inverted bounds on the result, on both sides.
+- The attention layers have no `q_zero_point` and so on: the requantizer has it. The C++ has
+  both, and the sweep's C++ gives them the same value.
+- `QStreamingQuantile::new` and `QAbstentionGate::new` return an `Option` (C++ `init` -> bool).
 - Test outputs start from 0x55, not 0, so a layer that reads its output fails its golden.
   Zeros only where a layer leaves some elements alone (`QConcatSlice`, unused token rows).
 - After a change of what an importer writes, `scripts/regenerate-models.sh` rewrites every

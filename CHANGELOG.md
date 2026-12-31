@@ -64,8 +64,38 @@ break the API).
   alone and takes 2 to 3 KB of flash on a Cortex-M, where printing an `f64` takes 16 to 18 KB.
   `{:?}` gives `QValue(1.5)`.
 - **Breaking:** `Scalar`, the trait of a network's value type, has two more functions, so
-  code that is generic over it can convert: `from_f64` and `to_f64`. Only a type of your own
-  that implements `Scalar` needs a change.
+  code that is generic over it can convert: `from_f64` and `to_f64`. Only this crate can
+  implement it now, for its own number types and `f32` and `f64`.
+- **Breaking:** `MultilayerPerceptron` and `InferencePerceptron` are now names for a
+  `NeuralNetwork` and an `InferenceNetwork` with one hidden layer, no types of their own.
+  Results are the same, and a trainable one takes less memory: 344 bytes instead of 384 for
+  2-4-1 in Q16.16. The weights are those of its two layers, `layers().0` (hidden) and
+  `layers().1` (output):
+
+  | Before | Now |
+  |---|---|
+  | `input_weights()`, `input_bias_weights()` | `layers().0.weights()`, `layers().0.bias_weights()` |
+  | `hidden_weights()`, `hidden_bias_weights()` | `layers().1.weights()`, `layers().1.bias_weights()` |
+  | the four setters, as `set_input_weights(..)` | `layers_mut().0.set_weights(..)` and `set_bias_weights(..)`, and the same for `.1` |
+  | `hidden_values()` | `layers().0.outputs()` |
+  | `InferencePerceptron::new(a, b, c, d)` | `InferencePerceptron::new((InferenceDense::new(a, b), InferenceDense::new(c, d)))` |
+
+- `feed_forward` of `NeuralNetwork`, `LstmNetwork`, `GruNetwork` and `ElmanNetwork` returns
+  the outputs. `learned_values()` still gives those of the latest pass.
+- **Breaking:** the attention layers no longer have `q_zero_point`, `k_zero_point`,
+  `v_zero_point` and `kv_zero_point`. Each repeated the `zero_point` of the requantizer
+  beside it, which the layers now read. Remove the fields from a literal.
+- **Breaking:** `QLearner::new`, `with_q_values` and the setters of the learning rate, the
+  discount factor and the exploration percentage return a `Result`. A value out of range, or
+  a NaN, is a `SettingError`. Before, the learner kept its old setting, or 0 in a new one,
+  and said nothing.
+- **Breaking:** `QStreamingQuantile::new` and `QAbstentionGate::new` take the settings that
+  `init` took and return an `Option`, `None` for settings that `init` refused. `init` is gone.
+- **Breaking:** the calibration functions refuse a `qmin` above `qmax`, and
+  `quantize_layer_norm_beta` and `quantize_layer_norm_epsilon` return a `Result` like the
+  others that take a scale.
+- More types implement `Debug`: the networks, the heads, `QLearner`, `QNetwork` and the
+  activations.
 - A NaN among the values of a `RangeObserver`, or among the weights that
   `per_channel_symmetric_scales` reads, is no longer left out: it makes the range or
   the channel's scale NaN, which the functions above refuse. `quantize_int4_per_channel`

@@ -291,10 +291,10 @@ struct Backbone {
 
 impl Backbone {
     fn load(nn: &NeuralNetwork) -> Self {
-        let input = nn.input_weights();
+        let input = nn.layers().0.weights();
         Backbone {
             weights: core::array::from_fn(|k| core::array::from_fn(|i| input[i][k])),
-            biases: nn.input_bias_weights(),
+            biases: nn.layers().0.bias_weights(),
         }
     }
 
@@ -397,10 +397,10 @@ fn run_adaptation(
     stdout: &mut dyn Write,
 ) -> io::Result<()> {
     let backbone = Backbone::load(nn);
-    let hidden = nn.hidden_weights();
+    let hidden = nn.layers().1.weights();
     let shipped_weights: [Embedding; NUMBER_OF_OUTPUTS] =
         core::array::from_fn(|o| core::array::from_fn(|k| hidden[k][o]));
-    let shipped_biases = nn.hidden_bias_weights();
+    let shipped_biases = nn.layers().1.bias_weights();
     let shipped = Head::from_weights(shipped_weights, shipped_biases);
 
     // Cache every sample's pre-activation under the batch-1 stats.
@@ -424,7 +424,9 @@ fn run_adaptation(
             nn.feed_forward(&to_input(s, stats));
             let h = embed(p, &backbone.biases);
             hidden_mismatches += nn
-                .hidden_values()
+                .layers()
+                .0
+                .outputs()
                 .iter()
                 .zip(&h)
                 .filter(|(a, b)| a != b)

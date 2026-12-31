@@ -28,7 +28,6 @@
 //! |---|---|
 //! | [`qformat`] | Fixed-point numbers: [`Q16_16`] and [`Q8_8`], rounding up ([`QValueRoundUp`]) or saturating ([`Saturating`]), a square root ([`Sqrt`]), and [`Scalar`], the trait of every network's value type |
 //! | [`activation`] | [`Relu`], [`Linear`], [`Tanh`] and [`Sigmoid`]; lookup tables in fixed point |
-//! | [`neuralnet`] | A perceptron with one hidden layer |
 //! | [`network`] | Networks of one to eight [`Dense`] layers |
 //! | [`recurrent`] | LSTM, GRU and Elman networks |
 //! | [`optimizer`] | [`Sgd`] with momentum, [`Adam`] and [`RmsProp`] |
@@ -118,8 +117,7 @@
 //! }
 //!
 //! for (a, b) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-//!     nn.feed_forward(&[Q16_16::from_int(a), Q16_16::from_int(b)]);
-//!     let p = nn.learned_values()[0].to_f64();
+//!     let p = nn.feed_forward(&[Q16_16::from_int(a), Q16_16::from_int(b)])[0].to_f64();
 //!     assert_eq!(p >= 0.5, a ^ b == 1, "{a} ^ {b}: p = {p}");
 //! }
 //! ```
@@ -139,6 +137,7 @@
 extern crate std;
 
 pub mod activation;
+mod connection;
 #[cfg(doctest)]
 mod format_limits;
 pub mod head;
@@ -146,7 +145,6 @@ pub mod int16x8;
 pub mod int8;
 mod lut;
 pub mod network;
-pub mod neuralnet;
 pub mod optimizer;
 pub mod qformat;
 pub mod qlearn;
@@ -165,9 +163,9 @@ struct Readme;
 
 pub use activation::{Activation, Linear, Relu, Sigmoid, Tanh};
 pub use network::{
-    Dense, InferenceDense, InferenceLayers, InferenceNetwork, Layers, NeuralNetwork,
+    Dense, InferenceDense, InferenceLayers, InferenceNetwork, InferencePerceptron, Layers,
+    MultilayerPerceptron, NeuralNetwork,
 };
-pub use neuralnet::{InferencePerceptron, MultilayerPerceptron};
 pub use optimizer::{Adam, Optimizer, RmsProp, Sgd};
 #[cfg(any(feature = "std", feature = "libm"))]
 pub use optimizer::{AdamFloat, RmsPropFloat};

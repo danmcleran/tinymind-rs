@@ -312,7 +312,6 @@ sum_limit!(
         "static WQKV: [[[i8; 1]; N]; 3] = [[[-128; 1]; N]; 3];
 let a: QAttention1D<'_, 1, N, 1> = QAttention1D {
     weights: &WQKV, biases: None, input_zero_point: 127,
-    q_zero_point: 0, k_zero_point: 0, v_zero_point: 0, kv_zero_point: 0,
     q_requantizer: RQ, k_requantizer: RQ, v_requantizer: RQ, kv_requantizer: RQ,
     output_requantizer: RQ,
 };

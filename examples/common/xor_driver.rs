@@ -212,8 +212,7 @@ where
     Tanh: Activation<V>,
     Sigmoid: Activation<V>,
 {
-    nn.feed_forward(&[x0, x1]);
-    nn.learned_values()[0].to_f64()
+    nn.feed_forward(&[x0, x1])[0].to_f64()
 }
 
 /// Mean |prediction - target| over the four XOR cases, in real units.
@@ -261,21 +260,25 @@ fn store_network_properties<V: Format>(
     out: &mut impl Write,
     expected: &[V; NUMBER_OF_OUTPUTS],
     learned: &[V; NUMBER_OF_OUTPUTS],
-) -> io::Result<()> {
-    for row in nn.input_weights() {
+) -> io::Result<()>
+where
+    Tanh: Activation<V>,
+    Sigmoid: Activation<V>,
+{
+    for row in nn.layers().0.weights() {
         for w in row {
             write!(out, "{},", w.raw())?;
         }
     }
-    for w in nn.input_bias_weights() {
+    for w in nn.layers().0.bias_weights() {
         write!(out, "{},", w.raw())?;
     }
-    for row in nn.hidden_weights() {
+    for row in nn.layers().1.weights() {
         for w in row {
             write!(out, "{},", w.raw())?;
         }
     }
-    for w in nn.hidden_bias_weights() {
+    for w in nn.layers().1.bias_weights() {
         write!(out, "{},", w.raw())?;
     }
     for value in expected.iter().chain(learned) {

@@ -426,6 +426,36 @@ impl<const W: usize, const C: usize, const KH: usize, const KW: usize> BandRows<
     }
 }
 
+/// The forward pass of [`QConv2D`] and [`QConv2DPerChannel`]. `rqs` gives each filter's
+/// requantizer. Inlined, so that a layer known at compile time stays known here.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn conv2d<
+    'r,
+    const H: usize,
+    const W: usize,
+    const C: usize,
+    const KH: usize,
+    const KW: usize,
+    const F: usize,
+    const OH: usize,
+    const OW: usize,
+>(
+    input: &[[[i8; C]; W]; H],
+    output: &mut [[[i8; F]; OW]; OH],
+    weights: &[[[[i8; C]; KW]; KH]; F],
+    biases: Option<&[i32; F]>,
+    zero_point: i8,
+    rqs: impl Iterator<Item = &'r Requantizer> + Clone,
+    window: Window,
+) {
+    if C >= BAND_MIN_CHANNELS {
+        conv2d_band(input, output, weights, biases, zero_point, rqs, window);
+    } else {
+        conv2d_gather(input, output, weights, biases, zero_point, rqs, window);
+    }
+}
+
 /// A quantized 2D convolution with one requantizer for the whole output (C++
 /// `QConv2D<int8_t, int8_t, int32_t, int8_t, H, W, C, KH, KW, SH, SW, F, PT,
 /// PB, PL, PR>`).
@@ -519,27 +549,16 @@ impl<
             padded: PT + PB + PL + PR != 0,
         };
         let rqs = core::iter::repeat(&self.requantizer);
-        if C >= BAND_MIN_CHANNELS {
-            conv2d_band(
-                input,
-                output,
-                self.weights,
-                self.biases,
-                self.input_zero_point,
-                rqs,
-                window,
-            );
-        } else {
-            conv2d_gather(
-                input,
-                output,
-                self.weights,
-                self.biases,
-                self.input_zero_point,
-                rqs,
-                window,
-            );
-        }
+        let (weights, biases) = (self.weights, self.biases);
+        conv2d(
+            input,
+            output,
+            weights,
+            biases,
+            self.input_zero_point,
+            rqs,
+            window,
+        );
     }
 }
 
@@ -609,26 +628,15 @@ impl<
             padded: PT + PB + PL + PR != 0,
         };
         let rqs = self.requantizers.iter();
-        if C >= BAND_MIN_CHANNELS {
-            conv2d_band(
-                input,
-                output,
-                self.weights,
-                self.biases,
-                self.input_zero_point,
-                rqs,
-                window,
-            );
-        } else {
-            conv2d_gather(
-                input,
-                output,
-                self.weights,
-                self.biases,
-                self.input_zero_point,
-                rqs,
-                window,
-            );
-        }
+        let (weights, biases) = (self.weights, self.biases);
+        conv2d(
+            input,
+            output,
+            weights,
+            biases,
+            self.input_zero_point,
+            rqs,
+            window,
+        );
     }
 }

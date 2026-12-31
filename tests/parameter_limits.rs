@@ -554,10 +554,6 @@ fn attention_projection() {
             weights: &w,
             biases: Some(&b),
             input_zero_point: zp,
-            q_zero_point: 0,
-            k_zero_point: 0,
-            v_zero_point: 0,
-            kv_zero_point: 0,
             q_requantizer: rqs[0],
             k_requantizer: rqs[1],
             v_requantizer: rqs[2],
@@ -1447,8 +1443,10 @@ fn quantized_biases() {
     let want = [i32::MAX, i32::MIN, i32::MAX, i32::MIN, 0, 3];
     assert_eq!(quantize_gate_biases(&[far], 1.0), [want]);
     let mut beta = [0i32; 6];
-    quantize_layer_norm_beta(&far, 1.0, &mut beta);
-    assert_eq!(beta, want);
+    assert!(quantize_layer_norm_beta(&far, 1.0, &mut beta).is_err());
+    assert_eq!(beta, [0; 6]);
+    quantize_layer_norm_beta(&far[..3], 1.0, &mut beta).unwrap();
+    assert_eq!(beta[..3], want[..3]);
 }
 
 /// The `i32`-accumulator layers against the exact sum, held once at the ends of

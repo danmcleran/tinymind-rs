@@ -215,17 +215,9 @@ pub struct QAttention1D<'a, const S: usize, const E: usize, const P: usize> {
     pub biases: Option<&'a [[i32; P]; 3]>,
     /// Zero point of the input.
     pub input_zero_point: i8,
-    /// Zero point of `Q'`.
-    pub q_zero_point: i8,
-    /// Zero point of `K'`.
-    pub k_zero_point: i8,
-    /// Zero point of `V`.
-    pub v_zero_point: i8,
-    /// Zero point of `KV`.
-    pub kv_zero_point: i8,
-    /// `X W_q` onto the `Q'` grid (`qmin = q_zero_point` folds the ReLU).
+    /// `X W_q` onto the `Q'` grid (`qmin` equal to its zero point folds the ReLU).
     pub q_requantizer: Requantizer,
-    /// `X W_k` onto the `K'` grid (`qmin = k_zero_point` folds the ReLU).
+    /// `X W_k` onto the `K'` grid (`qmin` equal to its zero point folds the ReLU).
     pub k_requantizer: Requantizer,
     /// `X W_v` onto the `V` grid.
     pub v_requantizer: Requantizer,
@@ -262,8 +254,8 @@ impl<const S: usize, const E: usize, const P: usize> QAttention1D<'_, S, E, P> {
         for (x, ((q, k), v)) in input.iter().zip(rows) {
             proj.row(x, q, k, v);
         }
-        let k_zp = i32::from(self.k_zero_point);
-        let v_zp = i32::from(self.v_zero_point);
+        let k_zp = i32::from(self.k_requantizer.zero_point);
+        let v_zp = i32::from(self.v_requantizer.zero_point);
         for (i, kv_row) in scratch.kv.iter_mut().enumerate() {
             for (j, kv) in kv_row.iter_mut().enumerate() {
                 let acc =
@@ -271,8 +263,8 @@ impl<const S: usize, const E: usize, const P: usize> QAttention1D<'_, S, E, P> {
                 *kv = self.kv_requantizer.apply(acc);
             }
         }
-        let q_zp = i32::from(self.q_zero_point);
-        let kv_zp = i32::from(self.kv_zero_point);
+        let q_zp = i32::from(self.q_requantizer.zero_point);
+        let kv_zp = i32::from(self.kv_requantizer.zero_point);
         for (q_row, o_row) in scratch.q.iter().zip(output.iter_mut()) {
             for (j, o) in o_row.iter_mut().enumerate() {
                 let acc = centered_sum::<P>(q_row, q_zp, column(&scratch.kv, j), kv_zp);
@@ -384,12 +376,6 @@ pub struct QAttentionSoftmax1D<'a, const S: usize, const E: usize, const P: usiz
     pub biases: Option<&'a [[i32; P]; 3]>,
     /// Zero point of the input.
     pub input_zero_point: i8,
-    /// Zero point of `Q`.
-    pub q_zero_point: i8,
-    /// Zero point of `K`.
-    pub k_zero_point: i8,
-    /// Zero point of `V`.
-    pub v_zero_point: i8,
     /// Zero point of the attention weights (the softmax output).
     pub attn_zero_point: i8,
     /// `X W_q` onto the `Q` grid.
@@ -433,8 +419,8 @@ impl<const S: usize, const E: usize, const P: usize> QAttentionSoftmax1D<'_, S, 
         for (x, ((q, k), v)) in input.iter().zip(rows) {
             proj.row(x, q, k, v);
         }
-        let q_zp = i32::from(self.q_zero_point);
-        let k_zp = i32::from(self.k_zero_point);
+        let q_zp = i32::from(self.q_requantizer.zero_point);
+        let k_zp = i32::from(self.k_requantizer.zero_point);
         for (q_row, s_row) in scratch.q.iter().zip(scratch.score.iter_mut()) {
             for (s, k_row) in s_row.iter_mut().zip(&scratch.k) {
                 *s = self
@@ -453,7 +439,7 @@ impl<const S: usize, const E: usize, const P: usize> QAttentionSoftmax1D<'_, S, 
                 a_row,
             );
         }
-        let v_zp = i32::from(self.v_zero_point);
+        let v_zp = i32::from(self.v_requantizer.zero_point);
         for (a_row, o_row) in scratch.attn.iter().zip(output.iter_mut()) {
             for (p, o) in o_row.iter_mut().enumerate() {
                 let acc = centered_sum::<S>(a_row, a_zp, column(&scratch.v, p), v_zp);
@@ -512,17 +498,9 @@ pub struct QCausalAttention1D<'a, const S: usize, const E: usize, const P: usize
     pub biases: Option<&'a [[i32; P]; 3]>,
     /// Zero point of the input.
     pub input_zero_point: i8,
-    /// Zero point of `Q'`.
-    pub q_zero_point: i8,
-    /// Zero point of `K'`.
-    pub k_zero_point: i8,
-    /// Zero point of `V`.
-    pub v_zero_point: i8,
-    /// Zero point of the requantized `KV`.
-    pub kv_zero_point: i8,
-    /// `X W_q` onto the `Q'` grid (`qmin = q_zero_point` folds the ReLU).
+    /// `X W_q` onto the `Q'` grid (`qmin` equal to its zero point folds the ReLU).
     pub q_requantizer: Requantizer,
-    /// `X W_k` onto the `K'` grid (`qmin = k_zero_point` folds the ReLU).
+    /// `X W_k` onto the `K'` grid (`qmin` equal to its zero point folds the ReLU).
     pub k_requantizer: Requantizer,
     /// `X W_v` onto the `V` grid.
     pub v_requantizer: Requantizer,
@@ -555,8 +533,8 @@ impl<const S: usize, const E: usize, const P: usize> QCausalAttention1D<'_, S, E
             ],
         }
         .row(x, q, k, v);
-        let k_zp = i32::from(self.k_zero_point);
-        let v_zp = i32::from(self.v_zero_point);
+        let k_zp = i32::from(self.k_requantizer.zero_point);
+        let v_zp = i32::from(self.v_requantizer.zero_point);
         for ((acc_row, kv_row), &ki) in state.kv.iter_mut().zip(kv.iter_mut()).zip(k.iter()) {
             let ki = i32::from(ki).wrapping_sub(k_zp);
             for ((acc, r), &vj) in acc_row.iter_mut().zip(kv_row.iter_mut()).zip(v.iter()) {
@@ -565,8 +543,8 @@ impl<const S: usize, const E: usize, const P: usize> QCausalAttention1D<'_, S, E
                 *r = self.kv_requantizer.apply(*acc);
             }
         }
-        let q_zp = i32::from(self.q_zero_point);
-        let kv_zp = i32::from(self.kv_zero_point);
+        let q_zp = i32::from(self.q_requantizer.zero_point);
+        let kv_zp = i32::from(self.kv_requantizer.zero_point);
         for (j, o) in out.iter_mut().enumerate() {
             let acc = centered_sum::<P>(q.iter(), q_zp, column(kv.iter(), j), kv_zp);
             *o = self.output_requantizer.apply(acc);
@@ -739,12 +717,6 @@ pub struct QCausalAttentionSoftmax1D<
     pub biases: Option<&'a [[i32; P]; 3]>,
     /// Zero point of the input.
     pub input_zero_point: i8,
-    /// Zero point of `Q`.
-    pub q_zero_point: i8,
-    /// Zero point of `K`.
-    pub k_zero_point: i8,
-    /// Zero point of `V`.
-    pub v_zero_point: i8,
     /// Zero point of the attention weights (the softmax output).
     pub attn_zero_point: i8,
     /// `X W_q` onto the `Q` grid.
@@ -799,8 +771,8 @@ impl<const S: usize, const E: usize, const P: usize, const MAX: usize>
         let _ = cache.append(k, v);
         let (keys, values) = cache.rows();
         let n = keys.len();
-        let q_zp = i32::from(self.q_zero_point);
-        let k_zp = i32::from(self.k_zero_point);
+        let q_zp = i32::from(self.q_requantizer.zero_point);
+        let k_zp = i32::from(self.k_requantizer.zero_point);
         for (s, key) in score.iter_mut().zip(keys) {
             *s = self
                 .score_requantizer
@@ -815,7 +787,7 @@ impl<const S: usize, const E: usize, const P: usize, const MAX: usize>
             i32::from(self.attn_qmax),
             attn,
         );
-        let v_zp = i32::from(self.v_zero_point);
+        let v_zp = i32::from(self.v_requantizer.zero_point);
         for (p, o) in out.iter_mut().enumerate() {
             let acc =
                 centered_sum::<MAX>(attn.get(..n).unwrap_or(&[]), a_zp, column(values, p), v_zp);

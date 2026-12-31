@@ -222,19 +222,31 @@ where
     black_box(sampler.total_decay_steps());
     sampler.reset();
     black_box(sampler);
-    black_box((nn.learned_values(), nn.hidden_values(), nn.learning_rate()));
+    black_box((
+        nn.learned_values(),
+        nn.layers().0.outputs(),
+        nn.learning_rate(),
+    ));
     black_box((nn.output_pre_activations(), nn.predicted_class()));
-    black_box((nn.input_weights(), nn.input_bias_weights()));
-    black_box((nn.hidden_weights(), nn.hidden_bias_weights()));
+    black_box((nn.layers().0.weights(), nn.layers().0.bias_weights()));
+    black_box((nn.layers().1.weights(), nn.layers().1.bias_weights()));
 
     // The inference-only network, and loading weights back.
     let frozen = black_box(nn.to_inference());
     black_box(frozen.feed_forward(&black_box([raw(1); IN])));
     nn.set_weights(&frozen);
-    nn.set_input_weights(&black_box([[raw(3); HID]; IN]));
-    nn.set_input_bias_weights(&black_box([raw(3); HID]));
-    nn.set_hidden_weights(&black_box([[raw(3); OUT]; HID]));
-    nn.set_hidden_bias_weights(&black_box([raw(3); OUT]));
+    nn.layers_mut()
+        .0
+        .set_weights(&black_box([[raw(3); HID]; IN]));
+    nn.layers_mut()
+        .0
+        .set_bias_weights(&black_box([raw(3); HID]));
+    nn.layers_mut()
+        .1
+        .set_weights(&black_box([[raw(3); OUT]; HID]));
+    nn.layers_mut()
+        .1
+        .set_bias_weights(&black_box([raw(3); OUT]));
     black_box(nn.to_inference());
 }
 
@@ -534,8 +546,8 @@ where
 const _: () = assert!(size_of::<InferencePerceptron<Q16_16, Tanh, Sigmoid, 2, 4, 1>>() == 68);
 const _: () = assert!(size_of::<InferencePerceptron<Q8_8, Tanh, Sigmoid, 2, 3, 1>>() == 26);
 const _: () = assert!(size_of::<InferenceElman<Q8_8, Tanh, Sigmoid, 12, 16, 9>>() == 1234);
-const _: () = assert!(size_of::<MultilayerPerceptron<Q16_16, Tanh, Sigmoid, 2, 4, 1>>() == 384);
-const _: () = assert!(size_of::<MultilayerPerceptron<Q8_8, Tanh, Sigmoid, 2, 3, 1>>() == 156);
+const _: () = assert!(size_of::<MultilayerPerceptron<Q16_16, Tanh, Sigmoid, 2, 4, 1>>() == 344);
+const _: () = assert!(size_of::<MultilayerPerceptron<Q8_8, Tanh, Sigmoid, 2, 3, 1>>() == 136);
 
 /// A model written by the PyTorch importer (generated code must be panic-free too).
 #[path = "../../../examples/common/imported_mlp_model.rs"]
@@ -2085,10 +2097,6 @@ fn int8_attention<
         weights: &weights,
         biases: black_box(Some(&biases)),
         input_zero_point: black_box(-128),
-        q_zero_point: black_box(127),
-        k_zero_point: black_box(-128),
-        v_zero_point: black_box(127),
-        kv_zero_point: black_box(-128),
         q_requantizer: rq,
         k_requantizer: rq2,
         v_requantizer: rq,
@@ -2101,10 +2109,6 @@ fn int8_attention<
         weights: &weights,
         biases: black_box(None),
         input_zero_point: linear.input_zero_point,
-        q_zero_point: linear.q_zero_point,
-        k_zero_point: linear.k_zero_point,
-        v_zero_point: linear.v_zero_point,
-        kv_zero_point: linear.kv_zero_point,
         q_requantizer: rq2,
         k_requantizer: rq,
         v_requantizer: rq2,
@@ -2122,9 +2126,6 @@ fn int8_attention<
         weights: &weights,
         biases: black_box(Some(&biases)),
         input_zero_point: black_box(-128),
-        q_zero_point: black_box(127),
-        k_zero_point: black_box(-128),
-        v_zero_point: black_box(127),
         attn_zero_point: black_box(127),
         q_requantizer: rq,
         k_requantizer: rq2,
@@ -2141,9 +2142,6 @@ fn int8_attention<
         weights: &weights,
         biases: black_box(None),
         input_zero_point: soft.input_zero_point,
-        q_zero_point: soft.q_zero_point,
-        k_zero_point: soft.k_zero_point,
-        v_zero_point: soft.v_zero_point,
         attn_zero_point: soft.attn_zero_point,
         q_requantizer: rq2,
         k_requantizer: rq,
@@ -2175,10 +2173,6 @@ fn int8_attention<
         biases: black_box(Some(&biases)),
         q_input_zero_point: black_box(127),
         kv_input_zero_point: black_box(-128),
-        q_zero_point: black_box(127),
-        k_zero_point: black_box(-128),
-        v_zero_point: black_box(127),
-        kv_zero_point: black_box(-128),
         q_requantizer: rq,
         k_requantizer: rq2,
         v_requantizer: rq,
@@ -2193,9 +2187,6 @@ fn int8_attention<
         biases: black_box(None),
         q_input_zero_point: black_box(-128),
         kv_input_zero_point: black_box(127),
-        q_zero_point: soft.q_zero_point,
-        k_zero_point: soft.k_zero_point,
-        v_zero_point: soft.v_zero_point,
         attn_zero_point: soft.attn_zero_point,
         q_requantizer: rq2,
         k_requantizer: rq,
@@ -2307,16 +2298,18 @@ fn int8_uncertainty<
     hist.add(black_box(300));
     let mut small: QScoreHistogram<2, u8> = QScoreHistogram::new();
     small.add(black_box(1));
-    let mut q = QStreamingQuantile::new();
-    let ok = q.init(
+    let built = QStreamingQuantile::new(
         black_box(10),
         black_box(6554),
         black_box(256),
         black_box(255),
     );
+    let ok = built.is_some();
+    let mut q = built.unwrap_or_default();
     q.update(black_box(u32::MAX));
-    let mut gate = QAbstentionGate::new();
-    let gate_ok = gate.init(black_box(5), black_box(16), black_box(65536));
+    let built = QAbstentionGate::new(black_box(5), black_box(16), black_box(65536));
+    let gate_ok = built.is_some();
+    let mut gate = built.unwrap_or_default();
     let abstained = gate.abstain(black_box(7));
     gate.set_threshold(black_box(u32::MAX));
     black_box((hist.counts(), small.counts(), q.estimate_q8()));
@@ -2610,12 +2603,14 @@ impl qlearn::Environment<4> for OpaqueEnvironment {
 }
 
 fn q_learning<V: Scalar>(raw: fn(i32) -> V) {
-    let mut q = qlearn::QLearner::<V, _, 6, 4>::new(
+    let Ok(mut q) = qlearn::QLearner::<V, _, 6, 4>::new(
         OpaqueEnvironment,
         raw(black_box(13_107)),
         raw(black_box(52_428)),
         black_box(50),
-    );
+    ) else {
+        return;
+    };
     q.start_new_episode();
     let action = q.take_action(black_box(0)).unwrap_or(black_box(9));
     q.update_from_experience(&qlearn::Experience {
@@ -2625,9 +2620,9 @@ fn q_learning<V: Scalar>(raw: fn(i32) -> V) {
         new_state: black_box(3),
     });
     q.set_q_value(black_box(7), black_box(1), raw(black_box(1)));
-    q.set_learning_rate(raw(black_box(1)));
-    q.set_discount_factor(raw(black_box(1)));
-    q.set_random_action_decision_point(black_box(101));
+    black_box(q.set_learning_rate(raw(black_box(1))).is_ok());
+    black_box(q.set_discount_factor(raw(black_box(1))).is_ok());
+    black_box(q.set_random_action_decision_point(black_box(101)).is_ok());
     q.set_state(black_box(8));
     black_box((
         q.q_value(black_box(2), black_box(5)),
@@ -2652,13 +2647,15 @@ where
         raw(rng.next_i32() % 65_537 - 32_768)
     });
     let q_values = qlearn::QNetwork::new(net, encode, black_box(10));
-    let mut q = qlearn::QLearner::<V, _, 6, 4, _>::with_q_values(
+    let Ok(mut q) = qlearn::QLearner::<V, _, 6, 4, _>::with_q_values(
         OpaqueEnvironment,
         q_values,
         raw(black_box(13_107)),
         raw(black_box(52_428)),
         black_box(50),
-    );
+    ) else {
+        return;
+    };
     for _ in 0..black_box(3) {
         let action = q.take_action(black_box(0)).unwrap_or(black_box(9));
         q.update_from_experience(&qlearn::Experience {

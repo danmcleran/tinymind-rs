@@ -16,12 +16,15 @@ needs_one!(
     TrainableMlp: "use tinymind::{Linear, MultilayerPerceptron};
 let v = V::from_raw;
 let mut n = MultilayerPerceptron::<V, Linear, Linear, 1, 1, 1>::new(|| v(0));
-n.set_hidden_bias_weights(&[v(4096)]);
+n.layers_mut().1.set_bias_weights(&[v(4096)]);
 n.feed_forward(&[v(0)]);
 assert_eq!(n.learned_values(), [v(4096)]);",
-    InferenceMlp: "use tinymind::{InferencePerceptron, Linear};
+    InferenceMlp: "use tinymind::{InferenceDense, InferencePerceptron, Linear};
 let v = V::from_raw;
-let n = InferencePerceptron::<V, Linear, Linear, 1, 1, 1>::new([[v(0)]], [v(0)], [[v(0)]], [v(4096)]);
+let n = InferencePerceptron::<V, Linear, Linear, 1, 1, 1>::new((
+    InferenceDense::new([[v(0)]], [v(0)]),
+    InferenceDense::new([[v(0)]], [v(4096)]),
+));
 assert_eq!(n.feed_forward(&[v(0)]), [v(4096)]);",
     InferenceLayer: "use tinymind::{InferenceDense, Linear};
 let v = V::from_raw;
@@ -57,6 +60,6 @@ impl Environment<2> for World {
     }
 }
 let half = V::from_raw(8192);
-let learner = QLearner::<V, World, 3, 2>::new(World, half, half, 0);
+let learner = QLearner::<V, World, 3, 2>::new(World, half, half, 0).unwrap();
 assert_eq!(learner.learning_rate(), half);",
 );

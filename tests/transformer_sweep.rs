@@ -289,7 +289,7 @@ fn builders(rng: &mut Rng, out: &mut String) {
         let (mut gq, mut bq) = ([0i16; 4], [0i32; 4]);
         let so = rng.scale();
         quantize_layer_norm_gamma(&g, &mut gq);
-        quantize_layer_norm_beta(&b, so, &mut bq);
+        quantize_layer_norm_beta(&b, so, &mut bq).unwrap();
         let (m, s) = build_layer_norm_output_params(so).unwrap();
         let (eps, si) = match rng.draw(4) {
             0 => (1e-5, rng.scale()),
@@ -297,7 +297,10 @@ fn builders(rng: &mut Rng, out: &mut String) {
             2 => (1e-5, 0.0),
             _ => (0.5, -rng.scale()),
         };
-        let e = quantize_layer_norm_epsilon(eps, si);
+        let e = match quantize_layer_norm_epsilon(eps, si) {
+            Ok(e) => e.to_string(),
+            Err(_) => "refused".into(),
+        };
         writeln!(
             out,
             "builders case={c} gamma={},{},{},{} beta={},{},{},{} out={m}/{s} eps={e}",

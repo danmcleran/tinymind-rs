@@ -193,8 +193,7 @@ The third column is the notes file in `.claude/rules/`.
 | `src/qformat.rs` (`Saturating` too), `tests/saturating_sweep.rs`, `scripts/cpp/saturating_sweep.cpp` | `cpp/qformat.hpp` (`MinMaxSaturatePolicy` as `Saturating<Q>`), `cpp/typeChooser.hpp`, `cpp/include/tinymind_rounding.hpp` | `core.md` |
 | `src/activation.rs` | `cpp/activationFunctions.hpp`, `cpp/lookupTable.hpp`, `cpp/interpolate.hpp`, `cpp/tanh.hpp`, `cpp/sigmoid.hpp` | `core.md` |
 | `src/lut.rs` | `cpp/lookupTables.cpp` | `core.md` |
-| `src/neuralnet.rs` | `cpp/neuralnet.hpp` | `core.md` |
-| `src/network.rs` | `cpp/neuralnet.hpp` (`NeuralNetwork`, chain path: `InnerLayerChainBuilder`, `ChainNetworkDeltasCalculator`, `ChainNetworkGradientsCalculator`, `ChainBackPropConnectionWeightUpdater`) | `core.md` |
+| `src/network.rs`, `src/connection.rs` | `cpp/neuralnet.hpp` (`NeuralNetwork`, chain path: `InnerLayerChainBuilder`, `ChainNetworkDeltasCalculator`, `ChainNetworkGradientsCalculator`, `ChainBackPropConnectionWeightUpdater`) | `core.md` |
 | `Scalar::mean_squared_error`, `Scalar::limited_difference` in `src/qformat.rs`, `tests/output_error_sweep.rs`, `scripts/cpp/output_error_sweep.cpp` | `cpp/widearithmetic.hpp` (`WideArithmetic`, `LimitedDifference`), `cpp/error.hpp` (`MeanSquaredErrorCalculator`) | `core.md` |
 | `src/optimizer.rs` | `cpp/adam.hpp`, `cpp/rmsprop.hpp` (`SquareRootApproximation` -> `qformat::Sqrt`; `AdamOptimizerFloat`/`RmsPropOptimizerFloat` -> `AdamFloat`/`RmsPropFloat`, see Floating point below) | `core.md` |
 | `src/qlearn.rs`, `examples/maze.rs`, `examples/common/maze_driver.rs` | `cpp/qlearn.hpp` (`QLearner`, `QValueTablePolicy`, `ArgMaxPolicy`, `DefaultLearningPolicy`, `QLearningEnvironment`), `examples/maze` | `qlearn.md` |

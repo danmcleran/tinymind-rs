@@ -26,12 +26,12 @@ fn maze(out: &mut String) {
         if (4900..5000).contains(&i) {
             let p = q.random_action_decision_point();
             if p > 0 {
-                q.set_random_action_decision_point(p - 1);
+                q.set_random_action_decision_point(p - 1).unwrap();
             }
         }
         if i == 5000 {
-            q.set_random_action_decision_point(0);
-            q.set_learning_rate(Q16_16::ZERO);
+            q.set_random_action_decision_point(0).unwrap();
+            q.set_learning_rate(Q16_16::ZERO).unwrap();
         }
         q.start_new_episode();
         let mut state = (q.environment_mut().rng.next_i32() % 6) as usize;

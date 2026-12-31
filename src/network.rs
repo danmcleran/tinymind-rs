@@ -28,8 +28,7 @@
 //!     nn.feed_forward(&x);
 //!     nn.train(&target);
 //! }
-//! nn.feed_forward(&x);
-//! let [a, b, c] = nn.learned_values();
+//! let [a, b, c] = nn.feed_forward(&x);
 //! assert!(a > b && a > c);
 //! assert_eq!(nn.predicted_class(), 0);
 //! ```
@@ -51,8 +50,12 @@
 //!   optimizer (in the C++ for fixed point only).
 //!
 //! Every result is bit-identical to the C++ network with the same layer sizes, activations
-//! and initial weights, and to [`MultilayerPerceptron`](crate::MultilayerPerceptron) for
-//! one hidden layer.
+//! and initial weights. [`MultilayerPerceptron`] is a short name for a network with one hidden
+//! layer.
+//!
+//! A network is a plain value. [`NeuralNetwork::new`] builds it and then moves it to where
+//! you keep it, so while it is built it can take twice its size, most of it on the stack.
+//! `size_of::<Net>()` gives the size.
 //!
 //! A trained network becomes an [`InferenceNetwork`] of [`InferenceDense`]
 //! layers, its weights only, with [`NeuralNetwork::to_inference`] (and back with
@@ -79,14 +82,14 @@
 //!     nn.feed_forward(&[a, b]);
 //!     nn.train(&[a - b]);
 //! }
-//! nn.feed_forward(&[0.8, 0.2]);
-//! assert!((nn.learned_values()[0] - 0.6).abs() < 0.1);
+//! assert!((nn.feed_forward(&[0.8, 0.2])[0] - 0.6).abs() < 0.1);
 //! ```
 
+use core::fmt::{self, Debug, Formatter};
 use core::marker::PhantomData;
 
 use crate::activation::Activation;
-use crate::neuralnet::{Connection, argmax};
+use crate::connection::Connection;
 use crate::optimizer::{Optimizer, Sgd};
 use crate::qformat::Scalar;
 use crate::training::decay_weights;
@@ -96,6 +99,7 @@ use crate::training::decay_weights;
 ///
 /// A layer is a building block for [`NeuralNetwork`]; on its own it only
 /// exposes its weights.
+#[derive(Debug)]
 pub struct Dense<V, A, const IN: usize, const OUT: usize> {
     /// `weights[i][o]`: from input `i` to neuron `o`, stored by source as the
     /// C++ stores a neuron's outgoing connections.
@@ -218,6 +222,11 @@ impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> Dense<V, A,
         }
     }
 
+    /// What [`forward`](Self::forward) computes, with nothing stored.
+    fn evaluate(&self, input: &[V; IN]) -> [V; OUT] {
+        self.pre_activations(input).map(A::activate)
+    }
+
     /// Output-layer deltas: `(target - out) * A'(out)`.
     fn output_deltas(&mut self, targets: &[V; OUT]) {
         for ((delta, &out), &target) in self.deltas.iter_mut().zip(&self.outputs).zip(targets) {
@@ -293,6 +302,7 @@ pub struct InferenceDense<V, A, const IN: usize, const OUT: usize> {
     activation: PhantomData<fn() -> A>,
 }
 
+// Written out: a derive would also ask the activation `A` for each trait.
 impl<V: Copy, A, const IN: usize, const OUT: usize> Clone for InferenceDense<V, A, IN, OUT> {
     fn clone(&self) -> Self {
         *self
@@ -300,6 +310,25 @@ impl<V: Copy, A, const IN: usize, const OUT: usize> Clone for InferenceDense<V, 
 }
 
 impl<V: Copy, A, const IN: usize, const OUT: usize> Copy for InferenceDense<V, A, IN, OUT> {}
+
+impl<V: PartialEq, A, const IN: usize, const OUT: usize> PartialEq
+    for InferenceDense<V, A, IN, OUT>
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.weights == other.weights && self.bias_weights == other.bias_weights
+    }
+}
+
+impl<V: Eq, A, const IN: usize, const OUT: usize> Eq for InferenceDense<V, A, IN, OUT> {}
+
+impl<V: Debug, A, const IN: usize, const OUT: usize> Debug for InferenceDense<V, A, IN, OUT> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InferenceDense")
+            .field("weights", &self.weights)
+            .field("bias_weights", &self.bias_weights)
+            .finish()
+    }
+}
 
 impl<V, A, const IN: usize, const OUT: usize> InferenceDense<V, A, IN, OUT> {
     /// A layer with these weights, laid out as [`Dense::weights`] and
@@ -358,6 +387,8 @@ mod sealed {
         fn zero_inputs() -> Self::Inputs;
         fn initialize(&mut self, random_weight: &mut dyn FnMut() -> Self::Value);
         fn feed_forward(&mut self, inputs: &Self::Inputs);
+        /// The outputs for these inputs, with nothing stored.
+        fn evaluate(&self, inputs: &Self::Inputs) -> Self::Outputs;
         fn outputs(&self) -> Self::Outputs;
         /// The last layer's sums before its activation, for the latest
         /// `feed_forward` of `inputs`.
@@ -433,6 +464,12 @@ macro_rules! impl_layers {
             fn feed_forward(&mut self, inputs: &[V; $d0]) {
                 self.$first.forward(inputs);
                 $(self.$next.forward(&self.$prev.outputs);)*
+            }
+
+            fn evaluate(&self, inputs: &[V; $d0]) -> [V; $dn] {
+                let x = self.$first.evaluate(inputs);
+                $(let x = self.$next.evaluate(&x);)*
+                x
             }
 
             fn outputs(&self) -> [V; $dn] {
@@ -537,6 +574,7 @@ impl_layers!([0: A0, D0, D1; 1: A1, D1, D2; 2: A2, D2, D3; 3: A3, D3, D4; 4: A4,
 ///
 /// `Opt` is the optimizer: [`Sgd`] (the default) or an adaptive one from
 /// [`optimizer`](crate::optimizer), passed to [`with_optimizer`](Self::with_optimizer).
+#[derive(Debug)]
 pub struct NeuralNetwork<L: Layers, Opt = Sgd> {
     layers: L,
     inputs: L::Inputs,
@@ -587,14 +625,21 @@ impl<V: Scalar, L: Layers<Value = V>, Opt: Optimizer<V>> NeuralNetwork<L, Opt> {
 
     crate::optimizer::training_settings!(V);
 
-    /// Run one forward pass. Read the result with
-    /// [`learned_values`](Self::learned_values).
-    pub fn feed_forward(&mut self, inputs: &L::Inputs) {
+    /// Runs one forward pass and returns the outputs. The network keeps what
+    /// [`train`](Self::train) needs of it.
+    pub fn feed_forward(&mut self, inputs: &L::Inputs) -> L::Outputs {
         self.inputs = *inputs;
         self.layers.feed_forward(inputs);
+        self.layers.outputs()
     }
 
-    /// The output layer's activations from the latest forward pass.
+    /// The outputs for `inputs`, bit for bit those of [`feed_forward`](Self::feed_forward), with
+    /// nothing stored: the next training step still sees the latest `feed_forward`.
+    pub(crate) fn evaluate(&self, inputs: &L::Inputs) -> L::Outputs {
+        self.layers.evaluate(inputs)
+    }
+
+    /// The outputs of the latest [`feed_forward`](Self::feed_forward).
     pub fn learned_values(&self) -> L::Outputs {
         self.layers.outputs()
     }
@@ -679,10 +724,63 @@ impl<V: Scalar, L: Layers<Value = V>, Opt: Optimizer<V>> NeuralNetwork<L, Opt> {
     }
 }
 
+/// A network with one hidden layer: `IN` inputs, `HID` hidden neurons with activation `H` and
+/// `OUT` outputs with activation `O`. A short name for the [`NeuralNetwork`] of those two layers.
+///
+/// ```
+/// use tinymind::{MultilayerPerceptron, Q16_16, Relu, Sigmoid};
+///
+/// let mut net = MultilayerPerceptron::<Q16_16, Relu, Sigmoid, 2, 3, 1>::new(|| Q16_16::ZERO);
+/// let (hidden, output) = net.layers_mut();
+/// hidden.set_weights(&[[Q16_16::ONE; 3]; 2]);
+/// output.set_bias_weights(&[Q16_16::ONE]);
+///
+/// net.feed_forward(&[Q16_16::from_int(2), Q16_16::ONE]);
+/// assert_eq!(net.layers().0.outputs(), [Q16_16::from_int(3); 3]);
+/// ```
+pub type MultilayerPerceptron<
+    V,
+    H,
+    O,
+    const IN: usize,
+    const HID: usize,
+    const OUT: usize,
+    Opt = Sgd,
+> = NeuralNetwork<(Dense<V, H, IN, HID>, Dense<V, O, HID, OUT>), Opt>;
+
+/// The weights of a [`MultilayerPerceptron`] alone: what its
+/// [`to_inference`](NeuralNetwork::to_inference) returns. A short name for the
+/// [`InferenceNetwork`] of its two layers.
+///
+/// ```
+/// use tinymind::{InferenceDense, InferencePerceptron, Q8_8, Sigmoid, Tanh};
+///
+/// const fn q(x: i32) -> Q8_8 {
+///     Q8_8::from_int(x)
+/// }
+///
+/// // XOR by hand: hidden neuron 0 is OR, hidden neuron 1 is AND, and the output is "OR and
+/// // not AND".
+/// static XOR: InferencePerceptron<Q8_8, Tanh, Sigmoid, 2, 2, 1> = InferencePerceptron::new((
+///     InferenceDense::new([[q(4), q(4)], [q(4), q(4)]], [q(-2), q(-6)]),
+///     InferenceDense::new([[q(6)], [q(-6)]], [q(-3)]),
+/// ));
+///
+/// let half = Q8_8::from_raw(128);
+/// for (a, b, want) in [(0, 0, false), (0, 1, true), (1, 0, true), (1, 1, false)] {
+///     let [y] = XOR.feed_forward(&[q(a), q(b)]);
+///     assert_eq!(y > half, want);
+/// }
+/// ```
+pub type InferencePerceptron<V, H, O, const IN: usize, const HID: usize, const OUT: usize> =
+    InferenceNetwork<(
+        InferenceDense<V, H, IN, HID>,
+        InferenceDense<V, O, HID, OUT>,
+    )>;
+
 /// An inference-only feed-forward network over a tuple of [`InferenceDense`]
 /// layers: tinymind (C++)'s `NeuralNetwork<..., HiddenLayers<...>, ...>` with
-/// `IsTrainable = false`, and the any-depth form of
-/// [`InferencePerceptron`](crate::InferencePerceptron).
+/// `IsTrainable = false`.
 ///
 /// Train with [`NeuralNetwork`] (on a host or on the device), then ship this:
 /// one value per connection, no per-neuron state and no training code. Its
@@ -717,6 +815,7 @@ impl<V: Scalar, L: Layers<Value = V>, Opt: Optimizer<V>> NeuralNetwork<L, Opt> {
 ///     assert_eq!(y > half, want);
 /// }
 /// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InferenceNetwork<L> {
     /// The layers, first to last.
     pub layers: L,
@@ -737,17 +836,35 @@ impl<L: InferenceLayers> InferenceNetwork<L> {
     }
 }
 
+/// The first index of the largest value (later equal values lose, as in C++
+/// `getPredictedClass`); 0 for an empty slice. A NaN never wins a comparison.
+pub(crate) fn argmax<V: PartialOrd>(values: &[V]) -> usize {
+    let mut best = 0;
+    for (o, v) in values.iter().enumerate().skip(1) {
+        if values.get(best).is_some_and(|b| v > b) {
+            best = o;
+        }
+    }
+    best
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::activation::{Linear, Relu, Sigmoid, Tanh};
     use crate::rand::GlibcRand;
-    use crate::{MultilayerPerceptron, Q8_8, Q16_16};
+    use crate::{Q8_8, Q16_16};
 
-    /// A two-layer network is the one-hidden-layer MultilayerPerceptron (which
-    /// is bit-exact with the C++): the same random draws, outputs, errors and
-    /// weights after every training step.
-    fn same_as_perceptron<V, H, O, const IN: usize, const HID: usize, const OUT: usize>(
+    /// Within +-1.0 (`one` is the format's 1.0 in raw units).
+    fn unit(r: i32, one: i32) -> i32 {
+        r % (2 * one + 1) - one
+    }
+
+    /// The inference network built from a trainable one gives the trainable
+    /// network's outputs bit for bit, for random weights and inputs. `raw` maps
+    /// a random `i32` to a value; `wide` draws from the whole storage range, so
+    /// the sums wrap too.
+    fn same_outputs<V, H, O, const IN: usize, const HID: usize, const OUT: usize>(
         raw: impl Fn(i32) -> V,
         seed: u32,
     ) where
@@ -755,89 +872,129 @@ mod tests {
         H: Activation<V>,
         O: Activation<V>,
     {
-        let mut a = GlibcRand::new(seed);
-        let mut b = GlibcRand::new(seed);
-        let mut mlp = MultilayerPerceptron::<V, H, O, IN, HID, OUT>::new(|| raw(a.next_i32()));
-        let mut net = NeuralNetwork::<(Dense<V, H, IN, HID>, Dense<V, O, HID, OUT>)>::new(|| {
-            raw(b.next_i32())
-        });
-        assert_eq!(a.next_i32(), b.next_i32(), "same number of draws");
-
-        let mut data = GlibcRand::new(seed + 1000);
-        for step in 0..500 {
-            let input: [V; IN] = core::array::from_fn(|_| raw(data.next_i32()));
-            let target: [V; OUT] = core::array::from_fn(|_| raw(data.next_i32()));
-            mlp.feed_forward(&input);
-            net.feed_forward(&input);
-            assert_eq!(net.learned_values(), mlp.learned_values(), "step {step}");
-            assert_eq!(net.calculate_error(&target), mlp.calculate_error(&target));
-            assert_eq!(net.output_pre_activations(), mlp.output_pre_activations());
-            assert_eq!(net.predicted_class(), mlp.predicted_class());
-            mlp.train(&target);
-            net.train(&target);
-            let (l0, l1) = net.layers();
-            assert_eq!(l0.weights(), mlp.input_weights(), "step {step}");
-            assert_eq!(l0.bias_weights(), mlp.input_bias_weights());
-            assert_eq!(l1.weights(), mlp.hidden_weights());
-            assert_eq!(l1.bias_weights(), mlp.hidden_bias_weights());
+        let mut rng = GlibcRand::new(seed);
+        for trial in 0..50 {
+            let mut nn = MultilayerPerceptron::<V, H, O, IN, HID, OUT>::new(|| raw(rng.next_i32()));
+            let frozen = nn.to_inference();
+            for _ in 0..20 {
+                let input: [V; IN] = core::array::from_fn(|_| raw(rng.next_i32()));
+                // `evaluate` (no state change) agrees with `feed_forward` too.
+                let evaluated = nn.evaluate(&input);
+                assert_eq!(nn.feed_forward(&input), nn.learned_values());
+                assert_eq!(
+                    frozen.feed_forward(&input),
+                    nn.learned_values(),
+                    "trial {trial}"
+                );
+                assert_eq!(evaluated, nn.learned_values(), "trial {trial}");
+                // The pre-activations reproduce the output layer bit for bit,
+                // and the predicted class is their argmax.
+                let pre = nn.output_pre_activations();
+                assert_eq!(pre.map(O::activate), nn.learned_values(), "trial {trial}");
+                assert_eq!(nn.predicted_class(), argmax(&pre), "trial {trial}");
+            }
         }
     }
 
-    /// Within +-1.0 (`one` is the format's 1.0 in raw units).
-    fn unit(r: i32, one: i32) -> i32 {
-        r % (2 * one + 1) - one
+    /// A value within +-2.0 (`one` is the format's 1.0 in raw units).
+    fn small(r: i32, one: i32) -> i32 {
+        r % (4 * one + 1) - 2 * one
     }
 
     #[test]
-    fn two_layers_match_multilayer_perceptron() {
-        let q16 = |r: i32| Q16_16::from_raw(unit(r, 1 << 16));
-        let q8 = |r: i32| Q8_8::from_raw(unit(r, 1 << 8) as i16);
-        same_as_perceptron::<Q16_16, Tanh, Sigmoid, 2, 4, 1>(q16, 1);
-        same_as_perceptron::<Q16_16, Relu, Sigmoid, 4, 8, 3>(q16, 2);
-        same_as_perceptron::<Q8_8, Tanh, Sigmoid, 2, 4, 1>(q8, 3);
-        same_as_perceptron::<Q8_8, Relu, Sigmoid, 4, 8, 3>(q8, 4);
+    fn inference_matches_trainable_q16_16() {
+        let small_q = |r: i32| Q16_16::from_raw(small(r, 1 << 16));
+        let wide_q = |r: i32| Q16_16::from_raw(r.wrapping_mul(2_654_435_761u32 as i32));
+        same_outputs::<Q16_16, Tanh, Sigmoid, 2, 4, 1>(small_q, 1);
+        same_outputs::<Q16_16, Relu, Sigmoid, 4, 8, 3>(small_q, 2);
+        same_outputs::<Q16_16, Tanh, Sigmoid, 2, 4, 1>(wide_q, 3);
+        same_outputs::<Q16_16, Relu, Sigmoid, 4, 8, 3>(wide_q, 4);
     }
 
-    /// The same with a linear output, gradient clipping and every rate set:
-    /// the settings tinymind (C++)'s energy_efficiency example uses, on random data
-    /// large enough that the clip and the unclipped biases both matter.
+    #[cfg(feature = "std")]
     #[test]
-    fn two_layers_match_perceptron_with_clipping() {
-        let mut a = GlibcRand::new(11);
-        let mut b = GlibcRand::new(11);
-        let w = |r: i32| Q16_16::from_raw(unit(r, 1 << 15));
-        let mut mlp =
-            MultilayerPerceptron::<Q16_16, Relu, Linear, 3, 5, 2>::new(|| w(a.next_i32()));
-        let mut net =
-            NeuralNetwork::<(Dense<Q16_16, Relu, 3, 5>, Dense<Q16_16, Linear, 5, 2>)>::new(|| {
-                w(b.next_i32())
-            });
-        let range = (Q16_16::from_raw(-(1 << 15)), Q16_16::ONE);
-        let lr = Q16_16::from_raw(1 << 10);
-        mlp.set_learning_rate(lr);
-        net.set_learning_rate(lr);
-        mlp.set_acceleration_rate(Q16_16::from_raw(1 << 12));
-        net.set_acceleration_rate(Q16_16::from_raw(1 << 12));
-        mlp.set_gradient_clip(Some(range));
-        net.set_gradient_clip(Some(range));
-        let mut data = GlibcRand::new(12);
-        for step in 0..1000 {
-            let input: [Q16_16; 3] =
-                core::array::from_fn(|_| Q16_16::from_raw(unit(data.next_i32(), 1 << 16)));
-            let target: [Q16_16; 2] =
-                core::array::from_fn(|_| Q16_16::from_raw(unit(data.next_i32(), 8 << 16)));
-            mlp.feed_forward(&input);
-            net.feed_forward(&input);
-            assert_eq!(net.learned_values(), mlp.learned_values(), "step {step}");
-            mlp.train(&target);
-            net.train(&target);
-            assert_eq!(net.layers().0.weights(), mlp.input_weights(), "step {step}");
-            assert_eq!(
-                net.layers().1.bias_weights(),
-                mlp.hidden_bias_weights(),
-                "step {step}"
-            );
+    fn inference_matches_trainable_f64() {
+        let small_f = |r: i32| f64::from(small(r, 1 << 16)) / 65536.0;
+        same_outputs::<f64, Relu, Sigmoid, 2, 4, 3>(small_f, 9);
+        same_outputs::<f64, Tanh, Sigmoid, 4, 8, 3>(small_f, 10);
+    }
+
+    /// One hidden unit at ReLU(1) = 1 drives logits of 7, 9 and 0. The sigmoid
+    /// table is flat beyond 5.875, so outputs 0 and 1 read the same value and
+    /// an argmax over them takes output 0; the logits say 1 (C++
+    /// `predicted_class_separates_outputs_the_sigmoid_table_ties`).
+    #[test]
+    fn predicted_class_separates_outputs_the_sigmoid_table_ties() {
+        let q = Q16_16::from_int;
+        let mut nn = MultilayerPerceptron::<Q16_16, Relu, Sigmoid, 2, 4, 3>::new(|| q(0));
+        let (hidden, output) = nn.layers_mut();
+        hidden.set_bias_weights(&[q(1), q(0), q(0), q(0)]);
+        output.set_weights(&[[q(7), q(9), q(0)], [q(0); 3], [q(0); 3], [q(0); 3]]);
+
+        let learned = nn.feed_forward(&[Q16_16::from_raw(1 << 15), Q16_16::from_raw(-(1 << 15))]);
+        assert_eq!(nn.output_pre_activations(), [q(7), q(9), q(0)]);
+        assert_eq!(learned[0], learned[1]);
+        assert_eq!(argmax(&learned), 0);
+        assert_eq!(nn.predicted_class(), 1);
+    }
+
+    #[test]
+    fn inference_matches_trainable_q8_8() {
+        let small_q = |r: i32| Q8_8::from_raw(small(r, 1 << 8) as i16);
+        let wide_q = |r: i32| Q8_8::from_raw(r as i16);
+        same_outputs::<Q8_8, Tanh, Sigmoid, 2, 4, 1>(small_q, 5);
+        same_outputs::<Q8_8, Relu, Sigmoid, 4, 8, 3>(small_q, 6);
+        same_outputs::<Q8_8, Tanh, Sigmoid, 2, 4, 1>(wide_q, 7);
+        same_outputs::<Q8_8, Relu, Sigmoid, 4, 8, 3>(wide_q, 8);
+    }
+
+    /// Mid-training weights convert too, and `set_weights` loads them back.
+    #[test]
+    fn train_freeze_and_reload() {
+        type Net = MultilayerPerceptron<Q16_16, Tanh, Sigmoid, 2, 4, 1>;
+        let mut rng = GlibcRand::new(9);
+        let mut nn = Net::new(|| Q16_16::from_raw(small(rng.next_i32(), 1 << 16)));
+        let samples = [(0, 0, 0), (0, 1, 1), (1, 0, 1), (1, 1, 0)];
+        for step in 0..2000 {
+            let (a, b, y) = samples[step % 4];
+            nn.feed_forward(&[Q16_16::from_int(a), Q16_16::from_int(b)]);
+            nn.train(&[Q16_16::from_int(y)]);
         }
+        let frozen = nn.to_inference();
+        for (a, b, _) in samples {
+            let input = [Q16_16::from_int(a), Q16_16::from_int(b)];
+            assert_eq!(frozen.feed_forward(&input), nn.feed_forward(&input));
+        }
+
+        let mut other = Net::new(|| Q16_16::ZERO);
+        other.set_weights(&frozen);
+        assert_eq!(other.to_inference(), frozen);
+        assert_eq!(other.layers().0.weights(), frozen.layers.0.weights);
+        assert_eq!(
+            other.layers().1.bias_weights(),
+            frozen.layers.1.bias_weights
+        );
+    }
+
+    /// The sizes that `docs/xor.md` and `docs/fine-tuning.md` quote. An
+    /// inference-only network is one value per connection.
+    #[test]
+    fn sizes_are_the_documented_ones() {
+        use core::mem::size_of;
+        type Trainable<V, const I: usize, const H: usize, const O: usize> =
+            MultilayerPerceptron<V, Tanh, Sigmoid, I, H, O>;
+        type Inference<V, const I: usize, const H: usize, const O: usize> =
+            InferencePerceptron<V, Tanh, Sigmoid, I, H, O>;
+        assert_eq!(size_of::<Trainable<Q8_8, 2, 3, 1>>(), 136);
+        assert_eq!(size_of::<Trainable<Q8_8, 2, 5, 1>>(), 208);
+        assert_eq!(size_of::<Trainable<Q16_16, 2, 4, 1>>(), 344);
+        assert_eq!(size_of::<Trainable<Q16_16, 4, 8, 3>>(), 1_200);
+        assert_eq!(size_of::<Trainable<Q16_16, 128, 32, 6>>(), 70_056);
+        assert_eq!(size_of::<Inference<Q8_8, 2, 3, 1>>(), 26);
+        assert_eq!(size_of::<Inference<Q8_8, 2, 5, 1>>(), 42);
+        assert_eq!(size_of::<Inference<Q16_16, 2, 4, 1>>(), 68);
+        assert_eq!(size_of::<Inference<Q16_16, 4, 8, 3>>(), 268);
+        assert_eq!(size_of::<Inference<Q16_16, 128, 32, 6>>(), 17_304);
     }
 
     /// The output layer's activation `O` applied to the pre-activations gives
@@ -900,14 +1057,14 @@ mod tests {
         assert_eq!(<Linear as Activation<Q8_8>>::activate(x), x);
         assert_eq!(<Linear as Activation<Q8_8>>::derivative(x), Q8_8::ONE);
         let range = (Q16_16::from_int(-1), Q16_16::ONE);
-        let clip = |g: i32| crate::neuralnet::clip_gradient(Q16_16::from_int(g), range);
+        let clip = |g: i32| crate::connection::clip_gradient(Q16_16::from_int(g), range);
         assert_eq!(clip(5), Q16_16::ONE);
         assert_eq!(clip(-5), Q16_16::from_int(-1));
         assert_eq!(clip(0), Q16_16::ZERO);
         // An inverted range does not panic: max wins above it, min below.
         let inverted = (Q16_16::ONE, Q16_16::ZERO);
         assert_eq!(
-            crate::neuralnet::clip_gradient(Q16_16::from_int(3), inverted),
+            crate::connection::clip_gradient(Q16_16::from_int(3), inverted),
             Q16_16::ZERO
         );
     }

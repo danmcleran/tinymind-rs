@@ -110,16 +110,14 @@ where
     let mut one_step = [0.0; PREDICTION_STEPS];
     warm_up(net);
     for (p, out) in one_step.iter_mut().enumerate() {
-        net.feed_forward(&[to_val(true_sample(WARMUP_STEPS - 1 + p, phase))]);
-        *out = to_real(net.learned_values()[0]);
+        *out = to_real(net.feed_forward(&[to_val(true_sample(WARMUP_STEPS - 1 + p, phase))])[0]);
     }
 
     let mut free_run = [0.0; PREDICTION_STEPS];
     warm_up(net);
     let mut curr = to_val(true_sample(WARMUP_STEPS - 1, phase));
     for out in &mut free_run {
-        net.feed_forward(&[curr]);
-        curr = net.learned_values()[0];
+        curr = net.feed_forward(&[curr])[0];
         *out = to_real(curr);
     }
     (one_step, free_run)

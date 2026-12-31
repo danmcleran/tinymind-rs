@@ -47,8 +47,7 @@
 //!     histogram.add(score.into());
 //! }
 //! // Abstain on at most a tenth of clean frames.
-//! let mut gate = QAbstentionGate::new();
-//! assert!(gate.init(histogram.conformal_threshold(6554), 6, 0));
+//! let mut gate = QAbstentionGate::new(histogram.conformal_threshold(6554), 6, 0).unwrap();
 //! let (score, predicted) = margin_uncertainty(&[10i8, 9, -100]);
 //! assert_eq!(predicted, 0);
 //! assert!(gate.abstain(score.into())); // a near tie: abstain
@@ -279,7 +278,8 @@ impl<const BINS: usize, C: ScoreCount> QScoreHistogram<BINS, C> {
 /// at a time by the stochastic quantile rule: up by `step (1 - exceed)` when a score is
 /// above the estimate, down by `step exceed` otherwise. At the fixed point a fraction
 /// `exceed` of the scores are above it. The estimate has 8 fractional bits. A larger step
-/// follows a change faster and wanders more. Seed it with a threshold from clean data.
+/// follows a change faster and wanders more. Seed it with a threshold from clean data. The
+/// `default()` tracker stays at 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QStreamingQuantile {
     estimate: i32,
@@ -289,36 +289,29 @@ pub struct QStreamingQuantile {
 }
 
 impl QStreamingQuantile {
-    /// A tracker at 0 that does not move until [`init`](Self::init).
-    pub const fn new() -> Self {
-        Self {
-            estimate: 0,
-            up: 0,
-            down: 0,
-            ceiling: 0,
-        }
-    }
-
-    /// `exceed_q16` in `0..=65536`; `step_q8` (score units with 8
-    /// fractional bits, 256 = one score a frame) in `1..=65536`; `max_score`
-    /// the largest score (255 for int8), at most 65535. Returns false,
-    /// leaving the tracker unchanged, on an argument outside those ranges or
-    /// a seed above `max_score`.
-    pub fn init(&mut self, seed: u32, exceed_q16: u32, step_q8: u32, max_score: u32) -> bool {
+    /// A tracker that starts at the threshold `seed` and lets a fraction `exceed_q16 / 65536`
+    /// of the scores pass it. `step_q8` is in scores with 8 fractional bits, so 256 moves by
+    /// up to one score a frame; `max_score` is the largest score, 255 for `i8` values.
+    ///
+    /// `None` unless `exceed_q16 <= 65536`, `1 <= step_q8 <= 65536` and
+    /// `seed <= max_score <= 65535`.
+    #[doc(alias = "init")]
+    pub const fn new(seed: u32, exceed_q16: u32, step_q8: u32, max_score: u32) -> Option<Self> {
         if exceed_q16 > 65536
             || step_q8 == 0
             || step_q8 > 65536
             || max_score > 65535
             || seed > max_score
         {
-            return false;
+            return None;
         }
-        let step = u64::from(step_q8);
-        self.up = ((step * u64::from(65536 - exceed_q16) + 32768) >> 16) as i32;
-        self.down = ((step * u64::from(exceed_q16) + 32768) >> 16) as i32;
-        self.ceiling = (max_score << 8) as i32;
-        self.estimate = (seed << 8) as i32;
-        true
+        let step = step_q8 as u64;
+        Some(Self {
+            estimate: (seed << 8) as i32,
+            up: ((step * (65536 - exceed_q16) as u64 + 32768) >> 16) as i32,
+            down: ((step * exceed_q16 as u64 + 32768) >> 16) as i32,
+            ceiling: (max_score << 8) as i32,
+        })
     }
 
     /// Move the estimate for one score.
@@ -359,32 +352,30 @@ pub struct QAbstentionGate {
     rate_shift: u32,
 }
 
+/// Threshold 0, rate 0 and rate shift 6.
 impl Default for QAbstentionGate {
     fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl QAbstentionGate {
-    /// Threshold 0, rate 0, rate shift 6.
-    pub const fn new() -> Self {
         Self {
             threshold: 0,
             rate_q16: 0,
             rate_shift: 6,
         }
     }
+}
 
-    /// Set the threshold, the rate shift (`0..=16`) and the starting rate
-    /// (`0..=65536`); false, leaving the gate unchanged, outside those.
-    pub fn init(&mut self, threshold: u32, rate_shift: u32, initial_rate_q16: u32) -> bool {
+impl QAbstentionGate {
+    /// A gate with this threshold, rate shift and starting rate; `None` unless
+    /// `rate_shift <= 16` and `initial_rate_q16 <= 65536`.
+    #[doc(alias = "init")]
+    pub const fn new(threshold: u32, rate_shift: u32, initial_rate_q16: u32) -> Option<Self> {
         if rate_shift > 16 || initial_rate_q16 > 65536 {
-            return false;
+            return None;
         }
-        self.threshold = threshold;
-        self.rate_shift = rate_shift;
-        self.rate_q16 = initial_rate_q16;
-        true
+        Some(Self {
+            threshold,
+            rate_q16: initial_rate_q16,
+            rate_shift,
+        })
     }
 
     /// True to abstain. Updates the moving average: each step moves it by
@@ -861,6 +852,22 @@ impl<const C: usize, const F: usize, T: UncertaintyValue> QTemporalUncertainty<C
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_out_of_range_give_none() {
+        let quantile = |seed, exceed, step, max| QStreamingQuantile::new(seed, exceed, step, max);
+        assert!(quantile(65535, 65536, 65536, 65535).is_some());
+        assert!(quantile(0, 0, 1, 0).is_some());
+        assert_eq!(quantile(256, 0, 1, 255), None);
+        assert_eq!(quantile(0, 65537, 1, 255), None);
+        assert_eq!(quantile(0, 0, 0, 255), None);
+        assert_eq!(quantile(0, 0, 65537, 255), None);
+        assert_eq!(quantile(0, 0, 1, 65536), None);
+
+        assert!(QAbstentionGate::new(u32::MAX, 16, 65536).is_some());
+        assert_eq!(QAbstentionGate::new(0, 17, 0), None);
+        assert_eq!(QAbstentionGate::new(0, 0, 65537), None);
+    }
 
     #[test]
     fn log2_is_within_4_of_the_exact_value() {

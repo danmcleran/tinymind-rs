@@ -407,12 +407,16 @@ fn bridged_outputs<Q: QFormat>(
     from_raw: fn(i32) -> Q,
     [zp, qmin, qmax]: [i32; 3],
 ) {
-    let p = build_qvalue_to_affine_int_params::<Q>(0.25, zp, qmin, qmax).unwrap();
+    let p = build_qvalue_to_affine_int_params::<Q>(0.25, zp, qmin, qmax);
+    assert_eq!(p.is_ok(), qmin <= qmax);
     write!(out, " {name}=").unwrap();
     for _ in 0..4 {
         let v = from_raw(rng.range(-32768, 32767));
         let float = qvalue_to_affine(v, 0.25, zp, qmin, qmax);
-        write!(out, "{},{float};", qvalue_to_affine_int(v, &p)).unwrap();
+        match p {
+            Ok(p) => write!(out, "{},{float};", qvalue_to_affine_int(v, &p)).unwrap(),
+            Err(_) => write!(out, "refused,{float};").unwrap(),
+        }
     }
 }
 
@@ -423,17 +427,18 @@ fn output_bounds(rng: &mut Rng, cases: usize, out: &mut String) {
         for (name, r) in [
             (
                 "requantizer",
-                build_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax).unwrap(),
+                build_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax),
             ),
-            (
-                "rescaler",
-                build_rescaler(0.5, 0.75, zp, qmin, qmax).unwrap(),
-            ),
+            ("rescaler", build_rescaler(0.5, 0.75, zp, qmin, qmax)),
             (
                 "mul",
-                build_mul_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax).unwrap(),
+                build_mul_requantizer(0.5, 0.25, 0.75, zp, qmin, qmax),
             ),
         ] {
+            let Ok(r) = r else {
+                write!(out, " {name}=refused").unwrap();
+                continue;
+            };
             write!(
                 out,
                 " {name}={},{},{},{},{}",

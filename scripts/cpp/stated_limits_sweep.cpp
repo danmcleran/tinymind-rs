@@ -422,8 +422,13 @@ static int32_t anyBound()
     }
 }
 
-static void printRequantizer(const char* name, const Requantizer<int32_t, int8_t>& r)
+static void printRequantizer(const char* name, const Requantizer<int32_t, int8_t>& r, const bool ordered)
 {
+    if (!ordered)
+    {
+        std::printf(" %s=refused", name); // the Rust builders refuse qmin > qmax
+        return;
+    }
     std::printf(" %s=%d,%d,%d,%d,%d", name, r.multiplier, r.shift, r.zero_point, r.qmin, r.qmax);
 }
 
@@ -435,7 +440,15 @@ static void bridgedOutputs(const char* name, const int32_t zp, const int32_t qmi
     for (int i = 0; i < 4; ++i)
     {
         const Q v(static_cast<typename Q::FullWidthValueType>(range(-32768, 32767)));
-        std::printf("%d,%d;", qValueToAffineInt<Q, int8_t>(v, p), qValueToAffine<Q, int8_t>(v, 0.25f, zp, qmin, qmax));
+        const int32_t real = qValueToAffine<Q, int8_t>(v, 0.25f, zp, qmin, qmax);
+        if (qmin <= qmax)
+        {
+            std::printf("%d,%d;", qValueToAffineInt<Q, int8_t>(v, p), real);
+        }
+        else
+        {
+            std::printf("refused,%d;", real);
+        }
     }
 }
 
@@ -447,9 +460,9 @@ static void outputBounds(const int cases)
         const int32_t qmin = anyBound();
         const int32_t qmax = anyBound();
         std::printf("bounds %d in=%d,%d,%d", c, zp, qmin, qmax);
-        printRequantizer("requantizer", buildRequantizer<int8_t>(0.5f, 0.25f, 0.75f, zp, qmin, qmax));
-        printRequantizer("rescaler", buildRescaler<int8_t>(0.5f, 0.75f, zp, qmin, qmax));
-        printRequantizer("mul", buildQMulRequantizer<int8_t>(0.5f, 0.25f, 0.75f, zp, qmin, qmax));
+        printRequantizer("requantizer", buildRequantizer<int8_t>(0.5f, 0.25f, 0.75f, zp, qmin, qmax), qmin <= qmax);
+        printRequantizer("rescaler", buildRescaler<int8_t>(0.5f, 0.75f, zp, qmin, qmax), qmin <= qmax);
+        printRequantizer("mul", buildQMulRequantizer<int8_t>(0.5f, 0.25f, 0.75f, zp, qmin, qmax), qmin <= qmax);
         std::printf(" quantize=");
         for (int i = 0; i < 4; ++i)
         {

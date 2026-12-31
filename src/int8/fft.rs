@@ -577,8 +577,8 @@ mod tests {
     }
 
     /// tinymind (C++)'s `qfft_inverse_saturates_on_the_right_side`: `imag[0]`
-    /// is the sum of the bins, 40000 or -40000 here, and used to come out as
-    /// -32768 for the first.
+    /// is the sum of the bins, 40000 or -40000 here, which
+    /// must not come out as -32768 for the first.
     #[test]
     fn inverse_saturates_on_the_right_side() {
         let (cos, sin) = ([32767, 23170, 0, -23170], [0, -23170, -32767, -23170]);

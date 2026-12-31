@@ -206,8 +206,7 @@ pub fn run(out_dir: &Path, data_dir: &Path, stdout: &mut dyn Write) -> io::Resul
     let (mut float_correct, mut int8_correct, mut agree) = (0, 0, 0);
     let mut furthest = 0.0f32;
     for image in &test {
-        float.feed_forward(&image.pixels);
-        let y = float.learned_values();
+        let y = float.feed_forward(&image.pixels);
         let q = int8.forward(&image.pixels);
         let real = q.map(|q| dequantize(q, int8.output_grid.0, int8.output_grid.1));
         let (float_read, int8_read) = (largest(&y), largest(&q));

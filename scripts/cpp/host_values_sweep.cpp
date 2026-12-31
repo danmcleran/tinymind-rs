@@ -175,12 +175,19 @@ static void edges()
     for (int i = 0; i < 12; ++i)
     {
         const float x = kSpecial[i];
-        std::printf("edge %d quantize %d affine %d q8.8 %d q16.16 %d epsilon %d\n", i,
+        std::printf("edge %d quantize %d affine %d q8.8 %d q16.16 %d epsilon ", i,
                     static_cast<int>(quantize<int8_t>(x, 0.1f, 7, -128, 127)),
                     static_cast<int>(affineQuantize<int8_t>(x, 0.1f, 7, -128, 127)),
                     static_cast<int>(floatToQValue<QValue<8, 8, true> >(x).getValue()),
-                    static_cast<int>(floatToQValue<QValue<16, 16, true> >(x).getValue()),
-                    quantizeLayerNormEpsilon(1.0f, x));
+                    static_cast<int>(floatToQValue<QValue<16, 16, true> >(x).getValue()));
+        if (isUsableScale(x))
+        {
+            std::printf("%d\n", quantizeLayerNormEpsilon(1.0f, x));
+        }
+        else
+        {
+            std::printf("refused\n"); // by the Rust, as a scale
+        }
     }
     std::printf("edge dequantize %08x %08x %08x %08x\n", bits(dequantize<int8_t>(127, 1.0f, INT32_MIN)),
                 bits(dequantize<int8_t>(-128, 1.0f, INT32_MAX)), bits(affineDequantize<int8_t>(127, 1.0f, INT32_MIN)),
@@ -331,11 +338,20 @@ static void layers()
         int16_t gamma[8];
         int32_t beta[8];
         quantizeLayerNormGamma(real, 8, gamma);
-        quantizeLayerNormBeta(real, 8, scale, beta);
         for (int k = 0; k < 8; ++k)
         {
             h.addI(gamma[k]);
-            h.addI(beta[k]);
+        }
+        if (quantizeLayerNormBeta(real, 8, scale, beta))
+        {
+            for (int k = 0; k < 8; ++k)
+            {
+                h.addI(beta[k]);
+            }
+        }
+        else
+        {
+            h.refuse();
         }
         int32_t m = 0;
         int32_t s = 0;
@@ -348,7 +364,15 @@ static void layers()
         {
             h.refuse();
         }
-        h.addI(quantizeLayerNormEpsilon(epsilon, scale));
+        // The Rust refuses here what the C++ turns into some epsilon.
+        if (isUsableScale(scale) && std::isfinite(epsilon))
+        {
+            h.addI(quantizeLayerNormEpsilon(epsilon, scale));
+        }
+        else
+        {
+            h.refuse();
+        }
     }
     print("layer_norm", h);
 

@@ -150,8 +150,36 @@ fn errors_name_the_argument() {
     };
     assert_eq!(range(f32::NAN, 1.0, 127), "fmin");
     assert_eq!(range(0.0, f32::INFINITY, 127), "fmax");
-    assert_eq!(range(0.0, 1.0, -129), "qmax");
+    assert_eq!(range(0.0, 1.0, -129), "qmin");
     assert_eq!(range(-f32::MAX, f32::MAX, 127), "the range's scale");
+
+    // Every builder that takes an output range refuses `qmin > qmax`, and takes an equal one.
+    let swapped = |qmin, qmax| {
+        let (low, high) = (i32::from(qmin), i32::from(qmax));
+        [
+            build_requantizer(0.5, 0.5, 0.5, 0, low, high).err(),
+            build_rescaler(0.5, 0.5, 0, low, high).err(),
+            build_mul_requantizer(0.5, 0.5, 0.5, 0, low, high).err(),
+            build_add(good, good, good, low, high).err(),
+            build_qvalue_to_affine_int_params::<crate::Q8_8>(0.5, 0, low, high).err(),
+            wide::build_requantizer(0.5, 0.5, 0.5, 0, qmin, qmax).err(),
+            wide::build_add((0.5, 0), (0.5, 0), (0.5, 0), qmin, qmax).err(),
+        ]
+    };
+    assert_eq!(swapped(5, 5), [None; 7]);
+    for (builder, error) in swapped(6, 5).into_iter().enumerate() {
+        let expected = CalibrationError::new("qmin", 6.0, "at most qmax");
+        assert_eq!(error, Some(expected), "builder {builder}");
+    }
+
+    let mut out = [7; 1];
+    let mut beta = |beta, scale| quantize_layer_norm_beta(&[beta], scale, &mut out);
+    assert_eq!(beta(f32::NAN, 0.5).unwrap_err().argument(), "beta");
+    assert_eq!(beta(1.0, 0.0).unwrap_err().argument(), "output_scale");
+    assert_eq!(out, [7]);
+    let epsilon = |epsilon, scale| quantize_layer_norm_epsilon(epsilon, scale).unwrap_err();
+    assert_eq!(epsilon(f32::INFINITY, 0.5).argument(), "epsilon");
+    assert_eq!(epsilon(1e-5, -0.5).argument(), "input_scale");
 }
 
 /// The int8 layer against the real one, over inputs of the whole range: the largest

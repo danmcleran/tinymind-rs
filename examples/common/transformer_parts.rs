@@ -300,7 +300,7 @@ impl<const E: usize> LayerNormTables<E> {
             beta: [0; E],
         };
         quantize_layer_norm_gamma(gamma, &mut t.gamma);
-        quantize_layer_norm_beta(beta, output_scale, &mut t.beta);
+        quantize_layer_norm_beta(beta, output_scale, &mut t.beta).unwrap();
         t
     }
 
@@ -310,7 +310,7 @@ impl<const E: usize> LayerNormTables<E> {
         QLayerNorm1D {
             gamma: &self.gamma,
             beta: &self.beta,
-            epsilon_q: quantize_layer_norm_epsilon(LN_EPS, input_scale),
+            epsilon_q: quantize_layer_norm_epsilon(LN_EPS, input_scale).unwrap(),
             output_multiplier,
             output_shift,
             output_zero_point: out.1 as i8,

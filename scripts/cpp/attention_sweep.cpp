@@ -266,9 +266,13 @@ static void linear()
         a.v_zero_point = c.v_zp;
         a.kv_zero_point = i8(-30, 30);
         a.q_requantizer = requantizer(projAcc(E), c.q_zp, c.q_zp, 127, wild);
+        a.q_zero_point = a.q_requantizer.zero_point;
         a.k_requantizer = requantizer(projAcc(E), c.k_zp, c.k_zp, 127, wild);
+        a.k_zero_point = a.k_requantizer.zero_point;
         a.v_requantizer = requantizer(projAcc(E), c.v_zp, -128, 127, wild);
+        a.v_zero_point = a.v_requantizer.zero_point;
         a.kv_requantizer = requantizer(prodAcc(S), a.kv_zero_point, -128, 127, wild);
+        a.kv_zero_point = a.kv_requantizer.zero_point;
         a.output_requantizer = requantizer(prodAcc(P), i8(-30, 30), -128, 127, wild);
         int8_t input[S * E];
         fillInput(input, S * E);
@@ -309,8 +313,11 @@ static void softmax()
         a.v_zero_point = c.v_zp;
         a.attn_zero_point = (wild || zeroTable) ? i8(-128, 127) : static_cast<int8_t>(-128);
         a.q_requantizer = requantizer(projAcc(E), c.q_zp, -128, 127, wild);
+        a.q_zero_point = a.q_requantizer.zero_point;
         a.k_requantizer = requantizer(projAcc(E), c.k_zp, -128, 127, wild);
+        a.k_zero_point = a.k_requantizer.zero_point;
         a.v_requantizer = requantizer(projAcc(E), c.v_zp, -128, 127, wild);
+        a.v_zero_point = a.v_requantizer.zero_point;
         a.score_requantizer = requantizer(prodAcc(P), i8(-30, 30), -128, 127, wild);
         // Full ranges, so wild scores reach both rails (a lookup 255 apart).
         a.q_requantizer.qmin = -128;
@@ -367,9 +374,13 @@ static void causalLinear()
         a.v_zero_point = c.v_zp;
         a.kv_zero_point = i8(-30, 30);
         a.q_requantizer = requantizer(projAcc(E), c.q_zp, c.q_zp, 127, wild);
+        a.q_zero_point = a.q_requantizer.zero_point;
         a.k_requantizer = requantizer(projAcc(E), c.k_zp, c.k_zp, 127, wild);
+        a.k_zero_point = a.k_requantizer.zero_point;
         a.v_requantizer = requantizer(projAcc(E), c.v_zp, -128, 127, wild);
+        a.v_zero_point = a.v_requantizer.zero_point;
         a.kv_requantizer = requantizer(prodAcc(S), a.kv_zero_point, -128, 127, wild);
+        a.kv_zero_point = a.kv_requantizer.zero_point;
         a.output_requantizer = requantizer(prodAcc(P), i8(-30, 30), -128, 127, wild);
         int8_t input[(S + EXTRA) * E];
         fillInput(input, (S + EXTRA) * E);
@@ -440,8 +451,11 @@ static void causalSoftmax()
         a.v_zero_point = c.v_zp;
         a.attn_zero_point = (wild || zeroTable) ? i8(-128, 127) : static_cast<int8_t>(-128);
         a.q_requantizer = requantizer(projAcc(E), c.q_zp, -128, 127, wild);
+        a.q_zero_point = a.q_requantizer.zero_point;
         a.k_requantizer = requantizer(projAcc(E), c.k_zp, -128, 127, wild);
+        a.k_zero_point = a.k_requantizer.zero_point;
         a.v_requantizer = requantizer(projAcc(E), c.v_zp, -128, 127, wild);
+        a.v_zero_point = a.v_requantizer.zero_point;
         a.score_requantizer = requantizer(prodAcc(P), i8(-30, 30), -128, 127, wild);
         // Full ranges, so wild scores reach both rails (a lookup 255 apart).
         a.q_requantizer.qmin = -128;
@@ -541,9 +555,13 @@ static void mha()
             a.v_zero_point = c[hd].v_zp;
             a.kv_zero_point = i8(-30, 30);
             a.q_requantizer = requantizer(projAcc(E), c[hd].q_zp, c[hd].q_zp, 127, wild);
+            a.q_zero_point = a.q_requantizer.zero_point;
             a.k_requantizer = requantizer(projAcc(E), c[hd].k_zp, c[hd].k_zp, 127, wild);
+            a.k_zero_point = a.k_requantizer.zero_point;
             a.v_requantizer = requantizer(projAcc(E), c[hd].v_zp, -128, 127, wild);
+            a.v_zero_point = a.v_requantizer.zero_point;
             a.kv_requantizer = requantizer(prodAcc(S), a.kv_zero_point, -128, 127, wild);
+            a.kv_zero_point = a.kv_requantizer.zero_point;
             a.output_requantizer = requantizer(prodAcc(D), i8(-30, 30), -128, 127, wild);
         }
         int8_t input[S * E];
@@ -619,9 +637,13 @@ static void crossLinear()
         a.v_zero_point = c.v_zp;
         a.kv_zero_point = i8(-30, 30);
         a.q_requantizer = requantizer(projAcc(E), c.q_zp, c.q_zp, 127, wild);
+        a.q_zero_point = a.q_requantizer.zero_point;
         a.k_requantizer = requantizer(projAcc(E), c.k_zp, c.k_zp, 127, wild);
+        a.k_zero_point = a.k_requantizer.zero_point;
         a.v_requantizer = requantizer(projAcc(E), c.v_zp, -128, 127, wild);
+        a.v_zero_point = a.v_requantizer.zero_point;
         a.kv_requantizer = requantizer(prodAcc(ENC), a.kv_zero_point, -128, 127, wild);
+        a.kv_zero_point = a.kv_requantizer.zero_point;
         a.output_requantizer = requantizer(prodAcc(P), i8(-30, 30), -128, 127, wild);
         int8_t dec[(DEC + 1) * E];
         int8_t memory[ENC * E];
@@ -673,8 +695,11 @@ static void crossSoftmax()
         a.v_zero_point = c.v_zp;
         a.attn_zero_point = (wild || zeroTable) ? i8(-128, 127) : static_cast<int8_t>(-128);
         a.q_requantizer = requantizer(projAcc(E), c.q_zp, -128, 127, wild);
+        a.q_zero_point = a.q_requantizer.zero_point;
         a.k_requantizer = requantizer(projAcc(E), c.k_zp, -128, 127, wild);
+        a.k_zero_point = a.k_requantizer.zero_point;
         a.v_requantizer = requantizer(projAcc(E), c.v_zp, -128, 127, wild);
+        a.v_zero_point = a.v_requantizer.zero_point;
         a.score_requantizer = requantizer(prodAcc(P), i8(-30, 30), -128, 127, wild);
         a.q_requantizer.qmin = -128;
         a.q_requantizer.qmax = 127;
@@ -736,12 +761,12 @@ static void crossSoftmax()
     }
 }
 
-static Rq fixedRequantizer(int32_t shift, int8_t qmin, int8_t qmax)
+static Rq fixedRequantizer(int32_t shift, int8_t zeroPoint, int8_t qmin, int8_t qmax)
 {
     Rq r;
     r.multiplier = 0x7FFFFFFF;
     r.shift = shift;
-    r.zero_point = 0;
+    r.zero_point = zeroPoint;
     r.qmin = qmin;
     r.qmax = qmax;
     return r;
@@ -761,11 +786,11 @@ static void causalLong(bool up)
     a.k_zero_point = -128;
     a.v_zero_point = low;
     a.kv_zero_point = 0;
-    a.q_requantizer = fixedRequantizer(0, 1, 1);
-    a.k_requantizer = fixedRequantizer(0, 127, 127);
-    a.v_requantizer = fixedRequantizer(0, high, high);
-    a.kv_requantizer = fixedRequantizer(24, -128, 127);
-    a.output_requantizer = fixedRequantizer(0, -128, 127);
+    a.q_requantizer = fixedRequantizer(0, a.q_zero_point, 1, 1);
+    a.k_requantizer = fixedRequantizer(0, a.k_zero_point, 127, 127);
+    a.v_requantizer = fixedRequantizer(0, a.v_zero_point, high, high);
+    a.kv_requantizer = fixedRequantizer(24, a.kv_zero_point, -128, 127);
+    a.output_requantizer = fixedRequantizer(0, 0, -128, 127);
     Att::KVState state;
     state.reset();
     const int8_t x = 0;
@@ -777,7 +802,7 @@ static void causalLong(bool up)
         {
             // The last two tokens move the sum back from the end.
             a.v_zero_point = high;
-            a.v_requantizer = fixedRequantizer(0, low, low);
+            a.v_requantizer = fixedRequantizer(0, a.v_zero_point, low, low);
         }
         a.step(&x, state, &q, &k, &v, &kv, &y);
         h.bytes(&y, 1);

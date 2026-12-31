@@ -374,7 +374,7 @@ fn layer_norm<const R: usize, const F: usize>(r: &mut Reader, d: &mut Digest) {
     let mut gamma = [0i16; F];
     let mut beta = [0i32; F];
     quantize_layer_norm_gamma(&gamma_real, &mut gamma);
-    quantize_layer_norm_beta(&beta_real, output_scale, &mut beta);
+    quantize_layer_norm_beta(&beta_real, output_scale, &mut beta).unwrap();
     let (output_multiplier, output_shift) = build_layer_norm_output_params(output_scale).unwrap();
     let ln = QLayerNorm1D::<'_, R, F> {
         gamma: &gamma,
@@ -483,9 +483,6 @@ fn attention_softmax<const S: usize, const E: usize, const P: usize>(
         weights: &weights,
         biases: with_bias.then_some(&biases),
         input_zero_point,
-        q_zero_point,
-        k_zero_point,
-        v_zero_point,
         attn_zero_point: -128,
         q_requantizer,
         k_requantizer,
@@ -569,10 +566,6 @@ fn mha<const S: usize, const E: usize, const D: usize, const NH: usize, const TO
                 weights: &weights[h],
                 biases: with_bias.then_some(&biases[h]),
                 input_zero_point: zp[0],
-                q_zero_point: zp[1],
-                k_zero_point: zp[2],
-                v_zero_point: zp[3],
-                kv_zero_point: zp[4],
                 q_requantizer: rq[0],
                 k_requantizer: rq[1],
                 v_requantizer: rq[2],

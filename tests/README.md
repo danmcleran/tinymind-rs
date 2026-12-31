@@ -69,7 +69,8 @@ Each suite runs an example and compares what it writes, stdout included, with th
 - `tests/gbdt_golden.rs` checks the GBDT example's three outputs against
   `tests/golden/gbdt/`, and `tests/tree_sweep.rs` checks the trees against
   tinymind (C++)'s `QDecisionTree` and `QGBDT` over 72 random ensembles (int8, uint8
-  and int16 thresholds, ties, inputs on the thresholds).
+  and int16 thresholds, ties, inputs on the thresholds, with and without base
+  scores).
   `tests/imported_trees_golden.rs` checks the imported-trees example against
   the tinymind (C++) runtime running the same models, imported with the
   tinymind (C++) importer. `scripts/compare-with-cpp.sh` and
@@ -178,7 +179,9 @@ Each suite runs an example and compares what it writes, stdout included, with th
   C++ example runs it (in unsigned Q16.16; the port's signed Q16.16 gives the
   same bits there) and 60 random environments in Q16.16 and Q8.8 with negative
   rewards, states with zero, one, two or more valid actions, and learning
-  rates, discount factors and exploration rates the setters must reject.
+  rates, discount factors and exploration rates the setters must reject. Rates
+  and discounts of exactly 1 occur, and updates of states other than the
+  learner's own, one of them invalid.
 
 ## Int8 layers
 
@@ -267,7 +270,7 @@ Each suite runs an example and compares what it writes, stdout included, with th
 
 - `tests/bridge_sweep.rs` checks batch normalization and the bridges
   against tinymind (C++)'s `QBatchNorm2D`, `QBatchNorm1D` and `qbridge.hpp`:
-  28 batch norms (seven shapes, four trials each) (calibrated, random, narrow or inverted
+  28 batch norms (seven shapes, four trials each; calibrated, random, narrow or inverted
   ranges, saturating rescales), `buildQBatchNormChannelParams` on 60 random
   channels and `foldBatchNorm` on six filter banks; for six Q formats (Q8.8,
   Q16.16, Q1.15, Q24.8, Q8.8 rounding up, saturating Q16.16) both integer
