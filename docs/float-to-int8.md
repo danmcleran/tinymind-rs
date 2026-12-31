@@ -16,7 +16,7 @@ cargo run --release --features std --example float_to_int8 -- output
 
 The task is to read handwritten digits from 8x8 images. The [source](https://github.com/danmcleran/tinymind-rs/blob/master/examples/float_to_int8.rs) is one file, with a function for each step.
 
-**Which version.** `build_dense` needs version 0.9.0 or later, and the `std` feature on the host: `tinymind = { version = "0.9.0", features = ["std"] }`. The module that comes out needs the same version on the device: leave `features` out there.
+**Which version.** The code on this page needs version 0.10.0, which is not released yet, and the `std` feature on the host: `tinymind = { version = "0.10.0", features = ["std"] }`. The module that comes out needs the same version on the device: leave `features` out there. For version 0.9, follow [the page as it was then](https://github.com/danmcleran/tinymind-rs/blob/v0.9.1/docs/float-to-int8.md).
 
 ## 1. Train
 
@@ -26,7 +26,7 @@ A `NeuralNetwork` with 64 inputs, 32 ReLU neurons and 10 linear outputs sees 80,
 
 An int8 tensor stores a real value `x` as `x / scale + zero_point`, rounded. Two things are needed for that:
 
-**The range of every tensor.** Run the trained network on typical inputs, here the training images, and let a `RangeObserver` for the input, for the hidden layer and for the output see every value. `affine_params_asymmetric` turns each range into a scale and a zero point:
+**The range of every tensor.** Run the trained network on typical inputs, here the training images, and let a `RangeObserver` for the input, for the hidden layer and for the output see every value. `affine_params_asymmetric` turns each range into a `Quantization`, a scale with its zero point:
 
 ```rust
 let (mut input, mut hidden, mut output) = (
@@ -40,7 +40,7 @@ for image in images {
     hidden.observe_all(&network.layers().0.outputs());
     output.observe_all(&network.layers().1.outputs());
 }
-let grid = |r: &RangeObserver| affine_params_asymmetric(r.min_value, r.max_value, -128, 127);
+let grid = |r: &RangeObserver| affine_params_asymmetric(r.min_value, r.max_value, -128..=127);
 let (input, hidden, output) = (grid(&input)?, grid(&hidden)?, grid(&output)?);
 ```
 
@@ -51,13 +51,13 @@ A range that is too narrow cuts large values off, and one that is too wide waste
 ```rust
 let (first, second) = network.layers();
 let (weights, biases) = (first.weights(), first.bias_weights());
-// A ReLU gives nothing below zero, which is `hidden.1` on the output's grid.
-let hidden_layer = build_dense(&weights, &biases, input, hidden, hidden.1, 127)?;
+// A ReLU gives nothing below zero, which is the zero point of its grid.
+let hidden_layer = build_dense(&weights, &biases, input, hidden, hidden.zero_point..=127)?;
 let (weights, biases) = (second.weights(), second.bias_weights());
-let output_layer = build_dense(&weights, &biases, hidden, output, -128, 127)?;
+let output_layer = build_dense(&weights, &biases, hidden, output, -128..=127)?;
 ```
 
-The last two numbers limit the output. For a ReLU the lower one is the output's zero point: nothing below zero gets through. A linear layer has -128 and 127. 
+The range at the end limits the output. For a ReLU it starts at the output's zero point: nothing below zero gets through. A linear layer has `-128..=127`. 
 **A tanh or sigmoid layer** becomes two steps:
 
 1. A linear layer that gives the sums, built as above. The range to observe is that of the sums, which `Dense::pre_activations` returns.

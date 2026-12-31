@@ -24,14 +24,14 @@ use tinymind::int8::{
     QAdd, QAttention1D, QAttentionScratch, QCausalAttention1D, QCausalAttentionSoftmax1D,
     QCausalSoftmaxScratch, QCrossAttention1D, QCrossAttentionScratch, QCrossAttentionSoftmax1D,
     QCrossSoftmaxScratch, QDense, QEmbedding, QLayerNorm1D, QLinearKvState, QPositionalEncoding1D,
-    QSoftmaxKvCache, Requantizer, SOFTMAX_EXP_LUT_SIZE, qrelu,
+    QSoftmaxKvCache, Quantization, Requantizer, SOFTMAX_EXP_LUT_SIZE, qrelu,
 };
 
 #[path = "transformer_parts.rs"]
 mod parts;
 
 use parts::{
-    AttentionWeights, DenseWeights, Grid, LN_EPS, LayerNormTables, add, dense, grid, kv_matrix,
+    AttentionWeights, DenseWeights, LN_EPS, LayerNormTables, add, dense, grid, kv_matrix,
     layer_norm, linear_attention, max_abs_diff, projections, quantize_all, query_kv, range_line,
     relu, rows, softmax_rows, wave,
 };
@@ -325,22 +325,22 @@ impl Ffn<'_> {
     fn new<'a>(
         w1: &'a DenseWeights<E, F>,
         w2: &'a DenseWeights<F, E>,
-        input: Grid,
-        mid: Grid,
-        out: Grid,
+        input: Quantization,
+        mid: Quantization,
+        out: Quantization,
     ) -> Result<Ffn<'a>, CalibrationError> {
         Ok(Ffn {
             ff1: QDense {
                 weights: &w1.weights,
                 biases: Some(&ZERO_F),
-                input_zero_point: input.1 as i8,
-                requantizer: build_requantizer(input.0, w1.scale, mid.0, mid.1, mid.1, 127)?,
+                input_zero_point: input.zero_point as i8,
+                requantizer: build_requantizer(input.scale, w1.scale, mid, mid.zero_point..=127)?,
             },
             ff2: QDense {
                 weights: &w2.weights,
                 biases: Some(&ZERO_E),
-                input_zero_point: mid.1 as i8,
-                requantizer: build_requantizer(mid.0, w2.scale, out.0, out.1, -128, 127)?,
+                input_zero_point: mid.zero_point as i8,
+                requantizer: build_requantizer(mid.scale, w2.scale, out, -128..=127)?,
             },
         })
     }
@@ -367,8 +367,9 @@ static ZERO_E: [i32; E] = [0; E];
 
 /// The softmax attention's score requantizer: `(s_q s_k / s_score) /
 /// sqrt(E)` (computed in `f64` as the C++).
-fn score_requantizer(q: Grid, k: Grid, score: Grid) -> Requantizer {
-    let ratio = (f64::from(q.0) * f64::from(k.0)) / f64::from(score.0) * attention_inv_sqrt(E);
+fn score_requantizer(q: Quantization, k: Quantization, score: Quantization) -> Requantizer {
+    let ratio =
+        (f64::from(q.scale) * f64::from(k.scale)) / f64::from(score.scale) * attention_inv_sqrt(E);
     let (multiplier, shift) = quantize_multiplier(ratio);
     Requantizer {
         multiplier,
@@ -533,7 +534,7 @@ pub fn run(
     }
 
     let relu_grid =
-        |ob: &RangeObserver| affine_params_asymmetric(0.0, ob.max_value, -128, 127).unwrap();
+        |ob: &RangeObserver| affine_params_asymmetric(0.0, ob.max_value, -128..=127).unwrap();
     // The linear attention's Q' and K' follow a ReLU; the softmax's do not.
     let attn_grid = |ob: &RangeObserver| if linear { relu_grid(ob) } else { grid(ob) };
     let (p_emb, p_pe, p_pd, p_xe, p_xd) = (
@@ -584,11 +585,11 @@ pub fn run(
     let q_pos_dec: [[i8; E]; SDEC] = rows(&quantize_all(&pos_dec, p_pd));
     let qpe = QPositionalEncoding1D {
         table: &q_pos_enc,
-        adder: build_add(p_emb, p_pe, p_xe, -128, 127)?,
+        adder: build_add(p_emb, p_pe, p_xe, -128..=127)?,
     };
     let qpd = QPositionalEncoding1D {
         table: &q_pos_dec,
-        adder: build_add(p_emb, p_pd, p_xd, -128, 127)?,
+        adder: build_add(p_emb, p_pd, p_xd, -128..=127)?,
     };
 
     let e_attn = AttentionWeights::<E>::new(&w.e_attn);
@@ -603,7 +604,11 @@ pub fn run(
     } else {
         attention_biases(
             &w.d_self_b,
-            [p_dln1.0 * ds_q, p_dln1.0 * ds_k, p_dln1.0 * ds_v],
+            [
+                p_dln1.scale * ds_q,
+                p_dln1.scale * ds_k,
+                p_dln1.scale * ds_v,
+            ],
         )
     };
     let d_cross_b = if linear {
@@ -611,78 +616,74 @@ pub fn run(
     } else {
         attention_biases(
             &w.d_cross_b,
-            [p_dln2.0 * dc_q, p_mem.0 * dc_k, p_mem.0 * dc_v],
+            [p_dln2.scale * dc_q, p_mem.scale * dc_k, p_mem.scale * dc_v],
         )
     };
-    let lut = |g: Grid| -> [i32; SOFTMAX_EXP_LUT_SIZE] {
+    let lut = |g: Quantization| -> [i32; SOFTMAX_EXP_LUT_SIZE] {
         if linear {
             [0; SOFTMAX_EXP_LUT_SIZE]
         } else {
-            build_softmax_exp_lut(g.0).unwrap()
+            build_softmax_exp_lut(g.scale).unwrap()
         }
     };
     let (self_lut, cross_lut) = (lut(p_ds4), lut(p_dc4));
 
-    let ln = |p_out: Grid| LayerNormTables::<E>::new(&w.gamma, &w.zeros[..E], p_out.0);
+    let ln = |p_out: Quantization| LayerNormTables::<E>::new(&w.gamma, &w.zeros[..E], p_out.scale);
     let (t_eln1, t_eln2) = (ln(p_eln1), ln(p_eln2));
     let (t_dln1, t_dln2, t_dln3) = (ln(p_dln1), ln(p_dln2), ln(p_dln3));
-    let q_eln1: QLayerNorm1D<SENC, E> = t_eln1.layer(p_xe.0, p_eln1);
-    let q_eln2: QLayerNorm1D<SENC, E> = t_eln2.layer(p_eskip.0, p_eln2);
-    let q_dln1: QLayerNorm1D<SDEC, E> = t_dln1.layer(p_xd.0, p_dln1);
-    let q_dln2: QLayerNorm1D<SDEC, E> = t_dln2.layer(p_dskip1.0, p_dln2);
-    let q_dln3: QLayerNorm1D<SDEC, E> = t_dln3.layer(p_dskip2.0, p_dln3);
+    let q_eln1: QLayerNorm1D<SENC, E> = t_eln1.layer(p_xe.scale, p_eln1);
+    let q_eln2: QLayerNorm1D<SENC, E> = t_eln2.layer(p_eskip.scale, p_eln2);
+    let q_dln1: QLayerNorm1D<SDEC, E> = t_dln1.layer(p_xd.scale, p_dln1);
+    let q_dln2: QLayerNorm1D<SDEC, E> = t_dln2.layer(p_dskip1.scale, p_dln2);
+    let q_dln3: QLayerNorm1D<SDEC, E> = t_dln3.layer(p_dskip2.scale, p_dln3);
 
     let [e_q, e_k, e_v] = e_attn.scales;
     let q_eattn = QAttention1D::<SENC, E, E> {
         weights: &e_attn.weights,
         biases: Some(&ZERO_ATTN),
-        input_zero_point: p_eln1.1 as i8,
-        q_requantizer: build_requantizer(p_eln1.0, e_q, p_eq.0, p_eq.1, p_eq.1, 127)?,
-        k_requantizer: build_requantizer(p_eln1.0, e_k, p_ek.0, p_ek.1, p_ek.1, 127)?,
-        v_requantizer: build_requantizer(p_eln1.0, e_v, p_ev.0, p_ev.1, -128, 127)?,
-        kv_requantizer: build_requantizer(p_ek.0, p_ev.0, p_ekv.0, p_ekv.1, -128, 127)?,
-        output_requantizer: build_requantizer(p_eq.0, p_ekv.0, p_eatt.0, p_eatt.1, -128, 127)?,
+        input_zero_point: p_eln1.zero_point as i8,
+        q_requantizer: build_requantizer(p_eln1.scale, e_q, p_eq, p_eq.zero_point..=127)?,
+        k_requantizer: build_requantizer(p_eln1.scale, e_k, p_ek, p_ek.zero_point..=127)?,
+        v_requantizer: build_requantizer(p_eln1.scale, e_v, p_ev, -128..=127)?,
+        kv_requantizer: build_requantizer(p_ek.scale, p_ev.scale, p_ekv, -128..=127)?,
+        output_requantizer: build_requantizer(p_eq.scale, p_ekv.scale, p_eatt, -128..=127)?,
     };
     let q_effn = Ffn::new(&e_ff1, &e_ff2, p_eln2, p_eff1, p_eff2)?;
-    let q_eadd1: QAdd = build_add(p_eatt, p_xe, p_eskip, -128, 127)?;
-    let q_eadd2: QAdd = build_add(p_eskip, p_eff2, p_mem, -128, 127)?;
+    let q_eadd1: QAdd = build_add(p_eatt, p_xe, p_eskip, -128..=127)?;
+    let q_eadd2: QAdd = build_add(p_eskip, p_eff2, p_mem, -128..=127)?;
 
     // The linear forms' Q' and K' requantizers clamp at the zero point (a
     // fused ReLU); the softmax forms' use the whole range.
-    let floor = |g: Grid| if linear { g.1 } else { -128 };
+    let floor = |g: Quantization| if linear { g.zero_point } else { -128 };
     let q_dself = if linear {
         SelfAttn::Linear(QCausalAttention1D {
             weights: &d_self.weights,
             biases: Some(&d_self_b),
-            input_zero_point: p_dln1.1 as i8,
-            q_requantizer: build_requantizer(p_dln1.0, ds_q, p_dsq.0, p_dsq.1, floor(p_dsq), 127)?,
-            k_requantizer: build_requantizer(p_dln1.0, ds_k, p_dsk.0, p_dsk.1, floor(p_dsk), 127)?,
-            v_requantizer: build_requantizer(p_dln1.0, ds_v, p_dsv.0, p_dsv.1, -128, 127)?,
-            kv_requantizer: build_requantizer(p_dsk.0, p_dsv.0, p_ds4.0, p_ds4.1, -128, 127)?,
-            output_requantizer: build_requantizer(
-                p_dsq.0, p_ds4.0, p_dself.0, p_dself.1, -128, 127,
-            )?,
+            input_zero_point: p_dln1.zero_point as i8,
+            q_requantizer: build_requantizer(p_dln1.scale, ds_q, p_dsq, floor(p_dsq)..=127)?,
+            k_requantizer: build_requantizer(p_dln1.scale, ds_k, p_dsk, floor(p_dsk)..=127)?,
+            v_requantizer: build_requantizer(p_dln1.scale, ds_v, p_dsv, -128..=127)?,
+            kv_requantizer: build_requantizer(p_dsk.scale, p_dsv.scale, p_ds4, -128..=127)?,
+            output_requantizer: build_requantizer(p_dsq.scale, p_ds4.scale, p_dself, -128..=127)?,
         })
     } else {
         SelfAttn::Softmax(QCausalAttentionSoftmax1D {
             weights: &d_self.weights,
             biases: Some(&d_self_b),
-            input_zero_point: p_dln1.1 as i8,
+            input_zero_point: p_dln1.zero_point as i8,
             attn_zero_point: -128,
-            q_requantizer: build_requantizer(p_dln1.0, ds_q, p_dsq.0, p_dsq.1, -128, 127)?,
-            k_requantizer: build_requantizer(p_dln1.0, ds_k, p_dsk.0, p_dsk.1, -128, 127)?,
-            v_requantizer: build_requantizer(p_dln1.0, ds_v, p_dsv.0, p_dsv.1, -128, 127)?,
+            q_requantizer: build_requantizer(p_dln1.scale, ds_q, p_dsq, -128..=127)?,
+            k_requantizer: build_requantizer(p_dln1.scale, ds_k, p_dsk, -128..=127)?,
+            v_requantizer: build_requantizer(p_dln1.scale, ds_v, p_dsv, -128..=127)?,
             score_requantizer: score_requantizer(p_dsq, p_dsk, p_ds4),
             softmax_exp_lut: &self_lut,
             attn_qmin: -128,
             attn_qmax: 127,
             output_requantizer: build_requantizer(
                 ATTN_PROB_SCALE,
-                p_dsv.0,
-                p_dself.0,
-                p_dself.1,
-                -128,
-                127,
+                p_dsv.scale,
+                p_dself,
+                -128..=127,
             )?,
         })
     };
@@ -690,44 +691,40 @@ pub fn run(
         CrossAttn::Linear(QCrossAttention1D {
             weights: &d_cross.weights,
             biases: Some(&d_cross_b),
-            q_input_zero_point: p_dln2.1 as i8,
-            kv_input_zero_point: p_mem.1 as i8,
-            q_requantizer: build_requantizer(p_dln2.0, dc_q, p_dcq.0, p_dcq.1, floor(p_dcq), 127)?,
-            k_requantizer: build_requantizer(p_mem.0, dc_k, p_dck.0, p_dck.1, floor(p_dck), 127)?,
-            v_requantizer: build_requantizer(p_mem.0, dc_v, p_dcv.0, p_dcv.1, -128, 127)?,
-            kv_requantizer: build_requantizer(p_dck.0, p_dcv.0, p_dc4.0, p_dc4.1, -128, 127)?,
-            output_requantizer: build_requantizer(
-                p_dcq.0, p_dc4.0, p_dcross.0, p_dcross.1, -128, 127,
-            )?,
+            q_input_zero_point: p_dln2.zero_point as i8,
+            kv_input_zero_point: p_mem.zero_point as i8,
+            q_requantizer: build_requantizer(p_dln2.scale, dc_q, p_dcq, floor(p_dcq)..=127)?,
+            k_requantizer: build_requantizer(p_mem.scale, dc_k, p_dck, floor(p_dck)..=127)?,
+            v_requantizer: build_requantizer(p_mem.scale, dc_v, p_dcv, -128..=127)?,
+            kv_requantizer: build_requantizer(p_dck.scale, p_dcv.scale, p_dc4, -128..=127)?,
+            output_requantizer: build_requantizer(p_dcq.scale, p_dc4.scale, p_dcross, -128..=127)?,
         })
     } else {
         CrossAttn::Softmax(QCrossAttentionSoftmax1D {
             weights: &d_cross.weights,
             biases: Some(&d_cross_b),
-            q_input_zero_point: p_dln2.1 as i8,
-            kv_input_zero_point: p_mem.1 as i8,
+            q_input_zero_point: p_dln2.zero_point as i8,
+            kv_input_zero_point: p_mem.zero_point as i8,
             attn_zero_point: -128,
-            q_requantizer: build_requantizer(p_dln2.0, dc_q, p_dcq.0, p_dcq.1, -128, 127)?,
-            k_requantizer: build_requantizer(p_mem.0, dc_k, p_dck.0, p_dck.1, -128, 127)?,
-            v_requantizer: build_requantizer(p_mem.0, dc_v, p_dcv.0, p_dcv.1, -128, 127)?,
+            q_requantizer: build_requantizer(p_dln2.scale, dc_q, p_dcq, -128..=127)?,
+            k_requantizer: build_requantizer(p_mem.scale, dc_k, p_dck, -128..=127)?,
+            v_requantizer: build_requantizer(p_mem.scale, dc_v, p_dcv, -128..=127)?,
             score_requantizer: score_requantizer(p_dcq, p_dck, p_dc4),
             softmax_exp_lut: &cross_lut,
             attn_qmin: -128,
             attn_qmax: 127,
             output_requantizer: build_requantizer(
                 ATTN_PROB_SCALE,
-                p_dcv.0,
-                p_dcross.0,
-                p_dcross.1,
-                -128,
-                127,
+                p_dcv.scale,
+                p_dcross,
+                -128..=127,
             )?,
         })
     };
     let q_dffn = Ffn::new(&d_ff1, &d_ff2, p_dln3, p_dff1, p_dff2)?;
-    let q_dadd1 = build_add(p_dself, p_xd, p_dskip1, -128, 127)?;
-    let q_dadd2 = build_add(p_dcross, p_dskip1, p_dskip2, -128, 127)?;
-    let q_dadd3 = build_add(p_dskip2, p_dff2, p_dout, -128, 127)?;
+    let q_dadd1 = build_add(p_dself, p_xd, p_dskip1, -128..=127)?;
+    let q_dadd2 = build_add(p_dcross, p_dskip1, p_dskip2, -128..=127)?;
+    let q_dadd3 = build_add(p_dskip2, p_dff2, p_dout, -128..=127)?;
 
     let mut worst_err = 0.0f32;
     let mut mismatches = 0usize;
@@ -780,10 +777,7 @@ pub fn run(
         q_dadd3.forward(&q_dskip2, &q_dff2b, &mut q_dout);
 
         let flat = parts::flat(&q_dout);
-        let deq: Vec<f32> = flat
-            .iter()
-            .map(|&q| dequantize(q, p_dout.0, p_dout.1))
-            .collect();
+        let deq: Vec<f32> = flat.iter().map(|&q| dequantize(q, p_dout)).collect();
         let err = max_abs_diff(&deq, &float_out[s]);
         if err > worst_err {
             worst_err = err;
@@ -840,7 +834,7 @@ pub fn run(
         writeln!(
             out,
             "  output range: [{:+.3}, {:+.3}]  scale={:.5} zp={}",
-            o.dout.min_value, o.dout.max_value, p_dout.0, p_dout.1
+            o.dout.min_value, o.dout.max_value, p_dout.scale, p_dout.zero_point
         )?;
         writeln!(
             out,

@@ -404,6 +404,7 @@ pub(crate) mod minmax;
 pub(crate) mod palette;
 pub(crate) mod pool;
 pub(crate) mod prelu;
+mod quantization;
 pub(crate) mod recurrent;
 pub(crate) mod resize;
 pub(crate) mod sequence;
@@ -455,6 +456,7 @@ pub use palette::{
 };
 pub use pool::{QAvgPool2D, QGlobalAvgPool2D, QMaxPool2D};
 pub use prelu::QPRelu;
+pub use quantization::Quantization;
 pub use recurrent::{CellStorage, GruParams, LstmParams, QGruCell, QLstmCell};
 pub use resize::{QResizeBilinear2D, QResizeNearest2D};
 pub use sequence::{QLstmSequence, QSvdf, SvdfState};

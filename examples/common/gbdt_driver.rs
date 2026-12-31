@@ -108,8 +108,8 @@ fn grid(i: usize) -> f32 {
 /// compact golden report) to `out`. Returns whether the agreement check passed.
 pub fn run(out_dir: &Path, golden: bool, out: &mut dyn Write) -> io::Result<bool> {
     // Shared feature grid over [-1, 1].
-    let (scale, zp) = affine_params_asymmetric(-1.0, 1.0, -128, 127)?;
-    let q = |v: f32| quantize(v, scale, zp, -128, 127);
+    let feature_grid = affine_params_asymmetric(-1.0, 1.0, -128..=127)?;
+    let q = |v: f32| quantize(v, feature_grid, -128..=127);
 
     // Quantize the thresholds onto the feature grid.
     let qnodes: [QTreeNode<i8>; POOL] = core::array::from_fn(|i| {
@@ -189,8 +189,9 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut dyn Write) -> io::Result<bool
     )?;
     writeln!(
         out,
-        "  feature grid: scale={:.5} zp={zp}   pool={POOL} nodes",
-        f64::from(scale)
+        "  feature grid: scale={:.5} zp={}   pool={POOL} nodes",
+        f64::from(feature_grid.scale),
+        feature_grid.zero_point
     )?;
     let percent = 100.0 * agree as f64 / total as f64;
     writeln!(

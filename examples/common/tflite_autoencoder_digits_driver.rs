@@ -14,7 +14,7 @@ use tinymind::int8::calibration::{
     CalibrationError, build_diag_gaussian_anomaly, build_gaussian_anomaly,
 };
 use tinymind::int8::uncertainty::{QAbstentionGate, QScoreHistogram};
-use tinymind::int8::{QDiagGaussianAnomaly, QGaussianAnomaly};
+use tinymind::int8::{QDiagGaussianAnomaly, QGaussianAnomaly, Quantization};
 
 #[path = "cppfmt.rs"]
 mod cppfmt;
@@ -214,16 +214,14 @@ impl Baselines {
             &mu,
             &variance,
             &[1.0],
-            model::INPUT_SCALE,
-            zero_point,
+            Quantization::new(model::INPUT_SCALE, zero_point),
             0.25,
         )?;
         let (whitening, offset, shift, full_bias) = build_gaussian_anomaly(
             &mu,
             &sigma,
             &[1.0],
-            model::INPUT_SCALE,
-            zero_point,
+            Quantization::new(model::INPUT_SCALE, zero_point),
             regularization / lsb2,
         )?;
         Ok(Box::new(Baselines {

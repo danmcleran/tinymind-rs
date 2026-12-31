@@ -1,16 +1,20 @@
 //! The error of the calibration functions.
 
+use crate::int8::ReconstructionValue;
 use core::fmt;
+use core::ops::RangeInclusive;
 
 /// Why a calibration function refused its arguments: the argument, its value and what
 /// it has to be. Printed, and shown by `unwrap`, it names all three.
 ///
 /// ```
+/// use tinymind::int8::Quantization;
 /// use tinymind::int8::calibration::build_requantizer;
 ///
-/// let error = build_requantizer(0.5, 0.25, 0.0, 0, -128, 127).unwrap_err();
-/// assert_eq!(error.argument(), "output_scale");
-/// assert_eq!(error.to_string(), "output_scale is 0, but must be finite and above zero");
+/// let output = Quantization::new(0.0, 0);
+/// let error = build_requantizer(0.5, 0.25, output, -128..=127).unwrap_err();
+/// assert_eq!(error.argument(), "output scale");
+/// assert_eq!(error.to_string(), "output scale is 0, but must be finite and above zero");
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CalibrationError {
@@ -29,8 +33,9 @@ impl CalibrationError {
     }
 
     /// What was refused: an argument or a field of one, by its name; `"input scale"` for
-    /// the scale of an `input` that is a `(scale, zero_point)` pair; or a value computed
-    /// from the arguments, such as `"the range's scale"`, when each of them is usable.
+    /// the scale of an `input` that is a [`Quantization`](crate::int8::Quantization); or a
+    /// value computed from the arguments, such as `"the range's scale"`, when each of them
+    /// is usable.
     pub const fn argument(&self) -> &'static str {
         self.argument
     }
@@ -96,15 +101,17 @@ pub(crate) fn check_scale(
     check_scales(argument, &[scale])
 }
 
-/// An error unless `qmin` is at most `qmax`.
-pub(crate) fn check_range<T: PartialOrd + Into<f64>>(
-    qmin: T,
-    qmax: T,
-) -> Result<(), CalibrationError> {
+/// The two ends of `range`, or an error unless it starts at or below its end.
+pub(crate) fn range_ends(range: RangeInclusive<i32>) -> Result<(i32, i32), CalibrationError> {
+    let (qmin, qmax) = range.into_inner();
     if qmin <= qmax {
-        Ok(())
+        Ok((qmin, qmax))
     } else {
-        Err(CalibrationError::new("qmin", qmin.into(), "at most qmax"))
+        Err(CalibrationError::new(
+            "the range's start",
+            qmin.into(),
+            "at most its end",
+        ))
     }
 }
 
@@ -112,4 +119,12 @@ pub(crate) fn check_range<T: PartialOrd + Into<f64>>(
 pub(crate) fn usable(scale: impl Into<f64>) -> bool {
     let scale = scale.into();
     scale > 0.0 && scale.is_finite()
+}
+
+/// `value` as the zero point of a grid of `T`s, or an error if `T` cannot hold it.
+pub(crate) fn zero_point<T: ReconstructionValue>(
+    argument: &'static str,
+    value: i32,
+) -> Result<T, CalibrationError> {
+    T::from_i32(value).ok_or(CalibrationError::new(argument, value.into(), T::HOLDS))
 }

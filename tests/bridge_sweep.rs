@@ -20,7 +20,7 @@ use tinymind::int8::calibration::{
     build_affine_to_qvalue_int_params, build_batch_norm_params, build_qvalue_to_affine_int_params,
     fold_batch_norm,
 };
-use tinymind::int8::{QBatchNorm1D, QBatchNorm2D, QBatchNormChannelParams};
+use tinymind::int8::{QBatchNorm1D, QBatchNorm2D, QBatchNormChannelParams, Quantization};
 use tinymind::{Q8_8, Q16_16, QFormat, QValue, QValueRoundUp, Saturating};
 
 /// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
@@ -365,14 +365,15 @@ fn bridges<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
     for i in 0..20 {
         let s = rng.scale_over(10);
         let zp = rng.range(-128, 127);
-        let to_q = build_affine_to_qvalue_int_params::<Q>(s, zp).unwrap();
+        let to_q = build_affine_to_qvalue_int_params::<Q>(Quantization::new(s, zp)).unwrap();
         let (mut qmin, mut qmax) = (-128, 127);
         if i % 5 == 4 {
             qmin = rng.range(-128, 127);
             qmax = rng.range(-128, 127);
         }
         // The builder refuses `qmin` above `qmax`, which the bridge takes.
-        let mut to_i8 = build_qvalue_to_affine_int_params::<Q>(s, zp, -128, 127).unwrap();
+        let mut to_i8 =
+            build_qvalue_to_affine_int_params::<Q>(Quantization::new(s, zp), -128..=127).unwrap();
         (to_i8.qmin, to_i8.qmax) = (qmin, qmax);
         let mut qs = [Q::new(0); 256];
         if i % 2 == 0 {
@@ -534,18 +535,22 @@ fn bridges<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
         let (qmin, qmax) = if i == 5 { (20, -20) } else { (-128, 127) };
         let mut hc = Hash::new();
         let mut through = vec![Q::new(0); 256];
-        affine_to_qvalue_buffer(&all, &mut through, s, zp);
+        affine_to_qvalue_buffer(&all, &mut through, Quantization::new(s, zp));
         for (t, &q) in through.iter().zip(&all) {
             hc.add_i(t.word());
-            hc.add_i(affine_to_qvalue::<Q>(q, s, zp).word());
+            hc.add_i(affine_to_qvalue::<Q>(q, Quantization::new(s, zp)).word());
         }
         let one = (1i32 << frac) - 1;
         let small: Vec<Q> = (0..200).map(|_| Q::new(rng.range(-one, one))).collect();
         let mut back = vec![0i8; 200];
-        qvalue_to_affine_buffer(&small, &mut back, s, zp, qmin, qmax);
+        qvalue_to_affine_buffer(&small, &mut back, Quantization::new(s, zp), qmin..=qmax);
         for (b, v) in back.iter().zip(&small) {
             hc.add_i(i32::from(*b));
-            hc.add_i(i32::from(qvalue_to_affine(*v, s, zp, qmin, qmax)));
+            hc.add_i(i32::from(qvalue_to_affine(
+                *v,
+                Quantization::new(s, zp),
+                qmin..=qmax,
+            )));
         }
         writeln!(out, "{name} float compose {i} hash={:016x}", hc.0).unwrap();
     }
@@ -571,17 +576,21 @@ fn affine_float(rng: &mut Rng, out: &mut String) {
             })
             .collect();
         let mut qs = vec![0i8; 300];
-        affine_quantize_buffer(&xs, &mut qs, s, zp, qmin, qmax);
+        affine_quantize_buffer(&xs, &mut qs, Quantization::new(s, zp), qmin..=qmax);
         let mut h = Hash::new();
         for (q, &x) in qs.iter().zip(&xs) {
             h.add_i(i32::from(*q));
-            h.add_i(i32::from(affine_quantize(x, s, zp, qmin, qmax)));
+            h.add_i(i32::from(affine_quantize(
+                x,
+                Quantization::new(s, zp),
+                qmin..=qmax,
+            )));
         }
         let mut back = [0f32; 256];
-        affine_dequantize_buffer(&all, &mut back, s, zp);
+        affine_dequantize_buffer(&all, &mut back, Quantization::new(s, zp));
         for (b, &q) in back.iter().zip(&all) {
             h.add(b.to_bits());
-            h.add(affine_dequantize(q, s, zp).to_bits());
+            h.add(affine_dequantize(q, Quantization::new(s, zp)).to_bits());
         }
         writeln!(
             out,
@@ -633,7 +642,11 @@ fn rounding<Q: Format>(out: &mut String, name: &str) {
             for x in [whole as f32, half, neighbour(half, -1), neighbour(half, 1)] {
                 let x = sign * x;
                 to_q.add_i(float_to_qvalue::<Q>(x * step).word());
-                to_i8.add_i(i32::from(affine_quantize(x, 1.0, zp, -128, 127)));
+                to_i8.add_i(i32::from(affine_quantize(
+                    x,
+                    Quantization::new(1.0, zp),
+                    -128..=127,
+                )));
             }
         }
     }

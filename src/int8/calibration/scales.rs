@@ -1,8 +1,9 @@
 //! Scales, ranges and requantizers: what most layers need.
 
-use super::error::{CalibrationError, check_finite, check_range, check_scale};
+use super::error::{CalibrationError, check_finite, check_scale, range_ends};
 use crate::int8::bridge::limited_to_i8;
-use crate::int8::{QAdd, Requantizer};
+use crate::int8::{QAdd, Quantization, Requantizer};
+use core::ops::RangeInclusive;
 
 /// C `frexp`: `x = mantissa * 2^exponent` with `|mantissa|` in `[0.5, 1)`.
 /// Zero, infinities and NaN come back unchanged with exponent 0.
@@ -78,124 +79,109 @@ pub fn quantize_multiplier(ratio: f64) -> (i32, i32) {
     }
 }
 
-/// Build a [`Requantizer`] for `(input_scale * weight_scale) / output_scale`
-/// (C++ `buildRequantizer<int8_t>`). A zero point or bound that `i8` cannot
-/// hold becomes the nearest one it can.
+/// Build a [`Requantizer`] for `(input_scale * weight_scale) / output.scale`, whose
+/// outputs stay in `range` (C++ `buildRequantizer<int8_t>`). A zero point or end of the
+/// range that `i8` cannot hold becomes the nearest one it can.
 ///
-/// An error for a scale that is not finite and above zero, and for `qmin > qmax`.
+/// An error for a scale that is not finite and above zero, and for a range that starts
+/// above its end.
 ///
 /// ```
+/// use tinymind::int8::Quantization;
 /// use tinymind::int8::calibration::build_requantizer;
 ///
-/// let requantizer = build_requantizer(0.5, 0.25, 0.25, 0, -128, 127)?;
+/// let output = Quantization::new(0.25, 0);
+/// let requantizer = build_requantizer(0.5, 0.25, output, -128..=127)?;
 /// assert_eq!(requantizer.apply(100), 50);
-/// assert!(build_requantizer(0.5, 0.25, f32::NAN, 0, -128, 127).is_err());
+/// let output = Quantization::new(f32::NAN, 0);
+/// assert!(build_requantizer(0.5, 0.25, output, -128..=127).is_err());
 /// # Ok::<(), tinymind::int8::calibration::CalibrationError>(())
 /// ```
 pub fn build_requantizer(
     input_scale: f32,
     weight_scale: f32,
-    output_scale: f32,
-    output_zero_point: i32,
-    qmin: i32,
-    qmax: i32,
+    output: Quantization,
+    range: RangeInclusive<i32>,
 ) -> Result<Requantizer, CalibrationError> {
     check_scale("input_scale", input_scale)?;
     check_scale("weight_scale", weight_scale)?;
-    check_scale("output_scale", output_scale)?;
-    check_range(qmin, qmax)?;
-    let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output_scale);
+    check_scale("output scale", output.scale)?;
+    let (qmin, qmax) = range_ends(range)?;
+    let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output.scale);
     let (multiplier, shift) = quantize_multiplier(ratio);
     Ok(Requantizer {
         multiplier,
         shift,
-        zero_point: limited_to_i8(output_zero_point),
+        zero_point: limited_to_i8(output.zero_point),
         qmin: limited_to_i8(qmin),
         qmax: limited_to_i8(qmax),
     })
 }
 
-/// A requantizer for a pure rescale, `input_scale / output_scale`, with no
+/// A requantizer for a pure rescale, `input_scale / output.scale`, with no
 /// weight: for [`QConcat`](crate::int8::QConcat) inputs and anything else that
 /// copies values from one grid to another (C++ `buildRescaler`, which is
 /// `buildRequantizer` with a weight scale of 1).
 ///
-/// An error for a scale that is not finite and above zero, and for `qmin > qmax`.
+/// An error for a scale that is not finite and above zero, and for a range that starts
+/// above its end.
 pub fn build_rescaler(
     input_scale: f32,
-    output_scale: f32,
-    output_zero_point: i32,
-    qmin: i32,
-    qmax: i32,
+    output: Quantization,
+    range: RangeInclusive<i32>,
 ) -> Result<Requantizer, CalibrationError> {
-    build_requantizer(
-        input_scale,
-        1.0,
-        output_scale,
-        output_zero_point,
-        qmin,
-        qmax,
-    )
+    build_requantizer(input_scale, 1.0, output, range)
 }
 
 /// The requantizer of a [`QMul`](crate::int8::QMul): `input_a_scale * input_b_scale /
-/// output_scale`, in `f64` from the `f32` scales (C++ `buildQMulRequantizer`;
+/// output.scale`, in `f64` from the `f32` scales (C++ `buildQMulRequantizer`;
 /// the same ratio as [`build_requantizer`] with the second input's scale as the
 /// weight scale).
 ///
-/// An error for a scale that is not finite and above zero, and for `qmin > qmax`.
+/// An error for a scale that is not finite and above zero, and for a range that starts
+/// above its end.
 pub fn build_mul_requantizer(
     input_a_scale: f32,
     input_b_scale: f32,
-    output_scale: f32,
-    output_zero_point: i32,
-    qmin: i32,
-    qmax: i32,
+    output: Quantization,
+    range: RangeInclusive<i32>,
 ) -> Result<Requantizer, CalibrationError> {
     check_scale("input_a_scale", input_a_scale)?;
     check_scale("input_b_scale", input_b_scale)?;
-    build_requantizer(
-        input_a_scale,
-        input_b_scale,
-        output_scale,
-        output_zero_point,
-        qmin,
-        qmax,
-    )
+    build_requantizer(input_a_scale, input_b_scale, output, range)
 }
 
-/// Build a [`QAdd`] for inputs `(scale, zero point)` `input_a` and `input_b`
-/// and output `output` (C++ `buildQAddParams` with its default left shift of 20,
-/// TFLite's). Both inputs are rescaled to twice the larger input scale; ratios
-/// are formed in `f64` from the `f32` scales, as the C++ does. A zero point or
-/// bound that `i8` cannot hold becomes the nearest one it can; raise `qmin` to
-/// the output zero point to fuse a ReLU.
+/// Build a [`QAdd`] for two inputs and an output, with outputs in `range` (C++
+/// `buildQAddParams` with its default left shift of 20, TFLite's). Both inputs are
+/// rescaled to twice the larger input scale; ratios are formed in `f64` from the `f32`
+/// scales, as the C++ does. A zero point or end of the range that `i8` cannot hold becomes
+/// the nearest one it can. To fuse a ReLU, start the range at the output's zero point.
 ///
-/// An error for a scale that is not finite and above zero, and for `qmin > qmax`.
+/// An error for a scale that is not finite and above zero, and for a range that starts
+/// above its end.
 pub fn build_add(
-    input_a: (f32, i32),
-    input_b: (f32, i32),
-    output: (f32, i32),
-    qmin: i32,
-    qmax: i32,
+    input_a: Quantization,
+    input_b: Quantization,
+    output: Quantization,
+    range: RangeInclusive<i32>,
 ) -> Result<QAdd, CalibrationError> {
-    check_scale("input_a scale", input_a.0)?;
-    check_scale("input_b scale", input_b.0)?;
-    check_scale("output scale", output.0)?;
-    check_range(qmin, qmax)?;
+    check_scale("input_a scale", input_a.scale)?;
+    check_scale("input_b scale", input_b.scale)?;
+    check_scale("output scale", output.scale)?;
+    let (qmin, qmax) = range_ends(range)?;
     const LEFT_SHIFT: i32 = 20;
-    let (a_scale, b_scale) = (input_a.0, input_b.0);
+    let (a_scale, b_scale) = (input_a.scale, input_b.scale);
     let max_in = if a_scale > b_scale { a_scale } else { b_scale };
     let twice_max = 2.0 * f64::from(max_in);
     let real_a = f64::from(a_scale) / twice_max;
     let real_b = f64::from(b_scale) / twice_max;
-    let real_out = twice_max / ((1i64 << LEFT_SHIFT) as f64 * f64::from(output.0));
+    let real_out = twice_max / ((1i64 << LEFT_SHIFT) as f64 * f64::from(output.scale));
     let (input_a_multiplier, input_a_shift) = quantize_multiplier(real_a);
     let (input_b_multiplier, input_b_shift) = quantize_multiplier(real_b);
     let (multiplier, shift) = quantize_multiplier(real_out);
     Ok(QAdd {
-        input_a_zero_point: limited_to_i8(input_a.1),
-        input_b_zero_point: limited_to_i8(input_b.1),
+        input_a_zero_point: limited_to_i8(input_a.zero_point),
+        input_b_zero_point: limited_to_i8(input_b.zero_point),
         left_shift: LEFT_SHIFT,
         input_a_multiplier,
         input_a_shift,
@@ -204,14 +190,14 @@ pub fn build_add(
         output_requantizer: Requantizer {
             multiplier,
             shift,
-            zero_point: limited_to_i8(output.1),
+            zero_point: limited_to_i8(output.zero_point),
             qmin: limited_to_i8(qmin),
             qmax: limited_to_i8(qmax),
         },
     })
 }
 
-/// Symmetric affine parameters `(scale, 0)` covering `[fmin, fmax]`: the scale maps the
+/// The symmetric grid, with zero point 0, that covers `[fmin, fmax]`: the scale maps the
 /// larger magnitude to `qmax`. A range of zeros, or a `qmax` of 0, gives scale 1.0, and so
 /// does a range too narrow for a scale above zero.
 ///
@@ -221,7 +207,7 @@ pub fn affine_params_symmetric(
     fmin: f32,
     fmax: f32,
     qmax: i32,
-) -> Result<(f32, i32), CalibrationError> {
+) -> Result<Quantization, CalibrationError> {
     check_finite("fmin", &[fmin])?;
     check_finite("fmax", &[fmax])?;
     if qmax < 0 {
@@ -231,9 +217,9 @@ pub fn affine_params_symmetric(
     let abs_max = if fmax < 0.0 { -fmax } else { fmax };
     let absmax = if abs_min > abs_max { abs_min } else { abs_max };
     if absmax == 0.0 || qmax == 0 {
-        return Ok((1.0, 0));
+        return Ok(Quantization::new(1.0, 0));
     }
-    Ok((above_zero(absmax / qmax as f32), 0))
+    Ok(Quantization::new(above_zero(absmax / qmax as f32), 0))
 }
 
 /// The running minimum and maximum of the values it has observed, for fitting an
@@ -282,31 +268,33 @@ impl RangeObserver {
     }
 }
 
-/// Asymmetric per-tensor affine parameters `(scale, zero_point)` that map the real range
-/// `[fmin, fmax]`, widened to include 0, onto `[qmin, qmax]`. An empty range, or one too
-/// narrow for a scale above zero, gives `(1.0, qmin)`.
+/// The grid that maps the real range `[fmin, fmax]`, widened to include 0, onto the
+/// integers of `range`, with a zero point anywhere in it. An empty real range, or one too
+/// narrow for a scale above zero, gives scale 1.0 and the start of `range` as the zero
+/// point.
 ///
-/// An error for a bound that is not finite, for `qmin > qmax`, for `fmin > fmax`, and for a
-/// range too wide for a finite scale. An end of 0 goes with any other end, because the
-/// range is widened to it: `(0.0, -3.0)`, from a ReLU whose inputs were all negative, is
-/// the empty range.
+/// An error for a bound that is not finite, for a `range` that starts above its end, for
+/// `fmin > fmax`, and for a real range too wide for a finite scale. An end of 0 goes with
+/// any other end, because the real range is widened to it: `(0.0, -3.0)`, from a ReLU whose
+/// inputs were all negative, is the empty range.
 ///
 /// ```
+/// use tinymind::int8::Quantization;
 /// use tinymind::int8::calibration::affine_params_asymmetric;
 ///
-/// assert_eq!(affine_params_asymmetric(0.0, 255.0, -128, 127), Ok((1.0, -128)));
-/// assert!(affine_params_asymmetric(0.0, f32::NAN, -128, 127).is_err());
+/// let grid = affine_params_asymmetric(0.0, 255.0, -128..=127);
+/// assert_eq!(grid, Ok(Quantization { scale: 1.0, zero_point: -128 }));
+/// assert!(affine_params_asymmetric(0.0, f32::NAN, -128..=127).is_err());
 /// ```
 #[doc(alias = "computeAffineParamsAsymmetric")]
 pub fn affine_params_asymmetric(
     fmin: f32,
     fmax: f32,
-    qmin: i32,
-    qmax: i32,
-) -> Result<(f32, i32), CalibrationError> {
+    range: RangeInclusive<i32>,
+) -> Result<Quantization, CalibrationError> {
     check_finite("fmin", &[fmin])?;
     check_finite("fmax", &[fmax])?;
-    check_range(qmin, qmax)?;
+    let (qmin, qmax) = range_ends(range)?;
     if fmin > fmax && fmin != 0.0 && fmax != 0.0 {
         return Err(CalibrationError::new("fmin", fmin.into(), "at most fmax"));
     }
@@ -314,15 +302,15 @@ pub fn affine_params_asymmetric(
     let fmax = if fmax < 0.0 { 0.0 } else { fmax };
     let qrange = offset_from(qmax, qmin);
     if fmax == fmin || qrange == 0.0 {
-        return Ok((1.0, qmin));
+        return Ok(Quantization::new(1.0, qmin));
     }
     let scale = (fmax - fmin) / qrange;
     if scale == 0.0 {
-        return Ok((1.0, qmin));
+        return Ok(Quantization::new(1.0, qmin));
     }
     check_scale("the range's scale", scale)?;
     let zp = f64::from(qmin) - f64::from(fmin) / f64::from(scale);
-    Ok((scale, round_to_range(zp, qmin, qmax)))
+    Ok(Quantization::new(scale, round_to_range(zp, qmin, qmax)))
 }
 
 /// `scale`, or 1.0 for a scale that is too small for an `f32` and became 0: every
@@ -361,18 +349,18 @@ pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
     scales
 }
 
-/// Quantize a real value to int8: `round(x / scale) + zero_point`, ties away
-/// from zero (as TFLite), saturated to `[qmin, qmax]` and to `i8` (C++
-/// `quantize<int8_t>`). A NaN gives 0, saturated the same way.
-pub fn quantize(x: f32, scale: f32, zero_point: i32, qmin: i32, qmax: i32) -> i8 {
-    let q = (f64::from(x) / f64::from(scale)).round() + f64::from(zero_point);
-    limited_to_i8(round_to_range(q, qmin, qmax))
+/// Quantize a real value to int8: `round(x / scale) + zero_point`, ties away from zero (as
+/// TFLite), saturated to `range` and to `i8` (C++ `quantize<int8_t>`). A NaN gives 0,
+/// saturated the same way.
+pub fn quantize(x: f32, grid: Quantization, range: RangeInclusive<i32>) -> i8 {
+    let q = (f64::from(x) / f64::from(grid.scale)).round() + f64::from(grid.zero_point);
+    limited_to_i8(round_to_range(q, *range.start(), *range.end()))
 }
 
 /// The real value an int8 stands for: `scale * (q - zero_point)` (C++
 /// `dequantize<int8_t>`).
-pub fn dequantize(q: i8, scale: f32, zero_point: i32) -> f32 {
-    scale * offset_from(i32::from(q), zero_point)
+pub fn dequantize(q: i8, grid: Quantization) -> f32 {
+    grid.scale * offset_from(i32::from(q), grid.zero_point)
 }
 
 /// Round to nearest, ties away from zero, and saturate to int8 (C++

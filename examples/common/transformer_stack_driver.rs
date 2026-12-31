@@ -24,14 +24,15 @@ use tinymind::int8::calibration::{
 };
 use tinymind::int8::{
     QAdd, QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch, QDense,
-    QEmbedding, QLayerNorm1D, QPositionalEncoding1D, Requantizer, SOFTMAX_EXP_LUT_SIZE, qrelu,
+    QEmbedding, QLayerNorm1D, QPositionalEncoding1D, Quantization, Requantizer,
+    SOFTMAX_EXP_LUT_SIZE, qrelu,
 };
 
 #[path = "transformer_parts.rs"]
 mod parts;
 
 use parts::{
-    AttentionWeights, DenseWeights, Grid, LN_EPS, LayerNormTables, add, dense, grid, kv_matrix,
+    AttentionWeights, DenseWeights, LN_EPS, LayerNormTables, add, dense, grid, kv_matrix,
     layer_norm, linear_attention, max_abs_diff, projections, quantize_all, range_line, relu, rows,
     softmax_attention, sym_scale, wave,
 };
@@ -178,14 +179,14 @@ struct BlockTables {
 
 /// One block's grids.
 struct BlockGrids {
-    input: Grid,
-    ln1: Grid,
-    attn: Grid,
-    skip1: Grid,
-    ln2: Grid,
-    ff1: Grid,
-    ff2: Grid,
-    out: Grid,
+    input: Quantization,
+    ln1: Quantization,
+    attn: Quantization,
+    skip1: Quantization,
+    ln2: Quantization,
+    ff1: Quantization,
+    ff2: Quantization,
+    out: Quantization,
 }
 
 enum QAttn<'a> {
@@ -221,19 +222,32 @@ impl<'a> QBlock<'a> {
         let attn = match attention {
             Attention::Linear => {
                 // Linear: Q' and K' follow a ReLU, so their grids start at 0.
-                let p_q = affine_params_asymmetric(0.0, q.max_value, -128, 127)?;
-                let p_k = affine_params_asymmetric(0.0, k.max_value, -128, 127)?;
+                let p_q = affine_params_asymmetric(0.0, q.max_value, -128..=127)?;
+                let p_k = affine_params_asymmetric(0.0, k.max_value, -128..=127)?;
                 let (p_v, p_kv) = (grid(v), grid(last));
                 QAttn::Linear(QAttention1D {
                     weights: &t.attn.weights,
                     biases: Some(&ATTN_BIASES),
-                    input_zero_point: g.ln1.1 as i8,
-                    q_requantizer: build_requantizer(g.ln1.0, wq_scale, p_q.0, p_q.1, p_q.1, 127)?,
-                    k_requantizer: build_requantizer(g.ln1.0, wk_scale, p_k.0, p_k.1, p_k.1, 127)?,
-                    v_requantizer: build_requantizer(g.ln1.0, wv_scale, p_v.0, p_v.1, -128, 127)?,
-                    kv_requantizer: build_requantizer(p_k.0, p_v.0, p_kv.0, p_kv.1, -128, 127)?,
+                    input_zero_point: g.ln1.zero_point as i8,
+                    q_requantizer: build_requantizer(
+                        g.ln1.scale,
+                        wq_scale,
+                        p_q,
+                        p_q.zero_point..=127,
+                    )?,
+                    k_requantizer: build_requantizer(
+                        g.ln1.scale,
+                        wk_scale,
+                        p_k,
+                        p_k.zero_point..=127,
+                    )?,
+                    v_requantizer: build_requantizer(g.ln1.scale, wv_scale, p_v, -128..=127)?,
+                    kv_requantizer: build_requantizer(p_k.scale, p_v.scale, p_kv, -128..=127)?,
                     output_requantizer: build_requantizer(
-                        p_q.0, p_kv.0, g.attn.0, g.attn.1, -128, 127,
+                        p_q.scale,
+                        p_kv.scale,
+                        g.attn,
+                        -128..=127,
                     )?,
                 })
             }
@@ -246,11 +260,26 @@ impl<'a> QBlock<'a> {
                 QAttn::Softmax(QAttentionSoftmax1D {
                     weights: &t.attn.weights,
                     biases: Some(&ATTN_BIASES),
-                    input_zero_point: g.ln1.1 as i8,
+                    input_zero_point: g.ln1.zero_point as i8,
                     attn_zero_point: -128,
-                    q_requantizer: build_requantizer(g.ln1.0, wq_scale, qs, 0, -128, 127)?,
-                    k_requantizer: build_requantizer(g.ln1.0, wk_scale, ks, 0, -128, 127)?,
-                    v_requantizer: build_requantizer(g.ln1.0, wv_scale, vs, 0, -128, 127)?,
+                    q_requantizer: build_requantizer(
+                        g.ln1.scale,
+                        wq_scale,
+                        Quantization::new(qs, 0),
+                        -128..=127,
+                    )?,
+                    k_requantizer: build_requantizer(
+                        g.ln1.scale,
+                        wk_scale,
+                        Quantization::new(ks, 0),
+                        -128..=127,
+                    )?,
+                    v_requantizer: build_requantizer(
+                        g.ln1.scale,
+                        wv_scale,
+                        Quantization::new(vs, 0),
+                        -128..=127,
+                    )?,
                     score_requantizer: Requantizer {
                         multiplier,
                         shift,
@@ -261,42 +290,33 @@ impl<'a> QBlock<'a> {
                     softmax_exp_lut: &t.exp_lut,
                     attn_qmin: -128,
                     attn_qmax: 127,
-                    output_requantizer: build_requantizer(
-                        ATTN_PROB_SCALE,
-                        vs,
-                        g.attn.0,
-                        g.attn.1,
-                        -128,
-                        127,
-                    )?,
+                    output_requantizer: build_requantizer(ATTN_PROB_SCALE, vs, g.attn, -128..=127)?,
                 })
             }
         };
         Ok(QBlock {
-            ln1: t.ln1.layer::<S>(g.input.0, g.ln1),
+            ln1: t.ln1.layer::<S>(g.input.scale, g.ln1),
             attn,
-            add1: build_add(g.attn, g.input, g.skip1, -128, 127)?,
-            ln2: t.ln2.layer::<S>(g.skip1.0, g.ln2),
+            add1: build_add(g.attn, g.input, g.skip1, -128..=127)?,
+            ln2: t.ln2.layer::<S>(g.skip1.scale, g.ln2),
             ff1: QDense {
                 weights: &t.ff1.weights,
                 biases: Some(&FF1_BIASES),
-                input_zero_point: g.ln2.1 as i8,
+                input_zero_point: g.ln2.zero_point as i8,
                 requantizer: build_requantizer(
-                    g.ln2.0,
+                    g.ln2.scale,
                     t.ff1.scale,
-                    g.ff1.0,
-                    g.ff1.1,
-                    g.ff1.1,
-                    127,
+                    g.ff1,
+                    g.ff1.zero_point..=127,
                 )?,
             },
             ff2: QDense {
                 weights: &t.ff2.weights,
                 biases: Some(&FF2_BIASES),
-                input_zero_point: g.ff1.1 as i8,
-                requantizer: build_requantizer(g.ff1.0, t.ff2.scale, g.ff2.0, g.ff2.1, -128, 127)?,
+                input_zero_point: g.ff1.zero_point as i8,
+                requantizer: build_requantizer(g.ff1.scale, t.ff2.scale, g.ff2, -128..=127)?,
             },
-            add2: build_add(g.skip1, g.ff2, g.out, -128, 127)?,
+            add2: build_add(g.skip1, g.ff2, g.out, -128..=127)?,
         })
     }
 
@@ -389,7 +409,7 @@ pub fn run(
     let q_pos_table: [[i8; E]; S] = rows(&quantize_all(&pos_table, p_pos));
     let qpos = QPositionalEncoding1D {
         table: &q_pos_table,
-        adder: build_add(p_emb, p_pos, p_x0, -128, 127)?,
+        adder: build_add(p_emb, p_pos, p_x0, -128..=127)?,
     };
 
     let mut grids = Vec::with_capacity(NUM_BLOCKS);
@@ -410,8 +430,8 @@ pub fn run(
             attn: AttentionWeights::new(&w.w_attn),
             ff1: DenseWeights::new(&w.w_ff1),
             ff2: DenseWeights::new(&w.w_ff2),
-            ln1: LayerNormTables::new(&w.gamma, &w.beta, g.ln1.0),
-            ln2: LayerNormTables::new(&w.gamma, &w.beta, g.ln2.0),
+            ln1: LayerNormTables::new(&w.gamma, &w.beta, g.ln1.scale),
+            ln2: LayerNormTables::new(&w.gamma, &w.beta, g.ln2.scale),
             exp_lut: match attention {
                 Attention::Linear => [0; SOFTMAX_EXP_LUT_SIZE],
                 Attention::Softmax => build_softmax_exp_lut(sym_scale(&obs_inner[b][3]))?,
@@ -438,10 +458,7 @@ pub fn run(
             q_x = next;
         }
         let flat = parts::flat(&q_x);
-        let deq: Vec<f32> = flat
-            .iter()
-            .map(|&q| dequantize(q, p_final.0, p_final.1))
-            .collect();
+        let deq: Vec<f32> = flat.iter().map(|&q| dequantize(q, p_final)).collect();
         let err = max_abs_diff(&deq, &float_outputs[s]);
         if err > worst_err {
             worst_err = err;

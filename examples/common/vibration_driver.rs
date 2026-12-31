@@ -37,7 +37,7 @@ use tinymind::int8::calibration::{
 };
 use tinymind::int8::{
     QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram,
-    QMelWorkspace,
+    QMelWorkspace, Quantization,
 };
 
 #[allow(dead_code)]
@@ -308,13 +308,23 @@ pub fn run(out_dir: &Path, seed: u32, stdout: &mut impl Write) -> io::Result<()>
                         scale * scale * (sum_products[m][j] / lf - (sum[m] / lf) * (sum[j] / lf));
                 }
             }
-            (gauss_means, gauss_precision, gauss_bias) =
-                build_diag_gaussian_anomaly(&means, &variances, &[1.0], scale as f32, 0, 0.25)?;
+            (gauss_means, gauss_precision, gauss_bias) = build_diag_gaussian_anomaly(
+                &means,
+                &variances,
+                &[1.0],
+                Quantization::new(scale as f32, 0),
+                0.25,
+            )?;
             // The features sum to about zero (the frame's mean band is
             // subtracted), so the covariance is nearly singular: the
             // regularization of 0.01 LSB^2 keeps that direction finite.
-            (full_whitening, full_offset, full_shift, full_bias) =
-                build_gaussian_anomaly(&means, &covariance, &[1.0], scale as f32, 0, 0.01)?;
+            (full_whitening, full_offset, full_shift, full_bias) = build_gaussian_anomaly(
+                &means,
+                &covariance,
+                &[1.0],
+                Quantization::new(scale as f32, 0),
+                0.01,
+            )?;
             gaussian_built = true;
         }
         if phase == "test" && last_phase != "test" {

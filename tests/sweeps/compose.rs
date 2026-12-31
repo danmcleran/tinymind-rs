@@ -11,7 +11,7 @@ use tinymind::int8::{QConcat, QMul, QPad2D, Requantizer};
 /// What the sweep needs from `int8::calibration` (std only): on the host the
 /// real builders, on the device the C++'s requantizers read from the golden.
 pub trait Calibrate {
-    /// `build_mul_requantizer(sa, sb, so, zo, qmin, qmax)`.
+    /// `build_mul_requantizer(sa, sb, Quantization::new(so, zo), qmin..=qmax)`.
     fn mul_requantizer(
         &mut self,
         sa: f32,
@@ -21,7 +21,7 @@ pub trait Calibrate {
         qmin: i32,
         qmax: i32,
     ) -> Requantizer;
-    /// `build_rescaler(s, so, zo, qmin, qmax)`, for a concat input.
+    /// `build_rescaler(s, Quantization::new(so, zo), qmin..=qmax)`, for a concat input.
     fn rescaler(&mut self, s: f32, so: f32, zo: i8, qmin: i32, qmax: i32) -> Requantizer;
 }
 

@@ -28,7 +28,8 @@ use tinymind::int8::{
     QAvgPool2D, QConv2D, QConv2DPerChannel, QDense, QDensePerChannel, QDepthwiseConv2D,
     QDiagGaussianAnomaly, QGaussianAnomaly, QGlobalAvgPool2D, QKMeansAnomaly,
     QKMeansAnomalyTrainer, QMaxPool2D, QPointwiseConv2D, QPointwiseConv2DPerChannel,
-    QReconstructionError, QTtaAdapter, QTtaCalibrator, ReconstructionValue, Requantizer, TtaLayer,
+    QReconstructionError, QTtaAdapter, QTtaCalibrator, Quantization, ReconstructionValue,
+    Requantizer, TtaLayer,
 };
 use tinymind::{Q8_8, Q16_16, QValueRoundUp, Scalar};
 
@@ -872,9 +873,13 @@ fn diag_build<const F: usize, const K: usize>(r: &mut Reader, mode: Mode, d: &mu
         *v = fit_value(r, mode, false, 1024.0);
     }
     let (weights, scale, zero_point, floor) = fit_tail::<K>(r, mode, 64.0);
-    let Ok((means_out, precision, bias)) =
-        build_diag_gaussian_anomaly(&means, &variances, &weights, scale, zero_point, floor)
-    else {
+    let Ok((means_out, precision, bias)) = build_diag_gaussian_anomaly(
+        &means,
+        &variances,
+        &weights,
+        Quantization::new(scale, zero_point),
+        floor,
+    ) else {
         return;
     };
     emit_i8s(d, means_out.as_flattened());
@@ -908,8 +913,7 @@ fn gaussian_build<const F: usize, const K: usize, const W: usize>(
         &means,
         &covariances,
         &weights,
-        scale,
-        zero_point,
+        Quantization::new(scale, zero_point),
         regularization,
     );
     emit_u32(d, u32::from(built.is_ok()));
@@ -933,7 +937,7 @@ fn gaussian_build<const F: usize, const K: usize, const W: usize>(
     score_samples(r, d, |x| model.score(x));
 }
 
-fn reconstruction<T: ReconstructionValue, const N: usize>(
+fn reconstruction<T: ReconstructionValue + Into<i32>, const N: usize>(
     r: &mut Reader,
     mode: Mode,
     d: &mut Digest,
@@ -957,7 +961,10 @@ fn reconstruction<T: ReconstructionValue, const N: usize>(
     let score = QReconstructionError::<T>::score_sum(sum, count);
     emit_u32(d, u32::from(score));
     let [a, b] = [r.u32(), r.u32()].map(f32::from_bits);
-    let built = build_reconstruction_error(a, model.input_zero_point, b, model.output_zero_point);
+    let built = build_reconstruction_error::<T>(
+        Quantization::new(a, model.input_zero_point.into()),
+        Quantization::new(b, model.output_zero_point.into()),
+    );
     emit_u32(d, built.map_or(0, |m| m.multiplier as u32));
     let count = r.u64();
     let total = model.add_squared_error(sum, &x, &y);

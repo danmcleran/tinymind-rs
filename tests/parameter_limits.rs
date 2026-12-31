@@ -687,7 +687,11 @@ fn elementwise_offsets() {
                 want
             );
             // In f32 a zero point next to a rail is the rail; the sign is what counts.
-            let got = affine_quantize(f32::from(x) * 1e9, 1.0, addend, -128, 127);
+            let got = affine_quantize(
+                f32::from(x) * 1e9,
+                Quantization::new(1.0, addend),
+                -128..=127,
+            );
             let real = f64::from(x) * 1e9;
             let sum = real.clamp(i32::MIN.into(), i32::MAX.into()) + f64::from(addend);
             if sum.abs() > 1e6 {
@@ -1684,7 +1688,15 @@ fn svdf_i16_state_has_no_zero_point() {
 #[test]
 #[cfg(feature = "std")]
 fn add_builder_bounds() {
-    let build = |v: i32| calibration::build_add((0.5, v), (0.25, v), (0.75, v), v, v).unwrap();
+    let build = |v: i32| {
+        calibration::build_add(
+            Quantization::new(0.5, v),
+            Quantization::new(0.25, v),
+            Quantization::new(0.75, v),
+            v..=v,
+        )
+        .unwrap()
+    };
     for v in [i32::MIN, -129, -128, 0, 127, 128, 200, 255, i32::MAX] {
         let add = build(v);
         let held = v.clamp(-128, 127) as i8;

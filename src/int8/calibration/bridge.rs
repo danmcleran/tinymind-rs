@@ -1,10 +1,11 @@
 //! Batch normalization and the bridges to and from the Q formats.
 
-use super::error::{CalibrationError, check_finite, check_range, check_scale};
+use super::error::{CalibrationError, check_finite, check_scale, range_ends};
 use super::scales::{quantize_multiplier, round_to_i32};
-use crate::int8::QBatchNormChannelParams;
 use crate::int8::bridge::{AffineToQValueIntParams, QValueToAffineIntParams};
+use crate::int8::{QBatchNormChannelParams, Quantization};
 use crate::qformat::QFormat;
+use core::ops::RangeInclusive;
 
 /// One batch-norm channel's scale, `gamma / sqrt(variance + epsilon)`, in
 /// `f32` as the C++ builders compute it.
@@ -84,45 +85,42 @@ pub fn fold_batch_norm<const F: usize>(
     true
 }
 
-/// Parameters of the integer bridge from the int8 grid `(scale, zero_point)` into the Q
+/// Parameters of the integer bridge from an int8 `grid` into the Q
 /// format `Q`: [`quantize_multiplier`] of `scale * 2^FRAC` (in `f64`).
 ///
 /// An error for a scale that is not finite and above zero.
 #[doc(alias = "buildAffineToQValueIntParams")]
 pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
-    scale: f32,
-    zero_point: i32,
+    grid: Quantization,
 ) -> Result<AffineToQValueIntParams, CalibrationError> {
-    check_scale("scale", scale)?;
+    check_scale("grid scale", grid.scale)?;
     let frac = (1u64 << Q::FRAC) as f64;
-    let (multiplier, shift) = quantize_multiplier(f64::from(scale) * frac);
+    let (multiplier, shift) = quantize_multiplier(f64::from(grid.scale) * frac);
     Ok(AffineToQValueIntParams {
         multiplier,
         shift,
-        zero_point,
+        zero_point: grid.zero_point,
     })
 }
 
-/// Parameters of the integer bridge from the Q format `Q` onto the int8
-/// grid `(scale, zero_point)` with outputs in `qmin..=qmax`: [`quantize_multiplier`] of `1 / (scale
-/// * 2^FRAC)` (in `f64`).
+/// Parameters of the integer bridge from the Q format `Q` onto an int8 `grid`, with outputs
+/// in `range`: [`quantize_multiplier`] of `1 / (scale * 2^FRAC)` (in `f64`).
 ///
-/// An error for a scale that is not finite and above zero, and for `qmin > qmax`.
+/// An error for a scale that is not finite and above zero, and for a range that starts
+/// above its end.
 #[doc(alias = "buildQValueToAffineIntParams")]
 pub fn build_qvalue_to_affine_int_params<Q: QFormat>(
-    scale: f32,
-    zero_point: i32,
-    qmin: i32,
-    qmax: i32,
+    grid: Quantization,
+    range: RangeInclusive<i32>,
 ) -> Result<QValueToAffineIntParams, CalibrationError> {
-    check_scale("scale", scale)?;
-    check_range(qmin, qmax)?;
+    check_scale("grid scale", grid.scale)?;
+    let (qmin, qmax) = range_ends(range)?;
     let frac = (1u64 << Q::FRAC) as f64;
-    let (multiplier, shift) = quantize_multiplier(1.0 / (f64::from(scale) * frac));
+    let (multiplier, shift) = quantize_multiplier(1.0 / (f64::from(grid.scale) * frac));
     Ok(QValueToAffineIntParams {
         multiplier,
         shift,
-        zero_point,
+        zero_point: grid.zero_point,
         qmin,
         qmax,
     })

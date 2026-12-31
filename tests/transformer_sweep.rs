@@ -14,7 +14,9 @@ use tinymind::int8::calibration::{
     build_add, build_layer_norm_output_params, quantize_layer_norm_beta,
     quantize_layer_norm_epsilon, quantize_layer_norm_gamma, sinusoidal_positional_table,
 };
-use tinymind::int8::{QEmbedding, QLayerNorm1D, QPositionalEncoding1D, Requantizer, inv_sqrt_q30};
+use tinymind::int8::{
+    QEmbedding, QLayerNorm1D, QPositionalEncoding1D, Quantization, Requantizer, inv_sqrt_q30,
+};
 
 /// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
 struct Rng(u32, bool);
@@ -245,7 +247,13 @@ fn positional<const S: usize, const E: usize>(rng: &mut Rng, cases: usize, out: 
             rng.range(-128, 127),
         );
         let (qmin, qmax) = (rng.range(-128, 0), rng.range(0, 127));
-        let adder = build_add((sa, za), (sb, zb), (so, zo), qmin, qmax).unwrap();
+        let adder = build_add(
+            Quantization::new(sa, za),
+            Quantization::new(sb, zb),
+            Quantization::new(so, zo),
+            qmin..=qmax,
+        )
+        .unwrap();
         let mut table = [[0i8; E]; S];
         let mut input = [[0i8; E]; S];
         for (t, x) in table.iter_mut().flatten().zip(input.iter_mut().flatten()) {

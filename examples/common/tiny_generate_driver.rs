@@ -211,7 +211,7 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
     });
 
     let relu_grid =
-        |o: &RangeObserver| affine_params_asymmetric(0.0, o.max_value, -128, 127).unwrap();
+        |o: &RangeObserver| affine_params_asymmetric(0.0, o.max_value, -128..=127).unwrap();
     // The embedding and positional tables share the input grid.
     let p_x = grid(&obs.x);
     let (p_ln1, p_q, p_k, p_v, p_kv) = (
@@ -244,40 +244,40 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
     let zero_attn = [[0i32; E]; 3];
     let (zero_f, zero_e, zero_v) = ([0i32; F], [0i32; E], [0i32; VOCAB]);
 
-    let q_posadd = build_add(p_x, p_x, p_x, -128, 127)?;
-    let ln1_t = LayerNormTables::<E>::new(&w.gamma, &w.zeros[..E], p_ln1.0);
-    let ln2_t = LayerNormTables::<E>::new(&w.gamma, &w.zeros[..E], p_ln2.0);
-    let q_ln1 = ln1_t.layer::<1>(p_x.0, p_ln1);
-    let q_ln2 = ln2_t.layer::<1>(p_skip1.0, p_ln2);
+    let q_posadd = build_add(p_x, p_x, p_x, -128..=127)?;
+    let ln1_t = LayerNormTables::<E>::new(&w.gamma, &w.zeros[..E], p_ln1.scale);
+    let ln2_t = LayerNormTables::<E>::new(&w.gamma, &w.zeros[..E], p_ln2.scale);
+    let q_ln1 = ln1_t.layer::<1>(p_x.scale, p_ln1);
+    let q_ln2 = ln2_t.layer::<1>(p_skip1.scale, p_ln2);
     let q_attn = QCausalAttention1D::<MAXLEN, E, E> {
         weights: &attn_w.weights,
         biases: Some(&zero_attn),
-        input_zero_point: p_ln1.1 as i8,
-        q_requantizer: build_requantizer(p_ln1.0, wq, p_q.0, p_q.1, p_q.1, 127)?,
-        k_requantizer: build_requantizer(p_ln1.0, wk, p_k.0, p_k.1, p_k.1, 127)?,
-        v_requantizer: build_requantizer(p_ln1.0, wv, p_v.0, p_v.1, -128, 127)?,
-        kv_requantizer: build_requantizer(p_k.0, p_v.0, p_kv.0, p_kv.1, -128, 127)?,
-        output_requantizer: build_requantizer(p_q.0, p_kv.0, p_attn.0, p_attn.1, -128, 127)?,
+        input_zero_point: p_ln1.zero_point as i8,
+        q_requantizer: build_requantizer(p_ln1.scale, wq, p_q, p_q.zero_point..=127)?,
+        k_requantizer: build_requantizer(p_ln1.scale, wk, p_k, p_k.zero_point..=127)?,
+        v_requantizer: build_requantizer(p_ln1.scale, wv, p_v, -128..=127)?,
+        kv_requantizer: build_requantizer(p_k.scale, p_v.scale, p_kv, -128..=127)?,
+        output_requantizer: build_requantizer(p_q.scale, p_kv.scale, p_attn, -128..=127)?,
     };
-    let q_add1 = build_add(p_attn, p_x, p_skip1, -128, 127)?;
-    let q_add2 = build_add(p_skip1, p_ff2, p_h, -128, 127)?;
+    let q_add1 = build_add(p_attn, p_x, p_skip1, -128..=127)?;
+    let q_add2 = build_add(p_skip1, p_ff2, p_h, -128..=127)?;
     let q_ff1 = QDense::<E, F> {
         weights: &ff1_w.weights,
         biases: Some(&zero_f),
-        input_zero_point: p_ln2.1 as i8,
-        requantizer: build_requantizer(p_ln2.0, ff1_w.scale, p_ff1.0, p_ff1.1, p_ff1.1, 127)?,
+        input_zero_point: p_ln2.zero_point as i8,
+        requantizer: build_requantizer(p_ln2.scale, ff1_w.scale, p_ff1, p_ff1.zero_point..=127)?,
     };
     let q_ff2 = QDense::<F, E> {
         weights: &ff2_w.weights,
         biases: Some(&zero_e),
-        input_zero_point: p_ff1.1 as i8,
-        requantizer: build_requantizer(p_ff1.0, ff2_w.scale, p_ff2.0, p_ff2.1, -128, 127)?,
+        input_zero_point: p_ff1.zero_point as i8,
+        requantizer: build_requantizer(p_ff1.scale, ff2_w.scale, p_ff2, -128..=127)?,
     };
     let q_head = QDense::<E, VOCAB> {
         weights: &head_w.weights,
         biases: Some(&zero_v),
-        input_zero_point: p_h.1 as i8,
-        requantizer: build_requantizer(p_h.0, head_w.scale, p_logit.0, p_logit.1, -128, 127)?,
+        input_zero_point: p_h.zero_point as i8,
+        requantizer: build_requantizer(p_h.scale, head_w.scale, p_logit, -128..=127)?,
     };
 
     let mut state = QLinearKvState::<E>::new();

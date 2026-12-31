@@ -18,6 +18,12 @@ pub trait ReconstructionValue: Copy + sealed::Sealed {
     /// How many squared differences always add up within a `u64`.
     #[doc(hidden)]
     const SAFE_COUNT: u64;
+    /// The values this type holds, for an error message.
+    #[doc(hidden)]
+    const HOLDS: &'static str;
+    /// `value`, if this type holds it.
+    #[doc(hidden)]
+    fn from_i32(value: i32) -> Option<Self>;
     /// The squared difference of one input and one output value.
     #[doc(hidden)]
     fn squared_difference(self, output: Self, model: &QReconstructionError<Self>) -> u64;
@@ -27,6 +33,11 @@ impl ReconstructionValue for i8 {
     /// From a mean in Q8 to one in Q16, whose root is in Q8.
     const SCORE_SHIFT: u32 = 8;
     const SAFE_COUNT: u64 = 1 << 33;
+    const HOLDS: &'static str = "from -128 to 127";
+
+    fn from_i32(value: i32) -> Option<Self> {
+        Self::try_from(value).ok()
+    }
 
     /// Kept to 1/16 of an output step, at most 255 * 8 * 16 + 255 * 16 =
     /// 36,720, so its square fits 32 bits. The product is at most 255 * 2^23
@@ -44,6 +55,11 @@ impl ReconstructionValue for i8 {
 impl ReconstructionValue for i16 {
     const SCORE_SHIFT: u32 = 0;
     const SAFE_COUNT: u64 = 1 << 25;
+    const HOLDS: &'static str = "from -32768 to 32767";
+
+    fn from_i32(value: i32) -> Option<Self> {
+        Self::try_from(value).ok()
+    }
 
     /// In whole output steps, at most 65,535 * 9, so a square is below 2^39
     /// and the product needs 64 bits.
