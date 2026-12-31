@@ -57,7 +57,8 @@ break the API).
   `RmsProp` learned there with any epsilon we tried.
 - `recurrent::LstmNetwork`, `GruNetwork` and `ElmanNetwork` are now names for one type,
   `RecurrentNetwork`, with the kind of cell as a parameter (`Lstm`, `Gru`, `Elman`), so
-  that a function can take any of them. Their parameters, methods and results are the
+  that a function can take any of them (`CellKind`, `Cell` and `GatedCell` describe a kind of
+  cell; `LstmState` and `GruState` are what one keeps). Their parameters, methods and results are the
   same as before.
 - The weight layers of `int16x8` and `int16x8::acc32` are now one type each, with the
   requantizer as a parameter (`LayerRequantizer`) that also decides the type of the
