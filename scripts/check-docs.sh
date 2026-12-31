@@ -105,7 +105,13 @@ last_tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
 if [ -z "$last_tag" ]; then
   fail "no release tag found (shallow clone?): cannot check new public items against CHANGELOG.md"
 else
-  for item in $(git diff "$last_tag"..HEAD -- src | sed -nE 's/^\+pub (const )?(fn|struct|enum|trait|type|const|static|mod) ([A-Za-z0-9_]+).*/\3/p' | sort -u); do
+  # The names on the lines that start with $1: + for added, - for removed.
+  public_items() {
+    git diff "$last_tag"..HEAD -- src \
+      | sed -nE "s/^[$1]pub (const )?(fn|struct|enum|trait|type|const|static|mod) ([A-Za-z0-9_]+).*/\3/p" | sort -u
+  }
+  # An item that is on both only moved or changed.
+  for item in $(comm -23 <(public_items +) <(public_items -)); do
     grep -qw "$item" CHANGELOG.md || fail "public item $item (new since $last_tag) is not named in CHANGELOG.md"
   done
 fi
