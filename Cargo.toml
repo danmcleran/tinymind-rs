@@ -32,8 +32,11 @@ std = []
 libm = ["dep:libm"]
 
 # Optimized: a debug build of the sweeps runs for many minutes. Overflow checks stay on.
+# Line tables are enough for a backtrace; with full debug information,
+# recurrent_int8_sweep alone compiles for over 4 minutes (Rust 1.85 to 1.101).
 [profile.test]
 opt-level = 1
+debug = "line-tables-only"
 
 [package.metadata.docs.rs]
 all-features = true
