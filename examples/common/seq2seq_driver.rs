@@ -333,13 +333,15 @@ impl Ffn<'_> {
                 weights: &w1.weights,
                 biases: Some(&ZERO_F),
                 input_zero_point: input.1 as i8,
-                requantizer: build_requantizer(input.0, w1.scale, mid.0, mid.1, mid.1, 127),
+                requantizer: build_requantizer(input.0, w1.scale, mid.0, mid.1, mid.1, 127)
+                    .expect("usable scales"),
             },
             ff2: QDense {
                 weights: &w2.weights,
                 biases: Some(&ZERO_E),
                 input_zero_point: mid.1 as i8,
-                requantizer: build_requantizer(mid.0, w2.scale, out.0, out.1, -128, 127),
+                requantizer: build_requantizer(mid.0, w2.scale, out.0, out.1, -128, 127)
+                    .expect("usable scales"),
             },
         }
     }
@@ -530,7 +532,9 @@ pub fn run(
         float_out.push(dout);
     }
 
-    let relu_grid = |ob: &RangeObserver| affine_params_asymmetric(0.0, ob.max_value, -128, 127);
+    let relu_grid = |ob: &RangeObserver| {
+        affine_params_asymmetric(0.0, ob.max_value, -128, 127).expect("usable scales")
+    };
     // The linear attention's Q' and K' follow a ReLU; the softmax's do not.
     let attn_grid = |ob: &RangeObserver| if linear { relu_grid(ob) } else { grid(ob) };
     let (p_emb, p_pe, p_pd, p_xe, p_xd) = (
@@ -581,11 +585,11 @@ pub fn run(
     let q_pos_dec: [[i8; E]; SDEC] = rows(&quantize_all(&pos_dec, p_pd));
     let qpe = QPositionalEncoding1D {
         table: &q_pos_enc,
-        adder: build_add(p_emb, p_pe, p_xe, -128, 127),
+        adder: build_add(p_emb, p_pe, p_xe, -128, 127).expect("usable scales"),
     };
     let qpd = QPositionalEncoding1D {
         table: &q_pos_dec,
-        adder: build_add(p_emb, p_pd, p_xd, -128, 127),
+        adder: build_add(p_emb, p_pd, p_xd, -128, 127).expect("usable scales"),
     };
 
     let e_attn = AttentionWeights::<E>::new(&w.e_attn);
@@ -615,7 +619,7 @@ pub fn run(
         if linear {
             [0; SOFTMAX_EXP_LUT_SIZE]
         } else {
-            build_softmax_exp_lut(g.0)
+            build_softmax_exp_lut(g.0).expect("usable scales")
         }
     };
     let (self_lut, cross_lut) = (lut(p_ds4), lut(p_dc4));
@@ -638,15 +642,20 @@ pub fn run(
         k_zero_point: p_ek.1 as i8,
         v_zero_point: p_ev.1 as i8,
         kv_zero_point: p_ekv.1 as i8,
-        q_requantizer: build_requantizer(p_eln1.0, e_q, p_eq.0, p_eq.1, p_eq.1, 127),
-        k_requantizer: build_requantizer(p_eln1.0, e_k, p_ek.0, p_ek.1, p_ek.1, 127),
-        v_requantizer: build_requantizer(p_eln1.0, e_v, p_ev.0, p_ev.1, -128, 127),
-        kv_requantizer: build_requantizer(p_ek.0, p_ev.0, p_ekv.0, p_ekv.1, -128, 127),
-        output_requantizer: build_requantizer(p_eq.0, p_ekv.0, p_eatt.0, p_eatt.1, -128, 127),
+        q_requantizer: build_requantizer(p_eln1.0, e_q, p_eq.0, p_eq.1, p_eq.1, 127)
+            .expect("usable scales"),
+        k_requantizer: build_requantizer(p_eln1.0, e_k, p_ek.0, p_ek.1, p_ek.1, 127)
+            .expect("usable scales"),
+        v_requantizer: build_requantizer(p_eln1.0, e_v, p_ev.0, p_ev.1, -128, 127)
+            .expect("usable scales"),
+        kv_requantizer: build_requantizer(p_ek.0, p_ev.0, p_ekv.0, p_ekv.1, -128, 127)
+            .expect("usable scales"),
+        output_requantizer: build_requantizer(p_eq.0, p_ekv.0, p_eatt.0, p_eatt.1, -128, 127)
+            .expect("usable scales"),
     };
     let q_effn = Ffn::new(&e_ff1, &e_ff2, p_eln2, p_eff1, p_eff2);
-    let q_eadd1: QAdd = build_add(p_eatt, p_xe, p_eskip, -128, 127);
-    let q_eadd2: QAdd = build_add(p_eskip, p_eff2, p_mem, -128, 127);
+    let q_eadd1: QAdd = build_add(p_eatt, p_xe, p_eskip, -128, 127).expect("usable scales");
+    let q_eadd2: QAdd = build_add(p_eskip, p_eff2, p_mem, -128, 127).expect("usable scales");
 
     // The linear forms' Q' and K' requantizers clamp at the zero point (a
     // fused ReLU); the softmax forms' use the whole range.
@@ -660,13 +669,18 @@ pub fn run(
             k_zero_point: p_dsk.1 as i8,
             v_zero_point: p_dsv.1 as i8,
             kv_zero_point: p_ds4.1 as i8,
-            q_requantizer: build_requantizer(p_dln1.0, ds_q, p_dsq.0, p_dsq.1, floor(p_dsq), 127),
-            k_requantizer: build_requantizer(p_dln1.0, ds_k, p_dsk.0, p_dsk.1, floor(p_dsk), 127),
-            v_requantizer: build_requantizer(p_dln1.0, ds_v, p_dsv.0, p_dsv.1, -128, 127),
-            kv_requantizer: build_requantizer(p_dsk.0, p_dsv.0, p_ds4.0, p_ds4.1, -128, 127),
+            q_requantizer: build_requantizer(p_dln1.0, ds_q, p_dsq.0, p_dsq.1, floor(p_dsq), 127)
+                .expect("usable scales"),
+            k_requantizer: build_requantizer(p_dln1.0, ds_k, p_dsk.0, p_dsk.1, floor(p_dsk), 127)
+                .expect("usable scales"),
+            v_requantizer: build_requantizer(p_dln1.0, ds_v, p_dsv.0, p_dsv.1, -128, 127)
+                .expect("usable scales"),
+            kv_requantizer: build_requantizer(p_dsk.0, p_dsv.0, p_ds4.0, p_ds4.1, -128, 127)
+                .expect("usable scales"),
             output_requantizer: build_requantizer(
                 p_dsq.0, p_ds4.0, p_dself.0, p_dself.1, -128, 127,
-            ),
+            )
+            .expect("usable scales"),
         })
     } else {
         SelfAttn::Softmax(QCausalAttentionSoftmax1D {
@@ -677,9 +691,12 @@ pub fn run(
             k_zero_point: p_dsk.1 as i8,
             v_zero_point: p_dsv.1 as i8,
             attn_zero_point: -128,
-            q_requantizer: build_requantizer(p_dln1.0, ds_q, p_dsq.0, p_dsq.1, -128, 127),
-            k_requantizer: build_requantizer(p_dln1.0, ds_k, p_dsk.0, p_dsk.1, -128, 127),
-            v_requantizer: build_requantizer(p_dln1.0, ds_v, p_dsv.0, p_dsv.1, -128, 127),
+            q_requantizer: build_requantizer(p_dln1.0, ds_q, p_dsq.0, p_dsq.1, -128, 127)
+                .expect("usable scales"),
+            k_requantizer: build_requantizer(p_dln1.0, ds_k, p_dsk.0, p_dsk.1, -128, 127)
+                .expect("usable scales"),
+            v_requantizer: build_requantizer(p_dln1.0, ds_v, p_dsv.0, p_dsv.1, -128, 127)
+                .expect("usable scales"),
             score_requantizer: score_requantizer(p_dsq, p_dsk, p_ds4),
             softmax_exp_lut: &self_lut,
             attn_qmin: -128,
@@ -691,7 +708,8 @@ pub fn run(
                 p_dself.1,
                 -128,
                 127,
-            ),
+            )
+            .expect("usable scales"),
         })
     };
     let q_dcross = if linear {
@@ -704,13 +722,18 @@ pub fn run(
             k_zero_point: p_dck.1 as i8,
             v_zero_point: p_dcv.1 as i8,
             kv_zero_point: p_dc4.1 as i8,
-            q_requantizer: build_requantizer(p_dln2.0, dc_q, p_dcq.0, p_dcq.1, floor(p_dcq), 127),
-            k_requantizer: build_requantizer(p_mem.0, dc_k, p_dck.0, p_dck.1, floor(p_dck), 127),
-            v_requantizer: build_requantizer(p_mem.0, dc_v, p_dcv.0, p_dcv.1, -128, 127),
-            kv_requantizer: build_requantizer(p_dck.0, p_dcv.0, p_dc4.0, p_dc4.1, -128, 127),
+            q_requantizer: build_requantizer(p_dln2.0, dc_q, p_dcq.0, p_dcq.1, floor(p_dcq), 127)
+                .expect("usable scales"),
+            k_requantizer: build_requantizer(p_mem.0, dc_k, p_dck.0, p_dck.1, floor(p_dck), 127)
+                .expect("usable scales"),
+            v_requantizer: build_requantizer(p_mem.0, dc_v, p_dcv.0, p_dcv.1, -128, 127)
+                .expect("usable scales"),
+            kv_requantizer: build_requantizer(p_dck.0, p_dcv.0, p_dc4.0, p_dc4.1, -128, 127)
+                .expect("usable scales"),
             output_requantizer: build_requantizer(
                 p_dcq.0, p_dc4.0, p_dcross.0, p_dcross.1, -128, 127,
-            ),
+            )
+            .expect("usable scales"),
         })
     } else {
         CrossAttn::Softmax(QCrossAttentionSoftmax1D {
@@ -722,9 +745,12 @@ pub fn run(
             k_zero_point: p_dck.1 as i8,
             v_zero_point: p_dcv.1 as i8,
             attn_zero_point: -128,
-            q_requantizer: build_requantizer(p_dln2.0, dc_q, p_dcq.0, p_dcq.1, -128, 127),
-            k_requantizer: build_requantizer(p_mem.0, dc_k, p_dck.0, p_dck.1, -128, 127),
-            v_requantizer: build_requantizer(p_mem.0, dc_v, p_dcv.0, p_dcv.1, -128, 127),
+            q_requantizer: build_requantizer(p_dln2.0, dc_q, p_dcq.0, p_dcq.1, -128, 127)
+                .expect("usable scales"),
+            k_requantizer: build_requantizer(p_mem.0, dc_k, p_dck.0, p_dck.1, -128, 127)
+                .expect("usable scales"),
+            v_requantizer: build_requantizer(p_mem.0, dc_v, p_dcv.0, p_dcv.1, -128, 127)
+                .expect("usable scales"),
             score_requantizer: score_requantizer(p_dcq, p_dck, p_dc4),
             softmax_exp_lut: &cross_lut,
             attn_qmin: -128,
@@ -736,13 +762,14 @@ pub fn run(
                 p_dcross.1,
                 -128,
                 127,
-            ),
+            )
+            .expect("usable scales"),
         })
     };
     let q_dffn = Ffn::new(&d_ff1, &d_ff2, p_dln3, p_dff1, p_dff2);
-    let q_dadd1 = build_add(p_dself, p_xd, p_dskip1, -128, 127);
-    let q_dadd2 = build_add(p_dcross, p_dskip1, p_dskip2, -128, 127);
-    let q_dadd3 = build_add(p_dskip2, p_dff2, p_dout, -128, 127);
+    let q_dadd1 = build_add(p_dself, p_xd, p_dskip1, -128, 127).expect("usable scales");
+    let q_dadd2 = build_add(p_dcross, p_dskip1, p_dskip2, -128, 127).expect("usable scales");
+    let q_dadd3 = build_add(p_dskip2, p_dff2, p_dout, -128, 127).expect("usable scales");
 
     let mut worst_err = 0.0f32;
     let mut mismatches = 0usize;

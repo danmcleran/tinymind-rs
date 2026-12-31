@@ -19,20 +19,20 @@ edge 10 quantize 127 affine 127 q8.8 32767 q16.16 2147483647 epsilon 1
 edge 11 quantize 12 affine 12 q8.8 128 q16.16 32768 epsilon 4
 edge dequantize 4f000000 cf000000 4f000000 cf000000
 multiplier 2d04accd6547bfbc
-requantizer a20abe5bb010314c
-affine_params b397da57587826e9
+requantizer 4b5aaa815aee0695 refused=127
+affine_params 38874be51a8cdeae refused=276
 quantize 7caa421ac47a6bc5
 dequantize 24a1f4b84e4147c5
-lut 9d6a38eced9bd378
+lut 47b5bf75bc82332b refused=6
 gate_biases 53d4bdf2eb336fa9
-layer_norm 5db6aabadd5e9060
-state_space 1611e56780f55c8f
-batch_norm f8fc14491baffed4
+layer_norm 23c82d4a8458e1d7 refused=9
+state_space 34360913702153d1 refused=346
+batch_norm 7385b3c95204094a refused=344
 gaussian_means e3320e3781a57bc5
-q8.8 762645dcfc0f6bdb
-q16.16 37a6a218b6a3223e
-q1.15 14ad15b757a068bf
-q24.8 a56d86cc07e55af8
+q8.8 34edc6512a4c774c refused=237
+q16.16 8fa51a824064b927 refused=226
+q1.15 adffead1ceb5f72c refused=207
+q24.8 1c6ccf0926656875 refused=220
 diag_gaussian place 0 accepts 111000111111 a23099f71ce35012
 diag_gaussian place 1 accepts 111000111111 12075762c8d3fe30
 diag_gaussian place 2 accepts 111000111111 d727dc2cadca7275
@@ -64,5 +64,5 @@ gaussian place 14 accepts 000000100110 4c77a78e317f29f4
 gaussian place 15 accepts 111000101111 9aefedf89a97fdb2
 gaussian random accepted=2693 d2bc46720d6abe9a
 int4 09651f43cd1fdf78
-softmax_exp 1339f1a146430530
-lut16 084028b13cb3860b
+softmax_exp efe41ade96a8e075 refused=98
+lut16 5e7967ca1a75b5aa refused=156

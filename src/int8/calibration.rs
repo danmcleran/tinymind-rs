@@ -12,6 +12,11 @@
 //! | Biases | `round(bias / (input_scale * weight_scale))`, as an `i32`; for the LSTM and GRU cells [`quantize_gate_biases`] |
 //! | A layer with parameters or tables of its own | Mostly a `build_` function, such as [`build_add`] or [`build_lstm_params`]; the layer's documentation says what it needs |
 //!
+//! **Unusable values are refused.** Every `build_` function that takes a scale returns
+//! `None` for one that is not finite and above zero, and so do the range functions for a
+//! NaN or an infinity. A scale is a constant of your model, so `expect` is usually the
+//! right way to unwrap the result: it stops on the host, not on the device.
+//!
 //! Each function names its tinymind (C++) counterpart. The float arithmetic follows the
 //! C++ step for step, and `exp`, `tanh` and the like come from the system's math library
 //! in both, so the results are the same on the same platform.
@@ -64,6 +69,17 @@ fn round_to_i32(x: f64) -> i32 {
     round_to_range(x, i32::MIN, i32::MAX)
 }
 
+/// Whether `scale` can be the step of a grid: finite and above zero.
+pub(crate) fn usable(scale: impl Into<f64>) -> bool {
+    let scale = scale.into();
+    scale > 0.0 && scale.is_finite()
+}
+
+/// `None` unless every one of `scales` is [`usable`].
+pub(crate) fn check_scales(scales: &[f32]) -> Option<()> {
+    scales.iter().all(|&s| usable(s)).then_some(())
+}
+
 /// `q - zero_point` as an `f32`, for a zero point anywhere in `i32`.
 fn offset_from(q: i32, zero_point: i32) -> f32 {
     (i64::from(q) - i64::from(zero_point)) as f32
@@ -103,7 +119,16 @@ pub fn quantize_multiplier(ratio: f64) -> (i32, i32) {
 
 /// Build a [`Requantizer`] for `(input_scale * weight_scale) / output_scale`
 /// (C++ `buildRequantizer<int8_t>`). A zero point or bound that `i8` cannot
-/// hold becomes the nearest one it can.
+/// hold becomes the nearest one it can. `None` for a scale that is not finite and
+/// above zero.
+///
+/// ```
+/// use tinymind::int8::calibration::build_requantizer;
+///
+/// let requantizer = build_requantizer(0.5, 0.25, 0.25, 0, -128, 127).expect("usable scales");
+/// assert_eq!(requantizer.apply(100), 50);
+/// assert!(build_requantizer(0.5, 0.25, f32::NAN, 0, -128, 127).is_none());
+/// ```
 pub fn build_requantizer(
     input_scale: f32,
     weight_scale: f32,
@@ -111,16 +136,17 @@ pub fn build_requantizer(
     output_zero_point: i32,
     qmin: i32,
     qmax: i32,
-) -> Requantizer {
+) -> Option<Requantizer> {
+    check_scales(&[input_scale, weight_scale, output_scale])?;
     let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output_scale);
     let (multiplier, shift) = quantize_multiplier(ratio);
-    Requantizer {
+    Some(Requantizer {
         multiplier,
         shift,
         zero_point: limited_to_i8(output_zero_point),
         qmin: limited_to_i8(qmin),
         qmax: limited_to_i8(qmax),
-    }
+    })
 }
 
 /// A requantizer for a pure rescale, `input_scale / output_scale`, with no
@@ -133,7 +159,7 @@ pub fn build_rescaler(
     output_zero_point: i32,
     qmin: i32,
     qmax: i32,
-) -> Requantizer {
+) -> Option<Requantizer> {
     build_requantizer(
         input_scale,
         1.0,
@@ -155,7 +181,7 @@ pub fn build_mul_requantizer(
     output_zero_point: i32,
     qmin: i32,
     qmax: i32,
-) -> Requantizer {
+) -> Option<Requantizer> {
     build_requantizer(
         input_a_scale,
         input_b_scale,
@@ -178,10 +204,10 @@ pub fn build_add(
     output: (f32, i32),
     qmin: i32,
     qmax: i32,
-) -> QAdd {
+) -> Option<QAdd> {
+    check_scales(&[input_a.0, input_b.0, output.0])?;
     const LEFT_SHIFT: i32 = 20;
     let (a_scale, b_scale) = (input_a.0, input_b.0);
-    // The C++ comparison, so equal or NaN scales take the same branch.
     let max_in = if a_scale > b_scale { a_scale } else { b_scale };
     let twice_max = 2.0 * f64::from(max_in);
     let real_a = f64::from(a_scale) / twice_max;
@@ -190,7 +216,7 @@ pub fn build_add(
     let (input_a_multiplier, input_a_shift) = quantize_multiplier(real_a);
     let (input_b_multiplier, input_b_shift) = quantize_multiplier(real_b);
     let (multiplier, shift) = quantize_multiplier(real_out);
-    QAdd {
+    Some(QAdd {
         input_a_zero_point: limited_to_i8(input_a.1),
         input_b_zero_point: limited_to_i8(input_b.1),
         left_shift: LEFT_SHIFT,
@@ -205,26 +231,34 @@ pub fn build_add(
             qmin: limited_to_i8(qmin),
             qmax: limited_to_i8(qmax),
         },
-    }
+    })
 }
 
 /// Symmetric affine parameters `(scale, 0)` covering `[fmin, fmax]`: the scale
 /// maps the larger magnitude to `qmax` (C++ `computeAffineParamsSymmetric`).
-/// A range of zeros, or a `qmax` of 0 or below, gives scale 1.0.
-pub fn affine_params_symmetric(fmin: f32, fmax: f32, qmax: i32) -> (f32, i32) {
-    // Comparisons as the C++ writes them, so a NaN takes the same branch.
+/// A range of zeros, or a `qmax` of 0 or below, gives scale 1.0. `None` for a
+/// bound that is not finite, or a range too narrow for a scale above zero.
+pub fn affine_params_symmetric(fmin: f32, fmax: f32, qmax: i32) -> Option<(f32, i32)> {
+    if !fmin.is_finite() || !fmax.is_finite() {
+        return None;
+    }
     let abs_min = if fmin < 0.0 { -fmin } else { fmin };
     let abs_max = if fmax < 0.0 { -fmax } else { fmax };
     let absmax = if abs_min > abs_max { abs_min } else { abs_max };
     if absmax == 0.0 || qmax <= 0 {
-        return (1.0, 0);
+        return Some((1.0, 0));
     }
-    (absmax / qmax as f32, 0)
+    let scale = absmax / qmax as f32;
+    usable(scale).then_some((scale, 0))
 }
 
 /// The running minimum and maximum of the values it has observed, for fitting
 /// an activation's scale from calibration inputs (C++ `RangeObserver`). Before
 /// any observation the range is `[0, 0]`.
+///
+/// One NaN among the values makes both ends NaN for good, so that
+/// [`affine_params_asymmetric`] and [`affine_params_symmetric`] refuse the range; the C++
+/// leaves out a NaN that is not the first value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RangeObserver {
     /// Smallest value observed.
@@ -243,7 +277,7 @@ impl RangeObserver {
 
     /// Widen the range to include `x`. The first value sets both ends.
     pub fn observe(&mut self, x: f32) {
-        if !self.has_data {
+        if !self.has_data || x.is_nan() {
             self.min_value = x;
             self.max_value = x;
             self.has_data = true;
@@ -268,30 +302,49 @@ impl RangeObserver {
 /// Asymmetric per-tensor affine parameters `(scale, zero_point)` that map the
 /// real range `[fmin, fmax]`, widened to include 0, onto `[qmin, qmax]` (C++
 /// `computeAffineParamsAsymmetric`). An empty range gives `(1.0, qmin)`.
-pub fn affine_params_asymmetric(fmin: f32, fmax: f32, qmin: i32, qmax: i32) -> (f32, i32) {
-    // `if`s rather than min/max, which treat NaN differently from the C++.
+///
+/// `None` for a bound that is not finite, for `qmax < qmin`, and for a range too
+/// narrow or too wide for a finite scale above zero.
+///
+/// ```
+/// use tinymind::int8::calibration::affine_params_asymmetric;
+///
+/// assert_eq!(affine_params_asymmetric(0.0, 255.0, -128, 127), Some((1.0, -128)));
+/// assert_eq!(affine_params_asymmetric(0.0, f32::NAN, -128, 127), None);
+/// ```
+pub fn affine_params_asymmetric(fmin: f32, fmax: f32, qmin: i32, qmax: i32) -> Option<(f32, i32)> {
+    if !fmin.is_finite() || !fmax.is_finite() {
+        return None;
+    }
     let fmin = if fmin > 0.0 { 0.0 } else { fmin };
     let fmax = if fmax < 0.0 { 0.0 } else { fmax };
     let qrange = offset_from(qmax, qmin);
     if fmax == fmin || qrange == 0.0 {
-        return (1.0, qmin);
+        return Some((1.0, qmin));
     }
     let scale = (fmax - fmin) / qrange;
+    if !usable(scale) {
+        return None;
+    }
     let zp = f64::from(qmin) - f64::from(fmin) / f64::from(scale);
-    (scale, round_to_range(zp, qmin, qmax))
+    Some((scale, round_to_range(zp, qmin, qmax)))
 }
 
 /// One symmetric weight scale per output channel, `max |w| / qmax` over each
 /// channel's weights (C++ `computePerChannelSymmetricScales`), as TFLite
 /// quantizes depthwise and convolution weights. A channel of zeros, or a
-/// `qmax` of 0 or below, gets scale 1.0.
+/// `qmax` of 0 or below, gets scale 1.0. A channel with a NaN gets the scale NaN,
+/// which the builders refuse; the C++ leaves the NaN out.
 pub fn per_channel_symmetric_scales<const C: usize, const N: usize>(
     weights: &[[f32; N]; C],
     qmax: i32,
 ) -> [f32; C] {
     let mut scales = [1.0f32; C];
     for (scale, channel) in scales.iter_mut().zip(weights) {
-        // Comparisons as the C++ writes them, so a NaN is skipped the same way.
+        if channel.iter().any(|v| v.is_nan()) {
+            *scale = f32::NAN;
+            continue;
+        }
         let mut absmax = 0.0f32;
         for &v in channel {
             let a = if v < 0.0 { -v } else { v };
@@ -350,14 +403,15 @@ pub fn build_sigmoid_lut(
     input_zero_point: i32,
     output_scale: f32,
     output_zero_point: i32,
-) -> [i8; LUT_SIZE] {
-    build_lut(
+) -> Option<[i8; LUT_SIZE]> {
+    check_scales(&[input_scale, output_scale])?;
+    Some(build_lut(
         input_scale,
         input_zero_point,
         output_scale,
         output_zero_point,
         |x| 1.0 / (1.0 + (-x).exp()),
-    )
+    ))
 }
 
 /// Tanh lookup table (C++ `buildQTanhLUT`). An output grid of scale 1/128 and
@@ -367,23 +421,27 @@ pub fn build_tanh_lut(
     input_zero_point: i32,
     output_scale: f32,
     output_zero_point: i32,
-) -> [i8; LUT_SIZE] {
-    build_lut(
+) -> Option<[i8; LUT_SIZE]> {
+    check_scales(&[input_scale, output_scale])?;
+    Some(build_lut(
         input_scale,
         input_zero_point,
         output_scale,
         output_zero_point,
         f32::tanh,
-    )
+    ))
 }
 
 /// [`QSoftmax`] parameters for an input tensor of scale `input_scale` and a
-/// softmax of `beta` (1.0 for a plain softmax), computed as TFLite Micro does
+/// softmax of `beta` (1.0 for a plain softmax), both finite and above zero, computed as TFLite Micro does
 /// for an int8 softmax (`PreprocessSoftmaxScaling` with 5 integer bits, then
 /// `CalculateInputRadius`; C++ `buildQSoftmaxFixedPointParams`). With a scale
 /// so small that no difference of two logits matters (which TFLite Micro
 /// refuses), the multiplier is 0: every logit gets the same probability.
-pub fn build_softmax(input_scale: f64, beta: f64) -> QSoftmax {
+pub fn build_softmax(input_scale: f64, beta: f64) -> Option<QSoftmax> {
+    if !usable(input_scale) || !usable(beta) {
+        return None;
+    }
     const INPUT_INTEGER_BITS: i32 = 5;
     let max_real_multiplier = ((1i64 << 31) - 1) as f64;
     let mut real_multiplier = beta * input_scale * (1i64 << (31 - INPUT_INTEGER_BITS)) as f64;
@@ -406,11 +464,11 @@ pub fn build_softmax(input_scale: f64, beta: f64) -> QSoftmax {
     let max_input_rescaled = f64::from((1 << INPUT_INTEGER_BITS) - 1)
         * (1i64 << (31 - INPUT_INTEGER_BITS)) as f64
         / 2f64.powi(input_left_shift);
-    QSoftmax {
+    Some(QSoftmax {
         input_multiplier,
         input_left_shift,
         diff_min: (max_input_rescaled.floor() as i32).saturating_neg(),
-    }
+    })
 }
 
 /// Output scale of the sigmoid LUTs the recurrent cells read: 1/256, with zero
@@ -517,7 +575,7 @@ fn gate_rescales<const G: usize>(
 ///     input_weight_scales: [0.5 / 127.0, 0.3 / 127.0, 0.4 / 127.0, 0.5 / 127.0],
 ///     recurrent_weight_scales: [0.2 / 127.0; 4],
 /// };
-/// let p = build_lstm_params(&scales);
+/// let p = build_lstm_params(&scales).unwrap();
 /// let q = |w: f32, s: f32| quantize(w, s, 0, -127, 127);
 /// let input_weights: [[[i8; 1]; 2]; 4] =
 ///     core::array::from_fn(|g| w_in[g].map(|row| row.map(|w| q(w, scales.input_weight_scales[g]))));
@@ -525,8 +583,8 @@ fn gate_rescales<const G: usize>(
 ///     w_rec[g].map(|row| row.map(|w| q(w, scales.recurrent_weight_scales[g])))
 /// });
 /// let biases = quantize_gate_biases(&bias, scales.lut_input_scale);
-/// let sigmoid = build_sigmoid_lut(scales.lut_input_scale, 0, SIGMOID_LUT_OUTPUT_SCALE, -128);
-/// let tanh = build_tanh_lut(scales.lut_input_scale, 0, TANH_LUT_OUTPUT_SCALE, 0);
+/// let sigmoid = build_sigmoid_lut(scales.lut_input_scale, 0, SIGMOID_LUT_OUTPUT_SCALE, -128).unwrap();
+/// let tanh = build_tanh_lut(scales.lut_input_scale, 0, TANH_LUT_OUTPUT_SCALE, 0).unwrap();
 ///
 /// let cell: QLstmCell<'_, 1, 2> = QLstmCell {
 ///     input_weights: &input_weights,
@@ -564,7 +622,15 @@ fn gate_rescales<const G: usize>(
 /// }
 /// println!("h = {:?}", h.map(|v| f32::from(v) * scales.hidden_scale));
 /// ```
-pub fn build_lstm_params(scales: &LstmScales) -> LstmParams {
+pub fn build_lstm_params(scales: &LstmScales) -> Option<LstmParams> {
+    check_scales(&[
+        scales.input_scale,
+        scales.hidden_scale,
+        scales.cell_scale,
+        scales.lut_input_scale,
+    ])?;
+    check_scales(&scales.input_weight_scales)?;
+    check_scales(&scales.recurrent_weight_scales)?;
     let (in_m, in_s, rec_m, rec_s) = gate_rescales(
         scales.input_scale,
         scales.hidden_scale,
@@ -581,7 +647,7 @@ pub fn build_lstm_params(scales: &LstmScales) -> LstmParams {
     let (cell_to_tanh_multiplier, cell_to_tanh_shift) =
         quantize_multiplier(c / f64::from(scales.lut_input_scale));
     let (output_multiplier, output_shift) = quantize_multiplier(sig * tanh / h);
-    LstmParams {
+    Some(LstmParams {
         input_to_lut_multiplier: in_m,
         input_to_lut_shift: in_s,
         recurrent_to_lut_multiplier: rec_m,
@@ -594,7 +660,7 @@ pub fn build_lstm_params(scales: &LstmScales) -> LstmParams {
         cell_to_tanh_shift,
         output_multiplier,
         output_shift,
-    }
+    })
 }
 
 /// The float scales a [`QGruCell`] is calibrated from (C++ `QGRUScales`).
@@ -641,7 +707,14 @@ pub struct GruParams {
 
 /// Build a [`QGruCell`]'s multipliers and shifts from its float scales (C++
 /// `buildQGRUParams`). Use the LUTs and biases as for [`build_lstm_params`].
-pub fn build_gru_params(scales: &GruScales) -> GruParams {
+pub fn build_gru_params(scales: &GruScales) -> Option<GruParams> {
+    check_scales(&[
+        scales.input_scale,
+        scales.hidden_scale,
+        scales.lut_input_scale,
+    ])?;
+    check_scales(&scales.input_weight_scales)?;
+    check_scales(&scales.recurrent_weight_scales)?;
     let (in_m, in_s, rec_m, rec_s) = gate_rescales(
         scales.input_scale,
         scales.hidden_scale,
@@ -656,7 +729,7 @@ pub fn build_gru_params(scales: &GruScales) -> GruParams {
     let (one_minus_z_times_n_multiplier, one_minus_z_times_n_shift) =
         quantize_multiplier(sig * tanh / h);
     let (z_times_h_multiplier, z_times_h_shift) = quantize_multiplier(sig);
-    GruParams {
+    Some(GruParams {
         input_to_lut_multiplier: in_m,
         input_to_lut_shift: in_s,
         recurrent_to_lut_multiplier: rec_m,
@@ -667,7 +740,7 @@ pub fn build_gru_params(scales: &GruScales) -> GruParams {
         one_minus_z_times_n_shift,
         z_times_h_multiplier,
         z_times_h_shift,
-    }
+    })
 }
 
 /// Quantize a recurrent cell's float biases, `biases[gate][unit]`, into the LUT
@@ -1328,18 +1401,19 @@ pub fn quantize_int4_per_channel<const C: usize, const N: usize>(
 /// ```
 /// use tinymind::int8::calibration::build_detection_half_size_table;
 ///
-/// let table = build_detection_half_size_table(0.05, 0, 5.0);
+/// let table = build_detection_half_size_table(0.05, 0, 5.0).unwrap();
 /// assert_eq!(table[128], 0.5); // the value 0: 0.5 * exp(0)
 /// ```
 pub fn build_detection_half_size_table(
     box_scale: f32,
     box_zero_point: i32,
     size_scale: f32,
-) -> [f64; 256] {
-    core::array::from_fn(|k| {
+) -> Option<[f64; 256]> {
+    check_scales(&[box_scale, size_scale])?;
+    Some(core::array::from_fn(|k| {
         let value = box_scale * offset_from(k as i32 - 128, box_zero_point);
         0.5 * (f64::from(value) / f64::from(size_scale)).exp()
-    })
+    }))
 }
 
 /// The 256-entry center table of one box coordinate for
@@ -1351,11 +1425,12 @@ pub fn build_detection_center_table(
     box_scale: f32,
     box_zero_point: i32,
     center_scale: f32,
-) -> [f64; 256] {
-    core::array::from_fn(|k| {
+) -> Option<[f64; 256]> {
+    check_scales(&[box_scale, center_scale])?;
+    Some(core::array::from_fn(|k| {
         let value = box_scale * offset_from(k as i32 - 128, box_zero_point);
         f64::from(value) / f64::from(center_scale)
-    })
+    }))
 }
 
 /// The smallest int8 score whose dequantized value is at least `threshold`
@@ -1411,7 +1486,7 @@ pub struct SsmParams<const C: usize> {
 /// ```
 /// use tinymind::int8::calibration::build_ssm_params;
 ///
-/// let p = build_ssm_params(&[0.5], &[1.0], &[-1.0], None, 0.1, 0.1, 0.1);
+/// let p = build_ssm_params(&[0.5], &[1.0], &[-1.0], None, 0.1, 0.1, 0.1).unwrap();
 /// assert_eq!((p.a.multiplier, p.a.shift), ([1 << 30], [0]));
 /// assert_eq!((p.c.multiplier, p.c.shift), ([-(1 << 30)], [-1]));
 /// assert!(p.d.is_none());
@@ -1424,7 +1499,12 @@ pub fn build_ssm_params<const C: usize>(
     x_scale: f32,
     s_scale: f32,
     y_scale: f32,
-) -> SsmParams<C> {
+) -> Option<SsmParams<C>> {
+    check_scales(&[x_scale, s_scale, y_scale])?;
+    let finite = |real: &[f32; C]| real.iter().all(|r| r.is_finite());
+    if !(finite(a) && finite(b) && finite(c) && d.is_none_or(finite)) {
+        return None;
+    }
     let (x, s, y) = (f64::from(x_scale), f64::from(s_scale), f64::from(y_scale));
     let build = |real: &[f32; C], ratio: &dyn Fn(f64) -> f64| {
         let mut k = SsmCoefficients {
@@ -1437,12 +1517,12 @@ pub fn build_ssm_params<const C: usize>(
         k
     };
     // The C++ expression order: (real * scale) / scale.
-    SsmParams {
+    Some(SsmParams {
         a: build(a, &|r| r),
         b: build(b, &|r| r * x / s),
         c: build(c, &|r| r * s / y),
         d: d.map(|d| build(d, &|r| r * x / y)),
-    }
+    })
 }
 
 /// The gate of a [`QSelectiveStateSpace1D`](super::QSelectiveStateSpace1D)
@@ -1455,14 +1535,18 @@ pub fn build_ssm_params<const C: usize>(
 /// ```
 /// use tinymind::int8::calibration::build_selective_gate_params;
 ///
-/// let (gate, bias) = build_selective_gate_params(&[1.0], &[0.5], 1.0 / 32768.0);
+/// let (gate, bias) = build_selective_gate_params(&[1.0], &[0.5], 1.0 / 32768.0).unwrap();
 /// assert_eq!((gate.multiplier, gate.shift, bias), ([1 << 30], [-1], [16384]));
 /// ```
 pub fn build_selective_gate_params<const C: usize>(
     wg: &[f32; C],
     bg: &[f32; C],
     x_scale: f32,
-) -> (SsmCoefficients<C>, [i32; C]) {
+) -> Option<(SsmCoefficients<C>, [i32; C])> {
+    check_scales(&[x_scale])?;
+    if !wg.iter().chain(bg).all(|r| r.is_finite()) {
+        return None;
+    }
     const Q15: f64 = 32768.0;
     let mut gate = SsmCoefficients {
         multiplier: [0; C],
@@ -1478,7 +1562,7 @@ pub fn build_selective_gate_params<const C: usize>(
         (*m, *sh) = signed_quantize_multiplier(f64::from(w) * f64::from(x_scale) * Q15);
         *out = round_to_i32(f64::from(b) * Q15);
     }
-    (gate, bias)
+    Some((gate, bias))
 }
 
 /// Quantize a [`QLayerNorm1D`] `gamma` to Q1.14 (C++ `quantizeLayerNormGamma`):
@@ -1503,8 +1587,11 @@ pub fn quantize_layer_norm_beta(beta: &[f32], output_scale: f32, out: &mut [i32]
 /// `buildQLayerNormOutputParams`): [`quantize_multiplier`] of
 /// `1 / (2^28 * output_scale)`, which undoes the Q?.28 of the normalized value
 /// times `gamma`.
-pub fn build_layer_norm_output_params(output_scale: f32) -> (i32, i32) {
-    quantize_multiplier(1.0 / (f64::from(1u32 << 28) * f64::from(output_scale)))
+pub fn build_layer_norm_output_params(output_scale: f32) -> Option<(i32, i32)> {
+    check_scales(&[output_scale])?;
+    Some(quantize_multiplier(
+        1.0 / (f64::from(1u32 << 28) * f64::from(output_scale)),
+    ))
 }
 
 /// A [`QLayerNorm1D`]'s `epsilon_q` (C++ `quantizeLayerNormEpsilon`):
@@ -1541,14 +1628,15 @@ pub fn sinusoidal_positional_table(seq_len: usize, dim: usize, out: &mut [f32]) 
 /// [`softmax_lut_index`](super::softmax_lut_index). Used by
 /// [`QAttentionSoftmax1D`](super::QAttentionSoftmax1D) and
 /// [`QCausalAttentionSoftmax1D`](super::QCausalAttentionSoftmax1D).
-pub fn build_softmax_exp_lut(input_scale: f32) -> [i32; super::SOFTMAX_EXP_LUT_SIZE] {
+pub fn build_softmax_exp_lut(input_scale: f32) -> Option<[i32; super::SOFTMAX_EXP_LUT_SIZE]> {
+    check_scales(&[input_scale])?;
     let scale = f64::from(1u32 << 30);
-    core::array::from_fn(|idx| {
+    Some(core::array::from_fn(|idx| {
         let diff = idx as i32 - 255;
         let q = (f64::from(diff) * f64::from(input_scale)).exp() * scale;
         let q = q.clamp(0.0, 2_147_483_647.0);
         q.round() as i32
-    })
+    }))
 }
 
 /// `1 / sqrt(n)` (C++ `qAttentionInvSqrt`), the factor a softmax
@@ -1567,7 +1655,8 @@ fn batch_norm_scale(gamma: f32, variance: f32, epsilon: f32) -> f32 {
 /// the float batch-norm constants (C++ `buildQBatchNormChannelParams`):
 /// channel `c`'s scale `s = gamma / sqrt(variance + epsilon)` (in `f32`),
 /// [`quantize_multiplier`] of `s * input_scale / output_scale` (in `f64`),
-/// and `bias_addend = round((beta - s * mean) / output_scale)`.
+/// and `bias_addend = round((beta - s * mean) / output_scale)`. `None` also for a
+/// channel whose scale or offset is not finite, as with a negative variance.
 ///
 /// [`QBatchNorm1D`]: super::QBatchNorm1D
 /// [`QBatchNorm2D`]: super::QBatchNorm2D
@@ -1579,18 +1668,24 @@ pub fn build_batch_norm_params<const C: usize>(
     epsilon: f32,
     input_scale: f32,
     output_scale: f32,
-) -> [QBatchNormChannelParams; C] {
-    core::array::from_fn(|c| {
+) -> Option<[QBatchNormChannelParams; C]> {
+    check_scales(&[input_scale, output_scale])?;
+    let mut params = [QBatchNormChannelParams::default(); C];
+    for (c, out) in params.iter_mut().enumerate() {
         let scale = batch_norm_scale(gamma[c], variance[c], epsilon);
         let ratio = f64::from(scale) * f64::from(input_scale) / f64::from(output_scale);
         let (multiplier, shift) = quantize_multiplier(ratio);
         let offset = beta[c] - scale * mean[c];
-        QBatchNormChannelParams {
+        if !scale.is_finite() || !offset.is_finite() {
+            return None;
+        }
+        *out = QBatchNormChannelParams {
             multiplier,
             shift,
             bias_addend: round_to_i32(f64::from(offset) / f64::from(output_scale)),
-        }
-    })
+        };
+    }
+    Some(params)
 }
 
 /// Fold a batch norm into the convolution before it, in place (C++
@@ -1632,14 +1727,15 @@ pub fn fold_batch_norm<const F: usize>(
 pub fn build_affine_to_qvalue_int_params<Q: QFormat>(
     scale: f32,
     zero_point: i32,
-) -> AffineToQValueIntParams {
+) -> Option<AffineToQValueIntParams> {
+    check_scales(&[scale])?;
     let frac = (1u64 << Q::FRAC) as f64;
     let (multiplier, shift) = quantize_multiplier(f64::from(scale) * frac);
-    AffineToQValueIntParams {
+    Some(AffineToQValueIntParams {
         multiplier,
         shift,
         zero_point,
-    }
+    })
 }
 
 /// Parameters of the integer bridge from the Q format `Q` onto the int8
@@ -1651,21 +1747,141 @@ pub fn build_qvalue_to_affine_int_params<Q: QFormat>(
     zero_point: i32,
     qmin: i32,
     qmax: i32,
-) -> QValueToAffineIntParams {
+) -> Option<QValueToAffineIntParams> {
+    check_scales(&[scale])?;
     let frac = (1u64 << Q::FRAC) as f64;
     let (multiplier, shift) = quantize_multiplier(1.0 / (f64::from(scale) * frac));
-    QValueToAffineIntParams {
+    Some(QValueToAffineIntParams {
         multiplier,
         shift,
         zero_point,
         qmin,
         qmax,
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Scales that no grid can have.
+    const UNUSABLE: [f32; 5] = [0.0, -0.5, f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
+
+    /// Every builder, with 0.5 for each scale but the one numbered `bad`: whether
+    /// it gave a result. The order is that of the list in `unusable_scales_are_refused`.
+    fn accepted(builder: usize, bad: usize, value: f32) -> bool {
+        let s = |k: usize| if k == bad { value } else { 0.5 };
+        let four = |k: usize| core::array::from_fn(|g| s(k + g));
+        let three = |k: usize| core::array::from_fn(|g| s(k + g));
+        let one = [0.5f32];
+        match builder {
+            0 => build_requantizer(s(0), s(1), s(2), 0, -128, 127).is_some(),
+            1 => build_rescaler(s(0), s(1), 0, -128, 127).is_some(),
+            2 => build_mul_requantizer(s(0), s(1), s(2), 0, -128, 127).is_some(),
+            3 => build_add((s(0), 0), (s(1), 0), (s(2), 0), -128, 127).is_some(),
+            4 => build_sigmoid_lut(s(0), 0, s(1), 0).is_some(),
+            5 => build_tanh_lut(s(0), 0, s(1), 0).is_some(),
+            6 => build_softmax(f64::from(s(0)), f64::from(s(1))).is_some(),
+            7 => build_lstm_params(&LstmScales {
+                input_scale: s(0),
+                hidden_scale: s(1),
+                cell_scale: s(2),
+                lut_input_scale: s(3),
+                input_weight_scales: four(4),
+                recurrent_weight_scales: four(8),
+            })
+            .is_some(),
+            8 => build_gru_params(&GruScales {
+                input_scale: s(0),
+                hidden_scale: s(1),
+                lut_input_scale: s(2),
+                input_weight_scales: three(3),
+                recurrent_weight_scales: three(6),
+            })
+            .is_some(),
+            9 => build_detection_half_size_table(s(0), 0, s(1)).is_some(),
+            10 => build_detection_center_table(s(0), 0, s(1)).is_some(),
+            11 => build_ssm_params(&one, &one, &one, Some(&one), s(0), s(1), s(2)).is_some(),
+            12 => build_selective_gate_params(&one, &one, s(0)).is_some(),
+            13 => build_layer_norm_output_params(s(0)).is_some(),
+            14 => build_softmax_exp_lut(s(0)).is_some(),
+            15 => build_batch_norm_params(&one, &one, &one, &one, 0.001, s(0), s(1)).is_some(),
+            16 => build_affine_to_qvalue_int_params::<crate::Q8_8>(s(0), 0).is_some(),
+            _ => build_qvalue_to_affine_int_params::<crate::Q8_8>(s(0), 0, -128, 127).is_some(),
+        }
+    }
+
+    #[test]
+    fn unusable_scales_are_refused() {
+        // How many scales each builder takes.
+        let scales = [3, 2, 3, 3, 2, 2, 2, 12, 9, 2, 2, 3, 1, 1, 1, 2, 1, 1];
+        for (builder, count) in scales.into_iter().enumerate() {
+            assert!(accepted(builder, usize::MAX, 0.0), "builder {builder}");
+            for bad in 0..count {
+                for value in UNUSABLE {
+                    assert!(
+                        !accepted(builder, bad, value),
+                        "builder {builder}, scale {bad} = {value}"
+                    );
+                }
+                assert!(accepted(builder, bad, f32::MAX), "builder {builder}");
+            }
+        }
+    }
+
+    /// Constants of a layer that are no numbers, in every place.
+    #[test]
+    fn constants_that_are_not_finite_are_refused() {
+        for value in [f32::NAN, f32::INFINITY] {
+            for place in 0..5 {
+                let v = |k: usize| [0.5, if k == place { value } else { 0.5 }];
+                let ssm = build_ssm_params(&v(0), &v(1), &v(2), Some(&v(3)), 0.5, 0.5, 0.5);
+                assert_eq!(ssm.is_some(), place == 4, "state space {place}");
+                let gate = build_selective_gate_params(&v(0), &v(1), 0.5);
+                assert_eq!(gate.is_some(), place > 1, "gate {place}");
+                let norm = build_batch_norm_params(&v(0), &v(1), &v(2), &v(3), 0.001, 0.5, 0.5);
+                // An infinite variance only makes the channel's scale 0.
+                let harmless = place == 4 || (place == 3 && value.is_infinite());
+                assert_eq!(norm.is_some(), harmless, "batch norm {place}");
+            }
+        }
+        // A variance below zero has no root.
+        let one = [1.0f32];
+        assert!(build_batch_norm_params(&one, &one, &one, &[-1.0], 0.001, 0.5, 0.5).is_none());
+    }
+
+    /// A NaN anywhere in the calibration data or the weights reaches the
+    /// functions that refuse it.
+    #[test]
+    fn a_nan_is_not_lost() {
+        for at in 0..3 {
+            let mut values = [-1.0f32, 2.0, 0.5];
+            values[at] = f32::NAN;
+            let mut range = RangeObserver::new();
+            range.observe_all(&values);
+            let (lo, hi) = (range.min_value, range.max_value);
+            assert_eq!(affine_params_asymmetric(lo, hi, -128, 127), None);
+            assert_eq!(affine_params_symmetric(lo, hi, 127), None);
+
+            let [first, second] = per_channel_symmetric_scales(&[values, [1.27; 3]], 127);
+            assert!(build_requantizer(0.5, first, 0.5, 0, -128, 127).is_none());
+            assert!(build_requantizer(0.5, second, 0.5, 0, -128, 127).is_some());
+        }
+    }
+
+    #[test]
+    fn ranges_without_a_scale_are_refused() {
+        let params = affine_params_asymmetric;
+        assert_eq!(params(0.0, f32::INFINITY, -128, 127), None);
+        assert_eq!(params(f32::NEG_INFINITY, 0.0, -128, 127), None);
+        assert_eq!(params(-f32::MAX, f32::MAX, -128, 127), None); // too wide
+        assert_eq!(params(0.0, f32::from_bits(1), -128, 127), None); // too narrow
+        assert_eq!(params(0.0, 1.0, 127, -128), None);
+        assert_eq!(params(0.0, 0.0, -128, 127), Some((1.0, -128)));
+        assert_eq!(affine_params_symmetric(0.0, f32::INFINITY, 127), None);
+        assert_eq!(affine_params_symmetric(0.0, f32::from_bits(1), 127), None);
+        assert_eq!(affine_params_symmetric(0.0, 0.0, 127), Some((1.0, 0)));
+    }
 
     /// Zero points for which `q - zero_point` leaves the `i32` range.
     #[test]
@@ -1673,27 +1889,33 @@ mod tests {
         assert_eq!(dequantize(127, 1.0, i32::MIN), 2_147_483_648.0);
         // tanh and sigmoid of about -2^31 and 2^31 for every input.
         for (zero_point, tanh, sigmoid) in [(i32::MAX, -100, 0), (i32::MIN, 100, 100)] {
-            assert_eq!(build_tanh_lut(1.0, zero_point, 0.01, 0), [tanh; 256]);
-            assert_eq!(build_sigmoid_lut(1.0, zero_point, 0.01, 0), [sigmoid; 256]);
+            assert_eq!(
+                build_tanh_lut(1.0, zero_point, 0.01, 0).unwrap(),
+                [tanh; 256]
+            );
+            assert_eq!(
+                build_sigmoid_lut(1.0, zero_point, 0.01, 0).unwrap(),
+                [sigmoid; 256]
+            );
         }
         let two_31 = 2_147_483_648.0;
         assert_eq!(
-            build_detection_center_table(1.0, i32::MIN, 2.0)[255],
+            build_detection_center_table(1.0, i32::MIN, 2.0).unwrap()[255],
             two_31 / 2.0
         );
         assert_eq!(
-            build_detection_center_table(1.0, i32::MAX, 2.0)[0],
+            build_detection_center_table(1.0, i32::MAX, 2.0).unwrap()[0],
             -two_31 / 2.0
         );
         assert_eq!(
-            build_detection_half_size_table(1.0, i32::MIN, two_31 as f32)[255],
+            build_detection_half_size_table(1.0, i32::MIN, two_31 as f32).unwrap()[255],
             0.5 * 1f64.exp()
         );
         assert_eq!(detection_score_threshold(1.0, i32::MIN, 0.0), -128);
         assert_eq!(detection_score_threshold(1.0, i32::MAX, 0.0), 128);
         // The widest output range.
         assert_eq!(
-            affine_params_asymmetric(0.0, 4_294_967_296.0, i32::MIN, i32::MAX),
+            affine_params_asymmetric(0.0, 4_294_967_296.0, i32::MIN, i32::MAX).unwrap(),
             (1.0, i32::MIN)
         );
     }
@@ -1734,9 +1956,9 @@ mod tests {
             assert_eq!(rq(quantize_multiplier(2f64.powi(-40))).apply(acc), 3);
             assert_eq!(rq((1 << 30, -41)).apply(acc), rq((1 << 30, -31)).apply(acc));
         }
-        let unity = build_requantizer(1.0, 1.0, 1.0, 0, -128, 127);
+        let unity = build_requantizer(1.0, 1.0, 1.0, 0, -128, 127).unwrap();
         assert_eq!(unity.apply(42), 42);
-        let half = build_requantizer(1.0, 0.5, 1.0, 0, -128, 127);
+        let half = build_requantizer(1.0, 0.5, 1.0, 0, -128, 127).unwrap();
         assert_eq!(half.apply(100), 50);
     }
 
@@ -1776,9 +1998,15 @@ mod tests {
 
     #[test]
     fn symmetric_params_cover_the_larger_magnitude() {
-        assert_eq!(affine_params_symmetric(-4.0, 2.0, 127), (4.0 / 127.0, 0));
-        assert_eq!(affine_params_symmetric(-1.0, 3.0, 127), (3.0 / 127.0, 0));
-        assert_eq!(affine_params_symmetric(0.0, 0.0, 127), (1.0, 0));
-        assert_eq!(affine_params_symmetric(-1.0, 1.0, 0), (1.0, 0));
+        assert_eq!(
+            affine_params_symmetric(-4.0, 2.0, 127).unwrap(),
+            (4.0 / 127.0, 0)
+        );
+        assert_eq!(
+            affine_params_symmetric(-1.0, 3.0, 127).unwrap(),
+            (3.0 / 127.0, 0)
+        );
+        assert_eq!(affine_params_symmetric(0.0, 0.0, 127).unwrap(), (1.0, 0));
+        assert_eq!(affine_params_symmetric(-1.0, 1.0, 0).unwrap(), (1.0, 0));
     }
 }

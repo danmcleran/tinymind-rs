@@ -264,8 +264,8 @@ fn run_builders(rng: &mut Rng, out: &mut String) {
         let ss = rng.scale() / 100.0;
         let ys = rng.scale();
         let skip = rng.draw(2) == 0;
-        let p = build_ssm_params(&a, &b, &c, skip.then_some(&d), xs, ss, ys);
-        let (gate, gate_bias) = build_selective_gate_params(&wg, &bg, xs);
+        let p = build_ssm_params(&a, &b, &c, skip.then_some(&d), xs, ss, ys).unwrap();
+        let (gate, gate_bias) = build_selective_gate_params(&wg, &bg, xs).unwrap();
         writeln!(out, "builders {rep} skip={}", u8::from(skip)).unwrap();
         print_array(out, "a_m", &p.a.multiplier);
         print_array(out, "a_s", &p.a.shift);

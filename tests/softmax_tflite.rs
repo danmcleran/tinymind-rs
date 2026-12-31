@@ -147,7 +147,7 @@ const GOLDENS: [Golden; 6] = [
 #[test]
 fn params_match_tflite_micro() {
     for g in &GOLDENS {
-        let p = tinymind::int8::calibration::build_softmax(g.input_scale, g.beta);
+        let p = tinymind::int8::calibration::build_softmax(g.input_scale, g.beta).unwrap();
         assert_eq!(p, g.params, "input_scale {} beta {}", g.input_scale, g.beta);
     }
 }
@@ -198,6 +198,6 @@ fn sweep_matches_tflite_micro() {
 #[cfg(feature = "std")]
 #[test]
 fn equal_inputs_split_evenly() {
-    let softmax = tinymind::int8::calibration::build_softmax(0.1, 1.0);
+    let softmax = tinymind::int8::calibration::build_softmax(0.1, 1.0).unwrap();
     assert_eq!(softmax.forward(&[17i8; 4]), [-64; 4]); // 64 - 128
 }

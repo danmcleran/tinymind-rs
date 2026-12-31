@@ -105,11 +105,11 @@ fn bits(x: f32) -> u32 {
 }
 
 /// FNV-1a over 32-bit words.
-struct Hash(u64);
+struct Hash(u64, u32);
 
 impl Hash {
     fn new() -> Self {
-        Hash(0xcbf2_9ce4_8422_2325)
+        Hash(0xcbf2_9ce4_8422_2325, 0)
     }
     fn add(&mut self, v: u32) {
         for i in 0..4 {
@@ -120,8 +120,17 @@ impl Hash {
     fn add_i(&mut self, v: impl Into<i32>) {
         self.add(v.into() as u32);
     }
+    /// A case that the builder refuses: marked in the hash, and counted.
+    fn refuse(&mut self) {
+        self.add(0xDEAD);
+        self.1 += 1;
+    }
     fn print(self, out: &mut String, name: &str) {
-        writeln!(out, "{name} {:016x}", self.0).unwrap();
+        if self.1 > 0 {
+            writeln!(out, "{name} {:016x} refused={}", self.0, self.1).unwrap();
+        } else {
+            writeln!(out, "{name} {:016x}", self.0).unwrap();
+        }
     }
 }
 
@@ -185,7 +194,10 @@ fn grids(rng: &mut Rng, out: &mut String) {
         let weight = rng.wide_scale();
         let output = rng.wide_scale();
         let zp = rng.range(-128, 127);
-        let r = build_requantizer(input, weight, output, zp, -128, 127);
+        let Some(r) = build_requantizer(input, weight, output, zp, -128, 127) else {
+            h.refuse();
+            continue;
+        };
         h.add_i(r.multiplier);
         h.add_i(r.shift);
         h.add_i(r.zero_point);
@@ -196,7 +208,10 @@ fn grids(rng: &mut Rng, out: &mut String) {
     for _ in 0..2000 {
         let lo = rng.wide_real();
         let hi = rng.wide_real();
-        let (scale, zero_point) = affine_params_asymmetric(lo, hi, -128, 127);
+        let Some((scale, zero_point)) = affine_params_asymmetric(lo, hi, -128, 127) else {
+            h.refuse();
+            continue;
+        };
         h.add(bits(scale));
         h.add_i(zero_point);
     }
@@ -235,10 +250,17 @@ fn grids(rng: &mut Rng, out: &mut String) {
         let zp_in = rng.range(-128, 127);
         let output = rng.wide_scale();
         let zp_out = rng.wide_int();
-        for v in build_sigmoid_lut(input, zp_in, output, zp_out) {
+        let sigmoid = build_sigmoid_lut(input, zp_in, output, zp_out);
+        let tanh = build_tanh_lut(input, zp_in, output, zp_out);
+        assert_eq!(sigmoid.is_none(), tanh.is_none());
+        let (Some(sigmoid), Some(tanh)) = (sigmoid, tanh) else {
+            h.refuse();
+            continue;
+        };
+        for v in sigmoid {
             h.add_i(v);
         }
-        for v in build_tanh_lut(input, zp_in, output, zp_out) {
+        for v in tanh {
             h.add_i(v);
         }
     }
@@ -276,9 +298,12 @@ fn layers(rng: &mut Rng, out: &mut String) {
             h.add_i(g);
             h.add_i(b);
         }
-        let (m, s) = build_layer_norm_output_params(scale);
-        h.add_i(m);
-        h.add_i(s);
+        if let Some((m, s)) = build_layer_norm_output_params(scale) {
+            h.add_i(m);
+            h.add_i(s);
+        } else {
+            h.refuse();
+        }
         h.add_i(quantize_layer_norm_epsilon(epsilon, scale));
     }
     h.print(out, "layer_norm");
@@ -289,14 +314,20 @@ fn layers(rng: &mut Rng, out: &mut String) {
         let x = rng.wide_scale();
         let s = rng.wide_scale();
         let y = rng.wide_scale();
-        let p = build_ssm_params(&real[0], &real[1], &real[2], Some(&real[3]), x, s, y);
-        for k in [p.a, p.b, p.c, p.d.unwrap()] {
-            for (m, sh) in k.multiplier.into_iter().zip(k.shift) {
-                h.add_i(m);
-                h.add_i(sh);
+        if let Some(p) = build_ssm_params(&real[0], &real[1], &real[2], Some(&real[3]), x, s, y) {
+            for k in [p.a, p.b, p.c, p.d.unwrap()] {
+                for (m, sh) in k.multiplier.into_iter().zip(k.shift) {
+                    h.add_i(m);
+                    h.add_i(sh);
+                }
             }
+        } else {
+            h.refuse();
         }
-        let (gate, bias) = build_selective_gate_params(&real[0], &real[1], x);
+        let Some((gate, bias)) = build_selective_gate_params(&real[0], &real[1], x) else {
+            h.refuse();
+            continue;
+        };
         for k in 0..3 {
             h.add_i(gate.multiplier[k]);
             h.add_i(gate.shift[k]);
@@ -310,9 +341,13 @@ fn layers(rng: &mut Rng, out: &mut String) {
         let real: [[f32; 3]; 4] = core::array::from_fn(|_| rng.wide_reals());
         let input = rng.wide_scale();
         let output = rng.wide_scale();
-        for p in
+        let Some(params) =
             build_batch_norm_params(&real[0], &real[1], &real[2], &real[3], 0.001, input, output)
-        {
+        else {
+            h.refuse();
+            continue;
+        };
+        for p in params {
             h.add_i(p.multiplier);
             h.add_i(p.shift);
             h.add_i(p.bias_addend);
@@ -376,6 +411,11 @@ fn formats<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
         h.add_i(Q::from_f64(f64::from(x) * f64::from(scale)).word());
         let to_q = build_affine_to_qvalue_int_params::<Q>(scale, zp);
         let to_i8 = build_qvalue_to_affine_int_params::<Q>(scale, zp, -128, 127);
+        assert_eq!(to_q.is_none(), to_i8.is_none());
+        let (Some(to_q), Some(to_i8)) = (to_q, to_i8) else {
+            h.refuse();
+            continue;
+        };
         h.add_i(to_q.multiplier);
         h.add_i(to_q.shift);
         h.add_i(affine_to_qvalue_int::<Q>(q, &to_q).word());
@@ -519,7 +559,11 @@ fn builders(rng: &mut Rng, out: &mut String) {
 
     let mut h = Hash::new();
     for _ in 0..200 {
-        for v in build_softmax_exp_lut(rng.wide_real()) {
+        let Some(table) = build_softmax_exp_lut(rng.wide_real()) else {
+            h.refuse();
+            continue;
+        };
+        for v in table {
             h.add_i(v);
         }
     }
@@ -530,7 +574,11 @@ fn builders(rng: &mut Rng, out: &mut String) {
         let input = f64::from(rng.wide_real());
         let zp = rng.range(-32768, 32767);
         let output = f64::from(rng.wide_real());
-        for v in build_lut(input, zp, output, |x| x) {
+        let Some(table) = build_lut(input, zp, output, |x| x) else {
+            h.refuse();
+            continue;
+        };
+        for v in table {
             h.add_i(v);
         }
     }

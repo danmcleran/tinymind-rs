@@ -2035,3 +2035,15 @@ table builders that #467 changed (`int4`, `softmax_exp`, `lut16` lines) needed
 nothing here, since `as` gives 0 for a NaN. The importer's helpers are compared with
 tinymind's in `compare-with-cpp.sh`, and `detection_refusals` in
 `test_import_tflite.py` covers what it refuses.
+
+Unusable scales are refused (2026-12-30, from the clean-slate review; no C++
+counterpart yet): every `build_` function that takes a scale returns `Option`, with
+`usable` / `check_scales` in `src/int8/calibration.rs` as the one rule (finite and
+above zero); `affine_params_*` too. `RangeObserver` keeps a NaN for good (the C++
+drops a later one) and `per_channel_symmetric_scales` gives a NaN scale for a channel
+with one, so both reach a refusal. The `quantize*` functions still saturate. Five
+sweeps draw such scales on purpose: their C++ programs test the same rule and print
+`refused` (`Hash::refuse` in `host_values_sweep.cpp` counts them), so the goldens
+show the refusals are the only difference. A new builder that takes a scale needs a
+row in `unusable_scales_are_refused`. Eleven planted defects fail the unit tests;
+the sweep alone misses five of them (LSTM recurrent scales, the 16x8 ones, lost NaNs).

@@ -127,7 +127,7 @@ fn long_sequences_hold_the_kv_sum_in_range() {
 fn long_softmax_sums_stay_in_range() {
     const N: usize = 33_026;
     let end = |q: i8| fixed_requantizer(0, q, q);
-    let lut = build_softmax_exp_lut(0.1);
+    let lut = build_softmax_exp_lut(0.1).unwrap();
     let shifted = fixed_requantizer(24, -128, 127);
 
     /// The three layers with the same parameters, `P` wide over `R` rows; the
@@ -284,7 +284,7 @@ impl Rng {
         }
         if !wild {
             let score_scale = self.range(1, 200) as f32 / 400.0;
-            return build_softmax_exp_lut(score_scale);
+            return build_softmax_exp_lut(score_scale).unwrap();
         }
         let zero = self.draw(4) == 0;
         core::array::from_fn(|_| {
@@ -756,7 +756,10 @@ fn builders(rng: &mut Rng, out: &mut String) {
             2 => rng.range(1, 100) as f32 / 10.0,
             _ => 0.0,
         };
-        let lut = build_softmax_exp_lut(scale);
+        let Some(lut) = build_softmax_exp_lut(scale) else {
+            writeln!(out, "exp_lut case={c} refused").unwrap();
+            continue;
+        };
         let mut h = Hash::new();
         h.words(&lut);
         writeln!(

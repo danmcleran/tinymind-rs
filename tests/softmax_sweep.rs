@@ -18,7 +18,7 @@ struct Calibrate;
 
 impl softmax::Calibrate for Calibrate {
     fn softmax(&mut self, input_scale: f64, beta: f64) -> QSoftmax {
-        build_softmax(input_scale, beta)
+        build_softmax(input_scale, beta).unwrap()
     }
 }
 

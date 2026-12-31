@@ -576,6 +576,12 @@ static void builders()
             case 2: scale = static_cast<float>(range(1, 100)) / 10.0f; break;
             default: scale = 0.0f; break;
         }
+        // The Rust builder refuses a scale of 0.
+        if (scale == 0.0f)
+        {
+            std::printf("exp_lut case=%d refused\n", c);
+            continue;
+        }
         int32_t lut[kQSoftmaxExpLUTSize];
         buildQSoftmaxExpLUT(scale, lut);
         Hash h;

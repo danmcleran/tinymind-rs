@@ -98,43 +98,43 @@ mha s=4 e=2 d=3 h=2 trial=2 out0=-118 rails=0 hash=c3979d37c8626de5 scratch=687f
 mha s=8 e=8 d=4 h=4 trial=0 out0=-14 rails=6 hash=e7005e673654dd22 scratch=05cce3476a625956
 mha s=8 e=8 d=4 h=4 trial=1 out0=-128 rails=49 hash=a83c5aa31b85938a scratch=64eda64f8a0b2cd0
 mha s=8 e=8 d=4 h=4 trial=2 out0=-22 rails=0 hash=7cd00c44e9602425 scratch=eecf98077eb5a7e5
-exp_lut case=0 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
+exp_lut case=0 refused
 exp_lut case=1 first=0 mid=0 last=1073741824 hash=343145a6c399bf0e
 exp_lut case=2 first=0 mid=0 last=1073741824 hash=5710f1d5e494411b
 exp_lut case=3 first=250987926 mid=520611898 last=1073741824 hash=64acd0054c3df07c
 exp_lut case=4 first=0 mid=0 last=1073741824 hash=c9e5b35e70086b36
 exp_lut case=5 first=98953978 mid=327489131 last=1073741824 hash=46d5d4fab3139f36
-exp_lut case=6 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
+exp_lut case=6 refused
 exp_lut case=7 first=0 mid=0 last=1073741824 hash=a0e94eeb1017bc45
 exp_lut case=8 first=849208597 mid=955337667 last=1073741824 hash=f7a830f0d4dfab1f
 exp_lut case=9 first=0 mid=5 last=1073741824 hash=cb24910123ad2ebf
 exp_lut case=10 first=111269459 mid=347190922 last=1073741824 hash=66a1d0d1e8979fdf
 exp_lut case=11 first=0 mid=0 last=1073741824 hash=578c34f8bc1dadfe
 exp_lut case=12 first=160229131 mid=416332766 last=1073741824 hash=cad3fefaef378ab3
-exp_lut case=13 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
+exp_lut case=13 refused
 exp_lut case=14 first=0 mid=0 last=1073741824 hash=1b81597b9bb7ad11
-exp_lut case=15 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
+exp_lut case=15 refused
 exp_lut case=16 first=0 mid=0 last=1073741824 hash=fc6d8df99e6a70cf
 exp_lut case=17 first=0 mid=0 last=1073741824 hash=4229114386d83ca9
-exp_lut case=18 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
+exp_lut case=18 refused
 exp_lut case=19 first=0 mid=0 last=1073741824 hash=62b1bee5f56615c0
 exp_lut case=20 first=0 mid=0 last=1073741824 hash=adc30d8f387cc16e
 exp_lut case=21 first=0 mid=0 last=1073741824 hash=67a04279724f1888
 exp_lut case=22 first=193505294 mid=457357274 last=1073741824 hash=b3c86965467e4364
-exp_lut case=23 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
-exp_lut case=24 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
-exp_lut case=25 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
+exp_lut case=23 refused
+exp_lut case=24 refused
+exp_lut case=25 refused
 exp_lut case=26 first=0 mid=0 last=1073741824 hash=b4bc85a1ae4458df
-exp_lut case=27 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
+exp_lut case=27 refused
 exp_lut case=28 first=0 mid=19388 last=1073741824 hash=fdb5787fcf573021
 exp_lut case=29 first=0 mid=0 last=1073741824 hash=067f4b6d665246a3
 exp_lut case=30 first=105199112 mid=337624679 last=1073741824 hash=6c513bb3d2c2519a
 exp_lut case=31 first=0 mid=0 last=1073741824 hash=36d40c0aa8c65b24
-exp_lut case=32 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
-exp_lut case=33 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
+exp_lut case=32 refused
+exp_lut case=33 refused
 exp_lut case=34 first=625345839 mid=820295670 last=1073741824 hash=6032444df58af241
-exp_lut case=35 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
-exp_lut case=36 first=1073741824 mid=1073741824 last=1073741824 hash=c7af3efa45e87325
+exp_lut case=35 refused
+exp_lut case=36 refused
 exp_lut case=37 first=0 mid=18 last=1073741824 hash=75f8514d21ab60f3
 exp_lut case=38 first=0 mid=0 last=1073741824 hash=fdfcd413418e17ed
 exp_lut case=39 first=0 mid=0 last=1073741824 hash=093ff09120a51f1d

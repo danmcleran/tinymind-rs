@@ -89,6 +89,18 @@ static float wideReal()
     return static_cast<float>(range(-1000000, 1000000)) / 1000.0f;
 }
 
+// What the Rust builders accept as a scale; they refuse the others, so the
+// builders here are not asked about those either (Hash::refuse).
+static bool usable(const double scale)
+{
+    return scale > 0.0 && std::isfinite(scale);
+}
+
+static bool finite(const float (&values)[3])
+{
+    return std::isfinite(values[0]) && std::isfinite(values[1]) && std::isfinite(values[2]);
+}
+
 // A scale: half in (0, 2], half as wideReal() without its sign.
 static float wideScale()
 {
@@ -130,6 +142,13 @@ static uint32_t bits(const float x)
 struct Hash
 {
     uint64_t h = 0xcbf29ce484222325ull;
+    uint32_t refused = 0;
+    // A case that the Rust builder refuses: marked in the hash, and counted.
+    void refuse()
+    {
+        add(0xDEADu);
+        ++refused;
+    }
     void add(const uint32_t v)
     {
         for (int i = 0; i < 4; ++i)
@@ -146,7 +165,12 @@ struct Hash
 
 static void print(const char* name, const Hash& h)
 {
-    std::printf("%s %016llx\n", name, static_cast<unsigned long long>(h.h));
+    std::printf("%s %016llx", name, static_cast<unsigned long long>(h.h));
+    if (h.refused > 0)
+    {
+        std::printf(" refused=%u", h.refused);
+    }
+    std::printf("\n");
 }
 
 static void edges()
@@ -200,6 +224,11 @@ static void grids()
         const float weight = wideScale();
         const float output = wideScale();
         const int32_t zp = range(-128, 127);
+        if (!usable(input) || !usable(weight) || !usable(output))
+        {
+            h.refuse();
+            continue;
+        }
         const Requantizer<int32_t, int8_t> r = buildRequantizer<int8_t>(input, weight, output, zp, -128, 127);
         h.addI(r.multiplier);
         h.addI(r.shift);
@@ -213,6 +242,11 @@ static void grids()
         const float lo = wideReal();
         const float hi = wideReal();
         const AffineParams p = computeAffineParamsAsymmetric(lo, hi, -128, 127);
+        if (!std::isfinite(lo) || !std::isfinite(hi) || !usable(p.scale))
+        {
+            h.refuse();
+            continue;
+        }
         h.add(bits(p.scale));
         h.addI(p.zero_point);
     }
@@ -250,6 +284,11 @@ static void grids()
         const int32_t zpIn = range(-128, 127);
         const float output = wideScale();
         const int32_t zpOut = wideInt();
+        if (!usable(output))
+        {
+            h.refuse();
+            continue;
+        }
         int8_t lut[256];
         buildQSigmoidLUT(input, zpIn, output, zpOut, lut);
         for (int k = 0; k < 256; ++k)
@@ -309,11 +348,18 @@ static void layers()
             h.addI(gamma[k]);
             h.addI(beta[k]);
         }
-        int32_t m = 0;
-        int32_t s = 0;
-        buildQLayerNormOutputParams(scale, m, s);
-        h.addI(m);
-        h.addI(s);
+        if (usable(scale))
+        {
+            int32_t m = 0;
+            int32_t s = 0;
+            buildQLayerNormOutputParams(scale, m, s);
+            h.addI(m);
+            h.addI(s);
+        }
+        else
+        {
+            h.refuse();
+        }
         h.addI(quantizeLayerNormEpsilon(epsilon, scale));
     }
     print("layer_norm", h);
@@ -334,15 +380,28 @@ static void layers()
         const float y = wideScale();
         int32_t m[4][3];
         int32_t sh[4][3];
-        buildQSSMParams(real[0], real[1], real[2], real[3], x, s, y, 3, m[0], sh[0], m[1], sh[1], m[2], sh[2], m[3],
-                        sh[3]);
-        for (int r = 0; r < 4; ++r)
+        if (usable(x) && usable(s) && usable(y) && finite(real[0]) && finite(real[1]) && finite(real[2]) &&
+            finite(real[3]))
         {
-            for (int k = 0; k < 3; ++k)
+            buildQSSMParams(real[0], real[1], real[2], real[3], x, s, y, 3, m[0], sh[0], m[1], sh[1], m[2], sh[2],
+                            m[3], sh[3]);
+            for (int r = 0; r < 4; ++r)
             {
-                h.addI(m[r][k]);
-                h.addI(sh[r][k]);
+                for (int k = 0; k < 3; ++k)
+                {
+                    h.addI(m[r][k]);
+                    h.addI(sh[r][k]);
+                }
             }
+        }
+        else
+        {
+            h.refuse();
+        }
+        if (!usable(x) || !finite(real[0]) || !finite(real[1]))
+        {
+            h.refuse();
+            continue;
         }
         int32_t bias[3];
         buildQSelectiveGateParams(real[0], real[1], x, 3, m[0], sh[0], bias);
@@ -368,6 +427,18 @@ static void layers()
         }
         const float input = wideScale();
         const float output = wideScale();
+        bool accepted = usable(input) && usable(output);
+        for (int k = 0; k < 3; ++k)
+        {
+            const float scale = real[0][k] / std::sqrt(real[3][k] + 0.001f);
+            const float offset = real[1][k] - scale * real[2][k];
+            accepted = accepted && std::isfinite(scale) && std::isfinite(offset);
+        }
+        if (!accepted)
+        {
+            h.refuse();
+            continue;
+        }
         QBatchNormChannelParams p[3];
         buildQBatchNormChannelParams(real[0], real[1], real[2], real[3], 0.001f, input, output, 3, p);
         for (int k = 0; k < 3; ++k)
@@ -422,6 +493,11 @@ static void formats(const char* name)
         h.addI(qValueToAffine<Q, int8_t>(v, scale, zp, -128, 127));
         const double wide = static_cast<double>(x) * static_cast<double>(scale);
         h.addI(static_cast<int32_t>(ValueConverter<double, Q>::convertToDestinationType(wide).getValue()));
+        if (!usable(scale))
+        {
+            h.refuse();
+            continue;
+        }
         const AffineToQValueIntParams<Q> in = buildAffineToQValueIntParams<Q>(scale, zp);
         const QValueToAffineIntParams<Q> out = buildQValueToAffineIntParams<Q>(scale, zp, -128, 127);
         h.addI(in.multiplier);
@@ -555,7 +631,13 @@ static void builders()
     for (int i = 0; i < 200; ++i)
     {
         int32_t table[kQSoftmaxExpLUTSize];
-        buildQSoftmaxExpLUT(wideReal(), table);
+        const float scale = wideReal();
+        if (!usable(scale))
+        {
+            h.refuse();
+            continue;
+        }
+        buildQSoftmaxExpLUT(scale, table);
         for (std::size_t k = 0; k < kQSoftmaxExpLUTSize; ++k)
         {
             h.addI(table[k]);
@@ -570,6 +652,11 @@ static void builders()
         const int32_t zp = range(-32768, 32767);
         const double output = static_cast<double>(wideReal());
         int16_t table[kQActivationLUT16Size];
+        if (!usable(input) || !usable(output))
+        {
+            h.refuse();
+            continue;
+        }
         buildQLUT16(input, zp, output, same, table);
         for (std::size_t k = 0; k < kQActivationLUT16Size; ++k)
         {

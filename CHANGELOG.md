@@ -14,6 +14,16 @@ break the API).
   tinymind (C++) since its #474. With padding such an input was accepted, although
   no window held an input value; a maximum was then the lowest value of the type
   and an average 0. No other layer or result changes.
+- **Breaking:** the functions of `int8::calibration` and `int16x8::calibration` that
+  take a scale (`build_requantizer`, `build_add`, `build_lstm_params` and the other
+  `build_` functions) return an `Option`, and so do `affine_params_asymmetric` and
+  `affine_params_symmetric`. They give `None` for a scale that is not finite and above
+  zero, and for a range with a NaN or an infinity. Before, such a value gave a layer whose
+  output never changes. Add `.expect("usable scales")` to a call; the results are the same as before
+  for every other value.
+- A NaN among the values of a `RangeObserver`, or among the weights that
+  `per_channel_symmetric_scales` reads, is no longer left out: it makes the range or
+  the channel's scale NaN, which the functions above refuse.
 - The README and the crate docs are easier to scan: the front page says where to
   start and what each module holds, and `int8` has a list of its layers. What each
   test suite covers moved to `tests/README.md`. The docs say to check the sensor before trusting a model's

@@ -107,6 +107,11 @@ Checks: `tests/output_error_sweep.rs` (golden from `scripts/cpp/output_error_swe
 
 C++ source: `cpp/adam.hpp`, `cpp/rmsprop.hpp` (`SquareRootApproximation` -> `qformat::Sqrt`; `AdamOptimizerFloat`/`RmsPropOptimizerFloat` -> `AdamFloat`/`RmsPropFloat`, see Floating point below)
 
+`RmsProp`'s default epsilon is one LSB, as in the C++, and does not learn in Q16.16
+(36% to 78% where 96% is reachable; 2560 LSBs fixes it, the value `adam.hpp` derives
+for Adam). The fix starts in tinymind. `tests/optimizers_learn.rs` pins both; when the
+default changes, `rmsprop_default_in_fixed_point` fails and the docs warning goes.
+
 Optimizer = type parameter (`Opt = Sgd`, zero-sized, so no size cost; `new` exists for `Sgd` only, `with_optimizer` for any). Sealed `OptimizerImpl` (allow `private_interfaces`: it takes the crate-private `Connection`). Since tinymind #264 (`a40979f`, ported 2026-11-10): `begin_step` once per `train` before any update (C++ `beginTrainingStep`; was `step()` per layer), Adam/RMSprop/AdamFloat/RmsPropFloat update biases through the optimizer (`update_bias` takes `clip`), SGD clips bias gradients too, fixed Adam keeps `powers: Option<(b1^t, b2^t)>` (None = t 0, so `const fn new` needs no `V::ONE`) and corrects when `1 - b^t > 0` (no t<100 cut-off, no epsilon threshold), AdamFloat keeps f64 products (`pow` gone from `float_math`). Weight decay under Adam: see `src/training.rs`. `Default` for `Adam`/`RmsProp` on `Q16_16`/`Q8_8` = C++ `QFractionLsbs`/`QAdamEpsilonLsbs` (Q16.16 Adam 58982/64881/2560, Q8.8 230/253/160; RMSprop 58982/1, 230/1; printed by a C++ program and pinned by a unit test; deep_mlp's Q8.8 runs use C++ `AdamOptimizer<Q8>`/`RmsPropOptimizer<Q8>` defaults and Rust `Default`). `GradientClipByValue<V, I, F>` is now `[-b, b]` with b = QValue(I, F), so the harnesses' asymmetric `[-1.5, 2.5]` runs use their own `AsymmetricClip` policy. Moments live in the delta-weight slots. `(1 - beta2) * g * g` is left-associative. Checked by the adaptive runs in `tests/deep_mlp.rs`, `tests/lstm_sweep.rs`, `tests/float_mlp.rs`; plants that fail (2026-11-10): t per layer, Adam/RMSprop/AdamFloat bias not updated, SGD bias not clipped, t<100 cut-off, epsilon threshold, AdamFloat via pow
 
 ## `src/training.rs`

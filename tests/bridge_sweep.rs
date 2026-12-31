@@ -160,7 +160,8 @@ fn channel_params<const C: usize>(rng: &mut Rng, trial: i32) -> Channels<C> {
         let eps = rng.range(1, 1000) as f32 / 100_000.0;
         let out_scale = rng.range(1000, 10000) as f32 / 100_000.0;
         let in_scale = out_scale * rng.range(10, 60) as f32 / 100.0;
-        params = build_batch_norm_params(&gamma, &beta, &mean, &variance, eps, in_scale, out_scale);
+        params = build_batch_norm_params(&gamma, &beta, &mean, &variance, eps, in_scale, out_scale)
+            .unwrap();
         return Channels {
             params,
             zp_in,
@@ -338,7 +339,8 @@ fn builders(rng: &mut Rng, out: &mut String) {
             eps,
             in_scale,
             out_scale,
-        );
+        )
+        .unwrap();
         writeln!(
             out,
             "bn-params {i} m={} s={} b={}",
@@ -363,13 +365,13 @@ fn bridges<Q: Format>(rng: &mut Rng, out: &mut String, name: &str) {
     for i in 0..20 {
         let s = rng.scale_over(10);
         let zp = rng.range(-128, 127);
-        let to_q = build_affine_to_qvalue_int_params::<Q>(s, zp);
+        let to_q = build_affine_to_qvalue_int_params::<Q>(s, zp).unwrap();
         let (mut qmin, mut qmax) = (-128, 127);
         if i % 5 == 4 {
             qmin = rng.range(-128, 127);
             qmax = rng.range(-128, 127);
         }
-        let to_i8 = build_qvalue_to_affine_int_params::<Q>(s, zp, qmin, qmax);
+        let to_i8 = build_qvalue_to_affine_int_params::<Q>(s, zp, qmin, qmax).unwrap();
         let mut qs = [Q::new(0); 256];
         if i % 2 == 0 {
             affine_to_qvalue_int_buffer(&all, &mut qs, &to_q);

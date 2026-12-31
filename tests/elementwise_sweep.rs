@@ -82,7 +82,7 @@ fn rq(multiplier: i32, shift: i32, zero_point: i8, (qmin, qmax): (i8, i8)) -> Re
 fn calibrated(rng: &mut Rng) -> QSub {
     let (sa, sb, so) = (rng.scale(), rng.scale(), rng.scale());
     let (za, zb) = (rng.i8(), rng.i8());
-    let add = build_add((sa, 0), (sb, 0), (so, 0), -128, 127);
+    let add = build_add((sa, 0), (sb, 0), (so, 0), -128, 127).unwrap();
     let zo = rng.i8();
     let range = rng.out_range(zo);
     QSub {
