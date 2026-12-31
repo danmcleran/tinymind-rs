@@ -2134,3 +2134,23 @@ sides print what they refuse: `affine_ends` in `host_values_sweep` (eight ends, 
 `hz` and `mel` in `stated_limits_sweep`. A NaN end is refused even with `qmin == qmax` or a symmetric
 `qmax` of 0, as in tinymind since v29.5. The Python mirrors (`band_edges_from_hz`,
 `affine_asymmetric`) raise a `ValueError`.
+
+## One rounding or two (tinymind #482, `57110c9`), `SINGLE_ROUNDING` in `src/int8/requantize.rs`, `scripts/compare/single_rounding.sh`
+
+2026-12-31. `--cfg tinymind_single_rounding` is the C++ `TINYMIND_SINGLE_ROUNDING`. Not
+a Cargo feature: features add up over a dependency tree and `--all-features` would turn
+it on, in our own gates too. Not a type parameter as in the C++ primitives: every layer
+would need one, and `Requantizer { .. }` literals would stop inferring.
+Both forms are in one build as `*_as::<ONCE>` (`multiply_as`, `Requantizer::apply_as`,
+`FastRequantizer::apply_as`, both `FastAddInput::apply_as`, `round_q20`), and the public
+functions call them with `SINGLE_ROUNDING`; the prepared fields are the same for both.
+Kani proves the two forms (`single_rounding_is_the_nearest_value`,
+`both_roundings_agree_without_a_right_shift`,
+`fast_requantizer_matches_apply_with_one_rounding`, `fast_add_input_rounds_once`).
+**The default's object code must not change:** checked function by function on the
+Cortex-M4 and M0 bench images (O3: digits-int8, digits-16x8, mnv3, kws). Computing the
+product before the nudge in `FastRequantizer::apply_as` for both forms changed mnv3's
+`forward`; with the old order in the double branch nothing differs. The upper limit of
+the softmax multiplier (`build_softmax`) depends on it too. Still for two roundings in
+what the importers write: the LEAKY_RELU table and the softmax multiplier for input
+scales above 16 (the C++ importer change is to follow).

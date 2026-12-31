@@ -22,8 +22,9 @@ each model and 16 random int8 inputs:
     with g++;
   * with the tflite-micro package installed (TFLite Micro's Python
     interpreter; its wheels need Python 3.12), TFLite Micro runs the model.
-    It must be a build that rounds twice: against a later one some models
-    differ and this test fails (README.md, "Rounding").
+    It must be a build that rounds twice; with --single-rounding, which
+    builds both libraries that way, one that rounds once, such as
+    tflite-micro==0.dev20261217182104 (README.md, "Rounding").
 
 Every Rust output byte must equal the C++ one and, when TFLite Micro runs, its
 output too. tinymind (C++) checks its importer against TFLite Micro the same
@@ -57,6 +58,13 @@ except ImportError:
 # Models with depthwise or pointwise layers, also generated with
 # overlap="all" (those layers run in bands of 1 and of 2 output rows).
 OVERLAP_ALL = ("cnn", "strided", "onechan", "overlap")
+
+# --single-rounding builds both libraries to rescale with one rounding, as a TFLite
+# Micro from 2026-12-16 on does by default.
+SINGLE_ROUNDING = "--single-rounding" in sys.argv[1:]
+CXX_ROUNDING = ["-DTINYMIND_SINGLE_ROUNDING=1"] if SINGLE_ROUNDING else []
+if SINGLE_ROUNDING:
+    os.environ["RUSTFLAGS"] = (os.environ.get("RUSTFLAGS", "") + " --cfg tinymind_single_rounding").strip()
 
 TINYMIND = os.environ.get("TINYMIND_DIR", os.path.join(os.path.dirname(ROOT), "tinymind"))
 
@@ -794,7 +802,7 @@ def run_cpp(models: list, tmp: str) -> dict:
     with open(src, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     exe = os.path.join(gen, "main")
-    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-o", exe, src, f"-I{gen}",
+    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", *CXX_ROUNDING, "-o", exe, src, f"-I{gen}",
                     f"-I{TINYMIND}/cpp", f"-I{TINYMIND}/cpp/include", f"-I{TINYMIND}/include",
                     "-DTINYMIND_ENABLE_QUANTIZATION=1", "-DTINYMIND_ENABLE_FLOAT=0",
                     "-DTINYMIND_ENABLE_STD=0"], check=True)
@@ -987,7 +995,7 @@ def detection_cpp(models: list, tmp: str) -> dict:
     with open(src, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     exe = os.path.join(gen, "main")
-    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-o", exe, src, f"-I{gen}",
+    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", *CXX_ROUNDING, "-o", exe, src, f"-I{gen}",
                     f"-I{TINYMIND}/cpp", f"-I{TINYMIND}/cpp/include", f"-I{TINYMIND}/include",
                     "-DTINYMIND_ENABLE_QUANTIZATION=1", "-DTINYMIND_ENABLE_FLOAT=0",
                     "-DTINYMIND_ENABLE_STD=0"], check=True)
@@ -1426,7 +1434,7 @@ def reconstruction_checks(tmp: str) -> int:
     with open(os.path.join(gen, "main.cpp"), "w") as fh:
         fh.write("\n".join(cpp + ["int main()\n{"] + cpp_main + ["    return 0;\n}"]) + "\n")
     exe = os.path.join(gen, "main")
-    subprocess.run(["g++", "-O1", "-Wall", "-Wextra", "-Werror", "-Wpedantic", "-DTINYMIND_ENABLE_QUANTIZATION=1",
+    subprocess.run(["g++", *CXX_ROUNDING, "-O1", "-Wall", "-Wextra", "-Werror", "-Wpedantic", "-DTINYMIND_ENABLE_QUANTIZATION=1",
                     "-DTINYMIND_ENABLE_FLOAT=0", "-DTINYMIND_ENABLE_STD=0"]
                    + [f"-I{os.path.join(TINYMIND, *d)}" for d in (("cpp",), ("cpp", "include"), ("include",))]
                    + ["-o", exe, os.path.join(gen, "main.cpp")], check=True)
@@ -1633,7 +1641,7 @@ def wide_mean_checks(tmp: str) -> int:
     src, exe = os.path.join(gen, "main.cpp"), os.path.join(gen, "main")
     with open(src, "w") as f:
         f.write("\n".join(cpp + cpp_body + ["    return 0;\n}"]) + "\n")
-    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-o", exe, src, f"-I{gen}",
+    subprocess.run(["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", *CXX_ROUNDING, "-o", exe, src, f"-I{gen}",
                     f"-I{TINYMIND}/cpp", f"-I{TINYMIND}/cpp/include", f"-I{TINYMIND}/include",
                     "-DTINYMIND_ENABLE_QUANTIZATION=1", "-DTINYMIND_ENABLE_FLOAT=0", "-DTINYMIND_ENABLE_STD=0"],
                    check=True)

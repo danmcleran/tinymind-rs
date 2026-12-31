@@ -1,5 +1,35 @@
 //! Rescaling a sum to 8 bits: the gemmlowp operations and `Requantizer`.
 
+/// Whether this build rounds once when it rescales an `i32` with a right shift, as
+/// TensorFlow Lite Micro does by default since 2026-12-16, instead of twice, as it did
+/// before (C++ `TINYMIND_SINGLE_ROUNDING`). `false` unless the program is compiled with
+/// `--cfg tinymind_single_rounding`, for example in its `.cargo/config.toml`:
+///
+/// ```toml
+/// [build]
+/// rustflags = ["--cfg", "tinymind_single_rounding"]
+/// ```
+///
+/// (If that file has `rustflags` under `[target.<name>]`, add the two there: Cargo reads
+/// only one of the lists.) This is a compiler flag and not a Cargo feature because Cargo
+/// turns a feature on for everyone as soon as one dependency asks for it, and this one
+/// changes results.
+///
+/// The two forms of [`multiply_by_quantized_multiplier`] differ by at most 1, and only
+/// for some values. Later layers can turn that into more: a softmax output of a model
+/// can move by several steps. Choose the form of the TensorFlow Lite Micro that your
+/// results have to equal, and keep the default if there is none. With the flag, a tie
+/// in a bilinear resize goes up instead of away from zero, and
+/// `calibration::build_softmax` limits its multiplier to `2^30 - 1`, as TensorFlow Lite
+/// Micro does. The 16x8 layers with `i64` sums round once in both builds.
+///
+/// A program that depends on the choice can check it when it compiles:
+///
+/// ```
+/// const _: () = assert!(!tinymind::int8::SINGLE_ROUNDING, "built for two roundings");
+/// ```
+pub const SINGLE_ROUNDING: bool = cfg!(tinymind_single_rounding);
+
 /// Saturating rounding doubling high multiply: `(a * b + 2^30) >> 31`, the Q0.31 multiply
 /// of gemmlowp and TFLite, with `i32::MIN * i32::MIN` saturated to `i32::MAX`.
 #[doc(alias = "saturatingRoundingDoublingHighMul")]
@@ -42,13 +72,59 @@ pub(crate) fn rounding_high_mul_divide_by_pot(x: i32, multiplier: i32, exponent:
     ((v >> 32) as u32 as i32) >> (exponent - 1)
 }
 
+/// `floor((x * multiplier + 2^(30 + exponent)) / 2^(31 + exponent))`, one rounding (C++
+/// `multiplyRoundOnceInRange`), for `1 <= exponent <= 31` and a multiplier of either
+/// sign. The exponent is masked, so that a call outside that range stays total.
+#[inline]
+fn multiply_round_once(x: i32, multiplier: i32, exponent: i32) -> i32 {
+    let exponent = exponent.wrapping_sub(1) as u32 & 31;
+    // 2^(31 + exponent), assembled from 32-bit halves: a variable 64-bit shift is a
+    // library call on the Cortex-M0+. The product is at most 2^62 and this at most 2^61.
+    let half = 1u32 << exponent;
+    let nudge = (u64::from(half >> 1) << 32) | u64::from(half << 31);
+    let v = nudge.wrapping_add((i64::from(x) * i64::from(multiplier)) as u64);
+    ((v >> 32) as u32 as i32) >> exponent
+}
+
+/// The rescaling of [`Requantizer`]'s common case, `multiplier >= 0` and `2 <= exponent
+/// <= 31`, with one rounding (`ONCE`) or two.
+#[inline(always)]
+pub(crate) fn rescale_common<const ONCE: bool>(x: i32, multiplier: i32, exponent: i32) -> i32 {
+    if ONCE {
+        multiply_round_once(x, multiplier, exponent)
+    } else {
+        rounding_high_mul_divide_by_pot(x, multiplier, exponent)
+    }
+}
+
 /// Rescale an `i32` by a Q0.31 `multiplier` and a power-of-two `shift`, without
 /// zero point or saturation to storage (gemmlowp's "MultiplyByQuantizedMultiplier",
 /// C++ `multiplyByQuantizedMultiplier`). A negative `shift` left-shifts `x` first,
 /// saturating to the `i32` range; a positive one divides the product with
-/// rounding. Any shift is allowed: one above 31 rounds every `x` to 0, and one
-/// below -31 gives what -31 gives.
+/// rounding: the product is rounded and then the quotient, or only the quotient if
+/// [`SINGLE_ROUNDING`] is set. Any shift is allowed: one above 31 rounds every `x` to 0,
+/// and one below -31 gives what -31 gives.
 pub fn multiply_by_quantized_multiplier(x: i32, multiplier: i32, shift: i32) -> i32 {
+    multiply_body::<SINGLE_ROUNDING>(x, multiplier, shift)
+}
+
+/// [`multiply_by_quantized_multiplier`] with one rounding (`ONCE`) or two. Without a
+/// right shift the two are the same. The kind of this build calls the public function,
+/// so that a build for size has one copy.
+#[inline(always)]
+pub(crate) fn multiply_as<const ONCE: bool>(x: i32, multiplier: i32, shift: i32) -> i32 {
+    if ONCE == SINGLE_ROUNDING {
+        multiply_by_quantized_multiplier(x, multiplier, shift)
+    } else {
+        multiply_body::<ONCE>(x, multiplier, shift)
+    }
+}
+
+#[inline(always)]
+fn multiply_body<const ONCE: bool>(x: i32, multiplier: i32, shift: i32) -> i32 {
+    if ONCE && (1..=31).contains(&shift) {
+        return multiply_round_once(x, multiplier, shift);
+    }
     let left_shift = if shift < 0 { shift.unsigned_abs() } else { 0 };
     let right_shift = shift.max(0);
 
@@ -117,21 +193,27 @@ pub struct Requantizer {
 impl Requantizer {
     /// Rescale `acc`, add the zero point and saturate to `[qmin, qmax]`.
     pub fn apply(&self, acc: i32) -> i8 {
+        self.apply_as::<SINGLE_ROUNDING>(acc)
+    }
+
+    /// [`apply`](Self::apply) with one rounding (`ONCE`) or two.
+    #[inline(always)]
+    pub(crate) fn apply_as<const ONCE: bool>(&self, acc: i32) -> i8 {
         let scaled = if self.one_rounding() {
-            // The common case (a scale ratio below 0.25): one rounding, equal to
-            // the two-step form below bit for bit.
-            rounding_high_mul_divide_by_pot(acc, self.multiplier, self.shift)
+            // A scale ratio below 0.25: one 64-bit addition and shift, equal to
+            // the general form below bit for bit.
+            rescale_common::<ONCE>(acc, self.multiplier, self.shift)
         } else {
             // This path can reach the i32 rails, where adding the zero point
             // would overflow; clamping to +-2^30 first gives the same final
             // result for int8 storage.
             let rail = 1 << 30;
-            multiply_by_quantized_multiplier(acc, self.multiplier, self.shift).clamp(-rail, rail)
+            multiply_as::<ONCE>(acc, self.multiplier, self.shift).clamp(-rail, rail)
         };
         self.add_zero_point_and_clamp(scaled)
     }
 
-    /// True when [`apply`](Self::apply) takes its one-rounding path: a
+    /// True when [`apply`](Self::apply) takes its path with one 64-bit rounding: a
     /// non-negative multiplier and a shift in `2..=31` (a scale ratio below
     /// 0.25), as in nearly every imported layer (C++ `oneRounding`).
     #[inline]
@@ -151,7 +233,11 @@ impl Requantizer {
     #[inline]
     pub(crate) fn apply_one_rounding(&self, acc: i32) -> i8 {
         let shift = 2 + (self.shift.wrapping_sub(2) & 31).min(29);
-        self.add_zero_point_and_clamp(rounding_high_mul_divide_by_pot(acc, self.multiplier, shift))
+        self.add_zero_point_and_clamp(rescale_common::<SINGLE_ROUNDING>(
+            acc,
+            self.multiplier,
+            shift,
+        ))
     }
 
     /// Add the zero point to a rescaled accumulator and saturate.
@@ -211,12 +297,26 @@ impl FastRequantizer {
     /// `rq.apply(acc)` for the requantizer this was prepared from.
     #[inline]
     pub(crate) fn apply(&self, acc: i32) -> i8 {
-        let negative = (acc as u32) >> 31;
-        let high = self.nudge_high.wrapping_sub(negative);
-        let low = (negative << 31) | 0x4000_0000;
-        let nudge = (u64::from(high) << 32) | u64::from(low);
-        let v = nudge.wrapping_add((i64::from(acc) * i64::from(self.multiplier)) as u64);
-        let mut r = ((v >> 32) as u32 as i32) >> (self.high_shift & 31);
+        self.apply_as::<SINGLE_ROUNDING>(acc)
+    }
+
+    /// [`apply`](Self::apply) with one rounding (`ONCE`) or two.
+    #[inline(always)]
+    pub(crate) fn apply_as<const ONCE: bool>(&self, acc: i32) -> i8 {
+        let high = if ONCE {
+            // The nudge has no low word and no sign term, so the high word of the
+            // product is enough (one instruction on the Cortex-M4).
+            let product = i64::from(acc) * i64::from(self.multiplier);
+            ((product >> 32) as u32).wrapping_add(self.nudge_high)
+        } else {
+            let negative = (acc as u32) >> 31;
+            let high = self.nudge_high.wrapping_sub(negative);
+            let low = (negative << 31) | 0x4000_0000;
+            let nudge = (u64::from(high) << 32) | u64::from(low);
+            let v = nudge.wrapping_add((i64::from(acc) * i64::from(self.multiplier)) as u64);
+            (v >> 32) as u32
+        };
+        let mut r = (high as i32) >> (self.high_shift & 31);
         // Two tests in `apply`'s order: with qmin > qmax the result is qmax.
         if r < self.qmin {
             r = self.qmin;

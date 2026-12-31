@@ -3,6 +3,19 @@
 //! the output is on the input's grid, as TFLite's converter writes these
 //! operators. Re-exported from [`int8`](super).
 
+use super::SINGLE_ROUNDING;
+
+/// A bilinear sum in Q20 to the nearest integer (C++ `roundBilinearSum`): ties go up with
+/// one rounding (`ONCE`), as in TFLite Micro built that way, and away from zero otherwise.
+#[inline(always)]
+fn round_q20<const ONCE: bool>(sum: i32) -> i32 {
+    if ONCE {
+        return sum.wrapping_add(1 << 19) >> 20;
+    }
+    let round = if sum > 0 { 1 << 19 } else { -(1 << 19) };
+    sum.wrapping_add(round) / (1 << 20)
+}
+
 /// Nearest-neighbour resizing (C++ `QResizeNearest2D`, TFLite
 /// RESIZE_NEAREST_NEIGHBOR): output pixel `(y, x)` is input pixel
 /// `(rows[y], columns[x])`. The layer holds the two index tables, so any
@@ -189,8 +202,7 @@ impl<const ALIGN_CORNERS: bool, const HALF_PIXEL_CENTERS: bool>
                         .wrapping_add(i32::from(b).wrapping_mul(w10))
                         .wrapping_add(i32::from(c).wrapping_mul(w01))
                         .wrapping_add(i32::from(d).wrapping_mul(w11));
-                    let round = if sum > 0 { 1 << 19 } else { -(1 << 19) };
-                    *o = (sum.wrapping_add(round) / (1 << 20)) as i8;
+                    *o = round_q20::<SINGLE_ROUNDING>(sum) as i8;
                 }
             }
         }

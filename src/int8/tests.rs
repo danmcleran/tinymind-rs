@@ -159,6 +159,93 @@ fn rounding_divide_by_pot_cases() {
     }
 }
 
+/// Both kinds of rounding against their definitions in 128 bits, whichever one the build
+/// uses: every shift, ties, both signs of value and multiplier, and the ends of `i32`.
+#[test]
+fn both_roundings_match_their_definitions() {
+    fn twice(x: i32, m: i32, e: i32) -> i128 {
+        let high = i128::from(saturating_rounding_doubling_high_mul(x, m));
+        // Nearest, a tie away from zero.
+        let half = 1i128 << (e - 1);
+        if high >= 0 {
+            (high + half) >> e
+        } else {
+            -((-high + half) >> e)
+        }
+    }
+    let ends = [i32::MIN, i32::MIN + 1, -1, 0, 1, i32::MAX - 1, i32::MAX];
+    let mut state = 1u64;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (state >> 32) as u32 as i32
+    };
+    let (mut ties, mut differences) = (0, 0);
+    for e in 1..=31 {
+        let mut check = |x: i32, m: i32| {
+            let sum = i128::from(x) * i128::from(m) + (1i128 << (30 + e));
+            let once = sum >> (31 + e);
+            ties += usize::from(sum & ((1i128 << (31 + e)) - 1) == 0);
+            assert_eq!(
+                i128::from(multiply_as::<true>(x, m, e)),
+                once,
+                "{x} {m} {e}"
+            );
+            let double = twice(x, m, e);
+            assert_eq!(
+                i128::from(multiply_as::<false>(x, m, e)),
+                double,
+                "{x} {m} {e}"
+            );
+            assert!((once - double).abs() <= 1);
+            differences += usize::from(once != double);
+            let rq = Requantizer {
+                multiplier: m,
+                shift: e,
+                zero_point: 3,
+                qmin: -128,
+                qmax: 127,
+            };
+            let to_i8 = |v: i128| (v + 3).clamp(-128, 127) as i8;
+            assert_eq!(rq.apply_as::<true>(x), to_i8(once));
+            assert_eq!(rq.apply_as::<false>(x), to_i8(double));
+            if let Some(fast) = FastRequantizer::new(&rq) {
+                assert_eq!(fast.apply_as::<true>(x), to_i8(once));
+                assert_eq!(fast.apply_as::<false>(x), to_i8(double));
+            }
+        };
+        for x in ends {
+            for m in ends.into_iter().chain([1 << 30, -(1 << 30)]) {
+                check(x, m);
+            }
+        }
+        // Odd multiples of one half: x * 2^30 / 2^(31 + e) with x = k * 2^e.
+        for k in [-5, -3, -1, 1, 3, 5] {
+            if let Some(x) = i32::checked_mul(k, 1i32.wrapping_shl(e as u32)) {
+                check(x, 1 << 30);
+            }
+        }
+        for _ in 0..2000 {
+            check(next(), next());
+            check(next() >> 12, next() | 1 << 30);
+        }
+    }
+    assert!(
+        ties > 150 && differences > 1000,
+        "{ties} ties, {differences} differences"
+    );
+    for s in (-40..=0).chain([32, 40]) {
+        for x in ends {
+            let (once, double) = (
+                multiply_as::<true>(x, 1 << 30, s),
+                multiply_as::<false>(x, 1 << 30, s),
+            );
+            assert_eq!(once, double);
+        }
+    }
+}
+
 #[test]
 fn requantizer_known_answers() {
     let identity = i8_requant(Q31_ONE, 0, 0);

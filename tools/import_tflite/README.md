@@ -232,27 +232,38 @@ larger in the int4 grid, or sum no longer fits; keep that layer int8.
 TFLite Micro rescales an `i32` accumulator by a multiplier and a shift. Until
 2026-12-16 it rounded twice by default, once after the multiplication and once
 after the shift. [tflite-micro #3933](https://github.com/tensorflow/tflite-micro/pull/3933)
-made it round once. This crate, like tinymind (C++), rounds twice, so "equal to
-TFLite Micro's" in this repository means a TFLite Micro built that way:
+made it round once. This crate, like tinymind (C++), rounds twice by default, so "equal
+to TFLite Micro's" in this repository means a TFLite Micro built that way:
 
 - the pip package up to `tflite-micro==0.dev20261214014540`;
 - its source before that change, or later source built with
   `TFLITE_SINGLE_ROUNDING=0` (Makefile), `-DTFLM_SINGLE_ROUNDING=OFF` (CMake)
   or `--//tensorflow/lite/micro:with_single_rounding=False` (Bazel).
 
-Some int8 outputs differ from those of a TFLite Micro that rounds once, and
-those of 16x8 additions and layers with `i32` biases can too. With
-`tflite-micro==0.dev20261217182104`, 19 of the 33 models that
-`test_import_tflite.py` compared at version 0.4.10 give at least one different output, so the
-test fails. The audio front end is not affected: `test_import_frontend.py`
-passes with both packages.
+To match a TFLite Micro that rounds once, compile your program with
+`--cfg tinymind_single_rounding`, for example in its `.cargo/config.toml`:
 
-To compare with TFLite Micro, install the last package that rounds twice, in a
-virtual environment with Python 3.12:
+```toml
+[build]
+rustflags = ["--cfg", "tinymind_single_rounding"]
+```
+
+The flag holds for the whole program and changes no generated module. Two constants in
+such a module are still those for two roundings, so a model with one of them can differ:
+the table of a `LEAKY_RELU`, and the multiplier of an int8 softmax whose input scale is
+above 16. The audio front end is the same either way.
+
+To compare with TFLite Micro, install a package in a virtual environment with Python
+3.12. The last one that rounds twice is:
 
 ```bash
 pip install numpy tflite==2.18.0 flatbuffers==25.12.19 tflite-micro==0.dev20261214014540
 ```
+
+For one that rounds once, take `tflite-micro==0.dev20261217182104` and run
+`test_import_tflite.py --single-rounding`, which builds this crate and tinymind (C++)
+that way. All of its models then give TFLite Micro's outputs. (Without the option, 19 of
+the 33 models that it had at version 0.4.10 gave at least one different output.)
 
 ### Streaming
 

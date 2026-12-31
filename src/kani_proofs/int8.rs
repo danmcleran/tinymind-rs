@@ -4,8 +4,8 @@ use crate::int8::dense::{dense_outputs, dot_rows4};
 use crate::int8::softmax::{exp_on_negative_values, one_over_one_plus_x};
 use crate::int8::{
     LUT_SIZE, QDense, QDensePerChannel, QSoftmax, Requantizer, apply_lut, bias_never_overflows,
-    dot_with_zero_point, held_total, multiply_by_quantized_multiplier, rounding_divide_by_pot,
-    rounding_high_mul_divide_by_pot, saturating_shl, weight_sum_fits,
+    dot_with_zero_point, held_total, multiply_as, multiply_by_quantized_multiplier,
+    rounding_divide_by_pot, rounding_high_mul_divide_by_pot, saturating_shl, weight_sum_fits,
 };
 
 /// gemmlowp's two roundings, written as tinymind (C++)'s unit test writes them:
@@ -31,6 +31,24 @@ fn fused_requantize_matches_two_step() {
     let (x, m, e): (i32, i32, i32) = (kani::any(), kani::any(), kani::any());
     kani::assume(m >= 0 && (2..=31).contains(&e));
     assert!(rounding_high_mul_divide_by_pot(x, m, e) == two_step(x, m, e));
+}
+
+/// With one rounding, a right shift gives `floor((x * m + 2^(30 + e)) / 2^(31 + e))`,
+/// computed here in 128 bits, for a multiplier of either sign.
+#[kani::proof]
+fn single_rounding_is_the_nearest_value() {
+    let (x, m, e): (i32, i32, i32) = (kani::any(), kani::any(), kani::any());
+    kani::assume((1..=31).contains(&e));
+    let exact = (i128::from(x) * i128::from(m) + (1i128 << (30 + e))) >> (31 + e);
+    assert!(i128::from(multiply_as::<true>(x, m, e)) == exact);
+}
+
+/// Without a right shift, and past 31, the two kinds of rounding are the same.
+#[kani::proof]
+fn both_roundings_agree_without_a_right_shift() {
+    let (x, m, s): (i32, i32, i32) = (kani::any(), kani::any(), kani::any());
+    kani::assume(!(1..=31).contains(&s));
+    assert!(multiply_as::<true>(x, m, s) == multiply_as::<false>(x, m, s));
 }
 
 /// The building blocks and the requantizer never panic, for any field

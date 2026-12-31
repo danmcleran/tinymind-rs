@@ -2,7 +2,7 @@
 
 use super::error::{CalibrationError, check_scale};
 use super::scales::{offset_from, quantize_multiplier, saturate_round_to_i8};
-use crate::int8::{LUT_SIZE, QSoftmax};
+use crate::int8::{LUT_SIZE, QSoftmax, SINGLE_ROUNDING};
 
 /// A 256-entry lookup table for `f` from the input tensor's grid to the output
 /// tensor's: dequantize each int8, apply `f`, requantize.
@@ -93,7 +93,8 @@ pub fn build_softmax(input_scale: f64, beta: f64) -> Result<QSoftmax, Calibratio
     check_scale("input_scale", input_scale)?;
     check_scale("beta", beta)?;
     const INPUT_INTEGER_BITS: i32 = 5;
-    let max_real_multiplier = ((1i64 << 31) - 1) as f64;
+    // TFLite Micro's limit, which depends on how it rounds.
+    let max_real_multiplier = ((1i64 << if SINGLE_ROUNDING { 30 } else { 31 }) - 1) as f64;
     let mut real_multiplier = beta * input_scale * (1i64 << (31 - INPUT_INTEGER_BITS)) as f64;
     if real_multiplier > max_real_multiplier {
         real_multiplier = max_real_multiplier;

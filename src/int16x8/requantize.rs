@@ -1,6 +1,6 @@
 //! Rescaling of 16x8 sums to int16. Re-exported from [`int16x8`](super).
 
-use crate::int8::{multiply_by_quantized_multiplier, rounding_high_mul_divide_by_pot};
+use crate::int8::{SINGLE_ROUNDING, multiply_by_quantized_multiplier, rescale_common};
 
 /// Rescales an `i64` accumulator to int16 storage (C++ `Requantizer<int64_t,
 /// int16_t>`), exactly as TFLite's 64-bit `MultiplyByQuantizedMultiplier`
@@ -228,7 +228,7 @@ impl Requantizer32 {
     /// Rescale `acc`, add the zero point and saturate to `[qmin, qmax]`.
     pub fn apply(&self, acc: i32) -> i16 {
         let scaled = if self.multiplier >= 0 && (2..=31).contains(&self.shift) {
-            rounding_high_mul_divide_by_pot(acc, self.multiplier, self.shift)
+            rescale_common::<SINGLE_ROUNDING>(acc, self.multiplier, self.shift)
         } else {
             let rail = 1 << 30;
             multiply_by_quantized_multiplier(acc, self.multiplier, self.shift).clamp(-rail, rail)

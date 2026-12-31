@@ -52,13 +52,17 @@ The C++ is built without its SIMD code. Where floating point matters, it is also
 
 The `tflite_*` examples also compare every output with one recorded from TensorFlow Lite Micro. This runs on every pull request.
 
-The tests of the TFLite importer can run TensorFlow Lite Micro itself, if the `tflite-micro` Python package is installed. CI does not install it, so that part runs only on a developer's machine. It needs a version that [rounds twice]({{ site.baseurl }}/import#which-tflite-micro-build) when it rescales, as this crate does.
+The tests of the TFLite importer can run TensorFlow Lite Micro itself, if the `tflite-micro` Python package is installed. CI does not install it, so that part runs only on a developer's machine. It was run with a version that [rounds twice]({{ site.baseurl }}/import#which-tflite-micro-build) when it rescales, and with one that rounds once, for which this crate and the C++ are compiled that way.
+
+### One rounding or two
+
+This crate and tinymind (C++) round twice when they rescale, and can be compiled to round once. The sweeps whose results depend on it, 20 of them, run a second time with one rounding on both sides. The output of the C++ is not stored for these: it is computed on every run.
 
 One difference remains. Where a 32-bit sum in TensorFlow Lite Micro wraps, this crate and tinymind (C++) hold it at the end of the range, and the outputs then differ. The importer warns about 16x8 and SVDF layers where that can happen.
 
 ## How a comparison works
 
-**Live comparison.** `scripts/compare-with-cpp.sh` builds the C++ examples and the small C++ programs in `scripts/cpp/`, runs both sides and compares the results: 445 checks today. They include the data files and the Python code that this repository copies from tinymind (C++), which must still be the same.
+**Live comparison.** `scripts/compare-with-cpp.sh` builds the C++ examples and the small C++ programs in `scripts/cpp/`, runs both sides and compares the results: 465 checks today. They include the data files and the Python code that this repository copies from tinymind (C++), which must still be the same.
 
 **Golden tests.** The output of the C++ runs is stored in `tests/golden/`, and `cargo test --all-features` compares the Rust output with it. This needs no C++ compiler. Large files are stored as a hash.
 
@@ -156,7 +160,7 @@ PYTHON=<your python> scripts/compare-with-cpp.sh                  # everything
 PYTHON=<your python> scripts/compare-with-cpp.sh networks trees   # only these groups
 ```
 
-The groups are `examples`, `networks`, `int8_blocks`, `int8_layers`, `int8_signal`, `pytorch`, `onnx`, `onnx_examples`, `tflite` and `trees`. Each comparison prints a line that says `IDENTICAL` or `DIFFERENT`.
+The groups are `examples`, `networks`, `int8_blocks`, `int8_layers`, `int8_signal`, `single_rounding`, `pytorch`, `onnx`, `onnx_examples`, `tflite` and `trees`. Each comparison prints a line that says `IDENTICAL` or `DIFFERENT`.
 
 The script needs:
 

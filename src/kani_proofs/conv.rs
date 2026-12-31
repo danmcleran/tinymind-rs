@@ -254,7 +254,24 @@ fn fast_add_input_matches_two_steps() {
         assert!(shifted.abs() <= 1 << 29);
         let product = i64::from(shifted * 2) * i64::from(multiplier) / 2;
         let high = ((product + (1 << 30)) >> 31) as i32;
-        assert!(fast.apply(x) == rounding_divide_by_pot(high, shift));
+        assert!(fast.apply_as::<false>(x) == rounding_divide_by_pot(high, shift));
+    }
+}
+
+/// The same with one rounding: the nearest value of the shifted input times
+/// `multiplier / 2^(31 + shift)`, a tie going up. (The doubled product and twice the
+/// rounding term, for the reason above.)
+#[kani::proof]
+#[kani::solver(kissat)]
+fn fast_add_input_rounds_once() {
+    let (zero_point, x): (i8, i8) = (kani::any(), kani::any());
+    let (left_shift, multiplier, shift): (i32, i32, i32) = (kani::any(), kani::any(), kani::any());
+    if let Some(fast) = FastAddInput::new(zero_point, left_shift, multiplier, shift) {
+        let difference = i32::from(x) - i32::from(zero_point);
+        let shifted = saturating_shl(difference, left_shift.max(0).unsigned_abs());
+        let doubled = i64::from(shifted * 2) * i64::from(multiplier);
+        let nearest = (doubled + (1i64 << (31 + shift))) >> (32 + shift);
+        assert!(i64::from(fast.apply_as::<true>(x)) == nearest);
     }
 }
 
@@ -266,7 +283,17 @@ fn fast_requantizer_matches_apply() {
     let rq = any_requantizer();
     if let Some(fast) = FastRequantizer::new(&rq) {
         let acc: i32 = kani::any();
-        assert!(fast.apply(acc) == rq.apply(acc));
+        assert!(fast.apply_as::<false>(acc) == rq.apply_as::<false>(acc));
+    }
+}
+
+/// The same with one rounding.
+#[kani::proof]
+fn fast_requantizer_matches_apply_with_one_rounding() {
+    let rq = any_requantizer();
+    if let Some(fast) = FastRequantizer::new(&rq) {
+        let acc: i32 = kani::any();
+        assert!(fast.apply_as::<true>(acc) == rq.apply_as::<true>(acc));
     }
 }
 

@@ -343,8 +343,8 @@
 //!   tinymind (C++)'s own, not TFLite's integer LSTM kernel.
 //! - **Rounding.** This module rounds twice when it rescales by a multiplier and a
 //!   shift, as TFLite Micro did until 2026-12-16. TFLite Micro now rounds once by
-//!   default, so some outputs differ from it unless it is built with
-//!   `TFLITE_SINGLE_ROUNDING=0`.
+//!   default. To match it, compile your program with `--cfg tinymind_single_rounding`
+//!   ([`SINGLE_ROUNDING`]).
 //! - **Overflow.** Where a bias, an offset or a rescaled value takes a layer's `i32` sum
 //!   past its range, the sum is held at the end of the range, as in tinymind (C++). It
 //!   does not wrap.
@@ -364,12 +364,16 @@ mod tests;
 pub use activation::{LUT_SIZE, apply_lut, lut_index, qrelu, qrelu6};
 pub(crate) use dense::dot_with_zero_point;
 pub use dense::{QDense, QDensePerChannel};
+#[cfg(any(test, kani))]
+pub(crate) use requantize::multiply_as;
+#[cfg(kani)]
+pub(crate) use requantize::rounding_high_mul_divide_by_pot;
 pub(crate) use requantize::{
-    FastRequantizer, bias_never_overflows, held_total, rounding_high_mul_divide_by_pot,
-    saturating_shl, weight_sum_fits,
+    FastRequantizer, bias_never_overflows, held_total, rescale_common, saturating_shl,
+    weight_sum_fits,
 };
 pub use requantize::{
-    Requantizer, multiply_by_quantized_multiplier, rounding_divide_by_pot,
+    Requantizer, SINGLE_ROUNDING, multiply_by_quantized_multiplier, rounding_divide_by_pot,
     saturating_rounding_doubling_high_mul,
 };
 pub use softmax::QSoftmax;

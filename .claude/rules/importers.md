@@ -158,7 +158,8 @@ I/O); Rust arena + one local form vs the C++ importer's model.hpp (run from
 rounds its rescaling once by default since 2026-12-16 (tflite-micro #3933;
 tinymind #400), we and the C++ round twice. With 0.dev20261217182104, 19 of
 the 33 models differ (all = C++), the front end test still passes; with the
-pin both tests pass (2026-12-22). The wheel
+pin both tests pass (2026-12-22). `--single-rounding` (2026-12-31) builds both
+libraries for one rounding: all 93 comparisons with the newer package are identical. The wheel
 is cp312 only; the scratch venv is 3.12, CI's is not (the C++ CI does not
 run its TFLM tests either). LiteRT BUILTIN_REF is not a reference: its
 per-channel FULLY_CONNECTED rounds 1 of 64 outputs differently from TFLM
