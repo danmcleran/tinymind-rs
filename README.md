@@ -24,7 +24,7 @@ this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic, and proves what its functions
 return or change. Rattle accepted almost all of the crate unchanged: the copy keeps
 more than 90% of its lines of code as they are, and adds the contracts and proofs.
-For version 0.8.0:
+For version 0.8.0 and the few changes since:
 
 - **The work on the proofs found sixteen faults** that no test, fuzzer or
   comparison here had found.
@@ -38,6 +38,10 @@ For version 0.8.0:
   network. Many layers are proved for any size. This counts functions, not how
   much a contract says: some state everything about a result, a few only one
   property.
+- **Every layer's `forward` and every training step of a network or head is proved
+  to return without a panic**, under
+  [stated conditions](https://danmcleran.github.io/tinymind-rs/rattle#what-the-proofs-do-not-say),
+  such as sizes that fit a machine word.
 - **Where the contracts say little:** for `f32` and `f64`, the contracts of the
   training steps give the operations and their order, not how near a result is to
   the exact one. No contract says that a model is accurate or that training makes
@@ -46,10 +50,8 @@ For version 0.8.0:
   `unsafe` code, so Rust already ensures most of that.
 
 The proofs cover that adapted copy, compiled for x86-64 Linux, not this crate as
-rustc compiles it for your target, and nothing here depends on them. For many
-functions, most layers' `forward` among them, they say what the function returns if
-it returns, not that it never panics. The checks on the crate itself, its own proofs
-and the search for panics among them, are in
+rustc compiles it for your target, and nothing here depends on them. The checks on
+the crate itself, its own proofs and the search for panics among them, are in
 [How equivalence is proven](#how-equivalence-is-proven). What the Rattle proofs
 cover, what they found and what they do not say:
 <https://danmcleran.github.io/tinymind-rs/rattle>
