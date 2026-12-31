@@ -783,3 +783,10 @@ first timings that day came from rustc 1.100.0, since the local `stable` was
 behind CI's: run `rustup update stable --no-self-update` before measuring, and
 check `strings <elf> | grep 'rustc version'`. The C++'s H753 figures are of its
 commit 4d331b2 (v29.2).
+
+**Outputs written by `forward` instead of returned** (2026-12-31, the API change of 0.9.0),
+old and new tree built with the same compiler, 35 images on the three boards, every hash
+matching. Dense layers no longer copy their result: the digits MLP takes 14,616 -> 14,167
+cycles on the F411, 5,719 -> 5,891 on the H753 (stack 760 -> 572 B) and 36,066 -> 36,521 on
+the L031; the autoencoder 38,490 -> 37,847, 16,018 -> 15,705 and 93,008 -> 92,505. Everything
+else moved by 1.1% at most, and most images are up to 160 B smaller.
