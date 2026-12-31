@@ -3969,6 +3969,1856 @@ def _reconstruction_lines(recon: tuple, in_shape, shape, wide: bool) -> list:
             "}"]
 
 
+def _indented(code, pad):
+    return [pad + c if c else c for c in code]
+
+
+@dataclass
+class _ModuleWriter:
+    """Writes one Rust module: emit_rust_module, whose arguments are the fields.
+
+    `write` runs the steps in order. Every layer kind has a method in `WRITERS`, which adds the
+    layer's statics to `decls`, its call to `body` (`forward` without the arena) and to `steps`
+    (what the arena form is planned from). The methods named `..._lines` return a part of the
+    module."""
+
+    path: str
+    name: str
+    layers: list[OnnxQuantizedLayer]
+    model_note: str
+    int4_dense: bool
+    int4_conv: bool
+    activation_bits: int
+    arena: bool
+    source: str
+    streaming: bool
+    palette_bits: Optional[int]
+    palette_per_channel: bool
+    weights_blob: bool
+    trainable: Optional[dict]
+    train_value_type: str
+    adapt: Optional[list]
+    adapt_pixel_step: int
+    overlap: object
+    overlap_band_rows: int
+    lut_palettes: bool
+    fomo: Optional[int]
+    uncertainty: bool
+    row_stream: object
+    reconstruction: bool
+
+    def write(self):
+        """Check the options, write the module and return what emit_rust_module returns."""
+        self.check_options()
+        self.check_training()
+        self.check_layers()
+        self.check_arena_options()
+        self.start()
+        for i, layer in enumerate(self.layers):
+            self.write_layer(i, layer)
+        self.finish_body()
+        if self.arena:
+            self.plan_arena()
+        self.find_grids()
+        lines = self.header_lines() + self.input_lines() + self.output_lines() + self.grid_lines()
+        if self.arena:
+            lines += self.plan_lines
+        if self.stream is not None:
+            lines += self.stream_lines()
+        elif self.arena:
+            lines += self.arena_lines()
+        lines += self.decls
+        if self.stateful:
+            lines += self.state_lines()
+        lines += self.helper_lines() + self.forward_lines()
+        self.save(self.stage_notes(lines) if self.stage else lines)
+        # What tinymind (C++)'s emit_model_header returns that a caller reads:
+        # the arena plan, the row-streamed stage and the reconstruction error's
+        # parameters.
+        return types.SimpleNamespace(
+            plan=self.plan if self.arena else None, row_stream=self.stage, reconstruction=self.recon,
+            row_windows={j: _codegen().row_stream_window_rows(self.layers[j + 1]) for j in range(self.stage - 1)})
+
+    @property
+    def other_widths(self):
+        """Whether the options ask for int16 activations or int4 weights."""
+        return self.wide or self.int4_dense or self.int4_conv
+
+    def check_options(self):
+        """The widths, and which options exclude each other."""
+        if self.source not in ("onnx", "tflite"):
+            raise ValueError(f"source must be onnx or tflite, not {self.source!r}")
+
+        if self.activation_bits not in (8, 16):
+            raise ValueError(f"activation_bits must be 8 or 16, not {self.activation_bits}")
+        # A 16x8 TFLite model's records (activation_bits 16 on the record) carry
+        # their own int16 grids, clamps, biases (int64, or int32 with an int32
+        # accumulator) and requantizers, used as they are (tinymind (C++)
+        # v22.0's _emit_layer_16x8_native); its checks:
+        self.native = any(l.activation_bits == 16 for l in self.layers)
+        if self.native and not all(l.activation_bits == 16 for l in self.layers):
+            raise ValueError("a model mixes int8 records with records of a 16x8 model")
+        if self.native and self.activation_bits != 16:
+            raise ValueError("the records are a 16x8 model's (int16 activations); generate them with "
+                             "activation_bits=16")
+        if self.native:
+            for layer in self.layers:
+                if layer.op_type not in ("Conv", "DepthwiseConv", "Dense", "MaxPool", "AvgPool2D", "Mean", "Add",
+                                         "Softmax", "Sigmoid", "Tanh", "Relu"):
+                    raise ValueError(f"{layer.name}: no 16x8 code generation for {layer.op_type}")
+        _codegen().check_weighted_sums(self.layers)
+        self.wide = self.activation_bits == 16
+        if self.wide and (self.int4_dense or self.int4_conv):
+            raise ValueError("int4 layers take int8 activations; int4_dense and int4_conv need activation_bits=8")
+        if self.palette_bits is not None:
+            # tinymind (C++)'s emit_model_header's checks, and streaming, which
+            # this back end does not combine with palettes.
+            if not 1 <= self.palette_bits <= 7:
+                raise ValueError(f"palette_bits must be 1 to 7, not {self.palette_bits}")
+            if self.other_widths:
+                raise ValueError("palettized layers take int8 activations and replace the int8 weights; "
+                                 "palette_bits excludes activation_bits=16, int4_dense and int4_conv")
+            if self.streaming:
+                raise ValueError("streaming covers int8 activations with int8 weights")
+        if self.weights_blob and (self.other_widths or self.streaming):
+            # tinymind (C++)'s emit_model_header's check.
+            raise ValueError("weights_blob covers int8 activations with int8 or palettized weights; it excludes "
+                             "activation_bits=16, int4_dense, int4_conv and streaming")
+        if self.weights_blob and not self.arena:
+            raise ValueError("weights_blob needs the arena option")
+
+    def check_training(self):
+        """The trainable and adapt options."""
+        self.train = None
+        if self.trainable is not None:
+            # tinymind (C++)'s emit_model_header's check (its detection option
+            # has no counterpart here), and the arena its backward() reads.
+            if self.other_widths or self.palette_bits is not None or self.streaming or self.weights_blob:
+                raise ValueError("trainable covers int8 activations and weights; it excludes activation_bits=16, "
+                                 "int4_dense, int4_conv, palette_bits, streaming and weights_blob")
+            if not self.arena:
+                raise ValueError("trainable needs the arena option")
+            _codegen().train_format(self.train_value_type)
+            self.train = _codegen().plan_training(self.layers, self.trainable)
+        self.adapted: list = []
+        # tinymind (C++)'s emit_model_header's check on a softmax over a map
+        # (FOMO's per-cell class scores), before its adapt checks.
+        if any(l.op_type == "Softmax" and _codegen().softmax_rows(l) > 1 for l in self.layers) and (
+                self.streaming or self.trainable is not None or self.adapt is not None or self.uncertainty):
+            raise ValueError("a softmax over more than one row (per-pixel class scores, as FOMO's) excludes "
+                             "streaming, trainable, adapt and uncertainty, which read one vector of class scores")
+        if self.adapt is not None:
+            # tinymind (C++)'s emit_model_header's checks, and the arena
+            # forward_adapted runs in.
+            if (self.other_widths or self.palette_bits is not None or self.streaming or self.weights_blob
+                    or self.trainable is not None
+                    or any(l.op_type in ("SVDF", "DetectionPostProcess") for l in self.layers)):
+                raise ValueError("adapt covers int8 activations and weights; it excludes activation_bits=16, "
+                                 "int4_dense, int4_conv, palette_bits, streaming, weights_blob, trainable, "
+                                 "detection and an SVDF")
+            if not self.arena:
+                raise ValueError("adapt needs the arena option")
+            self.adapted = _codegen().plan_adaptation(self.layers, self.adapt)
+            if self.adapt_pixel_step < 1:
+                raise ValueError("adapt_pixel_step must be at least 1")
+            for i in self.adapted:
+                g = self.layers[i].geometry
+                pixels = g["OutputHeight"] * g["OutputWidth"]
+                if (pixels + self.adapt_pixel_step - 1) // self.adapt_pixel_step < 2:
+                    raise ValueError(f"{self.layers[i].name}: adaptation needs at least two sampled output pixels "
+                                     f"({pixels} pixels, adapt_pixel_step {self.adapt_pixel_step}); "
+                                     "one has no variance")
+        self.adapt_info: dict = {}  # adapted layer -> (static, type, dims, channels)
+
+    def check_layers(self):
+        """What the options and the layer kinds allow together, and the palettized layers."""
+        # tinymind (C++)'s emit_model_header's checks on the v21.0 records.
+        if any(l.op_type == "ConvTranspose" for l in self.layers) and (self.wide or self.streaming):
+            raise ValueError("a transposed convolution takes int8 activations; it excludes activation_bits=16 and "
+                             "streaming")
+        if any(_is_general_conv(l) for l in self.layers) and (
+                self.wide or self.int4_conv or self.streaming or self.palette_bits is not None):
+            raise ValueError("a dilated or grouped convolution (QConv2DGeneral) takes int8 activations and weights; "
+                             "it excludes activation_bits=16, int4_conv, palette_bits and streaming")
+        kinds = {l.op_type for l in self.layers}
+        if "SVDF" in kinds and (self.wide or self.streaming or self.trainable is not None):
+            # tinymind (C++)'s emit_model_header's check (its detection option has
+            # no counterpart here: a detection step is a record, refused below).
+            svdf = next(l for l in self.layers if l.op_type == "SVDF")
+            raise ValueError(f"{svdf.name}: an SVDF keeps a state between calls; it takes int8 activations "
+                             "and excludes activation_bits=16, streaming, trainable and detection")
+        if "SVDF" in kinds and "DetectionPostProcess" in kinds:
+            raise ValueError("an SVDF keeps a state between calls; it takes int8 activations and excludes "
+                             "activation_bits=16, streaming, trainable and detection")
+        # tinymind (C++)'s emit_model_header's check on its fomo option.
+        self.fomo_grid = None
+        if self.fomo is not None:
+            out = self.layers[-1]
+            g = out.geometry or {}
+            if out.op_type != "Softmax" or "Height" not in g or self.wide:
+                raise ValueError(f"{out.name}: fomo= needs an int8 model whose output is a softmax over the classes "
+                                 f"of every cell of a [1, H, W, C] map, not a {out.op_type}")
+            # The class count comes with the softmax's input shape (below, with
+            # the C++'s message).
+            self.fomo_grid = (int(g["Height"]), int(g["Width"]))
+            if self.fomo < 1:
+                raise ValueError(f"{out.name}: fomo= needs at least two classes (background first) and fomo >= 1")
+        # The layers that run over palettized weights, as tinymind (C++)'s
+        # emit_model_header picks them (layer_palettes, verbatim): every weight
+        # layer with palette_bits, else those whose source stored their weights
+        # LUT-compressed (TFLite Micro's DECODE), at the source's index width.
+        self.palettes = _codegen().layer_palettes(
+            self.layers, self.palette_bits, self.palette_per_channel,
+            lut_ok=not (self.other_widths or self.streaming or self.weights_blob or self.trainable is not None
+                        or self.adapt is not None or not self.lut_palettes))
+        self.cg = _codegen() if (self.other_widths or self.palettes or self.weights_blob) else None
+        self.act = "i16" if self.wide else "i8"
+        if self.wide and not self.native:
+            for layer in self.layers:
+                if (layer.op_type in ("AvgPool2D", "Mean") or layer.lut is not None or layer.beta != 1.0
+                        or (layer.act_min, layer.act_max) != (-128, 127)):
+                    raise ValueError(f"{layer.name}: activation_bits=16 does not cover this record "
+                                     "(a TFLite pool, mean, fixed-point activation table, softmax beta or "
+                                     "fused-activation clamp)")
+
+    def check_arena_options(self):
+        """Streaming, overlapping buffers and row streaming."""
+        self.stream = None
+        if self.streaming:
+            if not self.arena:
+                raise ValueError("streaming needs the arena option")
+            if self.other_widths:
+                raise ValueError("streaming covers int8 activations with int8 weights")
+            for i, layer in enumerate(self.layers):
+                if any(j >= i for j in layer.sources):
+                    raise ValueError(f"{layer.name}: reads a layer that runs after it")
+            self.layers, self.stream = _codegen().plan_stream(self.layers)
+
+        if self.overlap not in (True, False, "all"):
+            raise ValueError(f"overlap must be True, False or 'all', not {self.overlap!r}")
+        if self.overlap_band_rows < 1:
+            raise ValueError("overlap_band_rows must be at least 1")
+        if self.row_stream is not True and self.row_stream is not False and \
+                not (isinstance(self.row_stream, int) and self.row_stream >= 2):
+            raise ValueError(f"row_stream must be True, False or a layer count of at least 2, not {self.row_stream!r}")
+        if self.row_stream is not False and not self.arena:
+            raise ValueError("row_stream needs the arena option")
+
+    def start(self):
+        """What the layers add to."""
+        self.uses_mean = set()  # the mean helpers the module calls: "mean", "mean_wide"
+        self.softmax_cells_fn = None  # the per-cell softmax helper, when a softmax runs over a map
+        self.stateful: list = []  # (State field, layer static, Rust type, zeros) per SVDF
+        self.detection = None  # (anchors, max detections, box stride, class columns) of a final detection step
+        self.flat_reads: dict = {}  # (reader, tensor) -> the shape a whole-tensor Concat reads it as
+        self.stage = 0  # layers 0 to stage - 1 run as one row-streamed stage
+
+        self.decls: list[str] = []
+        self.body: list[str] = []
+        self.layer_count = len(self.layers)
+        self.shapes: dict[int, tuple] = {}  # value -> ("map", h, w, c) or ("vec", n); -1 is the input
+        self.last_use = {self.layer_count - 1: self.layer_count}  # the last layer's value is returned
+        for i, layer in enumerate(self.layers):
+            for j in layer.sources:
+                self.last_use[j] = i
+        self.buffers: list[list] = []  # [shape, value it holds]
+        self.buffer_of: dict[int, int] = {}  # map value -> buffer
+        self.out_scale, self.out_zp = self.layers[-1].output_scale, self.layers[-1].output_zp
+        # What each layer runs, for the arena form of forward: (layer, kind,
+        # call, extra). Calls name their operands {x0} (source 0, typed), {x0flat}
+        # (source 0 as a flat vector), {y} (the output, written).
+        self.steps: list[tuple] = []
+        self.weight_bytes = 0
+        self.decl_start: list[int] = []  # where each layer's statics start in decls (weights_blob)
+        if self.stream is not None:
+            # One frame in per call; plan_stream has checked every windowed read.
+            self.shapes[-1] = ("vec", self.stream.frame_size[-1])
+
+    def ref(self, j: int) -> str:
+        """A reference to value j."""
+        if j < 0:
+            return "input"
+        return f"&b{self.buffer_of[j]}" if j in self.buffer_of else f"&v{j}"
+
+    def val(self, j: int) -> str:
+        """Value j as a place a method can be called on."""
+        if j < 0:
+            return "input"
+        return f"b{self.buffer_of[j]}" if j in self.buffer_of else f"v{j}"
+
+    def new_buffer(self, i: int, shape) -> str:
+        for k, (held_shape, held) in enumerate(self.buffers):
+            if held_shape == shape and self.last_use.get(held, self.layer_count) < i:
+                self.buffers[k][1] = i
+                self.buffer_of[i] = k
+                return f"b{k}"
+        self.buffers.append([shape, i])
+        self.buffer_of[i] = len(self.buffers) - 1
+        return f"b{len(self.buffers) - 1}"
+
+    def reads(self, layer: OnnxQuantizedLayer, j: int, shape, what: str) -> None:
+        import numpy as np
+
+        if self.stream is not None and (j < 0 or j in self.stream.history):
+            return
+        if j < 0 and -1 not in self.shapes:
+            self.shapes[-1] = shape
+        if (self.arena and j >= 0 and self.shapes[j] != shape
+                and int(np.prod(self.shapes[j][1:])) == int(np.prod(shape[1:]))):
+            # The arena views a tensor with its reader's dimensions (as
+            # tinymind (C++)'s flat pointers do): only the count must agree.
+            self.flat_reads[(next(k for k, other in enumerate(self.layers) if other is layer), j)] = shape
+            return
+        if self.shapes[j] != shape:
+            raise ValueError(f"{layer.name}: {what} over {_shape_text(self.shapes[j]) or self.shapes[j]}, "
+                             f"expected {_shape_text(shape)}")
+
+    def label(self, j: int) -> str:
+        return "the input" if j < 0 else f"`{self.layers[j].name}`"
+
+    def write_layer(self, i, layer):
+        """One layer's statics, its line of `forward` and its step for the arena form."""
+        self.decl_start.append(len(self.decls))
+        what = f"`{layer.name}` ({layer.op_type}, reads {' and '.join(self.label(j) for j in layer.sources)})"
+        write = self.WRITERS.get(layer.op_type)
+        if write is None:
+            raise ValueError(f"{layer.name}: no Rust back end for {layer.op_type}")
+        weights = write(self, i, layer, what)
+        if weights is not None:
+            self.write_weight_layer(i, layer, *weights)
+
+    def write_conv(self, i, layer, what):
+        """A convolution, a depthwise convolution or an average pool that runs as one.
+
+        Returns what write_weight_layer needs: the static's name, type and dimensions, the
+        argument of `forward` (a dense layer's only) and the output shape."""
+        g = layer.geometry
+        x = layer.sources[0]
+        h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
+        kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
+        f, oh, ow = g["NumFilters"], g["OutputHeight"], g["OutputWidth"]
+        pt, pb, pl, pr = g["PadTop"], g["PadBottom"], g["PadLeft"], g["PadRight"]
+        self.reads(layer, x, ("map", h, w, c), "a convolution")
+        pads = f"{pt}, {pb}, {pl}, {pr}"
+        geometry = (f"stride {sh}x{sw}, padding {pt}/{pb}/{pl}/{pr} (top/bottom/left/right), "
+                    f"{h}x{w}x{c} -> {oh}x{ow}x{f}")
+        if _is_general_conv(layer):
+            dh, dw, groups = g.get("DilationH", 1), g.get("DilationW", 1), g.get("Groups", 1)
+            tag = f"CONV{i}"
+            self.decls.append(f"/// {what}: {kh}x{kw} convolution, dilation {dh}x{dw}, {groups} group"
+                              f"{'s' if groups != 1 else ''} of {c // groups} channel"
+                              f"{'s' if c // groups != 1 else ''}, "
+                              f"{geometry}.")
+            self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, kh, kw, c // groups))} = "
+                              f"{_rust_nested(layer.weight)};")
+            ty, dims = "QConv2DGeneral", f"{c // groups}, {kh}, {kw}, {f}, {sh}, {sw}, {pads}, {dh}, {dw}, {groups}"
+        elif layer.op_type == "Conv":
+            # int16x8 has no separate pointwise type: there a 1x1 kernel is a
+            # QConv2D like any other.
+            pointwise = kh == kw == 1 and sh == sw == 1 and pt == pb == pl == pr == 0 and not self.wide
+            tag = ("PW" if pointwise else "CONV") + str(i)
+            self.decls.append(f"/// {what}: {kh}x{kw} {'pointwise ' if pointwise else ''}convolution, "
+                              f"{geometry}.")
+            if pointwise:
+                self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, c))} = "
+                                  f"{_rust_nested(layer.weight[:, 0, 0, :])};")
+                ty, dims = "QPointwiseConv2D", f"{c}, {f}"
+            else:
+                self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, kh, kw, c))} = "
+                                  f"{_rust_nested(layer.weight)};")
+                ty, dims = "QConv2D", f"{c}, {kh}, {kw}, {f}, {sh}, {sw}, {pads}"
+            if layer.per_channel:
+                ty += "PerChannel"
+        else:
+            if layer.op_type == "DepthwiseConv":
+                tag = f"DW{i}"
+                self.decls.append(f"/// {what}: {kh}x{kw} depthwise convolution, {geometry}.")
+            else:
+                tag = f"AVGPOOL{i}"
+                self.decls.append(f"/// {what}: {kh}x{kw} average pool, {geometry}. A depthwise "
+                                  f"convolution\n/// whose taps all weigh {int(layer.weight.flat[0])}: its "
+                                  "requantizer divides by the window and moves to\n/// the output's "
+                                  "grid in one rounding (tinymind (C++)'s importer does the same).")
+            self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((c, kh, kw))} = {_rust_nested(layer.weight)};")
+            ty, dims = "QDepthwiseConv2D", f"{c}, {kh}, {kw}, {sh}, {sw}, {pads}"
+        new_shape = ("map", oh, ow, f)
+        return tag, ty, dims, None, new_shape
+
+    def write_conv_transpose(self, i, layer, what):
+        """A transposed convolution (returns as write_conv)."""
+        g = layer.geometry
+        x = layer.sources[0]
+        h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
+        kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
+        f, oh, ow = g["NumFilters"], g["OutputHeight"], g["OutputWidth"]
+        pt, pl = g["PadTop"], g["PadLeft"]
+        self.reads(layer, x, ("map", h, w, c), "a transposed convolution")
+        tag = f"TCONV{i}"
+        self.decls.append(f"/// {what}: {kh}x{kw} transposed convolution, stride {sh}x{sw}, leading padding "
+                          f"{pt}/{pl} (top/left), {h}x{w}x{c} -> {oh}x{ow}x{f}.")
+        self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, kh, kw, c))} = {_rust_nested(layer.weight)};")
+        ty, dims = "QConvTranspose2D", f"{c}, {kh}, {kw}, {f}, {sh}, {sw}, {pt}, {pl}"
+        new_shape = ("map", oh, ow, f)
+        return tag, ty, dims, None, new_shape
+
+    def write_dense(self, i, layer, what):
+        """A fully connected layer (returns as write_conv)."""
+        g = layer.geometry
+        x = layer.sources[0]
+        n_in, n_out = g["NumInputs"], g["NumOutputs"]
+        if x < 0 and -1 not in self.shapes:
+            self.shapes[-1] = ("vec", n_in)
+        s = self.shapes[x]
+        if s[0] == "map" and s[1] * s[2] * s[3] == n_in:
+            # Weight columns are in NHWC order already (parse_onnx_model).
+            arg = (f"{self.val(x)}.as_flattened().as_flattened()"
+                   f".first_chunk::<{n_in}>().expect(\"{n_in} values\")")
+        else:
+            self.reads(layer, x, ("vec", n_in), "a dense layer")
+            arg = self.ref(x)
+        tag = f"FC{i}"
+        self.decls.append(f"/// {what}: fully connected, {n_in} -> {n_out}.")
+        self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((n_out, n_in))} = {_rust_nested(layer.weight)};")
+        ty, dims = ("QDensePerChannel" if layer.per_channel else "QDense"), f"{n_in}, {n_out}"
+        new_shape = ("vec", n_out)
+        return tag, ty, dims, arg, new_shape
+
+    def write_max_pool(self, i, layer, what):
+        """A max pool."""
+        g = layer.geometry
+        x = layer.sources[0]
+        h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
+        kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
+        oh, ow = g["OutputHeight"], g["OutputWidth"]
+        self.reads(layer, x, ("map", h, w, c), "a max pool")
+        tag = f"MAXPOOL{i}"
+        pads = _pool_pads(g)
+        padding = (f", padding {g['PadTop']}/{g['PadBottom']}/{g['PadLeft']}/{g['PadRight']} "
+                   "(top/bottom/left/right; a padded tap is no tap)") if pads else ""
+        self.decls.append(f"/// {what}: {kh}x{kw} max pool, stride {sh}x{sw}{padding}, {h}x{w}x{c} -> "
+                          f"{oh}x{ow}x{c}.")
+        self.decls.append(f"static {tag}: QMaxPool2D<{kh}, {kw}, {sh}, {sw}{pads}> = QMaxPool2D;\n")
+        self.shapes[i] = ("map", oh, ow, c)
+        out = self.new_buffer(i, self.shapes[i])
+        self.body.append(f"    {tag}.forward({self.ref(x)}, &mut {out});")
+        self.steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
+
+    def write_pad(self, i, layer, what):
+        """A pad."""
+        g = layer.geometry
+        x = layer.sources[0]
+        if self.wide:
+            raise ValueError(f"{layer.name}: activation_bits=16 does not cover a Pad")
+        h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
+        pt, pb, pl, pr = g["PadTop"], g["PadBottom"], g["PadLeft"], g["PadRight"]
+        pcf, pcb = g["PadChannelFront"], g["PadChannelBack"]
+        self.reads(layer, x, ("map", h, w, c), "a pad")
+        oh, ow, oc = h + pt + pb, w + pl + pr, c + pcf + pcb
+        tag = f"PAD{i}"
+        params = f"{pt}, {pb}, {pl}, {pr}" + (f", {pcf}, {pcb}" if pcf or pcb else "")
+        method = "forward_channels" if pcf or pcb else "forward"
+        self.decls.append(f"/// {what}: padding {pt}/{pb}/{pl}/{pr} (top/bottom/left/right)"
+                          + (f" and {pcf}/{pcb} channels (front/back)" if pcf or pcb else "")
+                          + f" of {g['PadValue']}, {h}x{w}x{c} -> {oh}x{ow}x{oc}.")
+        self.decls.append(f"static {tag}: QPad2D<{params}> = QPad2D {{ pad_value: {g['PadValue']} }};\n")
+        self.shapes[i] = ("map", oh, ow, oc)
+        out = self.new_buffer(i, self.shapes[i])
+        self.body.append(f"    {tag}.{method}({self.ref(x)}, &mut {out});")
+        self.steps.append((i, "into", f"{tag}.{method}({{x0}}, {{y}})", None))
+
+    def write_average(self, i, layer, what):
+        """An average pool or a mean."""
+        g = layer.geometry
+        x = layer.sources[0]
+        h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
+        self.reads(layer, x, ("map", h, w, c), "an average" if layer.op_type == "Mean" else "an average pool")
+        if layer.op_type == "Mean":
+            acc, mult, shift = _codegen()._mean_arith(layer, 16 if self.native else 8)
+            mean = "mean" if acc == "int32_t" else "mean_wide"
+            self.uses_mean.add(mean)
+            tag = f"MEAN{i}"
+            self.decls.append(f"/// {what}: TFLite's integer MEAN over height and width, {h}x{w}x{c} -> "
+                              f"1x1x{c}: per channel the sum of x - ({layer.input_zp}) through one requantizer "
+                              f"whose multiplier folds in 1/{h * w}."
+                              + (" The sum could pass an i32, as TFLite Micro's does, so it is an i64."
+                                 if mean == "mean_wide" else ""))
+            if self.native:
+                # TFLite Micro's int16 MEAN: the int32 sum through a
+                # 32-bit requantizer (zero points 0).
+                self.decls.append(f"static {tag}_REQUANTIZER: Requantizer32 = "
+                                  f"{_rq_literal(mult, shift, 0, layer.act_min, layer.act_max, 'Requantizer32')};\n")
+            else:
+                self.decls.append(f"static {tag}_REQUANTIZER: Requantizer = "
+                                  f"{_rq_literal(mult, shift, layer.output_zp, layer.act_min, layer.act_max)};\n")
+            call = f"[[{mean}({{x0}}, {layer.input_zp}, &{tag}_REQUANTIZER)]]"
+            self.shapes[i] = ("map", 1, 1, c)
+        else:
+            kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
+            oh, ow = g["OutputHeight"], g["OutputWidth"]
+            tag = f"AVGPOOL{i}"
+            clamp = f"qmin: {layer.act_min}, qmax: {layer.act_max}"
+            self.shapes[i] = ("map", oh, ow, c)
+            pads = _pool_pads(g)
+            if kh == h and kw == w and not pads:
+                self.decls.append(f"/// {what}: global average pool, {h}x{w}x{c} -> 1x1x{c}.")
+                self.decls.append(f"static {tag}: QGlobalAvgPool2D = QGlobalAvgPool2D {{ {clamp} }};\n")
+                call = f"[[{tag}.forward({{x0}})]]"
+            else:
+                padding = (f", padding {g['PadTop']}/{g['PadBottom']}/{g['PadLeft']}/{g['PadRight']} "
+                           "(top/bottom/left/right; a padded tap is no tap)") if pads else ""
+                self.decls.append(f"/// {what}: {kh}x{kw} average pool, stride {sh}x{sw}{padding}, {h}x{w}x{c} -> "
+                                  f"{oh}x{ow}x{c}.")
+                self.decls.append(f"static {tag}: QAvgPool2D<{kh}, {kw}, {sh}, {sw}{pads}> = "
+                                  f"QAvgPool2D {{ {clamp} }};\n")
+                out = self.new_buffer(i, self.shapes[i])
+                self.body.append(f"    {tag}.forward({self.ref(x)}, &mut {out});")
+                self.steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
+                return
+        self.body.append(f"    let v{i} = {call.replace('{x0}', self.ref(x))};")
+        self.steps.append((i, "value", call, None))
+
+    def write_elementwise_pair(self, i, layer, what):
+        """Two operands, element by element, the second one perhaps a constant or broadcast."""
+        import numpy as np
+
+        g = layer.geometry
+        x = layer.sources[0]
+        if self.wide and layer.op_type in ("Sub", "Maximum", "Minimum", "PRelu"):
+            raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
+        y = layer.sources[1] if len(layer.sources) > 1 else None
+        if x >= 0:
+            shape = self.shapes[x]
+        elif y is not None and y >= 0:
+            shape = self.shapes[y]
+        else:
+            raise ValueError(f"{layer.name}: an {layer.op_type} of the model's input to itself is not supported")
+        size = int(np.prod(shape[1:]))
+        nb = (g or {}).get("BroadcastSize", size)
+        broadcast = nb != size or layer.weight is not None
+        self.reads(layer, x, shape, f"an {layer.op_type}")
+        if y is not None:
+            if broadcast:
+                if y < 0 or int(np.prod(self.shapes[y][1:])) != nb:
+                    raise ValueError(f"{layer.name}: the broadcast operand of an {layer.op_type} must be a "
+                                     f"layer's output of {nb} values")
+            else:
+                self.reads(layer, y, shape, f"an {layer.op_type}")
+        tag = f"{layer.op_type.upper()}{i}"
+        const_b = None
+        if layer.weight is not None:
+            const_b = f"{tag}_ALPHA" if layer.op_type == "PRelu" else f"{tag}_B"
+            vals = [int(v) for v in layer.weight.reshape(-1)]
+            if len(vals) != nb:
+                raise ValueError(f"{layer.name}: a constant operand of {len(vals)} values, expected {nb}")
+            self.decls.append(f"/// `{layer.name}`'s constant operand, on the grid (scale "
+                              f"{_f32_literal(layer.input_b_scale)}, zero point {layer.input_b_zp}).")
+            self.decls.append(f"static {const_b}: [i8; {nb}] = {_rust_nested(np.array(vals))};")
+            # tinymind (C++) counts a constant operand in kModelWeightBytes.
+            self.weight_bytes += len(vals)
+        b_text = ("a scalar" if nb == 1 else f"{nb} values") + (" (a constant)" if const_b else "")
+        if layer.op_type == "Sub":
+            (ma, sa), (mb, sb), (mo, so) = build_qadd_params(layer.input_scale, layer.input_b_scale,
+                                                             layer.output_scale)
+            reversed_ = bool(g.get("Reversed"))
+            if broadcast or reversed_:
+                ty = f"QSubBroadcast<{'true' if reversed_ else 'false'}>"
+                how = (f"{b_text} minus it, repeated over it" if reversed_
+                       else f"minus {b_text}, repeated over it")
+            else:
+                ty, how = "QSub", "elementwise difference"
+            self.decls.append(f"/// {what}: {how}, {_shape_text(shape)}; parameters as tinymind "
+                              "(C++)'s\n/// buildQAddParams builds them (TFLite prepares SUB as ADD).")
+            self.decls.append(f"static {tag}: {ty} = {ty.split('<')[0]} {{ input_a_zero_point: {layer.input_zp}, "
+                              f"input_b_zero_point: {layer.input_b_zp}, left_shift: 20, input_a_multiplier: {ma}, "
+                              f"input_a_shift: {sa}, input_b_multiplier: {mb}, input_b_shift: {sb}, "
+                              f"output_requantizer: "
+                              f"{_rq_literal(mo, so, layer.output_zp, layer.act_min, layer.act_max)} "
+                              "};\n")
+        elif layer.op_type in ("Maximum", "Minimum"):
+            maximum = layer.op_type == "Maximum"
+            ty = f"QMinMaxBroadcast<{'true' if maximum else 'false'}>"
+            how = ("larger" if maximum else "smaller") + (f" of each value and {b_text}" if broadcast
+                                                           else " of the two, elementwise")
+            self.decls.append(f"/// {what}: the {how}, {_shape_text(shape)} (one grid, so the stored values "
+                              "compare).")
+            self.decls.append(f"static {tag}: {ty} = QMinMaxBroadcast;\n")
+        elif layer.op_type == "PRelu":
+            if const_b is None:
+                raise ValueError(f"{layer.name}: a PRelu needs a constant alpha")
+            pos = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp)
+            neg = _rq_literal(layer.multipliers[1], layer.shifts[1], layer.output_zp)
+            self.decls.append(f"/// {what}: PReLU, slopes from {b_text} (zero point {layer.input_b_zp}), "
+                              f"{_shape_text(shape)}.")
+            self.decls.append(f"static {tag}: QPRelu = QPRelu {{ input_zero_point: {layer.input_zp}, "
+                              f"alpha_zero_point: {layer.input_b_zp}, positive: {pos}, negative: {neg} }};\n")
+        elif layer.op_type == "Mul":
+            if self.wide:
+                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a Mul")
+            if g["Size"] != size:
+                raise ValueError(f"{layer.name}: a Mul of {g['Size']} values over {_shape_text(shape)}")
+            rq = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min,
+                             layer.act_max)
+            ty = "QMulBroadcast" if broadcast else "QMul"
+            how = (f"times {b_text}, repeated over it" if broadcast else "elementwise product")
+            self.decls.append(f"/// {what}: {how}, {_shape_text(shape)}.")
+            self.decls.append(f"static {tag}: {ty} = {ty} {{ input_a_zero_point: {layer.input_zp}, "
+                              f"input_b_zero_point: {layer.input_b_zp}, requantizer: {rq} }};\n")
+        elif self.wide:
+            if broadcast:
+                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a broadcast or constant Add")
+            if self.native:
+                # The record's own grids and clamp (zero points 0).
+                a = self.cg.qadd_params(layer.input_scale, layer.input_b_scale, layer.output_scale, left_shift=15)
+                go = self.cg.Grid16(layer.output_scale, layer.act_min, layer.act_max)
+            else:
+                ga, gb = self.cg.int16_grid(layer.input_scale, layer.input_zp), self.cg.int16_grid(layer.input_b_scale,
+                                                                                        layer.input_b_zp)
+                go = self.cg.int16_grid(layer.output_scale, layer.output_zp)
+                a = self.cg.qadd_params(ga.scale, gb.scale, go.scale, left_shift=15)
+            self.decls.append(f"/// {what}: elementwise sum, {_shape_text(shape)}; TFLite's int16 ADD.")
+            self.decls.append(f"static {tag}: QAdd = QAdd {{ input_a_zero_point: 0, input_b_zero_point: 0, "
+                              f"left_shift: 15, input_a_multiplier: {a['input_a_multiplier']}, "
+                              f"input_a_shift: {a['input_a_shift']}, input_b_multiplier: {a['input_b_multiplier']}, "
+                              f"input_b_shift: {a['input_b_shift']}, output_requantizer: "
+                              + _rq_literal(a['output_multiplier'], a['output_shift'], 0, go.qmin, go.qmax,
+                                            "Requantizer32") + " };\n")
+        else:
+            (ma, sa), (mb, sb), (mo, so) = build_qadd_params(layer.input_scale, layer.input_b_scale,
+                                                             layer.output_scale)
+            ty = "QAddBroadcast" if broadcast else "QAdd"
+            how = f"plus {b_text}, repeated over it" if broadcast else "elementwise sum"
+            self.decls.append(f"/// {what}: {how}, {_shape_text(shape)}; parameters as tinymind "
+                              "(C++)'s\n/// buildQAddParams builds them.")
+            self.decls.append(f"static {tag}: {ty} = {ty} {{ input_a_zero_point: {layer.input_zp}, "
+                              f"input_b_zero_point: {layer.input_b_zp}, left_shift: 20, input_a_multiplier: {ma}, "
+                              f"input_a_shift: {sa}, input_b_multiplier: {mb}, input_b_shift: {sb}, "
+                              f"output_requantizer: "
+                              f"{_rq_literal(mo, so, layer.output_zp, layer.act_min, layer.act_max)} "
+                              "};\n")
+        self.shapes[i] = shape
+        if shape[0] == "map":
+            out = self.new_buffer(i, shape)
+        else:
+            out = f"v{i}"
+            self.body.append(f"    let mut {out} = {_zeros(shape[1:], self.act)};")
+        b_ref = f"&{const_b}" if const_b else self.ref(y)
+        self.body.append(f"    {tag}.forward({self.ref(x)}, {b_ref}, &mut {out});")
+        self.steps.append((i, "add", tag, const_b))
+
+    def write_concat(self, i, layer, what):
+        """A concatenation along the channels."""
+        import numpy as np
+
+        g = layer.geometry
+        if self.wide:
+            raise ValueError(f"{layer.name}: activation_bits=16 does not cover a Concat")
+        chans, out_c = g["InputChannels"], g["OutputChannels"]
+        if len(chans) != len(layer.sources) or sum(chans) != out_c:
+            raise ValueError(f"{layer.name}: a Concat of {chans} channels into {out_c}")
+        if g["Pixels"] == 1 and not all(j >= 0 and self.shapes.get(j) == ("map", 1, 1, c)
+                                        for j, c in zip(layer.sources, chans)):
+            # A join along the anchors of [1, N, k] tensors (TFLite's
+            # CONCATENATION along axis 1 of an SSD's heads): each input
+            # whole, read as a 1 x 1 x (N k) map.
+            if not self.arena:
+                raise ValueError(f"{layer.name}: a concatenation of whole tensors needs the arena option")
+            for j, c in zip(layer.sources, chans):
+                if j < 0 or j not in self.shapes or int(np.prod(self.shapes[j][1:])) != c:
+                    raise ValueError(f"{layer.name}: input {self.label(j)} does not hold {c} values")
+                self.flat_reads[(i, j)] = ("map", 1, 1, c)
+        if self.arena:
+            # An input of another shape holding its channels for every
+            # pixel (a channel slice, H*W x C x 1) is viewed on the
+            # concatenation's pixel grid, as tinymind (C++)'s flat
+            # pointers read it.
+            hw = next(((s_[1], s_[2]) for s_ in (self.shapes.get(j) for j in layer.sources if j >= 0)
+                       if s_ is not None and s_[0] == "map" and s_[1] * s_[2] == g["Pixels"]),
+                      (1, g["Pixels"]))
+            for j, c in zip(layer.sources, chans):
+                if (j >= 0 and j in self.shapes and (i, j) not in self.flat_reads and self.shapes[j] != ("map", *hw, c)
+                        and int(np.prod(self.shapes[j][1:])) == g["Pixels"] * c):
+                    self.flat_reads[(i, j)] = ("map", *hw, c)
+        first = self.shapes.get(layer.sources[0]) if layer.sources[0] >= 0 else None
+        if (i, layer.sources[0]) in self.flat_reads:
+            first = self.flat_reads[(i, layer.sources[0])]
+        if first is None or first[0] != "map" or first[1] * first[2] != g["Pixels"]:
+            raise ValueError(f"{layer.name}: only a channel Concat of layers' feature maps is supported")
+        h, w = first[1], first[2]
+        tag = f"CONCAT{i}"
+        self.decls.append(f"/// {what}: channel concatenation, {' + '.join(str(c) for c in chans)} -> {out_c} "
+                          f"channels over {h}x{w}; an input on the output's grid is copied, any other "
+                          "rescaled.")
+        offset = 0
+        for k, (j, c, sc, zp) in enumerate(zip(layer.sources, chans, g["InputScales"], g["InputZeroPoints"])):
+            if j < 0:
+                raise ValueError(f"{layer.name}: only a channel Concat of layers' feature maps is supported")
+            if (i, j) not in self.flat_reads:
+                self.reads(layer, j, ("map", h, w, c), "a Concat")
+            if _f32(sc) == _f32(layer.output_scale) and int(zp) == int(layer.output_zp):
+                self.decls.append(f"static {tag}_{k}: QConcatSlice<{offset}> = QConcatSlice;")
+            else:
+                m, sh = quantize_multiplier(float(sc) / float(layer.output_scale))
+                self.decls.append(f"static {tag}_{k}: QConcatSliceRequantized<{offset}> = QConcatSliceRequantized "
+                                  f"{{ input_zero_point: {int(zp)}, requantizer: "
+                                  f"{_rq_literal(m, sh, layer.output_zp, -128, 127)} }};")
+            offset += c
+        self.decls[-1] += "\n"
+        self.shapes[i] = ("map", h, w, out_c)
+        out = self.new_buffer(i, self.shapes[i])
+        for k, j in enumerate(layer.sources):
+            self.body.append(f"    {tag}_{k}.forward({self.ref(j)}, &mut {out});")
+        self.steps.append((i, "concat", tag, len(layer.sources)))
+
+    def write_softmax(self, i, layer, what):
+        """A softmax, over one vector or per cell of a map."""
+        x = layer.sources[0]
+        s = self.shapes.get(x)
+        rows = _codegen().softmax_rows(layer)
+        # A softmax over a map normalizes each pixel's channels (FOMO's
+        # per-cell class scores): tinymind (C++)'s
+        # QSoftmaxFixedPoint1D<Rows, C>, one row per pixel.
+        cells = s is not None and s[0] == "map" and rows == s[1] * s[2]
+        if s is None or not (cells or (s[0] == "vec" and rows == 1)):
+            raise ValueError(f"{layer.name}: only a softmax over a vector or over the channels of every pixel "
+                             "of a map is supported")
+        if s[-1] >= 512:
+            raise ValueError(f"{layer.name}: QSoftmax takes at most 511 logits")
+        if i != self.layer_count - 1:
+            raise ValueError(f"{layer.name}: a softmax is supported only as the last layer")
+        if self.fomo is not None and s[-1] < 2:
+            raise ValueError(f"{layer.name}: fomo= needs at least two classes (background first) and "
+                             "fomo >= 1")
+        tag = f"SOFTMAX{i}"
+        self.shapes[i] = s
+        over = f"the {s[3]} classes of each of the {s[1]}x{s[2]} cells" if cells else f"{s[1]} logits"
+        if self.wide:
+            if self.native:
+                # TFLite Micro's int16 softmax: its float-built tables.
+                mult, shift = self.cg.softmax16_params(layer.input_scale, layer.beta)
+                fwd = "forward_micro"
+                self.decls.append(f"/// {what}: TFLite Micro's int16 softmax over {over}, output on the "
+                                  "2^-15 grid.")
+            else:
+                mult, shift = self.cg.softmax16_params(self.cg.int16_grid(layer.input_scale, layer.input_zp).scale)
+                fwd = "forward"
+                self.decls.append(f"/// {what}: TFLite's int16 softmax over {over}, output on the 2^-15 grid.")
+            self.decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
+                              f"input_shift: {shift} }};\n")
+            self.out_scale, self.out_zp = self.cg.SOFTMAX16_OUTPUT_SCALE, 0
+            if cells:
+                self.softmax_cells_fn = _softmax_cells(self.act, f"softmax.{fwd}(row, out);")
+                call = f"softmax_cells(&{tag}, {{x0}}, {{y}})"
+                out = self.new_buffer(i, s)
+                self.body.append(f"    softmax_cells(&{tag}, {self.ref(x)}, &mut {out});")
+            else:
+                call = f"{tag}.{fwd}({{x0}}, {{y}})"
+                self.body.append(f"    let mut v{i} = {_zeros(s[1:], self.act)};")
+                self.body.append(f"    {tag}.{fwd}({self.ref(x)}, &mut v{i});")
+            self.steps.append((i, "into", call, None))
+            return
+        mult, left, diff_min = build_softmax(layer.input_scale, layer.beta)
+        self.decls.append(f"/// {what}: softmax over {over}, output on the 1/256 grid.")
+        self.decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
+                          f"input_left_shift: {left}, diff_min: {diff_min} }};\n")
+        self.out_scale, self.out_zp = 1.0 / 256.0, -128
+        if cells:
+            self.softmax_cells_fn = _softmax_cells(self.act, "*out = softmax.forward(row);")
+            out = self.new_buffer(i, s)
+            self.body.append(f"    softmax_cells(&{tag}, {self.ref(x)}, &mut {out});")
+            self.steps.append((i, "into", f"softmax_cells(&{tag}, {{x0}}, {{y}})", None))
+        else:
+            self.body.append(f"    let v{i} = {tag}.forward({self.ref(x)});")
+            self.steps.append((i, "value", f"{tag}.forward({{x0}})", None))
+
+    def write_activation(self, i, layer, what):
+        """An activation function, applied in place where its input is not read again."""
+        import numpy as np
+
+        x = layer.sources[0]
+        if (layer.op_type in ("HardSwish", "HardSigmoid", "Gelu", "LeakyRelu", "Elu", "Lookup")
+                and layer.lut is None):
+            raise ValueError(f"{layer.name}: a {layer.op_type} needs the parser's table")
+        if self.wide and layer.op_type in ("LeakyRelu", "Elu", "Lookup"):
+            raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
+        if x not in self.shapes:
+            raise ValueError(f"{layer.name}: the model must start with a layer that has weights")
+        if layer.op_type == "Relu":
+            # A native 16x8 Relu is max(x, 0) as the C++ writes it, which
+            # does not look at the grids.
+            if not self.native and (np.float32(layer.input_scale) != np.float32(layer.output_scale)
+                                    or layer.input_zp != layer.output_zp):
+                raise ValueError(f"{layer.name}: a Relu that requantizes is not supported")
+
+            if self.wide:
+                def fn(v):
+                    return f"({v}).max(0)"
+            else:
+                def fn(v):
+                    return f"qrelu({v}, {layer.input_zp})"
+        elif self.native:
+            # TFLite Micro's int16 LOGISTIC / TANH, the record's
+            # multiplier and shift (C++ qSigmoidInt16 / qTanhInt16).
+            fname = "sigmoid_int16" if layer.op_type == "Sigmoid" else "tanh_int16"
+            m16, s16 = layer.multipliers[0], layer.shifts[0]
+
+            def fn(v, fname=fname, m16=m16, s16=s16):
+                return f"{fname}({v}, {m16}, {s16})"
+        elif self.wide:
+            tag = f"{layer.op_type.upper()}{i}_LUT"
+            gin = self.cg.int16_grid(layer.input_scale, layer.input_zp)
+            gout = self.cg.int16_grid(layer.output_scale, layer.output_zp)
+            lut = [max(gout.qmin, min(gout.qmax, v))
+                   for v in self.cg.activation_lut16(layer.op_type, gin.scale, 0, gout.scale)]
+            self.decls.append(f"/// {what}: {layer.op_type.lower()} as a 513-entry interpolated int16 table.")
+            self.decls.append(f"static {tag}: [i16; LUT_SIZE] = {_rust_nested(np.array(lut))};\n")
+
+            def fn(v, tag=tag):
+                return f"apply_lut({v}, &{tag})"
+        else:
+            tag = f"{layer.op_type.upper()}{i}_LUT"
+            if layer.lut is not None:
+                lut = [int(v) for v in layer.lut]
+                if len(lut) != 256 or any(v < -128 or v > 127 for v in lut):
+                    raise ValueError(f"{layer.name}: a lookup table needs 256 int8 entries")
+                how = {"Gelu": "the table TensorFlow Lite's int8 GELU kernel builds",
+                       "LeakyRelu": "TFLite Micro's LEAKY_RELU results, as a table",
+                       "Elu": "a table of the results of the float ELU the model file has",
+                       "Lookup": "a table that requantizes it"}.get(
+                    layer.op_type, "TFLite Micro's fixed-point results, as a table")
+            else:
+                lut = build_lut(layer.op_type, layer.input_scale, layer.input_zp,
+                                layer.output_scale, layer.output_zp)
+                how = "a table"
+            self.decls.append(f"/// {what}: {layer.op_type.lower()} as {how} from the input grid "
+                              f"(scale {_f32_literal(layer.input_scale)}, zero point {layer.input_zp}) to "
+                              f"the output's ({_f32_literal(layer.output_scale)}, {layer.output_zp}).")
+            self.decls.append(f"static {tag}: [i8; LUT_SIZE] = {_rust_nested(np.array(lut))};\n")
+
+            def fn(v, tag=tag):
+                return f"apply_lut({v}, &{tag})"
+        self.shapes[i] = self.shapes[x]
+        self.steps.append((i, "elementwise", None, fn))
+        if self.shapes[x][0] == "vec":
+            self.body.append(f"    let v{i} = {self.val(x)}.map(|x| {fn('x')});")
+            return
+        if x >= 0 and self.last_use[x] == i and x in self.buffer_of:  # the input dies here: rewrite its buffer
+            k = self.buffer_of[x]
+            self.buffers[k][1] = i
+            self.buffer_of[i] = k
+            out = f"b{k}"
+        else:
+            out = self.new_buffer(i, self.shapes[i])
+            self.body.append(f"    {out}.copy_from_slice({self.ref(x)});")
+        self.body.append(f"    for x in {out}.as_flattened_mut().as_flattened_mut() {{")
+        self.body.append(f"        *x = {fn('*x')};")
+        self.body.append("    }")
+
+    def write_layout(self, i, layer, what):
+        """A resize, a transpose or a batch matrix multiply, which read their inputs through the arena's views."""
+        import numpy as np
+
+        g = layer.geometry
+        x = layer.sources[0]
+        # TFLite's layout layers (tinymind (C++) v24.0): each reads its
+        # inputs with its own dimensions, through the arena's views.
+        if not self.arena:
+            raise ValueError(f"{layer.name}: a {layer.op_type} needs the arena option")
+        if self.wide:
+            raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
+        if layer.op_type == "BatchMatMul":
+            b_, m_, k_, n_ = g["Batches"], g["M"], g["K"], g["N"]
+            lb = 1 if g["LhsBroadcast"] else b_
+            rb = 1 if g["RhsBroadcast"] else b_
+            lhs_dims = ("map", lb, *((k_, m_) if g["AdjX"] else (m_, k_)))
+            rhs_dims = ("map", rb, *((n_, k_) if g["AdjY"] else (k_, n_)))
+            operands = [(layer.sources[0], lhs_dims)]
+            if layer.weight is None:
+                operands.append((layer.sources[1], rhs_dims))
+            out_shape = ("map", b_, m_, n_)
+        elif layer.op_type == "Transpose":
+            count = math.prod(g[f"D{k}"] for k in range(4))
+            operands, out_shape = [(x, ("vec", count))], ("vec", count)
+        else:
+            operands = [(x, ("map", g["InputHeight"], g["InputWidth"], g["InputChannels"]))]
+            out_shape = ("map", g["OutputHeight"], g["OutputWidth"], g["InputChannels"])
+        for j, in_dims in operands:
+            if j < 0:
+                if -1 not in self.shapes:
+                    self.shapes[-1] = in_dims
+                elif self.shapes[-1] != in_dims:
+                    raise ValueError(f"{layer.name}: reads the model's input {_shape_text(self.shapes[-1])} as "
+                                     f"{_shape_text(in_dims)}")
+            else:
+                if j not in self.shapes or int(np.prod(self.shapes[j][1:])) != int(np.prod(in_dims[1:])):
+                    raise ValueError(f"{layer.name}: {self.label(j)} does not hold "
+                                     f"{int(np.prod(in_dims[1:]))} values")
+                if self.shapes[j] != in_dims:
+                    self.flat_reads[(i, j)] = in_dims
+        if layer.op_type == "BatchMatMul":
+            tag = f"MATMUL{i}"
+            adj = f"{'true' if g['AdjX'] else 'false'}, {'true' if g['AdjY'] else 'false'}"
+            self.decls.append(f"/// {what}: TFLite's BATCH_MATMUL, {b_} x ({m_} x {k_}) . ({k_} x {n_})"
+                              + (", the left operand transposed" if g["AdjX"] else "")
+                              + (", the right operand transposed" if g["AdjY"] else "")
+                              + (", one left matrix for every batch" if g["LhsBroadcast"] else "")
+                              + (", one right matrix for every batch" if g["RhsBroadcast"] else "")
+                              + (", by a constant" if layer.weight is not None else "") + ".")
+            extra = None
+            if layer.weight is not None:
+                w = np.asarray(layer.weight).reshape(rhs_dims[1:])
+                self.weight_bytes += int(w.size)
+                self.decls.append(f"static {tag}_RHS: {_rust_type(rhs_dims[1:])} = {_rust_nested(w)};")
+                extra = f"{tag}_RHS"
+            rq = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp,
+                             layer.act_min, layer.act_max)
+            self.decls.append(f"static {tag}: QBatchMatMul<{adj}> = QBatchMatMul {{ "
+                              f"lhs_zero_point: {layer.input_zp}, rhs_zero_point: {layer.input_b_zp}, "
+                              f"output_requantizer: {rq} }};\n")
+            self.shapes[i] = out_shape
+            self.steps.append((i, "add", tag, extra))
+            return
+        if layer.op_type == "Transpose":
+            tag = f"TRANSPOSE{i}"
+            dims = ", ".join(str(g[f"D{k}"]) for k in range(4))
+            perm = ", ".join(str(g[f"P{k}"]) for k in range(4))
+            self.decls.append(f"/// {what}: dimensions {' x '.join(str(g[f'D{k}']) for k in range(4))} permuted "
+                              f"as {perm.replace(', ', ', ')}, copied.")
+            self.decls.append(f"static {tag}: QTranspose<{dims}, {perm}> = QTranspose;\n")
+        elif layer.op_type == "ResizeBilinear":
+            tag = f"RESIZE{i}"
+            flags = f"{'true' if g['AlignCorners'] else 'false'}, {'true' if g['HalfPixelCenters'] else 'false'}"
+            self.decls.append(f"/// {what}: TFLite's integer bilinear resize, {g['InputHeight']} x "
+                              f"{g['InputWidth']} -> {g['OutputHeight']} x {g['OutputWidth']}"
+                              + (", align_corners" if g["AlignCorners"] else "")
+                              + (", half_pixel_centers" if g["HalfPixelCenters"] else "") + ".")
+            self.decls.append(f"static {tag}: QResizeBilinear2D<{flags}> = QResizeBilinear2D;\n")
+        else:
+            tag = f"RESIZE{i}"
+            tables = []
+            for axis, key, (n_i, n_o) in (("ROWS", "RowIndices", (g["InputHeight"], g["OutputHeight"])),
+                                          ("COLUMNS", "ColumnIndices", (g["InputWidth"], g["OutputWidth"]))):
+                idx = list(g[key]) if key in g else _codegen().nearest_indices(
+                    n_i, n_o, g["AlignCorners"], g["HalfPixelCenters"])
+                tables.append(f"static {tag}_{axis}: [u16; {n_o}] = "
+                              f"[{', '.join(str(int(v)) for v in idx)}];")
+            self.decls.append(f"/// {what}: nearest-neighbour resize, {g['InputHeight']} x {g['InputWidth']} -> "
+                              f"{g['OutputHeight']} x {g['OutputWidth']}, by "
+                              + ("the model's own index tables." if "RowIndices" in g
+                                 else "TFLite's indices (computed in float32, as TFLite does)."))
+            self.decls.append("\n".join(tables))
+            self.decls.append(f"static {tag}: QResizeNearest2D<'static, {g['OutputHeight']}, {g['OutputWidth']}> = "
+                              f"QResizeNearest2D {{ rows: &{tag}_ROWS, columns: &{tag}_COLUMNS }};\n")
+        self.shapes[i] = out_shape
+        self.steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
+
+    def write_sequence(self, i, layer, what):
+        """A sequence layer, a slice or a reduction, which read their input through the arena's views."""
+        import numpy as np
+
+        g = layer.geometry
+        x = layer.sources[0]
+        # TFLite's sequence layers and slices (tinymind (C++) v24.0): each
+        # reads its input with its own dimensions, which the arena's views
+        # give (a stack value cannot be reinterpreted on Rust 1.85).
+        if not self.arena:
+            raise ValueError(f"{layer.name}: a {layer.op_type} needs the arena option")
+        if self.wide:
+            raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
+        if layer.op_type == "LSTMSequence":
+            steps_t, n_in, hid = g["TimeSteps"], g["NumInputs"], g["NumHidden"]
+            in_dims, out_shape = ("map", 1, steps_t, n_in), ("map", 1, steps_t, hid)
+        elif layer.op_type == "SVDF":
+            n_in = g["NumInputs"]
+            in_dims, out_shape = ("vec", n_in), ("vec", g["NumUnits"])
+        elif layer.op_type in ("ReduceMax", "ArgMax"):
+            outer, axis, inner = g["Outer"], g["Reduce" if layer.op_type == "ReduceMax" else "Axis"], g["Inner"]
+            in_dims, out_shape = ("map", outer, axis, inner), ("map", 1, outer, inner)
+        else:
+            outer, axis, inner = g["Outer"], g["AxisIn"], g["Inner"]
+            in_dims, out_shape = ("map", outer, axis, inner), ("map", outer, g["Length"], inner)
+        if x < 0:
+            if -1 not in self.shapes:
+                self.shapes[-1] = in_dims
+            elif self.shapes[-1] != in_dims:
+                raise ValueError(f"{layer.name}: reads the model's input {_shape_text(self.shapes[-1])} as "
+                                 f"{_shape_text(in_dims)}")
+        else:
+            if x not in self.shapes or int(np.prod(self.shapes[x][1:])) != int(np.prod(in_dims[1:])):
+                raise ValueError(f"{layer.name}: {self.label(x)} does not hold {int(np.prod(in_dims[1:]))} values")
+            if self.shapes[x] != in_dims:
+                self.flat_reads[(i, x)] = in_dims
+        if layer.op_type == "LSTMSequence":
+            tag = f"LSTM{i}"
+            w = np.asarray(layer.weight).reshape(-1)
+            split = 4 * hid * n_in
+            self.weight_bytes += int(w.size)
+            self.decls.append(f"/// {what}: TFLite's integer LSTM over {steps_t} time steps, {n_in} inputs -> "
+                              f"{hid} hidden units (gates i, f, g, o), every step's hidden state out"
+                              + (f", the cell clipped to +-{g['CellClip']}" if g["CellClip"] else "") + ".")
+            self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((4, hid, n_in))} = "
+                              f"{_rust_nested(w[:split].reshape(4, hid, n_in))};")
+            self.decls.append(f"static {tag}_RECURRENT: {_rust_type((4, hid, hid))} = "
+                              f"{_rust_nested(w[split:].reshape(4, hid, hid))};")
+            self.decls.append(f"static {tag}_BIASES: [[i32; {hid}]; 4] = "
+                              f"{_rust_nested(np.asarray(layer.bias).reshape(4, hid))};")
+
+            def arr(key):
+                return "[" + ", ".join(str(int(v)) for v in g[key]) + "]"
+            self.decls.append(f"static {tag}: QLstmSequence<'static, {n_in}, {hid}> = QLstmSequence {{ "
+                              f"input_weights: &{tag}_WEIGHTS, recurrent_weights: &{tag}_RECURRENT, "
+                              f"biases: &{tag}_BIASES, input_zero_point: {layer.input_zp}, "
+                              f"hidden_zero_point: {layer.output_zp}, "
+                              f"input_multipliers: {arr('InputMultipliers')}, input_shifts: {arr('InputShifts')}, "
+                              f"recurrent_multipliers: {arr('RecurrentMultipliers')}, "
+                              f"recurrent_shifts: {arr('RecurrentShifts')}, "
+                              f"forget_cell_multiplier: {g['ForgetCellMultiplier']}, "
+                              f"forget_cell_shift: {g['ForgetCellShift']}, "
+                              f"input_cell_multiplier: {g['InputCellMultiplier']}, "
+                              f"input_cell_shift: {g['InputCellShift']}, "
+                              f"cell_tanh_multiplier: {g['CellTanhMultiplier']}, "
+                              f"cell_tanh_shift: {g['CellTanhShift']}, "
+                              f"output_multiplier: {layer.multipliers[0]}, output_shift: {layer.shifts[0]}, "
+                              f"cell_clip: {g['CellClip']} }};\n")
+            call = f"{tag}.forward(&{{x0}}[0], &mut {{y}}[0])"
+        elif layer.op_type == "SVDF":
+            tag = f"SVDF{i}"
+            units, rank, memory = g["NumUnits"], g["Rank"], g["MemorySize"]
+            filters = units * rank
+            st = "i16" if g["StateBits"] == 16 else "i8"
+            self.weight_bytes += int(layer.weight.size) + int(layer.time_weight.size) * g["StateBits"] // 8
+            self.decls.append(f"/// {what}: TFLite's SVDF, {n_in} inputs -> {units} units of rank {rank} over the "
+                              f"last {memory} frames, {st} state (`State::{sanitize(layer.name)}`).")
+            self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((filters, n_in))} = "
+                              f"{_rust_nested(np.asarray(layer.weight).reshape(filters, n_in))};")
+            self.decls.append(f"static {tag}_TIME: {_rust_type((filters, memory), st)} = "
+                              f"{_rust_nested(np.asarray(layer.time_weight).reshape(filters, memory))};")
+            self.decls.append(f"static {tag}_BIASES: [i32; {units}] = {_rust_nested(np.asarray(layer.bias))};")
+            self.decls.append(f"static {tag}: QSvdf<'static, {st}, {n_in}, {units}, {rank}, {memory}, {filters}> = "
+                              f"QSvdf {{ feature_weights: &{tag}_WEIGHTS, time_weights: &{tag}_TIME, "
+                              f"biases: &{tag}_BIASES, input_zero_point: {layer.input_zp}, "
+                              f"state_zero_point: {g['StateZeroPoint']}, output_zero_point: {layer.output_zp}, "
+                              f"feature_multiplier: {g['FeatureMultiplier']}, feature_shift: {g['FeatureShift']}, "
+                              f"output_multiplier: {layer.multipliers[0]}, output_shift: {layer.shifts[0]} }};\n")
+            self.stateful.append((sanitize(layer.name), tag, f"[[{st}; {memory}]; {filters}]",
+                                  f"[[0; {memory}]; {filters}]"))
+            call = f"{tag}.forward({{x0}}, &mut state.{sanitize(layer.name)}, {{y}})"
+        elif layer.op_type in ("ReduceMax", "ArgMax"):
+            tag = f"{layer.op_type.upper()}{i}"
+            ty = "QReduceMax" if layer.op_type == "ReduceMax" else "QArgMax"
+            how = "the maximum" if layer.op_type == "ReduceMax" else "the index (i8) of the first maximum"
+            self.decls.append(f"/// {what}: {how} over the middle axis of {outer} x {axis} x {inner} "
+                              f"-> {outer} x {inner}.")
+            self.decls.append(f"static {tag}: {ty} = {ty};\n")
+            call = f"{tag}.forward({{x0}}, &mut {{y}}[0])"
+        else:
+            tag = f"SLICE{i}"
+            self.decls.append(f"/// {what}: values {g['Offset']}..{g['Offset'] + g['Length']} of an axis of {axis} "
+                              f"({outer} x {axis} x {inner} -> {outer} x {g['Length']} x {inner}), copied.")
+            self.decls.append(f"static {tag}: QSlice<{g['Offset']}> = QSlice;\n")
+            call = f"{tag}.forward({{x0}}, {{y}})"
+        self.shapes[i] = out_shape
+        self.steps.append((i, "into", call, None))
+
+    def write_detection(self, i, layer, what):
+        """The detection post-processing, always the last layer."""
+        import numpy as np
+
+        g = layer.geometry
+        # TFLite_Detection_PostProcess, as tinymind (C++)'s generator
+        # writes it (its _emit_detection: the same tables and constants),
+        # with the scratch passed apart instead of placed in the arena.
+        if i != self.layer_count - 1:
+            raise ValueError(f"{layer.name}: a detection post-processing step must be the model's last layer")
+        if self.other_widths or not self.arena or self.streaming or self.weights_blob or self.palettes:
+            raise ValueError("a detection post-processing step takes int8 heads in the arena form; it "
+                             "excludes activation_bits=16, int4, palettes (LUT-compressed weights: "
+                             "lut_palettes=False), streaming and weights_blob")
+        cgd = _codegen()
+        nb, ncb, nc = g["NumBoxes"], g["NumClassesWithBackground"], g["NumClasses"]
+        mx, stride = g["MaxDetections"], g["BoxStride"]
+        for j, cols in ((layer.sources[0], stride), (layer.sources[1], ncb)):
+            if j < 0 or j not in self.shapes or int(np.prod(self.shapes[j][1:])) != nb * cols:
+                raise ValueError(f"{layer.name}: a head of {nb} x {cols} int8 values expected")
+        tag = f"DET{i}"
+        hh = cgd.detection_half_size_table(layer.input_scale, layer.input_zp, g["HScale"])
+        ww = cgd.detection_half_size_table(layer.input_scale, layer.input_zp, g["WScale"])
+        yy = cgd.detection_center_table(layer.input_scale, layer.input_zp, g["YScale"])
+        xx = cgd.detection_center_table(layer.input_scale, layer.input_zp, g["XScale"])
+        threshold = cgd.detection_score_threshold(layer.input_b_scale, layer.input_b_zp, g["ScoreThreshold"])
+        nms = f"regular NMS ({g['DetectionsPerClass']} per class)" if g["RegularNms"] else "fast NMS"
+        self.decls.append(f"/// {what}: TFLite's detection post-processing over {nb} anchors, {nc} classes"
+                          f"{' after a background column' if ncb > nc else ''}, at most {mx} detections, "
+                          f"{nms}"
+                          ". Anchors (y, x, h, w), and per int8 box encoding y / y_scale, x / x_scale, "
+                          "0.5 * exp(h / h_scale) and 0.5 * exp(w / w_scale) (a table shared when equal).")
+        anchors = [_f32_literal(v) for v in g["Anchors"]]
+        self.decls.append(f"static {tag}_ANCHORS: [[f32; 4]; {nb}] = ["
+                          + ", ".join("[" + ", ".join(anchors[4 * k:4 * k + 4]) + "]" for k in range(nb)) + "];")
+        names = {}
+        for key, table in (("CENTER_Y", yy), ("CENTER_X", xx), ("HALF_H", hh), ("HALF_W", ww)):
+            if next((nm_ for nm_, t in names.items() if t == table), None) is None:
+                self.decls.append(f"static {tag}_{key}: [f64; 256] = ["
+                                  + ", ".join(_f64_literal(v) for v in table) + "];")
+                names[f"{tag}_{key}"] = table
+        look = {k: next(nm_ for nm_, t in names.items() if t == table)
+                for k, table in (("y", yy), ("x", xx), ("h", hh), ("w", ww))}
+        self.decls.append(f"static {tag}: QDetectionPostProcess<'static, {nb}, {ncb}, {nc}, {mx}, "
+                          f"{'true' if g['RegularNms'] else 'false'}, {g['DetectionsPerClass']}, {stride}> = "
+                          f"QDetectionPostProcess {{ params: QDetectionParams {{ y_center_table: &{look['y']}, "
+                          f"x_center_table: &{look['x']}, h_half_size_table: &{look['h']}, "
+                          f"w_half_size_table: &{look['w']}, anchors: &{tag}_ANCHORS, "
+                          f"score_scale: {_f32_literal(layer.input_b_scale)}, "
+                          f"score_zero_point: {layer.input_b_zp}, score_threshold: {threshold}, "
+                          f"iou_threshold: {_f32_literal(g['IouThreshold'])} }} }};\n")
+        self.detection = (nb, mx, stride, ncb)
+        self.shapes[i] = ("det", 0)
+        self.steps.append((i, "detect", tag, (stride, ncb, nb)))
+
+    WRITERS = {
+        "Conv": write_conv, "DepthwiseConv": write_conv, "AveragePool": write_conv,
+        "ConvTranspose": write_conv_transpose, "Dense": write_dense,
+        "MaxPool": write_max_pool, "Pad": write_pad, "AvgPool2D": write_average, "Mean": write_average,
+        **dict.fromkeys(("Add", "Mul", "Sub", "Maximum", "Minimum", "PRelu"), write_elementwise_pair),
+        "Concat": write_concat, "Softmax": write_softmax,
+        **dict.fromkeys(("Sigmoid", "Tanh", "Relu", "HardSwish", "HardSigmoid", "Gelu", "LeakyRelu", "Elu",
+                         "Lookup"), write_activation),
+        **dict.fromkeys(("ResizeNearest", "ResizeBilinear", "Transpose", "BatchMatMul"), write_layout),
+        **dict.fromkeys(("LSTMSequence", "SVDF", "Slice", "ReduceMax", "ArgMax"), write_sequence),
+        "DetectionPostProcess": write_detection,
+    }
+
+    def write_weight_layer(self, i, layer, tag, ty, dims, arg, new_shape):
+        """The rest of a layer with weights: its biases, requantizers and static, and the call."""
+        g, x = layer.geometry, layer.sources[0]
+        n_out = layer.weight.shape[0]
+        int4_here = ((layer.op_type == "Dense" and self.int4_dense)
+                     or (layer.op_type in ("Conv", "DepthwiseConv") and self.int4_conv))
+        palette_here = i in self.palettes
+        if not (int4_here or palette_here):
+            self.weight_bytes += int(layer.weight.size)
+        if palette_here:
+            self.write_palettized(i, layer, tag, n_out)
+        elif int4_here:
+            self.write_int4(layer, tag, n_out)
+        elif self.native:
+            self.write_native_16x8(layer, tag, ty, dims, n_out)
+        elif self.wide:
+            self.write_16x8(layer, tag, ty, dims, n_out)
+        else:
+            self.write_int8(i, layer, tag, ty, dims, n_out)
+        self.shapes[i] = new_shape
+        if new_shape[0] == "map":
+            out = self.new_buffer(i, new_shape)
+            self.body.append(f"    {tag}.forward({self.ref(x)}, &mut {out});")
+            self.steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
+        else:
+            self.body.append(f"    let v{i} = {tag}.forward({arg});")
+            self.steps.append((i, "value", f"{tag}.forward({{x0flat}})", g["NumInputs"]))
+
+    def write_palettized(self, i, layer, tag, n_out):
+        """The layer over palette indices and a table of weights."""
+        import numpy as np
+
+        g = layer.geometry
+        # As tinymind (C++)'s emit_model_header writes a palettized layer.
+        pal_bits, pal_per_channel = self.palettes[i]
+        pal = self.cg.palettize_int8(layer.weight, pal_bits, pal_per_channel)
+        packed = self.cg.pack_palette_indices(pal.indices.reshape(-1).tolist(), pal_bits)
+        table_values = [v for t in pal.tables for v in t]
+        self.weight_bytes += len(packed) + len(table_values)
+        changed = int((pal.codes.astype("int64") != layer.weight.astype("int64")).sum())
+        # The int8 weights the layer would have read go unused.
+        self.decls = [d for d in self.decls if not d.startswith(f"static {tag}_WEIGHTS:")]
+        self.decls.append(f"/// {pal_bits}-bit palette, "
+                          f"{'one table per channel' if pal_per_channel else 'one table'} of {pal.stride}: "
+                          f"{len(packed)} index bytes + {len(table_values)} table bytes, against "
+                          f"{layer.weight.size} as int8; {changed} of {layer.weight.size} codes moved.")
+        self.decls.append(f"static {tag}_INDICES: [u8; {len(packed)}] = {_rust_nested(np.array(packed))};")
+        self.decls.append(f"static {tag}_VALUES: [i8; {len(table_values)}] = "
+                          f"{_rust_nested(np.array(table_values))};")
+        biases = "None"
+        if layer.bias is not None:
+            self.decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(layer.bias)};")
+            biases = f"Some(&{tag}_BIASES)"
+        entries = [_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
+                   for m, s in zip(layer.multipliers, layer.shifts)]
+        if len(entries) == 1:  # one requantizer for every channel
+            entries = entries * n_out
+        self.decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = [{', '.join(entries)}];")
+        if layer.op_type == "Dense":
+            ty, dims = "QDensePalettized", f"{g['NumInputs']}, {g['NumOutputs']}, {pal_bits}, {len(packed)}"
+        elif layer.op_type == "Conv":
+            ty = "QConv2DPalettized"
+            dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {g['NumFilters']}, "
+                    f"{pal_bits}, {len(packed)}, {g['StrideH']}, {g['StrideW']}, "
+                    f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
+        else:
+            ty = "QDepthwiseConv2DPalettized"
+            dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {pal_bits}, "
+                    f"{len(packed)}, {g['StrideH']}, {g['StrideW']}, "
+                    f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
+        self.decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: Palette {{ "
+                          f"indices: &{tag}_INDICES, values: &{tag}_VALUES, table_stride: {pal.stride}, "
+                          f"per_channel: {'true' if pal_per_channel else 'false'} }}, "
+                          f"biases: {biases}, input_zero_point: {layer.input_zp}, "
+                          f"requantizers: &{tag}_REQUANTIZERS }};\n")
+
+    def write_int4(self, layer, tag, n_out):
+        """The layer with int4 weights, requantized per channel."""
+        import numpy as np
+
+        g = layer.geometry
+        q4 = self.cg.requantize_int4(layer)
+        packed = self.cg.pack_int4(q4.codes.reshape(-1).tolist())
+        # The int8 weights the layer would have read go unused.
+        self.decls = [d for d in self.decls if not d.startswith(f"static {tag}_WEIGHTS:")]
+        self.weight_bytes += len(packed)
+        self.decls.append(f"/// int4 per channel: {len(packed)} bytes, against {layer.weight.size} as int8.")
+        self.decls.append(f"static {tag}_WEIGHTS: [u8; {len(packed)}] = {_rust_nested(np.array(packed))};")
+        biases = "None"
+        if q4.biases is not None:
+            self.decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(np.array(q4.biases))};")
+            biases = f"Some(&{tag}_BIASES)"
+        rqs = "[" + ", ".join(_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
+                              for m, s in zip(q4.multipliers, q4.shifts)) + "]"
+        self.decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = {rqs};")
+        if layer.op_type == "Dense":
+            ty, dims = "QDenseInt4", f"{g['NumInputs']}, {g['NumOutputs']}, {len(packed)}"
+        elif layer.op_type == "Conv":
+            ty = "QConv2DInt4"
+            dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {g['NumFilters']}, "
+                    f"{len(packed)}, {g['StrideH']}, {g['StrideW']}, "
+                    f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
+        else:
+            ty = "QDepthwiseConv2DInt4"
+            dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {len(packed)}, "
+                    f"{g['StrideH']}, {g['StrideW']}, "
+                    f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
+        self.decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: &{tag}_WEIGHTS, "
+                          f"biases: {biases}, input_zero_point: {layer.input_zp}, "
+                          f"requantizers: &{tag}_REQUANTIZERS }};\n")
+
+    def write_native_16x8(self, layer, tag, ty, dims, n_out):
+        """A layer of a 16x8 TFLite model, on the record's own grids."""
+        import numpy as np
+
+        # The record's own biases and requantizers: an int32 bias means an
+        # i32 accumulator (int16x8::acc32, Requantizer32), else i64.
+        acc = self.cg._bias_accumulator(layer)
+        rq_type = "Requantizer32" if acc == "int32_t" else "Requantizer"
+        prefix = "acc32::" if acc == "int32_t" else ""
+        biases = "None"
+        if layer.bias is not None:
+            self.decls.append(f"static {tag}_BIASES: [{'i32' if acc == 'int32_t' else 'i64'}; {n_out}] = "
+                              f"{_rust_nested(np.array(layer.bias))};")
+            biases = f"Some(&{tag}_BIASES)"
+        entries = [_rq_literal(m, s, 0, layer.act_min, layer.act_max, rq_type)
+                   for m, s in zip(layer.multipliers, layer.shifts)]
+        if layer.per_channel or layer.op_type == "DepthwiseConv":
+            if len(entries) == 1:
+                entries = entries * n_out
+            self.decls.append(f"static {tag}_REQUANTIZERS: [{rq_type}; {n_out}] = [{', '.join(entries)}];")
+            rq_field = f"requantizers: &{tag}_REQUANTIZERS"
+            if ty == "QConv2D":
+                ty = "QConv2DPerChannel"
+            elif ty == "QDense":
+                ty = "QDensePerChannel"
+        else:
+            rq_field = f"requantizer: {entries[0]}"
+            ty = ty.replace("PerChannel", "")
+        self.decls.append(f"static {tag}: {prefix}{ty}<'static, {dims}> = {prefix}{ty} {{ weights: &{tag}_WEIGHTS, "
+                          f"biases: {biases}, input_zero_point: 0, {rq_field} }};\n")
+
+    def write_16x8(self, layer, tag, ty, dims, n_out):
+        """An int8 record's layer with int16 activations."""
+        import numpy as np
+
+        q = self.cg.requantize_16x8(layer)
+        biases = "None"
+        if q.biases is not None:
+            self.decls.append(f"static {tag}_BIASES: [i64; {n_out}] = {_rust_nested(np.array(q.biases))};")
+            biases = f"Some(&{tag}_BIASES)"
+        entries = [_rq_literal(m, s, 0, q.qmin, q.qmax) for m, s in zip(q.multipliers, q.shifts)]
+        per_channel = layer.per_channel or layer.op_type in ("DepthwiseConv", "AveragePool")
+        if per_channel:
+            if len(entries) == 1:
+                entries = entries * n_out
+            self.decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = [{', '.join(entries)}];")
+            rq_field = f"requantizers: &{tag}_REQUANTIZERS"
+            if ty == "QConv2D":
+                ty = "QConv2DPerChannel"
+            elif ty == "QDense":
+                ty = "QDensePerChannel"
+        else:
+            rq_field = f"requantizer: {entries[0]}"
+            ty = ty.replace("PerChannel", "")
+        self.decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: &{tag}_WEIGHTS, "
+                          f"biases: {biases}, input_zero_point: 0, {rq_field} }};\n")
+
+    def write_int8(self, i, layer, tag, ty, dims, n_out):
+        """The layer as the record has it."""
+        biases = "None"
+        if layer.bias is not None:
+            self.decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(layer.bias)};")
+            biases = f"Some(&{tag}_BIASES)"
+        if i in self.adapted and not layer.per_channel and ty in ("QConv2D", "QPointwiseConv2D"):
+            ty += "PerChannel"  # an adapted layer has a requantizer per channel
+        if i in self.adapted:
+            self.adapt_info[i] = (tag, ty, dims, n_out)
+        if layer.per_channel or ty in ("QDepthwiseConv2D", "QConv2DGeneral", "QConvTranspose2D") or i in self.adapted:
+            if layer.per_channel:
+                rqs = "[" + ", ".join(_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
+                                      for m, s in zip(layer.multipliers, layer.shifts)) + "]"
+            else:  # one requantizer for every channel
+                rq = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min,
+                                 layer.act_max)
+                rqs = f"[{rq}; {n_out}]"
+            self.decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = {rqs};")
+            rq_field = f"requantizers: &{tag}_REQUANTIZERS"
+        else:
+            rq = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min,
+                             layer.act_max)
+            rq_field = f"requantizer: {rq}"
+        self.decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: &{tag}_WEIGHTS, "
+                          f"biases: {biases}, input_zero_point: {layer.input_zp}, {rq_field} }};\n")
+
+    def finish_body(self):
+        """End `forward` with its value and start it with its buffers."""
+        # The last value is the function's value (clippy::let_and_return).
+        last = self.val(self.layer_count - 1)
+        if self.body and self.body[-1].startswith(f"    let {last} = ") and self.body[-1].endswith(";"):
+            self.body[-1] = "    " + self.body[-1][len(f"    let {last} = "):-1]
+        else:
+            self.body.append(f"    {last}")
+        self.body = [f"    let mut b{k} = {_zeros(shape[1:], self.act)};"
+                     for k, (shape, _) in enumerate(self.buffers)] + self.body
+
+    def output_grid(self, i):
+        """Scale and zero point of layer i's output."""
+        if self.layers[i].op_type == "DetectionPostProcess":
+            return (0.0, 0)  # its output is no activation
+        if self.layers[i].op_type == "Softmax":
+            return (self.cg.SOFTMAX16_OUTPUT_SCALE, 0) if self.wide else (1.0 / 256.0, -128)
+        if self.wide and self.native:
+            return (self.layers[i].output_scale, 0)
+        if self.wide:
+            return (self.cg.int16_grid(self.layers[i].output_scale, self.layers[i].output_zp).scale, 0)
+        return (self.layers[i].output_scale, self.layers[i].output_zp)
+
+    def output_grids(self):
+        return [self.output_grid(i) for i in range(self.layer_count)]
+
+    def overlapping_layers(self):
+        """The layers that may write over their input, and by how many bytes."""
+        # tinymind (C++)'s emit_model_header's overlap planning: a
+        # convolution or pool whose input dies with it may write its output
+        # over that input; with overlap="all" also a depthwise or pointwise
+        # layer, run in bands of overlap_band_rows rows.
+        overlaps = {}
+        if self.overlap and self.stream is None:
+            for i, layer in enumerate(self.layers[:-1]):
+                if layer.op_type == "Conv" and (self.int4_conv or i in self.palettes):
+                    continue
+                d = _codegen().overlap_displacement(layer, 2 if self.wide else 1)
+                if d is None and self.overlap == "all" and not self.wide and not self.int4_conv \
+                        and i not in self.palettes and self.train is None and i not in self.adapted:
+                    d = _codegen().overlap_displacement(layer, 1, self.overlap_band_rows)
+                if d is not None:
+                    overlaps[i] = d
+        return overlaps
+
+    def choose_row_stage(self, overlaps):
+        """Set `stage`, the number of layers that run as one row-streamed stage."""
+        # tinymind (C++)'s emit_model_header's row-streamed stage: True
+        # tries every stage length the chain allows and keeps the smallest
+        # arena (no stage unless smaller), an integer fixes the length.
+        if self.row_stream is not False:
+            if self.wide or self.int4_conv or self.weights_blob or self.train is not None or self.adapted \
+                    or self.stream is not None \
+                    or self.stateful:
+                raise ValueError("row_stream covers int8 models without int4 convolutions, streaming, "
+                                 "weights_blob, trainable, adapt or an SVDF")
+            limit = _codegen().row_stream_prefix(self.layers, frozenset(self.palettes))
+            keep_ = self.train.keep if self.train is not None else frozenset()
+            if self.row_stream is True:
+                best = _arena_plan(self.layers, self.shapes, 1, self.stream, keep_, overlaps)[0].arena_size
+                for n_stage in range(2, limit + 1):
+                    size = _arena_plan(self.layers, self.shapes, 1, self.stream, keep_, overlaps, n_stage)[0].arena_size
+                    if size < best:
+                        self.stage, best = n_stage, size
+            elif self.row_stream > limit:
+                raise ValueError(f"row_stream={self.row_stream}: only the first {limit} layers form a chain of "
+                                 "convolutions, depthwise layers and pools that a stage can stream")
+            else:
+                self.stage = self.row_stream
+
+    def arena_forward(self, steps, overlaps, static_types, **options):
+        """_arena_forward for these layers."""
+        return _arena_forward(self.layers, steps, self.shapes, self.act, 2 if self.wide else 1, self.weight_bytes,
+                              self.output_grids(), self.stream, flat_reads=self.flat_reads, overlap=overlaps,
+                              static_types=static_types, **options)
+
+    def plan_arena(self):
+        """Place every tensor in the arena and write the calls that work there."""
+        overlaps = self.overlapping_layers()
+        static_types = {}
+        for decl in self.decls:
+            body_ = "\n".join(x for x in decl.strip().split("\n") if not x.startswith("///")).strip()
+            m = _STATIC_DECL.match(body_) if body_.startswith("static ") else None
+            if m:
+                static_types[m.group(1)] = m.group(2)
+        self.choose_row_stage(overlaps)
+        self.plan_lines, self.chunks, self.out_slices, self.plan = self.arena_forward(
+            self.steps, overlaps, static_types, row_stream=self.stage,
+            keep=self.train.keep if self.train is not None else frozenset())
+        if self.adapted:
+            self.plan_adapted_forms(overlaps, static_types)
+        if self.train is not None:
+            self.trn = _train_parts(self.layers, self.train, self.decls, self.decl_start, self.chunks, self.shapes,
+                                    self.plan, self.train_value_type)
+            self.decls, self.chunks = self.trn["decls"], self.trn["chunks"]
+        if self.weights_blob:
+            self.bind_weights()
+
+    def plan_adapted_forms(self, overlaps, static_types):
+        """The calls of `calibrate` and `forward_adapted`."""
+        for i, kind, _, _ in self.steps:
+            if i in self.adapted and (kind != "into" or i not in self.adapt_info):
+                raise AssertionError(f"{self.layers[i].name}: no single forward() call to adapt")
+
+        def adapt_variant(make):
+            steps = [(i, k, make(i, c) if i in self.adapted else c, e) for i, k, c, e in self.steps]
+            return self.arena_forward(steps, overlaps, static_types)[1]
+
+        def calibrate_call(i, call):
+            tag = self.adapt_info[i][0]
+            return f"calib.{tag.lower()}.observe(&{tag}, {{x0}}); {call}"
+
+        def adapted_call(i, call):
+            tag, ty = self.adapt_info[i][:2]
+            f = tag.lower()
+            return (f"if observe {{ adapt.{f}.observe(&{tag}, {{x0}}); adapt.{f}.update(); }} "
+                    f"let layer = {ty} {{ requantizers: &adapt.{f}.requantizers, "
+                    f"biases: Some(&adapt.{f}.biases), ..{tag} }}; layer.forward({{x0}}, {{y}})")
+
+        self.calibrate_chunks = adapt_variant(calibrate_call)
+        self.adapted_chunks = adapt_variant(adapted_call)
+
+    def bind_weights(self):
+        """Read the trained values from a weight blob instead of statics."""
+        self.blob = _blob_parts(self.layers, self.decls, self.decl_start, self.chunks, self.palette_bits,
+                                self.palette_per_channel)
+        self.decls, self.chunks = self.blob["decls"], self.blob["chunks"]
+        # The grids are the bound blob's, as in tinymind (C++)'s blob
+        # model.hpp, which has no kModelLayerOutputScale / ZeroPoint either.
+        drop = ("/// Scale of each layer's output grid.", "/// Zero point of each layer's output grid.")
+        kept_lines = []
+        for line in self.plan_lines:
+            if kept_lines and kept_lines[-1] in drop:
+                kept_lines.pop()
+                continue
+            kept_lines.append(line)
+        self.plan_lines = [re.sub(r"^pub const WEIGHT_BYTES: usize = \d+;",
+                                  f"pub const WEIGHT_BYTES: usize = {self.blob['weight_bytes']};", line)
+                           for line in kept_lines]
+
+    def find_grids(self):
+        """The shapes and grids of the model's input and output."""
+        self.input_shape, self.output_shape = self.shapes[-1], self.shapes[self.layer_count - 1]
+        first = self.layers[0]
+        self.in_scale, self.in_zp = ((first.input_scale, first.input_zp) if first.sources[0] < 0
+                                     else (first.input_b_scale, first.input_b_zp))
+        if self.wide and self.native:
+            self.in_zp = 0
+            if self.layers[-1].op_type != "Softmax":
+                self.out_zp = 0
+        elif self.wide:
+            self.in_scale, self.in_zp = self.cg.int16_grid(self.in_scale, self.in_zp).scale, 0
+            if self.layers[-1].op_type != "Softmax":
+                self.out_scale, self.out_zp = self.cg.int16_grid(self.out_scale, self.out_zp).scale, 0
+        self.recon = None
+        if self.reconstruction:
+            grids = (self.in_scale, self.in_zp, self.out_scale, self.out_zp)
+            self.recon = _reconstruction_parameters(self.layers, self.input_shape, self.output_shape, grids,
+                                                    self.detection is not None, self.streaming or self.weights_blob)
+
+    def header_lines(self):
+        """The module's documentation, attributes and imports."""
+        if self.source == "tflite":
+            lines = [f"//! `{self.name}`: generated by tinymind-rs tools/import_tflite/tinymind_import_tflite.py",
+                     f"//! from {'a 16x8' if self.native else 'an int8'} TensorFlow Lite model. Do not edit; regenerate "
+                     "from the model",
+                     "//! instead."]
+        else:
+            lines = [f"//! `{self.name}`: generated by tinymind-rs tools/import_onnx/tinymind_import_onnx.py",
+                     "//! from an int8 ONNX model quantized by ONNX Runtime. Do not edit; regenerate",
+                     "//! from the model instead."]
+        if self.model_note:
+            lines += [f"//! {line}".rstrip() for line in self.model_note.splitlines()]
+        sums = self.train is not None and any("add_deltas(" in x for x in self.trn["backward"])
+        adds = "add_deltas, " if sums else ""
+        lines += ["//!",
+                  *([f"//! Integer-only and `no_std`, with every trained value in a weight blob that",
+                     "//! `bind_weights` checks and binds into `Params`: int8 input on the grid",
+                     "//! `Params::input_scale` / `input_zero_point`, int8 output on `output_scale` /",
+                     "//! `output_zero_point` (real value = `scale * (q - zero_point)`). Feature maps are NHWC"]
+                    if self.weights_blob else
+                    [f"//! Integer-only and `no_std`: {'int16' if self.wide else 'int8'} input in the `INPUT` grid, "
+                     f"{'int16' if self.wide else 'int8'} output in the",
+                     "//! `OUTPUT` grid (real value = `SCALE * (q - ZERO_POINT)`). Feature maps are NHWC"]),
+                  *(["//! without the batch axis, `[row][column][channel]`, as the TFLite model",
+                     "//! stores them."] if self.source == "tflite" else
+                    ["//! without the batch axis, `[row][column][channel]`: the transpose of the NCHW",
+                     "//! tensor the ONNX model takes."]),
+                  "",
+                  "// Not every program uses every constant.",
+                  "#![allow(dead_code)]",
+                  *(["// The arena views (`as_chunks`) need Rust 1.88, whatever MSRV the crate",
+                     "// including this module declares.",
+                     "#![allow(clippy::incompatible_msrv)]"] if self.arena else []),
+                  "",
+                  "use tinymind::int16x8::*;" if self.wide else "use tinymind::int8::*;",
+                  *([f"use tinymind::int8::train::{{QTrainScales, {adds}mask_clamped_deltas}};"]
+                    + (["use tinymind::QValueRoundUp;"] if _codegen().train_format(self.train_value_type) is not None
+                       else [])
+                    if self.train is not None else []),
+                  *(["use tinymind::int8::weight_blob::{self, WeightBlobError, WeightBlobHeader};"]
+                    if self.weights_blob else []),
+                  *(["use tinymind::int8::detection::{",
+                     "    QDetectionParams, QDetectionPostProcess, QDetectionScratch, QDetections,",
+                     "};"] if self.detection is not None else []),
+                  ""]
+        return lines
+
+    def input_lines(self):
+        """The input's type."""
+        lines = []
+        if self.stream is not None:
+            part = "a row" if self.stream.time_axis == "H" else "a column"
+            lines.append(f"/// One input frame: {self.stream.frame_size[-1]} values ({part}"
+                         " of the whole-window model's input, NHWC).")
+            lines.append(f"pub const FRAME_SIZE: usize = {self.stream.frame_size[-1]};")
+            lines.append(f"/// One input frame, the values `step` takes.\npub type Frame = [{self.act}; FRAME_SIZE];")
+        elif self.input_shape[0] == "map":
+            lines.append(f"/// The input: {_shape_text(self.input_shape)} (height x width x channels, NHWC).")
+        else:
+            lines.append("/// The input vector.")
+        if self.stream is None:
+            lines.append(f"pub type Input = {_rust_type(self.input_shape[1:], self.act)};")
+        return lines
+
+    def output_lines(self):
+        """The output's type and what reads it."""
+        lines = []
+        if self.uncertainty and self.detection is not None:
+            # tinymind (C++)'s emit_model_header's check.
+            raise ValueError(f"{self.layers[-1].name}: uncertainty= needs an output of at least two class scores, "
+                             f"not a {self.layers[-1].op_type}")
+        if self.detection is not None:
+            nb, mx, _, _ = self.detection
+            lines += [f"/// The output: at most {mx} detections (boxes in the anchors' normalized",
+                      "/// coordinates, classes, scores), as TFLite_Detection_PostProcess writes them.",
+                      f"pub type Output = QDetections<{mx}>;",
+                      "/// Most detections `forward` reports.",
+                      f"pub const MAX_DETECTIONS: usize = {mx};",
+                      "/// The detection step's scratch, which the caller passes to `forward`. The",
+                      "/// model.hpp tinymind (C++)'s generator writes places it in the arena instead,",
+                      "/// which safe Rust cannot do.",
+                      f"pub type DetectionScratch = QDetectionScratch<{nb}, {mx}>;"]
+        else:
+            lines.append("/// The output vector." if self.output_shape[0] == "vec" else
+                         f"/// The output: {_shape_text(self.output_shape)} (NHWC).")
+            lines.append(f"pub type Output = {_rust_type(self.output_shape[1:], self.act)};")
+            if self.fomo is not None:
+                # tinymind (C++)'s ModelFomoDecoder, with the work space its
+                # decode takes.
+                gh, gw = self.fomo_grid
+                lines += [f"/// Centroid detection from the output (`QFomoDecoder`): a {gh} x {gw} grid of "
+                          f"{self.output_shape[3]} class scores",
+                          f"/// per cell, class 0 the background; at most {self.fomo} detections, strongest first.",
+                          f"pub type FomoDecoder = QFomoDecoder<{gh}, {gw}, {self.output_shape[3]}, {self.fomo}>;",
+                          "/// The work space `FomoDecoder::decode` takes.",
+                          f"pub type FomoWorkspace = QFomoWorkspace<{gh}, {gw}>;"]
+            if self.uncertainty:
+                lines += _uncertainty_lines(self.layers[-1], self.output_shape, self.wide)
+            if self.recon is not None:
+                lines += _reconstruction_lines(self.recon, self.input_shape, self.output_shape, self.wide)
+        return lines
+
+    def grid_lines(self):
+        """The input's and output's scales and zero points."""
+        lines = []
+        softmax_note = (" The last layer is a softmax: its output is on TFLite's\n/// probability grid, "
+                        "1/256, not on the 1/255 grid ONNX Runtime gives it."
+                        if self.layers[-1].op_type == "Softmax" and self.source == "onnx" else "")
+        if not self.weights_blob:
+            lines += [f"/// Scale of the input tensor.\npub const INPUT_SCALE: f32 = {_f32_literal(self.in_scale)};",
+                      f"/// Zero point of the input tensor.\npub const INPUT_ZERO_POINT: {self.act} = {self.in_zp};"]
+            if self.detection is None:
+                lines += [f"/// Scale of the output tensor.{softmax_note}\npub const OUTPUT_SCALE: f32 = "
+                          f"{_f32_literal(self.out_scale)};",
+                          f"/// Zero point of the output tensor.\npub const OUTPUT_ZERO_POINT: {self.act} = {self.out_zp};"]
+            lines.append("")
+        return lines
+
+    def stream_lines(self):
+        """The constants and the state of a streaming model."""
+        lines = []
+        lines += [f"/// Frames the whole-window model's input spans (time along {self.stream.time_axis}).",
+                  f"pub const WINDOW_FRAMES: usize = {self.stream.frames[-1]};",
+                  "/// Input frames the newest output depends on: `step`'s output is the whole-window",
+                  "/// model's from this many frames after `reset` on.",
+                  f"pub const RECEPTIVE_FRAMES: usize = {self.stream.receptive_frames};",
+                  "/// Bytes of state `step` keeps between calls: the last frames of every tensor a",
+                  "/// layer reads several frames of, at these offsets:"]
+        for j in sorted(self.stream.history):
+            nmj = "input" if j < 0 else sanitize(self.layers[j].name)
+            lines.append(f"///   {self.stream.state_offset[j]}: {self.stream.history[j]} frames x {self.stream.frame_size[j]} "
+                         f"values of {nmj}")
+        lines += [f"pub const STATE_BYTES: usize = {self.stream.state_size};",
+                  "/// The state `step` keeps; `reset` it before the first frame.",
+                  f"pub type State = [{self.act}; STATE_BYTES];",
+                  ""]
+        return lines
+
+    def arena_lines(self):
+        """The constants that go with `forward_layer` and a row-streamed stage."""
+        lines = []
+        input_last = max(i for i, l in enumerate(self.layers) if -1 in l.sources)
+        lines += ["/// The last layer that reads the input: `forward_layer` needs the input until it has",
+                  "/// run.",
+                  f"pub const INPUT_LAST_READER: usize = {input_last};",
+                  ""]
+        if self.stage:
+            lines += [f"/// Layers 0 to {self.stage - 1} run as one row-streamed stage: their outputs before the last",
+                      "/// live in windows of a few rows and never exist in full.",
+                      f"pub const ROW_STREAM_LAYERS: usize = {self.stage};",
+                      ""]
+        return lines
+
+    def state_lines(self):
+        """The state an SVDF keeps between calls."""
+        lines = []
+        lines += ["/// What the model keeps between calls, as TFLite Micro keeps its variable tensors",
+                  "/// between `Invoke()` calls: each SVDF layer's history of its last values per filter,",
+                  "/// oldest first. Owned by the caller; [`reset`] it before the first frame, and again",
+                  "/// to start a new stream.",
+                  "#[derive(Clone, Debug, PartialEq, Eq)]",
+                  "pub struct State {"]
+        for field, tag, ty, _ in self.stateful:
+            lines += [f"    /// `{field}`'s history, `[filter][m]`.", f"    pub {field}: {ty},"]
+        lines += ["}", "",
+                  "impl State {",
+                  "    /// A state of zeros; [`reset`] gives the one TFLite Micro starts from.",
+                  "    pub const fn new() -> Self {",
+                  "        Self {"]
+        lines += [f"            {field}: {zeros}," for field, _, _, zeros in self.stateful]
+        lines += ["        }", "    }", "}", "",
+                  "impl Default for State {",
+                  "    fn default() -> Self {",
+                  "        Self::new()",
+                  "    }",
+                  "}", ""]
+        rp = "params: &Params<'_>, " if self.weights_blob else ""
+        lines += ["/// Write TFLite Micro's initial state (each SVDF history at its zero point for an",
+                  "/// int8 state, 0 for an int16 one).",
+                  f"pub fn reset({rp}state: &mut State) {{"]
+        for field, tag, _, _ in self.stateful:
+            layer_ref = f"params.{tag.lower()}()" if self.weights_blob else tag
+            lines.append(f"    {layer_ref}.reset(&mut state.{field});")
+        lines += ["}", ""]
+        return lines
+
+    def helper_lines(self):
+        """The functions `forward` calls that are not in the crate."""
+        lines = []
+        if self.weights_blob:
+            lines += self.blob["params"]
+        if self.train is not None:
+            lines += self.trn["scales"] + self.trn["lines"]
+        if "mean" in self.uses_mean:
+            lines += MEAN16_FN if self.native else MEAN_FN
+        if "mean_wide" in self.uses_mean:
+            lines += MEAN16_WIDE_FN if self.native else MEAN_WIDE_FN
+        if self.softmax_cells_fn is not None:
+            lines += self.softmax_cells_fn.split("\n")
+        return lines
+
+    def forward_lines(self):
+        """`forward` and its variants."""
+        if not self.arena:
+            return [f"/// Run the network on an {'int16' if self.wide else 'int8'} input in the `INPUT` grid.",
+                    "pub fn forward(input: &Input) -> Output {"] + self.body + ["}"]
+        lines = self.hook_lines()
+        hooked = []  # every layer, between the hook's two calls
+        for i in range(self.layer_count):
+            hooked.append(f"    hook.before({i});")
+            hooked += _indented(self.chunks[i], "    ")
+            hooked.append(f"    hook.after({i}, {self.out_slices[i]});")
+        if self.stream is not None:
+            return lines + self.step_lines(hooked)
+        lines += self.whole_forward_lines(hooked)
+        if self.train is not None:
+            lines += [""] + self.trn["backward"]
+        if self.adapted:
+            lines += _adaptation_lines(
+                self.layers, self.adapted, self.adapt_info, self.shapes, self.adapt_pixel_step, self.output_zeros(),
+                [c for chunk in self.calibrate_chunks for c in _indented(chunk, "    ")],
+                [c for chunk in self.adapted_chunks for c in _indented(chunk, "    ")])
+        return lines
+
+    def output_zeros(self):
+        """The value the output starts from."""
+        return "QDetections::default()" if self.detection is not None else _zeros(self.output_shape[1:], self.act)
+
+    def hook_lines(self):
+        """The arena's views, and the hook around every layer."""
+        lines = []
+        lines += ARENA_VIEWS
+        if any("try_view" in c for chunk in self.chunks for c in chunk):
+            lines += BAND_VIEWS
+        if self.stage:
+            lines += ROW_WINDOW
+        if self.detection is not None:
+            lines += ["/// The `[[T; C]; R]` stored at the start of `s` (a detection head: a row per",
+                      "/// anchor).",
+                      "fn view2<T, const R: usize, const C: usize>(s: &[T]) -> &[[T; C]; R] {",
+                      "    let (rows, _) = s.as_chunks::<C>();",
+                      "    rows.first_chunk::<R>().expect(\"the arena plan gives every head its size\")",
+                      "}",
+                      ""]
+        lines += [f"/// Called around every layer of `{'step' if self.stream is not None else 'forward'}_with_hook`: "
+                  "`before(layer)` before layer",
+                  "/// `layer` (an index into `LAYER_NAMES`), `after(layer, output)` after it, with its",
+                  *(["/// output (`LAYER_OUTPUT_SIZES[layer]` values on that layer's grid, which the bound",
+                     "/// blob sets). Use it to time layers or to trace activations."] if self.weights_blob else
+                    ["/// output (`LAYER_OUTPUT_SIZES[layer]` values on the grid `LAYER_OUTPUT_SCALES[layer]`",
+                     "/// / `LAYER_OUTPUT_ZERO_POINTS[layer]`). Use it to time layers or to trace",
+                     "/// activations."]),
+                  "pub trait Hook {",
+                  "    /// Before layer `layer`.",
+                  "    fn before(&mut self, _layer: usize) {}",
+                  "    /// After layer `layer`, with its output.",
+                  f"    fn after(&mut self, _layer: usize, _output: &[{self.act}]) {{}}",
+                  "}",
+                  "/// The hook that does nothing (it compiles away).",
+                  "pub struct NoHook;",
+                  "impl Hook for NoHook {}",
+                  ""]
+        return lines
+
+    def whole_forward_lines(self, hooked):
+        """`forward`, `forward_with_hook` and `forward_layer`, whatever the model needs besides its input."""
+        arguments = [("input", "&Input")]
+        if self.weights_blob or self.train is not None:
+            arguments.insert(0, ("params", "&Params<'_>" if self.weights_blob else "&Trainable"))
+        if self.stateful:
+            arguments.append(("state", "&mut State"))
+        arguments.append(("arena", "&mut Arena"))
+        if self.detection is not None:
+            arguments.append(("scratch", "&mut DetectionScratch"))
+        declared = ", ".join(f"{name}: {type_}" for name, type_ in arguments)
+        passed = ", ".join(name for name, _ in arguments)
+        if self.weights_blob:
+            lines = ["/// Run the network with the bound `params` on an input on their input grid, with",
+                     "/// every intermediate activation in `arena` (its contents need not be kept between",
+                     "/// calls)."]
+        elif self.train is not None:
+            lines = ["/// Run the network with the trained values in `params` on an input in the `INPUT`",
+                     "/// grid, with every intermediate activation in `arena` (`backward` reads it after",
+                     "/// this call; otherwise its contents need not be kept between calls)."]
+        elif self.detection is not None:
+            lines = ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
+                     "/// activation in `arena` and the detection step's working state in `scratch`",
+                     "/// (neither's contents need be kept between calls)."]
+        else:
+            lines = ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
+                     "/// activation in `arena` (its contents need not be kept between calls)"
+                     + (";" if self.stateful else ".")]
+            if self.stateful:
+                lines.append("/// `state` carries each SVDF's history from one call (one frame) to the next.")
+        lines += [f"pub fn forward({declared}) -> Output {{",
+                  f"    forward_with_hook({passed}, &mut NoHook)",
+                  "}",
+                  ""]
+        lines += (["/// [`forward`], calling `hook` around every layer (the detection step, the last,",
+                   "/// reports no output)."] if self.detection is not None else
+                  ["/// [`forward`], calling `hook` around every layer."])
+        lines += [f"pub fn forward_with_hook<H: Hook>({declared}, hook: &mut H) -> Output {{",
+                  f"    let mut out = {self.output_zeros()};",
+                  "    let output = &mut out;"] + hooked + ["    out", "}", ""]
+        lines += ["/// Run one layer of [`forward`]: calling it for layer 0, 1, ..., `LAYER_NAMES.len() - 1`",
+                  "/// in turn computes what `forward` does, the last layer writing `output`, so the",
+                  "/// work can be spread across ticks or between other tasks. `arena` must be left",
+                  "/// alone between the calls, and `input` must stay the same until layer",
+                  "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.",
+                  f"pub fn forward_layer(layer: usize, {declared}, output: &mut Output) {{",
+                  "    match layer {"]
+        for i in range(self.layer_count):
+            lines += [f"        {i} => {{"] + _indented(self.chunks[i], "            ") + ["        }"]
+        return lines + ["        _ => {}", "    }", "}"]
+
+    def step_lines(self, hooked):
+        """`reset` and `step` of a streaming model."""
+        lines = []
+        in_hist = -1 in self.stream.history
+        reset = []
+        for j in sorted(self.stream.history):
+            zp = self.in_zp if j < 0 else self.layers[j].output_zp
+            a = self.stream.state_offset[j]
+            reset.append(f"    state[{a}..{a + self.stream.history[j] * self.stream.frame_size[j]}].fill({zp});")
+        lines += ["/// Clear the state: every history frame becomes the real value 0 (its tensor's",
+                  "/// zero point). Call it before the first `step`.",
+                  "pub fn reset(state: &mut State) {"] + reset + ["}", ""]
+        first = []
+        if in_hist:
+            k, f, off = self.stream.history[-1], self.stream.frame_size[-1], self.stream.state_offset[-1]
+            first = ["    // Slide the input history one frame back and append the new frame.",
+                     f"    state.copy_within({off + f}..{off + k * f}, {off});",
+                     f"    state[{off + (k - 1) * f}..{off + k * f}].copy_from_slice(frame);"]
+        lines += ["/// Feed one input frame (in the `INPUT` grid) and compute the output for the window",
+                  "/// of `RECEPTIVE_FRAMES` frames that ends with it: the whole-window model's output for",
+                  "/// that window, bit for bit, from the `RECEPTIVE_FRAMES`-th frame after [`reset`] on.",
+                  "/// `state` carries the history between calls; `arena` is scratch.",
+                  "pub fn step(frame: &Frame, state: &mut State, arena: &mut Arena) -> Output {",
+                  "    step_with_hook(frame, state, arena, &mut NoHook)",
+                  "}",
+                  "",
+                  "/// [`step`], calling `hook` around every layer.",
+                  "pub fn step_with_hook<H: Hook>(frame: &Frame, state: &mut State, arena: &mut Arena, "
+                  "hook: &mut H) -> Output {"] + first + [
+                  f"    let mut out = {self.output_zeros()};",
+                  "    let output = &mut out;"] + hooked + ["    out", "}"]
+        return lines
+
+    def stage_notes(self, lines):
+        """The lines with notes on the row-streamed stage where the hook and `forward_layer` are."""
+        # The C++ generator's notes on a row-streamed stage, on the hook and
+        # on forward_layer.
+        out_lines = []
+        for line in lines:
+            if line == "pub trait Hook {":
+                out_lines += [f"/// Layers 0 to {self.stage - 1} run as one row-streamed stage, inside layer 0's block;",
+                              f"/// the outputs of layers 0 to {self.stage - 2} never exist in full, so `after` gets an",
+                              "/// empty slice for them."]
+            out_lines.append(line)
+            if line == "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.":
+                out_lines += [f"/// Layer 0 runs layers 0 to {self.stage - 1}, the row-streamed stage, and layers 1 to",
+                              f"/// {self.stage - 1} do nothing."]
+        return out_lines
+
+    def save(self, lines):
+        """Write the file and format it."""
+        with open(self.path, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        rustfmt = shutil.which("rustfmt")
+        if rustfmt:
+            subprocess.run([rustfmt, "--edition", "2024", self.path], check=True)
+        else:
+            print("tinymind_import_onnx: rustfmt not found; the module is valid but unformatted",
+                  file=sys.stderr)
+
+
 def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      model_note: str = "", int4_dense: bool = False, int4_conv: bool = False,
                      activation_bits: int = 8, arena: bool = False, source: str = "onnx",
@@ -4122,1617 +5972,7 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     output must have the input's size and, where the records give them, its
     height, width and channels; a softmax, an argmax, detections, streaming
     and weights_blob are refused."""
-    import numpy as np
-
-    if source not in ("onnx", "tflite"):
-        raise ValueError(f"source must be onnx or tflite, not {source!r}")
-
-    if activation_bits not in (8, 16):
-        raise ValueError(f"activation_bits must be 8 or 16, not {activation_bits}")
-    # A 16x8 TFLite model's records (activation_bits 16 on the record) carry
-    # their own int16 grids, clamps, biases (int64, or int32 with an int32
-    # accumulator) and requantizers, used as they are (tinymind (C++)
-    # v22.0's _emit_layer_16x8_native); its checks:
-    native = any(l.activation_bits == 16 for l in layers)
-    if native and not all(l.activation_bits == 16 for l in layers):
-        raise ValueError("a model mixes int8 records with records of a 16x8 model")
-    if native and activation_bits != 16:
-        raise ValueError("the records are a 16x8 model's (int16 activations); generate them with activation_bits=16")
-    if native:
-        for layer in layers:
-            if layer.op_type not in ("Conv", "DepthwiseConv", "Dense", "MaxPool", "AvgPool2D", "Mean", "Add",
-                                     "Softmax", "Sigmoid", "Tanh", "Relu"):
-                raise ValueError(f"{layer.name}: no 16x8 code generation for {layer.op_type}")
-    _codegen().check_weighted_sums(layers)
-    wide = activation_bits == 16
-    if wide and (int4_dense or int4_conv):
-        raise ValueError("int4 layers take int8 activations; int4_dense and int4_conv need activation_bits=8")
-    if palette_bits is not None:
-        # tinymind (C++)'s emit_model_header's checks, and streaming, which
-        # this back end does not combine with palettes.
-        if not 1 <= palette_bits <= 7:
-            raise ValueError(f"palette_bits must be 1 to 7, not {palette_bits}")
-        if wide or int4_dense or int4_conv:
-            raise ValueError("palettized layers take int8 activations and replace the int8 weights; "
-                             "palette_bits excludes activation_bits=16, int4_dense and int4_conv")
-        if streaming:
-            raise ValueError("streaming covers int8 activations with int8 weights")
-    if weights_blob and (wide or int4_dense or int4_conv or streaming):
-        # tinymind (C++)'s emit_model_header's check.
-        raise ValueError("weights_blob covers int8 activations with int8 or palettized weights; it excludes "
-                         "activation_bits=16, int4_dense, int4_conv and streaming")
-    if weights_blob and not arena:
-        raise ValueError("weights_blob needs the arena option")
-    train = None
-    if trainable is not None:
-        # tinymind (C++)'s emit_model_header's check (its detection option
-        # has no counterpart here), and the arena its backward() reads.
-        if wide or int4_dense or int4_conv or palette_bits is not None or streaming or weights_blob:
-            raise ValueError("trainable covers int8 activations and weights; it excludes activation_bits=16, "
-                             "int4_dense, int4_conv, palette_bits, streaming and weights_blob")
-        if not arena:
-            raise ValueError("trainable needs the arena option")
-        _codegen().train_format(train_value_type)
-        train = _codegen().plan_training(layers, trainable)
-    adapted: list = []
-    # tinymind (C++)'s emit_model_header's check on a softmax over a map
-    # (FOMO's per-cell class scores), before its adapt checks.
-    if any(l.op_type == "Softmax" and _codegen().softmax_rows(l) > 1 for l in layers) and (
-            streaming or trainable is not None or adapt is not None or uncertainty):
-        raise ValueError("a softmax over more than one row (per-pixel class scores, as FOMO's) excludes "
-                         "streaming, trainable, adapt and uncertainty, which read one vector of class scores")
-    if adapt is not None:
-        # tinymind (C++)'s emit_model_header's checks, and the arena
-        # forward_adapted runs in.
-        if (wide or int4_dense or int4_conv or palette_bits is not None or streaming or weights_blob
-                or trainable is not None
-                or any(l.op_type in ("SVDF", "DetectionPostProcess") for l in layers)):
-            raise ValueError("adapt covers int8 activations and weights; it excludes activation_bits=16, "
-                             "int4_dense, int4_conv, palette_bits, streaming, weights_blob, trainable, "
-                             "detection and an SVDF")
-        if not arena:
-            raise ValueError("adapt needs the arena option")
-        adapted = _codegen().plan_adaptation(layers, adapt)
-        if adapt_pixel_step < 1:
-            raise ValueError("adapt_pixel_step must be at least 1")
-        for i in adapted:
-            g = layers[i].geometry
-            pixels = g["OutputHeight"] * g["OutputWidth"]
-            if (pixels + adapt_pixel_step - 1) // adapt_pixel_step < 2:
-                raise ValueError(f"{layers[i].name}: adaptation needs at least two sampled output pixels "
-                                 f"({pixels} pixels, adapt_pixel_step {adapt_pixel_step}); one has no variance")
-    adapt_info: dict = {}  # adapted layer -> (static, type, dims, channels)
-    # tinymind (C++)'s emit_model_header's checks on the v21.0 records.
-    if any(l.op_type == "ConvTranspose" for l in layers) and (wide or streaming):
-        raise ValueError("a transposed convolution takes int8 activations; it excludes activation_bits=16 and "
-                         "streaming")
-    if any(_is_general_conv(l) for l in layers) and (wide or int4_conv or streaming or palette_bits is not None):
-        raise ValueError("a dilated or grouped convolution (QConv2DGeneral) takes int8 activations and weights; "
-                         "it excludes activation_bits=16, int4_conv, palette_bits and streaming")
-    if any(l.op_type == "SVDF" for l in layers) and (wide or streaming or trainable is not None):
-        # tinymind (C++)'s emit_model_header's check (its detection option has
-        # no counterpart here: a detection step is a record, refused below).
-        svdf = next(l for l in layers if l.op_type == "SVDF")
-        raise ValueError(f"{svdf.name}: an SVDF keeps a state between calls; it takes int8 activations "
-                         "and excludes activation_bits=16, streaming, trainable and detection")
-    if any(l.op_type == "SVDF" for l in layers) and any(l.op_type == "DetectionPostProcess" for l in layers):
-        raise ValueError("an SVDF keeps a state between calls; it takes int8 activations and excludes "
-                         "activation_bits=16, streaming, trainable and detection")
-    # tinymind (C++)'s emit_model_header's check on its fomo option.
-    fomo_grid = None
-    if fomo is not None:
-        out = layers[-1]
-        g = out.geometry or {}
-        if out.op_type != "Softmax" or "Height" not in g or wide:
-            raise ValueError(f"{out.name}: fomo= needs an int8 model whose output is a softmax over the classes "
-                             f"of every cell of a [1, H, W, C] map, not a {out.op_type}")
-        # The class count comes with the softmax's input shape (below, with
-        # the C++'s message).
-        fomo_grid = (int(g["Height"]), int(g["Width"]))
-        if fomo < 1:
-            raise ValueError(f"{out.name}: fomo= needs at least two classes (background first) and fomo >= 1")
-    # The layers that run over palettized weights, as tinymind (C++)'s
-    # emit_model_header picks them (layer_palettes, verbatim): every weight
-    # layer with palette_bits, else those whose source stored their weights
-    # LUT-compressed (TFLite Micro's DECODE), at the source's index width.
-    palettes = _codegen().layer_palettes(
-        layers, palette_bits, palette_per_channel,
-        lut_ok=not (wide or int4_dense or int4_conv or streaming or weights_blob or trainable is not None
-                    or adapt is not None or not lut_palettes))
-    cg = _codegen() if (wide or int4_dense or int4_conv or palettes or weights_blob) else None
-    act = "i16" if wide else "i8"
-    if wide and not native:
-        for layer in layers:
-            if (layer.op_type in ("AvgPool2D", "Mean") or layer.lut is not None or layer.beta != 1.0
-                    or (layer.act_min, layer.act_max) != (-128, 127)):
-                raise ValueError(f"{layer.name}: activation_bits=16 does not cover this record "
-                                 "(a TFLite pool, mean, fixed-point activation table, softmax beta or "
-                                 "fused-activation clamp)")
-    uses_mean = set()  # the mean helpers the module calls: "mean", "mean_wide"
-    softmax_cells_fn = None  # the per-cell softmax helper, when a softmax runs over a map
-    stateful: list = []  # (State field, layer static, Rust type, zeros) per SVDF
-    detection = None  # (anchors, max detections, box stride, class columns) of a final detection step
-    flat_reads: dict = {}  # (reader, tensor) -> the shape a whole-tensor Concat reads it as
-    stream = None
-    if streaming:
-        if not arena:
-            raise ValueError("streaming needs the arena option")
-        if wide or int4_dense or int4_conv:
-            raise ValueError("streaming covers int8 activations with int8 weights")
-        for i, layer in enumerate(layers):
-            if any(j >= i for j in layer.sources):
-                raise ValueError(f"{layer.name}: reads a layer that runs after it")
-        layers, stream = _codegen().plan_stream(layers)
-
-    if overlap not in (True, False, "all"):
-        raise ValueError(f"overlap must be True, False or 'all', not {overlap!r}")
-    if overlap_band_rows < 1:
-        raise ValueError("overlap_band_rows must be at least 1")
-    if row_stream is not True and row_stream is not False and \
-            not (isinstance(row_stream, int) and row_stream >= 2):
-        raise ValueError(f"row_stream must be True, False or a layer count of at least 2, not {row_stream!r}")
-    if row_stream is not False and not arena:
-        raise ValueError("row_stream needs the arena option")
-    stage = 0  # layers 0 to stage - 1 run as one row-streamed stage
-
-    decls: list[str] = []
-    body: list[str] = []
-    n = len(layers)
-    shapes: dict[int, tuple] = {}  # value -> ("map", h, w, c) or ("vec", n); -1 is the input
-    last_use = {n - 1: n}  # the last layer's value is returned
-    for i, layer in enumerate(layers):
-        for j in layer.sources:
-            last_use[j] = i
-    buffers: list[list] = []  # [shape, value it holds]
-    buffer_of: dict[int, int] = {}  # map value -> buffer
-    out_scale, out_zp = layers[-1].output_scale, layers[-1].output_zp
-    # What each layer runs, for the arena form of forward: (layer, kind,
-    # call, extra). Calls name their operands {x0} (source 0, typed), {x0flat}
-    # (source 0 as a flat vector), {y} (the output, written).
-    steps: list[tuple] = []
-    weight_bytes = 0
-
-    def ref(j: int) -> str:
-        """A reference to value j."""
-        if j < 0:
-            return "input"
-        return f"&b{buffer_of[j]}" if j in buffer_of else f"&v{j}"
-
-    def val(j: int) -> str:
-        """Value j as a place a method can be called on."""
-        if j < 0:
-            return "input"
-        return f"b{buffer_of[j]}" if j in buffer_of else f"v{j}"
-
-    def new_buffer(i: int, shape) -> str:
-        for k, (held_shape, held) in enumerate(buffers):
-            if held_shape == shape and last_use.get(held, n) < i:
-                buffers[k][1] = i
-                buffer_of[i] = k
-                return f"b{k}"
-        buffers.append([shape, i])
-        buffer_of[i] = len(buffers) - 1
-        return f"b{len(buffers) - 1}"
-
-    if stream is not None:
-        # One frame in per call; plan_stream has checked every windowed read.
-        shapes[-1] = ("vec", stream.frame_size[-1])
-
-    def reads(layer: OnnxQuantizedLayer, j: int, shape, what: str) -> None:
-        if stream is not None and (j < 0 or j in stream.history):
-            return
-        if j < 0 and -1 not in shapes:
-            shapes[-1] = shape
-        if (arena and j >= 0 and shapes[j] != shape
-                and int(np.prod(shapes[j][1:])) == int(np.prod(shape[1:]))):
-            # The arena views a tensor with its reader's dimensions (as
-            # tinymind (C++)'s flat pointers do): only the count must agree.
-            flat_reads[(next(k for k, other in enumerate(layers) if other is layer), j)] = shape
-            return
-        if shapes[j] != shape:
-            raise ValueError(f"{layer.name}: {what} over {_shape_text(shapes[j]) or shapes[j]}, "
-                             f"expected {_shape_text(shape)}")
-
-    def label(j: int) -> str:
-        return "the input" if j < 0 else f"`{layers[j].name}`"
-
-    decl_start: list[int] = []  # where each layer's statics start in decls (weights_blob)
-    for i, layer in enumerate(layers):
-        decl_start.append(len(decls))
-        g = layer.geometry
-        x = layer.sources[0]
-        what = f"`{layer.name}` ({layer.op_type}, reads {' and '.join(label(j) for j in layer.sources)})"
-        if layer.op_type in ("Conv", "DepthwiseConv", "AveragePool"):
-            h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
-            kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
-            f, oh, ow = g["NumFilters"], g["OutputHeight"], g["OutputWidth"]
-            pt, pb, pl, pr = g["PadTop"], g["PadBottom"], g["PadLeft"], g["PadRight"]
-            reads(layer, x, ("map", h, w, c), "a convolution")
-            pads = f"{pt}, {pb}, {pl}, {pr}"
-            geometry = (f"stride {sh}x{sw}, padding {pt}/{pb}/{pl}/{pr} (top/bottom/left/right), "
-                        f"{h}x{w}x{c} -> {oh}x{ow}x{f}")
-            if _is_general_conv(layer):
-                dh, dw, groups = g.get("DilationH", 1), g.get("DilationW", 1), g.get("Groups", 1)
-                tag = f"CONV{i}"
-                decls.append(f"/// {what}: {kh}x{kw} convolution, dilation {dh}x{dw}, {groups} group"
-                             f"{'s' if groups != 1 else ''} of {c // groups} channel{'s' if c // groups != 1 else ''}, "
-                             f"{geometry}.")
-                decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, kh, kw, c // groups))} = "
-                             f"{_rust_nested(layer.weight)};")
-                ty, dims = "QConv2DGeneral", f"{c // groups}, {kh}, {kw}, {f}, {sh}, {sw}, {pads}, {dh}, {dw}, {groups}"
-            elif layer.op_type == "Conv":
-                # int16x8 has no separate pointwise type: there a 1x1 kernel is a
-                # QConv2D like any other.
-                pointwise = kh == kw == 1 and sh == sw == 1 and pt == pb == pl == pr == 0 and not wide
-                tag = ("PW" if pointwise else "CONV") + str(i)
-                decls.append(f"/// {what}: {kh}x{kw} {'pointwise ' if pointwise else ''}convolution, "
-                             f"{geometry}.")
-                if pointwise:
-                    decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, c))} = "
-                                 f"{_rust_nested(layer.weight[:, 0, 0, :])};")
-                    ty, dims = "QPointwiseConv2D", f"{c}, {f}"
-                else:
-                    decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, kh, kw, c))} = "
-                                 f"{_rust_nested(layer.weight)};")
-                    ty, dims = "QConv2D", f"{c}, {kh}, {kw}, {f}, {sh}, {sw}, {pads}"
-                if layer.per_channel:
-                    ty += "PerChannel"
-            else:
-                if layer.op_type == "DepthwiseConv":
-                    tag = f"DW{i}"
-                    decls.append(f"/// {what}: {kh}x{kw} depthwise convolution, {geometry}.")
-                else:
-                    tag = f"AVGPOOL{i}"
-                    decls.append(f"/// {what}: {kh}x{kw} average pool, {geometry}. A depthwise "
-                                 f"convolution\n/// whose taps all weigh {int(layer.weight.flat[0])}: its "
-                                 "requantizer divides by the window and moves to\n/// the output's "
-                                 "grid in one rounding (tinymind (C++)'s importer does the same).")
-                decls.append(f"static {tag}_WEIGHTS: {_rust_type((c, kh, kw))} = {_rust_nested(layer.weight)};")
-                ty, dims = "QDepthwiseConv2D", f"{c}, {kh}, {kw}, {sh}, {sw}, {pads}"
-            new_shape = ("map", oh, ow, f)
-        elif layer.op_type == "ConvTranspose":
-            h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
-            kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
-            f, oh, ow = g["NumFilters"], g["OutputHeight"], g["OutputWidth"]
-            pt, pl = g["PadTop"], g["PadLeft"]
-            reads(layer, x, ("map", h, w, c), "a transposed convolution")
-            tag = f"TCONV{i}"
-            decls.append(f"/// {what}: {kh}x{kw} transposed convolution, stride {sh}x{sw}, leading padding "
-                         f"{pt}/{pl} (top/left), {h}x{w}x{c} -> {oh}x{ow}x{f}.")
-            decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, kh, kw, c))} = {_rust_nested(layer.weight)};")
-            ty, dims = "QConvTranspose2D", f"{c}, {kh}, {kw}, {f}, {sh}, {sw}, {pt}, {pl}"
-            new_shape = ("map", oh, ow, f)
-        elif layer.op_type == "Dense":
-            n_in, n_out = g["NumInputs"], g["NumOutputs"]
-            if x < 0 and -1 not in shapes:
-                shapes[-1] = ("vec", n_in)
-            s = shapes[x]
-            if s[0] == "map" and s[1] * s[2] * s[3] == n_in:
-                # Weight columns are in NHWC order already (parse_onnx_model).
-                arg = (f"{val(x)}.as_flattened().as_flattened()"
-                       f".first_chunk::<{n_in}>().expect(\"{n_in} values\")")
-            else:
-                reads(layer, x, ("vec", n_in), "a dense layer")
-                arg = ref(x)
-            tag = f"FC{i}"
-            decls.append(f"/// {what}: fully connected, {n_in} -> {n_out}.")
-            decls.append(f"static {tag}_WEIGHTS: {_rust_type((n_out, n_in))} = {_rust_nested(layer.weight)};")
-            ty, dims = ("QDensePerChannel" if layer.per_channel else "QDense"), f"{n_in}, {n_out}"
-            new_shape = ("vec", n_out)
-        elif layer.op_type == "MaxPool":
-            h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
-            kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
-            oh, ow = g["OutputHeight"], g["OutputWidth"]
-            reads(layer, x, ("map", h, w, c), "a max pool")
-            tag = f"MAXPOOL{i}"
-            pads = _pool_pads(g)
-            padding = (f", padding {g['PadTop']}/{g['PadBottom']}/{g['PadLeft']}/{g['PadRight']} "
-                       "(top/bottom/left/right; a padded tap is no tap)") if pads else ""
-            decls.append(f"/// {what}: {kh}x{kw} max pool, stride {sh}x{sw}{padding}, {h}x{w}x{c} -> "
-                         f"{oh}x{ow}x{c}.")
-            decls.append(f"static {tag}: QMaxPool2D<{kh}, {kw}, {sh}, {sw}{pads}> = QMaxPool2D;\n")
-            shapes[i] = ("map", oh, ow, c)
-            out = new_buffer(i, shapes[i])
-            body.append(f"    {tag}.forward({ref(x)}, &mut {out});")
-            steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
-            continue
-        elif layer.op_type == "Pad":
-            if wide:
-                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a Pad")
-            h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
-            pt, pb, pl, pr = g["PadTop"], g["PadBottom"], g["PadLeft"], g["PadRight"]
-            pcf, pcb = g["PadChannelFront"], g["PadChannelBack"]
-            reads(layer, x, ("map", h, w, c), "a pad")
-            oh, ow, oc = h + pt + pb, w + pl + pr, c + pcf + pcb
-            tag = f"PAD{i}"
-            params = f"{pt}, {pb}, {pl}, {pr}" + (f", {pcf}, {pcb}" if pcf or pcb else "")
-            method = "forward_channels" if pcf or pcb else "forward"
-            decls.append(f"/// {what}: padding {pt}/{pb}/{pl}/{pr} (top/bottom/left/right)"
-                         + (f" and {pcf}/{pcb} channels (front/back)" if pcf or pcb else "")
-                         + f" of {g['PadValue']}, {h}x{w}x{c} -> {oh}x{ow}x{oc}.")
-            decls.append(f"static {tag}: QPad2D<{params}> = QPad2D {{ pad_value: {g['PadValue']} }};\n")
-            shapes[i] = ("map", oh, ow, oc)
-            out = new_buffer(i, shapes[i])
-            body.append(f"    {tag}.{method}({ref(x)}, &mut {out});")
-            steps.append((i, "into", f"{tag}.{method}({{x0}}, {{y}})", None))
-            continue
-        elif layer.op_type in ("AvgPool2D", "Mean"):
-            h, w, c = g["InputHeight"], g["InputWidth"], g["InputChannels"]
-            reads(layer, x, ("map", h, w, c), "an average" if layer.op_type == "Mean" else "an average pool")
-            if layer.op_type == "Mean":
-                acc, mult, shift = _codegen()._mean_arith(layer, 16 if native else 8)
-                mean = "mean" if acc == "int32_t" else "mean_wide"
-                uses_mean.add(mean)
-                tag = f"MEAN{i}"
-                decls.append(f"/// {what}: TFLite's integer MEAN over height and width, {h}x{w}x{c} -> "
-                             f"1x1x{c}: per channel the sum of x - ({layer.input_zp}) through one requantizer "
-                             f"whose multiplier folds in 1/{h * w}."
-                             + (" The sum could pass an i32, as TFLite Micro's does, so it is an i64."
-                                if mean == "mean_wide" else ""))
-                if native:
-                    # TFLite Micro's int16 MEAN: the int32 sum through a
-                    # 32-bit requantizer (zero points 0).
-                    decls.append(f"static {tag}_REQUANTIZER: Requantizer32 = "
-                                 f"{_rq_literal(mult, shift, 0, layer.act_min, layer.act_max, 'Requantizer32')};\n")
-                else:
-                    decls.append(f"static {tag}_REQUANTIZER: Requantizer = "
-                                 f"{_rq_literal(mult, shift, layer.output_zp, layer.act_min, layer.act_max)};\n")
-                call = f"[[{mean}({{x0}}, {layer.input_zp}, &{tag}_REQUANTIZER)]]"
-                shapes[i] = ("map", 1, 1, c)
-            else:
-                kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
-                oh, ow = g["OutputHeight"], g["OutputWidth"]
-                tag = f"AVGPOOL{i}"
-                clamp = f"qmin: {layer.act_min}, qmax: {layer.act_max}"
-                shapes[i] = ("map", oh, ow, c)
-                pads = _pool_pads(g)
-                if kh == h and kw == w and not pads:
-                    decls.append(f"/// {what}: global average pool, {h}x{w}x{c} -> 1x1x{c}.")
-                    decls.append(f"static {tag}: QGlobalAvgPool2D = QGlobalAvgPool2D {{ {clamp} }};\n")
-                    call = f"[[{tag}.forward({{x0}})]]"
-                else:
-                    padding = (f", padding {g['PadTop']}/{g['PadBottom']}/{g['PadLeft']}/{g['PadRight']} "
-                               "(top/bottom/left/right; a padded tap is no tap)") if pads else ""
-                    decls.append(f"/// {what}: {kh}x{kw} average pool, stride {sh}x{sw}{padding}, {h}x{w}x{c} -> "
-                                 f"{oh}x{ow}x{c}.")
-                    decls.append(f"static {tag}: QAvgPool2D<{kh}, {kw}, {sh}, {sw}{pads}> = "
-                                 f"QAvgPool2D {{ {clamp} }};\n")
-                    out = new_buffer(i, shapes[i])
-                    body.append(f"    {tag}.forward({ref(x)}, &mut {out});")
-                    steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
-                    continue
-            body.append(f"    let v{i} = {call.replace('{x0}', ref(x))};")
-            steps.append((i, "value", call, None))
-            continue
-        elif layer.op_type in ("Add", "Mul", "Sub", "Maximum", "Minimum", "PRelu"):
-            if wide and layer.op_type in ("Sub", "Maximum", "Minimum", "PRelu"):
-                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
-            y = layer.sources[1] if len(layer.sources) > 1 else None
-            if x >= 0:
-                shape = shapes[x]
-            elif y is not None and y >= 0:
-                shape = shapes[y]
-            else:
-                raise ValueError(f"{layer.name}: an {layer.op_type} of the model's input to itself is not supported")
-            size = int(np.prod(shape[1:]))
-            nb = (g or {}).get("BroadcastSize", size)
-            broadcast = nb != size or layer.weight is not None
-            reads(layer, x, shape, f"an {layer.op_type}")
-            if y is not None:
-                if broadcast:
-                    if y < 0 or int(np.prod(shapes[y][1:])) != nb:
-                        raise ValueError(f"{layer.name}: the broadcast operand of an {layer.op_type} must be a "
-                                         f"layer's output of {nb} values")
-                else:
-                    reads(layer, y, shape, f"an {layer.op_type}")
-            tag = f"{layer.op_type.upper()}{i}"
-            const_b = None
-            if layer.weight is not None:
-                const_b = f"{tag}_ALPHA" if layer.op_type == "PRelu" else f"{tag}_B"
-                vals = [int(v) for v in layer.weight.reshape(-1)]
-                if len(vals) != nb:
-                    raise ValueError(f"{layer.name}: a constant operand of {len(vals)} values, expected {nb}")
-                decls.append(f"/// `{layer.name}`'s constant operand, on the grid (scale "
-                             f"{_f32_literal(layer.input_b_scale)}, zero point {layer.input_b_zp}).")
-                decls.append(f"static {const_b}: [i8; {nb}] = {_rust_nested(np.array(vals))};")
-                # tinymind (C++) counts a constant operand in kModelWeightBytes.
-                weight_bytes += len(vals)
-            b_text = ("a scalar" if nb == 1 else f"{nb} values") + (" (a constant)" if const_b else "")
-            if layer.op_type == "Sub":
-                (ma, sa), (mb, sb), (mo, so) = build_qadd_params(layer.input_scale, layer.input_b_scale,
-                                                                 layer.output_scale)
-                reversed_ = bool(g.get("Reversed"))
-                if broadcast or reversed_:
-                    ty = f"QSubBroadcast<{'true' if reversed_ else 'false'}>"
-                    how = (f"{b_text} minus it, repeated over it" if reversed_
-                           else f"minus {b_text}, repeated over it")
-                else:
-                    ty, how = "QSub", "elementwise difference"
-                decls.append(f"/// {what}: {how}, {_shape_text(shape)}; parameters as tinymind "
-                             "(C++)'s\n/// buildQAddParams builds them (TFLite prepares SUB as ADD).")
-                decls.append(f"static {tag}: {ty} = {ty.split('<')[0]} {{ input_a_zero_point: {layer.input_zp}, "
-                             f"input_b_zero_point: {layer.input_b_zp}, left_shift: 20, input_a_multiplier: {ma}, "
-                             f"input_a_shift: {sa}, input_b_multiplier: {mb}, input_b_shift: {sb}, "
-                             f"output_requantizer: {_rq_literal(mo, so, layer.output_zp, layer.act_min, layer.act_max)} "
-                             "};\n")
-            elif layer.op_type in ("Maximum", "Minimum"):
-                maximum = layer.op_type == "Maximum"
-                ty = f"QMinMaxBroadcast<{'true' if maximum else 'false'}>"
-                how = ("larger" if maximum else "smaller") + (f" of each value and {b_text}" if broadcast
-                                                               else " of the two, elementwise")
-                decls.append(f"/// {what}: the {how}, {_shape_text(shape)} (one grid, so the stored values "
-                             "compare).")
-                decls.append(f"static {tag}: {ty} = QMinMaxBroadcast;\n")
-            elif layer.op_type == "PRelu":
-                if const_b is None:
-                    raise ValueError(f"{layer.name}: a PRelu needs a constant alpha")
-                pos = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp)
-                neg = _rq_literal(layer.multipliers[1], layer.shifts[1], layer.output_zp)
-                decls.append(f"/// {what}: PReLU, slopes from {b_text} (zero point {layer.input_b_zp}), "
-                             f"{_shape_text(shape)}.")
-                decls.append(f"static {tag}: QPRelu = QPRelu {{ input_zero_point: {layer.input_zp}, "
-                             f"alpha_zero_point: {layer.input_b_zp}, positive: {pos}, negative: {neg} }};\n")
-            elif layer.op_type == "Mul":
-                if wide:
-                    raise ValueError(f"{layer.name}: activation_bits=16 does not cover a Mul")
-                if g["Size"] != size:
-                    raise ValueError(f"{layer.name}: a Mul of {g['Size']} values over {_shape_text(shape)}")
-                rq = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min,
-                                 layer.act_max)
-                ty = "QMulBroadcast" if broadcast else "QMul"
-                how = (f"times {b_text}, repeated over it" if broadcast else "elementwise product")
-                decls.append(f"/// {what}: {how}, {_shape_text(shape)}.")
-                decls.append(f"static {tag}: {ty} = {ty} {{ input_a_zero_point: {layer.input_zp}, "
-                             f"input_b_zero_point: {layer.input_b_zp}, requantizer: {rq} }};\n")
-            elif wide:
-                if broadcast:
-                    raise ValueError(f"{layer.name}: activation_bits=16 does not cover a broadcast or constant Add")
-                if native:
-                    # The record's own grids and clamp (zero points 0).
-                    a = cg.qadd_params(layer.input_scale, layer.input_b_scale, layer.output_scale, left_shift=15)
-                    go = cg.Grid16(layer.output_scale, layer.act_min, layer.act_max)
-                else:
-                    ga, gb = cg.int16_grid(layer.input_scale, layer.input_zp), cg.int16_grid(layer.input_b_scale,
-                                                                                            layer.input_b_zp)
-                    go = cg.int16_grid(layer.output_scale, layer.output_zp)
-                    a = cg.qadd_params(ga.scale, gb.scale, go.scale, left_shift=15)
-                decls.append(f"/// {what}: elementwise sum, {_shape_text(shape)}; TFLite's int16 ADD.")
-                decls.append(f"static {tag}: QAdd = QAdd {{ input_a_zero_point: 0, input_b_zero_point: 0, "
-                             f"left_shift: 15, input_a_multiplier: {a['input_a_multiplier']}, "
-                             f"input_a_shift: {a['input_a_shift']}, input_b_multiplier: {a['input_b_multiplier']}, "
-                             f"input_b_shift: {a['input_b_shift']}, output_requantizer: "
-                             + _rq_literal(a['output_multiplier'], a['output_shift'], 0, go.qmin, go.qmax,
-                                           "Requantizer32") + " };\n")
-            else:
-                (ma, sa), (mb, sb), (mo, so) = build_qadd_params(layer.input_scale, layer.input_b_scale,
-                                                                 layer.output_scale)
-                ty = "QAddBroadcast" if broadcast else "QAdd"
-                how = f"plus {b_text}, repeated over it" if broadcast else "elementwise sum"
-                decls.append(f"/// {what}: {how}, {_shape_text(shape)}; parameters as tinymind "
-                             "(C++)'s\n/// buildQAddParams builds them.")
-                decls.append(f"static {tag}: {ty} = {ty} {{ input_a_zero_point: {layer.input_zp}, "
-                             f"input_b_zero_point: {layer.input_b_zp}, left_shift: 20, input_a_multiplier: {ma}, "
-                             f"input_a_shift: {sa}, input_b_multiplier: {mb}, input_b_shift: {sb}, "
-                             f"output_requantizer: {_rq_literal(mo, so, layer.output_zp, layer.act_min, layer.act_max)} "
-                             "};\n")
-            shapes[i] = shape
-            if shape[0] == "map":
-                out = new_buffer(i, shape)
-            else:
-                out = f"v{i}"
-                body.append(f"    let mut {out} = {_zeros(shape[1:], act)};")
-            b_ref = f"&{const_b}" if const_b else ref(y)
-            body.append(f"    {tag}.forward({ref(x)}, {b_ref}, &mut {out});")
-            steps.append((i, "add", tag, const_b))
-            continue
-        elif layer.op_type == "Concat":
-            if wide:
-                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a Concat")
-            chans, out_c = g["InputChannels"], g["OutputChannels"]
-            if len(chans) != len(layer.sources) or sum(chans) != out_c:
-                raise ValueError(f"{layer.name}: a Concat of {chans} channels into {out_c}")
-            if g["Pixels"] == 1 and not all(j >= 0 and shapes.get(j) == ("map", 1, 1, c)
-                                            for j, c in zip(layer.sources, chans)):
-                # A join along the anchors of [1, N, k] tensors (TFLite's
-                # CONCATENATION along axis 1 of an SSD's heads): each input
-                # whole, read as a 1 x 1 x (N k) map.
-                if not arena:
-                    raise ValueError(f"{layer.name}: a concatenation of whole tensors needs the arena option")
-                for j, c in zip(layer.sources, chans):
-                    if j < 0 or j not in shapes or int(np.prod(shapes[j][1:])) != c:
-                        raise ValueError(f"{layer.name}: input {label(j)} does not hold {c} values")
-                    flat_reads[(i, j)] = ("map", 1, 1, c)
-            if arena:
-                # An input of another shape holding its channels for every
-                # pixel (a channel slice, H*W x C x 1) is viewed on the
-                # concatenation's pixel grid, as tinymind (C++)'s flat
-                # pointers read it.
-                hw = next(((s_[1], s_[2]) for s_ in (shapes.get(j) for j in layer.sources if j >= 0)
-                           if s_ is not None and s_[0] == "map" and s_[1] * s_[2] == g["Pixels"]),
-                          (1, g["Pixels"]))
-                for j, c in zip(layer.sources, chans):
-                    if (j >= 0 and j in shapes and (i, j) not in flat_reads and shapes[j] != ("map", *hw, c)
-                            and int(np.prod(shapes[j][1:])) == g["Pixels"] * c):
-                        flat_reads[(i, j)] = ("map", *hw, c)
-            first = shapes.get(layer.sources[0]) if layer.sources[0] >= 0 else None
-            if (i, layer.sources[0]) in flat_reads:
-                first = flat_reads[(i, layer.sources[0])]
-            if first is None or first[0] != "map" or first[1] * first[2] != g["Pixels"]:
-                raise ValueError(f"{layer.name}: only a channel Concat of layers' feature maps is supported")
-            h, w = first[1], first[2]
-            tag = f"CONCAT{i}"
-            decls.append(f"/// {what}: channel concatenation, {' + '.join(str(c) for c in chans)} -> {out_c} "
-                         f"channels over {h}x{w}; an input on the output's grid is copied, any other "
-                         "rescaled.")
-            offset = 0
-            for k, (j, c, sc, zp) in enumerate(zip(layer.sources, chans, g["InputScales"], g["InputZeroPoints"])):
-                if j < 0:
-                    raise ValueError(f"{layer.name}: only a channel Concat of layers' feature maps is supported")
-                if (i, j) not in flat_reads:
-                    reads(layer, j, ("map", h, w, c), "a Concat")
-                if _f32(sc) == _f32(layer.output_scale) and int(zp) == int(layer.output_zp):
-                    decls.append(f"static {tag}_{k}: QConcatSlice<{offset}> = QConcatSlice;")
-                else:
-                    m, sh = quantize_multiplier(float(sc) / float(layer.output_scale))
-                    decls.append(f"static {tag}_{k}: QConcatSliceRequantized<{offset}> = QConcatSliceRequantized "
-                                 f"{{ input_zero_point: {int(zp)}, requantizer: "
-                                 f"{_rq_literal(m, sh, layer.output_zp, -128, 127)} }};")
-                offset += c
-            decls[-1] += "\n"
-            shapes[i] = ("map", h, w, out_c)
-            out = new_buffer(i, shapes[i])
-            for k, j in enumerate(layer.sources):
-                body.append(f"    {tag}_{k}.forward({ref(j)}, &mut {out});")
-            steps.append((i, "concat", tag, len(layer.sources)))
-            continue
-        elif layer.op_type == "Softmax":
-            s = shapes.get(x)
-            rows = _codegen().softmax_rows(layer)
-            # A softmax over a map normalizes each pixel's channels (FOMO's
-            # per-cell class scores): tinymind (C++)'s
-            # QSoftmaxFixedPoint1D<Rows, C>, one row per pixel.
-            cells = s is not None and s[0] == "map" and rows == s[1] * s[2]
-            if s is None or not (cells or (s[0] == "vec" and rows == 1)):
-                raise ValueError(f"{layer.name}: only a softmax over a vector or over the channels of every pixel "
-                                 "of a map is supported")
-            if s[-1] >= 512:
-                raise ValueError(f"{layer.name}: QSoftmax takes at most 511 logits")
-            if i != n - 1:
-                raise ValueError(f"{layer.name}: a softmax is supported only as the last layer")
-            if fomo is not None and s[-1] < 2:
-                raise ValueError(f"{layer.name}: fomo= needs at least two classes (background first) and "
-                                 "fomo >= 1")
-            tag = f"SOFTMAX{i}"
-            shapes[i] = s
-            over = f"the {s[3]} classes of each of the {s[1]}x{s[2]} cells" if cells else f"{s[1]} logits"
-            if wide:
-                if native:
-                    # TFLite Micro's int16 softmax: its float-built tables.
-                    mult, shift = cg.softmax16_params(layer.input_scale, layer.beta)
-                    fwd = "forward_micro"
-                    decls.append(f"/// {what}: TFLite Micro's int16 softmax over {over}, output on the "
-                                 "2^-15 grid.")
-                else:
-                    mult, shift = cg.softmax16_params(cg.int16_grid(layer.input_scale, layer.input_zp).scale)
-                    fwd = "forward"
-                    decls.append(f"/// {what}: TFLite's int16 softmax over {over}, output on the 2^-15 grid.")
-                decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
-                             f"input_shift: {shift} }};\n")
-                out_scale, out_zp = cg.SOFTMAX16_OUTPUT_SCALE, 0
-                if cells:
-                    softmax_cells_fn = _softmax_cells(act, f"softmax.{fwd}(row, out);")
-                    call = f"softmax_cells(&{tag}, {{x0}}, {{y}})"
-                    out = new_buffer(i, s)
-                    body.append(f"    softmax_cells(&{tag}, {ref(x)}, &mut {out});")
-                else:
-                    call = f"{tag}.{fwd}({{x0}}, {{y}})"
-                    body.append(f"    let mut v{i} = {_zeros(s[1:], act)};")
-                    body.append(f"    {tag}.{fwd}({ref(x)}, &mut v{i});")
-                steps.append((i, "into", call, None))
-                continue
-            mult, left, diff_min = build_softmax(layer.input_scale, layer.beta)
-            decls.append(f"/// {what}: softmax over {over}, output on the 1/256 grid.")
-            decls.append(f"static {tag}: QSoftmax = QSoftmax {{ input_multiplier: {mult}, "
-                         f"input_left_shift: {left}, diff_min: {diff_min} }};\n")
-            out_scale, out_zp = 1.0 / 256.0, -128
-            if cells:
-                softmax_cells_fn = _softmax_cells(act, "*out = softmax.forward(row);")
-                out = new_buffer(i, s)
-                body.append(f"    softmax_cells(&{tag}, {ref(x)}, &mut {out});")
-                steps.append((i, "into", f"softmax_cells(&{tag}, {{x0}}, {{y}})", None))
-            else:
-                body.append(f"    let v{i} = {tag}.forward({ref(x)});")
-                steps.append((i, "value", f"{tag}.forward({{x0}})", None))
-            continue
-        elif layer.op_type in ("Sigmoid", "Tanh", "Relu", "HardSwish", "HardSigmoid", "Gelu", "LeakyRelu",
-                               "Elu", "Lookup"):
-            if (layer.op_type in ("HardSwish", "HardSigmoid", "Gelu", "LeakyRelu", "Elu", "Lookup")
-                    and layer.lut is None):
-                raise ValueError(f"{layer.name}: a {layer.op_type} needs the parser's table")
-            if wide and layer.op_type in ("LeakyRelu", "Elu", "Lookup"):
-                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
-            if x not in shapes:
-                raise ValueError(f"{layer.name}: the model must start with a layer that has weights")
-            if layer.op_type == "Relu":
-                # A native 16x8 Relu is max(x, 0) as the C++ writes it, which
-                # does not look at the grids.
-                if not native and (np.float32(layer.input_scale) != np.float32(layer.output_scale)
-                                   or layer.input_zp != layer.output_zp):
-                    raise ValueError(f"{layer.name}: a Relu that requantizes is not supported")
-
-                if wide:
-                    def fn(v):
-                        return f"({v}).max(0)"
-                else:
-                    def fn(v):
-                        return f"qrelu({v}, {layer.input_zp})"
-            elif native:
-                # TFLite Micro's int16 LOGISTIC / TANH, the record's
-                # multiplier and shift (C++ qSigmoidInt16 / qTanhInt16).
-                fname = "sigmoid_int16" if layer.op_type == "Sigmoid" else "tanh_int16"
-                m16, s16 = layer.multipliers[0], layer.shifts[0]
-
-                def fn(v, fname=fname, m16=m16, s16=s16):
-                    return f"{fname}({v}, {m16}, {s16})"
-            elif wide:
-                tag = f"{layer.op_type.upper()}{i}_LUT"
-                gin = cg.int16_grid(layer.input_scale, layer.input_zp)
-                gout = cg.int16_grid(layer.output_scale, layer.output_zp)
-                lut = [max(gout.qmin, min(gout.qmax, v))
-                       for v in cg.activation_lut16(layer.op_type, gin.scale, 0, gout.scale)]
-                decls.append(f"/// {what}: {layer.op_type.lower()} as a 513-entry interpolated int16 table.")
-                decls.append(f"static {tag}: [i16; LUT_SIZE] = {_rust_nested(np.array(lut))};\n")
-
-                def fn(v, tag=tag):
-                    return f"apply_lut({v}, &{tag})"
-            else:
-                tag = f"{layer.op_type.upper()}{i}_LUT"
-                if layer.lut is not None:
-                    lut = [int(v) for v in layer.lut]
-                    if len(lut) != 256 or any(v < -128 or v > 127 for v in lut):
-                        raise ValueError(f"{layer.name}: a lookup table needs 256 int8 entries")
-                    how = {"Gelu": "the table TensorFlow Lite's int8 GELU kernel builds",
-                           "LeakyRelu": "TFLite Micro's LEAKY_RELU results, as a table",
-                           "Elu": "a table of the results of the float ELU the model file has",
-                           "Lookup": "a table that requantizes it"}.get(
-                        layer.op_type, "TFLite Micro's fixed-point results, as a table")
-                else:
-                    lut = build_lut(layer.op_type, layer.input_scale, layer.input_zp,
-                                    layer.output_scale, layer.output_zp)
-                    how = "a table"
-                decls.append(f"/// {what}: {layer.op_type.lower()} as {how} from the input grid "
-                             f"(scale {_f32_literal(layer.input_scale)}, zero point {layer.input_zp}) to "
-                             f"the output's ({_f32_literal(layer.output_scale)}, {layer.output_zp}).")
-                decls.append(f"static {tag}: [i8; LUT_SIZE] = {_rust_nested(np.array(lut))};\n")
-
-                def fn(v, tag=tag):
-                    return f"apply_lut({v}, &{tag})"
-            shapes[i] = shapes[x]
-            steps.append((i, "elementwise", None, fn))
-            if shapes[x][0] == "vec":
-                body.append(f"    let v{i} = {val(x)}.map(|x| {fn('x')});")
-                continue
-            if x >= 0 and last_use[x] == i and x in buffer_of:  # the input dies here: rewrite its buffer
-                k = buffer_of[x]
-                buffers[k][1] = i
-                buffer_of[i] = k
-                out = f"b{k}"
-            else:
-                out = new_buffer(i, shapes[i])
-                body.append(f"    {out}.copy_from_slice({ref(x)});")
-            body.append(f"    for x in {out}.as_flattened_mut().as_flattened_mut() {{")
-            body.append(f"        *x = {fn('*x')};")
-            body.append("    }")
-            continue
-        elif layer.op_type in ("ResizeNearest", "ResizeBilinear", "Transpose", "BatchMatMul"):
-            # TFLite's layout layers (tinymind (C++) v24.0): each reads its
-            # inputs with its own dimensions, through the arena's views.
-            if not arena:
-                raise ValueError(f"{layer.name}: a {layer.op_type} needs the arena option")
-            if wide:
-                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
-            if layer.op_type == "BatchMatMul":
-                b_, m_, k_, n_ = g["Batches"], g["M"], g["K"], g["N"]
-                lb = 1 if g["LhsBroadcast"] else b_
-                rb = 1 if g["RhsBroadcast"] else b_
-                lhs_dims = ("map", lb, *((k_, m_) if g["AdjX"] else (m_, k_)))
-                rhs_dims = ("map", rb, *((n_, k_) if g["AdjY"] else (k_, n_)))
-                operands = [(layer.sources[0], lhs_dims)]
-                if layer.weight is None:
-                    operands.append((layer.sources[1], rhs_dims))
-                out_shape = ("map", b_, m_, n_)
-            elif layer.op_type == "Transpose":
-                count = math.prod(g[f"D{k}"] for k in range(4))
-                operands, out_shape = [(x, ("vec", count))], ("vec", count)
-            else:
-                operands = [(x, ("map", g["InputHeight"], g["InputWidth"], g["InputChannels"]))]
-                out_shape = ("map", g["OutputHeight"], g["OutputWidth"], g["InputChannels"])
-            for j, in_dims in operands:
-                if j < 0:
-                    if -1 not in shapes:
-                        shapes[-1] = in_dims
-                    elif shapes[-1] != in_dims:
-                        raise ValueError(f"{layer.name}: reads the model's input {_shape_text(shapes[-1])} as "
-                                         f"{_shape_text(in_dims)}")
-                else:
-                    if j not in shapes or int(np.prod(shapes[j][1:])) != int(np.prod(in_dims[1:])):
-                        raise ValueError(f"{layer.name}: {label(j)} does not hold "
-                                         f"{int(np.prod(in_dims[1:]))} values")
-                    if shapes[j] != in_dims:
-                        flat_reads[(i, j)] = in_dims
-            if layer.op_type == "BatchMatMul":
-                tag = f"MATMUL{i}"
-                adj = f"{'true' if g['AdjX'] else 'false'}, {'true' if g['AdjY'] else 'false'}"
-                decls.append(f"/// {what}: TFLite's BATCH_MATMUL, {b_} x ({m_} x {k_}) . ({k_} x {n_})"
-                             + (", the left operand transposed" if g["AdjX"] else "")
-                             + (", the right operand transposed" if g["AdjY"] else "")
-                             + (", one left matrix for every batch" if g["LhsBroadcast"] else "")
-                             + (", one right matrix for every batch" if g["RhsBroadcast"] else "")
-                             + (", by a constant" if layer.weight is not None else "") + ".")
-                extra = None
-                if layer.weight is not None:
-                    w = np.asarray(layer.weight).reshape(rhs_dims[1:])
-                    weight_bytes += int(w.size)
-                    decls.append(f"static {tag}_RHS: {_rust_type(rhs_dims[1:])} = {_rust_nested(w)};")
-                    extra = f"{tag}_RHS"
-                rq = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp,
-                                 layer.act_min, layer.act_max)
-                decls.append(f"static {tag}: QBatchMatMul<{adj}> = QBatchMatMul {{ "
-                             f"lhs_zero_point: {layer.input_zp}, rhs_zero_point: {layer.input_b_zp}, "
-                             f"output_requantizer: {rq} }};\n")
-                shapes[i] = out_shape
-                steps.append((i, "add", tag, extra))
-                continue
-            if layer.op_type == "Transpose":
-                tag = f"TRANSPOSE{i}"
-                dims = ", ".join(str(g[f"D{k}"]) for k in range(4))
-                perm = ", ".join(str(g[f"P{k}"]) for k in range(4))
-                decls.append(f"/// {what}: dimensions {' x '.join(str(g[f'D{k}']) for k in range(4))} permuted "
-                             f"as {perm.replace(', ', ', ')}, copied.")
-                decls.append(f"static {tag}: QTranspose<{dims}, {perm}> = QTranspose;\n")
-            elif layer.op_type == "ResizeBilinear":
-                tag = f"RESIZE{i}"
-                flags = f"{'true' if g['AlignCorners'] else 'false'}, {'true' if g['HalfPixelCenters'] else 'false'}"
-                decls.append(f"/// {what}: TFLite's integer bilinear resize, {g['InputHeight']} x "
-                             f"{g['InputWidth']} -> {g['OutputHeight']} x {g['OutputWidth']}"
-                             + (", align_corners" if g["AlignCorners"] else "")
-                             + (", half_pixel_centers" if g["HalfPixelCenters"] else "") + ".")
-                decls.append(f"static {tag}: QResizeBilinear2D<{flags}> = QResizeBilinear2D;\n")
-            else:
-                tag = f"RESIZE{i}"
-                tables = []
-                for axis, key, (n_i, n_o) in (("ROWS", "RowIndices", (g["InputHeight"], g["OutputHeight"])),
-                                              ("COLUMNS", "ColumnIndices", (g["InputWidth"], g["OutputWidth"]))):
-                    idx = list(g[key]) if key in g else _codegen().nearest_indices(
-                        n_i, n_o, g["AlignCorners"], g["HalfPixelCenters"])
-                    tables.append(f"static {tag}_{axis}: [u16; {n_o}] = "
-                                  f"[{', '.join(str(int(v)) for v in idx)}];")
-                decls.append(f"/// {what}: nearest-neighbour resize, {g['InputHeight']} x {g['InputWidth']} -> "
-                             f"{g['OutputHeight']} x {g['OutputWidth']}, by "
-                             + ("the model's own index tables." if "RowIndices" in g
-                                else "TFLite's indices (computed in float32, as TFLite does)."))
-                decls.append("\n".join(tables))
-                decls.append(f"static {tag}: QResizeNearest2D<'static, {g['OutputHeight']}, {g['OutputWidth']}> = "
-                             f"QResizeNearest2D {{ rows: &{tag}_ROWS, columns: &{tag}_COLUMNS }};\n")
-            shapes[i] = out_shape
-            steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
-            continue
-        elif layer.op_type in ("LSTMSequence", "SVDF", "Slice", "ReduceMax", "ArgMax"):
-            # TFLite's sequence layers and slices (tinymind (C++) v24.0): each
-            # reads its input with its own dimensions, which the arena's views
-            # give (a stack value cannot be reinterpreted on Rust 1.85).
-            if not arena:
-                raise ValueError(f"{layer.name}: a {layer.op_type} needs the arena option")
-            if wide:
-                raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
-            if layer.op_type == "LSTMSequence":
-                steps_t, n_in, hid = g["TimeSteps"], g["NumInputs"], g["NumHidden"]
-                in_dims, out_shape = ("map", 1, steps_t, n_in), ("map", 1, steps_t, hid)
-            elif layer.op_type == "SVDF":
-                n_in = g["NumInputs"]
-                in_dims, out_shape = ("vec", n_in), ("vec", g["NumUnits"])
-            elif layer.op_type in ("ReduceMax", "ArgMax"):
-                outer, axis, inner = g["Outer"], g["Reduce" if layer.op_type == "ReduceMax" else "Axis"], g["Inner"]
-                in_dims, out_shape = ("map", outer, axis, inner), ("map", 1, outer, inner)
-            else:
-                outer, axis, inner = g["Outer"], g["AxisIn"], g["Inner"]
-                in_dims, out_shape = ("map", outer, axis, inner), ("map", outer, g["Length"], inner)
-            if x < 0:
-                if -1 not in shapes:
-                    shapes[-1] = in_dims
-                elif shapes[-1] != in_dims:
-                    raise ValueError(f"{layer.name}: reads the model's input {_shape_text(shapes[-1])} as "
-                                     f"{_shape_text(in_dims)}")
-            else:
-                if x not in shapes or int(np.prod(shapes[x][1:])) != int(np.prod(in_dims[1:])):
-                    raise ValueError(f"{layer.name}: {label(x)} does not hold {int(np.prod(in_dims[1:]))} values")
-                if shapes[x] != in_dims:
-                    flat_reads[(i, x)] = in_dims
-            if layer.op_type == "LSTMSequence":
-                tag = f"LSTM{i}"
-                w = np.asarray(layer.weight).reshape(-1)
-                split = 4 * hid * n_in
-                weight_bytes += int(w.size)
-                decls.append(f"/// {what}: TFLite's integer LSTM over {steps_t} time steps, {n_in} inputs -> "
-                             f"{hid} hidden units (gates i, f, g, o), every step's hidden state out"
-                             + (f", the cell clipped to +-{g['CellClip']}" if g["CellClip"] else "") + ".")
-                decls.append(f"static {tag}_WEIGHTS: {_rust_type((4, hid, n_in))} = "
-                             f"{_rust_nested(w[:split].reshape(4, hid, n_in))};")
-                decls.append(f"static {tag}_RECURRENT: {_rust_type((4, hid, hid))} = "
-                             f"{_rust_nested(w[split:].reshape(4, hid, hid))};")
-                decls.append(f"static {tag}_BIASES: [[i32; {hid}]; 4] = "
-                             f"{_rust_nested(np.asarray(layer.bias).reshape(4, hid))};")
-
-                def arr(key):
-                    return "[" + ", ".join(str(int(v)) for v in g[key]) + "]"
-                decls.append(f"static {tag}: QLstmSequence<'static, {n_in}, {hid}> = QLstmSequence {{ "
-                             f"input_weights: &{tag}_WEIGHTS, recurrent_weights: &{tag}_RECURRENT, "
-                             f"biases: &{tag}_BIASES, input_zero_point: {layer.input_zp}, "
-                             f"hidden_zero_point: {layer.output_zp}, "
-                             f"input_multipliers: {arr('InputMultipliers')}, input_shifts: {arr('InputShifts')}, "
-                             f"recurrent_multipliers: {arr('RecurrentMultipliers')}, "
-                             f"recurrent_shifts: {arr('RecurrentShifts')}, "
-                             f"forget_cell_multiplier: {g['ForgetCellMultiplier']}, "
-                             f"forget_cell_shift: {g['ForgetCellShift']}, "
-                             f"input_cell_multiplier: {g['InputCellMultiplier']}, "
-                             f"input_cell_shift: {g['InputCellShift']}, "
-                             f"cell_tanh_multiplier: {g['CellTanhMultiplier']}, "
-                             f"cell_tanh_shift: {g['CellTanhShift']}, "
-                             f"output_multiplier: {layer.multipliers[0]}, output_shift: {layer.shifts[0]}, "
-                             f"cell_clip: {g['CellClip']} }};\n")
-                call = f"{tag}.forward(&{{x0}}[0], &mut {{y}}[0])"
-            elif layer.op_type == "SVDF":
-                tag = f"SVDF{i}"
-                units, rank, memory = g["NumUnits"], g["Rank"], g["MemorySize"]
-                filters = units * rank
-                st = "i16" if g["StateBits"] == 16 else "i8"
-                weight_bytes += int(layer.weight.size) + int(layer.time_weight.size) * g["StateBits"] // 8
-                decls.append(f"/// {what}: TFLite's SVDF, {n_in} inputs -> {units} units of rank {rank} over the "
-                             f"last {memory} frames, {st} state (`State::{sanitize(layer.name)}`).")
-                decls.append(f"static {tag}_WEIGHTS: {_rust_type((filters, n_in))} = "
-                             f"{_rust_nested(np.asarray(layer.weight).reshape(filters, n_in))};")
-                decls.append(f"static {tag}_TIME: {_rust_type((filters, memory), st)} = "
-                             f"{_rust_nested(np.asarray(layer.time_weight).reshape(filters, memory))};")
-                decls.append(f"static {tag}_BIASES: [i32; {units}] = {_rust_nested(np.asarray(layer.bias))};")
-                decls.append(f"static {tag}: QSvdf<'static, {st}, {n_in}, {units}, {rank}, {memory}, {filters}> = "
-                             f"QSvdf {{ feature_weights: &{tag}_WEIGHTS, time_weights: &{tag}_TIME, "
-                             f"biases: &{tag}_BIASES, input_zero_point: {layer.input_zp}, "
-                             f"state_zero_point: {g['StateZeroPoint']}, output_zero_point: {layer.output_zp}, "
-                             f"feature_multiplier: {g['FeatureMultiplier']}, feature_shift: {g['FeatureShift']}, "
-                             f"output_multiplier: {layer.multipliers[0]}, output_shift: {layer.shifts[0]} }};\n")
-                stateful.append((sanitize(layer.name), tag, f"[[{st}; {memory}]; {filters}]", f"[[0; {memory}]; {filters}]"))
-                call = f"{tag}.forward({{x0}}, &mut state.{sanitize(layer.name)}, {{y}})"
-            elif layer.op_type in ("ReduceMax", "ArgMax"):
-                tag = f"{layer.op_type.upper()}{i}"
-                ty = "QReduceMax" if layer.op_type == "ReduceMax" else "QArgMax"
-                how = "the maximum" if layer.op_type == "ReduceMax" else "the index (i8) of the first maximum"
-                decls.append(f"/// {what}: {how} over the middle axis of {outer} x {axis} x {inner} "
-                             f"-> {outer} x {inner}.")
-                decls.append(f"static {tag}: {ty} = {ty};\n")
-                call = f"{tag}.forward({{x0}}, &mut {{y}}[0])"
-            else:
-                tag = f"SLICE{i}"
-                decls.append(f"/// {what}: values {g['Offset']}..{g['Offset'] + g['Length']} of an axis of {axis} "
-                             f"({outer} x {axis} x {inner} -> {outer} x {g['Length']} x {inner}), copied.")
-                decls.append(f"static {tag}: QSlice<{g['Offset']}> = QSlice;\n")
-                call = f"{tag}.forward({{x0}}, {{y}})"
-            shapes[i] = out_shape
-            steps.append((i, "into", call, None))
-            continue
-        elif layer.op_type == "DetectionPostProcess":
-            # TFLite_Detection_PostProcess, as tinymind (C++)'s generator
-            # writes it (its _emit_detection: the same tables and constants),
-            # with the scratch passed apart instead of placed in the arena.
-            if i != n - 1:
-                raise ValueError(f"{layer.name}: a detection post-processing step must be the model's last layer")
-            if wide or not arena or streaming or weights_blob or int4_dense or int4_conv or palettes:
-                raise ValueError("a detection post-processing step takes int8 heads in the arena form; it "
-                                 "excludes activation_bits=16, int4, palettes (LUT-compressed weights: "
-                                 "lut_palettes=False), streaming and weights_blob")
-            cgd = _codegen()
-            nb, ncb, nc = g["NumBoxes"], g["NumClassesWithBackground"], g["NumClasses"]
-            mx, stride = g["MaxDetections"], g["BoxStride"]
-            for j, cols in ((layer.sources[0], stride), (layer.sources[1], ncb)):
-                if j < 0 or j not in shapes or int(np.prod(shapes[j][1:])) != nb * cols:
-                    raise ValueError(f"{layer.name}: a head of {nb} x {cols} int8 values expected")
-            tag = f"DET{i}"
-            hh = cgd.detection_half_size_table(layer.input_scale, layer.input_zp, g["HScale"])
-            ww = cgd.detection_half_size_table(layer.input_scale, layer.input_zp, g["WScale"])
-            yy = cgd.detection_center_table(layer.input_scale, layer.input_zp, g["YScale"])
-            xx = cgd.detection_center_table(layer.input_scale, layer.input_zp, g["XScale"])
-            threshold = cgd.detection_score_threshold(layer.input_b_scale, layer.input_b_zp, g["ScoreThreshold"])
-            decls.append(f"/// {what}: TFLite's detection post-processing over {nb} anchors, {nc} classes"
-                         f"{' after a background column' if ncb > nc else ''}, at most {mx} detections, "
-                         f"{'regular NMS (' + str(g['DetectionsPerClass']) + ' per class)' if g['RegularNms'] else 'fast NMS'}"
-                         ". Anchors (y, x, h, w), and per int8 box encoding y / y_scale, x / x_scale, "
-                         "0.5 * exp(h / h_scale) and 0.5 * exp(w / w_scale) (a table shared when equal).")
-            anchors = [_f32_literal(v) for v in g["Anchors"]]
-            decls.append(f"static {tag}_ANCHORS: [[f32; 4]; {nb}] = ["
-                         + ", ".join("[" + ", ".join(anchors[4 * k:4 * k + 4]) + "]" for k in range(nb)) + "];")
-            names = {}
-            for key, table in (("CENTER_Y", yy), ("CENTER_X", xx), ("HALF_H", hh), ("HALF_W", ww)):
-                if next((nm_ for nm_, t in names.items() if t == table), None) is None:
-                    decls.append(f"static {tag}_{key}: [f64; 256] = ["
-                                 + ", ".join(_f64_literal(v) for v in table) + "];")
-                    names[f"{tag}_{key}"] = table
-            look = {k: next(nm_ for nm_, t in names.items() if t == table)
-                    for k, table in (("y", yy), ("x", xx), ("h", hh), ("w", ww))}
-            decls.append(f"static {tag}: QDetectionPostProcess<'static, {nb}, {ncb}, {nc}, {mx}, "
-                         f"{'true' if g['RegularNms'] else 'false'}, {g['DetectionsPerClass']}, {stride}> = "
-                         f"QDetectionPostProcess {{ params: QDetectionParams {{ y_center_table: &{look['y']}, "
-                         f"x_center_table: &{look['x']}, h_half_size_table: &{look['h']}, "
-                         f"w_half_size_table: &{look['w']}, anchors: &{tag}_ANCHORS, "
-                         f"score_scale: {_f32_literal(layer.input_b_scale)}, "
-                         f"score_zero_point: {layer.input_b_zp}, score_threshold: {threshold}, "
-                         f"iou_threshold: {_f32_literal(g['IouThreshold'])} }} }};\n")
-            detection = (nb, mx, stride, ncb)
-            shapes[i] = ("det", 0)
-            steps.append((i, "detect", tag, (stride, ncb, nb)))
-            continue
-        else:
-            raise ValueError(f"{layer.name}: no Rust back end for {layer.op_type}")
-
-        # A layer with weights: a convolution, depthwise convolution, average
-        # pool or dense layer.
-        n_out = layer.weight.shape[0]
-        int4_here = ((layer.op_type == "Dense" and int4_dense)
-                     or (layer.op_type in ("Conv", "DepthwiseConv") and int4_conv))
-        palette_here = i in palettes
-        if not (int4_here or palette_here):
-            weight_bytes += int(layer.weight.size)
-        if palette_here:
-            # As tinymind (C++)'s emit_model_header writes a palettized layer.
-            pal_bits, pal_per_channel = palettes[i]
-            pal = cg.palettize_int8(layer.weight, pal_bits, pal_per_channel)
-            packed = cg.pack_palette_indices(pal.indices.reshape(-1).tolist(), pal_bits)
-            table_values = [v for t in pal.tables for v in t]
-            weight_bytes += len(packed) + len(table_values)
-            changed = int((pal.codes.astype("int64") != layer.weight.astype("int64")).sum())
-            # The int8 weights the layer would have read go unused.
-            decls = [d for d in decls if not d.startswith(f"static {tag}_WEIGHTS:")]
-            decls.append(f"/// {pal_bits}-bit palette, "
-                         f"{'one table per channel' if pal_per_channel else 'one table'} of {pal.stride}: "
-                         f"{len(packed)} index bytes + {len(table_values)} table bytes, against "
-                         f"{layer.weight.size} as int8; {changed} of {layer.weight.size} codes moved.")
-            decls.append(f"static {tag}_INDICES: [u8; {len(packed)}] = {_rust_nested(np.array(packed))};")
-            decls.append(f"static {tag}_VALUES: [i8; {len(table_values)}] = "
-                         f"{_rust_nested(np.array(table_values))};")
-            biases = "None"
-            if layer.bias is not None:
-                decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(layer.bias)};")
-                biases = f"Some(&{tag}_BIASES)"
-            entries = [_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
-                       for m, s in zip(layer.multipliers, layer.shifts)]
-            if len(entries) == 1:  # one requantizer for every channel
-                entries = entries * n_out
-            decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = [{', '.join(entries)}];")
-            if layer.op_type == "Dense":
-                ty, dims = "QDensePalettized", f"{g['NumInputs']}, {g['NumOutputs']}, {pal_bits}, {len(packed)}"
-            elif layer.op_type == "Conv":
-                ty = "QConv2DPalettized"
-                dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {g['NumFilters']}, "
-                        f"{pal_bits}, {len(packed)}, {g['StrideH']}, {g['StrideW']}, "
-                        f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
-            else:
-                ty = "QDepthwiseConv2DPalettized"
-                dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {pal_bits}, "
-                        f"{len(packed)}, {g['StrideH']}, {g['StrideW']}, "
-                        f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
-            decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: Palette {{ "
-                         f"indices: &{tag}_INDICES, values: &{tag}_VALUES, table_stride: {pal.stride}, "
-                         f"per_channel: {'true' if pal_per_channel else 'false'} }}, "
-                         f"biases: {biases}, input_zero_point: {layer.input_zp}, "
-                         f"requantizers: &{tag}_REQUANTIZERS }};\n")
-        elif int4_here:
-            q4 = cg.requantize_int4(layer)
-            packed = cg.pack_int4(q4.codes.reshape(-1).tolist())
-            # The int8 weights the layer would have read go unused.
-            decls = [d for d in decls if not d.startswith(f"static {tag}_WEIGHTS:")]
-            weight_bytes += len(packed)
-            decls.append(f"/// int4 per channel: {len(packed)} bytes, against {layer.weight.size} as int8.")
-            decls.append(f"static {tag}_WEIGHTS: [u8; {len(packed)}] = {_rust_nested(np.array(packed))};")
-            biases = "None"
-            if q4.biases is not None:
-                decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(np.array(q4.biases))};")
-                biases = f"Some(&{tag}_BIASES)"
-            rqs = "[" + ", ".join(_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
-                                  for m, s in zip(q4.multipliers, q4.shifts)) + "]"
-            decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = {rqs};")
-            if layer.op_type == "Dense":
-                ty, dims = "QDenseInt4", f"{g['NumInputs']}, {g['NumOutputs']}, {len(packed)}"
-            elif layer.op_type == "Conv":
-                ty = "QConv2DInt4"
-                dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {g['NumFilters']}, "
-                        f"{len(packed)}, {g['StrideH']}, {g['StrideW']}, "
-                        f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
-            else:
-                ty = "QDepthwiseConv2DInt4"
-                dims = (f"{g['InputChannels']}, {g['KernelHeight']}, {g['KernelWidth']}, {len(packed)}, "
-                        f"{g['StrideH']}, {g['StrideW']}, "
-                        f"{g['PadTop']}, {g['PadBottom']}, {g['PadLeft']}, {g['PadRight']}")
-            decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: &{tag}_WEIGHTS, "
-                         f"biases: {biases}, input_zero_point: {layer.input_zp}, "
-                         f"requantizers: &{tag}_REQUANTIZERS }};\n")
-        elif native:
-            # The record's own biases and requantizers: an int32 bias means an
-            # i32 accumulator (int16x8::acc32, Requantizer32), else i64.
-            acc = cg._bias_accumulator(layer)
-            rq_type = "Requantizer32" if acc == "int32_t" else "Requantizer"
-            prefix = "acc32::" if acc == "int32_t" else ""
-            biases = "None"
-            if layer.bias is not None:
-                decls.append(f"static {tag}_BIASES: [{'i32' if acc == 'int32_t' else 'i64'}; {n_out}] = "
-                             f"{_rust_nested(np.array(layer.bias))};")
-                biases = f"Some(&{tag}_BIASES)"
-            entries = [_rq_literal(m, s, 0, layer.act_min, layer.act_max, rq_type)
-                       for m, s in zip(layer.multipliers, layer.shifts)]
-            if layer.per_channel or layer.op_type == "DepthwiseConv":
-                if len(entries) == 1:
-                    entries = entries * n_out
-                decls.append(f"static {tag}_REQUANTIZERS: [{rq_type}; {n_out}] = [{', '.join(entries)}];")
-                rq_field = f"requantizers: &{tag}_REQUANTIZERS"
-                if ty == "QConv2D":
-                    ty = "QConv2DPerChannel"
-                elif ty == "QDense":
-                    ty = "QDensePerChannel"
-            else:
-                rq_field = f"requantizer: {entries[0]}"
-                ty = ty.replace("PerChannel", "")
-            decls.append(f"static {tag}: {prefix}{ty}<'static, {dims}> = {prefix}{ty} {{ weights: &{tag}_WEIGHTS, "
-                         f"biases: {biases}, input_zero_point: 0, {rq_field} }};\n")
-        elif wide:
-            q = cg.requantize_16x8(layer)
-            biases = "None"
-            if q.biases is not None:
-                decls.append(f"static {tag}_BIASES: [i64; {n_out}] = {_rust_nested(np.array(q.biases))};")
-                biases = f"Some(&{tag}_BIASES)"
-            entries = [_rq_literal(m, s, 0, q.qmin, q.qmax) for m, s in zip(q.multipliers, q.shifts)]
-            per_channel = layer.per_channel or layer.op_type in ("DepthwiseConv", "AveragePool")
-            if per_channel:
-                if len(entries) == 1:
-                    entries = entries * n_out
-                decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = [{', '.join(entries)}];")
-                rq_field = f"requantizers: &{tag}_REQUANTIZERS"
-                if ty == "QConv2D":
-                    ty = "QConv2DPerChannel"
-                elif ty == "QDense":
-                    ty = "QDensePerChannel"
-            else:
-                rq_field = f"requantizer: {entries[0]}"
-                ty = ty.replace("PerChannel", "")
-            decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: &{tag}_WEIGHTS, "
-                         f"biases: {biases}, input_zero_point: 0, {rq_field} }};\n")
-        else:
-            biases = "None"
-            if layer.bias is not None:
-                decls.append(f"static {tag}_BIASES: [i32; {n_out}] = {_rust_nested(layer.bias)};")
-                biases = f"Some(&{tag}_BIASES)"
-            if i in adapted and not layer.per_channel and ty in ("QConv2D", "QPointwiseConv2D"):
-                ty += "PerChannel"  # an adapted layer has a requantizer per channel
-            if i in adapted:
-                adapt_info[i] = (tag, ty, dims, n_out)
-            if layer.per_channel or ty in ("QDepthwiseConv2D", "QConv2DGeneral", "QConvTranspose2D") or i in adapted:
-                if layer.per_channel:
-                    rqs = "[" + ", ".join(_rq_literal(m, s, layer.output_zp, layer.act_min, layer.act_max)
-                                          for m, s in zip(layer.multipliers, layer.shifts)) + "]"
-                else:  # one requantizer for every channel
-                    rqs = (f"[{_rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min, layer.act_max)}; "
-                           f"{n_out}]")
-                decls.append(f"static {tag}_REQUANTIZERS: [Requantizer; {n_out}] = {rqs};")
-                rq_field = f"requantizers: &{tag}_REQUANTIZERS"
-            else:
-                rq = _rq_literal(layer.multipliers[0], layer.shifts[0], layer.output_zp, layer.act_min,
-                                 layer.act_max)
-                rq_field = f"requantizer: {rq}"
-            decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: &{tag}_WEIGHTS, "
-                         f"biases: {biases}, input_zero_point: {layer.input_zp}, {rq_field} }};\n")
-        shapes[i] = new_shape
-        if new_shape[0] == "map":
-            out = new_buffer(i, new_shape)
-            body.append(f"    {tag}.forward({ref(x)}, &mut {out});")
-            steps.append((i, "into", f"{tag}.forward({{x0}}, {{y}})", None))
-        else:
-            body.append(f"    let v{i} = {tag}.forward({arg});")
-            steps.append((i, "value", f"{tag}.forward({{x0flat}})", g["NumInputs"]))
-
-    # The last value is the function's value (clippy::let_and_return).
-    last = val(n - 1)
-    if body and body[-1].startswith(f"    let {last} = ") and body[-1].endswith(";"):
-        body[-1] = "    " + body[-1][len(f"    let {last} = "):-1]
-    else:
-        body.append(f"    {last}")
-    body = [f"    let mut b{k} = {_zeros(shape[1:], act)};" for k, (shape, _) in enumerate(buffers)] + body
-    if arena:
-        def grid(i):
-            if layers[i].op_type == "DetectionPostProcess":
-                return (0.0, 0)  # its output is no activation
-            if layers[i].op_type == "Softmax":
-                return (cg.SOFTMAX16_OUTPUT_SCALE, 0) if wide else (1.0 / 256.0, -128)
-            if wide and native:
-                return (layers[i].output_scale, 0)
-            if wide:
-                return (cg.int16_grid(layers[i].output_scale, layers[i].output_zp).scale, 0)
-            return (layers[i].output_scale, layers[i].output_zp)
-
-        # tinymind (C++)'s emit_model_header's overlap planning: a
-        # convolution or pool whose input dies with it may write its output
-        # over that input; with overlap="all" also a depthwise or pointwise
-        # layer, run in bands of overlap_band_rows rows.
-        overlaps = {}
-        if overlap and stream is None:
-            for i, layer in enumerate(layers[:-1]):
-                if layer.op_type == "Conv" and (int4_conv or i in palettes):
-                    continue
-                d = _codegen().overlap_displacement(layer, 2 if wide else 1)
-                if d is None and overlap == "all" and not wide and not int4_conv \
-                        and i not in palettes and train is None and i not in adapted:
-                    d = _codegen().overlap_displacement(layer, 1, overlap_band_rows)
-                if d is not None:
-                    overlaps[i] = d
-        static_types = {}
-        for decl in decls:
-            body_ = "\n".join(x for x in decl.strip().split("\n") if not x.startswith("///")).strip()
-            m = _STATIC_DECL.match(body_) if body_.startswith("static ") else None
-            if m:
-                static_types[m.group(1)] = m.group(2)
-        # tinymind (C++)'s emit_model_header's row-streamed stage: True
-        # tries every stage length the chain allows and keeps the smallest
-        # arena (no stage unless smaller), an integer fixes the length.
-        if row_stream is not False:
-            if wide or int4_conv or weights_blob or train is not None or adapted or stream is not None \
-                    or stateful:
-                raise ValueError("row_stream covers int8 models without int4 convolutions, streaming, "
-                                 "weights_blob, trainable, adapt or an SVDF")
-            limit = _codegen().row_stream_prefix(layers, frozenset(palettes))
-            keep_ = train.keep if train is not None else frozenset()
-            if row_stream is True:
-                best = _arena_plan(layers, shapes, 1, stream, keep_, overlaps)[0].arena_size
-                for n_stage in range(2, limit + 1):
-                    size = _arena_plan(layers, shapes, 1, stream, keep_, overlaps, n_stage)[0].arena_size
-                    if size < best:
-                        stage, best = n_stage, size
-            elif row_stream > limit:
-                raise ValueError(f"row_stream={row_stream}: only the first {limit} layers form a chain of "
-                                 "convolutions, depthwise layers and pools that a stage can stream")
-            else:
-                stage = row_stream
-        plan_lines, chunks, out_slices, plan = _arena_forward(
-            layers, steps, shapes, act, 2 if wide else 1, weight_bytes, [grid(i) for i in range(n)], stream,
-            keep=train.keep if train is not None else frozenset(), flat_reads=flat_reads, overlap=overlaps,
-            static_types=static_types, row_stream=stage)
-        if adapted:
-            for i, kind, _, _ in steps:
-                if i in adapted and (kind != "into" or i not in adapt_info):
-                    raise AssertionError(f"{layers[i].name}: no single forward() call to adapt")
-
-            def adapt_variant(make):
-                return _arena_forward(
-                    layers, [(i, k, make(i, c) if i in adapted else c, e) for i, k, c, e in steps], shapes, act,
-                    1, weight_bytes, [grid(i) for i in range(n)], stream, flat_reads=flat_reads, overlap=overlaps,
-                    static_types=static_types)[1]
-
-            def calibrate_call(i, call):
-                tag = adapt_info[i][0]
-                return f"calib.{tag.lower()}.observe(&{tag}, {{x0}}); {call}"
-
-            def adapted_call(i, call):
-                tag, ty = adapt_info[i][:2]
-                f = tag.lower()
-                return (f"if observe {{ adapt.{f}.observe(&{tag}, {{x0}}); adapt.{f}.update(); }} "
-                        f"let layer = {ty} {{ requantizers: &adapt.{f}.requantizers, "
-                        f"biases: Some(&adapt.{f}.biases), ..{tag} }}; layer.forward({{x0}}, {{y}})")
-
-            calibrate_chunks = adapt_variant(calibrate_call)
-            adapted_chunks = adapt_variant(adapted_call)
-        if train is not None:
-            trn = _train_parts(layers, train, decls, decl_start, chunks, shapes, plan, train_value_type)
-            decls, chunks = trn["decls"], trn["chunks"]
-        if weights_blob:
-            blob = _blob_parts(layers, decls, decl_start, chunks, palette_bits, palette_per_channel)
-            decls, chunks = blob["decls"], blob["chunks"]
-            # The grids are the bound blob's, as in tinymind (C++)'s blob
-            # model.hpp, which has no kModelLayerOutputScale / ZeroPoint either.
-            drop = ("/// Scale of each layer's output grid.", "/// Zero point of each layer's output grid.")
-            kept_lines = []
-            for line in plan_lines:
-                if kept_lines and kept_lines[-1] in drop:
-                    kept_lines.pop()
-                    continue
-                kept_lines.append(line)
-            plan_lines = [re.sub(r"^pub const WEIGHT_BYTES: usize = \d+;",
-                                 f"pub const WEIGHT_BYTES: usize = {blob['weight_bytes']};", line)
-                          for line in kept_lines]
-
-    in_shape, shape = shapes[-1], shapes[n - 1]
-    first = layers[0]
-    in_scale, in_zp = ((first.input_scale, first.input_zp) if first.sources[0] < 0
-                       else (first.input_b_scale, first.input_b_zp))
-    if wide and native:
-        in_zp = 0
-        if layers[-1].op_type != "Softmax":
-            out_zp = 0
-    elif wide:
-        in_scale, in_zp = cg.int16_grid(in_scale, in_zp).scale, 0
-        if layers[-1].op_type != "Softmax":
-            out_scale, out_zp = cg.int16_grid(out_scale, out_zp).scale, 0
-    recon = None
-    if reconstruction:
-        recon = _reconstruction_parameters(layers, in_shape, shape, (in_scale, in_zp, out_scale, out_zp),
-                                           detection is not None, streaming or weights_blob)
-    if source == "tflite":
-        lines = [f"//! `{name}`: generated by tinymind-rs tools/import_tflite/tinymind_import_tflite.py",
-                 f"//! from {'a 16x8' if native else 'an int8'} TensorFlow Lite model. Do not edit; regenerate "
-                 "from the model",
-                 "//! instead."]
-    else:
-        lines = [f"//! `{name}`: generated by tinymind-rs tools/import_onnx/tinymind_import_onnx.py",
-                 "//! from an int8 ONNX model quantized by ONNX Runtime. Do not edit; regenerate",
-                 "//! from the model instead."]
-    if model_note:
-        lines += [f"//! {line}".rstrip() for line in model_note.splitlines()]
-    adds = "add_deltas, " if train is not None and any("add_deltas(" in x for x in trn["backward"]) else ""
-    lines += ["//!",
-              *([f"//! Integer-only and `no_std`, with every trained value in a weight blob that",
-                 "//! `bind_weights` checks and binds into `Params`: int8 input on the grid",
-                 "//! `Params::input_scale` / `input_zero_point`, int8 output on `output_scale` /",
-                 "//! `output_zero_point` (real value = `scale * (q - zero_point)`). Feature maps are NHWC"]
-                if weights_blob else
-                [f"//! Integer-only and `no_std`: {'int16' if wide else 'int8'} input in the `INPUT` grid, "
-                 f"{'int16' if wide else 'int8'} output in the",
-                 "//! `OUTPUT` grid (real value = `SCALE * (q - ZERO_POINT)`). Feature maps are NHWC"]),
-              *(["//! without the batch axis, `[row][column][channel]`, as the TFLite model",
-                 "//! stores them."] if source == "tflite" else
-                ["//! without the batch axis, `[row][column][channel]`: the transpose of the NCHW",
-                 "//! tensor the ONNX model takes."]),
-              "",
-              "// Not every program uses every constant.",
-              "#![allow(dead_code)]",
-              *(["// The arena views (`as_chunks`) need Rust 1.88, whatever MSRV the crate",
-                 "// including this module declares.",
-                 "#![allow(clippy::incompatible_msrv)]"] if arena else []),
-              "",
-              "use tinymind::int16x8::*;" if wide else "use tinymind::int8::*;",
-              *([f"use tinymind::int8::train::{{QTrainScales, {adds}mask_clamped_deltas}};"]
-                + (["use tinymind::QValueRoundUp;"] if _codegen().train_format(train_value_type) is not None
-                   else [])
-                if train is not None else []),
-              *(["use tinymind::int8::weight_blob::{self, WeightBlobError, WeightBlobHeader};"]
-                if weights_blob else []),
-              *(["use tinymind::int8::detection::{",
-                 "    QDetectionParams, QDetectionPostProcess, QDetectionScratch, QDetections,",
-                 "};"] if detection is not None else []),
-              ""]
-    if stream is not None:
-        lines.append(f"/// One input frame: {stream.frame_size[-1]} values ({'a row' if stream.time_axis == 'H' else 'a column'}"
-                     " of the whole-window model's input, NHWC).")
-        lines.append(f"pub const FRAME_SIZE: usize = {stream.frame_size[-1]};")
-        lines.append(f"/// One input frame, the values `step` takes.\npub type Frame = [{act}; FRAME_SIZE];")
-    elif in_shape[0] == "map":
-        lines.append(f"/// The input: {_shape_text(in_shape)} (height x width x channels, NHWC).")
-    else:
-        lines.append("/// The input vector.")
-    if stream is None:
-        lines.append(f"pub type Input = {_rust_type(in_shape[1:], act)};")
-    if uncertainty and detection is not None:
-        # tinymind (C++)'s emit_model_header's check.
-        raise ValueError(f"{layers[-1].name}: uncertainty= needs an output of at least two class scores, "
-                         f"not a {layers[-1].op_type}")
-    if detection is not None:
-        nb, mx, _, _ = detection
-        lines += [f"/// The output: at most {mx} detections (boxes in the anchors' normalized",
-                  "/// coordinates, classes, scores), as TFLite_Detection_PostProcess writes them.",
-                  f"pub type Output = QDetections<{mx}>;",
-                  "/// Most detections `forward` reports.",
-                  f"pub const MAX_DETECTIONS: usize = {mx};",
-                  "/// The detection step's scratch, which the caller passes to `forward`. The",
-                  "/// model.hpp tinymind (C++)'s generator writes places it in the arena instead,",
-                  "/// which safe Rust cannot do.",
-                  f"pub type DetectionScratch = QDetectionScratch<{nb}, {mx}>;"]
-    else:
-        lines.append("/// The output vector." if shape[0] == "vec" else
-                     f"/// The output: {_shape_text(shape)} (NHWC).")
-        lines.append(f"pub type Output = {_rust_type(shape[1:], act)};")
-        if fomo is not None:
-            # tinymind (C++)'s ModelFomoDecoder, with the work space its
-            # decode takes.
-            gh, gw = fomo_grid
-            lines += [f"/// Centroid detection from the output (`QFomoDecoder`): a {gh} x {gw} grid of "
-                      f"{shape[3]} class scores",
-                      f"/// per cell, class 0 the background; at most {fomo} detections, strongest first.",
-                      f"pub type FomoDecoder = QFomoDecoder<{gh}, {gw}, {shape[3]}, {fomo}>;",
-                      "/// The work space `FomoDecoder::decode` takes.",
-                      f"pub type FomoWorkspace = QFomoWorkspace<{gh}, {gw}>;"]
-        if uncertainty:
-            lines += _uncertainty_lines(layers[-1], shape, wide)
-        if recon is not None:
-            lines += _reconstruction_lines(recon, in_shape, shape, wide)
-    softmax_note = (" The last layer is a softmax: its output is on TFLite's\n/// probability grid, "
-                    "1/256, not on the 1/255 grid ONNX Runtime gives it."
-                    if layers[-1].op_type == "Softmax" and source == "onnx" else "")
-    if not weights_blob:
-        lines += [f"/// Scale of the input tensor.\npub const INPUT_SCALE: f32 = {_f32_literal(in_scale)};",
-                  f"/// Zero point of the input tensor.\npub const INPUT_ZERO_POINT: {act} = {in_zp};"]
-        if detection is None:
-            lines += [f"/// Scale of the output tensor.{softmax_note}\npub const OUTPUT_SCALE: f32 = "
-                      f"{_f32_literal(out_scale)};",
-                      f"/// Zero point of the output tensor.\npub const OUTPUT_ZERO_POINT: {act} = {out_zp};"]
-        lines.append("")
-    if arena:
-        lines += plan_lines
-    if stream is not None:
-        lines += [f"/// Frames the whole-window model's input spans (time along {stream.time_axis}).",
-                  f"pub const WINDOW_FRAMES: usize = {stream.frames[-1]};",
-                  "/// Input frames the newest output depends on: `step`'s output is the whole-window",
-                  "/// model's from this many frames after `reset` on.",
-                  f"pub const RECEPTIVE_FRAMES: usize = {stream.receptive_frames};",
-                  "/// Bytes of state `step` keeps between calls: the last frames of every tensor a",
-                  "/// layer reads several frames of, at these offsets:"]
-        for j in sorted(stream.history):
-            nmj = "input" if j < 0 else sanitize(layers[j].name)
-            lines.append(f"///   {stream.state_offset[j]}: {stream.history[j]} frames x {stream.frame_size[j]} "
-                         f"values of {nmj}")
-        lines += [f"pub const STATE_BYTES: usize = {stream.state_size};",
-                  "/// The state `step` keeps; `reset` it before the first frame.",
-                  f"pub type State = [{act}; STATE_BYTES];",
-                  ""]
-    elif arena:
-        input_last = max(i for i, l in enumerate(layers) if -1 in l.sources)
-        lines += ["/// The last layer that reads the input: `forward_layer` needs the input until it has",
-                  "/// run.",
-                  f"pub const INPUT_LAST_READER: usize = {input_last};",
-                  ""]
-        if stage:
-            lines += [f"/// Layers 0 to {stage - 1} run as one row-streamed stage: their outputs before the last",
-                      "/// live in windows of a few rows and never exist in full.",
-                      f"pub const ROW_STREAM_LAYERS: usize = {stage};",
-                      ""]
-    lines += decls
-    if stateful:
-        lines += ["/// What the model keeps between calls, as TFLite Micro keeps its variable tensors",
-                  "/// between `Invoke()` calls: each SVDF layer's history of its last values per filter,",
-                  "/// oldest first. Owned by the caller; [`reset`] it before the first frame, and again",
-                  "/// to start a new stream.",
-                  "#[derive(Clone, Debug, PartialEq, Eq)]",
-                  "pub struct State {"]
-        for field, tag, ty, _ in stateful:
-            lines += [f"    /// `{field}`'s history, `[filter][m]`.", f"    pub {field}: {ty},"]
-        lines += ["}", "",
-                  "impl State {",
-                  "    /// A state of zeros; [`reset`] gives the one TFLite Micro starts from.",
-                  "    pub const fn new() -> Self {",
-                  "        Self {"]
-        lines += [f"            {field}: {zeros}," for field, _, _, zeros in stateful]
-        lines += ["        }", "    }", "}", "",
-                  "impl Default for State {",
-                  "    fn default() -> Self {",
-                  "        Self::new()",
-                  "    }",
-                  "}", ""]
-        rp = "params: &Params<'_>, " if weights_blob else ""
-        lines += ["/// Write TFLite Micro's initial state (each SVDF history at its zero point for an",
-                  "/// int8 state, 0 for an int16 one).",
-                  f"pub fn reset({rp}state: &mut State) {{"]
-        for field, tag, _, _ in stateful:
-            layer_ref = f"params.{tag.lower()}()" if weights_blob else tag
-            lines.append(f"    {layer_ref}.reset(&mut state.{field});")
-        lines += ["}", ""]
-    if weights_blob:
-        lines += blob["params"]
-    if train is not None:
-        lines += trn["scales"] + trn["lines"]
-    if "mean" in uses_mean:
-        lines += MEAN16_FN if native else MEAN_FN
-    if "mean_wide" in uses_mean:
-        lines += MEAN16_WIDE_FN if native else MEAN_WIDE_FN
-    if softmax_cells_fn is not None:
-        lines += softmax_cells_fn.split("\n")
-    if arena:
-        lines += ARENA_VIEWS
-        if any("try_view" in c for chunk in chunks for c in chunk):
-            lines += BAND_VIEWS
-        if stage:
-            lines += ROW_WINDOW
-        if detection is not None:
-            lines += ["/// The `[[T; C]; R]` stored at the start of `s` (a detection head: a row per",
-                      "/// anchor).",
-                      "fn view2<T, const R: usize, const C: usize>(s: &[T]) -> &[[T; C]; R] {",
-                      "    let (rows, _) = s.as_chunks::<C>();",
-                      "    rows.first_chunk::<R>().expect(\"the arena plan gives every head its size\")",
-                      "}",
-                      ""]
-        lines += [f"/// Called around every layer of `{'step' if stream is not None else 'forward'}_with_hook`: "
-                  "`before(layer)` before layer",
-                  "/// `layer` (an index into `LAYER_NAMES`), `after(layer, output)` after it, with its",
-                  *(["/// output (`LAYER_OUTPUT_SIZES[layer]` values on that layer's grid, which the bound",
-                     "/// blob sets). Use it to time layers or to trace activations."] if weights_blob else
-                    ["/// output (`LAYER_OUTPUT_SIZES[layer]` values on the grid `LAYER_OUTPUT_SCALES[layer]`",
-                     "/// / `LAYER_OUTPUT_ZERO_POINTS[layer]`). Use it to time layers or to trace",
-                     "/// activations."]),
-                  "pub trait Hook {",
-                  "    /// Before layer `layer`.",
-                  "    fn before(&mut self, _layer: usize) {}",
-                  "    /// After layer `layer`, with its output.",
-                  f"    fn after(&mut self, _layer: usize, _output: &[{act}]) {{}}",
-                  "}",
-                  "/// The hook that does nothing (it compiles away).",
-                  "pub struct NoHook;",
-                  "impl Hook for NoHook {}",
-                  ""]
-
-        def indent(code, pad):
-            return [pad + c if c else c for c in code]
-
-        hooked = []
-        for i in range(n):
-            hooked.append(f"    hook.before({i});")
-            hooked += indent(chunks[i], "    ")
-            hooked.append(f"    hook.after({i}, {out_slices[i]});")
-        out_zeros = _zeros(shapes[n - 1][1:], act)
-        params_ty = "Params<'_>" if weights_blob else "Trainable"
-        sp = "state: &mut State, " if stateful else ""
-        sa = "state, " if stateful else ""
-        if stream is None and (weights_blob or train is not None):
-            lines += (["/// Run the network with the bound `params` on an input on their input grid, with",
-                       "/// every intermediate activation in `arena` (its contents need not be kept between",
-                       "/// calls)."] if weights_blob else
-                      ["/// Run the network with the trained values in `params` on an input in the `INPUT`",
-                       "/// grid, with every intermediate activation in `arena` (`backward` reads it after",
-                       "/// this call; otherwise its contents need not be kept between calls)."]) + [
-                      f"pub fn forward(params: &{params_ty}, input: &Input, {sp}arena: &mut Arena) -> Output {{",
-                      f"    forward_with_hook(params, input, {sa}arena, &mut NoHook)",
-                      "}",
-                      "",
-                      "/// [`forward`], calling `hook` around every layer.",
-                      "pub fn forward_with_hook<H: Hook>(",
-                      f"    params: &{params_ty},",
-                      "    input: &Input,",
-                      *(["    state: &mut State,"] if stateful else []),
-                      "    arena: &mut Arena,",
-                      "    hook: &mut H,",
-                      ") -> Output {",
-                      f"    let mut out = {out_zeros};",
-                      "    let output = &mut out;"] + hooked + ["    out", "}", ""]
-            lines += ["/// Run one layer of [`forward`]: calling it for layer 0, 1, ..., `LAYER_NAMES.len() - 1`",
-                      "/// in turn computes what `forward` does, the last layer writing `output`, so the",
-                      "/// work can be spread across ticks or between other tasks. `arena` must be left",
-                      "/// alone between the calls, and `input` must stay the same until layer",
-                      "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.",
-                      "pub fn forward_layer(",
-                      "    layer: usize,",
-                      f"    params: &{params_ty},",
-                      "    input: &Input,",
-                      *(["    state: &mut State,"] if stateful else []),
-                      "    arena: &mut Arena,",
-                      "    output: &mut Output,",
-                      ") {",
-                      "    match layer {"]
-            for i in range(n):
-                lines += [f"        {i} => {{"] + indent(chunks[i], "            ") + ["        }"]
-            lines += ["        _ => {}", "    }", "}"]
-            if train is not None:
-                lines += [""] + trn["backward"]
-        elif stream is None and detection is not None:
-            lines += ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
-                      "/// activation in `arena` and the detection step's working state in `scratch`",
-                      "/// (neither's contents need be kept between calls).",
-                      "pub fn forward(input: &Input, arena: &mut Arena, scratch: &mut DetectionScratch) -> Output {",
-                      "    forward_with_hook(input, arena, scratch, &mut NoHook)",
-                      "}",
-                      "",
-                      "/// [`forward`], calling `hook` around every layer (the detection step, the last,",
-                      "/// reports no output).",
-                      "pub fn forward_with_hook<H: Hook>(",
-                      "    input: &Input,",
-                      "    arena: &mut Arena,",
-                      "    scratch: &mut DetectionScratch,",
-                      "    hook: &mut H,",
-                      ") -> Output {",
-                      "    let mut out = QDetections::default();",
-                      "    let output = &mut out;"] + hooked + ["    out", "}", ""]
-            lines += ["/// Run one layer of [`forward`]: calling it for layer 0, 1, ..., `LAYER_NAMES.len() - 1`",
-                      "/// in turn computes what `forward` does, the last layer writing `output`, so the",
-                      "/// work can be spread across ticks or between other tasks. `arena` must be left",
-                      "/// alone between the calls, and `input` must stay the same until layer",
-                      "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.",
-                      "pub fn forward_layer(",
-                      "    layer: usize,",
-                      "    input: &Input,",
-                      "    arena: &mut Arena,",
-                      "    scratch: &mut DetectionScratch,",
-                      "    output: &mut Output,",
-                      ") {",
-                      "    match layer {"]
-            for i in range(n):
-                lines += [f"        {i} => {{"] + indent(chunks[i], "            ") + ["        }"]
-            lines += ["        _ => {}", "    }", "}"]
-        elif stream is None:
-            lines += ["/// Run the network on an input in the `INPUT` grid, with every intermediate",
-                      "/// activation in `arena` (its contents need not be kept between calls)"
-                      + ("." if not stateful else ";"),
-                      *(["/// `state` carries each SVDF's history from one call (one frame) to the next."]
-                        if stateful else []),
-                      f"pub fn forward(input: &Input, {sp}arena: &mut Arena) -> Output {{",
-                      f"    forward_with_hook(input, {sa}arena, &mut NoHook)",
-                      "}",
-                      "",
-                      "/// [`forward`], calling `hook` around every layer.",
-                      f"pub fn forward_with_hook<H: Hook>(input: &Input, {sp}arena: &mut Arena, hook: &mut H) -> Output {{",
-                      f"    let mut out = {out_zeros};",
-                      "    let output = &mut out;"] + hooked + ["    out", "}", ""]
-            lines += ["/// Run one layer of [`forward`]: calling it for layer 0, 1, ..., `LAYER_NAMES.len() - 1`",
-                      "/// in turn computes what `forward` does, the last layer writing `output`, so the",
-                      "/// work can be spread across ticks or between other tasks. `arena` must be left",
-                      "/// alone between the calls, and `input` must stay the same until layer",
-                      "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.",
-                      f"pub fn forward_layer(layer: usize, input: &Input, {sp}arena: &mut Arena, output: &mut Output) {{",
-                      "    match layer {"]
-            for i in range(n):
-                lines += [f"        {i} => {{"] + indent(chunks[i], "            ") + ["        }"]
-            lines += ["        _ => {}", "    }", "}"]
-            if adapted:
-                lines += _adaptation_lines(layers, adapted, adapt_info, shapes, adapt_pixel_step, out_zeros,
-                                           [c for i in range(n) for c in indent(calibrate_chunks[i], "    ")],
-                                           [c for i in range(n) for c in indent(adapted_chunks[i], "    ")])
-        else:
-            in_hist = -1 in stream.history
-            reset = []
-            for j in sorted(stream.history):
-                zp = in_zp if j < 0 else layers[j].output_zp
-                a = stream.state_offset[j]
-                reset.append(f"    state[{a}..{a + stream.history[j] * stream.frame_size[j]}].fill({zp});")
-            lines += ["/// Clear the state: every history frame becomes the real value 0 (its tensor's",
-                      "/// zero point). Call it before the first `step`.",
-                      "pub fn reset(state: &mut State) {"] + reset + ["}", ""]
-            first = []
-            if in_hist:
-                k, f, off = stream.history[-1], stream.frame_size[-1], stream.state_offset[-1]
-                first = ["    // Slide the input history one frame back and append the new frame.",
-                         f"    state.copy_within({off + f}..{off + k * f}, {off});",
-                         f"    state[{off + (k - 1) * f}..{off + k * f}].copy_from_slice(frame);"]
-            lines += ["/// Feed one input frame (in the `INPUT` grid) and compute the output for the window",
-                      "/// of `RECEPTIVE_FRAMES` frames that ends with it: the whole-window model's output for",
-                      "/// that window, bit for bit, from the `RECEPTIVE_FRAMES`-th frame after [`reset`] on.",
-                      "/// `state` carries the history between calls; `arena` is scratch.",
-                      "pub fn step(frame: &Frame, state: &mut State, arena: &mut Arena) -> Output {",
-                      "    step_with_hook(frame, state, arena, &mut NoHook)",
-                      "}",
-                      "",
-                      "/// [`step`], calling `hook` around every layer.",
-                      "pub fn step_with_hook<H: Hook>(frame: &Frame, state: &mut State, arena: &mut Arena, "
-                      "hook: &mut H) -> Output {"] + first + [
-                      f"    let mut out = {out_zeros};",
-                      "    let output = &mut out;"] + hooked + ["    out", "}"]
-    else:
-        lines += [f"/// Run the network on an {'int16' if wide else 'int8'} input in the `INPUT` grid.",
-                  "pub fn forward(input: &Input) -> Output {"] + body + ["}"]
-    if stage:
-        # The C++ generator's notes on a row-streamed stage, on the hook and
-        # on forward_layer.
-        out_lines = []
-        for line in lines:
-            if line == "pub trait Hook {":
-                out_lines += [f"/// Layers 0 to {stage - 1} run as one row-streamed stage, inside layer 0's block;",
-                              f"/// the outputs of layers 0 to {stage - 2} never exist in full, so `after` gets an",
-                              "/// empty slice for them."]
-            out_lines.append(line)
-            if line == "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.":
-                out_lines += [f"/// Layer 0 runs layers 0 to {stage - 1}, the row-streamed stage, and layers 1 to",
-                              f"/// {stage - 1} do nothing."]
-        lines = out_lines
-    with open(path, "w") as f:
-        f.write("\n".join(lines) + "\n")
-    rustfmt = shutil.which("rustfmt")
-    if rustfmt:
-        subprocess.run([rustfmt, "--edition", "2024", path], check=True)
-    else:
-        print("tinymind_import_onnx: rustfmt not found; the module is valid but unformatted",
-              file=sys.stderr)
-    # What tinymind (C++)'s emit_model_header returns that a caller reads:
-    # the arena plan, the row-streamed stage and the reconstruction error's
-    # parameters.
-    return types.SimpleNamespace(
-        plan=plan if arena else None, row_stream=stage, reconstruction=recon,
-        row_windows={j: _codegen().row_stream_window_rows(layers[j + 1]) for j in range(stage - 1)})
+    return _ModuleWriter(path, name, layers, model_note, int4_dense, int4_conv, activation_bits, arena, source, streaming, palette_bits, palette_per_channel, weights_blob, trainable, train_value_type, adapt, adapt_pixel_step, overlap, overlap_band_rows, lut_palettes, fomo, uncertainty, row_stream, reconstruction).write()
 
 
 def import_onnx_model(model_path: str, output_path: str, name: str,
