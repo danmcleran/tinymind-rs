@@ -99,7 +99,7 @@ All of them, by what they do:
 
 ## Status
 
-tinymind-rs is a partial port of tinymind (C++). It is on [crates.io](https://crates.io/crates/tinymind); the API is not stable yet: before 1.0, a minor version may break it. It needs Rust 1.85 or later, and a few examples and the modules that the ONNX and TensorFlow Lite importers write need 1.88.
+tinymind-rs is a partial port of tinymind (C++). It is on [crates.io](https://crates.io/crates/tinymind); the API is not stable yet: before 1.0, a minor version may break it, a patch version will not. It needs Rust 1.85 or later, and a few examples and the modules that the ONNX and TensorFlow Lite importers write need 1.88.
 
 | Area | What it covers |
 |---|---|

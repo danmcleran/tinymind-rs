@@ -156,8 +156,16 @@ cover, what they found and what they do not say:
 ## Status
 
 tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit
-for bit against it. The API is not stable yet: before 1.0, a minor version may break it. The
-[changelog](https://github.com/danmcleran/tinymind-rs/blob/master/CHANGELOG.md) marks every such change as **Breaking** and says what to do.
+for bit against it.
+
+- **The API is not stable yet.** Before 1.0, a new minor version (0.8 to 0.9) may break
+  code that uses the crate. A patch version (0.9.0 to 0.9.1) will not. The
+  [changelog](https://github.com/danmcleran/tinymind-rs/blob/master/CHANGELOG.md) marks
+  every such change as **Breaking** and says what to do.
+- **Much of the code is written with an AI assistant, Claude,** under the maintainer's
+  direction. That is one reason for checks that do not trust the author:
+  [comparison with the C++](#how-equivalence-is-proven), fuzzing and
+  [proofs](#proved-with-rattle).
 
 | Area | What it covers |
 |---|---|
