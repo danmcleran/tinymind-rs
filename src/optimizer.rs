@@ -119,7 +119,7 @@ impl Default for Adam<crate::Q8_8> {
 /// That epsilon is not the textbook 1e-8. Squares of small gradients round to zero in fixed
 /// point, and an epsilon of one LSB then lets a step grow far beyond the learning rate: `Q16_16`
 /// networks learned little or nothing with it. In Q8.8, which has too few fractional bits for the
-/// squares, no epsilon that was tried helped: use [`Sgd`](crate::Sgd) there.
+/// squares, no epsilon that was tried helped: use [`Sgd`] there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RmsProp<V> {
     /// Decay of the running mean of squared gradients.
