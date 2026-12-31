@@ -3423,7 +3423,10 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
         params += [f"/// `[[{et}; B]; A]` decoded from byte `at` of the payload (C++ `readInt{et[1:]}s`).",
                    f"fn blob_{et}_array2<const A: usize, const B: usize>(p: &[i8], at: usize) -> Option<[[{et}; B]; A]> {{",
                    f"    let mut out = [[0; B]; A];",
-                   f"    weight_blob::read_{et}s(p, at, out.as_flattened_mut()).then_some(out)",
+                   f"    for (i, row) in out.iter_mut().enumerate() {{",
+                   f"        *row = weight_blob::{et}_array(p, at + i * B * size_of::<{et}>())?;",
+                   f"    }}",
+                   f"    Some(out)",
                    "}", ""]
     weight_bytes = sum(bl.weight_bytes for bl in blob_layers)
     return dict(decls=kept, chunks=new_chunks, params=params + BLOB_VIEWS, weight_bytes=weight_bytes,
