@@ -20,8 +20,8 @@
 //! Training goes one step back in time, as in the C++ (truncated back-propagation
 //! through time). The network learns to use what its state already carries, but no step
 //! is trained to store something that only a later step needs. A task like "repeat the
-//! previous input" is therefore learned poorly, unless the current target also depends on
-//! that input.
+//! previous input" is therefore learned poorly, unless the target of the step that reads
+//! an input also depends on it.
 //!
 //! To train a network on its own predictions,
 //! [`ScheduledSampling`](crate::training::ScheduledSampling) picks each step's input.
@@ -82,9 +82,11 @@
 //!
 //! # Value types and options
 //!
-//! The value type is any [`Scalar`] that has [`Tanh`] and [`Sigmoid`]: `Q16_16`, `Q8_8`,
-//! their round-up forms ([`QValueRoundUp`](crate::QValueRoundUp)), and `f32` and `f64`
-//! with the `std` or `libm` feature.
+//! For [`LstmNetwork`] and [`GruNetwork`] the value type is any [`Scalar`] that has
+//! [`Tanh`] and [`Sigmoid`]: `Q16_16` and `Q8_8`, plain or in
+//! [`Saturating`](crate::Saturating), their round-up forms
+//! ([`QValueRoundUp`](crate::QValueRoundUp)), and `f32` and `f64` with the `std` or `libm`
+//! feature. The Elman networks need only the activations that you give them.
 //!
 //! The three trainable networks use SGD with momentum by default. Adam or RMSprop
 //! ([`crate::optimizer`]), gradient clipping, and L2 weight decay and a learning-rate

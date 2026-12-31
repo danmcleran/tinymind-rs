@@ -5,7 +5,7 @@
 //! | Activation | Value types |
 //! |---|---|
 //! | [`Relu`], [`Linear`] | Every type. In Q1.15 and Q1.31, which have no 1.0, their derivatives do not compile |
-//! | [`Tanh`], [`Sigmoid`] | `Q16_16` and `Q8_8`, their round-up forms [`QValueRoundUp<i32, 16>`] and [`QValueRoundUp<i16, 8>`], and all of these in [`Saturating`], through lookup tables; `f32` and `f64` with the `std` or `libm` feature |
+//! | [`Tanh`], [`Sigmoid`] | `Q16_16` and `Q8_8`, plain or in [`Saturating`], and their round-up forms [`QValueRoundUp<i32, 16>`] and [`QValueRoundUp<i16, 8>`], through lookup tables; `f32` and `f64` with the `std` or `libm` feature |
 //!
 //! Asking for [`Tanh`] or [`Sigmoid`] on another format is a compile error.
 //!

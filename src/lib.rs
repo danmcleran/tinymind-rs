@@ -15,7 +15,7 @@
 //! | Train a deeper one, with up to seven hidden layers | [`NeuralNetwork`] |
 //! | Learn from sequences | [`recurrent::LstmNetwork`], [`recurrent::GruNetwork`] or [`recurrent::ElmanNetwork`] |
 //! | Only run a trained network | [`InferencePerceptron`], [`InferenceNetwork`] or [`recurrent::InferenceElman`]: the weights alone |
-//! | Run a model from PyTorch, ONNX or TensorFlow Lite | [`int8`] or [`int16x8`], with the [importers](https://danmcleran.github.io/tinymind-rs/int8), which write the Rust code |
+//! | Run a model from PyTorch, ONNX or TensorFlow Lite | [`int8`], or [`int16x8`] from ONNX and TensorFlow Lite, with the [importers](https://danmcleran.github.io/tinymind-rs/int8), which write the Rust code |
 //! | Run a scikit-learn, XGBoost or LightGBM tree model | [`tree`], with its [importer](https://danmcleran.github.io/tinymind-rs/trees) |
 //! | Adapt a shipped model on the device | [`head`], [`int8::train`] or [`int8::QTtaAdapter`] |
 //! | Learn by trial and error | [`qlearn`] |
@@ -32,7 +32,7 @@
 //! | [`recurrent`] | LSTM, GRU and Elman networks |
 //! | [`optimizer`] | [`Sgd`] with momentum, [`Adam`] and [`RmsProp`] |
 //! | [`training`] | Weight decay, a learning-rate schedule, early stopping and scheduled sampling |
-//! | [`head`] | Fine-tuning only the last layer, from a few labelled samples |
+//! | [`head`] | A trainable last layer, or a nearest-class-mean classifier, on top of a frozen model |
 //! | [`qlearn`] | Q-learning, with a table or a deep Q-network |
 //! | [`tree`] | Decision trees and gradient-boosted ensembles |
 //! | [`int8`] | Int8 layers as TensorFlow Lite quantizes them, from dense and convolution to attention, with audio and sensor features, anomaly scores, on-device training and more; its page has a [list](int8#find-a-layer) |

@@ -28,7 +28,7 @@
 //! | Activations | [`qrelu`], [`qrelu6`], [`QPRelu`], [`QSoftmax`], and any other through a table with [`apply_lut`] |
 //! | [Smaller weights](#int4-weights) | Int4: [`QDenseInt4`], [`QConv2DInt4`], [`QDepthwiseConv2DInt4`]; [palettized](#palettized-weights): [`QDensePalettized`], [`QConv2DPalettized`], [`QDepthwiseConv2DPalettized`] |
 //! | [Elementwise operations](#elementwise-operators-of-tensorflow-lite) | [`QAdd`], [`QSub`], [`QMul`] and their `Broadcast` forms, [`QMinMaxBroadcast`], [`QReduceMax`], [`QArgMax`] |
-//! | [Shape and layout](#layout-operators-of-tensorflow-lite) | [`QPad2D`], [`QConcat`], [`QConcatSlice`], [`QSlice`], [`QTranspose`], [`QResizeNearest2D`], [`QResizeBilinear2D`], [`QBatchMatMul`] |
+//! | [Shape and layout](#layout-operators-of-tensorflow-lite) | [`QPad2D`], [`QConcat`], [`QConcatSlice`], [`QConcatSliceRequantized`], [`QSlice`], [`QTranspose`], [`QResizeNearest2D`], [`QResizeBilinear2D`], [`QBatchMatMul`] |
 //! | Normalization | [`QBatchNorm1D`], [`QBatchNorm2D`], [`QLayerNorm1D`] |
 //! | [Sequences](#recurrent-cells) | [`QLstmCell`], [`QGruCell`]; TensorFlow Lite's [`QLstmSequence`] and [`QSvdf`]; state space: [`QStateSpace1D`], [`QSelectiveStateSpace1D`] |
 //! | [Attention](#self-attention) | [`QAttention1D`], [`QAttentionSoftmax1D`], [`QMultiHeadLinearAttention1D`], [`QCausalAttention1D`], [`QCausalAttentionSoftmax1D`], [`QCrossAttention1D`], [`QCrossAttentionSoftmax1D`]; [`QEmbedding`], [`QPositionalEncoding1D`] |
@@ -36,7 +36,8 @@
 //! | [Anomaly scores](#log-mel-and-sensor-features-and-anomaly-scores) | [`QKMeansAnomaly`], [`QDiagGaussianAnomaly`], [`QGaussianAnomaly`], [`QReconstructionError`] |
 //! | Finding objects | [`detection`] (SSD boxes), [`QFomoDecoder`] (centroids) |
 //! | Knowing when to abstain | [`uncertainty`] |
-//! | Learning on the device | [`train`], [`QTtaAdapter`] |
+//! | Learning on the device | [`train`], [`QTtaAdapter`], [`QKMeansAnomalyTrainer`] |
+//! | [Mixing with the Q formats](#batch-normalization-and-the-q-format-bridges) | [`bridge`] |
 //! | Replacing a model's weights | [`weight_blob`] |
 //!
 //! The README's [table](https://github.com/danmcleran/tinymind-rs#what-is-ported)
@@ -70,7 +71,9 @@
 //!
 //! [`QConv2DGeneral`] adds dilation, groups and depthwise convolutions with a depth
 //! multiplier. [`QConvTranspose2D`] is the transposed (upsampling) convolution. Both
-//! run one plain dot product per tap, so prefer the other layers where they fit.
+//! run one plain dot product per tap, so prefer the other layers where they fit. With
+//! dilation, the kernel's extent `DH * (KH - 1) + 1` takes the place of `KH` in the size
+//! above. A transposed convolution's output size is yours to choose.
 //!
 //! On cores with the DSP extension (Cortex-M4, M7 and M33), LLVM can turn pairs of
 //! products into one `SMLAD` instruction, from this plain Rust. A convolution over
@@ -189,7 +192,7 @@
 //!
 //! # Uncertainty gating
 //!
-//! [`uncertainty`] decides from a classifier's own output whether to act on a
+//! [`uncertainty`] decides from an int8 or int16 classifier's own output whether to act on a
 //! prediction or to abstain:
 //!
 //! - **scores** of a single frame ([`uncertainty::margin_uncertainty`],
@@ -239,7 +242,7 @@
 //! | From | What to do |
 //! |---|---|
 //! | PyTorch `nn.LSTM` | The gates have the same order (i, f, g, o). Add the two bias vectors, `bias_ih` and `bias_hh`, before quantizing them |
-//! | Keras GRU with `reset_after=False` | The same function. Reorder the gates, which Keras stores as update, reset, new |
+//! | Keras GRU with `reset_after=False` | The same function. Reorder the gates, which Keras stores as update, reset, new, into reset, update, new |
 //! | PyTorch `nn.GRU`, or Keras' default GRU | Not possible: they apply the reset gate after the recurrent multiply, which is a different function |
 //!
 //! # TensorFlow Lite sequence layers
@@ -314,7 +317,8 @@
 //!
 //! - **Causal layers:** `forward` over a sequence equals `step` token by token from a
 //!   reset state.
-//! - **Cross-attention:** `prefill` projects the memory once, then `query` attends one
+//! - **Cross-attention:** `prefill` projects the memory once, into a `K^T V` matrix or a
+//!   [`QSoftmaxKvCache`] of `ENC` rows, then `query` attends one
 //!   decoder token at a time; `forward` does both. The memory has its own input zero
 //!   point.
 //! - **Softmax:** it reads a 256-entry table from `calibration::build_softmax_exp_lut`,
@@ -369,7 +373,7 @@
 //! Features of a frame of 16-bit samples:
 //!
 //! - [`QLogMelSpectrogram`]: natural-log mel energies (torchaudio's `MelSpectrogram`
-//!   followed by a log). It scales each frame so that even a quiet one reaches the
+//!   followed by a log), after pre-emphasis and a window. It scales each frame so that even a quiet one reaches the
 //!   FFT at full scale. `calibration` builds the window, the filters and the DCT.
 //! - [`QMfcc`]: turns those bands into MFCCs.
 //! - [`QBandEnergies`]: log energies in any bands of FFT bins ([`bands_from_edges`]),
@@ -381,8 +385,8 @@
 //! Scores of how unusual an int8 feature vector is, such as log-mel bands, a network's
 //! embedding or sensor readings:
 //!
-//! - [`QKMeansAnomaly`]: the distance to the nearest of `K` centroids, in units of that
-//!   cluster's radius. [`QKMeansAnomalyTrainer`] learns the centroids, the feature
+//! - [`QKMeansAnomaly`]: the squared distance to the nearest of `K` centroids, in units of
+//!   that cluster's mean squared radius. [`QKMeansAnomalyTrainer`] learns the centroids, the feature
 //!   weights and the radii on the device, one normal sample at a time, with no float
 //!   and no stored data.
 //! - [`QDiagGaussianAnomaly`]: the negative log-likelihood under a diagonal Gaussian

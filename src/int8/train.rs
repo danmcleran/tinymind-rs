@@ -78,7 +78,8 @@
 //! |---|---|
 //! | [`QDense`], [`QDensePerChannel`] | Input deltas, weights and biases |
 //! | [`QPointwiseConv2D`], [`QPointwiseConv2DPerChannel`] | The same |
-//! | [`QConv2D`], [`QConv2DPerChannel`], [`QDepthwiseConv2D`] | The same. A 1x1 kernel gives the pointwise layer's results |
+//! | [`QConv2D`], [`QConv2DPerChannel`] | The same. A 1x1 kernel gives the pointwise layer's results |
+//! | [`QDepthwiseConv2D`] | The same |
 //! | [`QMaxPool2D`] | Passes a delta to the window's first input equal to the maximum |
 //! | [`QAvgPool2D`], [`QGlobalAvgPool2D`] | Share a delta equally among the window's inputs |
 //!

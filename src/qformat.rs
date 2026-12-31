@@ -4,7 +4,7 @@
 //! |---|---|
 //! | [`QValue`] | The default: products are rounded down, and results that do not fit wrap (C++ `TruncatePolicy`, `WrapPolicy`) |
 //! | [`Q16_16`], [`Q8_8`] | `QValue<i32, 16>` and `QValue<i16, 8>`, the usual formats |
-//! | [`QValueRoundUp`] | Products are rounded to nearest, ties up (C++ `RoundUpPolicy`). tinymind (C++)'s recurrent examples and generated training code use it |
+//! | [`QValueRoundUp`] | Products are rounded to nearest, ties up (C++ `RoundUpPolicy`). Most of tinymind (C++)'s recurrent examples and its generated fixed-point training code use it |
 //! | [`Saturating`] | Wraps either of them: results that do not fit are held at the format's limits (C++ `MinMaxSaturatePolicy`) |
 //!
 //! Two traits name them in generic code:

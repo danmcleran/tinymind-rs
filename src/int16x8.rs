@@ -14,9 +14,9 @@
 //! | For | Use |
 //! |---|---|
 //! | Dense layers | [`QDense`], [`QDensePerChannel`] |
-//! | Convolution | [`QConv2D`], [`QConv2DPerChannel`], [`QDepthwiseConv2D`]; a pointwise one is a 1x1 [`QConv2D`] |
+//! | Convolution | [`QConv2D`], [`QConv2DPerChannel`], [`QDepthwiseConv2D`]; a pointwise one is a 1x1 [`QConv2D`] or [`QConv2DPerChannel`] |
 //! | Pooling | [`QMaxPool2D`], [`QAvgPool2D`], [`QGlobalAvgPool2D`] |
-//! | Addition | [`QAdd`] (TFLite's int16 ADD) |
+//! | Addition | [`QAdd`] (TFLite's int16 ADD), with [`Requantizer32`] |
 //! | Sigmoid and tanh | [`sigmoid_int16`] and [`tanh_int16`] (TFLite Micro's), or a 513-entry interpolated table with [`apply_lut`] (TFLite's) |
 //! | Softmax | [`QSoftmax::forward`] (TFLite's) or [`QSoftmax::forward_micro`] (TFLite Micro's), bit for bit |
 //! | A model file with int32 biases | [`acc32`]: the same weight layers with `i32` biases and sums |

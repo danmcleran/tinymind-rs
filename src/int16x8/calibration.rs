@@ -1,8 +1,8 @@
 //! Host-side calibration for the 16x8 layers: turning real scales into their integer
 //! parameters and tables. Needs the `std` feature, for `exp` and `tanh`.
 //!
-//! Run these functions on the host and embed the results as constants. Each one names
-//! its tinymind (C++) counterpart. The float arithmetic follows the C++ step for step,
+//! Run these functions on the host and embed the results as constants. Their
+//! documentation names the tinymind (C++) counterparts. The float arithmetic follows the C++ step for step,
 //! so the tables match the C++ ones on the same platform.
 
 use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer, Requantizer32};

@@ -8,8 +8,9 @@
 //! |---|---|
 //! | A tensor's range and scale | [`RangeObserver`], [`affine_params_asymmetric`], [`affine_params_symmetric`] |
 //! | A layer's output scale | [`build_requantizer`] |
-//! | Weights and biases | [`quantize`], [`per_channel_symmetric_scales`], [`quantize_int4_per_channel`] |
-//! | A layer with parameters of its own | the `build_` function named after it |
+//! | Weights | [`per_channel_symmetric_scales`], [`quantize`], [`quantize_int4_per_channel`] |
+//! | Biases | `round(bias / (input_scale * weight_scale))`, as an `i32`; for the LSTM and GRU cells [`quantize_gate_biases`] |
+//! | A layer with parameters or tables of its own | Mostly a `build_` function, such as [`build_add`] or [`build_lstm_params`]; the layer's documentation says what it needs |
 //!
 //! Each function names its tinymind (C++) counterpart. The float arithmetic follows the
 //! C++ step for step, and `exp`, `tanh` and the like come from the system's math library

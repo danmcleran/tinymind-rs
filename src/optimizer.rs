@@ -5,15 +5,15 @@
 //!
 //! | Optimizer | For |
 //! |---|---|
-//! | [`Sgd`] | The default. It takes no memory, so a network pays nothing for the choice |
+//! | [`Sgd`] | The default, with momentum. The type itself is zero-sized |
 //! | [`Adam`], [`RmsProp`] | Networks in a Q format |
 //! | `AdamFloat`, `RmsPropFloat` | `f32` and `f64` networks, with the `std` or `libm` feature |
 //!
-//! Pass one with its hyperparameters to `with_optimizer` on
+//! Pass an adaptive one with its hyperparameters to `with_optimizer` on
 //! [`NeuralNetwork`](crate::NeuralNetwork),
-//! [`MultilayerPerceptron`](crate::MultilayerPerceptron) or
-//! [`LstmNetwork`](crate::recurrent::LstmNetwork). Weight decay and a learning-rate
-//! schedule wrap any of them ([`training`](crate::training)).
+//! [`MultilayerPerceptron`](crate::MultilayerPerceptron) or one of the
+//! [recurrent networks](crate::recurrent). Weight decay and a learning-rate schedule wrap
+//! any of them ([`training`](crate::training)).
 //!
 //! Every optimizer updates the bias weights as it updates the other weights,
 //! and the network's gradient clipping applies to both. Adam's step count `t`
