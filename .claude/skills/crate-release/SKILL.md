@@ -269,3 +269,8 @@ release PR, `rattle`'s run and the hash it names (Step 4b), crates.io / docs.rs 
 Step 7's checks, any deferred upstream changes, and the LinkedIn file with its
 length and the offer to post it (Step 9b). Do not report success unless Step 3, Step 4's `--release` check and
 Step 7 all passed.
+
+### 11. Clean up
+
+Delete what this release left behind, by the rules under "Disk space" in CLAUDE.md, and
+give Dan the free space before and after (`df -h /`).
