@@ -30,7 +30,7 @@ mod model_palette;
 mod reference;
 
 use tinymind::int8::uncertainty::{
-    QScoreHistogram, QTemporalUncertainty, margin_uncertainty, max_prob_uncertainty,
+    Prediction, QScoreHistogram, QTemporalUncertainty, margin_uncertainty, max_prob_uncertainty,
 };
 
 const RESULTS_CSV: &str = "onnx_digits_int8.csv";
@@ -799,14 +799,16 @@ fn run_stream(
             };
             let logits = model::forward_with_hook(&input, arena, &mut hook);
             let probabilities = softmax.forward(&logits);
-            let margin = u32::from(margin_uncertainty(&logits).0);
-            let (s, predicted) =
-                tracker.observe(&probabilities, Some(&hook.features), Some(margin * 257));
+            let margin = u32::from(margin_uncertainty(&logits).uncertainty);
+            let Prediction {
+                class,
+                uncertainty: s,
+            } = tracker.observe(&probabilities, Some(&hook.features), Some(margin * 257));
             let record = FrameRecord {
-                max_prob: max_prob_uncertainty(&probabilities).0,
+                max_prob: max_prob_uncertainty(&probabilities).uncertainty,
                 margin: margin as u8,
                 temporal: tracker.score(&s),
-                wrong: predicted != digit.label,
+                wrong: class != digit.label,
             };
             records.push(record);
             if let Some(csv) = csv.as_mut() {

@@ -2291,15 +2291,21 @@ fn int8_uncertainty<
     value: T,
 ) {
     use tinymind::int8::uncertainty::{
-        QAbstentionGate, QScoreHistogram, QStreamingQuantile, QTemporalUncertainty,
+        Prediction, QAbstentionGate, QScoreHistogram, QStreamingQuantile, QTemporalUncertainty,
         cosine_drift_q16, entropy_q16, jensen_shannon_q16, log2_q16, margin_uncertainty,
         max_prob_uncertainty, sigmoid_q16,
     };
     let values = black_box([value; C]);
     let n = black_box(C);
     let short = values.get(..n).unwrap_or(&[]);
-    let (m, pm) = margin_uncertainty(short);
-    let (p, pp) = max_prob_uncertainty(short);
+    let Prediction {
+        class: pm,
+        uncertainty: m,
+    } = margin_uncertainty(short);
+    let Prediction {
+        class: pp,
+        uncertainty: p,
+    } = max_prob_uncertainty(short);
     let mut hist: QScoreHistogram<256, u16> = QScoreHistogram::new();
     hist.add(black_box(300));
     let mut small: QScoreHistogram<2, u8> = QScoreHistogram::new();
@@ -2327,8 +2333,14 @@ fn int8_uncertainty<
     let drift = cosine_drift_q16(&features, &black_box([value; F]), black_box(3));
     let mut tracker: QTemporalUncertainty<C, F, T> = QTemporalUncertainty::new(zp, black_box(0));
     tracker.set_combiner(black_box([1, -2, 3, i32::MIN]), black_box(i32::MAX));
-    let (score, predicted) = tracker.update(&values, Some(&features), None);
-    let (scores, _) = tracker.observe(&values, black_box(None), black_box(Some(70000)));
+    let Prediction {
+        class: predicted,
+        uncertainty: score,
+    } = tracker.update(&values, Some(&features), None);
+    let Prediction {
+        uncertainty: scores,
+        ..
+    } = tracker.observe(&values, black_box(None), black_box(Some(70000)));
     black_box(tracker.held());
     tracker.reset();
     black_box((

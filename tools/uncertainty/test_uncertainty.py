@@ -51,7 +51,7 @@ CONFIGS = [(10, 16, 8, False), (3, 0, 8, False), (12, 64, 16, False), (5, 4, 8, 
 # predicted class, the four features, the logit and the score.
 DRIVER = r"""
 use std::io::Read;
-use tinymind::int8::uncertainty::{QTemporalUncertainty, UncertaintyValue};
+use tinymind::int8::uncertainty::{Prediction, QTemporalUncertainty, UncertaintyValue};
 
 #[path = "combiner.rs"]
 mod combiner;
@@ -82,7 +82,7 @@ fn run<const C: usize, const F: usize, T: UncertaintyValue + Default>(
         let p: [T; C] = core::array::from_fn(|_| narrow(next()));
         let f: [T; F] = core::array::from_fn(|_| narrow(next()));
         let c = if confidence < 0 { None } else { Some(confidence as u32) };
-        let (s, pred) = t.observe(&p, if F == 0 { None } else { Some(&f) }, c);
+        let Prediction { class: pred, uncertainty: s } = t.observe(&p, if F == 0 { None } else { Some(&f) }, c);
         println!(
             "{pred} {} {} {} {} {} {}",
             s.disagreement,

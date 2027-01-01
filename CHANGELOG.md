@@ -8,8 +8,9 @@ break the API).
 ## [Unreleased]
 
 Entries marked **Breaking** need a change in code that uses the item. The layers and
-their fields stay as they are, so a module that an importer wrote works as before, with one
-exception: import a 16x8 model with a `LOGISTIC` or a `TANH` again.
+their fields stay as they are, so a module that an importer wrote works as before, with two
+exceptions. Import these models again: a 16x8 model with a `LOGISTIC` or a `TANH`, and any
+model imported with `--uncertainty` (`uncertainty=True`).
 
 ### Added
 
@@ -18,6 +19,7 @@ exception: import a 16x8 model with a `LOGISTIC` or a `TANH` again.
 - `int8::Multiplier` and `int16x8::InputRescale` name the two numbers of a rescaling. They
   are two types because `sigmoid_int16` and `tanh_int16` multiply by an integer, and
   everything else by a fraction with 31 bits.
+- `int8::uncertainty::Prediction` holds the class that an output names and its uncertainty.
 - `int8::calibration::DiagGaussianParams` and `GaussianParams` have a method `model()`,
   which returns the detector.
 
@@ -62,6 +64,10 @@ exception: import a 16x8 model with a `LOGISTIC` or a `TANH` again.
   | `build_selective_gate_params` | `SelectiveGateParams` | `gate`, `bias` |
   | `int16x8`'s `build_softmax_luts`, `build_softmax_micro_luts` | `SoftmaxLuts` | `exp`, `reciprocal` |
 
+- **Breaking:** `margin_uncertainty`, `max_prob_uncertainty` and `QTemporalUncertainty`'s
+  `observe` and `update` return a `Prediction` instead of a pair: use its fields
+  `uncertainty` and `class` where the code used `.0` and `.1`. The importers' `model_uncertainty`
+  returns one too.
 - A `CalibrationError` calls the scale of such a grid by the grid's name, for example
   `"output scale"`, and limits in the wrong order `"the range's start"`.
 

@@ -1434,7 +1434,9 @@ fn temporal_uncertainty_parameters() {
     tracker.set_combiner([i32::MIN; 4], 0);
     assert_eq!(tracker.score(&far), 0);
     // Every value is far above the zero point: equal masses.
-    let (scores, _) = tracker.observe(&[-128, 127], Some(&[1, 2]), None);
+    let scores = tracker
+        .observe(&[-128, 127], Some(&[1, 2]), None)
+        .uncertainty;
     assert!(
         (32768 - 200..=32768).contains(&scores.confidence),
         "{scores:?}"

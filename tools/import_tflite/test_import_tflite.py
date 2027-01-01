@@ -1290,7 +1290,7 @@ def uncertainty_checks(tmp: str, got: dict) -> int:
                  f"    for o in outputs.chunks_exact(size_of::<{key}::Output>() / size_of::<{et}>()) {{",
                  f"        let mut out: {key}::Output = Default::default();",
                  "        for (d, &v) in out.iter_mut().zip(o) { *d = v; }",
-                 f"        let (score, class) = {key}::model_uncertainty(&out);",
+                 f"        let tinymind::int8::uncertainty::Prediction {{ class, uncertainty: score }} = {key}::model_uncertainty(&out);",
                  "        println!(\"{score} {class}\");",
                  "    }",
                  "}"]

@@ -1040,8 +1040,8 @@ and `apps/import_tflite/tinymind_import_tflite.py` (`--uncertainty`),
 2026-12-10 at `8b13400`, step D. `uncertainty=` in `emit_rust_module`
 (`_uncertainty_lines`): the C++ refusals (detection, ArgMax, fewer than 2
 outputs; a per-cell softmax hits the rows check, which now includes
-uncertainty), then `pub fn model_uncertainty(output: &Output) -> (u8|u16,
-usize)` through `max_prob_uncertainty` when the last record is a Softmax,
+uncertainty), then `pub fn model_uncertainty(output: &Output) ->
+Prediction<u8|u16>` through `max_prob_uncertainty` when the last record is a Softmax,
 else `margin_uncertainty` (C++ `modelUncertainty(output, predicted)`). ONNX
 has no CLI flag (the C++ ONNX importer neither); TFLite `--uncertainty`.
 `test_import_tflite.py` `uncertainty_checks`: cnn, mlp, s16_cnn, s16_mlp

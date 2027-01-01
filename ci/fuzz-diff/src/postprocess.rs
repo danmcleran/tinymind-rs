@@ -19,8 +19,8 @@ use tinymind::int8::detection::{
     QDetectionParams, QDetectionPostProcess, QDetectionScratch, QDetections,
 };
 use tinymind::int8::uncertainty::{
-    QAbstentionGate, QScoreHistogram, QStreamingQuantile, QTemporalUncertainty, UncertaintyValue,
-    entropy_q16, log2_q16, margin_uncertainty, max_prob_uncertainty, sigmoid_q16,
+    Prediction, QAbstentionGate, QScoreHistogram, QStreamingQuantile, QTemporalUncertainty,
+    UncertaintyValue, entropy_q16, log2_q16, margin_uncertainty, max_prob_uncertainty, sigmoid_q16,
 };
 use tinymind::int8::{QFomoDecoder, QFomoDetection, QFomoWorkspace, fomo_to_pixels};
 
@@ -268,18 +268,21 @@ fn temporal<const C: usize, const F: usize, T: ReadValue>(
         // The C++ takes 0xFFFFFFFF to mean "from the probabilities".
         let confidence = (flags & 4 != 0 && confidence_read != u32::MAX).then_some(confidence_read);
         let predicted = if flags & 8 != 0 {
-            let (score, predicted) = tracker.update(&probabilities, feature_values, confidence);
-            emit_u32(d, u32::from(score));
-            predicted
+            let now = tracker.update(&probabilities, feature_values, confidence);
+            emit_u32(d, u32::from(now.uncertainty));
+            now.class
         } else {
-            let (s, predicted) = tracker.observe(&probabilities, feature_values, confidence);
+            let Prediction {
+                class,
+                uncertainty: s,
+            } = tracker.observe(&probabilities, feature_values, confidence);
             emit_u32(d, s.disagreement);
             emit_u32(d, s.drift);
             emit_u32(d, s.flips);
             emit_u32(d, s.confidence);
             emit_u32(d, tracker.logit_q12(&s) as u32);
             emit_u32(d, u32::from(tracker.score(&s)));
-            predicted
+            class
         };
         emit_u32(d, predicted as u32);
         emit_u32(d, tracker.held() as u32);
@@ -289,12 +292,12 @@ fn temporal<const C: usize, const F: usize, T: ReadValue>(
             Mode::Contract => C,
             Mode::Wide => usize::from(r.u8()) % (C + 1),
         };
-        let (score, index) = margin_uncertainty(&probabilities[..n]);
-        emit_u32(d, score.into());
-        emit_u32(d, index as u32);
-        let (score, index) = max_prob_uncertainty(&probabilities[..n]);
-        emit_u32(d, score.into());
-        emit_u32(d, index as u32);
+        let Prediction { class, uncertainty } = margin_uncertainty(&probabilities[..n]);
+        emit_u32(d, uncertainty.into());
+        emit_u32(d, class as u32);
+        let Prediction { class, uncertainty } = max_prob_uncertainty(&probabilities[..n]);
+        emit_u32(d, uncertainty.into());
+        emit_u32(d, class as u32);
     }
 }
 
