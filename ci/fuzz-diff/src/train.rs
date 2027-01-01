@@ -873,7 +873,7 @@ fn diag_build<const F: usize, const K: usize>(r: &mut Reader, mode: Mode, d: &mu
         *v = fit_value(r, mode, false, 1024.0);
     }
     let (weights, scale, zero_point, floor) = fit_tail::<K>(r, mode, 64.0);
-    let Ok((means_out, precision, bias)) = build_diag_gaussian_anomaly(
+    let Ok(params) = build_diag_gaussian_anomaly(
         &means,
         &variances,
         &weights,
@@ -882,16 +882,12 @@ fn diag_build<const F: usize, const K: usize>(r: &mut Reader, mode: Mode, d: &mu
     ) else {
         return;
     };
-    emit_i8s(d, means_out.as_flattened());
-    for &p in precision.as_flattened() {
+    emit_i8s(d, params.means.as_flattened());
+    for &p in params.precision.as_flattened() {
         emit_u32(d, p);
     }
-    emit_i32s(d, &bias);
-    let model = QDiagGaussianAnomaly {
-        means: &means_out,
-        precision: &precision,
-        bias: &bias,
-    };
+    emit_i32s(d, &params.bias);
+    let model = params.model();
     score_samples(r, d, |x| model.score(x));
 }
 
@@ -917,23 +913,18 @@ fn gaussian_build<const F: usize, const K: usize, const W: usize>(
         regularization,
     );
     emit_u32(d, u32::from(built.is_ok()));
-    let Ok((whitening, offset, shift, bias)) = built else {
+    let Ok(params) = built else {
         return;
     };
-    for &w in whitening.as_flattened() {
+    for &w in params.whitening.as_flattened() {
         emit_u32(d, i32::from(w) as u32);
     }
-    emit_i32s(d, offset.as_flattened());
-    for &s in &shift {
+    emit_i32s(d, params.offset.as_flattened());
+    for &s in &params.shift {
         emit_u32(d, u32::from(s));
     }
-    emit_i32s(d, &bias);
-    let model = QGaussianAnomaly {
-        whitening: &whitening,
-        offset: &offset,
-        shift: &shift,
-        bias: &bias,
-    };
+    emit_i32s(d, &params.bias);
+    let model = params.model();
     score_samples(r, d, |x| model.score(x));
 }
 

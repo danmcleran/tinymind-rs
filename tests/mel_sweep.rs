@@ -16,14 +16,15 @@ mod mel;
 
 use std::fmt::Write;
 use tinymind::int8::calibration::{
-    build_dct_matrix, build_fft_twiddles, build_hann_window, build_mel_filterbank,
+    FftTwiddles, build_dct_matrix, build_fft_twiddles, build_hann_window, build_mel_filterbank,
 };
 
 struct Host;
 
 impl mel::Calibrate for Host {
     fn twiddles<const N: usize, const HALF: usize>(&mut self) -> ([i16; HALF], [i16; HALF]) {
-        build_fft_twiddles::<N, HALF>()
+        let FftTwiddles { cos, sin } = build_fft_twiddles::<N, HALF>();
+        (cos, sin)
     }
 
     fn tables<const N: usize, const BANDS: usize, const COEFFS: usize, const CAP: usize>(

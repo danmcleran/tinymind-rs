@@ -9,7 +9,7 @@ mod common;
 
 use std::fmt::Write as _;
 
-use tinymind::int8::calibration::build_signal_rfft_twiddles;
+use tinymind::int8::calibration::{SignalRfftTwiddles, build_signal_rfft_twiddles};
 use tinymind::int8::microfrontend::{
     QMicroFrontend, QMicroFrontendConfig, QSignalFilterBank, QSignalInt8Output,
     QSignalNoiseReductionParams, QSignalRfft16, signal_energy, signal_fft_auto_scale,
@@ -135,7 +135,10 @@ fn sweep_fft<const N: usize, const HALF: usize, const QUARTER: usize, const BINS
     rng: &mut Rng,
     out: &mut String,
 ) {
-    let (built, built_super) = build_signal_rfft_twiddles::<HALF, QUARTER>();
+    let SignalRfftTwiddles {
+        twiddles: built,
+        super_twiddles: built_super,
+    } = build_signal_rfft_twiddles::<HALF, QUARTER>();
     let mut tw = Hash::new();
     for &[re, im] in built.iter().chain(&built_super) {
         tw.u16(re as u16);
@@ -561,7 +564,10 @@ fn sweep_frontend<
     let window: Vec<i16> = (0..WINDOW)
         .map(|_| rng.range(0, (1 << shift) + (1 << (shift - 2))) as i16)
         .collect();
-    let (twiddles, super_twiddles) = build_signal_rfft_twiddles::<HALF, QUARTER>();
+    let SignalRfftTwiddles {
+        twiddles,
+        super_twiddles,
+    } = build_signal_rfft_twiddles::<HALF, QUARTER>();
     let start = 1 + rng.draw(4) as usize;
     let end = BINS - rng.draw(4) as usize;
     let (mut freq, mut wstart, mut widths) = (vec![], vec![], vec![]);

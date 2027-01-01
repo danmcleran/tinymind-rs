@@ -61,7 +61,7 @@ DRIVER = r"""
 
 use std::io::Read;
 use tinymind::int8::calibration::*;
-use tinymind::int8::{QBandEnergies, QMelWorkspace, QTimeStats, bands_from_edges};
+use tinymind::int8::{BandTable, QBandEnergies, QMelWorkspace, QTimeStats, bands_from_edges};
 
 #[path = "tables.rs"]
 mod tables;
@@ -110,9 +110,9 @@ fn band<const N: usize, const H: usize, const B: usize, const E: usize, const F:
 ) {
     let (count, first, last, floor) = (input.next(), input.next(), input.next(), input.next());
     let edges: [u16; E] = core::array::from_fn(|_| input.next() as u16);
-    let (start, length): ([u16; B], [u16; B]) = bands_from_edges(&edges);
+    let BandTable { start, length }: BandTable<B> = bands_from_edges(&edges);
     let window = build_hann_window::<N>(true);
-    let (cos, sin) = build_fft_twiddles::<N, H>();
+    let FftTwiddles { cos, sin } = build_fft_twiddles::<N, H>();
     let layer: QBandEnergies<'_, N, H, B, F> = QBandEnergies {
         window: &window,
         twiddle_cos: &cos,
@@ -128,7 +128,7 @@ fn band<const N: usize, const H: usize, const B: usize, const E: usize, const F:
 
 fn print_tables<const N: usize, const H: usize, const E: usize>(first: u16, end: u16) {
     line(build_hann_window::<N>(true).map(i64::from));
-    let (cos, sin) = build_fft_twiddles::<N, H>();
+    let FftTwiddles { cos, sin } = build_fft_twiddles::<N, H>();
     line(cos.iter().zip(&sin).flat_map(|(&c, &s)| [i64::from(c), i64::from(s)]));
     line(build_log_spaced_band_edges::<E>(first, end).unwrap().map(i64::from));
     let hz = [0.0, 12.5, 30.0, 333.3, 1000.0, 1e6];

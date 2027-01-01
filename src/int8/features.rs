@@ -612,16 +612,16 @@ pub struct QSpectralSummary {
 /// exist.
 ///
 /// ```
-/// use tinymind::int8::{QBandEnergies, QMelWorkspace, bands_from_edges};
+/// use tinymind::int8::{BandTable, QBandEnergies, QMelWorkspace, bands_from_edges};
 ///
 /// // Four-point frames; band 0 is bin 1 and band 1 is bin 2.
-/// const BANDS: ([u16; 2], [u16; 2]) = bands_from_edges(&[1, 2, 3]);
+/// const BANDS: BandTable<2> = bands_from_edges(&[1, 2, 3]);
 /// let bands: QBandEnergies<'_, 4, 2, 2> = QBandEnergies {
 ///     window: &[32767; 4],
 ///     twiddle_cos: &[32767, 0],
 ///     twiddle_sin: &[0, -32768],
-///     band_start: &BANDS.0,
-///     band_length: &BANDS.1,
+///     band_start: &BANDS.start,
+///     band_length: &BANDS.length,
 ///     first_bin: 0,
 ///     last_bin: 2,
 ///     log_floor: -2560, // -10 nat
@@ -824,20 +824,30 @@ impl<const N: usize, const HALF: usize, const BANDS: usize, const LOG_FRAC_BITS:
     }
 }
 
-/// [`QBandEnergies`]'s `(band_start, band_length)` from `EDGES = BANDS + 1` increasing bin
-/// edges: band `m` covers the bins `edges[m]` to `edges[m + 1] - 1`. An edge that does not
+/// The bands of a [`QBandEnergies`], from [`bands_from_edges`]. The layer borrows the two
+/// arrays as `band_start` and `band_length`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BandTable<const BANDS: usize> {
+    /// The first FFT bin of each band.
+    pub start: [u16; BANDS],
+    /// How many bins each band covers.
+    pub length: [u16; BANDS],
+}
+
+/// The bands of a [`QBandEnergies`] from `EDGES = BANDS + 1` increasing bin edges: band `m` covers the bins `edges[m]` to `edges[m + 1] - 1`. An edge that does not
 /// increase gives an empty band. A `const fn`, so the tables can be built at compile time.
 ///
 /// ```
-/// use tinymind::int8::bands_from_edges;
+/// use tinymind::int8::{BandTable, bands_from_edges};
 ///
-/// static BANDS: ([u16; 3], [u16; 3]) = bands_from_edges(&[1, 4, 4, 10]);
-/// assert_eq!(BANDS, ([1, 4, 4], [3, 0, 6]));
+/// static BANDS: BandTable<3> = bands_from_edges(&[1, 4, 4, 10]);
+/// assert_eq!(BANDS.start, [1, 4, 4]);
+/// assert_eq!(BANDS.length, [3, 0, 6]);
 /// ```
 #[doc(alias = "buildQBandsFromEdges")]
 pub const fn bands_from_edges<const EDGES: usize, const BANDS: usize>(
     edges: &[u16; EDGES],
-) -> ([u16; BANDS], [u16; BANDS]) {
+) -> BandTable<BANDS> {
     const { assert!(EDGES == BANDS + 1, "one more edge than bands") };
     let mut start = [0; BANDS];
     let mut length = [0; BANDS];
@@ -847,7 +857,7 @@ pub const fn bands_from_edges<const EDGES: usize, const BANDS: usize>(
         length[m] = edges[m + 1].saturating_sub(edges[m]);
         m += 1;
     }
-    (start, length)
+    BandTable { start, length }
 }
 
 #[cfg(test)]

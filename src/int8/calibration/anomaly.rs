@@ -2,12 +2,59 @@
 
 use super::error::{CalibrationError, check_finite, check_scale, zero_point};
 use super::scales::{round_to_i32, round_to_range};
-#[cfg(doc)]
-use crate::int8::{QDiagGaussianAnomaly, QGaussianAnomaly};
-use crate::int8::{QReconstructionError, Quantization, ReconstructionValue};
+use crate::int8::{
+    QDiagGaussianAnomaly, QGaussianAnomaly, QReconstructionError, Quantization, ReconstructionValue,
+};
 
-/// Build [`QDiagGaussianAnomaly`] tables from a float fit. Returns
-/// `(means, precision, bias)`, or an error if the fit has no usable tables: `input`'s
+/// The tables of a [`QDiagGaussianAnomaly`], from [`build_diag_gaussian_anomaly`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiagGaussianParams<const F: usize, const K: usize> {
+    /// The means of each component on the features' int8 grid.
+    pub means: [[i8; F]; K],
+    /// `2^24 / (2 sigma^2)` per component and feature, sigma in LSBs.
+    pub precision: [[u32; F]; K],
+    /// One bias per component, in Q8.
+    pub bias: [i32; K],
+}
+
+impl<const F: usize, const K: usize> DiagGaussianParams<F, K> {
+    /// The detector, borrowing these tables.
+    pub fn model(&self) -> QDiagGaussianAnomaly<'_, F, K> {
+        QDiagGaussianAnomaly {
+            means: &self.means,
+            precision: &self.precision,
+            bias: &self.bias,
+        }
+    }
+}
+
+/// The tables of a [`QGaussianAnomaly`], from [`build_gaussian_anomaly`].
+/// `W = F * (F + 1) / 2`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GaussianParams<const F: usize, const K: usize, const W: usize> {
+    /// Per component, the lower triangle of its whitening matrix, row by row.
+    pub whitening: [[i16; W]; K],
+    /// Per component and feature, the whitened mean.
+    pub offset: [[i32; F]; K],
+    /// Per component, the shift that takes the sum of squares to Q8.
+    pub shift: [u8; K],
+    /// One bias per component, in Q8.
+    pub bias: [i32; K],
+}
+
+impl<const F: usize, const K: usize, const W: usize> GaussianParams<F, K, W> {
+    /// The detector, borrowing these tables.
+    pub fn model(&self) -> QGaussianAnomaly<'_, F, K, W> {
+        QGaussianAnomaly {
+            whitening: &self.whitening,
+            offset: &self.offset,
+            shift: &self.shift,
+            bias: &self.bias,
+        }
+    }
+}
+
+/// Build [`QDiagGaussianAnomaly`] tables from a float fit. An error if the fit has no usable tables: `input`'s
 /// scale is not a positive finite number, a weight is negative, infinite or a NaN, a mean is not
 /// finite on the grid, a floored variance is not a positive finite number, or
 /// `min_variance_lsb2` is a NaN. A weight of 0 gives a component that never wins.
@@ -25,28 +72,27 @@ use crate::int8::{QReconstructionError, Quantization, ReconstructionValue};
 /// the bias uses the floored variances.
 ///
 /// ```
-/// use tinymind::int8::{QDiagGaussianAnomaly, Quantization};
+/// use tinymind::int8::Quantization;
 /// use tinymind::int8::calibration::build_diag_gaussian_anomaly;
 ///
 /// let grid = Quantization::new(0.1, 0);
-/// let (means, precision, bias) =
+/// let params =
 ///     build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[1.0], grid, 0.25).unwrap();
-/// assert_eq!(means, [[5]]);
-/// assert_eq!(precision, [[8388608]]); // variance 1 LSB^2
-/// let model = QDiagGaussianAnomaly { means: &means, precision: &precision, bias: &bias };
+/// assert_eq!(params.means, [[5]]);
+/// assert_eq!(params.precision, [[8388608]]); // variance 1 LSB^2
+/// let model = params.model();
 /// assert_eq!(model.score(&[5]) - model.score(&[7]), -2 * 256);
 /// // A fit that failed:
 /// assert!(build_diag_gaussian_anomaly(&[[0.5]], &[[0.01]], &[f64::NAN], grid, 0.25).is_err());
 /// ```
 #[doc(alias = "buildQDiagGaussianAnomaly")]
-#[allow(clippy::type_complexity)]
 pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
     means: &[[f64; F]; K],
     variances: &[[f64; F]; K],
     weights: &[f64; K],
     input: Quantization,
     min_variance_lsb2: f64,
-) -> Result<([[i8; F]; K], [[u32; F]; K], [i32; K]), CalibrationError> {
+) -> Result<DiagGaussianParams<F, K>, CalibrationError> {
     let pi = core::f64::consts::PI;
     let scale = f64::from(input.scale);
     check_scale("input scale", input.scale)?;
@@ -80,11 +126,14 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
         }
         bias_out[k] = round_to_i32(b * 256.0);
     }
-    Ok((means_out, precision_out, bias_out))
+    Ok(DiagGaussianParams {
+        means: means_out,
+        precision: precision_out,
+        bias: bias_out,
+    })
 }
 
-/// Build [`QGaussianAnomaly`] tables from a float fit. Returns
-/// `(whitening, offset, shift, bias)`, or an error if a regularized covariance is not
+/// Build [`QGaussianAnomaly`] tables from a float fit. An error if a regularized covariance is not
 /// positive definite and finite, a whitening matrix needs a scale below 2^4 (a variance
 /// below about 2^-22 LSB^2), `input`'s scale is not a positive finite number, a weight is
 /// negative, infinite or a NaN, or a mean is not finite on the grid or makes an offset
@@ -107,11 +156,11 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
 /// offsets clamped to ±2^30. `W` is `F * (F + 1) / 2`.
 ///
 /// ```
-/// use tinymind::int8::{QGaussianAnomaly, Quantization};
+/// use tinymind::int8::Quantization;
 /// use tinymind::int8::calibration::build_gaussian_anomaly;
 ///
 /// // Two features that move together: x1 = x0 plus a little noise.
-/// let (whitening, offset, shift, bias) = build_gaussian_anomaly::<2, 1, 3>(
+/// let params = build_gaussian_anomaly::<2, 1, 3>(
 ///     &[[0.0, 0.0]],
 ///     &[[[1.0, 0.99], [0.99, 1.0]]],
 ///     &[1.0],
@@ -119,21 +168,20 @@ pub fn build_diag_gaussian_anomaly<const F: usize, const K: usize>(
 ///     0.01,
 /// )
 /// .unwrap();
-/// let model = QGaussianAnomaly { whitening: &whitening, offset: &offset, shift: &shift, bias: &bias };
+/// let model = params.model();
 /// // Both features 10 LSB up is usual; one up and one down is not (about
 /// // 100 nats more: 10 sqrt(2) LSB across a direction with variance 1 LSB^2).
 /// let (usual, unusual) = (model.score(&[10, 10]), model.score(&[10, -10]));
 /// assert!(unusual - usual > 95 * 256);
 /// ```
 #[doc(alias = "buildQGaussianAnomaly")]
-#[allow(clippy::type_complexity)]
 pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
     means: &[[f64; F]; K],
     covariances: &[[[f64; F]; F]; K],
     weights: &[f64; K],
     input: Quantization,
     regularization_lsb2: f64,
-) -> Result<([[i16; W]; K], [[i32; F]; K], [u8; K], [i32; K]), CalibrationError> {
+) -> Result<GaussianParams<F, K, W>, CalibrationError> {
     const { assert!(W == F * (F + 1) / 2, "W must be F * (F + 1) / 2") };
     let pi = core::f64::consts::PI;
     let scale = f64::from(input.scale);
@@ -215,7 +263,12 @@ pub fn build_gaussian_anomaly<const F: usize, const K: usize, const W: usize>(
         let b = -weights[k].ln() + 0.5 * (F as f64 * (2.0 * pi).ln() + log_determinant);
         bias_out[k] = round_to_i32(b * 256.0);
     }
-    Ok((whitening_out, offset_out, shift_out, bias_out))
+    Ok(GaussianParams {
+        whitening: whitening_out,
+        offset: offset_out,
+        shift: shift_out,
+        bias: bias_out,
+    })
 }
 
 /// Build a [`QReconstructionError`] from the grids of an autoencoder's input and output.

@@ -20,11 +20,12 @@ mod features_bench;
 use faults_bench::*;
 use features_bench::*;
 use tinymind::int8::Quantization;
-use tinymind::int8::bands_from_edges;
 use tinymind::int8::calibration::{
-    build_band_edges_from_hz, build_dct_matrix, build_diag_gaussian_anomaly, build_fft_twiddles,
-    build_gaussian_anomaly, build_hann_window, build_mel_filterbank, hz_to_mel, mel_to_hz,
+    FftTwiddles, build_band_edges_from_hz, build_dct_matrix, build_diag_gaussian_anomaly,
+    build_fft_twiddles, build_gaussian_anomaly, build_hann_window, build_mel_filterbank, hz_to_mel,
+    mel_to_hz,
 };
+use tinymind::int8::{BandTable, bands_from_edges};
 
 /// The values of `static const <type> <name>[n] = {...};` in the golden.
 fn array(header: &str, name: &str) -> Vec<i64> {
@@ -67,7 +68,7 @@ fn features_tables_and_hashes_match_cpp() {
 
     // Log-mel front end: 256 samples at 3.2 kHz, 32 bands from 5 to 1600 Hz.
     let window = build_hann_window::<MEL_N>(true);
-    let (cos, sin) = build_fft_twiddles::<MEL_N, HALF>();
+    let FftTwiddles { cos, sin } = build_fft_twiddles::<MEL_N, HALF>();
     let fb = build_mel_filterbank::<MEL_N, BANDS, { 2 * BINS }>(3200.0, 5.0, 1600.0).unwrap();
     let dct = build_dct_matrix::<BANDS, COEFFS>();
     same(&header, "kWindow", &window);
@@ -112,7 +113,7 @@ fn features_tables_and_hashes_match_cpp() {
     // A diagonal Gaussian mixture over the first COMPONENTS clusters.
     let means: [[f64; FEATURES]; COMPONENTS] =
         core::array::from_fn(|k| core::array::from_fn(|f| ((k * 37 + f * 11) % 160) as f64 - 80.0));
-    let (g_means, g_precision, g_bias) = build_diag_gaussian_anomaly(
+    let g = build_diag_gaussian_anomaly(
         &means,
         &[[85.0; FEATURES]; COMPONENTS],
         &[1.0 / COMPONENTS as f64; COMPONENTS],
@@ -120,14 +121,10 @@ fn features_tables_and_hashes_match_cpp() {
         0.25,
     )
     .unwrap();
-    same(&header, "kGaussMeans", g_means.as_flattened());
-    same(&header, "kGaussPrecision", g_precision.as_flattened());
-    same(&header, "kGaussBias", &g_bias);
-    let gauss: Gaussian<'_> = Gaussian {
-        means: &g_means,
-        precision: &g_precision,
-        bias: &g_bias,
-    };
+    same(&header, "kGaussMeans", g.means.as_flattened());
+    same(&header, "kGaussPrecision", g.precision.as_flattened());
+    same(&header, "kGaussBias", &g.bias);
+    let gauss: Gaussian<'_> = g.model();
 
     // A full-covariance Gaussian fitted to the trainer's learning samples
     // (the population covariance, accumulated in gen_tables.cpp's order).
@@ -148,25 +145,19 @@ fn features_tables_and_hashes_match_cpp() {
             cov[0][i][j] -= mean[0][i] * mean[0][j];
         }
     }
-    let (f_whitening, f_offset, f_shift, f_bias) =
-        build_gaussian_anomaly::<FEATURES, 1, WHITENING>(
-            &mean,
-            &cov,
-            &[1.0],
-            Quantization::new(1.0, 0),
-            0.01,
-        )
-        .expect("the covariance is positive definite");
-    same(&header, "kFullWhitening", f_whitening.as_flattened());
-    same(&header, "kFullOffset", f_offset.as_flattened());
-    same(&header, "kFullShift", &f_shift);
-    same(&header, "kFullBias", &f_bias);
-    let full: FullGaussian<'_> = FullGaussian {
-        whitening: &f_whitening,
-        offset: &f_offset,
-        shift: &f_shift,
-        bias: &f_bias,
-    };
+    let f = build_gaussian_anomaly::<FEATURES, 1, WHITENING>(
+        &mean,
+        &cov,
+        &[1.0],
+        Quantization::new(1.0, 0),
+        0.01,
+    )
+    .expect("the covariance is positive definite");
+    same(&header, "kFullWhitening", f.whitening.as_flattened());
+    same(&header, "kFullOffset", f.offset.as_flattened());
+    same(&header, "kFullShift", &f.shift);
+    same(&header, "kFullBias", &f.bias);
+    let full: FullGaussian<'_> = f.model();
 
     let mut ws = Box::new(Workspace::new());
     let mut frame = [0i16; MEL_N];
@@ -246,7 +237,7 @@ impl<const F: usize, const W: usize> Fitted<F, W> {
                     covariance[0][a][b] -= mean[0][a] * mean[0][b];
                 }
             }
-            let (whitening, offset, shift, bias) = build_gaussian_anomaly::<F, 1, W>(
+            let params = build_gaussian_anomaly::<F, 1, W>(
                 &mean,
                 &covariance,
                 &[1.0],
@@ -254,10 +245,10 @@ impl<const F: usize, const W: usize> Fitted<F, W> {
                 1.0 / 12.0,
             )
             .expect("the covariance is positive definite");
-            fitted.whitening[c] = whitening[0];
-            fitted.offset[c] = offset[0];
-            fitted.shift[c] = shift;
-            fitted.bias[c] = bias;
+            fitted.whitening[c] = params.whitening[0];
+            fitted.offset[c] = params.offset[0];
+            fitted.shift[c] = params.shift;
+            fitted.bias[c] = params.bias;
         }
         fitted
     }
@@ -302,7 +293,7 @@ fn faults_tables_and_hashes_match_cpp() {
     // The front ends share the window and twiddles, which the features test
     // checks; none has pre-emphasis.
     let window = build_hann_window::<MEL_N>(true);
-    let (cos, sin) = build_fft_twiddles::<MEL_N, HALF>();
+    let FftTwiddles { cos, sin } = build_fft_twiddles::<MEL_N, HALF>();
     let wide = build_mel_filterbank::<MEL_N, BANDS, { 2 * BINS }>(3200.0, 5.0, 1600.0).unwrap();
     let mel: Mel<'_> = Mel {
         window: &window,
@@ -336,7 +327,10 @@ fn faults_tables_and_hashes_match_cpp() {
         core::array::from_fn(|j| mel_to_hz(low + (high - low) * j as f64 / FAULT_BANDS as f64));
     let mut edges = build_band_edges_from_hz::<MEL_N, { FAULT_BANDS + 1 }>(3200.0, &hz).unwrap();
     edges[FAULT_BANDS] = BINS as u16;
-    let (band_start, band_length) = bands_from_edges(&edges);
+    let BandTable {
+        start: band_start,
+        length: band_length,
+    } = bands_from_edges(&edges);
     same(&header, "kFaultBandStart", &band_start);
     same(&header, "kFaultBandLength", &band_length);
     let bands: Bands<'_> = Bands {

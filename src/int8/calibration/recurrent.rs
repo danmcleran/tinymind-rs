@@ -313,10 +313,20 @@ pub fn build_ssm_params<const C: usize>(
     })
 }
 
+/// The gate of a [`QSelectiveStateSpace1D`](crate::int8::QSelectiveStateSpace1D), from
+/// [`build_selective_gate_params`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectiveGateParams<const C: usize> {
+    /// The coefficients: the layer's `gate`.
+    pub gate: SsmCoefficients<C>,
+    /// The biases in Q15: the layer's `gate_bias`.
+    pub bias: [i32; C],
+}
+
 /// The gate of a [`QSelectiveStateSpace1D`](crate::int8::QSelectiveStateSpace1D) from its
 /// real weights `wg` and biases `bg`: the gate is `wg * x + bg` in Q15, so the coefficient
 /// is `wg * x_scale * 2^15` (applied to the input minus its zero point) and the bias
-/// `bg * 2^15` rounded half away from zero. Returns `(gate, gate_bias)`.
+/// `bg * 2^15` rounded half away from zero.
 ///
 /// An error for a scale that is not finite and above zero, or a weight or bias that is
 /// not finite.
@@ -324,15 +334,16 @@ pub fn build_ssm_params<const C: usize>(
 /// ```
 /// use tinymind::int8::calibration::build_selective_gate_params;
 ///
-/// let (gate, bias) = build_selective_gate_params(&[1.0], &[0.5], 1.0 / 32768.0).unwrap();
-/// assert_eq!((gate.multiplier, gate.shift, bias), ([1 << 30], [-1], [16384]));
+/// let params = build_selective_gate_params(&[1.0], &[0.5], 1.0 / 32768.0).unwrap();
+/// assert_eq!((params.gate.multiplier, params.gate.shift), ([1 << 30], [-1]));
+/// assert_eq!(params.bias, [16384]);
 /// ```
 #[doc(alias = "buildQSelectiveGateParams")]
 pub fn build_selective_gate_params<const C: usize>(
     wg: &[f32; C],
     bg: &[f32; C],
     x_scale: f32,
-) -> Result<(SsmCoefficients<C>, [i32; C]), CalibrationError> {
+) -> Result<SelectiveGateParams<C>, CalibrationError> {
     check_scale("x_scale", x_scale)?;
     check_finite("wg", wg)?;
     check_finite("bg", bg)?;
@@ -354,5 +365,5 @@ pub fn build_selective_gate_params<const C: usize>(
         } = signed_quantize_multiplier(f64::from(w) * f64::from(x_scale) * Q15);
         *out = round_to_i32(f64::from(b) * Q15);
     }
-    Ok((gate, bias))
+    Ok(SelectiveGateParams { gate, bias })
 }

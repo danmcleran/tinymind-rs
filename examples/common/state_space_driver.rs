@@ -187,7 +187,7 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         s_sel,
         sel_grid.scale,
     )?;
-    let (gate, gate_bias) = build_selective_gate_params(&m.wg, &m.bg, x_grid.scale)?;
+    let gate = build_selective_gate_params(&m.wg, &m.bg, x_grid.scale)?;
     let sel = QSelectiveStateSpace1D {
         input_zero_point: x_grid.zero_point as i8,
         output_zero_point: sel_grid.zero_point as i8,
@@ -197,8 +197,8 @@ pub fn run(out_dir: &Path, golden: bool, out: &mut impl Write) -> io::Result<boo
         b: &p.b,
         c: &p.c,
         d: p.d.as_ref(),
-        gate: &gate,
-        gate_bias: &gate_bias,
+        gate: &gate.gate,
+        gate_bias: &gate.bias,
     };
     let mut state = [0i32; C];
     let mut sel_full = [[0i8; C]; T];

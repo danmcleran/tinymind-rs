@@ -18,6 +18,8 @@ exception: import a 16x8 model with a `LOGISTIC` or a `TANH` again.
 - `int8::Multiplier` and `int16x8::InputRescale` name the two numbers of a rescaling. They
   are two types because `sigmoid_int16` and `tanh_int16` multiply by an integer, and
   everything else by a fraction with 31 bits.
+- `int8::calibration::DiagGaussianParams` and `GaussianParams` have a method `model()`,
+  which returns the detector.
 
 ### Changed
 
@@ -46,6 +48,20 @@ exception: import a 16x8 model with a `LOGISTIC` or a `TANH` again.
   `Multiplier { multiplier, shift }.apply(x)`.
 - **Breaking:** `sigmoid_int16` and `tanh_int16` take an `InputRescale` instead of two
   numbers, and `build_sigmoid_int16_params` and `build_tanh_int16_params` return one.
+- **Breaking:** the functions that returned two, three or four arrays without names return
+  a struct with a field for each:
+
+  | Function | Returns | Fields |
+  |---|---|---|
+  | `build_fft_twiddles` | `FftTwiddles` | `cos`, `sin` |
+  | `build_signal_rfft_twiddles` | `SignalRfftTwiddles` | `twiddles`, `super_twiddles` |
+  | `int8::bands_from_edges` | `int8::BandTable` | `start`, `length` |
+  | `build_diag_gaussian_anomaly` | `DiagGaussianParams` | `means`, `precision`, `bias` |
+  | `build_gaussian_anomaly` | `GaussianParams` | `whitening`, `offset`, `shift`, `bias` |
+  | `quantize_int4_per_channel` | `Int4Weights` | `codes`, `scales` |
+  | `build_selective_gate_params` | `SelectiveGateParams` | `gate`, `bias` |
+  | `int16x8`'s `build_softmax_luts`, `build_softmax_micro_luts` | `SoftmaxLuts` | `exp`, `reciprocal` |
+
 - A `CalibrationError` calls the scale of such a grid by the grid's name, for example
   `"output scale"`, and limits in the wrong order `"the range's start"`.
 

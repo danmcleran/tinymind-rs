@@ -1,7 +1,7 @@
 //! The sensor features (`int8::features`).
 
 use crate::int8::features::{div_frac, isqrt64, round_div_signed, round_sqrt_from_quarter};
-use crate::int8::{QBandEnergies, QMelWorkspace, QTimeStats, bands_from_edges};
+use crate::int8::{BandTable, QBandEnergies, QMelWorkspace, QTimeStats, bands_from_edges};
 
 /// The helpers are total: any arguments, a zero divisor included.
 #[kani::proof]
@@ -43,7 +43,7 @@ fn time_stats_never_panics() {
 fn band_energies_never_panics() {
     let window: [i16; 4] = kani::any();
     let (c, s): ([i16; 2], [i16; 2]) = (kani::any(), kani::any());
-    let (start, length): ([u16; 2], [u16; 2]) = bands_from_edges(&kani::any::<[u16; 3]>());
+    let BandTable { start, length }: BandTable<2> = bands_from_edges(&kani::any::<[u16; 3]>());
     let bands: QBandEnergies<'_, 4, 2, 2> = QBandEnergies {
         window: &window,
         twiddle_cos: &c,

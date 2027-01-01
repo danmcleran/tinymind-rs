@@ -209,17 +209,27 @@ fn populate_tflite_lut(
     lut
 }
 
-/// [`QSoftmax`]'s two tables, `(exp, reciprocal)`, built as TFLite's `SoftmaxPrepare`
+/// The two tables of an int16 [`QSoftmax`], from [`build_softmax_luts`] or
+/// [`build_softmax_micro_luts`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SoftmaxLuts {
+    /// `exp(x)` over `[-10, 0]`.
+    pub exp: [i16; LUT_SIZE],
+    /// `1 / (1 + x)` over `[0, 1]`.
+    pub reciprocal: [i16; LUT_SIZE],
+}
+
+/// [`QSoftmax`]'s two tables, built as TFLite's `SoftmaxPrepare`
 /// builds them for an int16 softmax: `exp(x)` over `[-10, 0]` and `1 / (1 + x)` over
 /// `[0, 1]`. The layer uses constant copies; this builds them on the host to check those
 /// copies.
 #[doc(alias = "buildQSoftmaxInt16LUTs")]
-pub fn build_softmax_luts() -> ([i16; LUT_SIZE], [i16; LUT_SIZE]) {
+pub fn build_softmax_luts() -> SoftmaxLuts {
     let range = f64::from(32767 - (-32768));
-    (
-        populate_tflite_lut(10.0 / range, 32767, 2.0 / range, 0, f64::exp),
-        populate_tflite_lut(1.0 / range, -32768, 2.0 / range, 0, |x| 1.0 / (1.0 + x)),
-    )
+    SoftmaxLuts {
+        exp: populate_tflite_lut(10.0 / range, 32767, 2.0 / range, 0, f64::exp),
+        reciprocal: populate_tflite_lut(1.0 / range, -32768, 2.0 / range, 0, |x| 1.0 / (1.0 + x)),
+    }
 }
 
 /// TFLite's `LUTPopulateInt16<float>` (C++ `detail::populateTFLiteLUT16`
@@ -257,18 +267,20 @@ fn populate_tflite_lut_f32(
     lut
 }
 
-/// The tables of [`QSoftmax::forward_micro`], `(exp, reciprocal)`, built as TFLite Micro's
+/// The tables of [`QSoftmax::forward_micro`], built as TFLite Micro's
 /// softmax preparation builds them: [`build_softmax_luts`]'s two functions populated in
 /// `f32`. The layer uses constant copies; this builds them on the host to check those
 /// copies. Being `f32` with the system's `expf`, the result could depend on the C library;
 /// with glibc it equals the copies.
 #[doc(alias = "buildQSoftmaxInt16MicroLUTs")]
-pub fn build_softmax_micro_luts() -> ([i16; LUT_SIZE], [i16; LUT_SIZE]) {
+pub fn build_softmax_micro_luts() -> SoftmaxLuts {
     let range = (32767 - (-32768)) as f32;
-    (
-        populate_tflite_lut_f32(10.0 / range, 32767, 2.0 / range, 0, f32::exp),
-        populate_tflite_lut_f32(1.0 / range, -32768, 2.0 / range, 0, |x| 1.0 / (1.0 + x)),
-    )
+    SoftmaxLuts {
+        exp: populate_tflite_lut_f32(10.0 / range, 32767, 2.0 / range, 0, f32::exp),
+        reciprocal: populate_tflite_lut_f32(1.0 / range, -32768, 2.0 / range, 0, |x| {
+            1.0 / (1.0 + x)
+        }),
+    }
 }
 
 /// The 256-entry table behind [`sigmoid_int16`](super::sigmoid_int16) and
@@ -431,14 +443,14 @@ mod tests {
 
     #[test]
     fn softmax_tables_match_the_builder() {
-        let (exp, reciprocal) = build_softmax_luts();
+        let SoftmaxLuts { exp, reciprocal } = build_softmax_luts();
         assert_eq!(exp, super::super::softmax_tables::EXP);
         assert_eq!(reciprocal, super::super::softmax_tables::RECIPROCAL);
     }
 
     #[test]
     fn micro_softmax_tables_match_the_builder() {
-        let (exp, reciprocal) = build_softmax_micro_luts();
+        let SoftmaxLuts { exp, reciprocal } = build_softmax_micro_luts();
         assert_eq!(exp, super::super::softmax_tables::EXP);
         assert_eq!(reciprocal, super::super::softmax_tables::RECIPROCAL_MICRO);
         let mut apart =

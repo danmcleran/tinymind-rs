@@ -17,7 +17,7 @@ use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
 use tinymind::int8::calibration::{
-    build_dct_matrix, build_fft_twiddles, build_hann_window, build_mel_filterbank,
+    FftTwiddles, build_dct_matrix, build_fft_twiddles, build_hann_window, build_mel_filterbank,
     mel_filter_weight,
 };
 use tinymind::int8::{QLogMelSpectrogram, QMelWorkspace, QMfcc};
@@ -85,7 +85,7 @@ pub fn run(out_dir: &Path, stdout: &mut impl Write) -> io::Result<()> {
     let (x, level_db, fault) = make_recording();
 
     let window = build_hann_window::<N>(true);
-    let (cos, sin) = build_fft_twiddles::<N, HALF>();
+    let FftTwiddles { cos, sin } = build_fft_twiddles::<N, HALF>();
     let fb = build_mel_filterbank::<N, BANDS, { 2 * BINS }>(SAMPLE_RATE, F_MIN, F_MAX)
         .expect("2 * BINS weights always suffice");
     let dct = build_dct_matrix::<BANDS, COEFFS>();

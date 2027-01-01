@@ -32,13 +32,10 @@ use std::io::{self, BufWriter, Write};
 use std::path::Path;
 
 use tinymind::int8::calibration::{
-    build_diag_gaussian_anomaly, build_fft_twiddles, build_gaussian_anomaly, build_hann_window,
-    build_mel_filterbank,
+    DiagGaussianParams, FftTwiddles, GaussianParams, build_diag_gaussian_anomaly,
+    build_fft_twiddles, build_gaussian_anomaly, build_hann_window, build_mel_filterbank,
 };
-use tinymind::int8::{
-    QDiagGaussianAnomaly, QGaussianAnomaly, QKMeansAnomalyTrainer, QLogMelSpectrogram,
-    QMelWorkspace, Quantization,
-};
+use tinymind::int8::{QKMeansAnomalyTrainer, QLogMelSpectrogram, QMelWorkspace, Quantization};
 
 #[allow(dead_code)]
 #[path = "std_random.rs"]
@@ -244,7 +241,7 @@ fn auc(normal: &[i32], anomalous: &[i32]) -> f64 {
 /// report to `stdout`, for the machine with the given seed.
 pub fn run(out_dir: &Path, seed: u32, stdout: &mut impl Write) -> io::Result<()> {
     let window = build_hann_window::<N>(true);
-    let (cos, sin) = build_fft_twiddles::<N, HALF>();
+    let FftTwiddles { cos, sin } = build_fft_twiddles::<N, HALF>();
     let fb = build_mel_filterbank::<N, BANDS, { 2 * BINS }>(RATE, 5.0, 1600.0)
         .expect("2 * BINS weights always suffice");
     let mel: QLogMelSpectrogram<'_, N, HALF, BANDS> = QLogMelSpectrogram {
@@ -268,16 +265,11 @@ pub fn run(out_dir: &Path, seed: u32, stdout: &mut impl Write) -> io::Result<()>
     let mut sum_squares = [0f64; BANDS];
     let mut sum_products = [[0f64; BANDS]; BANDS];
     let mut learn_frames = 0usize;
-    let mut gauss_means = [[0i8; BANDS]; 1];
-    let mut gauss_precision = [[0u32; BANDS]; 1];
-    let mut gauss_bias = [0i32; 1];
-    // The full-covariance Gaussian: the whitening matrix's lower triangle,
-    // one offset per feature, the shift and the bias.
-    let mut full_whitening = [[0i16; WHITENING]; 1];
-    let mut full_offset = [[0i32; BANDS]; 1];
-    let mut full_shift = [0u8; 1];
-    let mut full_bias = [0i32; 1];
-    let mut gaussian_built = false;
+    // The diagonal Gaussian and the full-covariance one, once fitted.
+    let mut gaussians: Option<(
+        DiagGaussianParams<BANDS, 1>,
+        GaussianParams<BANDS, 1, WHITENING>,
+    )> = None;
     // Largest score in the threshold phase, and the threshold, per detector.
     let mut max_score = [0i32, 0, i32::MIN, i32::MIN];
     let mut threshold = [0i32; 4];
@@ -308,7 +300,7 @@ pub fn run(out_dir: &Path, seed: u32, stdout: &mut impl Write) -> io::Result<()>
                         scale * scale * (sum_products[m][j] / lf - (sum[m] / lf) * (sum[j] / lf));
                 }
             }
-            (gauss_means, gauss_precision, gauss_bias) = build_diag_gaussian_anomaly(
+            let diagonal = build_diag_gaussian_anomaly(
                 &means,
                 &variances,
                 &[1.0],
@@ -318,24 +310,27 @@ pub fn run(out_dir: &Path, seed: u32, stdout: &mut impl Write) -> io::Result<()>
             // The features sum to about zero (the frame's mean band is
             // subtracted), so the covariance is nearly singular: the
             // regularization of 0.01 LSB^2 keeps that direction finite.
-            (full_whitening, full_offset, full_shift, full_bias) = build_gaussian_anomaly(
+            let full = build_gaussian_anomaly(
                 &means,
                 &covariance,
                 &[1.0],
                 Quantization::new(scale as f32, 0),
                 0.01,
             )?;
-            gaussian_built = true;
+            gaussians = Some((diagonal, full));
         }
         if phase == "test" && last_phase != "test" {
             threshold[0] = (1.25 * f64::from(max_score[0])) as i32;
             threshold[1] = (1.25 * f64::from(max_score[1])) as i32;
             // The Gaussian's score is a log-likelihood: give it the same 25%
             // margin on the part of the score above its minimum, the bias.
-            threshold[2] = gauss_bias[0]
-                .wrapping_add((1.25 * f64::from(max_score[2].wrapping_sub(gauss_bias[0]))) as i32);
-            threshold[3] = full_bias[0]
-                .wrapping_add((1.25 * f64::from(max_score[3].wrapping_sub(full_bias[0]))) as i32);
+            let with_margin = |max: i32, bias: i32| {
+                bias.wrapping_add((1.25 * f64::from(max.wrapping_sub(bias))) as i32)
+            };
+            if let Some((diagonal, full)) = &gaussians {
+                threshold[2] = with_margin(max_score[2], diagonal.bias[0]);
+                threshold[3] = with_margin(max_score[3], full.bias[0]);
+            }
         }
         last_phase = phase;
 
@@ -384,30 +379,17 @@ pub fn run(out_dir: &Path, seed: u32, stdout: &mut impl Write) -> io::Result<()>
                 euclidean.calibrate(&features);
                 continue;
             }
-            let gaussian: QDiagGaussianAnomaly<'_, BANDS, 1> = QDiagGaussianAnomaly {
-                means: &gauss_means,
-                precision: &gauss_precision,
-                bias: &gauss_bias,
-            };
-            let full = QGaussianAnomaly {
-                whitening: &full_whitening,
-                offset: &full_offset,
-                shift: &full_shift,
-                bias: &full_bias,
-            };
+            let (diagonal, full) = gaussians.as_ref().map_or((0, 0), |(diagonal, full)| {
+                (
+                    diagonal.model().score(&features),
+                    full.model().score(&features),
+                )
+            });
             let scores = [
                 trainer.model().score(&features),
                 euclidean.model().score(&features),
-                if gaussian_built {
-                    gaussian.score(&features)
-                } else {
-                    0
-                },
-                if gaussian_built {
-                    full.score(&features)
-                } else {
-                    0
-                },
+                diagonal,
+                full,
             ];
             if phase == "threshold" {
                 for d in 0..4 {

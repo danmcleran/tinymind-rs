@@ -7,7 +7,7 @@
 
 use core::fmt::Write;
 
-use tinymind::int8::{QBandEnergies, QMelWorkspace, QTimeStats, bands_from_edges};
+use tinymind::int8::{BandTable, QBandEnergies, QMelWorkspace, QTimeStats, bands_from_edges};
 
 /// What the sweep needs from `int8::calibration` (std only).
 pub trait Calibrate {
@@ -229,7 +229,7 @@ pub fn run(out: &mut impl Write, rng: &mut Rng, cal: &mut impl Calibrate) {
 
 /// The golden's last two lines: bands from edges that do not increase.
 pub fn uneven_edges(out: &mut impl Write) {
-    let (start, length): ([u16; 4], [u16; 4]) = bands_from_edges(&[1, 4, 4, 2, 65535]);
+    let BandTable { start, length }: BandTable<4> = bands_from_edges(&[1, 4, 4, 2, 65535]);
     writeln!(out, "start {}", List(&start, 4)).unwrap();
     writeln!(out, "length {}", List(&length, 4)).unwrap();
 }

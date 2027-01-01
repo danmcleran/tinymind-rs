@@ -42,7 +42,8 @@ pub use activation::{
     build_tanh_lut,
 };
 pub use anomaly::{
-    build_diag_gaussian_anomaly, build_gaussian_anomaly, build_reconstruction_error,
+    DiagGaussianParams, GaussianParams, build_diag_gaussian_anomaly, build_gaussian_anomaly,
+    build_reconstruction_error,
 };
 pub use bridge::{
     build_affine_to_qvalue_int_params, build_batch_norm_params, build_qvalue_to_affine_int_params,
@@ -55,17 +56,17 @@ pub use detection::{
 pub use error::CalibrationError;
 pub(crate) use error::{check_scale, range_ends};
 pub use recurrent::{
-    GruScales, LstmScales, SsmParams, build_gru_params, build_lstm_params,
+    GruScales, LstmScales, SelectiveGateParams, SsmParams, build_gru_params, build_lstm_params,
     build_selective_gate_params, build_ssm_params, quantize_gate_biases,
 };
 pub use scales::{
-    RangeObserver, affine_params_asymmetric, affine_params_symmetric, build_add,
+    Int4Weights, RangeObserver, affine_params_asymmetric, affine_params_symmetric, build_add,
     build_mul_requantizer, build_requantizer, build_rescaler, dequantize,
     per_channel_symmetric_scales, quantize, quantize_int4_per_channel, quantize_multiplier,
 };
 pub use signal::{
-    MelFilterbank, build_band_edges_from_hz, build_dct_matrix, build_fft_twiddles,
-    build_hann_window, build_log_spaced_band_edges, build_mel_filterbank,
+    FftTwiddles, MelFilterbank, SignalRfftTwiddles, build_band_edges_from_hz, build_dct_matrix,
+    build_fft_twiddles, build_hann_window, build_log_spaced_band_edges, build_mel_filterbank,
     build_signal_rfft_twiddles, hz_to_mel, mel_filter_weight, mel_to_hz,
 };
 pub use transformer::{

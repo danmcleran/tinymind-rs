@@ -15,10 +15,10 @@ use tinymind::head::{
 };
 use tinymind::int8::bridge::{self as qbridge, AffineToQValueIntParams, QValueToAffineIntParams};
 use tinymind::int8::{
-    self, GruParams, LstmParams, Palette, QAdd, QAddBroadcast, QArgMax, QAvgPool2D, QBandEnergies,
-    QBatchMatMul, QConcat, QConcatSlice, QConcatSliceRequantized, QConv2D, QConv2DGeneral,
-    QConv2DInt4, QConv2DPalettized, QConv2DPerChannel, QConvTranspose2D, QDense, QDenseInt4,
-    QDensePalettized, QDensePerChannel, QDepthwiseConv2D, QDepthwiseConv2DInt4,
+    self, BandTable, GruParams, LstmParams, Palette, QAdd, QAddBroadcast, QArgMax, QAvgPool2D,
+    QBandEnergies, QBatchMatMul, QConcat, QConcatSlice, QConcatSliceRequantized, QConv2D,
+    QConv2DGeneral, QConv2DInt4, QConv2DPalettized, QConv2DPerChannel, QConvTranspose2D, QDense,
+    QDenseInt4, QDensePalettized, QDensePerChannel, QDepthwiseConv2D, QDepthwiseConv2DInt4,
     QDepthwiseConv2DPalettized, QDiagGaussianAnomaly, QEmbedding, QFft1D, QFomoDecoder,
     QFomoDetection, QFomoWorkspace, QGaussianAnomaly, QGlobalAvgPool2D, QGruCell, QKMeansAnomaly,
     QKMeansAnomalyTrainer, QLayerNorm1D, QLogMelSpectrogram, QLstmCell, QLstmSequence, QMaxPool2D,
@@ -777,7 +777,7 @@ fn int8_band_energies<const N: usize, const HALF: usize, const BINS: usize>() {
     let cos = black_box([black_box(32767i16); HALF]);
     let sin = black_box([black_box(-32768i16); HALF]);
     let edges = black_box([black_box(1u16), black_box(9), black_box(3)]);
-    let (start, length): ([u16; 2], [u16; 2]) = black_box(bands_from_edges(&edges));
+    let BandTable { start, length }: BandTable<2> = black_box(bands_from_edges(&edges));
     let bands: QBandEnergies<'_, N, HALF, 2> = black_box(QBandEnergies {
         window: &window,
         twiddle_cos: &cos,

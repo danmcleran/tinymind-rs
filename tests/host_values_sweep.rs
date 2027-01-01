@@ -17,13 +17,14 @@ use tinymind::int8::bridge::{
     qvalue_to_affine, qvalue_to_affine_int,
 };
 use tinymind::int8::calibration::{
-    RangeObserver, affine_params_asymmetric, affine_params_symmetric,
-    build_affine_to_qvalue_int_params, build_batch_norm_params, build_diag_gaussian_anomaly,
-    build_gaussian_anomaly, build_layer_norm_output_params, build_qvalue_to_affine_int_params,
-    build_requantizer, build_selective_gate_params, build_sigmoid_lut, build_softmax_exp_lut,
-    build_ssm_params, build_tanh_lut, dequantize, per_channel_symmetric_scales, quantize,
-    quantize_gate_biases, quantize_int4_per_channel, quantize_layer_norm_beta,
-    quantize_layer_norm_epsilon, quantize_layer_norm_gamma, quantize_multiplier,
+    DiagGaussianParams, GaussianParams, Int4Weights, RangeObserver, SelectiveGateParams,
+    affine_params_asymmetric, affine_params_symmetric, build_affine_to_qvalue_int_params,
+    build_batch_norm_params, build_diag_gaussian_anomaly, build_gaussian_anomaly,
+    build_layer_norm_output_params, build_qvalue_to_affine_int_params, build_requantizer,
+    build_selective_gate_params, build_sigmoid_lut, build_softmax_exp_lut, build_ssm_params,
+    build_tanh_lut, dequantize, per_channel_symmetric_scales, quantize, quantize_gate_biases,
+    quantize_int4_per_channel, quantize_layer_norm_beta, quantize_layer_norm_epsilon,
+    quantize_layer_norm_gamma, quantize_multiplier,
 };
 use tinymind::int16x8::calibration::build_lut;
 use tinymind::{Q8_8, Q16_16, QFormat, QValue};
@@ -380,7 +381,9 @@ fn layers(rng: &mut Rng, out: &mut String) {
         } else {
             h.refuse();
         }
-        let Ok((gate, bias)) = build_selective_gate_params(&real[0], &real[1], x) else {
+        let Ok(SelectiveGateParams { gate, bias }) =
+            build_selective_gate_params(&real[0], &real[1], x)
+        else {
             h.refuse();
             continue;
         };
@@ -424,7 +427,7 @@ fn layers(rng: &mut Rng, out: &mut String) {
             0.25,
         );
         h.add(u32::from(built.is_ok()));
-        for v in built.iter().flat_map(|(means, _, _)| means[0]) {
+        for v in built.iter().flat_map(|params| params.means[0]) {
             h.add_i(v);
         }
     }
@@ -496,7 +499,12 @@ fn diag_fit(v: &[f64; 12], h: &mut Hash) -> bool {
         v[11],
     );
     h.add(u32::from(built.is_ok()));
-    let Ok((means, precision, bias)) = built else {
+    let Ok(DiagGaussianParams {
+        means,
+        precision,
+        bias,
+    }) = built
+    else {
         return false;
     };
     for (&m, &p) in means.as_flattened().iter().zip(precision.as_flattened()) {
@@ -519,7 +527,13 @@ fn full_fit(v: &[f64; 16], h: &mut Hash) -> bool {
         v[15],
     );
     h.add(u32::from(built.is_ok()));
-    let Ok((whitening, offset, shift, bias)) = built else {
+    let Ok(GaussianParams {
+        whitening,
+        offset,
+        shift,
+        bias,
+    }) = built
+    else {
         return false;
     };
     for &w in whitening.as_flattened() {
@@ -605,7 +619,7 @@ fn builders(rng: &mut Rng, out: &mut String) {
                 }
             })
         });
-        let (codes, scales) = quantize_int4_per_channel(&w);
+        let Int4Weights { codes, scales } = quantize_int4_per_channel(&w);
         for (codes, scale) in codes.into_iter().zip(scales) {
             for c in codes {
                 h.add_i(c);
