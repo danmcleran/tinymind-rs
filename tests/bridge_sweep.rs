@@ -11,8 +11,8 @@ use std::fmt::Write as _;
 
 use tinymind::int8::bridge::{
     AffineToQValueIntParams, QValueToAffineIntParams, affine_dequantize, affine_dequantize_buffer,
-    affine_quantize, affine_quantize_buffer, affine_to_qvalue, affine_to_qvalue_buffer,
-    affine_to_qvalue_int, affine_to_qvalue_int_buffer, float_to_qvalue, float_to_qvalue_buffer,
+    affine_to_qvalue, affine_to_qvalue_buffer, affine_to_qvalue_int, affine_to_qvalue_int_buffer,
+    float_to_qvalue, float_to_qvalue_buffer, quantize_by_reciprocal, quantize_by_reciprocal_buffer,
     qvalue_to_affine, qvalue_to_affine_buffer, qvalue_to_affine_int, qvalue_to_affine_int_buffer,
     qvalue_to_float, qvalue_to_float_buffer,
 };
@@ -568,11 +568,11 @@ fn affine_float(rng: &mut Rng, out: &mut String) {
             })
             .collect();
         let mut qs = vec![0i8; 300];
-        affine_quantize_buffer(&xs, &mut qs, Quantization::new(s, zp), qmin..=qmax);
+        quantize_by_reciprocal_buffer(&xs, &mut qs, Quantization::new(s, zp), qmin..=qmax);
         let mut h = Hash::new();
         for (q, &x) in qs.iter().zip(&xs) {
             h.add_i(i32::from(*q));
-            h.add_i(i32::from(affine_quantize(
+            h.add_i(i32::from(quantize_by_reciprocal(
                 x,
                 Quantization::new(s, zp),
                 qmin..=qmax,
@@ -634,7 +634,7 @@ fn rounding<Q: Format>(out: &mut String, name: &str) {
             for x in [whole as f32, half, neighbour(half, -1), neighbour(half, 1)] {
                 let x = sign * x;
                 to_q.add_i(float_to_qvalue::<Q>(x * step).word());
-                to_i8.add_i(i32::from(affine_quantize(
+                to_i8.add_i(i32::from(quantize_by_reciprocal(
                     x,
                     Quantization::new(1.0, zp),
                     -128..=127,

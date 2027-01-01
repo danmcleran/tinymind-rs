@@ -6,7 +6,7 @@
 use tinymind::Q8_8;
 use tinymind::int8::Multiplier;
 use tinymind::int8::bridge::{
-    AffineToQValueIntParams, QValueToAffineIntParams, affine_quantize, affine_to_qvalue_int,
+    AffineToQValueIntParams, QValueToAffineIntParams, affine_to_qvalue_int, quantize_by_reciprocal,
     qvalue_to_affine_int,
 };
 use tinymind::int8::uncertainty::{
@@ -701,7 +701,7 @@ fn elementwise_offsets() {
                 want
             );
             // In f32 a zero point next to a rail is the rail; the sign is what counts.
-            let got = affine_quantize(
+            let got = quantize_by_reciprocal(
                 f32::from(x) * 1e9,
                 Quantization::new(1.0, addend),
                 -128..=127,

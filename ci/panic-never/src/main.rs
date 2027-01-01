@@ -2096,12 +2096,12 @@ fn int8_bridge<Q: tinymind::QFormat>(n: usize) {
     qbridge::float_to_qvalue_buffer(&xs, &mut qs);
     qbridge::qvalue_to_float_buffer(&qs, &mut fs);
     qbridge::affine_dequantize_buffer(&src, &mut fs, grid);
-    qbridge::affine_quantize_buffer(&xs, &mut back, grid, low..=high);
+    qbridge::quantize_by_reciprocal_buffer(&xs, &mut back, grid, low..=high);
     qbridge::qvalue_to_affine_buffer(&qs, &mut back, grid, -128..=127);
     qbridge::affine_to_qvalue_buffer(&src, &mut qs, grid);
     black_box(qbridge::affine_to_qvalue::<Q>(src[1], grid));
     black_box(qbridge::qvalue_to_affine(qs[1], grid, -128..=127));
-    black_box(qbridge::affine_quantize(xs[0], grid, -128..=127));
+    black_box(qbridge::quantize_by_reciprocal(xs[0], grid, -128..=127));
     black_box(qbridge::affine_dequantize(src[2], grid));
     black_box(qbridge::float_to_qvalue::<Q>(xs[1]));
     black_box(qbridge::qvalue_to_float(qs[2]));

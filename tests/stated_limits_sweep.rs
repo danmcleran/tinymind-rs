@@ -14,7 +14,7 @@
 
 use std::fmt::Write as _;
 
-use tinymind::int8::bridge::{affine_quantize, qvalue_to_affine, qvalue_to_affine_int};
+use tinymind::int8::bridge::{quantize_by_reciprocal, qvalue_to_affine, qvalue_to_affine_int};
 use tinymind::int8::calibration::{
     FftTwiddles, build_band_edges_from_hz, build_fft_twiddles, build_log_spaced_band_edges,
     build_mel_filterbank, build_mul_requantizer, build_qvalue_to_affine_int_params,
@@ -454,7 +454,7 @@ fn output_bounds(rng: &mut Rng, cases: usize, out: &mut String) {
             let x = rng.range(-2000, 2000) as f32 / 8.0;
             let (q, a) = (
                 quantize(x, Quantization::new(0.5, zp), qmin..=qmax),
-                affine_quantize(x, Quantization::new(0.5, zp), qmin..=qmax),
+                quantize_by_reciprocal(x, Quantization::new(0.5, zp), qmin..=qmax),
             );
             write!(out, "{q},{a};").unwrap();
         }

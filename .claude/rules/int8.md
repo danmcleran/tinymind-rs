@@ -1869,7 +1869,7 @@ QValueRoundUp over i32/i16 and `Saturating` of each by `impl_qformat!`.
 Integer bridges: `affine_to_qvalue_int` (`q - zp` wrapping, mbqm,
 `saturate_raw`) and `qvalue_to_affine_int` (mbqm, `wrapping_add` zp,
 low-first clamp, `as i8`); buffer forms zip (shorter slice wins; C++ takes
-n). Float bridges (core only): `affine_quantize` multiplies by `1/scale`
+n). Float bridges (core only): `quantize_by_reciprocal` multiplies by `1/scale`
 (not `x / scale`: the sweep's half-step values tell them apart) and rounds
 `(x +- 0.5) as i32` (saturating cast where the C++ is UB),
 `qvalue_to_float` = raw * `pow2_neg(FRAC)`, `float_to_qvalue` through
