@@ -532,7 +532,8 @@ rules on 2026-12-31:
 
 - When a round of work or a release is over, delete the scratch copies, worktrees and
   build output made for it, `target/debug/incremental` included (48 GB then), and run
-  `git worktree prune`. Keep `target/fuzz-diff`, the inputs the fuzzers have found.
+  `git worktree prune`. Always delete `bench/target` too, whichever session filled it, once
+  no board or QEMU run is using it (Dan, 2027-01-01). Keep `target/fuzz-diff`, the inputs the fuzzers have found.
 - First save notes, scripts, measurements and uncommitted changes somewhere durable, not
   in `/tmp` (`~/claude-scratch-archive`).
 - Delete only what your own session made, and ask about anything else.
