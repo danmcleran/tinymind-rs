@@ -5,7 +5,13 @@
 //! bit for bit. Re-exported from [`int8`](super).
 
 use super::{dot_with_zero_point, multiply_by_quantized_multiplier};
-use crate::int16x8::{sigmoid_int16, tanh_int16};
+use crate::int16x8::{InputRescale, sigmoid_int16, tanh_int16};
+
+/// From the gates' Q3.12 sums to the grid of the sigmoid and tanh tables: exact.
+const GATE: InputRescale = InputRescale {
+    multiplier: 3,
+    shift: 0,
+};
 
 // Sums past the range of `i32` are held at its ends, as in the C++.
 
@@ -82,7 +88,7 @@ fn clamp16(v: i32) -> i32 {
 /// h[h] = clamp8(h_zp + MBQM(o * tanh_int16(c[h], cell_tanh_*), output_*))
 /// ```
 ///
-/// MBQM is [`multiply_by_quantized_multiplier`] (a positive shift shifts
+/// MBQM is [`Multiplier::apply`](super::Multiplier::apply) (a positive shift shifts
 /// right). The cell state's scale is a power of two, 2^p; TFLite Micro
 /// rescales it into tanh's Q3.12 input with `cell_tanh_multiplier` =
 /// `3 << (12 + p)` and shift 0 when `12 + p >= 0`, else multiplier 3 and shift
@@ -196,9 +202,9 @@ impl<const IN: usize, const HID: usize> QLstmSequence<'_, IN, HID> {
                         + clamp16(multiply_by_quantized_multiplier(acc_h, rm, rs)),
                 ) as i16;
                 *out = if g == 2 {
-                    tanh_int16(pre, 3, 0)
+                    tanh_int16(pre, GATE)
                 } else {
-                    sigmoid_int16(pre, 3, 0)
+                    sigmoid_int16(pre, GATE)
                 };
             }
         }
@@ -242,8 +248,10 @@ impl<const IN: usize, const HID: usize> QLstmSequence<'_, IN, HID> {
 
             let t = i32::from(tanh_int16(
                 cell_value as i16,
-                self.cell_tanh_multiplier,
-                self.cell_tanh_shift,
+                InputRescale {
+                    multiplier: self.cell_tanh_multiplier,
+                    shift: self.cell_tanh_shift,
+                },
             ));
             let out = hidden_zero_point.saturating_add(multiply_by_quantized_multiplier(
                 o_gate.wrapping_mul(t),
@@ -314,7 +322,7 @@ pub(crate) fn add_zero_point(scaled: i32, zero_point: i8) -> i8 {
 /// weights) at conversion avoids both.
 ///
 /// TFLite Micro applies no fused activation in its int8 kernel, so neither
-/// does this one. MBQM is [`multiply_by_quantized_multiplier`].
+/// does this one. MBQM is [`Multiplier::apply`](super::Multiplier::apply).
 ///
 /// ```
 /// use tinymind::int8::QSvdf;

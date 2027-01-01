@@ -2,7 +2,7 @@
 
 use super::error::{CalibrationError, check_scale};
 use super::scales::{offset_from, quantize_multiplier, saturate_round_to_i8};
-use crate::int8::{LUT_SIZE, QSoftmax, Quantization, SINGLE_ROUNDING};
+use crate::int8::{LUT_SIZE, Multiplier, QSoftmax, Quantization, SINGLE_ROUNDING};
 
 /// A 256-entry lookup table for `f` from the input tensor's grid to the output
 /// tensor's: dequantize each int8, apply `f`, requantize.
@@ -80,7 +80,10 @@ pub fn build_softmax(input_scale: f64, beta: f64) -> Result<QSoftmax, Calibratio
 
     // quantize_multiplier returns shift = -exponent; a multiplier above one is
     // a left shift.
-    let (mut input_multiplier, mut shift) = quantize_multiplier(real_multiplier);
+    let Multiplier {
+        multiplier: mut input_multiplier,
+        mut shift,
+    } = quantize_multiplier(real_multiplier);
     if shift > 0 {
         // Below one: no difference of two int8 logits is worth a step of the
         // exponent's argument, and the layer has no right shift. TFLite Micro

@@ -9,6 +9,7 @@
 
 #![allow(dead_code)]
 
+use tinymind::int8::Multiplier;
 use tinymind::int8::QLayerNorm1D;
 use tinymind::int8::Quantization;
 use tinymind::int8::calibration::{
@@ -306,7 +307,10 @@ impl<const E: usize> LayerNormTables<E> {
         input_scale: f32,
         out: Quantization,
     ) -> QLayerNorm1D<'_, S, E> {
-        let (output_multiplier, output_shift) = build_layer_norm_output_params(out.scale).unwrap();
+        let Multiplier {
+            multiplier: output_multiplier,
+            shift: output_shift,
+        } = build_layer_norm_output_params(out.scale).unwrap();
         QLayerNorm1D {
             gamma: &self.gamma,
             beta: &self.beta,

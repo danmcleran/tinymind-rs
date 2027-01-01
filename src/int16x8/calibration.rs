@@ -10,8 +10,10 @@
 //! [`CalibrationError`] for one that is not finite and above zero.
 
 use super::{LUT_SIZE, QAdd, QSoftmax, Requantizer, Requantizer32};
+use crate::int8::Multiplier;
 use crate::int8::Quantization;
 use crate::int8::calibration::{CalibrationError, check_scale, quantize_multiplier, range_ends};
+use crate::int16x8::InputRescale;
 use core::ops::RangeInclusive;
 
 /// A [`Requantizer`] for `(input_scale * weight_scale) / output.scale`: the
@@ -42,7 +44,7 @@ pub fn build_requantizer(
     check_scale("output scale", output.scale)?;
     let (qmin, qmax) = range_ends(range)?;
     let ratio = (f64::from(input_scale) * f64::from(weight_scale)) / f64::from(output.scale);
-    let (multiplier, shift) = quantize_multiplier(ratio);
+    let Multiplier { multiplier, shift } = quantize_multiplier(ratio);
     Ok(Requantizer {
         multiplier,
         shift,
@@ -77,9 +79,15 @@ pub fn build_add(
     let real_a = f64::from(a_scale) / twice_max;
     let real_b = f64::from(b_scale) / twice_max;
     let real_out = twice_max / ((1i64 << LEFT_SHIFT) as f64 * f64::from(output.scale));
-    let (input_a_multiplier, input_a_shift) = quantize_multiplier(real_a);
-    let (input_b_multiplier, input_b_shift) = quantize_multiplier(real_b);
-    let (multiplier, shift) = quantize_multiplier(real_out);
+    let Multiplier {
+        multiplier: input_a_multiplier,
+        shift: input_a_shift,
+    } = quantize_multiplier(real_a);
+    let Multiplier {
+        multiplier: input_b_multiplier,
+        shift: input_b_shift,
+    } = quantize_multiplier(real_b);
+    let Multiplier { multiplier, shift } = quantize_multiplier(real_out);
     Ok(QAdd {
         input_a_zero_point: limited_to_i16(input_a.zero_point),
         input_b_zero_point: limited_to_i16(input_b.zero_point),
@@ -301,11 +309,14 @@ fn checked_log2(x: f32) -> (bool, i32) {
 /// `0..=max_pot_shift` keeps the exact multiplier `3 << shift`; any other
 /// gets the multiplier that takes the scale to `1 / (3 * 4096)`, doubled
 /// until it exceeds `32767 / 2` and limited to `i32` (0 for a NaN).
-fn sigmoid_int16_params(input_scale: f32, max_pot_shift: i32) -> (i32, i32) {
+fn sigmoid_int16_params(input_scale: f32, max_pot_shift: i32) -> InputRescale {
     let (pot, log2_rounded) = checked_log2(input_scale);
     let pot_shift = (15 - 3) + log2_rounded;
     if pot && (0..=max_pot_shift).contains(&pot_shift) {
-        return (3 << pot_shift, 0);
+        return InputRescale {
+            multiplier: 3 << pot_shift,
+            shift: 0,
+        };
     }
     let mut m = f64::from(input_scale) * 4096.0 * 3.0;
     let mut shift = 0;
@@ -313,39 +324,47 @@ fn sigmoid_int16_params(input_scale: f32, max_pot_shift: i32) -> (i32, i32) {
         shift += 1;
         m *= 2.0;
     }
-    (m as i32, shift)
+    InputRescale {
+        multiplier: m as i32,
+        shift,
+    }
 }
 
-/// [`sigmoid_int16`](super::sigmoid_int16)'s `(multiplier, shift)` for an int16 input of
+/// The [`InputRescale`] of [`sigmoid_int16`](super::sigmoid_int16) for an int16 input of
 /// scale `input_scale` (zero point 0), as TFLite Micro prepares its int16 LOGISTIC. Pass
 /// the tensor's `f32` scale.
 ///
 /// An error for a scale that is not finite and above zero.
 ///
 /// ```
+/// use tinymind::int16x8::InputRescale;
 /// use tinymind::int16x8::calibration::build_sigmoid_int16_params;
 ///
-/// assert_eq!(build_sigmoid_int16_params(1.0 / 4096.0).unwrap(), (3, 0)); // exact
-/// assert_eq!(build_sigmoid_int16_params(1.0 / 2048.0).unwrap(), (24576, 12));
+/// let exact = build_sigmoid_int16_params(1.0 / 4096.0).unwrap();
+/// assert_eq!(exact, InputRescale { multiplier: 3, shift: 0 });
+/// let other = build_sigmoid_int16_params(1.0 / 2048.0).unwrap();
+/// assert_eq!(other, InputRescale { multiplier: 24576, shift: 12 });
 /// ```
 #[doc(alias = "buildQSigmoidInt16Params")]
-pub fn build_sigmoid_int16_params(input_scale: f32) -> Result<(i32, i32), CalibrationError> {
+pub fn build_sigmoid_int16_params(input_scale: f32) -> Result<InputRescale, CalibrationError> {
     check_scale("input_scale", input_scale)?;
     Ok(sigmoid_int16_params(input_scale, 0))
 }
 
-/// [`tanh_int16`](super::tanh_int16)'s `(multiplier, shift)` for an int16 input of scale
+/// The [`InputRescale`] of [`tanh_int16`](super::tanh_int16) for an int16 input of scale
 /// `input_scale` (zero point 0), as TFLite Micro prepares its int16 TANH.
 ///
 /// An error for a scale that is not finite and above zero.
 ///
 /// ```
+/// use tinymind::int16x8::InputRescale;
 /// use tinymind::int16x8::calibration::build_tanh_int16_params;
 ///
-/// assert_eq!(build_tanh_int16_params(1.0 / 2048.0).unwrap(), (6, 0)); // exact for TANH
+/// let exact = build_tanh_int16_params(1.0 / 2048.0).unwrap(); // TANH's exact form
+/// assert_eq!(exact, InputRescale { multiplier: 6, shift: 0 });
 /// ```
 #[doc(alias = "buildQTanhInt16Params")]
-pub fn build_tanh_int16_params(input_scale: f32) -> Result<(i32, i32), CalibrationError> {
+pub fn build_tanh_int16_params(input_scale: f32) -> Result<InputRescale, CalibrationError> {
     check_scale("input_scale", input_scale)?;
     Ok(sigmoid_int16_params(input_scale, 1))
 }
@@ -359,8 +378,10 @@ pub fn build_tanh_int16_params(input_scale: f32) -> Result<(i32, i32), Calibrati
 pub fn build_softmax(input_scale: f64, beta: f64) -> Result<QSoftmax, CalibrationError> {
     check_scale("input_scale", input_scale)?;
     check_scale("beta", beta)?;
-    let (input_multiplier, input_shift) =
-        quantize_multiplier(input_scale * beta / (10.0 / 65535.0));
+    let Multiplier {
+        multiplier: input_multiplier,
+        shift: input_shift,
+    } = quantize_multiplier(input_scale * beta / (10.0 / 65535.0));
     Ok(QSoftmax {
         input_multiplier,
         input_shift,

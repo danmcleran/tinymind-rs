@@ -15,7 +15,8 @@ use tinymind::int8::calibration::{
     quantize_layer_norm_epsilon, quantize_layer_norm_gamma, sinusoidal_positional_table,
 };
 use tinymind::int8::{
-    QEmbedding, QLayerNorm1D, QPositionalEncoding1D, Quantization, Requantizer, inv_sqrt_q30,
+    Multiplier, QEmbedding, QLayerNorm1D, QPositionalEncoding1D, Quantization, Requantizer,
+    inv_sqrt_q30,
 };
 
 /// The state, and the C++ `gLimit`: whether to draw the "limit" cases.
@@ -298,7 +299,10 @@ fn builders(rng: &mut Rng, out: &mut String) {
         let so = rng.scale();
         quantize_layer_norm_gamma(&g, &mut gq);
         quantize_layer_norm_beta(&b, so, &mut bq).unwrap();
-        let (m, s) = build_layer_norm_output_params(so).unwrap();
+        let Multiplier {
+            multiplier: m,
+            shift: s,
+        } = build_layer_norm_output_params(so).unwrap();
         let (eps, si) = match rng.draw(4) {
             0 => (1e-5, rng.scale()),
             1 => (rng.range(0, 1000) as f32 / 1000.0, rng.scale()),

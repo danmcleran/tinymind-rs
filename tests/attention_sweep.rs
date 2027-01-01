@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 
 use tinymind::int8::calibration::{attention_inv_sqrt, build_softmax_exp_lut, quantize_multiplier};
 use tinymind::int8::{
-    QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
+    Multiplier, QAttention1D, QAttentionScratch, QAttentionSoftmax1D, QAttentionSoftmaxScratch,
     QCausalAttention1D, QCausalAttentionSoftmax1D, QCausalSoftmaxScratch, QCrossAttention1D,
     QCrossAttentionScratch, QCrossAttentionSoftmax1D, QCrossSoftmaxScratch, QLinearKvState,
     QMultiHeadLinearAttention1D, QSoftmaxKvCache, Requantizer, SOFTMAX_EXP_LUT_SIZE,
@@ -252,7 +252,7 @@ impl Rng {
             };
         }
         let jitter = f64::from(self.range(50, 200)) / 100.0;
-        let (multiplier, shift) = quantize_multiplier(48.0 / expected * jitter);
+        let Multiplier { multiplier, shift } = quantize_multiplier(48.0 / expected * jitter);
         Requantizer {
             multiplier,
             shift,

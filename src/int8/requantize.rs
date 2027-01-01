@@ -15,7 +15,7 @@
 /// turns a feature on for everyone as soon as one dependency asks for it, and this one
 /// changes results.
 ///
-/// The two forms of [`multiply_by_quantized_multiplier`] differ by at most 1, and only
+/// The two forms of [`Multiplier::apply`] differ by at most 1, and only
 /// for some values. Later layers can turn that into more: in the example
 /// `tflite_digits_int8`, 568 of 17,970 outputs change, by up to 34 of 255 steps. Choose the form of the TensorFlow Lite Micro that your
 /// results have to equal, and keep the default if there is none. With the flag, a tie
@@ -100,14 +100,41 @@ pub(crate) fn rescale_common<const ONCE: bool>(x: i32, multiplier: i32, exponent
     }
 }
 
-/// Rescale an `i32` by a Q0.31 `multiplier` and a power-of-two `shift`, without
-/// zero point or saturation to storage (gemmlowp's "MultiplyByQuantizedMultiplier",
-/// C++ `multiplyByQuantizedMultiplier`). A negative `shift` left-shifts `x` first,
-/// saturating to the `i32` range; a positive one divides the product with
-/// rounding: the product is rounded and then the quotient, or only the quotient if
-/// [`SINGLE_ROUNDING`] is set. Any shift is allowed: one above 31 rounds every `x` to 0,
-/// and one below -31 gives what -31 gives.
-pub fn multiply_by_quantized_multiplier(x: i32, multiplier: i32, shift: i32) -> i32 {
+/// A positive or negative real factor in integers: `multiplier / 2^31 * 2^-shift`.
+///
+/// [`calibration::quantize_multiplier`](super::calibration::quantize_multiplier) (feature
+/// `std`) makes one from a real number. The layers have the same two numbers among their own
+/// fields.
+///
+/// ```
+/// use tinymind::int8::Multiplier;
+///
+/// let three_quarters = Multiplier { multiplier: 3 << 29, shift: 0 };
+/// assert_eq!(three_quarters.apply(100), 75);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Multiplier {
+    /// The factor as a fraction with 31 bits after the point. Negative for a negative factor.
+    pub multiplier: i32,
+    /// How many times the product is halved. A negative one doubles.
+    pub shift: i32,
+}
+
+impl Multiplier {
+    /// `x` times this factor, without a zero point or a limit to a smaller type (gemmlowp's
+    /// "MultiplyByQuantizedMultiplier"). A negative shift left-shifts `x` first, saturating
+    /// to the `i32` range; a positive one divides the product with rounding: the product is
+    /// rounded and then the quotient, or only the quotient if [`SINGLE_ROUNDING`] is set.
+    /// Any shift is allowed: one above 31 rounds every `x` to 0, and one below -31 gives
+    /// what -31 gives.
+    #[doc(alias = "multiplyByQuantizedMultiplier")]
+    pub fn apply(self, x: i32) -> i32 {
+        multiply_by_quantized_multiplier(x, self.multiplier, self.shift)
+    }
+}
+
+/// [`Multiplier::apply`] on the two numbers as the layers hold them.
+pub(crate) fn multiply_by_quantized_multiplier(x: i32, multiplier: i32, shift: i32) -> i32 {
     multiply_body::<SINGLE_ROUNDING>(x, multiplier, shift)
 }
 

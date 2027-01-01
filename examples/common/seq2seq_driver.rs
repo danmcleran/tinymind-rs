@@ -21,10 +21,11 @@ use tinymind::int8::calibration::{
     sinusoidal_positional_table,
 };
 use tinymind::int8::{
-    QAdd, QAttention1D, QAttentionScratch, QCausalAttention1D, QCausalAttentionSoftmax1D,
-    QCausalSoftmaxScratch, QCrossAttention1D, QCrossAttentionScratch, QCrossAttentionSoftmax1D,
-    QCrossSoftmaxScratch, QDense, QEmbedding, QLayerNorm1D, QLinearKvState, QPositionalEncoding1D,
-    QSoftmaxKvCache, Quantization, Requantizer, SOFTMAX_EXP_LUT_SIZE, qrelu,
+    Multiplier, QAdd, QAttention1D, QAttentionScratch, QCausalAttention1D,
+    QCausalAttentionSoftmax1D, QCausalSoftmaxScratch, QCrossAttention1D, QCrossAttentionScratch,
+    QCrossAttentionSoftmax1D, QCrossSoftmaxScratch, QDense, QEmbedding, QLayerNorm1D,
+    QLinearKvState, QPositionalEncoding1D, QSoftmaxKvCache, Quantization, Requantizer,
+    SOFTMAX_EXP_LUT_SIZE, qrelu,
 };
 
 #[path = "transformer_parts.rs"]
@@ -370,7 +371,7 @@ static ZERO_E: [i32; E] = [0; E];
 fn score_requantizer(q: Quantization, k: Quantization, score: Quantization) -> Requantizer {
     let ratio =
         (f64::from(q.scale) * f64::from(k.scale)) / f64::from(score.scale) * attention_inv_sqrt(E);
-    let (multiplier, shift) = quantize_multiplier(ratio);
+    let Multiplier { multiplier, shift } = quantize_multiplier(ratio);
     Requantizer {
         multiplier,
         shift,

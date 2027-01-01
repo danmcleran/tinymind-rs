@@ -687,7 +687,13 @@ fn int8_inference() {
     let (x, m, s) = (black_box(5), black_box(1 << 30), black_box(3));
     black_box(int8::saturating_rounding_doubling_high_mul(x, m));
     black_box(int8::rounding_divide_by_pot(x, s));
-    black_box(int8::multiply_by_quantized_multiplier(x, m, s));
+    black_box(
+        int8::Multiplier {
+            multiplier: m,
+            shift: s,
+        }
+        .apply(x),
+    );
     let rq = Requantizer {
         multiplier: black_box(m),
         shift: black_box(s),
@@ -1117,13 +1123,12 @@ fn int16x8_layers() {
     softmax.forward_micro(&x, &mut probs);
     black_box(&probs);
     // TFLite Micro's int16 LOGISTIC / TANH, any parameters.
-    let (m, sh) = (black_box(i32::MAX), black_box(i32::MIN));
-    black_box(int16x8::sigmoid_int16(black_box(-32768), m, sh));
-    black_box(int16x8::tanh_int16(
-        black_box(32767),
-        black_box(24576),
-        black_box(12),
+    let rescale = |multiplier, shift| black_box(int16x8::InputRescale { multiplier, shift });
+    black_box(int16x8::sigmoid_int16(
+        black_box(-32768),
+        rescale(i32::MAX, i32::MIN),
     ));
+    black_box(int16x8::tanh_int16(black_box(32767), rescale(24576, 12)));
     // The int16 average pools and the i32-accumulator layers (v22.0).
     let (lo, hi) = (black_box(-32768i16), black_box(32767i16));
     let mut pooled = black_box([[[0i16; 2]; 3]; 2]);

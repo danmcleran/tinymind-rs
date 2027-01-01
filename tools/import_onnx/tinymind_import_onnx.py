@@ -4784,7 +4784,7 @@ class _ModuleWriter:
             m16, s16 = layer.multipliers[0], layer.shifts[0]
 
             def fn(v, fname=fname, m16=m16, s16=s16):
-                return f"{fname}({v}, {m16}, {s16})"
+                return f"{fname}({v}, InputRescale {{ multiplier: {m16}, shift: {s16} }})"
         elif self.wide:
             tag = f"{layer.op_type.upper()}{i}_LUT"
             gin = self.cg.int16_grid(layer.input_scale, layer.input_zp)
