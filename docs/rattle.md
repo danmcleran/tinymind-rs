@@ -110,12 +110,13 @@ For `f32` and `f64`, the contracts of the networks and of `int8::train` say whic
 - `tanh`, `exp` and similar functions are those of Rattle's own math library. The last bit may differ from your platform's.
 - No contract says that a training step of a network never gives an infinity or a NaN.
 - No contract says how near a sum of deltas in `int8::train` is to the exact one.
+- For a setting of an `f32` or `f64` network, the contracts say which comparisons and which subtraction decide. That this refuses exactly what is out of range, infinite or a NaN is proved for the epsilon of `AdamFloat` and `RmsPropFloat`, not for the others.
 
 `InferencePerceptron` and `InferenceElman` give the outputs of the networks they were made from, for `InferenceElman` at every step of a sequence that starts from zeros. In the Q formats, with `Linear`, `Relu`, `Tanh` or `Sigmoid`, this needs no assumption. For `f32` and `f64` it assumes that the same operands always give the same result.
 
 ### What is not claimed
 
-- **Settings:** how close a setting is to the exact real number, but for the four tables above, or how close an int8 layer from `build_dense` comes to the one with real weights. Which argument a `CalibrationError` names.
+- **Settings:** how close a setting is to the exact real number, but for the four tables above, or how close an int8 layer from `build_dense` comes to the one with real weights. Which argument a `CalibrationError` names, or which setting the error of `QLearner::new`.
 - **Tables that you pass in:** that an interpolated int16 table, or a table of the LSTM and GRU cells, holds the function you mean.
 - **The int8 softmax:** that its shares add up to 1. Each is rounded by itself.
 - **Window statistics (`QTimeStats`):** that skewness and kurtosis are the nearest numbers. Their errors before the last rounding have proved bounds. The other statistics are rounded to nearest.
