@@ -175,8 +175,22 @@ pub fn affine_dequantize(q: i8, grid: Quantization) -> f32 {
 
 /// A real number onto the int8 grid: `x * (1 / scale)` rounded half away from zero, plus
 /// the zero point, saturated to `range` (its start first, then its end) and then to `i8`.
-#[doc(alias = "affineQuantize")]
-pub fn affine_quantize(x: f32, grid: Quantization, range: RangeInclusive<i32>) -> i8 {
+///
+/// [`calibration::quantize`](super::calibration::quantize) divides by the scale instead. The
+/// two are one step apart for some numbers, because `1 / scale` is itself rounded. Use this
+/// one to match tinymind (C++)'s `affineQuantize`.
+///
+/// ```
+/// use tinymind::int8::Quantization;
+/// use tinymind::int8::bridge::quantize_by_reciprocal;
+///
+/// let grid = Quantization::new(0.3, 0);
+/// assert_eq!(quantize_by_reciprocal(24.75, grid, -128..=127), 83);
+/// # #[cfg(feature = "std")]
+/// assert_eq!(tinymind::int8::calibration::quantize(24.75, grid, -128..=127), 82);
+/// ```
+#[doc(alias = "affineQuantize", alias = "affine_quantize")]
+pub fn quantize_by_reciprocal(x: f32, grid: Quantization, range: RangeInclusive<i32>) -> i8 {
     let reciprocal = 1.0 / grid.scale;
     let mut q = round_float_to_int(x * reciprocal).saturating_add(grid.zero_point);
     if q < *range.start() {
@@ -209,7 +223,7 @@ pub fn qvalue_to_affine<Q: QFormat>(
     grid: Quantization,
     range: RangeInclusive<i32>,
 ) -> i8 {
-    affine_quantize(qvalue_to_float(value), grid, range)
+    quantize_by_reciprocal(qvalue_to_float(value), grid, range)
 }
 
 /// An int8 value into a Q format through `f32`.
@@ -227,16 +241,16 @@ pub fn affine_dequantize_buffer(src: &[i8], dst: &mut [f32], grid: Quantization)
     }
 }
 
-/// [`affine_quantize`] over a buffer.
-#[doc(alias = "affineQuantizeBuffer")]
-pub fn affine_quantize_buffer(
+/// [`quantize_by_reciprocal`] over a buffer.
+#[doc(alias = "affineQuantizeBuffer", alias = "affine_quantize_buffer")]
+pub fn quantize_by_reciprocal_buffer(
     src: &[f32],
     dst: &mut [i8],
     grid: Quantization,
     range: RangeInclusive<i32>,
 ) {
     for (x, out) in src.iter().zip(dst.iter_mut()) {
-        *out = affine_quantize(*x, grid, range.clone());
+        *out = quantize_by_reciprocal(*x, grid, range.clone());
     }
 }
 
@@ -310,15 +324,15 @@ mod tests {
         assert_eq!(float_to_qvalue::<Q8_8>(f32::NAN).raw(), 0);
         assert_eq!(qvalue_to_float(Q8_8::from_raw(-384)), -1.5);
         assert_eq!(
-            affine_quantize(1.25, Quantization::new(0.5, 3), -128..=127),
+            quantize_by_reciprocal(1.25, Quantization::new(0.5, 3), -128..=127),
             6
         );
         assert_eq!(
-            affine_quantize(-1.25, Quantization::new(0.5, 3), -128..=127),
+            quantize_by_reciprocal(-1.25, Quantization::new(0.5, 3), -128..=127),
             0
         );
         assert_eq!(
-            affine_quantize(1e9, Quantization::new(0.5, 3), -128..=127),
+            quantize_by_reciprocal(1e9, Quantization::new(0.5, 3), -128..=127),
             127
         );
         assert_eq!(affine_dequantize(-128, Quantization::new(0.25, 2)), -32.5);

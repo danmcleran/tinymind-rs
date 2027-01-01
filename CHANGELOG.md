@@ -94,6 +94,10 @@ model imported with `--uncertainty` (`uncertainty=True`).
 - **Breaking:** `fold_batch_norm` returns a `Result` with a `CalibrationError` instead of a
   `bool`. It also refuses a filter whose scale, mean or beta is not finite, which used to
   spread to the weights or the bias. A negative variance gives such a scale.
+- **Breaking:** `bridge::affine_quantize` and `affine_quantize_buffer` are now
+  `quantize_by_reciprocal` and `quantize_by_reciprocal_buffer`. The old name did not say how
+  they differ from `calibration::quantize`: they multiply by `1 / scale` where that divides,
+  which for some numbers gives the next step.
 - A `CalibrationError` calls the scale of such a grid by the grid's name, for example
   `"output scale"`, and limits in the wrong order `"the range's start"`.
 

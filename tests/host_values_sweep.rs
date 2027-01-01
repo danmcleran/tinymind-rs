@@ -13,8 +13,8 @@ use tinymind::int8::Multiplier;
 use tinymind::int8::Quantization;
 
 use tinymind::int8::bridge::{
-    affine_dequantize, affine_quantize, affine_to_qvalue, affine_to_qvalue_int, float_to_qvalue,
-    qvalue_to_affine, qvalue_to_affine_int,
+    affine_dequantize, affine_to_qvalue, affine_to_qvalue_int, float_to_qvalue,
+    quantize_by_reciprocal, qvalue_to_affine, qvalue_to_affine_int,
 };
 use tinymind::int8::calibration::{
     DiagGaussianParams, GaussianParams, Int4Weights, RangeObserver, SelectiveGateParams,
@@ -160,7 +160,7 @@ fn edges(out: &mut String) {
             out,
             "edge {i} quantize {} affine {} q8.8 {} q16.16 {} epsilon {}",
             quantize(x, Quantization::new(0.1, 7), -128..=127),
-            affine_quantize(x, Quantization::new(0.1, 7), -128..=127),
+            quantize_by_reciprocal(x, Quantization::new(0.1, 7), -128..=127),
             float_to_qvalue::<Q8_8>(x).raw(),
             float_to_qvalue::<Q16_16>(x).raw(),
             quantize_layer_norm_epsilon(1.0, x).map_or("refused".into(), |e| e.to_string())
@@ -269,7 +269,11 @@ fn grids(rng: &mut Rng, out: &mut String) {
             (a, b)
         };
         h.add_i(quantize(x, Quantization::new(scale, zp), lo..=hi));
-        h.add_i(affine_quantize(x, Quantization::new(scale, zp), lo..=hi));
+        h.add_i(quantize_by_reciprocal(
+            x,
+            Quantization::new(scale, zp),
+            lo..=hi,
+        ));
     }
     h.print(out, "quantize");
 
