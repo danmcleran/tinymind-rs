@@ -523,6 +523,20 @@ release. That is why the audit gates the release, not just each PR.
   public API is a semver promise once released. `lut`, `Connection` and `Neuron`
   are crate-private for that reason.
 
+## Disk space
+
+Scratch copies and build output had filled Dan's disk to 12 GB free; he made these
+rules on 2026-12-31:
+
+- When a round of work or a release is over, delete the scratch copies, worktrees and
+  build output made for it, `target/debug/incremental` included (48 GB then), and run
+  `git worktree prune`. Keep `target/fuzz-diff`, the inputs the fuzzers have found.
+- First save notes, scripts, measurements and uncommitted changes somewhere durable, not
+  in `/tmp` (`~/claude-scratch-archive`).
+- Delete only what your own session made, and ask about anything else.
+- Check `df -h /` before a long run and when a round ends. Below 100 GB free, clean up
+  first and tell Dan.
+
 ## Working with Dan
 
 These live in tinymind's session memory, which sessions started here do not load:
