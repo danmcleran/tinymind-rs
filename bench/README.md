@@ -69,6 +69,11 @@ Cycle counts are the median of 33 warm runs.
   (`IMG=autoencoder`): `forward` of the model in
   `examples/common/tflite_autoencoder_digits_model.rs` on its 8 test digits,
   and the reconstruction error of each output. Fits all three boards.
+- **`ecg`**: the heartbeat classifier of tinymind (C++)'s framework comparison
+  (`SUITE=ecg`): `forward` of the model in `examples/common/tflite_ecg_model.rs`
+  on its 60 heartbeats, or on the L031 the first 12, as in the C++. Fits all
+  three boards. `ecg-profile` adds the cycles of every layer, and is too large
+  for the L031.
 - **`digits-int8`**, **`digits-int4`**, **`digits-palette`**,
   **`digits-16x8`**, **`digits-blob`**, **`mnv3`**: tinymind (C++)'s tier1
   model workloads, the residual CNN of its `examples/onnx_digits_int8` in
@@ -181,7 +186,8 @@ Cycle counts are the median of 33 warm runs.
 
 The Rust figures in the tables were measured on all three boards on 2026-12-31
 with Rust 1.101.0 (LLVM 23.1.8), the build settings below and the code of
-version 0.9.0, every hash matching. These were not measured again:
+version 0.9.0, every hash matching. The heartbeat classifier is from
+2027-01-01, with version 0.10.0. These were not measured again:
 
 - from 2026-12-26, with version 0.6.0 or 0.6.1 and the same compiler: ResNet-8
   with whole rows, the FFT layers built at run time, the L031's packed trees at
@@ -324,6 +330,7 @@ CNN).
 | Log-mel frame, MFCCs, k-means, Gaussian and full-covariance Gaussian scores, k-means learning: hashes = tinymind (C++)'s (`0x8658E8AF`, `0x793B419E`, `0x39A381B6`, `0x45F5EBB5`, `0xAF586801`, `0x10A2C62E`) | match | match | match |
 | Log-mel frames (32 and 8 bands), band energies, time statistics, 9- and 32-feature fault classifiers: hashes = tinymind (C++)'s (`0xA01D9B23`, `0xA9979FC4`, `0xE14FEEF2`, `0xD9E09330`, `0xF55A74E7`, `0x1878DA74`) | match | match | match |
 | Autoencoder from TFLite, output and reconstruction error: hashes = tinymind (C++)'s (`0x4ACEFBDE`, `0x75313EE8`) | match | match | match |
+| Heartbeat classifier from TFLite: hash = TFLite Micro's outputs' (`0xB8B40C45`; the L031's 12 beats `0x1794AA20`) | match | match | match |
 | Digits CNN from ONNX, int8 / int4 / palettized / 16x8: hashes = tinymind (C++)'s (`0xE7304483`, `0xD7573732`, `0x7779D53D`, `0x4C676A3B`) | match | match | match |
 | Digits CNN bound from its weight blob: hash = the int8 model's (`0xE7304483`), the bind succeeds | match | match | match |
 | MobileNetV3 from TFLite: hash = TFLite Micro's outputs' (`0xBAA285DC`) | match | - | match |
@@ -340,7 +347,8 @@ Every tinymind (C++) and TFLM figure below is from tinymind (C++)'s `-O3` builds
 (`benchmarks/framework_comparison_f411`, its `results/raw_*_O3.txt`), at
 tinymind (C++) commit `b082c67` (v26.2; the sensor-feature and
 fault-classifier figures at `d122c96`, v27.0, the autoencoder's at `e341404`,
-v28.0, the on-device training's at `49b64ea`, v29.0), with TFLM from 2026-10-12, when it still [rounded twice by
+v28.0, the on-device training's at `49b64ea`, v29.0, the
+heartbeat classifier's at `0bbbb75`), with TFLM from 2026-10-12, when it still [rounded twice by
 default](../tools/import_tflite/README.md#rounding). v26.2 re-measured every board after
 faster one-channel stem convolutions (after v26.1 its #388 had sped up the
 portable dense, pointwise and strided depthwise kernels, and v26.1's #386
@@ -545,6 +553,32 @@ With one dot product per output the model took 54,144 cycles on the F411 and
 38,171 and 15,585. Build settings then, F411 / H753 (every hash matching): without
 `target-cpu` 43,830 / 22,506, scheduler off 37,644 / 17,316, top-down 37,469 /
 16,685. tinymind (C++)'s DSP build (SMLAD): 25,271 / 12,923.
+
+### Heartbeat classifier
+
+`examples/tflite_ecg_int8`'s model (720 weight bytes, a 480-byte arena), median
+cycles over 33 calls cycling through its heartbeats, 2027-01-01 with rustc
+1.101.0, every hash matching. tinymind (C++)'s and TFLM's figures are its
+`raw_{,l031_,h753_}ecg_O3.txt` at `0bbbb75`.
+Text, with the heartbeats: F411 38,112 B, L031 29,912 B, H753 38,032 B. Stack
+1,296 / 1,660 / 1,296 B.
+
+| Median cycles | F411 | L031 | H753 |
+|---|---:|---:|---:|
+| Rust | 121,620 | 300,711 | **63,217** |
+| C++, scalar | **110,107** | **292,703** | 63,997 |
+| C++, SMLAD | 86,588 | - | 53,962 |
+| TFLM, CMSIS-NN | 165,777 | does not fit | 106,867 |
+
+Per layer (`ecg-profile`, which changes the whole run a little: 124,388 and
+65,247 cycles), against the C++'s scalar build:
+
+| Cycles | F411 Rust | F411 C++ | H753 Rust | H753 C++ |
+|---|---:|---:|---:|---:|
+| first convolution (7 taps, 2 channels to 8) | 83,905 | **73,607** | 43,707 | **39,279** |
+| four depthwise layers | 18,943 | **16,352** | **10,276** | 13,770 |
+| three 1 x 1 convolutions | 18,498 | **15,855** | **9,620** | 10,821 |
+| slices, concatenation, dense layers, softmax | **3,067** | 4,393 | **2,208** | 3,265 |
 
 ### Digits model from ONNX: int8, int4, palettized, 16x8; MobileNetV3 from TFLite
 
@@ -1322,6 +1356,7 @@ Gaussian score 1.1% more, with the library unchanged.
 | Log-mel frame / 13 MFCCs | **21,357** / **996** | 22,968 / 1,184 | - | 43,634 / 2,449 | 2.04 / 2.46 |
 | k-means / Gaussian / full-covariance Gaussian score | **1,726** / **783** / 2,527 | 2,026 / 1,022 / **2,463** | - | 3,698 / 1,786 / 5,334 | 2.14 / 2.28 / 2.11 |
 | k-means learning step | **1,276** | 2,058 | - | 2,471 | 1.94 |
+| Heartbeat classifier | **63,217** | 63,997 | 53,962 | 121,620 | 1.92 |
 | Autoencoder / its reconstruction error | **15,705** / **530** | 20,117 / 1,026 | 12,923 / - | 37,842 / 1,015 | 2.41 / 1.92 |
 | 256-point FFT / real FFT | **25,301** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 | 1.66 / 1.85 |
 | FFT squared magnitudes, 256 bins | 1,743 | - | - | 2,701 | 1.55 |
@@ -1355,7 +1390,8 @@ four times the clock. Against tinymind (C++)'s portable build (at
 strided depthwise kernels after measuring them on this board against this
 crate, and v26.2 its one-channel stem convolutions) the Rust takes fewer
 cycles on most inference models, on each but ResNet-8 by more than on the F411: 21% on the
-MLP (5% more on the F411), 22% on the autoencoder (1% more), 18% on
+MLP (5% more on the F411), 22% on the autoencoder (1% more), 1% on the
+heartbeat classifier (10% more), 18% on
 the KWS-shaped CNN (7% more on the F411), 20% on the MLPerf DS-CNN (7%), 4%
 and 5% on the streaming wake word's window and step (5% and 17% more on the
 F411), 4% on ResNet-8 (6%), 3% on person detection (6% more), 18% on

@@ -1,0 +1,6 @@
+test beats:                     60
+outputs differing from TFLM:    0 of 180
+N:     20 beats,  95.0% found;  67.9% of those named N are right
+S:     20 beats,  25.0% found; 100.0% of those named S are right
+V:     20 beats,  95.0% found;  70.4% of those named V are right
+wrote tflite_ecg_int8_test_set.csv

@@ -683,14 +683,16 @@ mod onnx_layers_tconv_arena;
 /// tinymind (C++)'s TFLite examples' models, from the TFLite importer: the
 /// digits CNN, the MobileNetV3, the streaming fault detector
 /// whole-window and one frame per `step`, the FOMO digit detector with its
-/// decoder, the digit autoencoder with its reconstruction error, EEGNet in
-/// both layer orders, and
+/// decoder, the digit autoencoder with its reconstruction error, the heartbeat
+/// classifier, EEGNet in both layer orders, and
 /// micro_speech's keyword model and audio front end (from the
 /// front end importer).
 #[path = "../../../examples/common/tflite_autoencoder_digits_model.rs"]
 mod tflite_autoencoder;
 #[path = "../../../examples/common/tflite_digits_model.rs"]
 mod tflite_digits;
+#[path = "../../../examples/common/tflite_ecg_model.rs"]
+mod tflite_ecg;
 #[path = "../../../examples/common/tflite_eegnet_published_model.rs"]
 mod tflite_eegnet_published;
 #[path = "../../../examples/common/tflite_eegnet_swapped_model.rs"]
@@ -3325,6 +3327,11 @@ pub extern "C" fn _start() -> ! {
     black_box(tflite_autoencoder::model_reconstruction_error(
         &ae_input,
         &black_box(ae_output),
+    ));
+    let mut ecg_arena: tflite_ecg::Arena = [0; tflite_ecg::ARENA_BYTES];
+    black_box(tflite_ecg::forward(
+        &black_box([[[0; 1]; 165]; 1]),
+        black_box(&mut ecg_arena),
     ));
     let mut published_arena: tflite_eegnet_published::Arena =
         [0; tflite_eegnet_published::ARENA_BYTES];

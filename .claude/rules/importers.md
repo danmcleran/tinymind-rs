@@ -29,6 +29,9 @@ paths:
   - "tests/tflite_fomo_digits_golden.rs"
   - "tools/import_tflite/example_fomo.py"
   - "examples/tflite_autoencoder_digits_int8.rs"
+  - "examples/tflite_ecg_int8.rs"
+  - "examples/common/tflite_ecg_*.rs"
+  - "tests/tflite_ecg_golden.rs"
   - "examples/tflite_eegnet_int8.rs"
   - "examples/common/tflite_eegnet_*.rs"
   - "tests/tflite_eegnet_golden.rs"
@@ -957,6 +960,25 @@ is equivalent on these trials. `--bench` (host timing) and the training scripts 
 ported; the plot is our own (the C++'s draws its cross-validation). Site page
 `docs/tflite-eegnet.md` (nav 29). MSRV job skips the example and its golden
 (arena, 1.88).
+
+Example `tflite_ecg_int8` (2027-01-01, `0bbbb75`, tinymind #489):
+`tools/import_tflite/example_ecg.py` writes the module (15 layers: two slices
+of the input, a concatenation; arena 480, weights 720, = the C++ header), the
+reference tables and `data/ecg_beats.bin` (kInput; ODC-By 1.0, so out of the
+crate). Nothing under `src/` or in the importer changed. All files
+byte-identical on the first run. `--test-set` on the C++ train.py's
+`test_set.bin` (8.4 MB, needs the recordings and TensorFlow, so `tinymind-cpp`
+made it; SHA-256 `d8fa5863...`): 0 of 148,950 outputs differ, N/S/V found 95.7
+/ 18.0 / 88.7%. The compare script and the golden test build such a file from
+the 60 beats. Plants that fail the golden: input reversed, slice offset, concatenation
+order, signal and usual swapped, zero point dropped, confusion transposed, the
+wrong whole for a percentage, `--test-set` references shifted, recording column;
+argmax ties last is equivalent on these beats. The references are double rounding's. `--bench` and the training
+scripts are not ported; the plot is our own, its right panel from the C++'s
+`test_results.csv`. Always say that S fails on new people and that it is not a
+medical device; do not quote the overall accuracy (always N scores 89%). Site
+page `docs/tflite-ecg.md`. MSRV job skips the example and its golden (arena,
+1.88). Board timings: bench.md.
 
 
 ## Audio front end importer and the micro_speech example (step B of the v25.0 plan, 2026-12-10, `8b13400`, tinymind #370/#371)

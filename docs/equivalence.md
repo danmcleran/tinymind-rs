@@ -16,7 +16,7 @@ Every part of this crate that is ported from tinymind (C++) has to give the same
 
 | What | How it is compared |
 |---|---|
-| **Examples** | 37 examples of tinymind (C++) are ported. The Rust example must write the same report and the same data files as the C++ one, byte for byte. |
+| **Examples** | 38 examples of tinymind (C++) are ported. The Rust example must write the same report and the same data files as the C++ one, byte for byte. |
 | **Layers and networks** | Small programs run the C++ classes over many sizes, parameters and inputs, extreme ones included. The Rust types run the same cases, called *sweeps* here, and must give the same results. |
 | **Training** | For networks and fine-tuning heads, every weight is compared after every training step, usually as a hash. |
 | **Calibration** | The builders that turn real numbers into a layer's integer settings must give the same settings. |
@@ -27,7 +27,7 @@ Every part of this crate that is ported from tinymind (C++) has to give the same
 
 ### Exceptions in the examples
 
-Three of the 37 examples have output that is not compared as it stands:
+Three of the 38 examples have output that is not compared as it stands:
 
 - `vibration_anomaly` prints the size of a data structure, which differs between the two languages. That number is masked.
 - `elman_vowels` leaves out the C++ example's Q4.4 network, because this crate has no 8-bit storage.
@@ -62,7 +62,7 @@ This crate and tinymind (C++) round twice when they rescale, and can be compiled
 
 ## How a comparison works
 
-**Live comparison.** `scripts/compare-with-cpp.sh` builds the C++ examples and the small C++ programs in `scripts/cpp/`, runs both sides and compares the results: 465 checks today. They include the data files and the Python code that this repository copies from tinymind (C++), which must still be the same.
+**Live comparison.** `scripts/compare-with-cpp.sh` builds the C++ examples and the small C++ programs in `scripts/cpp/`, runs both sides and compares the results: 475 checks today. They include the data files and the Python code that this repository copies from tinymind (C++), which must still be the same.
 
 **Golden tests.** The output of the C++ runs is stored in `tests/golden/`, and `cargo test --all-features` compares the Rust output with it. This needs no C++ compiler. Large files are stored as a hash.
 

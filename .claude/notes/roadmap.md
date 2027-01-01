@@ -5,6 +5,10 @@ what to port next, and update it when a step is done.
 
 ## Next steps
 
+- **After v29.5 (2027-01-01; `0bbbb75`):** #489, the heartbeat example
+  `tflite_ecg_int8`, ported with its board benchmark (importers.md, bench.md). The commits
+  before it are docs only. Open: on the F411 its first convolution and first depthwise layer are
+  slower than the C++'s (bench.md "Heartbeat classifier").
 - **v29.5 (2026-12-31; `c429bd2`):** #478 (actions and new states of an experience), #479
   (ranges and rates that describe nothing) and #480 (a NaN with an empty integer range)
   ported, then #481 (2026-12-31, `6ea6bb5`, untagged: a lower limit on a feature's variance in

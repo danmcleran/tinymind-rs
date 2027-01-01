@@ -81,7 +81,7 @@ for cases in layers train adapt; do
   start many "import_onnx/example_$cases.py" "$ROOT/tests/onnx_$cases" --rust
 done
 for script in import_onnx/example_{digits,training}.py \
-              import_tflite/example_{digits,fomo,autoencoder,eegnet,micro_speech,mobilenet_v3,streaming}.py; do
+              import_tflite/example_{digits,fomo,autoencoder,ecg,eegnet,micro_speech,mobilenet_v3,streaming}.py; do
   start many "$script" "$EXAMPLES"
 done
 

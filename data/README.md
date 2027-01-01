@@ -51,6 +51,17 @@
   `examples/tflite_micro_speech_int8/testdata`, which the
   `tflite_micro_speech_int8` example reads; `scripts/compare-with-cpp.sh`
   checks that the copies still match. Left out of the published crate.
+- `ecg_beats.bin`: 60 heartbeats (80 samples of two values and five values about
+  timing, one int8 per byte) of the [MIT-BIH Arrhythmia Database](https://doi.org/10.13026/C2F305)
+  v1.0.0 (G. B. Moody and R. G. Mark; PhysioNet), made available, as the
+  database is, under the
+  [Open Data Commons Attribution License v1.0](https://opendatacommons.org/licenses/by/1-0/)
+  (see `NOTICE`, also for the paper to cite). They are the heartbeats of tinymind
+  (C++)'s `examples/tflite_ecg_int8/reference.hpp`, which the `tflite_ecg_int8`
+  example reads: filtered, compared with the person's usual heartbeat and rounded
+  there. `tools/import_tflite/example_ecg.py` writes the file, and
+  `scripts/compare-with-cpp.sh` checks that it is current. Left out of the
+  published crate.
 - `eeg_trials.bin`: 20 two-second trials (107 samples of 38 electrodes, one
   int8 per byte) of the [EEG Motor Movement/Imagery Dataset](https://doi.org/10.13026/C28G6P)
   v1.0.0 (G. Schalk, 2009; PhysioNet), made available, as the dataset is, under

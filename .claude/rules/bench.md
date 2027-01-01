@@ -797,3 +797,12 @@ is from that run, but for the dated ones. Master before the change against after
 training step F411 -11%, H753 -8%, L031 -2%; xor Q16.16 L031 -8%, F411 +1.4%, H753 +1.9%; the
 int8 images did not change. `mlperf.py` needs `TINYMIND_DIR` when
 tinymind is not the sibling directory.
+
+## Heartbeat classifier (`ecg`, `ecg-profile`; 2027-01-01, C++ `SUITE=ecg` at `0bbbb75`)
+
+F411 121,620 (C++ scalar 110,107, SMLAD 86,588), L031 300,711 (292,703), H753 63,217
+(63,997, SMLAD 53,962); every hash matches. The L031 image holds 12 beats, as the C++'s, and
+`ecg-profile` overflows its flash by 2 KB. On the F411 the loss is in the first convolution
+(7x1, 2 channels to 8: 83,905 against 73,607) and the first depthwise layer (11,885 against
+8,733); the two narrower depthwise layers, the dense layers and the softmax are faster than the
+C++'s. Not worked on yet: a candidate for the 7-tap shapes with few input channels.

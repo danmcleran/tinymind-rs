@@ -44,6 +44,7 @@ Each suite runs an example and compares what it writes, stdout included, with th
 | `tflite_streaming_golden` | `tflite_streaming_int8` | `tflite_streaming/` |  |
 | `tflite_fomo_digits_golden` | `tflite_fomo_digits_int8` | `tflite_fomo_digits/` |  |
 | `tflite_autoencoder_digits_golden` | `tflite_autoencoder_digits_int8` | `tflite_autoencoder_digits/` |  |
+| `tflite_ecg_golden` | `tflite_ecg_int8` | `tflite_ecg/` |  |
 | `tflite_eegnet_golden` | `tflite_eegnet_int8` | `tflite_eegnet/` |  |
 | `tflite_micro_speech_golden` | `tflite_micro_speech_int8` | `tflite_micro_speech/` |  |
 | `on_device_training_golden` | `int8_on_device_training` | `on_device_training/` | Its memory table, the shipped model and six adaptation runs. The whole experiment takes minutes, and `scripts/compare-with-cpp.sh` runs it |
@@ -686,6 +687,6 @@ The crate, `ci/fuzz-diff`, uses `unsafe` for the FFI only and is never published
 
 **In QEMU.** `scripts/qemu-bench.sh` runs the checks in `bench/` on a Cortex-M4 and a Cortex-M0 (the boards' instruction sets), at three optimisation levels, on every pull request. The boards themselves are still needed for timings.
 
-- Every workload's output hash must match, as on the boards: the int8 MLP and CNNs, the MLPerf models, xor training, the anomaly demo, the FFT, the fine-tuning heads, the trees, the log-mel and anomaly-score features benchmark, the sensor-feature and fault-classifier benchmark, the digit autoencoder from TFLite with its reconstruction error, the digits CNN from ONNX in int8, int4, palettized and 16x8, and bound from its weight blob, the MobileNetV3 and person detection (three arena plans, Cortex-M4) from TFLite, detection post-processing, the digits CNN's on-device training in `f32` and Q12.20 and its test-time adaptation (`tta`, with `tta-small` on the Cortex-M0).
+- Every workload's output hash must match, as on the boards: the int8 MLP and CNNs, the MLPerf models, xor training, the anomaly demo, the FFT, the fine-tuning heads, the trees, the log-mel and anomaly-score features benchmark, the sensor-feature and fault-classifier benchmark, the digit autoencoder from TFLite with its reconstruction error, the heartbeat classifier from TFLite, the digits CNN from ONNX in int8, int4, palettized and 16x8, and bound from its weight blob, the MobileNetV3 and person detection (three arena plans, Cortex-M4) from TFLite, detection post-processing, the digits CNN's on-device training in `f32` and Q12.20 and its test-time adaptation (`tta`, with `tta-small` on the Cortex-M0).
 - These sweeps must give tinymind (C++)'s goldens byte for byte: convolution and pooling, general and transposed convolution, padded pools, addition, composition, broadcasts, concatenation slices, softmax, FFT, 16x8, int4, palette, anomaly scores, sensor features, log-mel, the LSTM, Elman and GRU networks, decision trees, Q-learning, and the int8 LSTM/GRU sweep's direct-parameter trials. Calibration needs `std`, so the C++'s calibrated parameters and twiddle tables come from the goldens there, and built tables stay on the host.
 - The qformat oracle's default sample runs too: 551,313 checks, saturating arithmetic included.

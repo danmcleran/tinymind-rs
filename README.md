@@ -206,6 +206,7 @@ the Rust is faster):
 | [Int8 digits classifier (dense)](https://danmcleran.github.io/tinymind-rs/benchmarks#int8-mlp) | 142 µs (+5%) | 1.14 ms (+12%) | 14.7 µs (−21%) |
 | [Keyword-spotting shaped CNN](https://danmcleran.github.io/tinymind-rs/benchmarks#int8-convolutions-a-kws-shaped-cnn) | 1.91 ms (+7%) | 20.4 ms (−8%) | 234 µs (−18%) |
 | [Digits CNN from ONNX](https://danmcleran.github.io/tinymind-rs/benchmarks#digits-model-from-onnx-mobilenetv3-from-tflite) | 2.38 ms (+2%) | 22.7 ms (−2%) | 335 µs (+3%) |
+| [Heartbeat classifier from TFLite](https://danmcleran.github.io/tinymind-rs/benchmarks#heartbeat-classifier) | 1.22 ms (+10%) | 9.40 ms (+3%) | 158 µs (−1%) |
 | [MobileNetV3 from TFLite](https://danmcleran.github.io/tinymind-rs/benchmarks#digits-model-from-onnx-mobilenetv3-from-tflite) | 12.4 ms (+2%) | does not fit | 1.61 ms (−18%) |
 | [MLPerf Tiny keyword spotting](https://danmcleran.github.io/tinymind-rs/benchmarks#mlperf-tiny-keyword-spotting-ds-cnn) | 108 ms (−7%) | does not fit | 12.9 ms (−20%) |
 | [MLPerf Tiny image classification](https://danmcleran.github.io/tinymind-rs/benchmarks#mlperf-tiny-image-classification-resnet-8) | 465 ms (−6%) | does not fit | 64.5 ms (−4%) |
@@ -293,11 +294,12 @@ needs Rust 1.88 or later. The datasets keep their own licenses, listed in `NOTIC
 | [`tflite_streaming_int8`](https://danmcleran.github.io/tinymind-rs/tflite-streaming) | A fault detector that takes one 20 ms frame at a time | 1.88 |
 | [`tflite_fomo_digits_int8`](https://danmcleran.github.io/tinymind-rs/tflite-fomo-digits) | FOMO: find the digits in a 32x32 scene | 1.88 |
 | [`tflite_autoencoder_digits_int8`](https://danmcleran.github.io/tinymind-rs/tflite-autoencoder-digits) | Anomalies as what an autoencoder cannot copy | `std`, 1.88 |
+| [`tflite_ecg_int8`](https://danmcleran.github.io/tinymind-rs/tflite-ecg) | Sort heartbeats into three classes, with 720 bytes of weights. Ventricular beats are found in new people, early ones are not. Not a medical device | 1.88 |
 | [`tflite_eegnet_int8`](https://danmcleran.github.io/tinymind-rs/tflite-eegnet) | EEGNet: which movement a person imagined, from 2 seconds of EEG. A research benchmark, not a medical device | 1.88 |
 | [`tflite_micro_speech_int8`](https://danmcleran.github.io/tinymind-rs/tflite-micro-speech) | Hear "yes" and "no" in 16 kHz audio | 1.88 |
 | [`imported_trees`](https://danmcleran.github.io/tinymind-rs/trees) | Two scikit-learn tree models from the tree importer |  |
 
-The seven `tflite_*` examples give TFLite Micro's outputs bit for bit, those of a
+The eight `tflite_*` examples give TFLite Micro's outputs bit for bit, those of a
 build with double rounding, its default until 2026-12-16 (see
 [Rounding](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite#rounding)).
 
@@ -329,7 +331,7 @@ they pass:
 |---|---|
 | **Golden tests** | The examples write the same files as the C++ examples, byte for byte |
 | **Sweeps** | The layers give the C++ layers' results on random and extreme inputs, sizes and parameters |
-| **Live comparison** | `scripts/compare-with-cpp.sh` builds the C++, runs both sides and compares every file: 465 checks today |
+| **Live comparison** | `scripts/compare-with-cpp.sh` builds the C++, runs both sides and compares every file: 475 checks today |
 | **Importers** | The model importers give what tinymind (C++)'s importers give, and the TFLite one also gives the outputs of a TFLite Micro that rounds twice |
 | **Arithmetic oracle** | Every `QValue` operation matches exact arithmetic, on every pair of operands in Q8.8 |
 | **Kani proofs** | For every input, with layers of small sizes: no panics in the layers and networks, and exact rounding and limits in the arithmetic (`src/kani_proofs/`) |

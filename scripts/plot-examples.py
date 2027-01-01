@@ -59,6 +59,7 @@ TFLITE_STREAMING = os.path.join(ROOT, "target", "release", "examples", "tflite_s
 TFLITE_MNV3 = os.path.join(ROOT, "target", "release", "examples", "tflite_mobilenet_v3_int8")
 TFLITE_FOMO = os.path.join(ROOT, "target", "release", "examples", "tflite_fomo_digits_int8")
 TFLITE_AUTOENCODER = os.path.join(ROOT, "target", "release", "examples", "tflite_autoencoder_digits_int8")
+TFLITE_ECG = os.path.join(ROOT, "target", "release", "examples", "tflite_ecg_int8")
 TFLITE_EEGNET = os.path.join(ROOT, "target", "release", "examples", "tflite_eegnet_int8")
 TFLITE_MICRO_SPEECH = os.path.join(ROOT, "target", "release", "examples", "tflite_micro_speech_int8")
 ON_DEVICE_TRAINING = os.path.join(ROOT, "target", "release", "examples", "int8_on_device_training")
@@ -1668,6 +1669,77 @@ def tflite_autoencoder(out_dir, png, shown=3):
     tp.finish(fig, png, show=False)
 
 
+def tflite_ecg(out_dir, png):
+    """The first ventricular beat the model names beside the person's usual one,
+    the scores of the 60 beats, and how the model names all 49,650 test beats.
+    (tinymind's plot.py draws its cross-validation in the middle, which this
+    port does not run; the counts on the right are its test_results.csv.)"""
+    name = "tflite_ecg_int8"
+    classes = ("N", "S", "V")
+    rate, before = 120.0, 40            # samples per second, samples before the beat
+    millivolts = 2.0 / 255 * 3.0        # per int8 step: the input's scale is 2 / 255, and 1 is 3 mV
+    with open(os.path.join(out_dir, name + ".csv"), newline="") as f:
+        beats = list(csv.DictReader(f))
+    with open(os.path.join(out_dir, name + "_signals.csv"), newline="") as f:
+        signals = list(csv.DictReader(f))
+    with open(os.path.join(TINYMIND_DIR, "examples", name, "test_results.csv"), newline="") as f:
+        test = [r for r in csv.DictReader(f) if r["kind"] == "int8"]
+
+    tp.apply_style()
+    fig, (ax1, ax2, ax3) = tp.plt.subplots(1, 3, figsize=(15, 5.4), gridspec_kw={"width_ratios": [1.1, 1.5, 0.95]})
+    fig.suptitle("Heartbeats in three classes with tinymind-rs: every int8 output equal to TFLite Micro's",
+                 fontsize=14, fontweight="bold")
+
+    beat = next(r for r in beats if r["true_class"] == "V" and r["named_class"] == "V")
+    mine = [r for r in signals if r["beat"] == beat["beat"]]
+    t = [1000.0 * (int(r["sample"]) - before) / rate for r in mine]
+    signal = [millivolts * int(r["signal_q"]) for r in mine]
+    usual = [millivolts * (int(r["signal_q"]) - int(r["less_usual_q"])) for r in mine]
+    ax1.plot(t, usual, color=tp.PALETTE[0], label="usual beat (running average)")
+    ax1.plot(t, signal, color=tp.PALETTE[1], label="this beat (V)")
+    ax1.fill_between(t, usual, signal, color=tp.PALETTE[1], alpha=0.18, label="difference, one of the inputs")
+    ax1.set_ylim(min(signal + usual) - 0.2, max(signal + usual) + 1.1)
+    ax1.set_xlabel("time around the beat (ms)")
+    ax1.set_ylabel("millivolts")
+    ax1.set_title("beat %s, recording %s" % (beat["beat"], beat["recording"]), fontsize=10, color=tp.MUTED)
+    ax1.legend(fontsize=9, loc="upper left")
+
+    for g, true in enumerate(classes):
+        group = [r for r in beats if r["true_class"] == true]
+        x = [g * (len(group) + 2) + i for i in range(len(group))]
+        bottom = [0.0] * len(group)
+        for k, c in enumerate(classes):
+            scores = [int(r[c + "_per256"]) / 256 for r in group]
+            ax2.bar(x, scores, bottom=bottom, width=0.9, color=tp.PALETTE[k], label="score of " + c if g == 0 else None)
+            bottom = [a + b for a, b in zip(bottom, scores)]
+        right = sum(r["named_class"] == true for r in group)
+        ax2.text(sum(x) / len(x), 1.02, "true class %s\n%d of %d named %s" % (true, right, len(group), true),
+                 ha="center", va="bottom", fontsize=9, color=tp.FG)
+    ax2.set_xticks([])
+    ax2.set_ylim(0, 1.32)
+    ax2.set_yticks([0, 0.25, 0.5, 0.75, 1])
+    ax2.set_ylabel("score")
+    ax2.set_title("the 60 committed beats", fontsize=10, color=tp.MUTED)
+    ax2.legend(fontsize=9, loc="upper center", ncols=3, bbox_to_anchor=(0.5, -0.02))
+    ax2.grid(axis="x", visible=False)
+
+    counts = [[sum(int(r["%s_as_%s" % (a, b)]) for r in test) for b in classes] for a in classes]
+    share = [[100.0 * v / sum(row) for v in row] for row in counts]
+    ax3.imshow(share, cmap="Blues", vmin=0, vmax=100)
+    ax3.set_xticks(range(3), classes)
+    ax3.set_yticks(range(3), classes)
+    ax3.set_xlabel("named")
+    ax3.set_ylabel("true class")
+    ax3.grid(False)
+    for i in range(3):
+        for j in range(3):
+            ax3.text(j, i, "{:.1f}%\n{:,}".format(share[i][j], counts[i][j]), ha="center", va="center", fontsize=11,
+                     color="white" if share[i][j] > 50 else "black")
+    ax3.set_title("{:,} beats of 22 new people".format(sum(map(sum, counts))), fontsize=10, color=tp.MUTED)
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    tp.finish(fig, png, show=False)
+
+
 def tflite_eegnet(out_dir, png, shown=0):
     """One trial's EEG, the scores of the 20 trials with the electrodes
     combined first, and the memory the two layer orders need. (tinymind's
@@ -1952,6 +2024,11 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         png = os.path.join(OUT, "tflite_autoencoder_digits_int8.png")
         tflite_autoencoder(tmp, png)
+        print("wrote", os.path.relpath(png, ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([TFLITE_ECG, tmp], check=True, stdout=subprocess.DEVNULL)
+        png = os.path.join(OUT, "tflite_ecg_int8.png")
+        tflite_ecg(tmp, png)
         print("wrote", os.path.relpath(png, ROOT))
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([TFLITE_EEGNET, tmp], check=True, stdout=subprocess.DEVNULL)

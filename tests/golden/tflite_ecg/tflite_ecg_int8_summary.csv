@@ -1,0 +1,6 @@
+metric,value
+beats,60
+differing,0
+input_bytes,165
+arena_bytes,480
+weight_bytes,720

@@ -7,6 +7,13 @@ break the API).
 
 ## [Unreleased]
 
+### Added
+
+- The `tflite_ecg_int8` example, a port of tinymind (C++)'s: a network with 720
+  bytes of weights, imported from TFLite, sorts heartbeats into three classes.
+  Every output equals TFLite Micro's. The heartbeats are extracts of the MIT-BIH
+  Arrhythmia Database (ODC Attribution License; see `NOTICE`).
+
 ## [0.10.0] - 2026-12-31
 
 Entries marked **Breaking** need a change in code that uses the item. The fields
