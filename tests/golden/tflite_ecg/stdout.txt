@@ -1,0 +1,8 @@
+beats:                     60
+differing from TFLM:       0 of 180 outputs
+class N named correctly:   19 of 20
+class S named correctly:   5 of 20
+class V named correctly:   19 of 20
+memory:                    165 B input + 480 B arena
+weights:                   720 B
+wrote tflite_ecg_int8.csv, tflite_ecg_int8_summary.csv and tflite_ecg_int8_signals.csv

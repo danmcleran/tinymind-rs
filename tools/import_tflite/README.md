@@ -341,6 +341,11 @@ softmax covers more than one frame.
   output equals TFLite Micro's, each set's reconstruction errors add up to the
   reference's, and the output files are byte-identical to the C++ example's
   (`tests/tflite_autoencoder_digits_golden.rs`).
+- `examples/tflite_ecg_int8.rs` runs tinymind (C++)'s heartbeat classifier (two
+  slices of the input, convolutions, dense layers and a concatenation) from its
+  committed `.tflite` file: every output equals TFLite Micro's on the 60
+  committed heartbeats, and the output files are byte-identical to the C++
+  example's (`tests/tflite_ecg_golden.rs`).
 - `examples/tflite_eegnet_int8.rs` runs tinymind (C++)'s EEGNet (ELU, average
   pools, depthwise convolutions of 43 and 16 samples) in two layer orders from
   its committed `.tflite` files: every output of both equals TFLite Micro's on
@@ -429,7 +434,7 @@ softmax covers more than one frame.
   tinymind (C++)'s `TM_PERSON_HASH` (`0x9602DBF1`); the board benchmark's
   `person`, `person-all` and `person-rows` workloads time them.
 - `example_digits.py`, `example_mobilenet_v3.py`, `example_streaming.py`,
-  `example_fomo.py`, `example_autoencoder.py`, `example_eegnet.py` and
+  `example_fomo.py`, `example_autoencoder.py`, `example_ecg.py`, `example_eegnet.py` and
   `example_micro_speech.py`
   write the examples' modules
   and reference tables; the compare script regenerates them and

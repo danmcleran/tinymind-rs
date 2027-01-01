@@ -23,6 +23,7 @@ Time for one run. In brackets: the difference in cycles from tinymind (C++)'s po
 | [int8 digits classifier (dense)](#int8-mlp) | 142 µs (+5%) | 1.14 ms (+12%) | 14.7 µs (−21%) |
 | [Keyword-spotting shaped CNN](#int8-convolutions-a-kws-shaped-cnn) | 1.91 ms (+7%) | 20.4 ms (−8%) | 234 µs (−18%) |
 | [Digits CNN from ONNX](#digits-model-from-onnx-mobilenetv3-from-tflite) | 2.38 ms (+2%) | 22.7 ms (−2%) | 335 µs (+3%) |
+| [Heartbeat classifier from TFLite](#heartbeat-classifier) | 1.22 ms (+10%) | 9.40 ms (+3%) | 158 µs (−1%) |
 | [MobileNetV3 from TFLite](#digits-model-from-onnx-mobilenetv3-from-tflite) | 12.4 ms (+2%) | does not fit | 1.61 ms (−18%) |
 | [MLPerf Tiny keyword spotting](#mlperf-tiny-keyword-spotting-ds-cnn) | 108 ms (−7%) | does not fit | 12.9 ms (−20%) |
 | [MLPerf Tiny image classification](#mlperf-tiny-image-classification-resnet-8) | 465 ms (−6%) | does not fit | 64.5 ms (−4%) |
@@ -32,7 +33,7 @@ Time for one run. In brackets: the difference in cycles from tinymind (C++)'s po
 
 - **The results are the same.** On every board, every output hash equals tinymind (C++)'s, or the desktop's where tinymind (C++) has no such program. Training on the chip gives the desktop's weights, byte for byte. The [list of checks](https://github.com/danmcleran/tinymind-rs/blob/master/bench/README.md#exactness) is in the repository.
 - **Against tinymind (C++) with DSP instructions**, the Rust is slower. That build uses `SMLAD` intrinsics, which stable Rust does not have. It wins on every model on the F411, and on all but the keyword-spotting shaped CNN on the H753.
-- **Against TFLM with CMSIS-NN**, the Rust takes 1% to 24% more cycles on the F411 and fewer on the H753. There are two exceptions: the keyword-spotting shaped CNN takes a third of TFLM's cycles or less on both boards, and ResNet-8 takes 21% more on the H753.
+- **Against TFLM with CMSIS-NN**, the Rust takes 1% to 24% more cycles on the F411 and fewer on the H753. There are three exceptions: the keyword-spotting shaped CNN takes a third of TFLM's cycles or less on both boards, the heartbeat classifier takes 27% fewer on the F411, and ResNet-8 takes 21% more on the H753.
 - **Size.** The int8 digits classifier, the DS-CNN and ResNet-8 take 33% to 80% less flash than with TFLM and CMSIS-NN. They also take less RAM, except ResNet-8, which takes 1% more.
 
 ## How it was measured
@@ -40,7 +41,7 @@ Time for one run. In brackets: the difference in cycles from tinymind (C++)'s po
 These conditions hold for every table, unless its section says otherwise.
 
 - **Cycles** are the median of 33 runs after a warm-up. **Code + weights** leaves out the measuring program and the test data. **RAM** is static data plus the deepest stack, above what the measuring program needs by itself.
-- **The Rust figures** are from 2026-12-31, with Rust 1.101.0 (LLVM 23.1.8) and the code of version 0.9.0. A few were not measured again. ResNet-8 with whole rows, the packed trees on the L031 and the comparisons of build settings are from 2026-12-26, with version 0.6.0 or 0.6.1. Overlapped layers are from 2026-12-06, and detection with libgcc's routines from 2026-12-03.
+- **The Rust figures** are from 2026-12-31, with Rust 1.101.0 (LLVM 23.1.8) and the code of version 0.9.0. The heartbeat classifier is from 2027-01-01, with version 0.10.0. A few were not measured again. ResNet-8 with whole rows, the packed trees on the L031 and the comparisons of build settings are from 2026-12-26, with version 0.6.0 or 0.6.1. Overlapped layers are from 2026-12-06, and detection with libgcc's routines from 2026-12-03.
 - **The tinymind (C++) and TFLM figures** come from tinymind (C++)'s own [benchmarks](https://danmcleran.github.io/tinymind/benchmarks.html) on the same boards, clocks, models and inputs, built with gcc at `-O3`. They are for version 26.2 (commit `b082c67`), except where a section names another. TFLM is from 2026-10-12, when it still [rounded twice by default]({{ site.baseurl }}/import#which-tflite-micro-build).
 - **"Scalar"** is tinymind (C++)'s portable build, and **"+SMLAD"** the one with DSP instructions. Where a table has a Rust and a C++ column for each board, the C++ is the portable build and bold marks the fewer cycles.
 
@@ -84,6 +85,7 @@ The main workloads on the H753, with the F411's figures for this crate in the la
 | int8 digits MLP | **5,891** (14.7 µs) | 7,483 | 4,850 | 14,167 |
 | int8 KWS-shaped CNN | **93,548** | 114,267 | 104,839 | 190,600 |
 | digits CNN from ONNX, int8 | 134,033 (335 µs) | **130,357** | 99,395 | 237,779 |
+| heartbeat classifier from TFLite | **63,217** (158 µs) | 63,997 | 53,962 | 121,620 |
 | autoencoder from TFLite | **15,705** (39 µs) | 20,117 | 12,923 | 37,842 |
 | MobileNetV3 from TFLite | **645,883** (1.61 ms) | 786,761 | 563,631 | 1,235,755 |
 | MLPerf DS-CNN | **5,172,272** (12.9 ms) | 6,454,845 | 4,567,546 | 10,794,152 |
@@ -284,6 +286,19 @@ The blob costs 19% more cycles than the plain int8 model on the F411, 7% on the 
 | `forward_adapted`, not observing | 254,657 | **234,249** | 838,462 | **784,853** | 141,282 | **131,460** |
 
 The adapted parameters and statistics take 1,344 bytes, the targets 640 and the calibration 672. Observing every frame doubles the cycles of a run on the F411. A device can observe one frame in several to spread that cost.
+
+## Heartbeat classifier
+
+The model of the [heartbeat example]({{ site.baseurl }}/tflite-ecg): convolutions along 80 samples and three small dense layers, with 720 bytes of weights and a 480-byte arena. The C++ and TFLM figures are for commit `0bbbb75`.
+
+| Median cycles | F411 | L031 | H753 |
+|---|---:|---:|---:|
+| **tinymind-rs** | 121,620 (1.22 ms) | 300,711 (9.40 ms) | 63,217 (158 µs) |
+| tinymind (C++), scalar | 110,107 | 292,703 | 63,997 |
+| tinymind (C++), +SMLAD | 86,588 | no such instructions | 53,962 |
+| TFLM, CMSIS-NN | 165,777 | does not fit | 106,867 |
+
+Timed layer by layer on the F411, the first convolution and the first depthwise layer take 95,790 cycles against the C++'s 82,340. The dense layers and the softmax are faster than the C++'s.
 
 ## Autoencoder and its reconstruction error
 

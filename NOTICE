@@ -129,6 +129,33 @@ license.
 
 ---
 
+data/ecg_beats.bin holds 60 heartbeats of the MIT-BIH Arrhythmia Database,
+version 1.0.0, published on PhysioNet (https://doi.org/10.13026/C2F305), as
+tinymind's examples/tflite_ecg_int8/reference.hpp extracts them: filtered,
+reduced to one of two leads and to 120 samples per second, cut to 80 samples,
+compared with the average of the beats before them, and rounded to int8. The
+database is made available under the Open Data Commons Attribution License v1.0
+(https://opendatacommons.org/licenses/by/1-0/), and so are these heartbeats;
+they are not under this crate's MIT license. The same goes for what
+examples/common/tflite_ecg_reference.rs and the files in
+tests/golden/tflite_ecg/ take from the database: each heartbeat's class, the
+number of the recording it is from, and its samples.
+
+The generated module examples/common/tflite_ecg_model.rs was trained on the same
+database, and the results in docs/tflite-ecg.md are results on it:
+
+Contains information from the MIT-BIH Arrhythmia Database v1.0.0, which is made
+available under the ODC Attribution License.
+
+The database asks to be cited as:
+
+G. B. Moody and R. G. Mark. The impact of the MIT-BIH Arrhythmia Database. IEEE
+Engineering in Medicine and Biology 20(3):45-50, 2001.
+
+and PhysioNet itself, as https://physionet.org/content/mitdb/1.0.0/ asks.
+
+---
+
 data/eeg_trials.bin holds 20 trials of the EEG Motor Movement/Imagery Dataset,
 version 1.0.0, published on PhysioNet (https://doi.org/10.13026/C28G6P), as
 tinymind's examples/tflite_eegnet_int8/reference.hpp extracts them: low-pass

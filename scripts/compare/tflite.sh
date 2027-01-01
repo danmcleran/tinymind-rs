@@ -156,6 +156,54 @@ for f in examples/common/tflite_eegnet_published_model.rs examples/common/tflite
   compare "tflite_eegnet_int8 $f (regenerated)" "$TMP/tflite_eegnet/gen/$(basename "$f")" "$ROOT/$f"
 done
 
+echo "== tflite_ecg_int8 (TFLite importer: slices of the input, a concatenation)"
+# tinymind's example runs the model its train.py generated from the .tflite file
+# it commits; ours runs the module tools/import_tflite/example_ecg.py generates
+# from the same file. Flags from examples/tflite_ecg_int8/Makefile's release
+# target. The C++ exits with 1 if any output differs from TFLite Micro's. Its
+# --test-set file (every test beat, 8 MB) is in neither repository, so both
+# sides get one built from the 60 committed beats.
+mkdir -p "$TMP/tflite_ecg/cpp" "$TMP/tflite_ecg/rust" "$TMP/tflite_ecg/gen"
+"$PYTHON" -I -B "$ROOT/tools/import_tflite/example_ecg.py" "$TMP/tflite_ecg/gen" "$TMP/tflite_ecg/gen" >/dev/null
+"$PYTHON" -I -B - "$TINYMIND_DIR/examples/tflite_ecg_int8/reference.hpp" "$TMP/tflite_ecg/test_set.bin" <<'EOF'
+import re
+import sys
+
+text = open(sys.argv[1]).read()
+
+
+def table(name):
+    body = re.search(r"\b" + name + r"\[\d+\]\s*=\s*\{(.*?)\};", text, re.S).group(1)
+    return bytes(int(v) & 0xFF for v in body.split(",") if v.strip())
+
+
+inputs, labels, tflm = (table(n) for n in ("kInput", "kLabel", "kTflm"))
+size = len(inputs) // len(labels)
+with open(sys.argv[2], "wb") as f:
+    for b, label in enumerate(labels):
+        f.write(inputs[b * size:(b + 1) * size] + bytes([label]) + tflm[3 * b:3 * b + 3])
+EOF
+cxx "$TMP/tflite_ecg/tflite_ecg_int8" "$TINYMIND_DIR/examples/tflite_ecg_int8/tflite_ecg_int8.cpp" -I"$TINYMIND_DIR/examples/tflite_ecg_int8" \
+  -O3 -DTINYMIND_ENABLE_QUANTIZATION=1 -DTINYMIND_ENABLE_FLOAT=0 -DTINYMIND_ENABLE_STD=0
+(cd "$TMP/tflite_ecg/cpp" && ../tflite_ecg_int8 > stdout.txt \
+      && ../tflite_ecg_int8 --golden > golden.txt \
+      && ../tflite_ecg_int8 --test-set ../test_set.bin > test_set.txt) ||
+  differs "tflite_ecg_int8: the C++ example differs from TFLite Micro"
+ecg="$EXAMPLES/tflite_ecg_int8"
+if ! "$ecg" "$TMP/tflite_ecg/rust" > "$TMP/tflite_ecg/rust/stdout.txt" \
+  || ! "$ecg" --golden > "$TMP/tflite_ecg/rust/golden.txt" \
+  || ! "$ecg" --test-set "$TMP/tflite_ecg/test_set.bin" "$TMP/tflite_ecg/rust" \
+  > "$TMP/tflite_ecg/rust/test_set.txt"; then
+  differs "tflite_ecg_int8: the Rust example differs from TFLite Micro"
+fi
+for f in stdout.txt golden.txt test_set.txt tflite_ecg_int8.csv tflite_ecg_int8_summary.csv \
+         tflite_ecg_int8_signals.csv tflite_ecg_int8_test_set.csv; do
+  compare "tflite_ecg_int8 $f" "$TMP/tflite_ecg/cpp/$f" "$TMP/tflite_ecg/rust/$f"
+done
+for f in examples/common/tflite_ecg_model.rs examples/common/tflite_ecg_reference.rs data/ecg_beats.bin; do
+  compare "tflite_ecg_int8 $f (regenerated)" "$TMP/tflite_ecg/gen/$(basename "$f")" "$ROOT/$f"
+done
+
 echo "== tflite_micro_speech_int8 (audio front end importer, TFLite importer)"
 # tinymind's example runs the frontend.hpp and model.hpp its regenerate.py
 # generated from the two .tflite files it commits; ours runs the modules

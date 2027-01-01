@@ -24,13 +24,14 @@ These examples run models trained elsewhere, or with this crate, in integer arit
 | [`tflite_streaming_int8`]({{ site.baseurl }}/tflite-streaming) | A fault detector that takes one 20 ms frame at a time | 1.88 |
 | [`tflite_fomo_digits_int8`]({{ site.baseurl }}/tflite-fomo-digits) | FOMO: find the digits in a 32x32 scene | 1.88 |
 | [`tflite_autoencoder_digits_int8`]({{ site.baseurl }}/tflite-autoencoder-digits) | Anomalies as what an autoencoder cannot copy | `std`, 1.88 |
+| [`tflite_ecg_int8`]({{ site.baseurl }}/tflite-ecg) | Sort heartbeats into three classes, with 720 bytes of weights. Ventricular beats are found in new people, early ones are not. Not a medical device | 1.88 |
 | [`tflite_eegnet_int8`]({{ site.baseurl }}/tflite-eegnet) | EEGNet: which movement a person imagined, from 2 seconds of EEG. A research benchmark, not a medical device | 1.88 |
 | [`tflite_micro_speech_int8`]({{ site.baseurl }}/tflite-micro-speech) | Hear "yes" and "no" in 16 kHz audio | 1.88 |
 | [`imported_trees`]({{ site.baseurl }}/trees) | Two scikit-learn tree models from the tree importer |  |
 
 In the last column, `std` means that the example needs `--features std`, and 1.88 that it needs Rust 1.88 or later.
 
-The seven `tflite_*` examples give TFLite Micro's outputs bit for bit, those of a
+The eight `tflite_*` examples give TFLite Micro's outputs bit for bit, those of a
 build with double rounding, its default until 2026-12-16 (see
 [Rounding]({{ site.baseurl }}/import#which-tflite-micro-build)).
 
@@ -56,6 +57,7 @@ cargo run --release --example tflite_mobilenet_v3_int8 -- output # a 30-layer Mo
 cargo run --release --example tflite_streaming_int8 -- output # a fault detector run one 20 ms frame per step(), and over whole windows: TFLite Micro's outputs
 cargo run --release --example tflite_fomo_digits_int8 -- output # FOMO: find the digits in 32x32 scenes as centroids, from a .tflite file: TFLite Micro's outputs
 cargo run --release --features std --example tflite_autoencoder_digits_int8 -- output # anomalies as what an int8 autoencoder cannot copy, from a .tflite file: TFLite Micro's outputs
+cargo run --release --example tflite_ecg_int8 -- output # heartbeats in three classes from a .tflite file with 720 bytes of weights: TFLite Micro's outputs
 cargo run --release --example tflite_eegnet_int8 -- output # EEGNet with ELU: which movement a person imagined, from 2 s of EEG, in two layer orders from .tflite files: TFLite Micro's outputs
 cargo run --release --example tflite_micro_speech_int8 -- output # micro_speech: "yes"/"no" from 16 kHz audio, front end and model from .tflite files: TFLite Micro's features and scores
 cargo run --release --example imported_trees                 # scikit-learn trees via the tree importer

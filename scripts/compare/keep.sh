@@ -47,6 +47,7 @@ onnx_digits onnx_digits/run/cpp
 tflite_digits tflite_digits/run/cpp
 tflite_fomo_digits tflite_fomo/run/cpp
 tflite_autoencoder_digits tflite_ae/run/cpp
+tflite_ecg tflite_ecg/cpp
 tflite_eegnet tflite_eegnet/cpp
 tflite_micro_speech micro_speech/run/cpp
 tflite_mobilenet_v3 mnv3/run/cpp
