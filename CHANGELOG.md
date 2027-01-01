@@ -7,9 +7,11 @@ break the API).
 
 ## [Unreleased]
 
-Entries marked **Breaking** need a change in code that uses the item. The layers and
-their fields stay as they are, so a module that an importer wrote works as before, with two
-exceptions. Import these models again: a 16x8 model with a `LOGISTIC` or a `TANH`, and any
+## [0.10.0] - 2026-12-31
+
+Entries marked **Breaking** need a change in code that uses the item. The fields
+of the layers stay as they are, and so do their methods but for `QEmbedding::forward`. So a
+module that an importer wrote works as before, with two exceptions. Import these models again: a 16x8 model with a `LOGISTIC` or a `TANH`, and any
 model imported with `--uncertainty` (`uncertainty=True`).
 
 ### Added
@@ -31,7 +33,9 @@ model imported with `--uncertainty` (`uncertainty=True`).
 - **Breaking:** the functions of `int8::calibration`, `int16x8::calibration` and
   `int8::bridge` that took a scale and its zero point take a `Quantization`, so the two
   scales of a call, or a zero point and a limit, can no longer change places unnoticed.
-  Those that took `qmin` and `qmax` take one range. Results are the same.
+  Those that took `qmin` and `qmax` take one range. Results are the same. The table builders
+  of `int16x8::calibration` (`build_lut`, `build_sigmoid_lut` and `build_tanh_lut`) stay as
+  they were, since their scales are `f64`. The `build_tanh_lut` below is that of `int8`.
 
   | In 0.9 | Now |
   |---|---|
@@ -42,8 +46,9 @@ model imported with `--uncertainty` (`uncertainty=True`).
 
 - **Breaking:** `affine_params_asymmetric` and `affine_params_symmetric` return a
   `Quantization`: use its fields `scale` and `zero_point` where the code used `.0` and `.1`.
-- **Breaking:** the functions of `int16x8::calibration` take zero points and limits as `i32`,
-  like those of `int8`. One that `i16` cannot hold becomes the nearest one it can.
+- **Breaking:** `build_requantizer` and `build_add` of `int16x8::calibration` take zero
+  points and limits as `i32`, like those of `int8`. One that `i16` cannot hold becomes the
+  nearest one it can.
 - **Breaking:** `build_reconstruction_error` no longer learns from its arguments whether the
   tensors are `i8` or `i16`: write `build_reconstruction_error::<i8>(input, output)`. It
   refuses a zero point that the type cannot hold.
@@ -80,7 +85,7 @@ model imported with `--uncertainty` (`uncertainty=True`).
   | `set_learning_rate` of a network | A rate that is negative, infinite or a NaN |
   | `set_momentum_rate`, `set_acceleration_rate` | A rate outside `0..=1` |
   | `set_gradient_clip` | A range that starts above its end, or has a NaN for an end |
-  | `Adam::new`, `AdamFloat::new`, `RmsProp::new`, `RmsPropFloat::new` | A decay that is not at least 0 and below 1, an epsilon that is not finite and above 0 |
+  | `Adam::new`, `AdamFloat::new`, `RmsProp::new`, `RmsPropFloat::new` | A decay that is not at least 0 and below 1, an epsilon that is not finite and above 0. `AdamFloat` and `RmsPropFloat` also refuse one that `f32` rounds to 0 or to infinity, such as 1e-50 |
   | `WeightDecay::new`, `StepDecay::new` | A lambda or a factor outside `0..=1` |
 
   With constants, add `.unwrap()` or `?`. These constructors are no longer `const fn`.
@@ -98,8 +103,9 @@ model imported with `--uncertainty` (`uncertainty=True`).
   `quantize_by_reciprocal` and `quantize_by_reciprocal_buffer`. The old name did not say how
   they differ from `calibration::quantize`: they multiply by `1 / scale` where that divides,
   which for some numbers gives the next step.
-- A `CalibrationError` calls the scale of such a grid by the grid's name, for example
-  `"output scale"`, and limits in the wrong order `"the range's start"`.
+- **Breaking** for code that compares `CalibrationError::argument()` with a name: some names
+  are new. The scale of a grid goes by the grid's name, for example `"output scale"` where it
+  was `"output_scale"`, and limits in the wrong order are `"the range's start"`, not `"qmin"`.
 
 ## [0.9.1] - 2026-12-31
 
@@ -2468,7 +2474,8 @@ an STM32F411 (Cortex-M4F) and an STM32L031 (Cortex-M0+), where int8 inference an
 on-device training match tinymind (C++) bit for bit (see `bench/README.md` in the
 repository).
 
-[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/danmcleran/tinymind-rs/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/danmcleran/tinymind-rs/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/danmcleran/tinymind-rs/compare/v0.7.0...v0.8.0

@@ -36,11 +36,11 @@ nav_exclude: true
 
 ```toml
 [dependencies]
-tinymind = "0.9.1"
+tinymind = "0.10.0"
 # Host-side int8 and 16x8 calibration, and f32/f64 tanh, sigmoid, AdamFloat, RmsPropFloat, DenseHead softmax:
-# tinymind = { version = "0.9.1", features = ["std"] }
+# tinymind = { version = "0.10.0", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.9.1", features = ["libm"] }
+# tinymind = { version = "0.10.0", features = ["libm"] }
 ```
 
 ### Run a trained model
@@ -48,7 +48,7 @@ tinymind = "0.9.1"
 The [importers]({{ site.baseurl }}/import) are Python scripts in the repository that write a TensorFlow Lite, ONNX or PyTorch model as one Rust file:
 
 ```bash
-git clone --branch v0.9.1 https://github.com/danmcleran/tinymind-rs && cd tinymind-rs
+git clone --branch v0.10.0 https://github.com/danmcleran/tinymind-rs && cd tinymind-rs
 python3 tools/import_tflite/tinymind_import_tflite.py data/digits_int8.tflite src/model.rs model
 ```
 

@@ -6,10 +6,10 @@ nav_order: 5
 
 # Proved with Rattle
 
-Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. Rattle's compiler proves programs memory safe. On top of that, the project proves what the functions return or change. For version 0.9.1:
+Tests check the inputs that someone thought of. A proof covers all of them. [tinymind-rattle](https://github.com/danmcleran/tinymind-rattle) builds a copy of this library with [Rattle](https://github.com/anthropics/rattle), a research-preview verified language from Anthropic. Rattle's compiler proves programs memory safe. On top of that, the project proves what the functions return or change. For version 0.10.0:
 
 - **The whole copy is proved memory safe**, the parts of the standard library that it calls included. No input can make it read or write memory that it should not.
-- **99% of the functions have a proved contract on what they return or change**, for every input that the contract allows. That is 1,312 of the copy's 1,330 functions, and every public one but `DenseParams::rust_source`, which writes text. The number does not say how much each contract says: some state everything about a result, a few only one property.
+- **99% of the functions have a proved contract on what they return or change**, for every input that the contract allows. That is 1,342 of the copy's 1,361 functions, and every public one but `DenseParams::rust_source`, which writes text. The number does not say how much each contract says: some state everything about a result, a few only one property.
 - **Every layer's `forward` and every training step of a network or head is proved to return without a panic**, under [stated conditions](#what-the-proofs-do-not-say), such as sizes that fit a machine word. An overflow counts as a panic there.
 - **Both ways of rounding are covered.** The copy is built and proved twice, once rounding twice, as by default, and once rounding once, as with [`--cfg tinymind_single_rounding`]({{ site.baseurl }}/import#which-tflite-micro-build).
 - **The work on the proofs found seventeen faults** that no test, fuzzer or comparison here had found. All are fixed, the last one in 0.9.0.
@@ -44,6 +44,7 @@ This table says what kind of thing is proved in each area. [What is proved](http
 | Networks | The forward pass and one training step of every network, with SGD, Adam or RMSprop, clipping and weight decay |
 | On-device training (`int8::train`) | The deltas handed back by its layers and pools, and the steps of biases and weights, for any size |
 | Test-time adaptation | The running statistics and the adapted parameters, for the three layers that it takes and any size |
+| Refused settings | Which values the setters of a network, `new` of an optimizer or an uncertainty gate, and `fold_batch_norm` refuse. That a `SettingError` names the first wrong setting, and that a setter or `fold_batch_norm` then changes nothing |
 | Random numbers | glibc's `rand`, for any number of draws, and the choice that `ScheduledSampling` makes |
 
 ### How close the results are to the real functions
@@ -109,12 +110,13 @@ For `f32` and `f64`, the contracts of the networks and of `int8::train` say whic
 - `tanh`, `exp` and similar functions are those of Rattle's own math library. The last bit may differ from your platform's.
 - No contract says that a training step of a network never gives an infinity or a NaN.
 - No contract says how near a sum of deltas in `int8::train` is to the exact one.
+- For a setting of an `f32` or `f64` network, the contracts say which comparisons and which subtraction decide. That this refuses exactly what is out of range, infinite or a NaN is proved for the epsilon of `AdamFloat` and `RmsPropFloat`, not for the others.
 
 `InferencePerceptron` and `InferenceElman` give the outputs of the networks they were made from, for `InferenceElman` at every step of a sequence that starts from zeros. In the Q formats, with `Linear`, `Relu`, `Tanh` or `Sigmoid`, this needs no assumption. For `f32` and `f64` it assumes that the same operands always give the same result.
 
 ### What is not claimed
 
-- **Settings:** how close a setting is to the exact real number, but for the four tables above, or how close an int8 layer from `build_dense` comes to the one with real weights. Which argument an error names.
+- **Settings:** how close a setting is to the exact real number, but for the four tables above, or how close an int8 layer from `build_dense` comes to the one with real weights. Which argument a `CalibrationError` names, or which setting the error of `QLearner::new`.
 - **Tables that you pass in:** that an interpolated int16 table, or a table of the LSTM and GRU cells, holds the function you mean.
 - **The int8 softmax:** that its shares add up to 1. Each is rounded by itself.
 - **Window statistics (`QTimeStats`):** that skewness and kurtosis are the nearest numbers. Their errors before the last rounding have proved bounds. The other statistics are rounded to nearest.
@@ -173,7 +175,7 @@ A proof shows that the code does what its contract says. It does not show that t
 
 ## What the proofs do not say
 
-- **They are of version 0.9.1**, whose code is that of the commit [`966b29fa`](https://github.com/danmcleran/tinymind-rs/commit/966b29fa). tinymind-rattle keeps them under the tag [`tinymind-rs-v0.9.1`](https://github.com/danmcleran/tinymind-rattle/tree/tinymind-rs-v0.9.1). They do not cover what changes after that, until the copy moves to a later version.
+- **They are of version 0.10.0**, whose code is that of the commit [`c8ac9d9f`](https://github.com/danmcleran/tinymind-rs/commit/c8ac9d9f). They do not cover what changes after that, until the copy moves to a later version.
 - **They cover a copy**, compiled by Rattle for x86-64 Linux and not by rustc for your target. [How the copy differs](#how-the-copy-differs) has the numbers.
 - **A panic is ruled out only as far as a contract says so.** A contract on what a function returns does not by itself say that the function never panics. [When a panic is ruled out](#when-a-panic-is-ruled-out) has the numbers.
 - **Some contracts state only part of a result.**
@@ -194,16 +196,16 @@ Some results have no proof yet:
 
 ### When a panic is ruled out
 
-The files with contracts hold 1,425 functions:
+The files with contracts hold 1,458 functions:
 
 | What is proved about panics | Functions |
 |---|---:|
-| Never panics, whatever the arguments | 644 |
-| Never panics if the operations of the types it is given don't, which is proved of those of the Q formats, `f32` and `f64` | 305 |
-| A condition is stated, or only that it doesn't panic | 376 |
-| Nothing | 100 |
+| Never panics, whatever the arguments | 663 |
+| Never panics if the operations of the types it is given don't, which is proved of those of the Q formats, `f32` and `f64` | 316 |
+| A condition is stated, or only that it doesn't panic | 377 |
+| Nothing | 102 |
 
-The 100 are 95 declarations in traits, without code, three functions of `QNetwork` that call a function you pass to it, `DenseParams::rust_source`, and the conversion of a `CalibrationError` into an `io::Error`.
+The 102 are 97 declarations in traits, without code, three functions of `QNetwork` that call a function you pass to it, `DenseParams::rust_source`, and the conversion of a `CalibrationError` into an `io::Error`.
 
 The main conditions:
 

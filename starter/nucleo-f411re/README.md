@@ -13,7 +13,7 @@ You need Rust 1.88 or later, the target for the board's Cortex-M4F, and
 project from the latest release:
 
 ```bash
-git clone --branch v0.9.1 https://github.com/danmcleran/tinymind-rs
+git clone --branch v0.10.0 https://github.com/danmcleran/tinymind-rs
 cd tinymind-rs/starter/nucleo-f411re
 rustup target add thumbv7em-none-eabihf
 cargo run --release
