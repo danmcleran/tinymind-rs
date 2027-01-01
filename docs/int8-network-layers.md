@@ -163,7 +163,7 @@ The state is one `i32` per channel, so a stream of any length runs in fixed memo
 - **Linear or softmax.** The cost of linear attention grows with the length of the sequence, that of softmax attention with its square.
 - **Generating tokens.** The state of [`QCausalAttention1D`]({{ site.baseurl }}/api/tinymind/int8/struct.QCausalAttention1D.html) has a fixed size, so it can run for any number of tokens. [`QCausalAttentionSoftmax1D`]({{ site.baseurl }}/api/tinymind/int8/struct.QCausalAttentionSoftmax1D.html) has a cache of a size you choose. Once it is full, new tokens attend to it but are not added.
 - **Cross-attention.** Call `prefill` once for the encoder's output, then `query` for each decoder row.
-- **Unknown tokens.** [`QEmbedding`]({{ site.baseurl }}/api/tinymind/int8/struct.QEmbedding.html) gives a token id outside its table a row that stands for zeros, and `forward` returns `false`.
+- **Unknown tokens.** [`QEmbedding`]({{ site.baseurl }}/api/tinymind/int8/struct.QEmbedding.html) gives a token id outside its table a row that stands for zeros, and `forward` returns an error that names the first such token and its position.
 - **Tables.** The softmax reads a table from [`build_softmax_exp_lut`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.build_softmax_exp_lut.html). [`sinusoidal_positional_table`]({{ site.baseurl }}/api/tinymind/int8/calibration/fn.sinusoidal_positional_table.html) gives the usual positions.
 
 [Transformers]({{ site.baseurl }}/transformers) has six complete models, among them encoders, an encoder-decoder and a token generator.

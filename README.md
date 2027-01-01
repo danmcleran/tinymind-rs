@@ -29,16 +29,16 @@ Documentation and API reference: <https://danmcleran.github.io/tinymind-rs/>
 
 ```toml
 [dependencies]
-tinymind = "0.9.1"
+tinymind = "0.10.0"
 # On the host, to turn a network into int8, and for tanh, sigmoid, AdamFloat and RmsPropFloat in f32 and f64:
-# tinymind = { version = "0.9.1", features = ["std"] }
+# tinymind = { version = "0.10.0", features = ["std"] }
 # The same float math without std (for example on a Cortex-M4F):
-# tinymind = { version = "0.9.1", features = ["libm"] }
+# tinymind = { version = "0.10.0", features = ["libm"] }
 ```
 
 The importers, the examples and the board project below are in this repository, not in
 the published crate:
-`git clone --branch v0.9.1 https://github.com/danmcleran/tinymind-rs`. What the importers
+`git clone --branch v0.10.0 https://github.com/danmcleran/tinymind-rs`. What the importers
 write fits the crate of the same version.
 
 ### Run a model from TensorFlow Lite
@@ -121,7 +121,7 @@ this library with [Rattle](https://github.com/anthropics/rattle), a
 research-preview verified language from Anthropic, and proves what its functions
 return or change. Rattle accepted almost all of the crate unchanged: the copy keeps
 more than 90% of its lines of code as they are, and adds the contracts and proofs.
-For version 0.9.1:
+For version 0.10.0:
 
 - **The work on the proofs found seventeen faults** that no test, fuzzer or
   comparison here had found.
@@ -157,8 +157,8 @@ cover, what they found and what they do not say:
 tinymind-rs is a partial port of tinymind (C++), and every ported path is checked bit
 for bit against it.
 
-- **The API is not stable yet.** Before 1.0, a new minor version (0.8 to 0.9) may break
-  code that uses the crate. A patch version (0.9.0 to 0.9.1) will not. The
+- **The API is not stable yet.** Before 1.0, a new minor version (0.9 to 0.10) may break
+  code that uses the crate. A patch version (0.10.0 to 0.10.1) will not. The
   [changelog](https://github.com/danmcleran/tinymind-rs/blob/master/CHANGELOG.md) marks
   every such change as **Breaking** and says what to do.
 - **Much of the code is written with an AI assistant, Claude,** under the maintainer's
@@ -235,7 +235,7 @@ Run the examples from a clone of the repository, because some of their data
 files are not in the published crate:
 
 ```bash
-git clone --branch v0.9.1 https://github.com/danmcleran/tinymind-rs && cd tinymind-rs
+git clone --branch v0.10.0 https://github.com/danmcleran/tinymind-rs && cd tinymind-rs
 cargo run --release --example xor -- output                              # learn XOR in Q16.16
 cargo run --release --example iris -- output                             # train a small classifier
 cargo run --release --features std --example vibration_anomaly -- output # find faults in a vibration signal

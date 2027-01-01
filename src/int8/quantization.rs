@@ -6,7 +6,8 @@
 /// [`calibration::affine_params_asymmetric`](super::calibration::affine_params_asymmetric).
 ///
 /// The functions that take one also serve 16-bit tensors, so the zero point is an `i32`.
-/// Each says what it does with one that its integer type cannot hold.
+/// Where the result stores it in a smaller type, one that does not fit is refused or becomes
+/// the nearest one that does.
 ///
 /// ```
 /// use tinymind::int8::Quantization;

@@ -6,7 +6,7 @@ nav_order: 4
 
 # Import a model
 
-Tools in the repository turn a trained model into one Rust file: weights as constants, and a `forward` function that computes with integers only and needs no heap. They are Python scripts, so they run on your computer, not on the device: `git clone --branch v0.9.1 https://github.com/danmcleran/tinymind-rs`. What they write fits the crate of the same version.
+Tools in the repository turn a trained model into one Rust file: weights as constants, and a `forward` function that computes with integers only and needs no heap. They are Python scripts, so they run on your computer, not on the device: `git clone --branch v0.10.0 https://github.com/danmcleran/tinymind-rs`. What they write fits the crate of the same version.
 
 | You have | Section | Python 3.10 or later with |
 |---|---|---|

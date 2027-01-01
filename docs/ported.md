@@ -36,13 +36,15 @@ What each type does is in the [API reference]({{ site.baseurl }}/api/tinymind/).
 | `src/head.rs` | `densehead.hpp`, `prototypehead.hpp` | Fine-tuning of a last layer on a frozen model: `DenseHead` and `PrototypeHead` |
 | `src/qlearn.rs` | `qlearn.hpp` | Q-learning with a table or a deep Q-network |
 | `src/tree.rs` | `qtree.hpp` | Decision trees, boosted ensembles and packed trees. The C++ types that hold a whole tree at compile time are not ported |
+| `src/setting.rs` | none | `SettingError`, and the checks of the settings that networks, optimizers and gates refuse |
 | `src/rand.rs` | none | glibc's `rand()`, which the C++ examples use |
+| `src/format_limits.rs`, `src/int8/sum_limits.rs` | none | Documentation tests only: formats and sizes past a limit do not compile |
 
 ## Int8 layers
 
 | Rust | tinymind (C++), in `cpp/` | What it holds |
 | --- | --- | --- |
-| `src/int8.rs`, `src/int8/requantize.rs`, `src/int8/dense.rs`, `src/int8/activation.rs`, `src/int8/softmax.rs` | `qaffine.hpp`, `qdense.hpp`, `qpointwiseconv2d.hpp`, `qactivations.hpp`, `qsoftmax_fixedpoint.hpp` | Rescaling, dense layers, ReLU, activation tables and softmax |
+| `src/int8.rs`, `src/int8/requantize.rs`, `src/int8/dense.rs`, `src/int8/activation.rs`, `src/int8/softmax.rs`, `src/int8/quantization.rs` | `qaffine.hpp`, `qdense.hpp`, `qpointwiseconv2d.hpp`, `qactivations.hpp`, `qsoftmax_fixedpoint.hpp` | Rescaling, the scale and zero point of a tensor (`Quantization`), dense layers, ReLU, activation tables and softmax |
 | `src/int8/conv.rs`, `src/int8/conv/` | `qconv2d.hpp`, `qdepthwiseconv2d.hpp`, `qpointwiseconv2d.hpp` | Standard, depthwise and pointwise convolution |
 | `src/int8/conv_general.rs` | `qconvgeneral.hpp`, `qconvtranspose2d.hpp` | Dilated, grouped and transposed convolution |
 | `src/int8/pool.rs` | `qpool2d.hpp` | Max, average and global average pooling |
