@@ -727,3 +727,33 @@ fn reconstruction_errors_need_zero_points_that_the_type_holds() {
         assert_eq!(wide(0, past).unwrap_err(), "output zero point");
     }
 }
+
+#[test]
+fn a_batch_norm_that_cannot_be_folded_changes_nothing() {
+    let fold = |weights: &mut [f32], mean: f32, beta: f32, variance: f32| {
+        let mut biases = [5.0, 6.0];
+        let result = fold_batch_norm(
+            weights,
+            &mut biases,
+            &[1.0, 2.0],
+            &[0.5, beta],
+            &[1.0, mean],
+            &[1.0, variance],
+            0.0,
+        );
+        (result.is_ok(), biases)
+    };
+    let mut weights = [1.0, 2.0, 3.0, 4.0];
+    let nan = f32::NAN;
+    // The second filter is the bad one, so a check inside the loop would come too late.
+    for (mean, beta, variance) in [(nan, 0.0, 1.0), (0.0, nan, 1.0), (0.0, 0.0, -1.0)] {
+        assert_eq!(
+            fold(&mut weights, mean, beta, variance),
+            (false, [5.0, 6.0])
+        );
+    }
+    assert_eq!(fold(&mut weights[..3], 0.0, 0.0, 1.0), (false, [5.0, 6.0]));
+    assert_eq!(weights, [1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(fold(&mut weights, 0.0, 0.0, 4.0), (true, [4.5, 6.0]));
+    assert_eq!(weights, [1.0, 2.0, 3.0, 4.0]);
+}

@@ -170,7 +170,7 @@ fn quantile(r: &mut Rng, out: &mut String) {
             1 + r.draw(65536)
         };
         let built = QStreamingQuantile::new(seed, exceed, step, max_score);
-        let ok = built.is_some();
+        let ok = built.is_ok();
         let mut q = built.unwrap_or_default();
         write!(
             out,
@@ -206,7 +206,7 @@ fn gate(r: &mut Rng, out: &mut String) {
             r.draw(65537)
         };
         let built = QAbstentionGate::new(threshold, shift, rate);
-        let ok = built.is_some();
+        let ok = built.is_ok();
         let mut g = built.unwrap_or_default();
         write!(
             out,

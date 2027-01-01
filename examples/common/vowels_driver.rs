@@ -295,9 +295,9 @@ pub fn run(out_dir: &Path, data_dir: &Path, out: &mut impl Write) -> io::Result<
     // shuffles.
     let mut rng = GlibcRand::new(RANDOM_SEED);
     let mut net = Trained::new(|| f64::from(rng.next_i32()) / f64::from(i32::MAX) - 0.5);
-    net.set_learning_rate(0.01);
-    net.set_momentum_rate(0.5);
-    net.set_acceleration_rate(0.1);
+    net.set_learning_rate(0.01).unwrap();
+    net.set_momentum_rate(0.5).unwrap();
+    net.set_acceleration_rate(0.1).unwrap();
     let mut csv = BufWriter::new(File::create(out_dir.join("vowels_loss.csv"))?);
     writeln!(csv, "epoch,mse")?;
     train(&mut net, &mut rng, &train_set, &mut csv, out)?;

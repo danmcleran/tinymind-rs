@@ -64,9 +64,9 @@ fn encode(state: usize) -> [Q8_8; 1] {
 #[kani::unwind(4)]
 fn qnetwork_never_panics() {
     let mut net = MultilayerPerceptron::<Q8_8, Relu, Linear, 1, 1, 2>::new(any_q8_8);
-    net.set_learning_rate(any_q8_8());
-    net.set_momentum_rate(any_q8_8());
-    net.set_acceleration_rate(any_q8_8());
+    let _ = net.set_learning_rate(any_q8_8());
+    let _ = net.set_momentum_rate(any_q8_8());
+    let _ = net.set_acceleration_rate(any_q8_8());
     let mut q = QNetwork::new(net, encode, kani::any());
     let _ = q.q_value(kani::any(), kani::any());
     let _ = q.future_q_value(kani::any(), kani::any());

@@ -720,7 +720,10 @@ void mlp(ByteReader& br, const std::size_t (&sizes)[L])
     gWeights = &br;
     NN* const nn = new NN;
     gWeights = nullptr;
-    nn->setLearningRate(VT<V>::read(br, false));
+    // The Rust crate refuses a rate below 0: its size, and 0 for the lowest value.
+    const V read = VT<V>::read(br, false);
+    const V negated = VT<V>::fromRaw(static_cast<int32_t>(-static_cast<int64_t>(read.getValue())));
+    nn->setLearningRate(read.getValue() >= 0 ? read : (negated.getValue() >= 0 ? negated : VT<V>::fromRaw(0)));
     const std::size_t steps = br.u8() % 6u + 1u;
     for (std::size_t step = 0; step < steps; ++step)
     {
@@ -803,7 +806,7 @@ const Config kConfigs[] = {
     //        V   Interval Factor (integer, fraction) Patience
     schedule<Q16,    3, 0, 52429,   3>,
     schedule<Q8,     2, 0,   192,   0>,
-    schedule<Q16,    0, 1,  6554,   5>,
+    schedule<Q16,    0, 0,  6554,   5>,
     schedule<Q16,    1, 0, 58982,   1>,
     schedule<Q8,  1000, 0,   230, 100>,
     //        V      Patience

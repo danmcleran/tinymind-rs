@@ -190,10 +190,13 @@ where
 {
     let mut rng = GlibcRand::new(black_box(1));
     let mut nn = MultilayerPerceptron::<V, H, O, IN, HID, OUT>::new(|| raw(rng.next_i32()));
-    nn.set_learning_rate(raw(black_box(8192)));
-    nn.set_momentum_rate(raw(black_box(4096)));
-    nn.set_acceleration_rate(raw(black_box(2048)));
-    nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))));
+    black_box(nn.set_learning_rate(raw(black_box(8192))).is_ok());
+    black_box(nn.set_momentum_rate(raw(black_box(4096))).is_ok());
+    black_box(nn.set_acceleration_rate(raw(black_box(2048))).is_ok());
+    black_box(
+        nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))))
+            .is_ok(),
+    );
     let mut stopper = EarlyStopping::new(black_box(2));
     for _ in 0..black_box(10) {
         let input = [raw(black_box(1)); IN];
@@ -259,10 +262,13 @@ fn deep_network<V: Scalar, H: Activation<V>, O: Activation<V>>(raw: fn(i32) -> V
         Dense<V, H, 6, 5>,
         Dense<V, O, 5, 3>,
     )>::new(|| raw(rng.next_i32()));
-    nn.set_learning_rate(raw(black_box(8192)));
-    nn.set_momentum_rate(raw(black_box(4096)));
-    nn.set_acceleration_rate(raw(black_box(2048)));
-    nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))));
+    black_box(nn.set_learning_rate(raw(black_box(8192))).is_ok());
+    black_box(nn.set_momentum_rate(raw(black_box(4096))).is_ok());
+    black_box(nn.set_acceleration_rate(raw(black_box(2048))).is_ok());
+    black_box(
+        nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))))
+            .is_ok(),
+    );
     for _ in 0..black_box(10) {
         nn.feed_forward(&black_box([raw(1); 4]));
         let target = black_box([raw(2); 3]);
@@ -311,7 +317,7 @@ fn adaptive_float() {
             || f64::from(rng.next_i32()) / 2.0e9,
             black_box(RmsPropFloat::default()),
         );
-    adam.set_gradient_clip(black_box(Some((-1.0, 1.0))));
+    black_box(adam.set_gradient_clip(black_box(Some((-1.0, 1.0)))).is_ok());
     for _ in 0..black_box(10) {
         adam.feed_forward(&black_box([1.0, 0.0]));
         adam.train(&black_box([1.0]));
@@ -330,8 +336,19 @@ fn adaptive<V: Scalar + Sqrt>(raw: fn(i32) -> V)
 where
     Sigmoid: Activation<V>,
 {
-    let adam = Adam::new(raw(black_box(230)), raw(black_box(255)), raw(black_box(1)));
-    let rmsprop = RmsProp::new(raw(black_box(230)), raw(black_box(1)));
+    let (Ok(adam), Ok(rmsprop)) = (
+        Adam::new(raw(black_box(230)), raw(black_box(255)), raw(black_box(1))),
+        RmsProp::new(raw(black_box(230)), raw(black_box(1))),
+    ) else {
+        return;
+    };
+    let (Ok(deep_decay), Ok(decay), Ok(schedule)) = (
+        WeightDecay::new(rmsprop, raw(black_box(1))),
+        WeightDecay::new(Sgd, raw(black_box(66))),
+        StepDecay::new(black_box(3), raw(black_box(200))),
+    ) else {
+        return;
+    };
     let mut rng = GlibcRand::new(black_box(1));
     let mut mlp = MultilayerPerceptron::<V, Relu, Linear, 4, 8, 3, _>::with_optimizer(
         || raw(rng.next_i32()),
@@ -344,20 +361,20 @@ where
             Dense<V, Sigmoid, 6, 3>,
         ),
         _,
-    >::with_optimizer(
-        || raw(rng.next_i32()),
-        WeightDecay::new(rmsprop, raw(black_box(1))),
-    );
+    >::with_optimizer(|| raw(rng.next_i32()), deep_decay);
     // SGD with weight decay and a schedule.
     let mut decayed = MultilayerPerceptron::<V, Relu, Linear, 4, 8, 3, _>::with_optimizer(
         || raw(rng.next_i32()),
-        Scheduled::new(
-            WeightDecay::new(Sgd, raw(black_box(66))),
-            StepDecay::new(black_box(3), raw(black_box(58982))),
-        ),
+        Scheduled::new(decay, schedule),
     );
-    mlp.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))));
-    deep.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))));
+    black_box(
+        mlp.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))))
+            .is_ok(),
+    );
+    black_box(
+        deep.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))))
+            .is_ok(),
+    );
     for _ in 0..black_box(10) {
         let x = black_box([raw(1); 4]);
         let t = black_box([raw(2); 3]);
@@ -393,10 +410,13 @@ fn lstm<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>(
     let mut rng = GlibcRand::new(black_box(1));
     let mut nn =
         LstmNetwork::<V, H, O, IN, HID, OUT, Opt>::with_optimizer(|| raw(rng.next_i32()), opt);
-    nn.set_learning_rate(raw(black_box(8192)));
-    nn.set_momentum_rate(raw(black_box(4096)));
-    nn.set_acceleration_rate(raw(black_box(2048)));
-    nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))));
+    black_box(nn.set_learning_rate(raw(black_box(8192))).is_ok());
+    black_box(nn.set_momentum_rate(raw(black_box(4096))).is_ok());
+    black_box(nn.set_acceleration_rate(raw(black_box(2048))).is_ok());
+    black_box(
+        nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))))
+            .is_ok(),
+    );
     for step in 0..black_box(10) {
         if black_box(step) == 4 {
             nn.reset_state();
@@ -442,10 +462,13 @@ fn elman<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>(
     let mut rng = GlibcRand::new(black_box(1));
     let mut nn =
         ElmanNetwork::<V, H, O, IN, HID, OUT, Opt>::with_optimizer(|| raw(rng.next_i32()), opt);
-    nn.set_learning_rate(raw(black_box(8192)));
-    nn.set_momentum_rate(raw(black_box(4096)));
-    nn.set_acceleration_rate(raw(black_box(2048)));
-    nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))));
+    black_box(nn.set_learning_rate(raw(black_box(8192))).is_ok());
+    black_box(nn.set_momentum_rate(raw(black_box(4096))).is_ok());
+    black_box(nn.set_acceleration_rate(raw(black_box(2048))).is_ok());
+    black_box(
+        nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))))
+            .is_ok(),
+    );
     for step in 0..black_box(10) {
         if black_box(step) == 4 {
             nn.reset_state();
@@ -506,10 +529,13 @@ where
 {
     let mut rng = GlibcRand::new(black_box(1));
     let mut nn = GruNetwork::<V, O, IN, HID, OUT, Opt>::with_optimizer(|| raw(rng.next_i32()), opt);
-    nn.set_learning_rate(raw(black_box(8192)));
-    nn.set_momentum_rate(raw(black_box(4096)));
-    nn.set_acceleration_rate(raw(black_box(2048)));
-    nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))));
+    black_box(nn.set_learning_rate(raw(black_box(8192))).is_ok());
+    black_box(nn.set_momentum_rate(raw(black_box(4096))).is_ok());
+    black_box(nn.set_acceleration_rate(raw(black_box(2048))).is_ok());
+    black_box(
+        nn.set_gradient_clip(black_box(Some((raw(-4096), raw(4096)))))
+            .is_ok(),
+    );
     for step in 0..black_box(10) {
         if black_box(step) == 4 {
             nn.reset_state();
@@ -1733,6 +1759,72 @@ fn int8_conv() {
     black_box(pack_palette_indices::<3, 8, 3>(&black_box([1u8; 8])));
 }
 
+/// The trainable recurrent networks and the inference Elman, under every kind of optimizer.
+fn recurrent_networks() {
+    let Ok(adam) = Adam::new(
+        Q16_16::from_raw(black_box(58982)),
+        Q16_16::from_raw(black_box(65470)),
+        Q16_16::from_raw(black_box(16)),
+    ) else {
+        return;
+    };
+    let (Ok(decay), Ok(adam_decay), Ok(schedule)) = (
+        WeightDecay::new(Sgd, Q16_16::from_raw(black_box(66))),
+        WeightDecay::new(adam, Q16_16::from_raw(black_box(66))),
+        StepDecay::new(black_box(400), Q16_16::from_raw(black_box(58982))),
+    ) else {
+        return;
+    };
+    let (Ok(float_decay), Ok(float_schedule)) = (
+        WeightDecay::new(AdamFloat::default(), black_box(0.001f32)),
+        StepDecay::new(black_box(100), black_box(0.9f32)),
+    ) else {
+        return;
+    };
+    lstm::<Q16_16, Tanh, Sigmoid, 3, 16, 4, _>(Q16_16::from_raw, Sgd);
+    lstm::<Q8_8, Relu, Linear, 2, 4, 2, _>(|r| Q8_8::from_raw(r as i16), Sgd);
+    lstm::<Q16_16, Tanh, Sigmoid, 2, 4, 2, _>(Q16_16::from_raw, adam);
+    lstm::<Q16_16, Tanh, Sigmoid, 2, 4, 2, _>(Q16_16::from_raw, Scheduled::new(decay, schedule));
+    lstm::<f32, Tanh, Sigmoid, 2, 3, 1, _>(|r| r as f32 / 65536.0, Sgd);
+    lstm::<f64, Relu, Linear, 2, 3, 2, _>(|r| f64::from(r) / 65536.0, AdamFloat::default());
+    // Floating point with weight decay under AdamFloat and a schedule.
+    lstm::<f32, Tanh, Sigmoid, 2, 3, 1, _>(
+        |r| r as f32 / 65536.0,
+        Scheduled::new(float_decay, float_schedule),
+    );
+    // Elman networks: both formats, round-up (elman_temporal_xor's), Adam,
+    // a schedule, floating point; a round-up feed-forward network beside it.
+    elman::<QValueRoundUp<i32, 16>, Tanh, Sigmoid, 1, 8, 1, _>(
+        QValueRoundUp::<i32, 16>::from_raw,
+        Sgd,
+    );
+    elman::<Q8_8, Relu, Linear, 2, 4, 2, _>(|r| Q8_8::from_raw(r as i16), Sgd);
+    elman::<QValueRoundUp<i16, 8>, Tanh, Sigmoid, 2, 3, 2, _>(
+        |r| QValueRoundUp::<i16, 8>::from_raw(r as i16),
+        Sgd,
+    );
+    elman::<Q16_16, Tanh, Sigmoid, 2, 4, 2, _>(
+        Q16_16::from_raw,
+        Scheduled::new(adam_decay, schedule),
+    );
+    elman::<f32, Tanh, Sigmoid, 2, 3, 1, _>(|r| r as f32 / 65536.0, Sgd);
+    inference_elman::<QValueRoundUp<i16, 8>, Tanh, Sigmoid, 12, 16, 9>(|r| {
+        QValueRoundUp::<i16, 8>::from_raw(r as i16)
+    });
+    inference_elman::<Q16_16, Relu, Linear, 2, 4, 3>(Q16_16::from_raw);
+    inference_elman::<f32, Tanh, Sigmoid, 2, 3, 1>(|r| r as f32 / 65536.0);
+    // GRU networks: gru_xor's, Q8.8 with a linear output, round-up Q8.8,
+    // Adam under a schedule, floating point.
+    gru::<QValueRoundUp<i32, 16>, Sigmoid, 2, 8, 1, _>(QValueRoundUp::<i32, 16>::from_raw, Sgd);
+    gru::<Q8_8, Linear, 2, 4, 2, _>(|r| Q8_8::from_raw(r as i16), Sgd);
+    gru::<QValueRoundUp<i16, 8>, Sigmoid, 2, 3, 2, _>(
+        |r| QValueRoundUp::<i16, 8>::from_raw(r as i16),
+        Sgd,
+    );
+    gru::<Q16_16, Sigmoid, 2, 4, 2, _>(Q16_16::from_raw, Scheduled::new(adam_decay, schedule));
+    gru::<f32, Sigmoid, 2, 3, 1, _>(|r| r as f32 / 65536.0, Sgd);
+}
+
 /// The int8 recurrent cells with every field, input and state opaque.
 fn int8_recurrent<C: int8::CellStorage, const IN: usize, const HID: usize>(cell_value: C) {
     let rq = black_box(Requantizer {
@@ -2047,11 +2139,11 @@ fn int8_transformer<const R: usize, const F: usize>() {
         qmin: black_box(1),
         qmax: black_box(-1),
     };
-    QEmbedding {
+    let embedding = QEmbedding {
         table: &table,
         requantizer: black_box(Some(rq)),
-    }
-    .forward(&black_box([-1, 0, i32::MAX, R as i32]), &mut y);
+    };
+    black_box(embedding.forward(&black_box([-1, 0, i32::MAX, R as i32]), &mut y)).ok();
     QPositionalEncoding1D {
         table: &table,
         adder: black_box(QAdd {
@@ -2316,11 +2408,11 @@ fn int8_uncertainty<
         black_box(256),
         black_box(255),
     );
-    let ok = built.is_some();
+    let ok = built.is_ok();
     let mut q = built.unwrap_or_default();
     q.update(black_box(u32::MAX));
     let built = QAbstentionGate::new(black_box(5), black_box(16), black_box(65536));
-    let gate_ok = built.is_some();
+    let gate_ok = built.is_ok();
     let mut gate = built.unwrap_or_default();
     let abstained = gate.abstain(black_box(7));
     gate.set_threshold(black_box(u32::MAX));
@@ -2685,7 +2777,12 @@ where
     }
     q.set_q_value(black_box(7), black_box(9), raw(black_box(1)));
     let values = q.q_values_mut();
-    values.network_mut().set_learning_rate(raw(black_box(1)));
+    black_box(
+        values
+            .network_mut()
+            .set_learning_rate(raw(black_box(1)))
+            .is_ok(),
+    );
     black_box((
         qlearn::QValues::q_value(values, black_box(2), black_box(5)),
         qlearn::QValues::future_q_value(values, black_box(1), black_box(3)),
@@ -3292,89 +3389,9 @@ pub extern "C" fn _start() -> ! {
     deep_network::<f64, Relu, Sigmoid>(|r| f64::from(r) / 65536.0);
     deep_network::<f32, Tanh, Sigmoid>(|r| r as f32 / 65536.0);
     adaptive_float();
-    // Q-learning, both formats and floating point.
-    lstm::<Q16_16, Tanh, Sigmoid, 3, 16, 4, _>(Q16_16::from_raw, Sgd);
-    lstm::<Q8_8, Relu, Linear, 2, 4, 2, _>(|r| Q8_8::from_raw(r as i16), Sgd);
-    lstm::<Q16_16, Tanh, Sigmoid, 2, 4, 2, _>(
-        Q16_16::from_raw,
-        Adam::new(
-            Q16_16::from_raw(black_box(58982)),
-            Q16_16::from_raw(black_box(65470)),
-            Q16_16::from_raw(black_box(16)),
-        ),
-    );
-    lstm::<Q16_16, Tanh, Sigmoid, 2, 4, 2, _>(
-        Q16_16::from_raw,
-        Scheduled::new(
-            WeightDecay::new(Sgd, Q16_16::from_raw(black_box(66))),
-            StepDecay::new(black_box(400), Q16_16::from_raw(black_box(58982))),
-        ),
-    );
-    lstm::<f32, Tanh, Sigmoid, 2, 3, 1, _>(|r| r as f32 / 65536.0, Sgd);
-    lstm::<f64, Relu, Linear, 2, 3, 2, _>(|r| f64::from(r) / 65536.0, AdamFloat::default());
-    // Floating point with weight decay under AdamFloat and a schedule.
-    lstm::<f32, Tanh, Sigmoid, 2, 3, 1, _>(
-        |r| r as f32 / 65536.0,
-        Scheduled::new(
-            WeightDecay::new(AdamFloat::default(), black_box(0.001f32)),
-            StepDecay::new(black_box(100), black_box(0.9f32)),
-        ),
-    );
-    // Elman networks: both formats, round-up (elman_temporal_xor's), Adam,
-    // a schedule, floating point; a round-up feed-forward network beside it.
-    elman::<QValueRoundUp<i32, 16>, Tanh, Sigmoid, 1, 8, 1, _>(
-        QValueRoundUp::<i32, 16>::from_raw,
-        Sgd,
-    );
-    elman::<Q8_8, Relu, Linear, 2, 4, 2, _>(|r| Q8_8::from_raw(r as i16), Sgd);
-    elman::<QValueRoundUp<i16, 8>, Tanh, Sigmoid, 2, 3, 2, _>(
-        |r| QValueRoundUp::<i16, 8>::from_raw(r as i16),
-        Sgd,
-    );
-    elman::<Q16_16, Tanh, Sigmoid, 2, 4, 2, _>(
-        Q16_16::from_raw,
-        Scheduled::new(
-            WeightDecay::new(
-                Adam::new(
-                    Q16_16::from_raw(black_box(58982)),
-                    Q16_16::from_raw(black_box(65470)),
-                    Q16_16::from_raw(black_box(16)),
-                ),
-                Q16_16::from_raw(black_box(66)),
-            ),
-            StepDecay::new(black_box(400), Q16_16::from_raw(black_box(58982))),
-        ),
-    );
-    elman::<f32, Tanh, Sigmoid, 2, 3, 1, _>(|r| r as f32 / 65536.0, Sgd);
-    inference_elman::<QValueRoundUp<i16, 8>, Tanh, Sigmoid, 12, 16, 9>(|r| {
-        QValueRoundUp::<i16, 8>::from_raw(r as i16)
-    });
-    inference_elman::<Q16_16, Relu, Linear, 2, 4, 3>(Q16_16::from_raw);
-    inference_elman::<f32, Tanh, Sigmoid, 2, 3, 1>(|r| r as f32 / 65536.0);
-    // GRU networks: gru_xor's, Q8.8 with a linear output, round-up Q8.8,
-    // Adam under a schedule, floating point.
-    gru::<QValueRoundUp<i32, 16>, Sigmoid, 2, 8, 1, _>(QValueRoundUp::<i32, 16>::from_raw, Sgd);
-    gru::<Q8_8, Linear, 2, 4, 2, _>(|r| Q8_8::from_raw(r as i16), Sgd);
-    gru::<QValueRoundUp<i16, 8>, Sigmoid, 2, 3, 2, _>(
-        |r| QValueRoundUp::<i16, 8>::from_raw(r as i16),
-        Sgd,
-    );
-    gru::<Q16_16, Sigmoid, 2, 4, 2, _>(
-        Q16_16::from_raw,
-        Scheduled::new(
-            WeightDecay::new(
-                Adam::new(
-                    Q16_16::from_raw(black_box(58982)),
-                    Q16_16::from_raw(black_box(65470)),
-                    Q16_16::from_raw(black_box(16)),
-                ),
-                Q16_16::from_raw(black_box(66)),
-            ),
-            StepDecay::new(black_box(400), Q16_16::from_raw(black_box(58982))),
-        ),
-    );
-    gru::<f32, Sigmoid, 2, 3, 1, _>(|r| r as f32 / 65536.0, Sgd);
+    recurrent_networks();
     network::<QValueRoundUp<i32, 16>, Tanh, Sigmoid, 1, 8, 1>(QValueRoundUp::<i32, 16>::from_raw);
+    // Q-learning, both formats and floating point.
     q_learning::<Q16_16>(Q16_16::from_raw);
     q_learning::<Q8_8>(|r| Q8_8::from_raw(r as i16));
     q_learning::<f32>(|r| r as f32 / 65536.0);

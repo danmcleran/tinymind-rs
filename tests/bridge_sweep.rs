@@ -284,15 +284,7 @@ fn fold_case<const F: usize>(rng: &mut Rng, out: &mut String, per_filter: usize)
     }
     let eps = rng.range(1, 1000) as f32 / 100_000.0;
     let mut biases = if with_bias { b } else { [0.0; F] };
-    assert!(fold_batch_norm(
-        &mut w,
-        &mut biases,
-        &gamma,
-        &beta,
-        &mean,
-        &variance,
-        eps
-    ));
+    fold_batch_norm(&mut w, &mut biases, &gamma, &beta, &mean, &variance, eps).unwrap();
     let mut h = Hash::new();
     for x in &w {
         h.add(x.to_bits());

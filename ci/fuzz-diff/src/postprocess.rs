@@ -324,7 +324,7 @@ fn gates(r: &mut Reader, _mode: Mode, d: &mut Digest) {
             }
             5 => {
                 let built = QStreamingQuantile::new(a, b, c, e);
-                emit_u32(d, u32::from(built.is_some()));
+                emit_u32(d, u32::from(built.is_ok()));
                 quantile = built.unwrap_or(quantile);
                 emit_u32(d, quantile.threshold());
             }
@@ -335,7 +335,7 @@ fn gates(r: &mut Reader, _mode: Mode, d: &mut Digest) {
             }
             7 => {
                 let built = QAbstentionGate::new(a, b, c);
-                emit_u32(d, u32::from(built.is_some()));
+                emit_u32(d, u32::from(built.is_ok()));
                 gate = built.unwrap_or(gate);
                 emit_u32(d, gate.threshold());
                 emit_u32(d, gate.rate_q16());

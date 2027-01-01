@@ -54,6 +54,8 @@
 //! assert!(gate.abstain(prediction.uncertainty.into())); // a near tie: abstain
 //! ```
 
+use crate::setting::SettingError;
+
 /// The values a score is taken from: `i8` (scores `u8`) or `i16` (scores
 /// `u16`). Sealed.
 pub trait UncertaintyValue: Copy + sealed::Sealed {
@@ -316,20 +318,29 @@ impl QStreamingQuantile {
     /// of the scores pass it. `step_q8` is in scores with 8 fractional bits, so 256 moves by
     /// up to one score a frame; `max_score` is the largest score, 255 for `i8` values.
     ///
-    /// `None` unless `exceed_q16 <= 65536`, `1 <= step_q8 <= 65536` and
+    /// An error unless `exceed_q16 <= 65536`, `1 <= step_q8 <= 65536` and
     /// `seed <= max_score <= 65535`.
     #[doc(alias = "init")]
-    pub const fn new(seed: u32, exceed_q16: u32, step_q8: u32, max_score: u32) -> Option<Self> {
-        if exceed_q16 > 65536
-            || step_q8 == 0
-            || step_q8 > 65536
-            || max_score > 65535
-            || seed > max_score
-        {
-            return None;
+    pub const fn new(
+        seed: u32,
+        exceed_q16: u32,
+        step_q8: u32,
+        max_score: u32,
+    ) -> Result<Self, SettingError> {
+        if exceed_q16 > 65536 {
+            return Err(SettingError::ExceedFraction);
+        }
+        if step_q8 == 0 || step_q8 > 65536 {
+            return Err(SettingError::QuantileStep);
+        }
+        if max_score > 65535 {
+            return Err(SettingError::LargestScore);
+        }
+        if seed > max_score {
+            return Err(SettingError::QuantileSeed);
         }
         let step = step_q8 as u64;
-        Some(Self {
+        Ok(Self {
             estimate: (seed << 8) as i32,
             up: ((step * (65536 - exceed_q16) as u64 + 32768) >> 16) as i32,
             down: ((step * exceed_q16 as u64 + 32768) >> 16) as i32,
@@ -387,14 +398,21 @@ impl Default for QAbstentionGate {
 }
 
 impl QAbstentionGate {
-    /// A gate with this threshold, rate shift and starting rate; `None` unless
+    /// A gate with this threshold, rate shift and starting rate. An error unless
     /// `rate_shift <= 16` and `initial_rate_q16 <= 65536`.
     #[doc(alias = "init")]
-    pub const fn new(threshold: u32, rate_shift: u32, initial_rate_q16: u32) -> Option<Self> {
-        if rate_shift > 16 || initial_rate_q16 > 65536 {
-            return None;
+    pub const fn new(
+        threshold: u32,
+        rate_shift: u32,
+        initial_rate_q16: u32,
+    ) -> Result<Self, SettingError> {
+        if rate_shift > 16 {
+            return Err(SettingError::RateShift);
         }
-        Some(Self {
+        if initial_rate_q16 > 65536 {
+            return Err(SettingError::InitialRate);
+        }
+        Ok(Self {
             threshold,
             rate_q16: initial_rate_q16,
             rate_shift,
@@ -884,19 +902,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn settings_out_of_range_give_none() {
+    fn settings_out_of_range_are_refused() {
         let quantile = |seed, exceed, step, max| QStreamingQuantile::new(seed, exceed, step, max);
-        assert!(quantile(65535, 65536, 65536, 65535).is_some());
-        assert!(quantile(0, 0, 1, 0).is_some());
-        assert_eq!(quantile(256, 0, 1, 255), None);
-        assert_eq!(quantile(0, 65537, 1, 255), None);
-        assert_eq!(quantile(0, 0, 0, 255), None);
-        assert_eq!(quantile(0, 0, 65537, 255), None);
-        assert_eq!(quantile(0, 0, 1, 65536), None);
+        assert!(quantile(65535, 65536, 65536, 65535).is_ok());
+        assert!(quantile(0, 0, 1, 0).is_ok());
+        assert_eq!(quantile(256, 0, 1, 255), Err(SettingError::QuantileSeed));
+        assert_eq!(
+            quantile(0, 65537, 1, 255),
+            Err(SettingError::ExceedFraction)
+        );
+        assert_eq!(quantile(0, 0, 0, 255), Err(SettingError::QuantileStep));
+        assert_eq!(quantile(0, 0, 65537, 255), Err(SettingError::QuantileStep));
+        assert_eq!(quantile(0, 0, 1, 65536), Err(SettingError::LargestScore));
 
-        assert!(QAbstentionGate::new(u32::MAX, 16, 65536).is_some());
-        assert_eq!(QAbstentionGate::new(0, 17, 0), None);
-        assert_eq!(QAbstentionGate::new(0, 0, 65537), None);
+        assert!(QAbstentionGate::new(u32::MAX, 16, 65536).is_ok());
+        assert_eq!(QAbstentionGate::new(0, 17, 0), Err(SettingError::RateShift));
+        assert_eq!(
+            QAbstentionGate::new(0, 0, 65537),
+            Err(SettingError::InitialRate)
+        );
     }
 
     #[test]

@@ -224,7 +224,7 @@ fn embedding<const V: usize, const E: usize>(rng: &mut Rng, cases: usize, out: &
         let len = rng.draw(13) as usize;
         let tokens: Vec<i32> = (0..len).map(|_| rng.draw(V as u32) as i32).collect();
         let mut output = [[0i8; E]; 12]; // rows without a token stay as they are
-        assert!(emb.forward(&tokens, &mut output));
+        emb.forward(&tokens, &mut output).unwrap();
         let mut h = Hash::new();
         for &y in output.iter().flatten() {
             h.add_i8(y);
@@ -390,7 +390,7 @@ fn out_of_range_tokens_get_the_code_for_zero() {
         requantizer: None,
     };
     let mut output = [[9i8; 2]; 4];
-    assert!(!emb.forward(&[1, -1, 2, 0], &mut output));
+    assert!(emb.forward(&[1, -1, 2, 0], &mut output).is_err());
     assert_eq!(output, [[3, 4], [0, 0], [0, 0], [1, 2]]);
-    assert!(emb.forward(&[1, 0], &mut output));
+    assert!(emb.forward(&[1, 0], &mut output).is_ok());
 }

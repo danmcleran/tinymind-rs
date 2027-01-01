@@ -44,7 +44,7 @@
 //! // tinymind (C++)'s defaults for Q16.16: lambda 66/65536 (0.001), and the
 //! // rate times 0.9 every 1000 steps.
 //! let optimizer = Scheduled::new(
-//!     WeightDecay::new(Sgd, Q16_16::from_raw(66)),
+//!     WeightDecay::new(Sgd, Q16_16::from_raw(66))?,
 //!     StepDecay::<Q16_16>::default(),
 //! );
 //! let mut seed = 1u32;
@@ -66,6 +66,7 @@
 //! let factor = Q16_16::from_raw(58_982);
 //! assert_eq!(nn.learning_rate(), Q16_16::from_raw(16_384) * factor * factor);
 //! assert_eq!(nn.optimizer().schedule.steps_since_decay(), 500);
+//! # Ok::<(), tinymind::SettingError>(())
 //! ```
 
 // The sealed optimizer trait's methods take the crate-private `Connection`;
@@ -75,6 +76,7 @@
 use crate::connection::Connection;
 use crate::optimizer::sealed::OptimizerImpl;
 use crate::qformat::Scalar;
+use crate::setting::{self, SettingError};
 
 /// L2 weight decay around an optimizer: before each update every connection weight, but no
 /// bias weight, becomes `w - (learning rate * lambda) * w`, then `optimizer` takes its
@@ -89,14 +91,19 @@ use crate::qformat::Scalar;
 pub struct WeightDecay<Opt, V> {
     /// The optimizer that takes each step after the decay.
     pub optimizer: Opt,
-    /// The decay rate.
-    pub lambda: V,
+    lambda: V,
 }
 
-impl<Opt, V> WeightDecay<Opt, V> {
-    /// `optimizer` with L2 weight decay `lambda`.
-    pub const fn new(optimizer: Opt, lambda: V) -> Self {
-        Self { optimizer, lambda }
+impl<Opt, V: Scalar> WeightDecay<Opt, V> {
+    /// `optimizer` with L2 weight decay `lambda`. A `lambda` outside `0..=1` is an error.
+    pub fn new(optimizer: Opt, lambda: V) -> Result<Self, SettingError> {
+        let lambda = setting::in_unit_interval(lambda, SettingError::WeightDecay)?;
+        Ok(Self { optimizer, lambda })
+    }
+
+    /// The decay rate.
+    pub fn lambda(&self) -> V {
+        self.lambda
     }
 }
 
@@ -174,17 +181,32 @@ impl<V: Scalar, Opt: OptimizerImpl<V>> OptimizerImpl<V> for Scheduled<Opt, V> {
 #[doc(alias = "size_t")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepDecay<V> {
-    /// Training steps between two decays.
-    pub interval: u32,
-    /// What the learning rate is multiplied by at each decay.
-    pub factor: V,
+    pub(crate) interval: u32,
+    pub(crate) factor: V,
     pub(crate) count: u32,
 }
 
-impl<V> StepDecay<V> {
+impl<V: Scalar> StepDecay<V> {
     /// A schedule that multiplies the rate by `factor` every `interval` steps,
-    /// starting its count at 0.
-    pub const fn new(interval: u32, factor: V) -> Self {
+    /// starting its count at 0. A `factor` outside `0..=1` is an error.
+    pub fn new(interval: u32, factor: V) -> Result<Self, SettingError> {
+        let factor = setting::in_unit_interval(factor, SettingError::DecayFactor)?;
+        Ok(Self::from_the_start(interval, factor))
+    }
+
+    /// Training steps between two decays.
+    pub fn interval(&self) -> u32 {
+        self.interval
+    }
+
+    /// What the learning rate is multiplied by at each decay.
+    pub fn factor(&self) -> V {
+        self.factor
+    }
+}
+
+impl<V> StepDecay<V> {
+    const fn from_the_start(interval: u32, factor: V) -> Self {
         Self {
             interval,
             factor,
@@ -214,14 +236,14 @@ impl<V: Scalar> StepDecay<V> {
 impl Default for StepDecay<crate::Q16_16> {
     /// tinymind (C++)'s Q16.16 default: interval 1000, factor 58982/65536.
     fn default() -> Self {
-        Self::new(1000, crate::Q16_16::from_raw(58_982))
+        Self::from_the_start(1000, crate::Q16_16::from_raw(58_982))
     }
 }
 
 impl Default for StepDecay<crate::Q8_8> {
     /// tinymind (C++)'s Q8.8 default: interval 1000, factor 230/256.
     fn default() -> Self {
-        Self::new(1000, crate::Q8_8::from_raw(230))
+        Self::from_the_start(1000, crate::Q8_8::from_raw(230))
     }
 }
 
@@ -531,7 +553,7 @@ mod tests {
     #[test]
     fn step_decay_multiplies_every_interval() {
         let half = Q16_16::from_raw(1 << 15);
-        let mut s = StepDecay::new(3, half);
+        let mut s = StepDecay::new(3, half).unwrap();
         let mut rate = Q16_16::ONE;
         let mut rates = [0; 7];
         for r in &mut rates {
@@ -571,7 +593,7 @@ mod tests {
 
     #[test]
     fn step_decay_interval_zero_decays_every_step() {
-        let mut s = StepDecay::new(0, 0.5f64);
+        let mut s = StepDecay::new(0, 0.5f64).unwrap();
         assert_eq!(s.step(1.0), 0.5);
         assert_eq!(s.step(0.5), 0.25);
         assert_eq!(s.steps_since_decay(), 0);
@@ -612,8 +634,12 @@ mod tests {
             *seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             (*seed >> 16) as i32 % 32_769 - 16_384
         }
-        let neutral =
-            |l: Q16_16| Scheduled::new(WeightDecay::new(Sgd, l), StepDecay::new(1, Q16_16::ONE));
+        let neutral = |l: Q16_16| {
+            Scheduled::new(
+                WeightDecay::new(Sgd, l).unwrap(),
+                StepDecay::new(1, Q16_16::ONE).unwrap(),
+            )
+        };
 
         let (mut s1, mut s2) = (1u32, 1u32);
         let mut plain = MultilayerPerceptron::<Q16_16, Tanh, Sigmoid, 2, 4, 1>::new(|| {
@@ -631,7 +657,10 @@ mod tests {
         let mut deep_wrapped =
             NeuralNetwork::<(Dense<f64, Relu, 2, 3>, Dense<f64, Linear, 3, 1>), _>::with_optimizer(
                 || f64::from(weights(&mut s4)) / 65_536.0,
-                Scheduled::new(WeightDecay::new(Sgd, 0.0), StepDecay::new(1, 1.0)),
+                Scheduled::new(
+                    WeightDecay::new(Sgd, 0.0).unwrap(),
+                    StepDecay::new(1, 1.0).unwrap(),
+                ),
             );
         let (mut s5, mut s6) = (3u32, 3u32);
         let mut lstm_plain = LstmNetwork::<Q16_16, Tanh, Sigmoid, 2, 3, 1>::new(|| {
@@ -702,14 +731,18 @@ mod tests {
         let half = Q16_16::from_raw(1 << 15);
         let quarter = Q16_16::from_raw(1 << 14);
         let mut opt = Scheduled::new(
-            WeightDecay::new(Scheduled::new(Sgd, StepDecay::new(1, half)), Q16_16::ONE),
-            StepDecay::new(2, quarter),
+            WeightDecay::new(
+                Scheduled::new(Sgd, StepDecay::new(1, half).unwrap()),
+                Q16_16::ONE,
+            )
+            .unwrap(),
+            StepDecay::new(2, quarter).unwrap(),
         );
         let one = Q16_16::ONE;
         assert_eq!(opt.next_learning_rate(one), half); // inner only
         assert_eq!(opt.next_learning_rate(one), Q16_16::from_raw(1 << 13)); // both
         assert_eq!(opt.weight_decay(), Some(Q16_16::ONE));
-        let opt = WeightDecay::new(WeightDecay::new(Sgd, half), quarter);
+        let opt = WeightDecay::new(WeightDecay::new(Sgd, half).unwrap(), quarter).unwrap();
         assert_eq!(opt.weight_decay(), Some(quarter));
         assert_eq!(OptimizerImpl::<Q16_16>::weight_decay(&Sgd), None);
     }

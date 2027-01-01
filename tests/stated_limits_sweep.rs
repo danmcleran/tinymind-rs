@@ -130,7 +130,7 @@ fn embedding<const V: usize, const E: usize>(rng: &mut Rng, cases: usize, out: &
             requantizer: requantize.then_some(rq),
         };
         let mut rows = [[99i8; E]; 12];
-        let known = layer.forward(&tokens, &mut rows);
+        let known = layer.forward(&tokens, &mut rows).is_ok();
         writeln!(
             out,
             "embedding v={V} e={E} case={c} rq={} known={} hash=0x{:08X}",

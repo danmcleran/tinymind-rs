@@ -313,10 +313,11 @@ pub fn new_network() -> Network {
     let mut nn =
         Network::new(|| Q16_16::from_raw(init_rng.next_i32() % (2 * quarter + 1) - quarter));
     // GradientClipByValue<ValueType>: [-1, 1].
-    nn.set_gradient_clip(Some((Q16_16::from_int(-1), Q16_16::ONE)));
-    nn.set_learning_rate(Q16_16::from_raw(6554)); // 0.1
-    nn.set_momentum_rate(Q16_16::ZERO);
-    nn.set_acceleration_rate(Q16_16::ZERO);
+    nn.set_gradient_clip(Some((Q16_16::from_int(-1), Q16_16::ONE)))
+        .unwrap();
+    nn.set_learning_rate(Q16_16::from_raw(6554)).unwrap(); // 0.1
+    nn.set_momentum_rate(Q16_16::ZERO).unwrap();
+    nn.set_acceleration_rate(Q16_16::ZERO).unwrap();
     nn
 }
 

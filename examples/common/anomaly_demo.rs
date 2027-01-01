@@ -125,10 +125,11 @@ pub fn new_autoencoder(seed: u32) -> Autoencoder {
     let mut rng = GlibcRand::new(seed);
     let half = Q16_16::ONE.raw() / 2;
     let mut nn = Autoencoder::new(|| Q16_16::from_raw(rng.next_i32() % (2 * half + 1) - half));
-    nn.set_learning_rate(Q16_16::from_raw(1 << 11)); // 1/32
-    nn.set_momentum_rate(Q16_16::from_raw(1 << 15)); // 1/2
-    nn.set_acceleration_rate(Q16_16::ZERO);
-    nn.set_gradient_clip(Some((Q16_16::from_int(-1), Q16_16::ONE)));
+    nn.set_learning_rate(Q16_16::from_raw(1 << 11)).unwrap(); // 1/32
+    nn.set_momentum_rate(Q16_16::from_raw(1 << 15)).unwrap(); // 1/2
+    nn.set_acceleration_rate(Q16_16::ZERO).unwrap();
+    nn.set_gradient_clip(Some((Q16_16::from_int(-1), Q16_16::ONE)))
+        .unwrap();
     nn
 }
 

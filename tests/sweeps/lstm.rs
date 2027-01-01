@@ -137,9 +137,9 @@ fn run<V, H, O, const IN: usize, const HID: usize, const OUT: usize, Opt>(
         optimizer,
     );
     if lr_raw != 0 {
-        nn.set_learning_rate(V::from_raw_i32(lr_raw));
+        nn.set_learning_rate(V::from_raw_i32(lr_raw)).unwrap();
     }
-    nn.set_gradient_clip(clip);
+    nn.set_gradient_clip(clip).unwrap();
     let mut lcg = Lcg(seed);
     let mut hash = 0x811C_9DC5u32;
     let mut step = 0;
@@ -188,7 +188,8 @@ pub fn report(out: &mut impl Write) {
         Q16_16::from_raw(58982),
         Q16_16::from_raw(65470),
         Q16_16::from_raw(16),
-    );
+    )
+    .unwrap();
 
     run::<Q16_16, Tanh, Sigmoid, 3, 16, 4, _>(
         out,
@@ -272,8 +273,8 @@ pub fn report(out: &mut impl Write) {
         1,
         None,
         Scheduled::new(
-            WeightDecay::new(Sgd, Q16_16::from_raw(655)),
-            StepDecay::new(300, Q16_16::from_raw(52429)),
+            WeightDecay::new(Sgd, Q16_16::from_raw(655)).unwrap(),
+            StepDecay::new(300, Q16_16::from_raw(52429)).unwrap(),
         ),
     );
     run::<Q16_16, Tanh, Sigmoid, 2, 4, 2, _>(
@@ -285,8 +286,8 @@ pub fn report(out: &mut impl Write) {
         1,
         None,
         Scheduled::new(
-            WeightDecay::new(adam16, Q16_16::from_raw(66)),
-            StepDecay::new(400, Q16_16::from_raw(58982)),
+            WeightDecay::new(adam16, Q16_16::from_raw(66)).unwrap(),
+            StepDecay::new(400, Q16_16::from_raw(58982)).unwrap(),
         ),
     );
 }

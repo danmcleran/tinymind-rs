@@ -35,7 +35,9 @@ fn zero_weight_decay_is_identity_q8_8() {
 /// factor, and the count it keeps never reaches the interval (or is 0).
 #[kani::proof]
 fn step_decay_never_panics() {
-    let mut s = StepDecay::new(kani::any(), Q16_16::from_raw(kani::any()));
+    let Ok(mut s) = StepDecay::new(kani::any(), Q16_16::from_raw(kani::any())) else {
+        return;
+    };
     s.count = kani::any();
     let before = s.count;
     let rate = Q16_16::from_raw(kani::any());

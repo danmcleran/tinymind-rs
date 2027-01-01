@@ -150,6 +150,7 @@ pub mod qformat;
 pub mod qlearn;
 pub mod rand;
 pub mod recurrent;
+mod setting;
 pub mod training;
 pub mod tree;
 
@@ -172,3 +173,4 @@ pub use optimizer::{AdamFloat, RmsPropFloat};
 #[allow(deprecated)]
 pub use qformat::Fixed;
 pub use qformat::{Q8_8, Q16_16, QFormat, QValue, QValueRoundUp, Saturating, Scalar, Sqrt};
+pub use setting::SettingError;

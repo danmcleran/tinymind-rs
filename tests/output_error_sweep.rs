@@ -79,7 +79,7 @@ macro_rules! run {
             let mut nn = <$net>::new(|| {
                 <$v>::from_raw_i32(rng.next_i32() % (8 * one + 1) - 4 * one)
             });
-            nn.set_learning_rate(<$v>::from_raw_i32(one / 8));
+            nn.set_learning_rate(<$v>::from_raw_i32(one / 8)).unwrap();
             $(nn.$reset();)?
             for _ in 0..6 {
                 let x: [$v; IN] = std::array::from_fn(|_| {

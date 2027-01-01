@@ -71,10 +71,12 @@ pub fn run(out_dir: &Path, lr: f64, momentum: f64, out: &mut impl Write) -> io::
     let mut net = Gru::new(|| random_weight(&mut init));
     let mut rng = GlibcRand::new(RANDOM_SEED);
 
-    net.set_learning_rate(to_q(lr));
-    net.set_momentum_rate(to_q(momentum));
-    net.set_acceleration_rate(to_q(0.0));
-    net.set_gradient_clip(Some((Value::ZERO - Value::ONE, Value::ONE))); // GradientClipByValue
+    net.set_learning_rate(to_q(lr)).map_err(io::Error::other)?;
+    net.set_momentum_rate(to_q(momentum))
+        .map_err(io::Error::other)?;
+    net.set_acceleration_rate(to_q(0.0)).unwrap();
+    net.set_gradient_clip(Some((Value::ZERO - Value::ONE, Value::ONE)))
+        .unwrap(); // GradientClipByValue
 
     let mut curve = BufWriter::new(File::create(out_dir.join("gru_xor_results.csv"))?);
     writeln!(curve, "iteration,xor_error")?;

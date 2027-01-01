@@ -22,6 +22,9 @@ model imported with `--uncertainty` (`uncertainty=True`).
 - `int8::uncertainty::Prediction` holds the class that an output names and its uncertainty.
 - `int8::calibration::DiagGaussianParams` and `GaussianParams` have a method `model()`,
   which returns the detector.
+- `SettingError`, which `qlearn` had, is at the crate root too, and names the setting that a
+  network, an optimizer or a gate refuses.
+- `int8::UnknownToken` names a token that is not in the vocabulary and its position.
 
 ### Changed
 
@@ -68,6 +71,29 @@ model imported with `--uncertainty` (`uncertainty=True`).
   `observe` and `update` return a `Prediction` instead of a pair: use its fields
   `uncertainty` and `class` where the code used `.0` and `.1`. The importers' `model_uncertainty`
   returns one too.
+- **Breaking:** settings that cannot work are refused instead of training to nonsense. What
+  was accepted and made sense gives the same results. Each of these returns a `Result` with a
+  `SettingError`, and a setter that refuses changes nothing:
+
+  | Function | Refuses |
+  |---|---|
+  | `set_learning_rate` of a network | A rate that is negative, infinite or a NaN |
+  | `set_momentum_rate`, `set_acceleration_rate` | A rate outside `0..=1` |
+  | `set_gradient_clip` | A range that starts above its end, or has a NaN for an end |
+  | `Adam::new`, `AdamFloat::new`, `RmsProp::new`, `RmsPropFloat::new` | A decay that is not at least 0 and below 1, an epsilon that is not finite and above 0 |
+  | `WeightDecay::new`, `StepDecay::new` | A lambda or a factor outside `0..=1` |
+
+  With constants, add `.unwrap()` or `?`. These constructors are no longer `const fn`.
+- **Breaking:** the hyperparameters of the optimizers, `WeightDecay` and `StepDecay` are read
+  with methods of the same names, for example `adam.beta1()`, so that none can be changed to
+  one that `new` refuses.
+- **Breaking:** `QStreamingQuantile::new` and `QAbstentionGate::new` return a `Result` with a
+  `SettingError` instead of an `Option`.
+- **Breaking:** `QEmbedding::forward` returns `Err(UnknownToken { position, token })` for the
+  first token outside the vocabulary, where it returned `false`. The output is the same.
+- **Breaking:** `fold_batch_norm` returns a `Result` with a `CalibrationError` instead of a
+  `bool`. It also refuses a filter whose scale, mean or beta is not finite, which used to
+  spread to the weights or the bias. A negative variance gives such a scale.
 - A `CalibrationError` calls the scale of such a grid by the grid's name, for example
   `"output scale"`, and limits in the wrong order `"the range's start"`.
 

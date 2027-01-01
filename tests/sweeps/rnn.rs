@@ -105,10 +105,10 @@ macro_rules! impl_net {
                 $net::learned_values(self)
             }
             fn set_learning_rate(&mut self, rate: V) {
-                $net::set_learning_rate(self, rate);
+                $net::set_learning_rate(self, rate).unwrap();
             }
             fn set_gradient_clip(&mut self, range: Option<(V, V)>) {
-                $net::set_gradient_clip(self, range);
+                $net::set_gradient_clip(self, range).unwrap();
             }
             fn absorb_weights(&self, hash: &mut u32) {
                 let weights = self
@@ -223,6 +223,7 @@ fn adam<V: Raw>() -> Adam<V> {
         V::from_raw_i32(65470),
         V::from_raw_i32(16),
     )
+    .unwrap()
 }
 
 /// The runs of scripts/cpp/rnn_sweep.cpp's `runAll<Kind>` for one network:
@@ -339,8 +340,8 @@ macro_rules! runs {
                     <$net!(Tanh, Sigmoid, 2, 6, 3)>::with_optimizer(
                         w,
                         Scheduled::new(
-                            WeightDecay::new(Sgd, Q16_16::from_raw(655)),
-                            StepDecay::new(300, Q16_16::from_raw(52429)),
+                            WeightDecay::new(Sgd, Q16_16::from_raw(655)).unwrap(),
+                            StepDecay::new(300, Q16_16::from_raw(52429)).unwrap(),
                         ),
                     )
                 },
@@ -358,8 +359,8 @@ macro_rules! runs {
                     <$net!(Tanh, Sigmoid, 2, 4, 2)>::with_optimizer(
                         w,
                         Scheduled::new(
-                            WeightDecay::new(adam(), Q16r::from_raw(66)),
-                            StepDecay::new(400, Q16r::from_raw(58982)),
+                            WeightDecay::new(adam(), Q16r::from_raw(66)).unwrap(),
+                            StepDecay::new(400, Q16r::from_raw(58982)).unwrap(),
                         ),
                     )
                 },

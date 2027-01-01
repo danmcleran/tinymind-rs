@@ -56,7 +56,7 @@ macro_rules! impl_model {
     ($t:ty) => {
         impl Model for $t {
             fn set_learning_rate(&mut self, rate: Value) {
-                <$t>::set_learning_rate(self, rate);
+                <$t>::set_learning_rate(self, rate).unwrap();
             }
             fn feed_forward(&mut self, x: Value) {
                 <$t>::feed_forward(self, &[x]);
@@ -138,13 +138,13 @@ pub fn run(out_dir: &Path, out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "Training Elman network on temporal XOR (Q16.16)...")?;
     let mut rng = GlibcRand::new(SEED + 1);
     let mut elman = Elman::new(|| random_weight(&mut rng));
-    elman.set_gradient_clip(clip);
+    elman.set_gradient_clip(clip).unwrap();
     let elman_acc = train_and_evaluate(&mut elman, &train_bits, &eval_bits, &mut elman_preds);
 
     writeln!(out, "Training feed-forward MLP on temporal XOR (Q16.16)...")?;
     let mut rng = GlibcRand::new(SEED + 1);
     let mut mlp = Mlp::new(|| random_weight(&mut rng));
-    mlp.set_gradient_clip(clip);
+    mlp.set_gradient_clip(clip).unwrap();
     let mlp_acc = train_and_evaluate(&mut mlp, &train_bits, &eval_bits, &mut mlp_preds);
 
     writeln!(out, "Held-out accuracy ({} bits):", EVAL_BITS - 1)?;

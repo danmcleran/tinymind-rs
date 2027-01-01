@@ -44,7 +44,7 @@ assert_eq!(n.feed_forward(&[v(0)], &mut [v(0)]), [v(4096)]);",
 assert_eq!(<Relu as Activation<V>>::derivative(V::from_raw(1)).raw(), 16384);",
     AdamStep: "use tinymind::{Adam, Linear, MultilayerPerceptron};
 let v = V::from_raw;
-let adam = Adam::new(v(14746), v(16368), v(16));
+let adam = Adam::new(v(14746), v(16368), v(16)).unwrap();
 let mut n = MultilayerPerceptron::<V, Linear, Linear, 1, 1, 1, Adam<V>>::with_optimizer(|| v(0), adam);
 n.feed_forward(&[v(0)]);
 n.train(&[v(0)]);",
