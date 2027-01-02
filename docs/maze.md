@@ -79,6 +79,6 @@ It writes `dqn_maze_training.csv`, `dqn_maze_qtable.csv` and `dqn_maze_test.csv`
 
 ![Moves per training episode, and moves per test episode against the shortest path, for the deep Q-network]({{ site.baseurl }}/assets/plots/dqn_maze_paths.png)
 
-The network's Q values end within 0.00026 of Q\* (RMS 0.00013), and all 100 test episodes take the shortest path. `tests/dqn_maze_golden.rs` compares every output with the C++ example's; a Kani proof shows the network's reads and training steps never panic, whatever the weights, rates, states and actions.
+The network's Q values end within 0.00052 of Q\* (RMS 0.00040), and all 100 test episodes take the shortest path. `tests/dqn_maze_golden.rs` compares every output with the C++ example's; a Kani proof shows the network's reads and training steps never panic, whatever the weights, rates, states and actions.
 
 [Source on GitHub](https://github.com/danmcleran/tinymind-rs/blob/master/examples/maze.rs), and for the deep Q-network version, [dqn_maze](https://github.com/danmcleran/tinymind-rs/blob/master/examples/common/dqn_maze_driver.rs)

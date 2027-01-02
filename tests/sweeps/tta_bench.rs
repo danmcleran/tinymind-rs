@@ -103,14 +103,14 @@ pub fn hash_digits_adapted(
 pub fn target_words(t: &AdaptationTargets) -> [i64; 80] {
     let mut w = [0i64; 80];
     let parts: [&[i64]; 8] = [
-        &t.conv0.mean_q16,
-        &t.conv0.var_q8,
-        &t.conv1.mean_q16,
-        &t.conv1.var_q8,
-        &t.dw4.mean_q16,
-        &t.dw4.var_q8,
-        &t.pw5.mean_q16,
-        &t.pw5.var_q8,
+        &t.c1_conv.mean_q16,
+        &t.c1_conv.var_q8,
+        &t.c2_conv.mean_q16,
+        &t.c2_conv.var_q8,
+        &t.dw_conv.mean_q16,
+        &t.dw_conv.var_q8,
+        &t.pw_conv.mean_q16,
+        &t.pw_conv.var_q8,
     ];
     let mut n = 0;
     for p in parts {
@@ -135,19 +135,19 @@ pub const fn targets_from_words(w: &[i64; 80]) -> AdaptationTargets {
         at + N
     }
     let mut t = AdaptationTargets {
-        conv0: QTtaTargets::new(),
-        conv1: QTtaTargets::new(),
-        dw4: QTtaTargets::new(),
-        pw5: QTtaTargets::new(),
+        c1_conv: QTtaTargets::new(),
+        c2_conv: QTtaTargets::new(),
+        dw_conv: QTtaTargets::new(),
+        pw_conv: QTtaTargets::new(),
     };
     let mut at = 0;
-    at = fill(&mut t.conv0.mean_q16, w, at);
-    at = fill(&mut t.conv0.var_q8, w, at);
-    at = fill(&mut t.conv1.mean_q16, w, at);
-    at = fill(&mut t.conv1.var_q8, w, at);
-    at = fill(&mut t.dw4.mean_q16, w, at);
-    at = fill(&mut t.dw4.var_q8, w, at);
-    at = fill(&mut t.pw5.mean_q16, w, at);
-    fill(&mut t.pw5.var_q8, w, at);
+    at = fill(&mut t.c1_conv.mean_q16, w, at);
+    at = fill(&mut t.c1_conv.var_q8, w, at);
+    at = fill(&mut t.c2_conv.mean_q16, w, at);
+    at = fill(&mut t.c2_conv.var_q8, w, at);
+    at = fill(&mut t.dw_conv.mean_q16, w, at);
+    at = fill(&mut t.dw_conv.var_q8, w, at);
+    at = fill(&mut t.pw_conv.mean_q16, w, at);
+    fill(&mut t.pw_conv.var_q8, w, at);
     t
 }

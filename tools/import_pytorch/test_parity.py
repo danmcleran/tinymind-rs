@@ -111,6 +111,8 @@ def main():
     failures += not weighted_sums_checked(ours)
     failures += not values_that_are_not_finite_are_refused(ours)
     failures += not reversed_ranges_are_refused(ours)
+    failures += not relu_after_any_layer(ours)
+    failures += not lstm_biases_beyond_int32_are_refused(ours)
     failures += not elu_tables_match(ours, tm)
     sys.exit(1 if failures else 0)
 
@@ -406,6 +408,71 @@ def reversed_ranges_are_refused(mod):
                 print(f"reversed range: percentiles {lower} to {upper}: {got}")
                 bad += 1
     print(f"reversed range: 2 models refused: {'as expected' if not bad else f'{bad} WRONG'}")
+    return bad == 0
+
+
+def relu_after_any_layer(mod):
+    """A ReLU that no Dense or Conv2D can take over clamps at its input's zero point, and the
+    next layer reads the clamped values. Versions 0.2.0 to 0.10.0 left such a ReLU out."""
+    rng = np.random.default_rng(3)
+
+    def weights(*shape):
+        return rng.normal(size=shape).astype(np.float32)
+
+    def dense(name, reads, n_in):
+        w = weights(3, n_in)
+        return mod.Dense(name=name, weight=w, bias=None, input_name=reads, forward=lambda x: mod.dense_ref(x, w, None))
+
+    def convolution():
+        w = weights(2, 1, 1, 1)
+        return mod.Conv2D(name="before", weight=w, bias=None, input_name="input",
+                          forward=lambda x: mod.conv2d_nhwc(x, w, None, (1, 1), (0, 0, 0, 0), False))
+
+    def after_dense(layer, **more):
+        return [dense("before", "input", 4), layer(name="layer", input_name="before", **more)], (4,), 3
+
+    def after_conv(layer, n_out, **more):
+        return [convolution(), layer(name="layer", input_name="before", **more)], (4, 4, 1), n_out
+
+    bad = 0
+    cases = [after_dense(mod.Tanh), after_dense(mod.ELU), after_conv(mod.ELU, None),
+             after_conv(mod.MaxPool2D, None, kernel=(2, 2)), after_conv(mod.AvgPool2D, None, kernel=(2, 2)),
+             after_conv(mod.GlobalAvgPool2D, 2), after_conv(mod.Flatten, 32)]
+    for layers, shape, n_out in cases:
+        layers.append(mod.ReLU(name="clamped", input_name="layer"))
+        reads = "clamped"
+        if n_out is None:
+            layers.append(mod.Flatten(name="flat", input_name=reads))
+            n_out, reads = 32 if isinstance(layers[1], mod.ELU) else 8, "flat"
+        layers.append(dense("after", reads, n_out))
+        samples = [weights(*shape) for _ in range(8)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "m.rs")
+            ranges = mod.import_pytorch_model(layers, "input", mod.MinMaxObserver(), samples, path, "m",
+                                              **(dict(input_shape=shape) if len(shape) == 3 else {}))
+            text = open(path).read()
+        var = re.search(r"let (x\d+) = x\d+\.map\([^;]*qrelu\(v, CLAMPED_ZERO_POINT\)[^;]*;", text)
+        if (ranges["clamped"] != ranges["layer"] or var is None
+                or not re.search(rf"AFTER\.forward\(&{var[1]}\b|= {var[1]}\b|\({var[1]}\.iter\(", text)):
+            print(f"ReLU after {type(layers[1]).__name__}: not in the module")
+            bad += 1
+    print(f"ReLU after another layer: {len(cases)} models keep it: {'as expected' if not bad else f'{bad} WRONG'}")
+    return bad == 0
+
+
+def lstm_biases_beyond_int32_are_refused(mod):
+    """They wrapped before, which changed their sign."""
+    lut = mod.LSTM_LUT_INPUT_SCALE
+    limit = 2.0 ** 31 * lut
+    fits = mod.quantize_lstm_biases(np.array([0.99 * limit, -0.99 * limit], np.float32), lut)
+    bad = int(not 2.1e9 < fits[0] == -fits[1])
+    for value in (1.01 * limit, -1.01 * limit):
+        try:
+            mod.quantize_lstm_biases(np.array([value], np.float32), lut)
+            bad += 1
+        except ValueError:
+            pass
+    print(f"LSTM biases beyond int32: {'refused' if not bad else 'WRONG'}")
     return bad == 0
 
 

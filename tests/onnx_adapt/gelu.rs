@@ -553,26 +553,26 @@ pub const ADAPTED_LAYERS: [&str; 2] = ["a_Conv_quant", "c_Conv_quant"];
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct AdaptationTargets {
     /// `a_Conv_quant`.
-    pub conv0: QTtaTargets<6>,
+    pub a_conv_quant: QTtaTargets<6>,
     /// `c_Conv_quant`.
-    pub pw4: QTtaTargets<4>,
+    pub c_conv_quant: QTtaTargets<4>,
 }
 
 /// What [`calibrate`] has measured so far, per adapted layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Calibration {
     /// `a_Conv_quant`.
-    pub conv0: QTtaCalibrator<6, 6, 6, ADAPT_PIXEL_STEP>,
+    pub a_conv_quant: QTtaCalibrator<6, 6, 6, ADAPT_PIXEL_STEP>,
     /// `c_Conv_quant`.
-    pub pw4: QTtaCalibrator<4, 4, 4, ADAPT_PIXEL_STEP>,
+    pub c_conv_quant: QTtaCalibrator<4, 4, 4, ADAPT_PIXEL_STEP>,
 }
 
 impl Calibration {
     /// No frames yet.
     pub const fn new() -> Self {
         Self {
-            conv0: QTtaCalibrator::new(),
-            pw4: QTtaCalibrator::new(),
+            a_conv_quant: QTtaCalibrator::new(),
+            c_conv_quant: QTtaCalibrator::new(),
         }
     }
 }
@@ -582,15 +582,15 @@ impl Calibration {
 #[derive(Clone, Copy, Debug)]
 pub struct Adaptation<'a> {
     /// `a_Conv_quant`.
-    pub conv0: QTtaAdapter<'a, 6, 6, 6, ADAPT_PIXEL_STEP>,
+    pub a_conv_quant: QTtaAdapter<'a, 6, 6, 6, ADAPT_PIXEL_STEP>,
     /// `c_Conv_quant`.
-    pub pw4: QTtaAdapter<'a, 4, 4, 4, ADAPT_PIXEL_STEP>,
+    pub c_conv_quant: QTtaAdapter<'a, 4, 4, 4, ADAPT_PIXEL_STEP>,
 }
 
 /// Forget every frame [`calibrate`] has seen.
 pub fn reset_calibration(calib: &mut Calibration) {
-    calib.conv0.reset();
-    calib.pw4.reset();
+    calib.a_conv_quant.reset();
+    calib.c_conv_quant.reset();
 }
 
 /// [`forward`] on a clean frame, adding it to the adapted layers' targets.
@@ -600,7 +600,7 @@ pub fn calibrate(calib: &mut Calibration, input: &Input, arena: &mut Arena) -> O
     {
         let (_, rest) = arena.split_at_mut(16);
         let (y, _) = rest.split_at_mut(216);
-        calib.conv0.observe(&CONV0, input);
+        calib.a_conv_quant.observe(&CONV0, input);
         CONV0.forward(input, view_mut::<_, 6, 6, 6>(y));
     }
     {
@@ -640,7 +640,9 @@ pub fn calibrate(calib: &mut Calibration, input: &Input, arena: &mut Arena) -> O
     {
         let (lo, rest) = arena.split_at_mut(64);
         let (y, _) = rest.split_at_mut(64);
-        calib.pw4.observe(&PW4, view::<_, 4, 4, 4>(&lo[0..64]));
+        calib
+            .c_conv_quant
+            .observe(&PW4, view::<_, 4, 4, 4>(&lo[0..64]));
         PW4.forward(view::<_, 4, 4, 4>(&lo[0..64]), view_mut::<_, 4, 4, 4>(y));
     }
     FC5.forward(view1::<_, 64>(&arena[64..128]), output);
@@ -650,8 +652,8 @@ pub fn calibrate(calib: &mut Calibration, input: &Input, arena: &mut Arena) -> O
 /// The targets measured over every frame [`calibrate`] has seen.
 pub fn calibration_targets(calib: &Calibration) -> AdaptationTargets {
     AdaptationTargets {
-        conv0: calib.conv0.targets,
-        pw4: calib.pw4.targets,
+        a_conv_quant: calib.a_conv_quant.targets,
+        c_conv_quant: calib.c_conv_quant.targets,
     }
 }
 
@@ -659,20 +661,25 @@ pub fn calibration_targets(calib: &Calibration) -> AdaptationTargets {
 /// `targets`; the running statistics move by `2^-momentum_shift` of a frame's.
 pub fn init_adaptation(targets: &AdaptationTargets, momentum_shift: u32) -> Adaptation<'_> {
     Adaptation {
-        conv0: QTtaAdapter::new(
+        a_conv_quant: QTtaAdapter::new(
             CONV0.requantizers,
             CONV0.biases,
-            &targets.conv0,
+            &targets.a_conv_quant,
             momentum_shift,
         ),
-        pw4: QTtaAdapter::new(PW4.requantizers, PW4.biases, &targets.pw4, momentum_shift),
+        c_conv_quant: QTtaAdapter::new(
+            PW4.requantizers,
+            PW4.biases,
+            &targets.c_conv_quant,
+            momentum_shift,
+        ),
     }
 }
 
 /// Back to the shipped parameters, the running statistics back to the targets.
 pub fn reset_adaptation(adapt: &mut Adaptation<'_>) {
-    adapt.conv0.reset();
-    adapt.pw4.reset();
+    adapt.a_conv_quant.reset();
+    adapt.c_conv_quant.reset();
 }
 
 /// [`forward`] on the adapted parameters. With `observe`, each adapted layer first
@@ -692,12 +699,12 @@ pub fn forward_adapted(
         let (_, rest) = arena.split_at_mut(16);
         let (y, _) = rest.split_at_mut(216);
         if observe {
-            adapt.conv0.observe(&CONV0, input);
-            adapt.conv0.update();
+            adapt.a_conv_quant.observe(&CONV0, input);
+            adapt.a_conv_quant.update();
         }
         let layer = QConv2DPerChannel {
-            requantizers: &adapt.conv0.requantizers,
-            biases: Some(&adapt.conv0.biases),
+            requantizers: &adapt.a_conv_quant.requantizers,
+            biases: Some(&adapt.a_conv_quant.biases),
             ..CONV0
         };
         layer.forward(input, view_mut::<_, 6, 6, 6>(y));
@@ -740,12 +747,14 @@ pub fn forward_adapted(
         let (lo, rest) = arena.split_at_mut(64);
         let (y, _) = rest.split_at_mut(64);
         if observe {
-            adapt.pw4.observe(&PW4, view::<_, 4, 4, 4>(&lo[0..64]));
-            adapt.pw4.update();
+            adapt
+                .c_conv_quant
+                .observe(&PW4, view::<_, 4, 4, 4>(&lo[0..64]));
+            adapt.c_conv_quant.update();
         }
         let layer = QPointwiseConv2DPerChannel {
-            requantizers: &adapt.pw4.requantizers,
-            biases: Some(&adapt.pw4.biases),
+            requantizers: &adapt.c_conv_quant.requantizers,
+            biases: Some(&adapt.c_conv_quant.biases),
             ..PW4
         };
         layer.forward(view::<_, 4, 4, 4>(&lo[0..64]), view_mut::<_, 4, 4, 4>(y));

@@ -1,0 +1,91 @@
+name: Random models
+
+# The importers on random small models, each night on others. NOT a required check: a
+# model that no run has tried must not turn an unrelated pull request red. The
+# cpp-equivalence job of ci.yml runs the first two scripts on fixed seeds.
+#
+#   test_random_models.py   TFLite and ONNX graphs, against tinymind (C++)'s importers and the
+#                           formats' own reference programs
+#   test_random_forms.py    streaming, trainable and adaptive modules, against tinymind (C++)'s
+#   test_random_torch.py    PyTorch modules, against PyTorch (only here: PyTorch is a large download)
+#
+# A failure names the seed; `--seed S --models 1 --keep DIR` repeats that model anywhere.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "The first seed (default: another range for each run)"
+        default: ""
+  pull_request:
+    paths:
+      - "tools/import_pytorch/**"
+      - ".github/workflows/random-models.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: random-models-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  random-models:
+    name: random models
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          path: tinymind-rs
+          persist-credentials: false
+      - name: Read TINYMIND_REF
+        id: ref
+        run: echo "sha=$(tr -d '[:space:]' < tinymind-rs/TINYMIND_REF)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: danmcleran/tinymind
+          ref: ${{ steps.ref.outputs.sha }}
+          path: tinymind
+          persist-credentials: false
+      - name: Install Rust (stable, rustfmt for the generated modules)
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup default stable
+          rustc --version
+      # The versions of ci.yml's cpp-equivalence job.
+      - name: Python with the formats' packages
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q numpy==2.5.4 tflite==2.18.0 flatbuffers==25.12.19 \
+            ai-edge-litert==2.3.0 onnx==1.23.2 protobuf==7.36.2 ml_dtypes==0.6.0
+          "$RUNNER_TEMP/venv/bin/pip" install -q torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+      - name: Choose the seeds
+        env:
+          SEED: ${{ github.event.inputs.seed }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            SEED=0
+          elif ! [[ "$SEED" =~ ^[0-9]{1,9}$ ]]; then
+            SEED=$((GITHUB_RUN_NUMBER * 10000))
+          fi
+          echo "SEED=$SEED" | tee -a "$GITHUB_ENV"
+      # Each script runs, also after a failure of another. About 2 of 1,000 models differ from
+      # TensorFlow Lite's or ONNX's reference by a tie that TensorFlow Lite Micro rounds as the
+      # importers do; `--unexplained` lets so many pass. Look at one when it is printed: none
+      # may differ from tinymind (C++).
+      - name: Test the importers
+        working-directory: tinymind-rs
+        env:
+          TINYMIND_DIR: ${{ github.workspace }}/tinymind
+        run: |
+          status=0
+          test() { "$RUNNER_TEMP/venv/bin/python" -I -B "$@" --seed "$SEED" || status=1; }
+          test tools/import_pytorch/test_random_torch.py --models 1000
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            test tools/import_tflite/test_random_models.py --models 3000 --unexplained 0.005
+            test tools/import_tflite/test_random_forms.py --models 3000
+          fi
+          exit "$status"

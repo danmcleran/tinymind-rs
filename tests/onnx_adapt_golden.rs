@@ -201,11 +201,11 @@ macro_rules! run_case {
 fn adaptive_modules_match_cpp() {
     let mut out = String::new();
     let mut lcg = Lcg(1);
-    run_case!(&mut out, &mut lcg, pools, [conv0, pw4]);
-    run_case!(&mut out, &mut lcg, gelu, [conv0, pw4]);
-    run_case!(&mut out, &mut lcg, gelu_mid, [conv2]);
-    run_case!(&mut out, &mut lcg, digits, [conv0, dw4, pw5]);
-    run_case!(&mut out, &mut lcg, tflite_digits, [conv0, dw1, conv5]);
+    run_case!(&mut out, &mut lcg, pools, [c_conv, pw_conv]);
+    run_case!(&mut out, &mut lcg, gelu, [a_conv_quant, c_conv_quant]);
+    run_case!(&mut out, &mut lcg, gelu_mid, [b_conv_quant]);
+    run_case!(&mut out, &mut lcg, digits, [c1_conv, dw_conv, pw_conv]);
+    run_case!(&mut out, &mut lcg, tflite_digits, [conv0, dwconv1, conv5]);
     let golden = include_str!("golden/onnx_adapt/stdout.txt");
     for (i, (a, b)) in out.lines().zip(golden.lines()).enumerate() {
         assert_eq!(a, b, "line {}", i + 1);

@@ -326,7 +326,7 @@ static DW1_REQUANTIZERS: [Requantizer; 8] = [
 fn dw1_layer(params: &Trainable) -> QDepthwiseConv2D<'_, 8, 3, 3, 1, 1, 1, 1, 1, 1> {
     QDepthwiseConv2D {
         weights: &DW1_WEIGHTS,
-        biases: Some(&params.dw1_biases),
+        biases: Some(&params.dwconv1_biases),
         input_zero_point: -128,
         requantizers: &DW1_REQUANTIZERS,
     }
@@ -1135,8 +1135,8 @@ pub const TRAINABLE_BYTES: usize = 1480;
 pub struct Trainable {
     /// `conv0_biases`.
     pub conv0_biases: [i32; 8],
-    /// `dw1_biases`.
-    pub dw1_biases: [i32; 8],
+    /// `dwconv1_biases`.
+    pub dwconv1_biases: [i32; 8],
     /// `conv5_biases`.
     pub conv5_biases: [i32; 16],
     /// `conv5_weights`.
@@ -1152,7 +1152,7 @@ impl Trainable {
     pub const fn new() -> Self {
         Trainable {
             conv0_biases: CONV0_BIASES,
-            dw1_biases: DW1_BIASES,
+            dwconv1_biases: DW1_BIASES,
             conv5_biases: CONV5_BIASES,
             conv5_weights: CONV5_WEIGHTS,
             fc7_biases: FC7_BIASES,
@@ -1163,7 +1163,7 @@ impl Trainable {
     /// Restore the shipped values in place (tinymind (C++)'s `initTrainable`).
     pub fn reset(&mut self) {
         self.conv0_biases = CONV0_BIASES;
-        self.dw1_biases = DW1_BIASES;
+        self.dwconv1_biases = DW1_BIASES;
         self.conv5_biases = CONV5_BIASES;
         self.conv5_weights = CONV5_WEIGHTS;
         self.fc7_biases = FC7_BIASES;
@@ -1549,7 +1549,7 @@ pub fn backward(
         );
     }
     <QDepthwiseConv2D<'static, 8, 3, 3, 1, 1, 1, 1, 1, 1>>::update_biases(
-        &mut params.dw1_biases,
+        &mut params.dwconv1_biases,
         &DW1_TRAIN_SCALES,
         view::<_, 8, 8, 8>(&deltas[512..1024]),
         learning_rate,

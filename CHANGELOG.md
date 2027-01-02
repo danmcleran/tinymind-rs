@@ -16,6 +16,12 @@ break the API).
 
 ### Changed
 
+- **Breaking for a module that you regenerate**: the fields of `Trainable`, `AdaptationTargets`,
+  `Calibration` and `Adaptation` have the layer's name from the model file, as in
+  tinymind (C++): `pw_conv_weights` for the layer `pw_Conv`, not `pw4_weights`. They used to
+  have a name of this importer's own, which the options `trainable=` and `adapt=` did not take.
+- The PyTorch importer takes `Dropout`, `Identity`, a `Sequential` inside a `Sequential` and a
+  `ReLU` after any layer. It refuses a module with a `forward` of its own.
 - A module from the TFLite or ONNX importer now gives `Input` and `Output` the dimensions
   that the model file has, also when the model starts or ends with a layer that sees its map
   in another shape (a slice, a transpose, a padding along the channels, a maximum over an
@@ -58,6 +64,17 @@ break the API).
 
 ### Fixed
 
+- **The PyTorch importer left a layer out or changed it without a message. If you imported a
+  model with one of these, import it again:**
+  - a `ReLU` after anything but a `Linear`, a `Conv2d` or the `BatchNorm2d` after one, for
+    example after a `MaxPool2d` or a `Flatten`, was left out (versions 0.2.0 to 0.10.0);
+  - the `divisor_override` of an `AvgPool2d` and the `return_indices` of a `MaxPool2d` were
+    ignored. They are refused now;
+  - an LSTM bias too large for an `i32` wrapped and changed its sign. It is refused now.
+- A streaming module did not compile when a later layer adds the input again, and a model that
+  starts with a squeeze-and-excitation block gave a module that did not compile.
+- The module of a model that ends in a `MEAN` without kept dimensions gives `[i8; C]`, as the
+  model file says, and not `[[[i8; C]; 1]; 1]`.
 - The importers failed with an `AssertionError` on a model in which a later layer adds,
   multiplies or subtracts the model's input again (a residual connection around the first
   layers).

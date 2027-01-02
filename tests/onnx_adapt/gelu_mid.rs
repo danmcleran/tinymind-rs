@@ -552,21 +552,21 @@ pub const ADAPTED_LAYERS: [&str; 1] = ["b_Conv_quant"];
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct AdaptationTargets {
     /// `b_Conv_quant`.
-    pub conv2: QTtaTargets<4>,
+    pub b_conv_quant: QTtaTargets<4>,
 }
 
 /// What [`calibrate`] has measured so far, per adapted layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Calibration {
     /// `b_Conv_quant`.
-    pub conv2: QTtaCalibrator<4, 4, 4, ADAPT_PIXEL_STEP>,
+    pub b_conv_quant: QTtaCalibrator<4, 4, 4, ADAPT_PIXEL_STEP>,
 }
 
 impl Calibration {
     /// No frames yet.
     pub const fn new() -> Self {
         Self {
-            conv2: QTtaCalibrator::new(),
+            b_conv_quant: QTtaCalibrator::new(),
         }
     }
 }
@@ -576,12 +576,12 @@ impl Calibration {
 #[derive(Clone, Copy, Debug)]
 pub struct Adaptation<'a> {
     /// `b_Conv_quant`.
-    pub conv2: QTtaAdapter<'a, 4, 4, 4, ADAPT_PIXEL_STEP>,
+    pub b_conv_quant: QTtaAdapter<'a, 4, 4, 4, ADAPT_PIXEL_STEP>,
 }
 
 /// Forget every frame [`calibrate`] has seen.
 pub fn reset_calibration(calib: &mut Calibration) {
-    calib.conv2.reset();
+    calib.b_conv_quant.reset();
 }
 
 /// [`forward`] on a clean frame, adding it to the adapted layers' targets.
@@ -602,7 +602,7 @@ pub fn calibrate(calib: &mut Calibration, input: &Input, arena: &mut Arena) -> O
     }
     {
         calib
-            .conv2
+            .b_conv_quant
             .observe(&CONV2, view::<_, 6, 6, 6>(&arena[16..232]));
         let layer = CONV2;
         // `b_Conv_quant` writes its output 16 values below its input, over it, 1 row at a time.
@@ -642,7 +642,7 @@ pub fn calibrate(calib: &mut Calibration, input: &Input, arena: &mut Arena) -> O
 /// The targets measured over every frame [`calibrate`] has seen.
 pub fn calibration_targets(calib: &Calibration) -> AdaptationTargets {
     AdaptationTargets {
-        conv2: calib.conv2.targets,
+        b_conv_quant: calib.b_conv_quant.targets,
     }
 }
 
@@ -650,10 +650,10 @@ pub fn calibration_targets(calib: &Calibration) -> AdaptationTargets {
 /// `targets`; the running statistics move by `2^-momentum_shift` of a frame's.
 pub fn init_adaptation(targets: &AdaptationTargets, momentum_shift: u32) -> Adaptation<'_> {
     Adaptation {
-        conv2: QTtaAdapter::new(
+        b_conv_quant: QTtaAdapter::new(
             CONV2.requantizers,
             CONV2.biases,
-            &targets.conv2,
+            &targets.b_conv_quant,
             momentum_shift,
         ),
     }
@@ -661,7 +661,7 @@ pub fn init_adaptation(targets: &AdaptationTargets, momentum_shift: u32) -> Adap
 
 /// Back to the shipped parameters, the running statistics back to the targets.
 pub fn reset_adaptation(adapt: &mut Adaptation<'_>) {
-    adapt.conv2.reset();
+    adapt.b_conv_quant.reset();
 }
 
 /// [`forward`] on the adapted parameters. With `observe`, each adapted layer first
@@ -692,13 +692,13 @@ pub fn forward_adapted(
     {
         if observe {
             adapt
-                .conv2
+                .b_conv_quant
                 .observe(&CONV2, view::<_, 6, 6, 6>(&arena[16..232]));
-            adapt.conv2.update();
+            adapt.b_conv_quant.update();
         }
         let layer = QConv2DPerChannel {
-            requantizers: &adapt.conv2.requantizers,
-            biases: Some(&adapt.conv2.biases),
+            requantizers: &adapt.b_conv_quant.requantizers,
+            biases: Some(&adapt.b_conv_quant.biases),
             ..CONV2
         };
         // `b_Conv_quant` writes its output 16 values below its input, over it, 1 row at a time.

@@ -61,9 +61,9 @@ def fix_rust(src):
     return "\n".join(out)
 
 def main():
-    mode, paths = sys.argv[1], sys.argv[2:]
-    if mode not in ("--check", "--fix"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("--check", "--fix"):
         sys.exit(__doc__)
+    mode, paths = sys.argv[1], sys.argv[2:]
     found = 0
     for path in paths:
         src = open(path).read()

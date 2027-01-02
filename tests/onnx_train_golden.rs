@@ -238,11 +238,11 @@ fn trainable_modules_match_cpp() {
         Logits::Drawn(6),
         4,
         [
-            (0, "biases", conv0_biases),
-            (4, "biases", pw4_biases),
-            (4, "weights", pw4_weights),
-            (6, "biases", fc6_biases),
-            (6, "weights", fc6_weights),
+            (0, "biases", c_conv_biases),
+            (4, "biases", pw_conv_biases),
+            (4, "weights", pw_conv_weights),
+            (6, "biases", f_gemm_biases),
+            (6, "weights", f_gemm_weights),
         ]
     );
     run_case!(
@@ -252,11 +252,11 @@ fn trainable_modules_match_cpp() {
         Logits::Drawn(7),
         5,
         [
-            (0, "biases", conv0_biases),
-            (4, "biases", pw4_biases),
-            (4, "weights", pw4_weights),
-            (6, "biases", fc6_biases),
-            (6, "weights", fc6_weights),
+            (0, "biases", c_conv_biases),
+            (4, "biases", pw_conv_biases),
+            (4, "weights", pw_conv_weights),
+            (6, "biases", f_gemm_biases),
+            (6, "weights", f_gemm_weights),
         ]
     );
     run_case!(
@@ -266,14 +266,14 @@ fn trainable_modules_match_cpp() {
         Logits::Drawn(9),
         8,
         [
-            (0, "biases", conv0_biases),
-            (1, "biases", conv1_biases),
-            (1, "weights", conv1_weights),
-            (4, "biases", dw4_biases),
-            (5, "biases", pw5_biases),
-            (5, "weights", pw5_weights),
-            (6, "biases", fc6_biases),
-            (6, "weights", fc6_weights),
+            (0, "biases", c1_conv_biases),
+            (1, "biases", c2_conv_biases),
+            (1, "weights", c2_conv_weights),
+            (4, "biases", dw_conv_biases),
+            (5, "biases", pw_conv_biases),
+            (5, "weights", pw_conv_weights),
+            (6, "biases", fc_gemm_biases),
+            (6, "weights", fc_gemm_weights),
         ]
     );
     run_case!(
@@ -283,14 +283,14 @@ fn trainable_modules_match_cpp() {
         Logits::Drawn(9),
         8,
         [
-            (0, "biases", conv0_biases),
-            (1, "biases", conv1_biases),
-            (1, "weights", conv1_weights),
-            (4, "biases", dw4_biases),
-            (5, "biases", pw5_biases),
-            (5, "weights", pw5_weights),
-            (6, "biases", fc6_biases),
-            (6, "weights", fc6_weights),
+            (0, "biases", c1_conv_biases),
+            (1, "biases", c2_conv_biases),
+            (1, "weights", c2_conv_weights),
+            (4, "biases", dw_conv_biases),
+            (5, "biases", pw_conv_biases),
+            (5, "weights", pw_conv_weights),
+            (6, "biases", fc_gemm_biases),
+            (6, "weights", fc_gemm_weights),
         ]
     );
     run_case!(
@@ -301,7 +301,7 @@ fn trainable_modules_match_cpp() {
         8,
         [
             (0, "biases", conv0_biases),
-            (1, "biases", dw1_biases),
+            (1, "biases", dwconv1_biases),
             (5, "biases", conv5_biases),
             (5, "weights", conv5_weights),
             (7, "biases", fc7_biases),
@@ -314,7 +314,7 @@ fn trainable_modules_match_cpp() {
         mlp_q16_16,
         Logits::Softmax,
         8,
-        [(2, "biases", fc2_biases), (2, "weights", fc2_weights),]
+        [(2, "biases", f_gemm_biases), (2, "weights", f_gemm_weights),]
     );
     run_case!(
         &mut out,
@@ -323,10 +323,10 @@ fn trainable_modules_match_cpp() {
         Logits::Drawn(0),
         9,
         [
-            (0, "biases", fc0_biases),
-            (0, "weights", fc0_weights),
-            (3, "biases", fc3_biases),
-            (3, "weights", fc3_weights),
+            (0, "biases", first_biases),
+            (0, "weights", first_weights),
+            (3, "biases", last_biases),
+            (3, "weights", last_weights),
         ]
     );
     common::assert_same(
