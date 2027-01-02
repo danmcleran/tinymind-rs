@@ -64,13 +64,26 @@ What `forward` returns depends on the model:
 |---|---|---|
 | Classifier forest or tree (hard vote) | votes per class | most votes, ties to the lowest class |
 | Boosted classifier, soft-vote forest | `i32` raw score per class | largest score (multiclass) or score > 0 (binary) |
-| Regressor | `i32` raw value; `raw / OUTPUT_SCALE` is the prediction | - |
+| Regressor | `i32` raw value, the sum of the trees; `raw / OUTPUT_SCALE` is the prediction, or what the objective's function takes (below) | - |
 | IsolationForest | `[i32; 1]`, the summed path length over the trees | 1 for an outlier (`forward(x)[0] < ANOMALY_THRESHOLD`, scikit-learn's threshold), else 0 |
 
 `CLASS_LABELS` maps a predicted index back to the original label when the
 labels are integers. An IsolationForest module also exports
 `ANOMALY_THRESHOLD` and `AVERAGE_PATH_LENGTH` (scikit-learn's normalizing path
 length, for turning the raw sum into scikit-learn's anomaly score).
+
+Some objectives train on a function of the sum: XGBoost's `count:poisson`, `reg:gamma` and
+`reg:tweedie` predict `exp(sum)`, `reg:logistic` the sigmoid, LightGBM's `reg_sqrt` a signed
+square. The module gives the sum, which is enough to compare it with a threshold. Its
+documentation has the expression for the prediction, for example
+`(raw / OUTPUT_SCALE).exp()`, and the importer prints it. The importer finds the function by
+comparing with the model's own `predict()`, and refuses a model that it does not fit.
+
+After early stopping, the module has the trees that `predict()` uses: those up to the best
+round.
+
+A model trained on data with missing values can be exported, but the module takes a NaN as 0
+and does not follow the branch that the model learned for it. Fill such values in first.
 
 ## How the integer model is built
 
@@ -113,6 +126,9 @@ cargo run --release --example imported_trees
 
 ## How it is checked
 
+- `test_parity.py` compares modules with the library's own `predict()` for 18 more models:
+  objectives that apply a function, early stopping, several trees per round and class, and
+  models that have to be refused.
 - `test_parity.py`: 20 models (every supported family, `IsolationForest` twice, and features far from
   zero; int8, uint8, int16 and integer grids) exported by both importers. Every integer must be identical:
   nodes, thresholds, leaves, tree classes, base scores, output scale, grids.

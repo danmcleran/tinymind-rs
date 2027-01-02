@@ -71,6 +71,22 @@ break the API).
   - the `divisor_override` of an `AvgPool2d` and the `return_indices` of a `MaxPool2d` were
     ignored. They are refused now;
   - an LSTM bias too large for an `i32` wrapped and changed its sign. It is refused now.
+- **The tree importer gave a wrong model or a wrong description of its output. If you
+  exported a model with one of these, export it again or read the new note:**
+  - after early stopping, a module from XGBoost's scikit-learn classes had the trees after
+    the best round too, which `predict()` does not use;
+  - for a regressor whose objective applies a function to the sum of the trees (XGBoost's
+    `count:poisson`, `reg:gamma`, `reg:tweedie` and `reg:logistic`, LightGBM's `poisson` and
+    `reg_sqrt`, and others) the module called the sum "the prediction". It now says how to get
+    the prediction from the sum. An unknown function is refused.
+- The tree importer takes XGBoost models with several trees per round and class
+  (`num_parallel_tree`, `XGBRFClassifier`). It refuses categorical splits, `dart` and LightGBM's
+  `zero_as_missing` with a message that says so, and XGBoost's `binary:logitraw`, whose `predict()` does not give a
+  class.
+- The importers refuse `fomo=True` and other numeric options given as `True`, and a 16x8 module
+  no longer has an import that it does not use.
+- The compiler's message for `Tanh` or `Sigmoid` on `f32` or `f64` without the `std` or `libm`
+  feature names the features.
 - A streaming module did not compile when a later layer adds the input again, and a model that
   starts with a squeeze-and-excitation block gave a module that did not compile.
 - The module of a model that ends in a `MEAN` without kept dimensions gives `[i8; C]`, as the
