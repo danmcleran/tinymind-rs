@@ -1,5 +1,6 @@
 """The ONNX and TFLite importers as commands: what a good model, a damaged one, a missing one and
-one of the wrong kind print, that the options reach the module, and that a weight blob written for
+one of the wrong kind print, that a message names the options as they are typed, what a mistake in
+an importer and a missing Python package print, that the options reach the module, and that a weight blob written for
 existing code is the module's own. Run by scripts/compare/onnx.sh."""
 
 import os
@@ -49,7 +50,28 @@ def main():
         accepted("TFLite", TFLITE, DIGITS, contains="arena: &mut Arena")
         accepted("TFLite, no arena", TFLITE, DIGITS, "--no-arena",
                  contains="pub fn forward(input: &Input) -> Output")
-        refused("ONNX, an operator that needs the arena", ONNX, LAYOUT, message="arena")
+        refused("ONNX, an operator that needs the arena", ONNX, LAYOUT, message="needs --arena")
+        refused("ONNX, a blob without the arena", ONNX, CNN, "--weights-blob", message=": --weights-blob needs --arena")
+        refused("ONNX, 16x8 of other layers", ONNX, LAYOUT, "--arena", "--activation-bits", "16",
+                message="--activation-bits 16 does not cover ")
+        refused("TFLite, a blob without the arena", TFLITE, DIGITS, "--no-arena", "--weights-blob",
+                message=": --weights-blob needs the arena (run it without --no-arena)")
+        refused("TFLite, a stage of one layer", TFLITE, DIGITS, "--row-stream", "1",
+                message=": --row-stream takes a layer count of at least 2, not 1")
+        refused("TFLite, no map of classes", TFLITE, DIGITS, "--fomo", "2", message=": --fomo needs ")
+
+        # Importers that stop: one whose own check fails, and one without a package that it needs.
+        for what, statement, message in (
+                ("a mistake in the importer", "raise AssertionError('add1: operand 0')",
+                 "the importer failed on this model (AssertionError: add1: operand 0). That is a mistake in the "
+                 "importer, not in the model: please report it"),
+                ("a missing package", "import no_such_package",
+                 "the importer needs the Python package no_such_package, which this Python does not have")):
+            stops = os.path.join(tmp, "stops.py")
+            with open(stops, "w") as f:
+                f.write(f"import sys\nsys.path.insert(0, {os.path.dirname(ONNX)!r})\nimport command_line\n"
+                        f"def main():\n    {statement}\ncommand_line.run(main, 'TFLite')\n")
+            refused(what, stops, DIGITS, message=message)
 
         for kind, tool, model in (("ONNX", ONNX, CNN), ("TFLite", TFLITE, DIGITS)):
             cut = os.path.join(tmp, "cut")

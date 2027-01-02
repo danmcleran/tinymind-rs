@@ -2002,49 +2002,6 @@ def rounding_checks(tmp: str) -> int:
     return bad
 
 
-def command_line_checks(tmp: str) -> int:
-    """What the command prints when it refuses a model or fails: one line, with the options as a
-    command takes them, and for a mistake in the importer a request to report it."""
-    command = os.path.join(HERE, "tinymind_import_tflite.py")
-    model = os.path.join(tmp, "mlp.tflite")
-    onnx_model = os.path.join(ROOT, "tools", "import_onnx", "models", "se.onnx")
-    onnx_command = os.path.join(ROOT, "tools", "import_onnx", "tinymind_import_onnx.py")
-    # Importers that stop: one whose own check fails, and one without a package that it needs.
-    broken, lacking = os.path.join(tmp, "broken.py"), os.path.join(tmp, "lacking.py")
-    for path, statement in ((broken, "raise AssertionError('add1: operand 0')"), (lacking, "import no_such_package")):
-        with open(path, "w") as f:
-            f.write("import sys\n"
-                    f"sys.path[:0] = [{HERE!r}, {os.path.join(ROOT, 'tools', 'import_onnx')!r}]\n"
-                    "import command_line\n"
-                    "def main():\n"
-                    f"    {statement}\n"
-                    "command_line.run(main, 'TFLite')\n")
-    cases = [([command, model, "x.rs", "x", "--no-arena", "--weights-blob"],
-              "error: --weights-blob needs the arena (run it without --no-arena)"),
-             ([command, model, "x.rs", "x", "--row-stream", "1"],
-              "error: --row-stream takes a layer count of at least 2, not 1"),
-             ([command, model, "x.rs", "x", "--fomo", "2"], ": --fomo needs "),
-             ([broken], "error: the importer failed on this model (AssertionError: add1: operand 0). That is a "
-                        "mistake in the importer, not in the model: please report it"),
-             ([lacking], "error: the importer needs the Python package no_such_package, which this Python does not")]
-    try:
-        import onnx  # noqa: F401
-        cases += [([onnx_command, onnx_model, "x.rs", "x", "--weights-blob"], "error: --weights-blob needs --arena"),
-                  ([onnx_command, onnx_model, "x.rs", "x", "--arena", "--activation-bits", "16"],
-                   "--activation-bits 16 does not cover ")]
-    except ImportError:
-        print("command line: onnx is not installed, its importer's messages are not checked")
-    bad = 0
-    for arguments, expected in cases:
-        ran = subprocess.run([sys.executable, "-I", "-B", *arguments], cwd=tmp, capture_output=True, text=True)
-        said = ran.stderr.strip()
-        if ran.returncode == 0 or expected not in said or "\n" in said:
-            bad += 1
-            print(f"command line {arguments[3:]}: expected {expected!r}, got {ran.returncode}: {said!r}")
-    print(f"command line messages: {len(cases) - bad} of {len(cases)}")
-    return bad
-
-
 def main():
     bad = 0
     clamped = []
@@ -2188,7 +2145,6 @@ def main():
         bad += fomo_checks(tmp, got["fomo"])
         bad += uncertainty_checks(tmp, got)
         bad += reconstruction_checks(tmp)
-        bad += command_line_checks(tmp)
         bad += row_stream_refusals(tmp)
         bad += wide_mean_checks(tmp)
         bad += weighted_sum_checks()

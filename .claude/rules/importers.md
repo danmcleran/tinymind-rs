@@ -1252,6 +1252,6 @@ dims (`[[[i8; 32]; 8]; 1]` for an 8x8x4 map), which then did not compile.
   writes multiplier 0, as `build_softmax` does.
 - `Params<'a>` without a borrowed field has a `PhantomData`.
 - `command_line.py`: `FLAGS` turns Python argument names into options; any exception
-  but a refusal ends with a request to report it. `command_line_checks` tests it.
+  but a refusal ends with a request to report it. `tools/test_command_lines.py` tests it.
 Check: models `input_residual`, `input_slice` of test_import_tflite.py; both fail on
 the importer before this.
