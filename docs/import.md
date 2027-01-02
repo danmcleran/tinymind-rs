@@ -70,12 +70,12 @@ A model with a float input or output is imported from the int8 values behind it,
 
 | Kind | Operators |
 |---|---|
-| Layers with weights | `CONV_2D`, `DEPTHWISE_CONV_2D` (both also dilated, grouped or with a depth multiplier), `TRANSPOSE_CONV`, `FULLY_CONNECTED` |
+| Layers with weights | `CONV_2D`, `DEPTHWISE_CONV_2D` (both also dilated, grouped or with a depth multiplier), `TRANSPOSE_CONV`, `FULLY_CONNECTED` (also on every step of a sequence) |
 | Sequences | `UNIDIRECTIONAL_SEQUENCE_LSTM` (a Keras LSTM), `SVDF` |
 | Arithmetic | `ADD`, `SUB`, `MUL`, `MAXIMUM`, `MINIMUM`, also with a constant or one value per channel; `BATCH_MATMUL` |
-| Pooling and reduction | `MAX_POOL_2D`, `AVERAGE_POOL_2D`, `MEAN` over height and width, `REDUCE_MAX`, `ARG_MAX` |
-| Activations | `RELU`, `LEAKY_RELU`, `PRELU`, `ELU`, `GELU`, `HARD_SWISH`, `LOGISTIC`, `TANH`; `SOFTMAX` as the last layer; ReLU, ReLU6 and ReLU_N1_TO_1 fused into a layer |
-| Shape | `RESHAPE`, `SQUEEZE`, `EXPAND_DIMS`, `CONCATENATION`, `PAD`, `PADV2`, `RESIZE_NEAREST_NEIGHBOR`, `RESIZE_BILINEAR`, `SPLIT`, `SPLIT_V`, `SLICE`, `STRIDED_SLICE`, `TRANSPOSE` |
+| Pooling and reduction | `MAX_POOL_2D`, `AVERAGE_POOL_2D`, `MEAN` over height and width or over a sequence, `REDUCE_MAX`, `ARG_MAX` |
+| Activations | `RELU`, `RELU6`, `LEAKY_RELU`, `PRELU`, `ELU`, `GELU`, `HARD_SWISH`, `LOGISTIC`, `TANH`; `SOFTMAX` as the last layer; ReLU, ReLU6 and ReLU_N1_TO_1 fused into a layer |
+| Shape | `RESHAPE`, `SQUEEZE`, `EXPAND_DIMS`, `CONCATENATION`, `PAD`, `PADV2`, `RESIZE_NEAREST_NEIGHBOR`, `RESIZE_BILINEAR`, `TILE` along one axis, `SPLIT`, `SPLIT_V`, `SLICE`, `STRIDED_SLICE`, `TRANSPOSE` |
 | Detection | `TFLite_Detection_PostProcess` as the last layer of an SSD detector; a softmax over each cell of a grid (FOMO) |
 
 It also reads models compressed with TensorFlow Lite Micro's own tool (its lookup-table method) and keeps their weights at the compressed size.
@@ -85,6 +85,7 @@ It also reads models compressed with TensorFlow Lite Micro's own tool (its looku
 - any other operator;
 - uint8 tensors, and dynamic-range or float models: every operator has to work on int8 (or 16x8) tensors;
 - a model with two inputs, or with two outputs other than a detector's;
+- a size that the file does not fix. Only the batch may be open, and a Keras model that reshapes needs a fixed batch of 1 too: see [A fixed batch size](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite#a-fixed-batch-size);
 - a layer whose 32-bit sum some input could overflow, which takes about 66,000 inputs of full-scale weights.
 
 A 16x8 model can use fewer operators: convolutions, dense layers, pools, `MEAN`, `ADD` of two feature maps, `RELU`, `LOGISTIC`, `TANH` and `SOFTMAX`. The [importer's README](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite) has the conditions for each operator.
@@ -94,7 +95,7 @@ A 16x8 model can use fewer operators: convolutions, dense layers, pools, `MEAN`,
 - With `--int4-dense` or `--int4-conv` the weights change, so the outputs do too. With `--palette-bits N` they change if a channel has more than 2^N different weights.
 - In a 16x8 model with 32-bit biases, a sum can leave the 32-bit range. This crate holds it at the end of the range, where TFLite Micro's wraps around. The importer warns about such a model.
 - The history of an `SVDF` layer is held in the same way, and the importer warns about it too. So is the sum in an LSTM's gate, which only a bias close to 2^31 can overflow.
-- TFLite Micro has no `GELU`. The module has the table that TensorFlow Lite's int8 `GELU` uses.
+- TFLite Micro has no `GELU` and no `TILE`, and its `RELU6` is wrong when input and output have different grids. The modules compute TensorFlow Lite's results.
 
 ### Which TFLite Micro build
 
@@ -146,7 +147,7 @@ This writes a module without an arena. Add `--arena` for one. Some layers and mo
 |---|---|
 | Layers with weights | `Conv` (also depthwise, dilated or grouped), `ConvTranspose` (QDQ format only), `Gemm`, `MatMul` |
 | Arithmetic | `Add`, `Sub`, `Mul`, `Max`, `Min`, also with a constant or one value per channel; `MatMul` of two activations |
-| Pooling and reduction | `MaxPool`, `AveragePool`, `GlobalAveragePool`, `ReduceMax`, `ArgMax` |
+| Pooling and reduction | `MaxPool`, `AveragePool`, `GlobalAveragePool`, `ReduceMean` over height and width, `ReduceMax`, `ArgMax` |
 | Activations | `Relu`, `LeakyRelu`, `PRelu`, `Elu`, `Gelu` (opset 20), `HardSwish`, `HardSigmoid`, `Sigmoid`, `Tanh`; `Softmax` as the last layer, also over each cell of a grid (FOMO) |
 | Shape | `Flatten`, `Reshape` to a vector, `Identity`, `Concat` along the channels, `Pad`, `Resize`, `Split`, `Slice`, `Transpose` |
 
@@ -155,6 +156,7 @@ This writes a module without an arena. Add `--arena` for one. Some layers and mo
 - any other operator;
 - uint8 tensors, and weights with a zero point other than 0;
 - a model with two inputs or two outputs, and one whose input has no fixed size (only the batch may be open);
+- a flattened feature map as the model's output, or combined with a dense layer's output. A module keeps a map's channels last and ONNX keeps them first, so the order of the values would differ. End the model before the `Flatten`;
 - a value that is rescaled between two layers, and a layer whose output nothing reads;
 - a sum that could overflow, as for TensorFlow Lite, and a bias that does not fit 32 bits.
 

@@ -1966,6 +1966,47 @@ def option_checks(tmp: str) -> int:
     return bad
 
 
+def size_checks() -> int:
+    """Sizes that the model file does not fix: the converter writes 1 for them, and -1 in the
+    shape signature, so a model taken with them computes with too few values. Only the batch may
+    be open. Then what TILE, MEAN and a row-streamed stage do not take."""
+    def sized(shape, signature, build=None, at=None):
+        g = tb.Graph(44, shape, 0.02, 0)
+        out = (build or (lambda g: g.conv(g.input, 2, 1)))(g)
+        if signature is not None:
+            g.tensors[g.input if at is None else at(g, out)].signature = signature
+        return g.build(out)
+
+    last = lambda g, out: out
+    cases = [("an open batch", sized((1, 4, 4, 2), [-1, 4, 4, 2]), None),
+             ("an open height", sized((1, 1, 4, 2), [-1, -1, 4, 2]), "axis 1 has no fixed size"),
+             ("an open batch inside", sized((1, 4, 4, 2), [-1, 4, 4, 2], at=last), None),
+             ("an open size inside", sized((1, 4, 4, 2), [-1, -1, 4, 2], at=last), "is not fixed in the model"),
+             ("a TILE of two axes", sized((1, 4, 1, 1), None, lambda g: g.tile(g.input, (1, 2, 2, 1))), "tiling"),
+             ("a TILE of a whole map", sized((1, 4, 3, 2), None, lambda g: g.tile(g.input, (1, 1, 2, 1))), "tiling"),
+             ("a MEAN over the channels", sized((1, 4, 3, 2), None, lambda g: g.mean(g.input, over=(3,))),
+              "MEAN over axes [3]")]
+    bad = 0
+    for what, model, want in cases:
+        try:
+            tt.parse_tflite_model(model)
+            got = None
+        except ValueError as e:
+            got = str(e)
+        if (got is None) != (want is None) or (want or "") not in (got or ""):
+            bad += 1
+            print(f"sizes: {what}: {got or 'taken'}, not {want or 'taken'}")
+    # A Reshape between two layers ends a row-streamed stage: the next layer reads other rows.
+    g = tb.Graph(45, (1, 6, 4, 2), 0.02, 0)
+    out = g.conv(g.reshape(g.conv(g.conv(g.input, 3, 1), 4, 1), [1, 3, 8, 4]), 3, 1)
+    layers = tt.parse_tflite_model(g.build(out))
+    if tt.ti._codegen().row_stream_prefix(layers) != 2:
+        bad += 1
+        print("sizes: a row-streamed stage runs on through a Reshape")
+    print(f"sizes that are not fixed, and shapes that are not supported: {'as they should be' if not bad else 'WRONG'}")
+    return bad
+
+
 def _parse(text: str) -> dict:
     """Sections: a line with a name, then one line of integers per input."""
     out, name = {}, None
@@ -2186,6 +2227,7 @@ def main():
         bad += wide_mean_checks(tmp)
         bad += weighted_sum_checks()
         bad += option_checks(tmp)
+        bad += size_checks()
         bad += elu_checks()
         bad += rounding_checks(tmp)
         # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the

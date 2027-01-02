@@ -318,7 +318,7 @@ connection too):
 | `Conv` / `QLinearConv`, dilated or grouped (other groupings, a depthwise convolution with a depth multiplier) | `QConv2DGeneral` |
 | `ConvTranspose` (QDQ; ONNX Runtime's QOperator form leaves it in float, which is refused) | `QConvTranspose2D` |
 | `MaxPool` (same grid in and out; padded or `ceil_mode` too) | `QMaxPool2D`, with padding where a window runs past the input |
-| `AveragePool` / `GlobalAveragePool` / `QLinearAveragePool` / `QLinearGlobalAveragePool` | `QDepthwiseConv2D` with every tap weighing 64 (less for a window past 131,586 taps, so its sum fits an `i32`; past 8,421,504 taps the pool is refused), as tinymind (C++)'s importer records it: its requantizer divides by the window and moves to the output's grid in one rounding; a padded or `ceil_mode` pool with `count_include_pad = 0` becomes a padded `QAvgPool2D` |
+| `AveragePool` / `GlobalAveragePool` / `QLinearAveragePool` / `QLinearGlobalAveragePool`, `ReduceMean` over H and W (PyTorch's `x.mean((2, 3))`) | `QDepthwiseConv2D` with every tap weighing 64 (less for a window past 131,586 taps, so its sum fits an `i32`; past 8,421,504 taps the pool is refused), as tinymind (C++)'s importer records it: its requantizer divides by the window and moves to the output's grid in one rounding; a padded or `ceil_mode` pool with `count_include_pad = 0` becomes a padded `QAvgPool2D` |
 | `Add` / `QLinearAdd` of two activations of the same shape | `QAdd`, parameters as tinymind (C++)'s `buildQAddParams` builds them |
 | `Add` / `QLinearAdd` of a scalar or per-channel operand, a constant or an activation | `QAddBroadcast`, the operand repeated over the other |
 | `Mul` / `QLinearMul` (element-wise, of a broadcast scalar or per-channel operand, or of a constant: a squeeze-and-excite gate) | `QMul` or `QMulBroadcast` |
@@ -353,7 +353,10 @@ default ones build on the crate's 1.85.)
 Anything else is refused with a `ValueError` naming the node, never skipped:
 other operators, uint8 tensors, weight zero points other than 0, a softmax
 over another axis than the last, a model with two inputs or outputs, with an
-input that has no fixed size (only the batch may be open) or with a
+input that has no fixed size (only the batch may be open; `python -m
+onnxruntime.tools.make_dynamic_shape_fixed` fixes the others), one that ends in a
+flattened map or combines one with a dense layer's output (a module keeps a map's
+channels last, ONNX first, so the order would differ) or one with a
 layer whose output nothing reads, and a tensor requantized between two layers
 (a layer must read its input in the grid the layer that wrote it wrote it
 in). As tinymind (C++)'s code generator does, a dilated or grouped

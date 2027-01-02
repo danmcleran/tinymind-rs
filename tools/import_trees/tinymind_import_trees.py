@@ -615,7 +615,10 @@ def _plan(model, voting: str) -> _Plan:
         # Each round has num_parallel_tree trees of class 0, then those of class 1, and so on.
         parallel = int(cfg["learner"]["gradient_booster"]["gbtree_model_param"].get("num_parallel_tree", "1"))
         cls = [(i // parallel) % K for i in range(len(trees))]
-        raw = lambda X: booster.predict(xgb.DMatrix(np.asarray(X, dtype=np.float32)), output_margin=True)
+        # A model trained on named columns predicts only from data with the same names.
+        data = lambda X: xgb.DMatrix(np.asarray(X, dtype=np.float32), feature_names=booster.feature_names,
+                                     feature_types=booster.feature_types)
+        raw = lambda X: booster.predict(data(X), output_margin=True)
         classes = getattr(model, "classes_", None)
         if K > 1:
             return _Plan("additive", "multiclass", trees, cls, K, raw_fn=raw, classes=classes,
@@ -624,7 +627,7 @@ def _plan(model, voting: str) -> _Plan:
             return _Plan("additive", "binary", trees, cls, 1, raw_fn=raw, classes=classes,
                          original=None if classes is not None else _from_raw(raw, "binary"))
         if booster is model:
-            predict = lambda X: booster.predict(xgb.DMatrix(np.asarray(X, dtype=np.float32)))
+            predict = lambda X: booster.predict(data(X))
         else:
             predict = model.predict
         return _Plan("additive", "regression", trees, cls, 1, raw_fn=raw, original=predict)

@@ -1273,11 +1273,8 @@ weights), maps of zeros (`x - x`: LiteRT aborts in a softmax of one), LOGISTIC /
 input scale 4 on (TFLite Micro's saturation rule), blobs in the single-rounding build.
 Planted: dense columns in the wrong order after a Flatten, 32 models off the reference; the
 5-D weight of a dilated depthwise with a multiplier over one channel does not compile
-(seed 456, and `onechan_dilated` of test_import_tflite.py). Known faults not generated until
-tinymind #492 is ported: a constant, or the output, after an ONNX Flatten.
-A model may start with any layer (`start()` takes the size from the file); tinymind's
-importer refuses those, so only the reference checks them. Not covered: 16x8, int4,
-sequence layers, detection.
+(seed 456, and `onechan_dilated` of test_import_tflite.py). A model may start with
+any layer. Not covered: 16x8, int4, LSTM and SVDF, detection.
 
 `test_random_forms.py` (2027-01-02; 300 models, seed 0, in `compare/tflite.sh`): streaming /
 trainable / adaptive TFLite modules against tinymind's, step by step, `#![deny(warnings)]`.
@@ -1297,3 +1294,14 @@ PRELU's scale ratio: TensorFlow Lite's kernels divide in `float`, TFLite Micro i
 covers PRELU. Nightly seeds: run number times 10,000. Seeds 200000-202999: 4 of 2,119
 differ from a reference (ties); 200647 and 201541 (LOGISTIC) equal TFLite Micro on all
 values, hence `--unexplained 0.005` at night.
+
+tinymind #493 and #496 ported 2027-01-02 at `40ebd46` (the verbatim ranges patched, nothing of
+ours in them changed): flattened ONNX maps (`channels_last`, `same_order`), sizes that are not
+fixed (`signature`, `FIXED_BATCH`), `row_stream_prefix` ending at a Reshape, rows of a dense
+layer as a 1x1 Conv, TILE, RELU6, `relu_lut`, clamped max pools, ReduceMean,
+`model_input_size`. Ours: with an arena, `Input` / `Output` keep the file's map where the layer
+sees another (rows of a sequence); without one they are the layer's. All generated in
+`test_random_models.py` (operators `sequence`, `repeated`, `relu_to`, `flat_constant`), refusals
+in `size_checks`. `relu_lut` equals TFLite Micro on 76,800 entries; TensorFlow Lite's reference
+divides the scales in float (ties), so `relu_to` counts as `rounded_once`. An ONNX Sub's constant
+is scaled to its own peak, one step off unless the peak is 127.

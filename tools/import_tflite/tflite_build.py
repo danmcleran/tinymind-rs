@@ -45,6 +45,7 @@ class _Tensor:
     def __init__(self, shape, dtype, scales=None, zps=None, data=None, qdim=0, name="", variable=False):
         self.shape, self.dtype, self.scales, self.zps = list(shape), dtype, scales, zps
         self.data, self.qdim, self.name, self.variable = data, qdim, name, variable
+        self.signature = None   # the shape with -1 for a size the converter does not know
 
 
 class Graph:
@@ -219,17 +220,19 @@ class Graph:
         return out
 
     def dense(self, x: int, units: int, per_channel: bool = False, act: str = "none",
-              bias: bool = True, gain: float = 1.0) -> int:
+              bias: bool = True, gain: float = 1.0, rows: bool = False) -> int:
         """FULLY_CONNECTED over the input flattened (NHWC order), batch 1.
         gain scales the weight scales (and so the outputs), e.g. to keep a
-        following softmax or LOGISTIC off its rails."""
-        n_in = int(np.prod(self.tensors[x].shape[1:]))
+        following softmax or LOGISTIC off its rails. rows: the same layer on
+        every row of values along the last axis, as a Keras Dense on a sequence."""
+        kept = list(self.tensors[x].shape[1:-1]) if rows else []
+        n_in = int(np.prod(self.tensors[x].shape[1:])) // int(np.prod(kept))
         w = self.rng.integers(-127, 128, (units, n_in)).astype(np.int8)
         n_scales = units if per_channel else 1
         ws = (gain * self.rng.uniform(0.003, 0.02, n_scales)).astype(np.float32)
         s_in, _ = self._q(x)
         inputs = [x, self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * n_scales, w, 0, "fc_w"))]
-        xr = self._real(x).reshape(len(self.samples), n_in)
+        xr = self._real(x).reshape(len(self.samples), *kept, n_in)
         y = xr @ (w.astype(np.float64) * np.resize(ws, units)[:, None]).T
         if bias:
             b = self.rng.integers(-3000, 3000, units).astype(self.bias_np)
@@ -244,7 +247,7 @@ class Graph:
             inputs.append(-1)
         out = self._activation(_apply_act(y, act), "fc", cover=y)
         self._op(tflite.BuiltinOperator.FULLY_CONNECTED, inputs, [out],
-                 tflite.BuiltinOptions.FullyConnectedOptions, {"act": _ACT[act]})
+                 tflite.BuiltinOptions.FullyConnectedOptions, {"act": _ACT[act], "keep_dims": rows})
         return out
 
     def add(self, a: int, b: int, act: str = "none") -> int:
@@ -269,10 +272,10 @@ class Graph:
                  {"kh": kh, "kw": kw, "stride": stride, "act": _ACT[act]})
         return out
 
-    def max_pool(self, x: int, k: int, stride: int = None, kw: int = None) -> int:
+    def max_pool(self, x: int, k: int, stride: int = None, kw: int = None, act: str = "none") -> int:
         """MAX_POOL_2D, VALID, a k x kw window (kw defaults to k); the output
         keeps the input's quantization."""
-        return self._pool(tflite.BuiltinOperator.MAX_POOL_2D, x, k, stride or k, "none",
+        return self._pool(tflite.BuiltinOperator.MAX_POOL_2D, x, k, stride or k, act,
                           lambda win: win.max(axis=(1, 2)), kw)
 
     def avg_pool(self, x: int, k: int, stride: int = None, act: str = "none", kw: int = None) -> int:
@@ -281,10 +284,11 @@ class Graph:
         return self._pool(tflite.BuiltinOperator.AVERAGE_POOL_2D, x, k, stride or k, act,
                           lambda win: win.mean(axis=(1, 2)), kw)
 
-    def mean(self, x: int, keep_dims: bool = False) -> int:
-        """MEAN over H and W, as Keras' GlobalAveragePooling2D converts."""
-        axes = self._add(_Tensor((2,), _INT32, None, None, np.array([1, 2], np.int32), name="axes"))
-        y = self._real(x).mean(axis=(1, 2), keepdims=keep_dims)
+    def mean(self, x: int, keep_dims: bool = False, over=(1, 2)) -> int:
+        """MEAN over H and W, as Keras' GlobalAveragePooling2D converts, or over
+        other axes."""
+        axes = self._add(_Tensor((len(over),), _INT32, None, None, np.array(over, np.int32), name="axes"))
+        y = self._real(x).mean(axis=tuple(over), keepdims=keep_dims)
         out = self._activation(y, "mean")
         self._op(tflite.BuiltinOperator.MEAN, [x, axes], [out], tflite.BuiltinOptions.ReducerOptions,
                  {"keep_dims": keep_dims})
@@ -352,6 +356,25 @@ class Graph:
     def relu(self, x: int) -> int:
         s, z = self._q(x)
         return self._fixed(x, tflite.BuiltinOperator.RELU, np.maximum(self._real(x), 0), float(s), z, "relu")
+
+    def relu_to(self, x: int, six: bool = False) -> int:
+        """RELU, or RELU6, onto a grid of its own, as the converter writes one
+        that it does not fuse into the layer before it."""
+        y = _apply_act(self._real(x), "relu6" if six else "relu")
+        out = self._activation(y, "relu")
+        self._op(tflite.BuiltinOperator.RELU6 if six else tflite.BuiltinOperator.RELU, [x], [out], 0, {})
+        return out
+
+    def tile(self, x: int, times) -> int:
+        """TILE, as Keras' UpSampling1D and UpSampling2D convert."""
+        times = [int(n) for n in times]
+        m = self._add(_Tensor((len(times),), _INT32, None, None, np.array(times, np.int32), name="multiples"))
+        s, z = self._q(x)
+        y = np.tile(self._real(x), (1, *times[1:]))
+        out = self._add(_Tensor((1,) + y.shape[1:], self.act, [float(s)], [z], name="tile"))
+        self.values[out] = y
+        self._op(tflite.BuiltinOperator.TILE, [x, m], [out], tflite.BuiltinOptions.TileOptions, {})
+        return out
 
     def reshape(self, x: int, shape) -> int:
         """RESHAPE to `shape` (batch first), with the shape as a constant
@@ -801,6 +824,7 @@ class Graph:
         for t, buf in zip(self.tensors, tensor_buffer):
             name = b.CreateString(t.name)
             shape = ivec(t.shape)
+            signature = None if t.signature is None else ivec(t.signature)
             quant = None
             if t.scales is not None:
                 sv = b.CreateNumpyVector(np.asarray(t.scales, np.float32))
@@ -812,6 +836,8 @@ class Graph:
                 quant = tflite.QuantizationParametersEnd(b)
             tflite.TensorStart(b)
             tflite.TensorAddShape(b, shape)
+            if signature is not None:
+                tflite.TensorAddShapeSignature(b, signature)
             tflite.TensorAddType(b, t.dtype)
             tflite.TensorAddBuffer(b, buf)
             tflite.TensorAddName(b, name)
@@ -842,6 +868,9 @@ class Graph:
                 tflite.TransposeConvOptionsAddStrideH(b, o["stride"])
                 tflite.TransposeConvOptionsAddFusedActivationFunction(b, o["act"])
                 opt = tflite.TransposeConvOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.TileOptions:
+                tflite.TileOptionsStart(b)
+                opt = tflite.TileOptionsEnd(b)
             elif otype == tflite.BuiltinOptions.MulOptions:
                 tflite.MulOptionsStart(b)
                 tflite.MulOptionsAddFusedActivationFunction(b, o["act"])
@@ -880,6 +909,7 @@ class Graph:
             elif otype == tflite.BuiltinOptions.FullyConnectedOptions:
                 tflite.FullyConnectedOptionsStart(b)
                 tflite.FullyConnectedOptionsAddFusedActivationFunction(b, o["act"])
+                tflite.FullyConnectedOptionsAddKeepNumDims(b, o["keep_dims"])
                 opt = tflite.FullyConnectedOptionsEnd(b)
             elif otype == tflite.BuiltinOptions.AddOptions:
                 tflite.AddOptionsStart(b)
