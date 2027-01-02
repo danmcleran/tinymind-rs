@@ -24,6 +24,8 @@ break the API).
 - The importers' commands name their options as you type them (`--no-overlap`, not
   `overlap=False`). If an importer fails on a model instead of refusing it, the command says
   that this is a mistake in the importer and asks you to report it.
+- The importers take a model that starts with any supported layer. They used to refuse one
+  that starts with, for example, an activation or an addition.
 
 ### Fixed
 
@@ -34,6 +36,10 @@ break the API).
   slice of a map and when a slice had to write over its own input.
 - With `--weights-blob`, a model without any weights gave a module that did not compile.
 - The module of a model of one layer gave warnings about an unused `arena`.
+- A TFLite model with a dilated depthwise convolution that has a depth multiplier, over an
+  input of one channel, gave a module that did not compile.
+- The ONNX importer took an input size that the model leaves open as 1, and wrote a module for
+  that size. It refuses such a model now and asks for fixed sizes. The batch may stay open.
 
 ## [0.10.0] - 2026-12-31
 

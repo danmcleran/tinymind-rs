@@ -38,7 +38,12 @@ The goldens only prove the paths the examples execute. For the arithmetic:
 - **No reachable panics.** `ci/panic-never` is a `no_std` Cortex-M image that calls
   every public function with `black_box` inputs and whose panic handler is an
   undefined symbol: if any panic path survives optimisation, linking fails. CI
-  builds it for M0+ and M4F at opt-level 3, s and z. It covers the instantiated
+  builds it for M0+ and M4F at opt-level 3, s and z. That every public function is in it
+  is checked by `scripts/panic-never-coverage.py` (CI, `rust-release`): in a copy of the
+  crate each `pub fn` calls an undefined function of its own, and the linker's errors name
+  the reached ones. Comparing names, as it did at first (#369), missed ten (`reset`, `new`,
+  `decay`, .. of types that share the name). `const fn`s cannot make the call and are still
+  compared by name. The image covers the instantiated
   configurations (both formats, the xor and iris shapes, the int8 path); add new public API and
   new configurations to it. Planted panics (an assert, a dropped index clamp in
   the table lookup) fail it. To keep it passing, total functions over panicking

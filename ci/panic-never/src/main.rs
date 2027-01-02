@@ -308,19 +308,24 @@ fn deep_network<V: Scalar, H: Activation<V>, O: Activation<V>>(raw: fn(i32) -> V
 /// tinymind (C++)'s floating-point Adam and RMSprop on f32 and f64 networks
 /// (libm's pow and sqrt).
 fn adaptive_float() {
-    let float_adam = black_box(AdamFloat::default());
+    let (Ok(float_adam), Ok(float_rms)) = (
+        AdamFloat::new(black_box(0.9), black_box(0.999), black_box(1e-8)),
+        RmsPropFloat::new(black_box(0.9), black_box(1e-8)),
+    ) else {
+        return;
+    };
     black_box((float_adam.beta1(), float_adam.beta2(), float_adam.epsilon()));
-    black_box(black_box(RmsPropFloat::default()).epsilon());
+    black_box((float_rms.decay(), float_rms.epsilon()));
     let mut rng = GlibcRand::new(black_box(3));
     let mut adam =
         NeuralNetwork::<(Dense<f32, Tanh, 2, 4>, Dense<f32, Sigmoid, 4, 1>), _>::with_optimizer(
             || rng.next_i32() as f32 / 2.0e9,
-            black_box(AdamFloat::default()),
+            float_adam,
         );
     let mut rms =
         NeuralNetwork::<(Dense<f64, Relu, 3, 5>, Dense<f64, Linear, 5, 2>), _>::with_optimizer(
             || f64::from(rng.next_i32()) / 2.0e9,
-            black_box(RmsPropFloat::default()),
+            float_rms,
         );
     black_box(adam.set_gradient_clip(black_box(Some((-1.0, 1.0)))).is_ok());
     for _ in 0..black_box(10) {
@@ -355,7 +360,7 @@ where
         return;
     };
     black_box((adam.beta1(), adam.beta2(), adam.epsilon()));
-    black_box((rmsprop.epsilon(), decay.lambda()));
+    black_box((rmsprop.decay(), rmsprop.epsilon(), decay.lambda()));
     black_box((
         schedule.interval(),
         schedule.factor(),
@@ -1842,13 +1847,6 @@ fn recurrent_networks() {
 
 /// The int8 recurrent cells with every field, input and state opaque.
 fn int8_recurrent<C: int8::CellStorage, const IN: usize, const HID: usize>(cell_value: C) {
-    let rq = black_box(Requantizer {
-        multiplier: 1 << 30,
-        shift: 8,
-        zero_point: 0,
-        qmin: -128,
-        qmax: 127,
-    });
     let lut = black_box([1i8; 256]);
     let w_in = black_box([[[1i8; IN]; HID]; 4]);
     let w_rec = black_box([[[1i8; HID]; HID]; 4]);
@@ -2432,6 +2430,9 @@ fn int8_uncertainty<
     let abstained = gate.abstain(black_box(7));
     gate.set_threshold(black_box(u32::MAX));
     black_box((hist.counts(), small.counts(), q.estimate_q8()));
+    black_box((hist.total(), gate.threshold()));
+    hist.reset();
+    black_box(hist.counts());
     let masses = black_box([1u32; C]);
     let mut scratch = [[0u32; C]; 3];
     let zp = black_box(-128);
@@ -2612,6 +2613,8 @@ fn int8_tta() {
     };
     let mut calibrator = QTtaCalibrator::<4, 2, 7>::new();
     calibrator.observe(&conv, &x);
+    calibrator.reset();
+    calibrator.observe(&conv, &x);
     let mut tta = QTtaAdapter::<4, 2, 7>::new(&rqs, Some(&biases), &targets, black_box(7));
     tta.mean_q16 = black_box(tta.mean_q16);
     tta.observe(&conv, &x);
@@ -2751,6 +2754,8 @@ fn q_learning<V: Scalar>(raw: fn(i32) -> V) {
     black_box(q.set_random_action_decision_point(black_box(101)).is_ok());
     q.set_state(black_box(8));
     black_box((
+        q.environment(),
+        q.learning_rate(),
         q.q_value(black_box(2), black_box(5)),
         q.state(),
         q.q_values(),

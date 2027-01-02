@@ -517,6 +517,13 @@ mod tests {
         swapped[9] = 0x7F;
         swapped[10] = -128;
         assert!(read_requantizer(&swapped, 0).is_none());
+        for (multiplier, accepted) in [(-1i32, false), (0, true), (i32::MAX, true)] {
+            let mut m = p;
+            for (d, b) in m.iter_mut().zip(multiplier.to_le_bytes()) {
+                *d = b as i8;
+            }
+            assert_eq!(read_requantizer(&m, 0).is_some(), accepted, "{multiplier}");
+        }
         for (shift, accepted) in [(-32i32, false), (-31, true), (31, true), (32, false)] {
             let mut shifted = p;
             for (at, byte) in shift.to_le_bytes().into_iter().enumerate() {

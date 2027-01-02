@@ -352,7 +352,8 @@ default ones build on the crate's 1.85.)
 
 Anything else is refused with a `ValueError` naming the node, never skipped:
 other operators, uint8 tensors, weight zero points other than 0, a softmax
-over another axis than the last, a model with two inputs or outputs or with a
+over another axis than the last, a model with two inputs or outputs, with an
+input that has no fixed size (only the batch may be open) or with a
 layer whose output nothing reads, and a tensor requantized between two layers
 (a layer must read its input in the grid the layer that wrote it wrote it
 in). As tinymind (C++)'s code generator does, a dilated or grouped

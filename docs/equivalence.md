@@ -20,7 +20,7 @@ Every part of this crate that is ported from tinymind (C++) has to give the same
 | **Layers and networks** | Small programs run the C++ classes over many sizes, parameters and inputs, extreme ones included. The Rust types run the same cases, called *sweeps* here, and must give the same results. |
 | **Training** | For networks and fine-tuning heads, every weight is compared after every training step, usually as a hash. |
 | **Calibration** | The builders that turn real numbers into a layer's integer settings must give the same settings. |
-| **Importers** | The same model goes through the importer here and through tinymind (C++)'s. The two generated programs must give the same outputs. 600 random models do this too, which join the operators in ways that nobody wrote down. |
+| **Importers** | The same model goes through the importer here and through tinymind (C++)'s. The two generated programs must give the same outputs. 600 random models do this too, which join the operators in ways that nobody wrote down. About 435 of them are also compared with TensorFlow Lite's reference kernels or ONNX's reference evaluator, which share no code with either importer. |
 | **Fuzzing inputs** | The inputs that tinymind (C++)'s fuzzers have collected are replayed through both libraries. |
 
 [`tests/README.md`](https://github.com/danmcleran/tinymind-rs/blob/master/tests/README.md) lists every test suite and the cases it covers. [What is ported]({{ site.baseurl }}/ported) lists the source files.

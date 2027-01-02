@@ -54,6 +54,13 @@ def main():
         refused("ONNX, a blob without the arena", ONNX, CNN, "--weights-blob", message=": --weights-blob needs --arena")
         refused("ONNX, 16x8 of other layers", ONNX, LAYOUT, "--arena", "--activation-bits", "16",
                 message="--activation-bits 16 does not cover ")
+        import onnx
+        open_sizes = onnx.load(CNN)
+        for dim, name in zip(open_sizes.graph.input[0].type.tensor_type.shape.dim[2:], ("height", "width")):
+            dim.dim_param = name
+        open_model = os.path.join(tmp, "open.onnx")
+        onnx.save(open_sizes, open_model)
+        refused("ONNX, an input without fixed sizes", ONNX, open_model, message="height, width]; a module needs fixed sizes")
         refused("TFLite, a blob without the arena", TFLITE, DIGITS, "--no-arena", "--weights-blob",
                 message=": --weights-blob needs the arena (run it without --no-arena)")
         refused("TFLite, a stage of one layer", TFLITE, DIGITS, "--row-stream", "1",

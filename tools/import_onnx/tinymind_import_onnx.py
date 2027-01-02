@@ -4309,13 +4309,11 @@ class _ModuleWriter:
             readers = [layer for layer in self.layers if -1 in layer.sources]
             kinds = {layer.op_type for layer in readers}
             size = next((n for n in map(_codegen().input_size, readers) if n is not None), None)
-            if size is None:
-                # Also tinymind (C++)'s rule, whose generator has only the records.
-                raise ValueError("no layer that reads the model's input gives its size: start the model with a "
-                                 f"layer that has weights, a pool or a layout operator, not with {self.layers[0].op_type}")
             declared = _boundary_shape(self.input_dims)
+            if size is None and declared is None:
+                raise ValueError("no layer that reads the model's input gives its size, and neither does the model")
             # A model that flattens its input and only then reads it keeps a vector.
-            if (declared is not None and math.prod(declared[1:]) == size
+            if (declared is not None and size in (None, math.prod(declared[1:]))
                     and (not kinds <= set(_SIZED_READERS) or ("Dense" in kinds and len(kinds) > 1))):
                 self.shapes[-1] = declared
 
@@ -4404,8 +4402,10 @@ class _ModuleWriter:
                               f"{'s' if groups != 1 else ''} of {c // groups} channel"
                               f"{'s' if c // groups != 1 else ''}, "
                               f"{geometry}.")
-            self.decls.append(f"static {tag}_WEIGHTS: {_rust_type((f, kh, kw, c // groups))} = "
-                              f"{_rust_nested(layer.weight)};")
+            # The TFLite parser writes a depthwise one's filters with one axis too many
+            # when the input has one channel (tinymind (C++)'s array is flat).
+            weight = layer.weight.reshape(f, kh, kw, c // groups)
+            self.decls.append(f"static {tag}_WEIGHTS: {_rust_type(weight.shape)} = {_rust_nested(weight)};")
             ty, dims = "QConv2DGeneral", f"{c // groups}, {kh}, {kw}, {f}, {sh}, {sw}, {pads}, {dh}, {dw}, {groups}"
         elif layer.op_type == "Conv":
             # int16x8 has no separate pointwise type: there a 1x1 kernel is a
@@ -6143,23 +6143,27 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
 def onnx_boundary_dims(model_path: str) -> tuple:
     """The dimensions of an ONNX model's input and output as the module holds them
     (emit_rust_module's input_dims and output_dims): a 4-D NCHW tensor as NHWC, and
-    a dynamic dimension as 1, as the parser takes it. None for an output whose
-    dimensions the file leaves open."""
+    a dynamic batch as 1. None for an output whose dimensions the file leaves open;
+    a ValueError for such an input, whose sizes the parser would take as 1."""
     import onnx
 
     graph = onnx.load(model_path, load_external_data=False).graph
     constants = {i.name for i in graph.initializer}
 
-    def dims(value, dynamic):
-        d = [x.dim_value if x.HasField("dim_value") and x.dim_value > 0 else dynamic
-             for x in value.type.tensor_type.shape.dim]
+    def dims(value, required):
+        sizes = value.type.tensor_type.shape.dim
+        d = [x.dim_value if x.HasField("dim_value") and x.dim_value > 0 else None for x in sizes]
         if None in d[1:]:
+            if required:
+                written = ", ".join(str(n) if n else x.dim_param or "?" for n, x in zip(d, sizes))
+                raise ValueError(f"{value.name}: the model's input is [{written}]; a module needs fixed sizes, so "
+                                 "export the model with them (only the batch may be open)")
             return None
         d[:1] = [1 if x is None else x for x in d[:1]]
         return [d[0], d[2], d[3], d[1]] if len(d) == 4 else d
 
-    return (next((dims(v, 1) for v in graph.input if v.name not in constants), None),
-            dims(graph.output[0], None) if graph.output else None)
+    return (next((dims(v, True) for v in graph.input if v.name not in constants), None),
+            dims(graph.output[0], False) if graph.output else None)
 
 
 def import_onnx_model(model_path: str, output_path: str, name: str,
@@ -6180,9 +6184,9 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
     Returns the parsed layers."""
     if reconstruction:
         check_reconstruction_order(model_path)
+    input_dims, output_dims = onnx_boundary_dims(model_path)
     layers = parse_onnx_model(model_path)
     check_graph(model_path, layers)
-    input_dims, output_dims = onnx_boundary_dims(model_path)
     emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
                      activation_bits=activation_bits, arena=arena, palette_bits=palette_bits,
                      palette_per_channel=palette_per_channel, weights_blob=weights_blob,
