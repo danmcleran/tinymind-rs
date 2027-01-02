@@ -19,6 +19,11 @@ use crate::lut::{
 use crate::qformat::{Q8_8, Q16_16, QValue, QValueRoundUp, Saturating, Scalar};
 
 /// A neuron activation function and its derivative.
+#[diagnostic::on_unimplemented(
+    message = "the activation `{Self}` is not available for values of type `{V}`",
+    note = "`Tanh` and `Sigmoid` take `Q16_16`, `Q8_8`, and, with this crate's feature `std` or `libm`, `f32` and `f64`",
+    note = "for the features: `cargo add tinymind --features std`, or `libm` on a `no_std` target"
+)]
 pub trait Activation<V> {
     /// The activation of the weighted input sum `x`.
     fn activate(x: V) -> V;

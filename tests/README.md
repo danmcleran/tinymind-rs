@@ -115,6 +115,11 @@ Each suite runs an example and compares what it writes, stdout included, with th
   setting that is as poor in both libraries, as `RmsProp`'s default epsilon was until
   0.9.0.
 
+- `tests/numeric_gradients.rs` (feature `std`) compares what a training step changes with the
+  slope of the error, measured by moving each weight a little: a network of three layers,
+  and the LSTM, GRU and Elman networks, in `f64`. It needs no other implementation, so it
+  would show a mistake that tinymind (C++) shares.
+
 - `tests/float_mlp.rs` (feature `std`) trains `f32` and `f64` networks beside
   tinymind (C++)'s `NeuralNetwork` instantiated with `float` and `double` (its
   floating-point activations and transfer-function bundle), in nine
@@ -133,7 +138,8 @@ Each suite runs an example and compares what it writes, stdout included, with th
 
 - `tests/wide_arithmetic_sweep.rs` checks what the networks and optimizers compute with:
   exact sums of up to 40 products, products of two and of three values, the momentum step,
-  and the steps of Adam, RMSprop, weight decay and Q-learning. It runs them over the whole
+  and the products and blends that the steps of Adam, RMSprop, weight decay and Q-learning
+  are made of. It runs them over the whole
   range of 13 formats, against the C++ and against exact `i128` arithmetic.
 - `tests/output_error_sweep.rs` trains the MLP, a network with two hidden
   layers and the Elman, GRU and LSTM networks on targets anywhere in the

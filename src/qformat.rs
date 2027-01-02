@@ -721,8 +721,7 @@ macro_rules! impl_qvalue {
                 Self(0).step_limited(self, rhs)
             }
 
-            /// `Scalar::momentum_step` (C++ `MomentumStep`). Never inlined: every
-            /// weight of every layer is updated by it.
+            /// `Scalar::momentum_step` (C++ `MomentumStep`).
             #[inline(always)]
             fn step_with_momentum(
                 (rate, momentum, acceleration): (Self, Self, Self),

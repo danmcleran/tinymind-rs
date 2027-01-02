@@ -106,8 +106,9 @@ let [y] = net.feed_forward(&[Q16_16::from_int(1), Q16_16::from_int(0)]);
 assert!(y.to_f64() > 0.9);
 ```
 
-`f32` and `f64` work in place of `Q16_16`. The [API reference](https://docs.rs/tinymind)
-starts with a table of what to use for what.
+`f32` and `f64` work too, with the `std` or `libm` feature, which `Tanh` and `Sigmoid` need
+for them. Their values are ordinary numbers: `net.feed_forward(&[1.0, 0.0])`. The
+[API reference](https://docs.rs/tinymind) starts with a table of what to use for what.
 
 ### Start on a board
 

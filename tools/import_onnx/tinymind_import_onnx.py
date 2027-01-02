@@ -4154,6 +4154,10 @@ class _ModuleWriter:
         """The widths, and which options exclude each other."""
         if self.source not in ("onnx", "tflite"):
             raise ValueError(f"source must be onnx or tflite, not {self.source!r}")
+        # In Python True is the number 1, so fomo=True would quietly mean one detection.
+        for option in ("fomo", "palette_bits", "overlap_band_rows", "activation_bits"):
+            if isinstance(getattr(self, option), bool):
+                raise ValueError(f"{option}= is a number, not True or False")
 
         if self.activation_bits not in (8, 16):
             raise ValueError(f"activation_bits must be 8 or 16, not {self.activation_bits}")
@@ -5990,6 +5994,12 @@ class _ModuleWriter:
 
     def save(self, lines):
         """Write the file and format it."""
+        # A 16x8 model of reshapes, slices and the like uses nothing of the module.
+        glob = "use tinymind::int16x8::*;"
+        if glob in lines and not any(re.search(r"\b(acc32|Q[A-Z]\w+|Requantizer(32)?|InputRescale|Tensor|LUT_SIZE|apply_lut|"
+                                               r"sigmoid_int16|tanh_int16)\b", line.split("//")[0])
+                                     for line in lines if line != glob):
+            lines = [line for line in lines if line != glob]
         with open(self.path, "w") as f:
             f.write("\n".join(lines) + "\n")
         rustfmt = shutil.which("rustfmt")

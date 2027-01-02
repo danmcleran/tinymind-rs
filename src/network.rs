@@ -850,7 +850,8 @@ impl<L: InferenceLayers> InferenceNetwork<L> {
 }
 
 /// The first index of the largest value (later equal values lose, as in C++
-/// `getPredictedClass`); 0 for an empty slice. A NaN never wins a comparison.
+/// `getPredictedClass`); 0 for an empty slice. Comparisons with a NaN are false, so a later
+/// NaN is never taken and a first one always is.
 pub(crate) fn argmax<V: PartialOrd>(values: &[V]) -> usize {
     let mut best = 0;
     for (o, v) in values.iter().enumerate().skip(1) {

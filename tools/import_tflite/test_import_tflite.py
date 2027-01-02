@@ -1938,6 +1938,34 @@ def elu_checks() -> int:
     return bad
 
 
+def option_checks(tmp: str) -> int:
+    """Options that are numbers refuse True, which Python takes as 1; and a 16x8 module
+    imports `tinymind::int16x8` only when it uses it (rustc warns otherwise)."""
+    bad = 0
+    path, rs = os.path.join(tmp, "options.tflite"), os.path.join(tmp, "options.rs")
+    for sixteen, build, options, want in (
+            (False, lambda g: g.dense(g.input, 4), dict(fomo=True), "fomo= is a number"),
+            (False, lambda g: g.dense(g.input, 4), dict(palette_bits=True), "palette_bits= is a number"),
+            (False, lambda g: g.dense(g.input, 4), dict(overlap="all", overlap_band_rows=True),
+             "overlap_band_rows= is a number"),
+            (True, lambda g: g.relu(g.input), {}, "without the import"),
+            (True, lambda g: g.dense(g.input, 4), {}, "with the import")):
+        g = tb.Graph(43, (1, 16), 0.0002 if sixteen else 0.02, 0, sixteen=sixteen)
+        with open(path, "wb") as f:
+            f.write(g.build(build(g)))
+        try:
+            tt.import_tflite_model(path, rs, "options", **options)
+            with open(rs) as f:
+                got = "with the import" if "use tinymind::int16x8::*;" in f.read() else "without the import"
+        except ValueError as e:
+            got = str(e)
+        if not got.startswith(want):
+            bad += 1
+            print(f"options: {options or ('16x8 module',)}: {got}, not {want}")
+    print(f"options that are numbers, and the 16x8 import: {'as they should be' if not bad else f'{bad} WRONG'}")
+    return bad
+
+
 def _parse(text: str) -> dict:
     """Sections: a line with a name, then one line of integers per input."""
     out, name = {}, None
@@ -2157,6 +2185,7 @@ def main():
         bad += row_stream_refusals(tmp)
         bad += wide_mean_checks(tmp)
         bad += weighted_sum_checks()
+        bad += option_checks(tmp)
         bad += elu_checks()
         bad += rounding_checks(tmp)
         # A 16x8 softmax must take TFLite Micro's tables, as the C++ does: the

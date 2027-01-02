@@ -223,6 +223,89 @@ def rounding_matches(tmp, target, cxx_inc):
         assert got == [3, 32767, -32768], "%s: %s" % (tool.__name__, got)
 
 
+def library_predictions(tmp):
+    """Each module's output against the library's own predict(), which the C++ importer shares no
+    code with: objectives that apply a function to the sum of the trees, early stopping, several
+    trees per round and class, and models that have to be refused. Returns the failures."""
+    import contextlib
+    import io
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(300, 4))
+    s = X @ np.array([1.0, 0.5, -0.5, 0.2])
+    positive, share, binary, three = np.exp(s / 2), 1 / (1 + np.exp(-s)), (s > 0).astype(int), np.digitize(s, [-0.5, 0.5])
+    category = X.copy()
+    category[:, 0] = rng.integers(0, 6, len(X))
+    later = [(X, -s)]   # a set to stop on that gets worse from the first rounds on
+    failures, cases = 0, []
+    try:
+        import xgboost as xgb
+    except ImportError:
+        xgb = None
+    else:
+        kw = dict(n_estimators=8, max_depth=3, random_state=0, n_jobs=1)
+        for objective, y, link in (("count:poisson", np.round(positive), "exp"), ("reg:gamma", positive, "exp"),
+                                   ("reg:tweedie", positive, "exp"), ("reg:logistic", share, "sigmoid"),
+                                   ("reg:absoluteerror", s, "identity")):
+            cases.append(("XGBRegressor " + objective, xgb.XGBRegressor(objective=objective, **kw), y, link, {}))
+        cases += [
+            ("XGBRegressor early stopping", xgb.XGBRegressor(early_stopping_rounds=5, **{**kw, "n_estimators": 60}), s,
+             "identity", dict(eval_set=later, verbose=False)),
+            ("XGBClassifier parallel trees", xgb.XGBClassifier(num_parallel_tree=3, **kw), three, "identity", {}),
+            ("XGBRFClassifier", xgb.XGBRFClassifier(n_estimators=5, max_depth=3, random_state=0), three, "identity", {}),
+            ("XGBClassifier binary:logitraw", xgb.XGBClassifier(objective="binary:logitraw", **kw), binary,
+             "refused: XGBClassifier: predict() does not give", {}),
+            ("XGBRegressor dart", xgb.XGBRegressor(booster="dart", rate_drop=0.5, **kw), s, "refused: only XGBoost gbtree", {}),
+            ("XGBRegressor categorical", xgb.XGBRegressor(enable_categorical=True, feature_types=["c", "q", "q", "q"],
+                                                          tree_method="hist", **kw), s, "refused: XGBoost categorical", {}),
+            ("Booster count:poisson", lambda: xgb.train({"objective": "count:poisson"},
+                                                        xgb.DMatrix(X, np.round(positive)), 8), None, "exp", {})]
+    try:
+        import lightgbm as lgb
+    except ImportError:
+        lgb = None
+    else:
+        kw = dict(n_estimators=8, num_leaves=8, random_state=0, n_jobs=1, verbose=-1)
+        cases += [
+            ("LGBMRegressor poisson", lgb.LGBMRegressor(objective="poisson", **kw), np.round(positive), "exp", {}),
+            ("LGBMRegressor cross_entropy", lgb.LGBMRegressor(objective="cross_entropy", **kw), share, "sigmoid", {}),
+            ("LGBMRegressor reg_sqrt", lgb.LGBMRegressor(reg_sqrt=True, **kw), s, "signed square", {}),
+            ("LGBMRegressor early stopping", lgb.LGBMRegressor(**{**kw, "n_estimators": 60}), s, "identity",
+             dict(eval_set=later, callbacks=[lgb.early_stopping(3, verbose=False)])),
+            ("LGBMRegressor cross_entropy_lambda", lgb.LGBMRegressor(objective="cross_entropy_lambda", **kw), share,
+             "refused: LGBMRegressor: predict() is not", {}),
+            ("LGBMRegressor zero_as_missing", lgb.LGBMRegressor(zero_as_missing=True, **kw), s,
+             "refused: LightGBM zero_as_missing", {})]
+    for name, model, y, expected, fit in cases:
+        x = category if name.endswith("categorical") else X
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), np.errstate(all="ignore"):
+                if callable(model) and y is None:
+                    model = model()
+                    predict = lambda v: model.predict(xgb.DMatrix(v))
+                else:
+                    model.fit(x, y, **fit)
+                    predict = model.predict
+                export = RS.export_trees(model, x, os.path.join(tmp, "library.rs"), "library",
+                                         quant=RS.FeatureQuant.from_data(x, "int16"))
+            got = export.link
+            ours, theirs = export.predict(x), np.asarray(predict(x), dtype=np.float64)
+            # An int16 grid moves a sample over a split now and then; most are exact.
+            exact = np.mean(np.abs(ours - theirs) <= 1e-4 * np.maximum(1.0, np.abs(theirs)))
+            if exact < 0.97:
+                got = "%s, but %.0f%% of the outputs differ from predict()" % (got, 100 * (1 - exact))
+            elif got != "identity" and RS._prediction(got) not in open(export.path).read():
+                got += ", which the module does not say"
+        except ValueError as e:
+            got = "refused: %s" % e
+        ok = got.startswith(expected) if expected.startswith("refused") else got == expected
+        failures += not ok
+        print("predict()  %-40s %s" % (name, expected if ok else "WRONG: %s, not %s" % (got, expected)))
+    if cases:
+        print("predict()  %d models, %d wrong" % (len(cases), failures))
+    return failures
+
+
 def main():
     failures = 0
     cases = 0
@@ -277,8 +360,9 @@ def main():
         except Exception as e:
             failures += 1
             print("rounding of the feature quantizers               DIFFERENT: %s" % e)
+        wrong = library_predictions(tmp)
     print("%d models identical, %d different" % (cases, failures))
-    return 1 if failures else 0
+    return 1 if failures or wrong else 0
 
 
 if __name__ == "__main__":

@@ -75,8 +75,19 @@ path-length units (score_samples < offset_  <=>  sum < -T c(max_samples)
 log2(-offset_)). ExportedModel.score_samples gives scikit-learn's score from
 the integer sum.
 
+For a regressor the module gives the sum of the trees. Some objectives apply a
+function to that sum (exp for count:poisson, reg:gamma and reg:tweedie, the
+sigmoid for reg:logistic, a signed square for LightGBM's reg_sqrt). The
+importer finds it by comparing with the model's predict(), and the module's
+documentation and the printed note say it. A model whose predict() is another
+function of the sum is refused. After early stopping the module has the trees
+that predict() uses, those up to the best round.
+
 Not supported: missing values (NaN), categorical splits, multi-output trees,
-XGBoost dart / gblinear, LightGBM linear trees and rf mode.
+XGBoost dart / gblinear, LightGBM linear trees and rf mode. A model that was
+trained on data with missing values can be exported, but its module has no
+notion of them: quantize_features takes a NaN as 0, where the original model
+sends it down a branch that it learned. Fill such values in first.
 
 Typical use:
 
@@ -413,6 +424,10 @@ def _xgb_trees(booster) -> List[_FTree]:
     import json
     cfg = json.loads(booster.save_config())
     name = cfg["learner"]["gradient_booster"]["name"]
+    # XGBoost from 3.4 on calls a dart booster gbtree too; one that dropped trees has their weights.
+    saved = json.loads(booster.save_raw("json"))["learner"]["gradient_booster"]
+    if any(w != 1.0 for w in saved.get("model", {}).get("weight_drop", [])):
+        name = "dart"
     if name != "gbtree":
         raise ValueError("only XGBoost gbtree boosters are supported (got %s)" % name)
     names = booster.feature_names
@@ -428,7 +443,8 @@ def _xgb_trees(booster) -> List[_FTree]:
             if "leaf" in d:
                 nodes[idx] = _FNode(value=float(d["leaf"]))
                 return idx
-            if "split_condition" not in d or "categories" in d:
+            # A categorical split has a list of categories there.
+            if not isinstance(d.get("split_condition"), (int, float)) or "categories" in d:
                 raise ValueError("XGBoost categorical splits are not supported")
             split = d["split"]
             f = index[split] if index is not None else int(split.lstrip("f"))
@@ -458,6 +474,8 @@ def _lgb_trees(dump) -> List[_FTree]:
                 return idx
             if d.get("decision_type", "<=") != "<=":
                 raise ValueError("LightGBM categorical splits are not supported")
+            if d.get("missing_type") == "Zero":
+                raise ValueError("LightGBM zero_as_missing is not supported")
             left = walk(d["left_child"])
             right = walk(d["right_child"])
             nodes[idx] = _FNode(int(d["split_feature"]), float(d["threshold"]), False, left, right)
@@ -482,20 +500,42 @@ class _Plan:
     raw_fn: object = None           # X -> raw output (n,) or (n, K), for the base measurement
     classes: Optional[np.ndarray] = None
     original: object = None         # X -> the original model's class index or value
+    link: str = "identity"          # regression: the _LINKS entry that turns the raw value into the prediction
     anomaly_threshold: Optional[float] = None  # IsolationForest: outlier when the path sum is below it
     average_path: float = 0.0       # IsolationForest: c(max_samples)
 
 
+# What an objective applies to the summed trees to get its prediction: the function, and the
+# same in Rust for the module's documentation, with `raw / OUTPUT_SCALE` in place of {}.
+_LINKS = {
+    "identity": (lambda v: v, "{}"),
+    "exp": (np.exp, "({}).exp()"),
+    "sigmoid": (lambda v: 1.0 / (1.0 + np.exp(-v)), "1.0 / (1.0 + (-{}).exp())"),
+    "signed square": (lambda v: np.sign(v) * v * v, "({0}) * ({0}).abs()"),
+}
+
+
+def _find_link(raw, predicted, what: str) -> str:
+    """The link that turns a regressor's raw values into the library's own predictions. It is
+    measured and not looked up by the objective's name, so that an objective nobody thought of
+    is refused here instead of exported with the wrong meaning."""
+    raw, predicted = (np.asarray(v, dtype=np.float64).reshape(-1) for v in (raw, predicted))
+    with np.errstate(over="ignore"):
+        for name, (link, _) in _LINKS.items():
+            value = link(raw)
+            if np.all(np.abs(value - predicted) <= 1e-5 * np.maximum(1.0, np.abs(predicted))):
+                return name
+    raise ValueError("%s: predict() is not a known function of the sum of the trees (known: %s)"
+                     % (what, ", ".join(_LINKS)))
+
+
 def _from_raw(raw_fn, task):
-    """The library's own prediction, from its raw score: what predict() returns
-    for the scikit-learn wrappers, and what a bare Booster's score means."""
+    """A bare Booster's class index, from its raw score."""
     def f(X):
         raw = np.asarray(raw_fn(X), dtype=np.float64)
         if task == "multiclass":
             return np.argmax(raw.reshape(raw.shape[0], -1), axis=1)
-        if task == "binary":
-            return (raw.reshape(-1) > 0).astype(np.int64)
-        return raw.reshape(-1)
+        return (raw.reshape(-1) > 0).astype(np.int64)
     return f
 
 
@@ -563,16 +603,31 @@ def _plan(model, voting: str) -> _Plan:
             raise ValueError("multi-target XGBoost models are not supported")
         K = max(1, int(lmp.get("num_class", "0")))
         obj = cfg["learner"]["objective"]["name"]
+        # After early stopping, a wrapper's predict() uses the trees up to the best round. A
+        # bare Booster's uses all of them.
+        try:
+            best = model.best_iteration if booster is not model else None
+        except AttributeError:
+            best = None
+        if best is not None:
+            booster = booster[:int(best) + 1]
         trees = _xgb_trees(booster)
-        cls = [i % K for i in range(len(trees))]
+        # Each round has num_parallel_tree trees of class 0, then those of class 1, and so on.
+        parallel = int(cfg["learner"]["gradient_booster"]["gbtree_model_param"].get("num_parallel_tree", "1"))
+        cls = [(i // parallel) % K for i in range(len(trees))]
         raw = lambda X: booster.predict(xgb.DMatrix(np.asarray(X, dtype=np.float32)), output_margin=True)
         classes = getattr(model, "classes_", None)
         if K > 1:
             return _Plan("additive", "multiclass", trees, cls, K, raw_fn=raw, classes=classes,
-                         original=_from_raw(raw, "multiclass"))
-        task = "binary" if obj.startswith("binary:") else "regression"
-        return _Plan("additive", task, trees, cls, 1, raw_fn=raw, classes=classes,
-                     original=_from_raw(raw, task))
+                         original=None if classes is not None else _from_raw(raw, "multiclass"))
+        if obj.startswith("binary:"):
+            return _Plan("additive", "binary", trees, cls, 1, raw_fn=raw, classes=classes,
+                         original=None if classes is not None else _from_raw(raw, "binary"))
+        if booster is model:
+            predict = lambda X: booster.predict(xgb.DMatrix(np.asarray(X, dtype=np.float32)))
+        else:
+            predict = model.predict
+        return _Plan("additive", "regression", trees, cls, 1, raw_fn=raw, original=predict)
 
     if mod.startswith("lightgbm"):
         booster = model.booster_ if hasattr(model, "booster_") else model
@@ -587,10 +642,11 @@ def _plan(model, voting: str) -> _Plan:
         obj = str(dump.get("objective", ""))
         if K > 1:
             return _Plan("additive", "multiclass", trees, cls, K, raw_fn=raw, classes=classes,
-                         original=_from_raw(raw, "multiclass"))
-        task = "binary" if obj.startswith(("binary", "cross_entropy")) else "regression"
-        return _Plan("additive", task, trees, cls, 1, raw_fn=raw, classes=classes,
-                     original=_from_raw(raw, task))
+                         original=None if classes is not None else _from_raw(raw, "multiclass"))
+        if obj.startswith("binary") or (obj.startswith("cross_entropy") and classes is not None):
+            return _Plan("additive", "binary", trees, cls, 1, raw_fn=raw, classes=classes,
+                         original=None if classes is not None else _from_raw(raw, "binary"))
+        return _Plan("additive", "regression", trees, cls, 1, raw_fn=raw, original=model.predict)
 
     raise ValueError("unsupported model type: %s.%s" % (mod, name))
 
@@ -616,6 +672,7 @@ class ExportedModel:
     report: str = ""
     anomaly_threshold: Optional[int] = None  # IsolationForest: outlier when raw < this
     average_path: float = 0.0
+    link: str = "identity"                   # regression: the _LINKS entry that gives the prediction
 
     def predict_raw(self, X) -> np.ndarray:
         """Integer outputs of the exported model: class votes (vote models) or
@@ -633,10 +690,10 @@ class ExportedModel:
         return out
 
     def predict(self, X) -> np.ndarray:
-        """Class index (classifiers) or float value (regressors), as the header computes it."""
+        """Class index, as the module computes it, or a regressor's prediction, from its raw value."""
         raw = self.predict_raw(X)
         if self.task == "regression":
-            return raw[:, 0] / self.output_scale
+            return _LINKS[self.link][0](raw[:, 0] / self.output_scale)
         if self.task == "anomaly":
             return (raw[:, 0] < self.anomaly_threshold).astype(np.int64)
         if self.task == "binary":
@@ -748,6 +805,15 @@ def export_trees(model, X_calib, output_path: str, name: str,
         if len(t) > 32767:
             raise ValueError("a tree has more than 32767 nodes; QTreeNode indices are int16")
 
+    if plan.task == "regression":
+        plan.link = _find_link(raw / plan.output_divisor, (plan.original or model.predict)(X), type(model).__name__)
+    elif plan.original is None and plan.kind == "additive":
+        # The library's own classes, but where two scores are all but equal.
+        ordered = np.sort(np.concatenate([raw, np.zeros_like(raw)], axis=1) if K == 1 else raw, axis=1)
+        clear = ordered[:, -1] - ordered[:, -2] > tol
+        ours = (raw[:, 0] > 0).astype(int) if K == 1 else np.argmax(raw, axis=1)
+        if np.any(np.asarray(model.predict(X))[clear] != np.asarray(plan.classes)[ours][clear]):
+            raise ValueError("%s: predict() does not give the class of the largest sum of trees" % type(model).__name__)
     if plan.original is not None:
         original = plan.original
     elif plan.task == "regression":
@@ -759,7 +825,7 @@ def export_trees(model, X_calib, output_path: str, name: str,
         original = lambda Xs: np.asarray(model.predict(Xs)).astype(np.int64)
 
     exported = ExportedModel(output_path, name, quant, plan.kind, plan.task, K, qtrees,
-                             plan.tree_class, base, output_scale, original)
+                             plan.tree_class, base, output_scale, original, link=plan.link)
     if plan.task == "anomaly":
         # Outlier when E < E_thr, i.e. raw < E_thr * scale; raw is an integer.
         exported.anomaly_threshold = int(math.ceil(plan.anomaly_threshold * output_scale))
@@ -770,6 +836,9 @@ def export_trees(model, X_calib, output_path: str, name: str,
 
     nodes = sum(len(t) for t in qtrees)
     agree = exported.agreement(X)
+    if plan.link != "identity":
+        print("note: the module of %r gives the raw value. The model's prediction is `%s`."
+              % (name, _prediction(plan.link)))
     what = ("max abs error %.6g" % agree) if plan.task == "regression" else ("%.2f%% agreement" % (100 * agree))
     exported.report = ("%s -> %s: %d trees, %d nodes (%d decision), %s %s inputs, %s with the original "
                        "on the %d calibration samples"
@@ -784,6 +853,11 @@ def export_trees(model, X_calib, output_path: str, name: str,
 # ----------------------------------------------------------------------------
 # Rust rendering (this port; tinymind renders a C++ header here)
 # ----------------------------------------------------------------------------
+
+def _prediction(link: str) -> str:
+    """The Rust expression of a regressor's prediction."""
+    return _LINKS[link][1].format("raw / OUTPUT_SCALE")
+
 
 def _f32_literal(v) -> str:
     """The shortest decimal that reads back as the same float32."""
@@ -974,7 +1048,7 @@ def _render(m: ExportedModel, model_name: str, classes) -> str:
     if vote:
         what = "a vote: each tree names a class, and `forward` counts the votes"
     elif m.task == "regression":
-        what = "an int32 sum; `raw / OUTPUT_SCALE` is the model's prediction"
+        what = "an int32 sum; `%s` is the model's prediction" % _prediction(m.link)
     elif m.task == "anomaly":
         what = ("an int32 sum, the forest's total path length times `OUTPUT_SCALE`; "
                 "`predict` is 1 for an outlier")
@@ -1147,7 +1221,8 @@ pub fn forward_inline(x: &[InputType; NUM_FEATURES]) -> [i32; NUM_OUTPUTS] {
               "    usize::from(forward%s(x)[0] < ANOMALY_THRESHOLD)\n}\n\n" % (suffix, suffix))
     if not vote:
         w("/// `raw / OUTPUT_SCALE` is the model's %s.\npub const OUTPUT_SCALE: f64 = %r;\n"
-          % ({"regression": "prediction",
+          % ({"regression": "prediction" if m.link == "identity" else
+                            "raw value, and `%s` its prediction" % _prediction(m.link),
               "anomaly": "summed path length; scikit-learn's `score_samples` is\n/// "
                          "`-2^(-(raw / OUTPUT_SCALE) / (NUM_TREES * AVERAGE_PATH_LENGTH))`"}
              .get(m.task, "raw score (log-odds or margin)"), m.output_scale))
