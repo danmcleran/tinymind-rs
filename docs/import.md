@@ -205,10 +205,11 @@ Its `forward` runs a whole sequence. To take samples as they arrive, step the ce
 | Layers with weights | `Linear`; `Conv2d` with stride and zero padding, ordinary or depthwise; `BatchNorm2d` directly after a convolution, which is folded into it |
 | Sequences | `LSTM` as the first layer: one layer, one direction |
 | Pooling | `MaxPool2d`, `AvgPool2d` (both without padding), `AdaptiveAvgPool2d(1)` |
-| Activations | `ReLU` after a layer with weights, `ELU`, `Sigmoid`, `Tanh`; `Softmax` over a vector |
+| Activations | `ReLU` and `ELU`; `Sigmoid`, `Tanh` and `Softmax` over a vector |
 | Shape | `Flatten` |
+| Left out, since they do nothing in a trained model | `Dropout`, `Identity` |
 
-**What it refuses.** Everything else, with an error that names the layer. That includes branches, such as residual connections, and dilated or otherwise grouped convolutions. Export such a model to ONNX instead. It also refuses a sum that could overflow and a bias that does not fit 32 bits.
+**What it refuses.** Everything else, with an error that names the layer. That includes branches, such as residual connections, and dilated or otherwise grouped convolutions, and options that the crate's layers do not have, such as `AvgPool2d`'s `divisor_override`. Export such a model to ONNX instead. It also refuses a sum that could overflow and a bias that does not fit 32 bits.
 
 `nn.GRU` is refused because PyTorch applies the reset gate after the recurrent product and this crate's `QGruCell` before it. The trained weights would compute something else.
 

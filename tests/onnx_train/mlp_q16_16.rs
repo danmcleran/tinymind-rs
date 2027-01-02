@@ -148,8 +148,8 @@ static FC2_WEIGHTS: [[i8; 9]; 5] = [
 static FC2_BIASES: [i32; 5] = [-5635, -2399, 4029, -15905, 8076];
 fn fc2_layer(params: &Trainable) -> QDense<'_, 9, 5> {
     QDense {
-        weights: &params.fc2_weights,
-        biases: Some(&params.fc2_biases),
+        weights: &params.f_gemm_weights,
+        biases: Some(&params.f_gemm_biases),
         input_zero_point: -2,
         requantizer: Requantizer {
             multiplier: 1905613711,
@@ -207,25 +207,25 @@ pub const TRAINABLE_BYTES: usize = 65;
 /// takes one SGD step on them. [`Trainable::new`] gives the shipped values.
 #[derive(Clone, Debug)]
 pub struct Trainable {
-    /// `fc2_biases`.
-    pub fc2_biases: [i32; 5],
-    /// `fc2_weights`.
-    pub fc2_weights: [[i8; 9]; 5],
+    /// `f_gemm_biases`.
+    pub f_gemm_biases: [i32; 5],
+    /// `f_gemm_weights`.
+    pub f_gemm_weights: [[i8; 9]; 5],
 }
 
 impl Trainable {
     /// The shipped values (`const`, so a `static` can hold them).
     pub const fn new() -> Self {
         Trainable {
-            fc2_biases: FC2_BIASES,
-            fc2_weights: FC2_WEIGHTS,
+            f_gemm_biases: FC2_BIASES,
+            f_gemm_weights: FC2_WEIGHTS,
         }
     }
 
     /// Restore the shipped values in place (tinymind (C++)'s `initTrainable`).
     pub fn reset(&mut self) {
-        self.fc2_biases = FC2_BIASES;
-        self.fc2_weights = FC2_WEIGHTS;
+        self.f_gemm_biases = FC2_BIASES;
+        self.f_gemm_weights = FC2_WEIGHTS;
     }
 }
 
@@ -395,13 +395,13 @@ pub fn backward(
     // [2] Dense f_Gemm <- Tanh
     mask_clamped_deltas(&arena[12..17], -128, 127, &mut deltas[0..5]);
     <QDense<'static, 9, 5>>::update_biases(
-        &mut params.fc2_biases,
+        &mut params.f_gemm_biases,
         &FC2_TRAIN_SCALES,
         view1::<_, 5>(&deltas[0..5]),
         learning_rate,
     );
     <QDense<'static, 9, 5>>::update_weights(
-        &mut params.fc2_weights,
+        &mut params.f_gemm_weights,
         view1::<_, 9>(&arena[0..9]),
         -2,
         &FC2_TRAIN_SCALES,

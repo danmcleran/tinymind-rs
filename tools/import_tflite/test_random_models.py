@@ -73,39 +73,26 @@ KNOWN_CPP_REFUSALS = [TOO_FINE, "no layer that reads the model's input gives its
 # What four in five models start with: the other operators do not say how large their input is, so
 # tinymind (C++)'s importers refuse them there and only the reference checks the module.
 SIZED = {"conv", "conv2", "conv3", "depthwise", "depthwise2", "transposed", "dense", "pool", "pool2", "resize",
-         "pad", "slice", "split", "transpose", "reduce_max", "max", "average"}
+         "pad", "slice", "split", "transpose", "reduce_max", "max", "average", "mean"}
 
 # TensorFlow Lite's reference kernels round these layers' products once: FULLY_CONNECTED and
 # LEAKY_RELU. The default build rounds twice, so a value can be one step away after such a layer, and a
-# later layer can multiply that. Every other model has to give the reference's outputs.
+# later layer can multiply that. PRELU is here too: TensorFlow Lite divides its two scales in float and
+# TensorFlow Lite Micro, which the importers follow, in double, which goes the other way at a tie. Every
+# other model has to give the reference's outputs.
 ROUNDED_ONCE_STEPS = 4
 
 # From this input scale on, the int8 LOGISTIC and TANH of TensorFlow Lite Micro, which the importers
 # follow, saturate for every input but the smallest; the reference kernels do not.
 STEEP = 4.0
 
-# Seeds among the default ones whose larger difference was looked into and is no fault. A new one needs
-# the same: print the layers of --keep's model and find the first value that differs.
+# Seeds among the default ones whose larger difference was looked into and is no fault: that many steps,
+# and why. A new one needs the same: print the layers of --keep's model and find the first value that
+# differs.
 EXPLAINED = {
-    18: "a GELU value of 101.49999 rounds up here and down there, and a SUB multiplies the step by 34",
-    211: "one step after FULLY_CONNECTED, whose grid of 0.33 is that wide in the softmax",
-    560: "a value of 72.50000 that the integers round up and the evaluator rounds to even",
+    18: (25, "a GELU value of 101.49999 rounds up here and down there, and a SUB multiplies the step"),
+    560: (1, "a value of 72.50000 that the integers round up and the evaluator rounds to even"),
 }
-
-# What four in five models start with: the other operators do not say how large their input is, so
-# tinymind (C++)'s importers refuse them there and only the reference checks the module.
-SIZED = {"conv", "conv2", "conv3", "depthwise", "depthwise2", "transposed", "dense", "pool", "pool2", "resize",
-         "pad", "slice", "split", "transpose", "reduce_max", "max", "average"}
-
-# TensorFlow Lite's reference kernels round these layers' products once: FULLY_CONNECTED and
-# LEAKY_RELU. The default build rounds twice, so a value can be one step away after such a layer, and a
-# later layer can multiply that. Every other model has to give the reference's outputs.
-ROUNDED_ONCE_STEPS = 4
-
-# The share of the ONNX models that may differ by as many steps: the evaluator computes in 32-bit
-# floats, so a value at a tie between two integers can go the other way (51.49999 for 51.5). Measured
-# 1 in 400.
-NEAR_TIES = 0.01
 
 SAMPLES = 6
 PARTS = 4   # programs each side is built as, at the same time
@@ -206,6 +193,15 @@ def random_tflite(seed: int):
         h, w, _ = dims(x)[1:]
         return None if max(h, w) > 12 else g.resize(x, 2 * h, w, bilinear=bool(rng.random() < 0.5))
 
+    def mean(x):
+        return g.mean(x, keep_dims=bool(rng.random() < 0.5))
+
+    def excite(x):
+        """A map and its mean over height and width, as squeeze-and-excitation has them."""
+        operands = [x, g.mean(x, keep_dims=True)]
+        op = (g.mul, g.add, g.sub)[below(3)]
+        return op(*(operands if rng.random() < 0.5 else operands[::-1]))
+
     def constant(x):
         c = g.constant(rng.uniform(-1, 1, (dims(x)[-1],)))
         return (g.add if rng.random() < 0.5 else g.mul)(x, c)
@@ -224,7 +220,7 @@ def random_tflite(seed: int):
         "concat": lambda x: two(x, g.concat, same_grid=True),
         "prelu": lambda x: g.prelu(x, (1, 1, dims(x)[3])),
         "transpose": lambda x: g.transpose(x, (0, 2, 1, 3)),
-        "reduce_max": lambda x: g.reduce_max(x, (1 + below(2),), keep_dims=True),
+        "reduce_max": lambda x: g.reduce_max(x, (1 + below(2),), keep_dims=True), "mean": mean, "excite": excite,
     }
     on_vectors = {"dense": lambda x: g.dense(x, int(rng.integers(4, 20)))}
     for step in range(int(rng.integers(2, 9))):
@@ -364,6 +360,17 @@ def random_onnx(seed: int):
         y = m.op(kind, [x], kernel_shape=[2, 2], strides=[2, 2])
         return m.quantized(y, m.grid[x] if kind == "MaxPool" else m.new_grid(0.03), (n, c, h // 2, w // 2))
 
+    def mean(x):
+        n, c, _, _ = m.shape[x]
+        return m.quantized(m.op("GlobalAveragePool", [x]), m.new_grid(0.02), (n, c, 1, 1))
+
+    def excite(x):
+        """A map and its mean over height and width, as squeeze-and-excitation has them."""
+        operands = [x, mean(x)]
+        kind = ("Mul", "Add", "Sub")[int(rng.integers(3))]
+        y = m.op(kind, operands if rng.random() < 0.5 else operands[::-1])
+        return m.quantized(y, m.new_grid(0.03), m.shape[x])
+
     def table(x, kind, **attributes):
         grid = {"Sigmoid": (1 / 256, -128), "Tanh": (1 / 128, 0)}.get(kind) or m.new_grid(0.03)
         return m.quantized(m.op(kind, [x], **attributes), grid, m.shape[x])
@@ -383,7 +390,7 @@ def random_onnx(seed: int):
            "constant": lambda x: constant(x, "Add"), "constant2": lambda x: constant(x, "Mul"),
            "add": lambda x: pair(x, "Add"), "sub": lambda x: pair(x, "Sub"), "mul": lambda x: pair(x, "Mul"),
            "concat": lambda x: pair(x, "Concat"), "max": lambda x: pool(x, "MaxPool"),
-           "average": lambda x: pool(x, "AveragePool"), "sigmoid": lambda x: table(x, "Sigmoid"),
+           "average": lambda x: pool(x, "AveragePool"), "mean": mean, "excite": excite, "sigmoid": lambda x: table(x, "Sigmoid"),
            "tanh": lambda x: table(x, "Tanh"), "leaky": lambda x: table(x, "LeakyRelu", alpha=0.1),
            "transpose": lambda x: m.quantized(m.op("Transpose", [x], perm=[0, 1, 3, 2]), m.grid[x],
                                               [m.shape[x][d] for d in (0, 1, 3, 2)])}
@@ -498,7 +505,7 @@ def rust_import(m: dict, tmp: str) -> None:
         # a softmax of it stops TensorFlow Lite's kernel; and a steep table.
         m["unlike"] = any(layer.output_scale < 1e-6 or layer.op_type in ("Sigmoid", "Tanh")
                           and layer.input_scale >= STEEP for layer in layers)
-        m["rounded_once"] = any(layer.op_type in ("Dense", "LeakyRelu") for layer in layers)
+        m["rounded_once"] = any(layer.op_type in ("Dense", "LeakyRelu", "PRelu") for layer in layers)
         m["grids"] = [(layers[0].input_scale, layers[0].input_zp), (layers[-1].output_scale, layers[-1].output_zp)]
     if layers and all(layer.op_type == "Dense" for layer in layers if -1 in layer.sources):
         # A map that only a dense layer reads is taken as the vector that layer sees.
@@ -701,6 +708,9 @@ def main() -> int:
     ap.add_argument("--models", type=int, default=240, help="random models (default: 240)")
     ap.add_argument("--seed", type=int, default=0, help="the first model's seed (default: 0)")
     ap.add_argument("--only", choices=("tflite", "onnx"), help="one importer (default: every third model is ONNX)")
+    ap.add_argument("--unexplained", type=float, default=0, metavar="PART",
+                    help="how many of the models may differ from the reference without an entry in EXPLAINED "
+                         "(default: 0; the nightly run on new seeds allows 0.005). They are printed all the same")
     ap.add_argument("--keep", help="write the models, modules and programs here, and keep them")
     ap.add_argument("--cpp-worker", help=argparse.SUPPRESS)
     ap.add_argument("--reference-worker", help=argparse.SUPPRESS)
@@ -784,7 +794,7 @@ def check(args, tmp: str) -> int:
         if wrong:
             bad += 1
             print(f"{what(m)}: {' and '.join(wrong)} DIFFER from tinymind (C++)'s")
-    exact = 0
+    exact = unexplained = 0
     for m in lite + once:
         lines = (rust if m["kind"] == "tflite" else single).get(m["name"], [])
         ours = np.array([json.loads(line[:line.index("]") + 1]) for line in lines], int)
@@ -792,10 +802,13 @@ def check(args, tmp: str) -> int:
         off = int(np.abs(ours - theirs).max()) if ours.shape == theirs.shape else 256
         exact += off == 0
         allowed = ROUNDED_ONCE_STEPS if m["kind"] == "tflite" and m["rounded_once"] else 0
-        if off > allowed and int(m["name"][1:]) not in EXPLAINED:
-            bad += 1
+        if off > max(allowed, EXPLAINED.get(int(m["name"][1:]), (0, ""))[0]):
+            unexplained += off <= 32
+            bad += off > 32   # far past a tie, or another shape
             by = "TensorFlow Lite" if m["kind"] == "tflite" else "ONNX"
             print(f"{what(m)}: the outputs are up to {off} steps from {by}'s reference")
+    if unexplained > args.unexplained * (len(lite) + len(once)):
+        bad += unexplained
     print(f"{len(lite)} against TensorFlow Lite's reference kernels and {len(once)} against ONNX's reference "
           f"evaluator: {exact} equal, {len(lite) + len(once) - exact} within {ROUNDED_ONCE_STEPS} steps, explained or reported above")
     if args.models >= 100 and (len(lite) + len(once) < 0.6 * len(models) or exact < 0.9 * (len(lite) + len(once))):

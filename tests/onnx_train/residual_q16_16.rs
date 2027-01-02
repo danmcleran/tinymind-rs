@@ -105,8 +105,8 @@ static FC0_WEIGHTS: [[i8; 3]; 4] = [[90, -40, 25], [-70, 60, 10], [30, 80, -95],
 static FC0_BIASES: [i32; 4] = [0, 0, 0, 0];
 fn fc0_layer(params: &Trainable) -> QDense<'_, 3, 4> {
     QDense {
-        weights: &params.fc0_weights,
-        biases: Some(&params.fc0_biases),
+        weights: &params.first_weights,
+        biases: Some(&params.first_biases),
         input_zero_point: 0,
         requantizer: Requantizer {
             multiplier: 1374389535,
@@ -142,8 +142,8 @@ static FC3_WEIGHTS: [[i8; 4]; 2] = [[127, -90, 60, -20], [-110, 45, 100, 75]];
 static FC3_BIASES: [i32; 2] = [0, 0];
 fn fc3_layer(params: &Trainable) -> QDense<'_, 4, 2> {
     QDense {
-        weights: &params.fc3_weights,
-        biases: Some(&params.fc3_biases),
+        weights: &params.last_weights,
+        biases: Some(&params.last_biases),
         input_zero_point: 0,
         requantizer: Requantizer {
             multiplier: 1374389535,
@@ -202,33 +202,33 @@ pub const TRAINABLE_BYTES: usize = 44;
 /// takes one SGD step on them. [`Trainable::new`] gives the shipped values.
 #[derive(Clone, Debug)]
 pub struct Trainable {
-    /// `fc0_biases`.
-    pub fc0_biases: [i32; 4],
-    /// `fc0_weights`.
-    pub fc0_weights: [[i8; 3]; 4],
-    /// `fc3_biases`.
-    pub fc3_biases: [i32; 2],
-    /// `fc3_weights`.
-    pub fc3_weights: [[i8; 4]; 2],
+    /// `first_biases`.
+    pub first_biases: [i32; 4],
+    /// `first_weights`.
+    pub first_weights: [[i8; 3]; 4],
+    /// `last_biases`.
+    pub last_biases: [i32; 2],
+    /// `last_weights`.
+    pub last_weights: [[i8; 4]; 2],
 }
 
 impl Trainable {
     /// The shipped values (`const`, so a `static` can hold them).
     pub const fn new() -> Self {
         Trainable {
-            fc0_biases: FC0_BIASES,
-            fc0_weights: FC0_WEIGHTS,
-            fc3_biases: FC3_BIASES,
-            fc3_weights: FC3_WEIGHTS,
+            first_biases: FC0_BIASES,
+            first_weights: FC0_WEIGHTS,
+            last_biases: FC3_BIASES,
+            last_weights: FC3_WEIGHTS,
         }
     }
 
     /// Restore the shipped values in place (tinymind (C++)'s `initTrainable`).
     pub fn reset(&mut self) {
-        self.fc0_biases = FC0_BIASES;
-        self.fc0_weights = FC0_WEIGHTS;
-        self.fc3_biases = FC3_BIASES;
-        self.fc3_weights = FC3_WEIGHTS;
+        self.first_biases = FC0_BIASES;
+        self.first_weights = FC0_WEIGHTS;
+        self.last_biases = FC3_BIASES;
+        self.last_weights = FC3_WEIGHTS;
     }
 }
 
@@ -392,7 +392,7 @@ pub fn backward(
     {
         let (lo, hi) = deltas.split_at_mut(8);
         <QDense<'static, 4, 2>>::input_deltas(
-            &params.fc3_weights,
+            &params.last_weights,
             &FC3_TRAIN_SCALES,
             view1::<_, 2>(&lo[0..2]),
             view1_mut::<_, 4>(&mut hi[..4]),
@@ -400,13 +400,13 @@ pub fn backward(
         );
     }
     <QDense<'static, 4, 2>>::update_biases(
-        &mut params.fc3_biases,
+        &mut params.last_biases,
         &FC3_TRAIN_SCALES,
         view1::<_, 2>(&deltas[0..2]),
         learning_rate,
     );
     <QDense<'static, 4, 2>>::update_weights(
-        &mut params.fc3_weights,
+        &mut params.last_weights,
         view1::<_, 4>(&arena[8..12]),
         0,
         &FC3_TRAIN_SCALES,
@@ -437,13 +437,13 @@ pub fn backward(
     // [0] Dense first <- input
     mask_clamped_deltas(&arena[0..4], -128, 127, &mut deltas[0..4]);
     <QDense<'static, 3, 4>>::update_biases(
-        &mut params.fc0_biases,
+        &mut params.first_biases,
         &FC0_TRAIN_SCALES,
         view1::<_, 4>(&deltas[0..4]),
         learning_rate,
     );
     <QDense<'static, 3, 4>>::update_weights(
-        &mut params.fc0_weights,
+        &mut params.first_weights,
         input,
         0,
         &FC0_TRAIN_SCALES,

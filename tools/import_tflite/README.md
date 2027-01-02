@@ -332,6 +332,9 @@ softmax covers more than one frame.
   rules). Each model comes from its seed alone: a failure names the seed, and
   `--seed S --models 1 --keep DIR` repeats it. Use `--seed` and `--models` to
   try others after a change of an importer.
+- `test_random_forms.py` does the same for the streaming, trainable and adaptive
+  modules of random TFLite models: every step's output, the deltas and the trained
+  values equal tinymind (C++)'s.
 - `examples/tflite_mobilenet_v3_int8.rs` runs tinymind (C++)'s 30-layer
   MobileNetV3 (hard-swish, two squeeze-excite gates, stride-2 and 5x5
   depthwise convolutions with SAME padding, a residual add) from its

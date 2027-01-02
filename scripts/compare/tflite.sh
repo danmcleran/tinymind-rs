@@ -345,6 +345,8 @@ tool "TFLite importer, every supported operator, SSD detection, hooks, forward_l
 # fixed seed, through both projects' importers and the formats' own reference programs.
 tool "TFLite and ONNX importers on 600 random models: every layer's output = tinymind's importers', the model's = the reference kernels'" "$TMP/random_models.txt" \
   "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_random_models.py" --models 600
+tool "TFLite importer's streaming, trainable and adaptive modules on 300 random models: outputs, deltas and trained values = tinymind's importer's" "$TMP/random_forms.txt" \
+  "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_random_forms.py" --models 300
 for m in kws ic; do
   label="keyword spotting (DS-CNN)"
   [ "$m" = ic ] && label="image classification (ResNet-8)"

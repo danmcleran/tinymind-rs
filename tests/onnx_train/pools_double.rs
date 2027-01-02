@@ -216,7 +216,7 @@ static CONV0_REQUANTIZERS: [Requantizer; 6] = [
 fn conv0_layer(params: &Trainable) -> QConv2DPerChannel<'_, 2, 3, 3, 6, 1, 1, 1, 1, 1, 1> {
     QConv2DPerChannel {
         weights: &CONV0_WEIGHTS,
-        biases: Some(&params.conv0_biases),
+        biases: Some(&params.c_conv_biases),
         input_zero_point: -7,
         requantizers: &CONV0_REQUANTIZERS,
     }
@@ -290,8 +290,8 @@ static PW4_REQUANTIZERS: [Requantizer; 6] = [
 ];
 fn pw4_layer(params: &Trainable) -> QPointwiseConv2DPerChannel<'_, 6, 6> {
     QPointwiseConv2DPerChannel {
-        weights: &params.pw4_weights,
-        biases: Some(&params.pw4_biases),
+        weights: &params.pw_conv_weights,
+        biases: Some(&params.pw_conv_biases),
         input_zero_point: -128,
         requantizers: &PW4_REQUANTIZERS,
     }
@@ -362,8 +362,8 @@ static FC6_REQUANTIZERS: [Requantizer; 4] = [
 ];
 fn fc6_layer(params: &Trainable) -> QDensePerChannel<'_, 6, 4> {
     QDensePerChannel {
-        weights: &params.fc6_weights,
-        biases: Some(&params.fc6_biases),
+        weights: &params.f_gemm_weights,
+        biases: Some(&params.f_gemm_biases),
         input_zero_point: -128,
         requantizers: &FC6_REQUANTIZERS,
     }
@@ -467,37 +467,37 @@ pub const TRAINABLE_BYTES: usize = 124;
 /// takes one SGD step on them. [`Trainable::new`] gives the shipped values.
 #[derive(Clone, Debug)]
 pub struct Trainable {
-    /// `conv0_biases`.
-    pub conv0_biases: [i32; 6],
-    /// `pw4_biases`.
-    pub pw4_biases: [i32; 6],
-    /// `pw4_weights`.
-    pub pw4_weights: [[i8; 6]; 6],
-    /// `fc6_biases`.
-    pub fc6_biases: [i32; 4],
-    /// `fc6_weights`.
-    pub fc6_weights: [[i8; 6]; 4],
+    /// `c_conv_biases`.
+    pub c_conv_biases: [i32; 6],
+    /// `pw_conv_biases`.
+    pub pw_conv_biases: [i32; 6],
+    /// `pw_conv_weights`.
+    pub pw_conv_weights: [[i8; 6]; 6],
+    /// `f_gemm_biases`.
+    pub f_gemm_biases: [i32; 4],
+    /// `f_gemm_weights`.
+    pub f_gemm_weights: [[i8; 6]; 4],
 }
 
 impl Trainable {
     /// The shipped values (`const`, so a `static` can hold them).
     pub const fn new() -> Self {
         Trainable {
-            conv0_biases: CONV0_BIASES,
-            pw4_biases: PW4_BIASES,
-            pw4_weights: PW4_WEIGHTS,
-            fc6_biases: FC6_BIASES,
-            fc6_weights: FC6_WEIGHTS,
+            c_conv_biases: CONV0_BIASES,
+            pw_conv_biases: PW4_BIASES,
+            pw_conv_weights: PW4_WEIGHTS,
+            f_gemm_biases: FC6_BIASES,
+            f_gemm_weights: FC6_WEIGHTS,
         }
     }
 
     /// Restore the shipped values in place (tinymind (C++)'s `initTrainable`).
     pub fn reset(&mut self) {
-        self.conv0_biases = CONV0_BIASES;
-        self.pw4_biases = PW4_BIASES;
-        self.pw4_weights = PW4_WEIGHTS;
-        self.fc6_biases = FC6_BIASES;
-        self.fc6_weights = FC6_WEIGHTS;
+        self.c_conv_biases = CONV0_BIASES;
+        self.pw_conv_biases = PW4_BIASES;
+        self.pw_conv_weights = PW4_WEIGHTS;
+        self.f_gemm_biases = FC6_BIASES;
+        self.f_gemm_weights = FC6_WEIGHTS;
     }
 }
 
@@ -709,7 +709,7 @@ pub fn backward(
     {
         let (lo, hi) = deltas.split_at_mut(72);
         <QDensePerChannel<'static, 6, 4>>::input_deltas(
-            &params.fc6_weights,
+            &params.f_gemm_weights,
             &FC6_TRAIN_SCALES,
             view1::<_, 4>(&lo[0..4]),
             view1_mut::<_, 6>(&mut hi[..6]),
@@ -717,13 +717,13 @@ pub fn backward(
         );
     }
     <QDensePerChannel<'static, 6, 4>>::update_biases(
-        &mut params.fc6_biases,
+        &mut params.f_gemm_biases,
         &FC6_TRAIN_SCALES,
         view1::<_, 4>(&deltas[0..4]),
         learning_rate,
     );
     <QDensePerChannel<'static, 6, 4>>::update_weights(
-        &mut params.fc6_weights,
+        &mut params.f_gemm_weights,
         view1::<_, 6>(&arena[1824..1830]),
         -128,
         &FC6_TRAIN_SCALES,
@@ -748,7 +748,7 @@ pub fn backward(
     {
         let (lo, hi) = deltas.split_at_mut(168);
         <QPointwiseConv2DPerChannel<'static, 6, 6>>::input_deltas(
-            &params.pw4_weights,
+            &params.pw_conv_weights,
             &PW4_TRAIN_SCALES,
             view::<_, 3, 4, 6>(&lo[0..72]),
             view_mut::<_, 3, 4, 6>(&mut hi[..72]),
@@ -756,13 +756,13 @@ pub fn backward(
         );
     }
     <QPointwiseConv2DPerChannel<'static, 6, 6>>::update_biases(
-        &mut params.pw4_biases,
+        &mut params.pw_conv_biases,
         &PW4_TRAIN_SCALES,
         view::<_, 3, 4, 6>(&deltas[0..72]),
         learning_rate,
     );
     <QPointwiseConv2DPerChannel<'static, 6, 6>>::update_weights(
-        &mut params.pw4_weights,
+        &mut params.pw_conv_weights,
         view::<_, 3, 4, 6>(&arena[1680..1752]),
         -128,
         &PW4_TRAIN_SCALES,
@@ -805,7 +805,7 @@ pub fn backward(
     // [0] Conv c_Conv <- input
     mask_clamped_deltas(&arena[0..756], -128, 127, &mut deltas[0..756]);
     <QConv2DPerChannel<'static, 2, 3, 3, 6, 1, 1, 1, 1, 1, 1>>::update_biases(
-        &mut params.conv0_biases,
+        &mut params.c_conv_biases,
         &CONV0_TRAIN_SCALES,
         view::<_, 9, 14, 6>(&deltas[0..756]),
         learning_rate,

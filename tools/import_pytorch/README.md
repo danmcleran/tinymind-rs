@@ -113,7 +113,7 @@ today.
 | `Dense` | `nn.Linear` | `QDense` |
 | `Conv2D` | `nn.Conv2d`: stride, zero padding (including `"same"`), groups 1 or depthwise (groups = in = out channels), no dilation | `QConv2D`, `QDepthwiseConv2D`, or `QPointwiseConv2D` for a 1x1 stride-1 unpadded one |
 | `BatchNorm2D` (directly after a `Conv2D`) | `nn.BatchNorm2d` (its running statistics; put the model in `eval()` mode) | folded into the convolution's weights and bias, as tinymind (C++)'s importer does |
-| `ReLU` (directly after a `Dense` or `Conv2D`) | `nn.ReLU` | `qrelu` after a dense layer; folded into a convolution's requantizer bound |
+| `ReLU` | `nn.ReLU` | after a `Dense`, `qrelu` on a grid of its own; after a `Conv2D`, a bound of its requantizer; after any other layer, `qrelu` in the input's grid |
 | `MaxPool2D`, `AvgPool2D` (no padding) | `nn.MaxPool2d`, `nn.AvgPool2d` | `QMaxPool2D`, `QAvgPool2D`, in the input's grid |
 | `GlobalAvgPool2D` | `nn.AdaptiveAvgPool2d(1)` | `QGlobalAvgPool2D`, in the input's grid |
 | `Flatten` | `nn.Flatten` | a copy of the feature map in NHWC order |
@@ -121,6 +121,11 @@ today.
 | `ELU` (any `alpha`; on vectors and feature maps) | `nn.ELU` | a 256-entry table (TFLite Micro's results when `alpha` is 1); its output grid is calibrated |
 | `Softmax` (last axis, on vectors) | `nn.Softmax` | `QSoftmax`, bit-exact with TFLite's int8 softmax; output on the probability grid (scale 1/256, zero point -128) |
 | `LSTM` (first layer only; its last hidden state is the next layer's input) | `nn.LSTM`: one layer, one direction, no projection; `bias_ih + bias_hh` summed | `QLstmCell`, gates i, f, g, o; per-gate symmetric weights; int16 cell state (`cell_bits=16`, default) or int8 |
+
+`nn.Dropout` and `nn.Identity` do nothing in a trained model and are left out, and an
+`nn.Sequential` may hold others. An option that the crate's layer does not have is refused
+(`divisor_override`, `ceil_mode`, `return_indices`, a dilation), and so is a module with a
+`forward` of its own or an option that this importer does not know.
 
 Pooling and flattening keep their input's scale and zero point, as the crate's
 pooling layers have no requantizer. An LSTM's hidden and cell states get
@@ -140,8 +145,8 @@ overflow, as the ONNX and TFLite importers do. That takes about 66,000 inputs of
 full-scale weights. (The crate itself refuses more than 65,793 products per sum,
 whatever the weights are, so the module of a layer past that does not compile.) An LSTM's gates sum the input and the hidden state apart, so
 each sum has its own bound. A bias that does not fit an `i32` in its layer's
-grid (input scale times weight scale) is refused too: it needs weights that are
-all almost zero next to it.
+grid (input scale times weight scale; for an LSTM's gates, the fixed one) is refused
+too: it needs weights that are all almost zero next to it.
 
 ## How it is checked
 
@@ -151,7 +156,8 @@ all almost zero next to it.
   tinymind (C++)'s importer computes. tinymind (C++)'s importer has no pooling or flatten layers, so for it
   each one runs inside the next layer's float forward; since they keep their
   input's grid here, the calibrated ranges are the same. It also checks that
-  layers at the limit of their `i32` sum are accepted and layers past it refused.
+  layers at the limit of their `i32` sum are accepted and layers past it refused,
+  and that a ReLU after an activation, a pool or a flatten is in the module.
 - `example_mlp.py` defines two models: a 3-8-4-2 MLP that uses all three
   observers and ends in sigmoid, and a 4-10-3 classifier that ends in softmax.
   CI imports both with both importers; the C++ build runs tinymind (C++)'s output on
@@ -169,6 +175,11 @@ all almost zero next to it.
   this importer's in the Rust example (`examples/imported_cnn.rs`); they print
   the same requantizers, a hash of every intermediate tensor and the outputs for
   16 inputs, byte for byte.
+- `test_random_torch.py` (needs PyTorch; each night in CI, and on a pull request that
+  changes this importer) makes random modules, with options that the importer does not
+  support among them. Each must be refused, or `from_torch`'s layers compute in `float` what
+  PyTorch computes to within rounding, and the int8 module stays within 10% of the output's
+  range (0.2% for the median model). A failure names the seed; `--seed S --models 1` repeats it.
 - `torch_cnn.py` (needs PyTorch; not run in CI) checks `from_torch` against
   PyTorch itself: on four models covering every supported module but ELU, including
   batch norms with non-trivial statistics after a convolution and after a

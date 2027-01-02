@@ -3606,6 +3606,7 @@ def _train_parts(layers, train, decls: list, decl_start: list, chunks: list, sha
     weight_ops = cg.TRAIN_WEIGHT_OPS + ("AveragePool",)
 
     # The trained layers: a function over `params` in place of the static.
+    names = _field_names(layers)
     fields = []
     trained_bytes = 0
     for i in sorted(train.specs):
@@ -3614,18 +3615,19 @@ def _train_parts(layers, train, decls: list, decl_start: list, chunks: list, sha
         t = tag.lower()
         channels = cg._train_channels(layer)
         _, wname, wty, _ = weights_static(i)
-        fields.append((f"{t}_biases", f"[i32; {channels}]",
+        name = names[i]
+        fields.append((f"{name}_biases", f"[i32; {channels}]",
                        f"{tag}_BIASES" if layer.bias is not None else f"[0; {channels}]"))
         trained_bytes += 4 * channels
         if train.specs[i][1] is not None:
-            fields.append((f"{t}_weights", wty, wname))
+            fields.append((f"{name}_weights", wty, wname))
             trained_bytes += int(layer.weight.size)
-            new = init.replace(f"weights: &{wname},", f"weights: &params.{t}_weights,", 1)
+            new = init.replace(f"weights: &{wname},", f"weights: &params.{name}_weights,", 1)
             if new == init:
                 raise AssertionError(f"{layer.name}: no weights field in {init[:60]!r}")
             init = new
         old_b = f"biases: Some(&{tag}_BIASES)," if layer.bias is not None else "biases: None,"
-        new = init.replace(old_b, f"biases: Some(&params.{t}_biases),", 1)
+        new = init.replace(old_b, f"biases: Some(&params.{name}_biases),", 1)
         if new == init:
             raise AssertionError(f"{layer.name}: no biases field in {init[:60]!r}")
         decls[k] = (f"fn {t}_layer(params: &Trainable) -> {ty.replace(chr(39) + 'static', chr(39) + '_')} {{\n"
@@ -3805,8 +3807,7 @@ def _train_parts(layers, train, decls: list, decl_start: list, chunks: list, sha
         if op in weight_ops:
             tag, ty = scales_of[i]
             spec = train.specs.get(i)
-            t = tag.lower()
-            weights = (f"&params.{t}_weights" if spec is not None and spec[1] is not None
+            weights = (f"&params.{names[i]}_weights" if spec is not None and spec[1] is not None
                        else f"&{tag}_WEIGHTS")
             body.append(mask(i, layer.act_min, layer.act_max))
             if below:
@@ -3814,11 +3815,11 @@ def _train_parts(layers, train, decls: list, decl_start: list, chunks: list, sha
                 body += split(i, below[0], f"<{ty}>::input_deltas({weights}, &{tag}_TRAIN_SCALES, {{d}}, "
                                            f"{{dst}}, {acc});", shapes[i], in_dims(i))
             if spec is not None:
-                body.append(f"<{ty}>::update_biases(&mut params.{t}_biases, &{tag}_TRAIN_SCALES, {d_view(i)}, "
+                body.append(f"<{ty}>::update_biases(&mut params.{names[i]}_biases, &{tag}_TRAIN_SCALES, {d_view(i)}, "
                             "learning_rate);")
                 if spec[1] is not None:
                     chans = "None" if spec[1] == "all" else f"Some(&{tag}_TRAIN_CHANNELS)"
-                    body.append(f"<{ty}>::update_weights(&mut params.{t}_weights, {src_view(i)}, {layer.input_zp}, "
+                    body.append(f"<{ty}>::update_weights(&mut params.{names[i]}_weights, {src_view(i)}, {layer.input_zp}, "
                                 f"&{tag}_TRAIN_SCALES, {d_view(i)}, learning_rate, {chans});")
         elif op == "Relu":
             body.append(mask(i, layer.output_zp, 127))
@@ -3840,11 +3841,13 @@ def _train_parts(layers, train, decls: list, decl_start: list, chunks: list, sha
             else:
                 kh, kw, sh, sw = g["KernelHeight"], g["KernelWidth"], g["StrideH"], g["StrideW"]
                 pads = tuple(g.get(x, 0) for x in ("PadTop", "PadBottom", "PadLeft", "PadRight"))
+            # A mean at the end of the model can have a vector's type: see type_output.
+            of = ("map", 1, 1, sizes[i]) if op == "Mean" else shapes[i]
             body.append(mask(i, layer.act_min, layer.act_max))
             if below:
                 acc = target(below[0])
                 ty = f"QAvgPool2D<{kh}, {kw}, {sh}, {sw}, {', '.join(str(p) for p in pads)}>"
-                body += split(i, below[0], f"<{ty}>::input_deltas({{d}}, {{dst}}, {acc});", shapes[i], in_dims(i))
+                body += split(i, below[0], f"<{ty}>::input_deltas({{d}}, {{dst}}, {acc});", of, in_dims(i))
     backward = ["/// One SGD step on every trained value, from `deltas[..LOGIT_SIZE]`: the logits'",
                 "/// deltas, -dL/dz in real units"
                 + (" ([`cross_entropy_deltas`] writes them for this softmax" if layers[last].op_type == "Softmax"
@@ -3888,17 +3891,49 @@ def _pool_pads(g) -> str:
     return "" if not any(pads) else ", " + ", ".join(str(int(v)) for v in pads)
 
 
+# A body of one layer reads the input and writes the output, and needs no arena.
+_UNUSED_ARENA = ["    let _ = arena; // one layer"]
+
+
+def _unused_arena(body: list) -> list:
+    return [] if any("arena" in line for line in body) else _UNUSED_ARENA
+
+
+def a_or_an(word: str) -> str:
+    return f"{'an' if word[0] in 'AEIOU' else 'a'} {word}"
+
+
+def _field_names(layers) -> list:
+    """The start of each layer's field names in `Trainable` and `Adaptation`: the layer's
+    own name, as tinymind (C++)'s generator has it, in lower case. The number of a static
+    is the layer's position, which another layer's name can contain."""
+    names = []
+    for i, layer in enumerate(layers):
+        name = sanitize(layer.name).lower()
+        if name[0].isdigit() or name in _RUST_KEYWORDS:
+            name = f"layer_{name}"
+        names.append(name if name not in names else f"{name}_{i}")
+    return names
+
+
+_RUST_KEYWORDS = frozenset(
+    "as async await break const continue crate dyn else enum extern false fn for gen if impl in let loop match mod "
+    "move mut pub ref return self static struct super trait true type unsafe use where while abstract become box do "
+    "final macro override priv try typeof unsized virtual yield".split())
+
+
 def _adaptation_lines(layers, adapted, adapt_info, shapes, step: int, out_zeros: str, calibrate_body: list,
                       adapted_body: list) -> list:
     """The test-time adaptation API of an arena module (emit_rust_module's
     adapt): tinymind (C++)'s ModelAdaptationTargets, ModelCalibration,
     ModelAdaptation, calibrate(), calibrationTargets(), initAdaptation(),
     resetAdaptation() and forwardAdapted(), one field per adapted layer named
-    after its static."""
+    after it."""
+    names = _field_names(layers)
     fields = []
     for i in adapted:
         tag, ty, dims, ch = adapt_info[i]
-        fields.append((tag.lower(), tag, ch, shapes[i][1], shapes[i][2], layers[i].name))
+        fields.append((names[i], tag, ch, shapes[i][1], shapes[i][2], layers[i].name))
 
     def doc(name):
         return f"    /// `{name}`."
@@ -3942,7 +3977,7 @@ def _adaptation_lines(layers, adapted, adapt_info, shapes, step: int, out_zeros:
               "/// [`forward`] on a clean frame, adding it to the adapted layers' targets.",
               "pub fn calibrate(calib: &mut Calibration, input: &Input, arena: &mut Arena) -> Output {",
               f"    let mut out = {out_zeros};",
-              "    let output = &mut out;"] + calibrate_body + ["    out", "}", "",
+              "    let output = &mut out;"] + _unused_arena(calibrate_body) + calibrate_body + ["    out", "}", "",
               "/// The targets measured over every frame [`calibrate`] has seen.",
               "pub fn calibration_targets(calib: &Calibration) -> AdaptationTargets {",
               "    AdaptationTargets {"]
@@ -3966,7 +4001,7 @@ def _adaptation_lines(layers, adapted, adapt_info, shapes, step: int, out_zeros:
               "/// one frame in N spreads that cost.",
               "pub fn forward_adapted(adapt: &mut Adaptation<'_>, input: &Input, arena: &mut Arena, observe: bool) -> Output {",
               f"    let mut out = {out_zeros};",
-              "    let output = &mut out;"] + adapted_body + ["    out", "}"]
+              "    let output = &mut out;"] + _unused_arena(adapted_body) + adapted_body + ["    out", "}"]
     return lines
 
 
@@ -4277,6 +4312,7 @@ class _ModuleWriter:
 
     def start(self):
         """What the layers add to."""
+        self.output_index = ""  # what `forward` returns of the last layer's value, if not all of it
         self.uses_mean = set()  # the mean helpers the module calls: "mean", "mean_wide"
         self.softmax_cells_fn = None  # the per-cell softmax helper, when a softmax runs over a map
         self.stateful: list = []  # (State field, layer static, Rust type, zeros) per SVDF
@@ -4343,6 +4379,9 @@ class _ModuleWriter:
         import numpy as np
 
         if self.stream is not None and (j < 0 or j in self.stream.history):
+            # A frame is a vector: a layer that reads one frame as a map needs a view of it.
+            if j < 0 and self.shapes[j] != shape and math.prod(self.shapes[j][1:]) == math.prod(shape[1:]):
+                self.flat_reads[(next(k for k, other in enumerate(self.layers) if other is layer), j)] = shape
             return
         if j < 0 and -1 not in self.shapes:
             self.shapes[-1] = shape
@@ -4582,26 +4621,28 @@ class _ModuleWriter:
         if self.wide and layer.op_type in ("Sub", "Maximum", "Minimum", "PRelu"):
             raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
         y = layer.sources[1] if len(layer.sources) > 1 else None
+        # A broadcast operand does not have the dimensions of the other one, which is the input.
+        size = (g or {}).get("Size")
         if x >= 0:
             shape = self.shapes[x]
-        elif y is not None and y >= 0:
+        elif y is not None and y >= 0 and size in (None, int(np.prod(self.shapes[y][1:]))):
             shape = self.shapes[y]
         elif -1 in self.shapes:
             shape = self.shapes[-1]
         else:
-            raise ValueError(f"{layer.name}: an {layer.op_type} reads the model's input first, and the model does "
+            raise ValueError(f"{layer.name}: {a_or_an(layer.op_type)} reads the model's input first, and the model does "
                              "not give the input's dimensions")
         size = int(np.prod(shape[1:]))
         nb = (g or {}).get("BroadcastSize", size)
         broadcast = nb != size or layer.weight is not None
-        self.reads(layer, x, shape, f"an {layer.op_type}")
+        self.reads(layer, x, shape, a_or_an(layer.op_type))
         if y is not None:
             if broadcast:
                 if y < 0 or int(np.prod(self.shapes[y][1:])) != nb:
-                    raise ValueError(f"{layer.name}: the broadcast operand of an {layer.op_type} must be a "
+                    raise ValueError(f"{layer.name}: the broadcast operand of {a_or_an(layer.op_type)} must be a "
                                      f"layer's output of {nb} values")
             else:
-                self.reads(layer, y, shape, f"an {layer.op_type}")
+                self.reads(layer, y, shape, a_or_an(layer.op_type))
         tag = f"{layer.op_type.upper()}{i}"
         const_b = None
         if layer.weight is not None:
@@ -5398,17 +5439,21 @@ class _ModuleWriter:
 
         def own_view(i):
             layer = self.layers[i]
-            return layer.op_type in _VIEW_WRITERS or (
+            return layer.op_type in (*_VIEW_WRITERS, "Mean") or (
                 layer.op_type in _SHAPE_KEEPERS and any(own_view(j) for j in layer.sources if j >= 0))
 
-        if (self.arena and self.stream is None and declared is not None and own_view(last)
-                and math.prod(declared[1:]) == math.prod(self.written[1:])):
+        if declared is None or not own_view(last) or math.prod(declared[1:]) != math.prod(self.written[1:]):
+            return
+        if self.arena and (self.stream is None or self.layers[last].op_type == "Mean"):
             self.shapes[last] = declared
+        elif not self.arena and self.written[:3] == ("map", 1, 1) and declared[0] == "vec":
+            self.shapes[last] = declared  # a mean without its kept dimensions: finish_body takes the vector out
+            self.output_index = "[0][0]"
 
     def finish_body(self):
         """End `forward` with its value and start it with its buffers."""
         # The last value is the function's value (clippy::let_and_return).
-        last = self.val(self.layer_count - 1)
+        last = self.val(self.layer_count - 1) + self.output_index
         if self.body and self.body[-1].startswith(f"    let {last} = ") and self.body[-1].endswith(";"):
             self.body[-1] = "    " + self.body[-1][len(f"    let {last} = "):-1]
         else:
@@ -5505,6 +5550,7 @@ class _ModuleWriter:
 
     def plan_adapted_forms(self, overlaps, static_types):
         """The calls of `calibrate` and `forward_adapted`."""
+        names = _field_names(self.layers)
         for i, kind, _, _ in self.steps:
             if i in self.adapted and (kind != "into" or i not in self.adapt_info):
                 raise AssertionError(f"{self.layers[i].name}: no single forward() call to adapt")
@@ -5515,11 +5561,11 @@ class _ModuleWriter:
 
         def calibrate_call(i, call):
             tag = self.adapt_info[i][0]
-            return f"calib.{tag.lower()}.observe(&{tag}, {{x0}}); {call}"
+            return f"calib.{names[i]}.observe(&{tag}, {{x0}}); {call}"
 
         def adapted_call(i, call):
             tag, ty = self.adapt_info[i][:2]
-            f = tag.lower()
+            f = names[i]
             return (f"if observe {{ adapt.{f}.observe(&{tag}, {{x0}}); adapt.{f}.update(); }} "
                     f"let layer = {ty} {{ requantizers: &adapt.{f}.requantizers, "
                     f"biases: Some(&adapt.{f}.biases), ..{tag} }}; layer.forward({{x0}}, {{y}})")
@@ -5900,9 +5946,11 @@ class _ModuleWriter:
             zp = self.in_zp if j < 0 else self.layers[j].output_zp
             a = self.stream.state_offset[j]
             reset.append(f"    state[{a}..{a + self.stream.history[j] * self.stream.frame_size[j]}].fill({zp});")
+        # A model whose layers all read one frame keeps none.
+        stateless = [] if reset else ["    let _ = state; // no layer reads an earlier frame"]
         lines += ["/// Clear the state: every history frame becomes the real value 0 (its tensor's",
                   "/// zero point). Call it before the first `step`.",
-                  "pub fn reset(state: &mut State) {"] + reset + ["}", ""]
+                  "pub fn reset(state: &mut State) {"] + (reset or stateless) + ["}", ""]
         first = []
         if in_hist:
             k, f, off = self.stream.history[-1], self.stream.frame_size[-1], self.stream.state_offset[-1]
@@ -5921,7 +5969,7 @@ class _ModuleWriter:
                   "pub fn step_with_hook<H: Hook>(frame: &Frame, state: &mut State, arena: &mut Arena, "
                   "hook: &mut H) -> Output {"] + first + [
                   f"    let mut out = {self.output_zeros()};",
-                  "    let output = &mut out;"] + hooked + ["    out", "}"]
+                  "    let output = &mut out;"] + stateless + _unused_arena(hooked) + hooked + ["    out", "}"]
         return lines
 
     def stage_notes(self, lines):

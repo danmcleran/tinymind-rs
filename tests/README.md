@@ -510,7 +510,8 @@ Each suite runs an example and compares what it writes, stdout included, with th
 - The PyTorch importer (`tools/import_pytorch`): `scripts/compare/pytorch.sh`
   sends the example models (two dense, three convolutional) through this importer
   and tinymind (C++)'s and compares the outputs byte for byte. `test_parity.py`
-  compares the calibration and the quantized weights on more models. tinymind (C++)'s
+  compares the calibration and the quantized weights on more models, and checks that a
+  ReLU after a pool or another layer without weights is kept. tinymind (C++)'s
   importer takes no LSTM, so for the two LSTM models the C++ program builds every
   integer parameter itself, with its own calibration functions.
 
@@ -526,7 +527,13 @@ Each suite runs an example and compares what it writes, stdout included, with th
 
 - **Random models** (`tools/import_tflite/test_random_models.py`). It builds 600 random TFLite and ONNX graphs from a fixed seed and imports each with this crate's importer and with tinymind (C++)'s, with one of six sets of options. Both modules must give the same output of every layer and need the same arena, `forward_layer` and the form without an arena must agree with `forward`, and `Input` and `Output` must have the model file's dimensions. A model that only one of the two importers takes is an error, apart from two known kinds.
 
-  Both importers read a model with much the same code, so about 435 of the models also run in the formats' own reference programs: TensorFlow Lite's reference kernels and ONNX's reference evaluator. The outputs must be equal, with two exceptions. TensorFlow Lite rounds a dense layer and a leaky ReLU once, and this crate twice by default, so a model with one of those may be up to 4 steps away. And three models have a value at a tie or one amplified by a later layer; the script lists them with the reason. The ONNX models are compared in a build that [rounds once](../docs/import.md#which-tflite-micro-build), as ONNX does.
+  Both importers read a model with much the same code, so about 435 of the models also run in the formats' own reference programs: TensorFlow Lite's reference kernels and ONNX's reference evaluator. The outputs must be equal, with two exceptions. TensorFlow Lite rounds a dense layer and a leaky ReLU once, and this crate twice by default, so a model with one of those may be up to 4 steps away. And some models have a value at a tie or one amplified by a later layer; the script lists them with the reason. The ONNX models are compared in a build that [rounds once](../docs/import.md#which-tflite-micro-build), as ONNX does.
+
+- **Random streaming, trainable and adaptive modules** (`tools/import_tflite/test_random_forms.py`). It imports 300 random TFLite models with both importers in one of these three forms. A streaming module steps through three windows, a trainable one runs four training steps, and an adaptive one calibrates and then follows inputs that drift. Every output, and after each training step every delta and trained value, must equal the C++ module's.
+
+- **Random PyTorch models** (`tools/import_pytorch/test_random_torch.py`, needs PyTorch). Each random module must be refused, or compute in `float` what PyTorch computes, and its int8 module must stay near that. It is not part of `compare-with-cpp.sh`, because PyTorch is a large download.
+
+  The workflow `.github/workflows/random-models.yml` runs the three random tests each night, every time on other models. The PyTorch one also runs on a pull request that changes that importer.
 
 - **TFLite importer** (`tools/import_tflite/test_import_tflite.py`). It builds small int8 models and imports each with this importer and with tinymind (C++)'s, whose `model.hpp` it builds.
 

@@ -464,6 +464,14 @@ SUPPORTED = (Dense, ReLU, Sigmoid, Tanh, ELU, Softmax, Conv2D, MaxPool2D, AvgPoo
 PASS_THROUGH = (MaxPool2D, AvgPool2D, GlobalAvgPool2D, Flatten)
 
 
+def _in_input_grid(layers: Sequence[Layer]) -> set:
+    """The names of the layers that run in their input's grid: pooling, flattening, and a ReLU
+    that no Dense or Conv2D before it can take over, which only has to clamp at the zero point."""
+    weighted = {layer.name for layer in layers if isinstance(layer, (Dense, Conv2D))}
+    return {layer.name for layer in layers if isinstance(layer, PASS_THROUGH)
+            or (isinstance(layer, ReLU) and layer.input_name not in weighted)}
+
+
 def fold_conv_bn(conv: Conv2D, bn: BatchNorm2D) -> Conv2D:
     """Fold BN into a preceding Conv2D, returning the fused Conv2D.
 
@@ -633,6 +641,7 @@ def calibrate(layers: Sequence[Layer], input_name: str, input_observer: object,
               dataset: Iterable[np.ndarray]) -> dict[str, tuple[float, int]]:
     """Stream `dataset` through the float model, observe ranges. Returns
     tensor_name -> (scale, zero_point)."""
+    in_input_grid = _in_input_grid(layers)
     for x in dataset:
         x_f = x.astype(np.float32)
         require_finite(x_f, f"the calibration data of '{input_name}'")
@@ -648,7 +657,7 @@ def calibrate(layers: Sequence[Layer], input_name: str, input_observer: object,
                 continue
             y = _float_step(layer, per_sample[layer.input_name])
             require_finite(y, f"the output of layer '{layer.name}' on the calibration data")
-            if not isinstance(layer, PASS_THROUGH):
+            if layer.name not in in_input_grid:
                 layer.observer.observe(y)
             per_sample[layer.name] = y
 
@@ -671,10 +680,9 @@ def calibrate(layers: Sequence[Layer], input_name: str, input_observer: object,
             ranges[layer.name] = (_symmetric_scale(layer.observer, 127), 0)
             layer.cell_scale = _symmetric_scale(layer.cell_observer, layer.cell_qmax)
             continue
-        if isinstance(layer, PASS_THROUGH):
-            # Pooling and flattening run in their input's grid (the int8
-            # layers have no requantizer); tinymind's importer has no such
-            # layers.
+        if layer.name in in_input_grid:
+            # The int8 layers have no requantizer; tinymind's importer has no
+            # such layers.
             ranges[layer.name] = ranges[layer.input_name]
             continue
         ranges[layer.name] = affine_asymmetric(*layer.observer.range())
@@ -774,12 +782,14 @@ def build_lstm_params(input_scale: float, hidden_scale: float, cell_scale: float
 
 def quantize_lstm_biases(bias: np.ndarray, lut_input_scale: float) -> list[int]:
     """tinymind quantizeQLSTMBiases: lround(double(b) / double(lut scale)) of
-    float32 values, then the int32 conversion (which wraps)."""
+    float32 values. Raises when a value does not fit int32, as quantize_bias_int32 does."""
     lut = float(np.float32(lut_input_scale))
     out = []
     for b in np.asarray(bias, np.float32):
-        q = lround(float(b) / lut) & 0xFFFFFFFF
-        out.append(q - (1 << 32) if q >= 1 << 31 else q)
+        q = lround(float(b) / lut)
+        if not -(1 << 31) <= q < 1 << 31:
+            raise ValueError(f"an LSTM bias of {b} does not fit int32 at scale {lut}")
+        out.append(q)
     return out
 
 
@@ -898,7 +908,7 @@ def _plan(layers: Sequence[Layer], input_name: str,
           input_shape: Optional[tuple] = None) -> tuple[list[dict], tuple]:
     """Group the chain into steps and follow the tensor's shape through it:
     ("vec", n) for a vector, ("map", h, w, c) for an NHWC feature map. A ReLU
-    joins the Dense or Conv2D before it. Returns (steps, input shape). Rejects
+    directly after a Dense or Conv2D joins it. Returns (steps, input shape). Rejects
     what the crate cannot run."""
     if not layers:
         raise ValueError("the chain is empty")
@@ -929,7 +939,9 @@ def _plan(layers: Sequence[Layer], input_name: str,
             raise ValueError(f"layer {layer.name!r} reads {layer.input_name!r}, but the "
                              f"chain is at {current!r}: only a single chain is supported")
         nxt = layers[i + 1] if i + 1 < len(layers) else None
-        relu = nxt if isinstance(nxt, ReLU) and nxt.input_name == layer.name else None
+        # Only these two have a requantizer that can write the ReLU's grid.
+        relu = (nxt if isinstance(nxt, ReLU) and isinstance(layer, (Dense, Conv2D))
+                and nxt.input_name == layer.name else None)
         step = {"layer": layer, "relu": None, "in": shape}
         if isinstance(layer, LSTM):
             if shape[0] != "seq":
@@ -1013,8 +1025,8 @@ def _plan(layers: Sequence[Layer], input_name: str,
             if shape[0] != "vec":
                 raise NotImplementedError(f"Softmax {layer.name!r}: only on vectors")
             step.update(kind="softmax", out=shape)
-        else:
-            raise ValueError(f"ReLU {layer.name!r} must directly follow a Dense or Conv2D layer")
+        else:  # a ReLU after anything but a Dense or Conv2D
+            step.update(kind="relu", out=shape)
         steps.append(step)
         current = relu.name if relu is not None else layer.name
         shape = step["out"]
@@ -1099,12 +1111,12 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
     out.append("#![allow(dead_code)]")
     out.append("")
     kinds = {st["kind"] for st in steps}
-    uses = ["Requantizer"]
+    uses = ["Requantizer"] if kinds & {"dense", "conv"} else []
     if "dense" in kinds:
         uses.append("QDense")
     if "lut" in kinds:
         uses += ["LUT_SIZE", "apply_lut"]
-    if any(st["kind"] == "dense" and st["relu"] is not None for st in steps):
+    if "relu" in kinds or any(st["kind"] == "dense" and st["relu"] is not None for st in steps):
         uses.append("qrelu")
     if "softmax" in kinds:
         uses.append("QSoftmax")
@@ -1358,6 +1370,13 @@ def emit_rust_module(path: str, model_name: str, layers: Sequence[Layer],
             body.append(f"    let mut {nvar} = [0i8; {st['out'][1]}];")
             body.append(f"    {ident}.forward({arg}, &mut {nvar});")
             current = layer.name
+        elif kind == "relu":
+            clamp = f"|v| qrelu(v, {ident}_ZERO_POINT)"
+            if st["in"][0] == "map":
+                clamp = f"|row| row.map(|px| px.map({clamp}))"
+            body.append(f"    // `{layer.name}`: ReLU of `{current}`, in the same grid.")
+            body.append(f"    let {nvar} = {var}.map({clamp});")
+            current = layer.name
         elif kind == "flatten":
             body.append(f"    // `{layer.name}`: flatten `{current}` ({describe(st['in'])}) in NHWC order.")
             body.append(f"    let mut {nvar} = [0i8; {st['out'][1]}];")
@@ -1467,6 +1486,60 @@ def _pair(v) -> tuple[int, int]:
     return (int(v), int(v)) if isinstance(v, int) else (int(v[0]), int(v[1]))
 
 
+def _modules(model) -> list:
+    """The modules of a Sequential in order, those of nested ones included, without the
+    ones that do nothing when a trained model runs."""
+    import torch
+
+    idle = (torch.nn.Identity, torch.nn.Dropout, torch.nn.Dropout1d, torch.nn.Dropout2d, torch.nn.Dropout3d,
+            torch.nn.AlphaDropout, torch.nn.FeatureAlphaDropout)
+    if isinstance(model, torch.nn.Module) and not isinstance(model, (torch.nn.Sequential, torch.nn.ModuleList)):
+        raise NotImplementedError(f"a {type(model).__name__} is not supported: pass an nn.Sequential, or a list of "
+                                  "modules in the order they run")
+    out = []
+    for module in model:
+        if isinstance(module, torch.nn.Sequential):
+            out += _modules(module)
+        elif type(module) not in idle:
+            out.append(module)
+    return out
+
+
+# What from_torch reads of each module, or knows not to change what a trained model computes.
+# torch names a module's options in __constants__: one that is not here is refused, so that an
+# option of a later PyTorch cannot be ignored.
+_KNOWN_OPTIONS = {
+    "Linear": "in_features out_features",
+    "LSTM": "mode input_size hidden_size num_layers bias batch_first dropout bidirectional proj_size",
+    "Conv2d": "stride padding dilation groups padding_mode output_padding in_channels out_channels kernel_size",
+    "MaxPool2d": "kernel_size stride padding dilation return_indices ceil_mode",
+    "AvgPool2d": "kernel_size stride padding ceil_mode count_include_pad divisor_override",
+    "AdaptiveAvgPool2d": "output_size",
+    "Flatten": "start_dim end_dim",
+    "ReLU": "inplace",
+    "Sigmoid": "",
+    "Tanh": "",
+    "ELU": "alpha inplace",
+    "Softmax": "dim",
+    "BatchNorm2d": "track_running_stats momentum eps num_features affine",
+}
+
+
+def _check_module(module) -> None:
+    """Refuse a module that may compute something else than the torch class of its name."""
+    import torch
+
+    name = next((n for n in _KNOWN_OPTIONS if isinstance(module, getattr(torch.nn, n))), None)
+    if name is None:
+        raise NotImplementedError(f"{type(module).__name__} is not supported yet")
+    if type(module).forward is not getattr(torch.nn, name).forward:
+        raise NotImplementedError(f"{type(module).__name__} is a {name} with a forward() of its own, which is not "
+                                  "supported")
+    unknown = [o for o in getattr(module, "__constants__", ()) if o not in _KNOWN_OPTIONS[name].split()]
+    if unknown:
+        raise NotImplementedError(f"{name}: this importer does not know the option {unknown[0]}")
+
+
 def from_torch(model, input_name: str = "input", observers: Optional[dict] = None,
                input_shape: Optional[tuple] = None, sequence_length: Optional[int] = None,
                cell_bits: int = 16) -> list[Layer]:
@@ -1478,7 +1551,7 @@ def from_torch(model, input_name: str = "input", observers: Optional[dict] = Non
     `input_shape=(channels, height, width)`, PyTorch's order): Conv2d (groups 1,
     or depthwise with groups = in = out channels; no dilation; zero padding),
     ReLU, ELU, MaxPool2d and AvgPool2d (no padding), AdaptiveAvgPool2d(1) and
-    Flatten.
+    Flatten. Dropout and Identity are left out, and a Sequential may hold others.
     PyTorch's NCHW tensors and OIHW weights become NHWC and OHWI, and a Linear
     after a Flatten has its columns reordered to match, so the descriptors and
     the generated module take NHWC inputs: calibrate with
@@ -1518,12 +1591,13 @@ def from_torch(model, input_name: str = "input", observers: Optional[dict] = Non
     def observer(name: str):
         return observers.get(name, MinMaxObserver())
 
-    for position, module in enumerate(model):
+    for position, module in enumerate(_modules(model)):
         if isinstance(module, torch.nn.GRU):
             raise NotImplementedError(
                 "nn.GRU is not supported: PyTorch's GRU applies the reset gate after the "
                 "recurrent product, r * (W_hn h + b_hn), and the crate's int8 QGruCell before "
                 "it, W_hn (r * h), so the trained weights would not compute the same function")
+        _check_module(module)
         if isinstance(module, torch.nn.LSTM):
             if position != 0:
                 raise NotImplementedError("an nn.LSTM must be the first module")
@@ -1602,6 +1676,10 @@ def from_torch(model, input_name: str = "input", observers: Optional[dict] = Non
                                           f"ceil_mode=False are supported")
             if isinstance(module, torch.nn.MaxPool2d) and _pair(module.dilation) != (1, 1):
                 raise NotImplementedError("MaxPool2d: only dilation 1 is supported")
+            if getattr(module, "return_indices", False):
+                raise NotImplementedError("MaxPool2d: return_indices is not supported")
+            if getattr(module, "divisor_override", None) is not None:
+                raise NotImplementedError("AvgPool2d: divisor_override is not supported")
             kernel = _pair(module.kernel_size)
             stride = _pair(module.stride if module.stride is not None else module.kernel_size)
             is_max = isinstance(module, torch.nn.MaxPool2d)
@@ -1611,13 +1689,17 @@ def from_torch(model, input_name: str = "input", observers: Optional[dict] = Non
             _, h, w_, c = shape
             shape = ("map", (h - kernel[0]) // stride[0] + 1, (w_ - kernel[1]) // stride[1] + 1, c)
         elif isinstance(module, torch.nn.AdaptiveAvgPool2d):
-            if _pair(module.output_size) != (1, 1) or shape[0] != "map":
+            if module.output_size not in (1, (1, 1), [1, 1]) or shape[0] != "map":
                 raise NotImplementedError("AdaptiveAvgPool2d: only output size 1 (global "
                                           "average pooling) on a feature map is supported")
             name = name_for("gap")
             layers.append(GlobalAvgPool2D(name=name, input_name=current))
             shape = ("vec", shape[3])
         elif isinstance(module, torch.nn.Flatten):
+            last = 1 if shape[0] == "vec" else 3
+            if module.start_dim != 1 or module.end_dim not in (-1, last):
+                raise NotImplementedError(f"Flatten: only start_dim 1 to the last one is supported, not "
+                                          f"{module.start_dim} to {module.end_dim}")
             if shape[0] == "vec":
                 continue  # already a vector, e.g. after AdaptiveAvgPool2d(1)
             _, h, w_, c = shape

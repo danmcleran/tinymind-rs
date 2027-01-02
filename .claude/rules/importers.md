@@ -1274,5 +1274,24 @@ Planted: dense columns in the wrong order after a Flatten, 32 models off the ref
 (seed 456, and `onechan_dilated` of test_import_tflite.py). Known faults not generated until
 tinymind #492 is ported: a constant, or the output, after an ONNX Flatten.
 A model may start with any layer (`start()` takes the size from the file); tinymind's
-importer refuses those, so only the reference checks them. Not covered: 16x8, int4, train,
-adapt, streaming, sequence layers, detection.
+importer refuses those, so only the reference checks them. Not covered: 16x8, int4,
+sequence layers, detection.
+
+`test_random_forms.py` (2027-01-02; 300 models, seed 0, in `compare/tflite.sh`): streaming /
+trainable / adaptive TFLite modules against tinymind's, step by step, `#![deny(warnings)]`.
+It found at once: the adaptation calls that kept the old field names, a trainable MEAN without
+kept dims, `state` unused in a streaming model without history, and `plan_deltas` giving two
+live ranges one place (shared with tinymind, which then trains on overwritten deltas; our
+`split` asserts; 3 of 2,339; fixed there on branch `fix/delta-plan`, port it and drop
+`PLANNER_FAULT`). Fails on the old importer (names, `state`, `arena`, the input read as a map).
+`test_random_torch.py` (needs torch, so not in `compare-with-cpp.sh`; nightly workflow
+`random-models.yml`, also on pull requests that touch `tools/import_pytorch`): float parity of
+`from_torch` with PyTorch, then the int8 module near the float output. It found the swallowed
+ReLU: `_plan` took any ReLU into the step before it and only Dense and Conv2D used it, so
+conv, pool, relu lost it without a word since #50. Planted: that fault (4 of 300 models fail)
+and an ignored `divisor_override` (4 of 300). `test_parity.py` has both without torch.
+PRELU's scale ratio: TensorFlow Lite's kernels divide in `float`, TFLite Micro in `double`
+(1.5 against 1.49999996 at seed 5196); we equal Micro on all 4,320 values, so `rounded_once`
+covers PRELU. Nightly seeds: run number times 10,000. Seeds 200000-202999: 4 of 2,119
+differ from a reference (ties); 200647 and 201541 (LOGISTIC) equal TFLite Micro on all
+values, hence `--unexplained 0.005` at night.

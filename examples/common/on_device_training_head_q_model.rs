@@ -902,8 +902,8 @@ static FC6_REQUANTIZERS: [Requantizer; 10] = [
 ];
 fn fc6_layer(params: &Trainable) -> QDensePerChannel<'_, 256, 10> {
     QDensePerChannel {
-        weights: &params.fc6_weights,
-        biases: Some(&params.fc6_biases),
+        weights: &params.fc_gemm_weights,
+        biases: Some(&params.fc_gemm_biases),
         input_zero_point: -128,
         requantizers: &FC6_REQUANTIZERS,
     }
@@ -958,25 +958,25 @@ pub const TRAINABLE_BYTES: usize = 2600;
 /// takes one SGD step on them. [`Trainable::new`] gives the shipped values.
 #[derive(Clone, Debug)]
 pub struct Trainable {
-    /// `fc6_biases`.
-    pub fc6_biases: [i32; 10],
-    /// `fc6_weights`.
-    pub fc6_weights: [[i8; 256]; 10],
+    /// `fc_gemm_biases`.
+    pub fc_gemm_biases: [i32; 10],
+    /// `fc_gemm_weights`.
+    pub fc_gemm_weights: [[i8; 256]; 10],
 }
 
 impl Trainable {
     /// The shipped values (`const`, so a `static` can hold them).
     pub const fn new() -> Self {
         Trainable {
-            fc6_biases: FC6_BIASES,
-            fc6_weights: FC6_WEIGHTS,
+            fc_gemm_biases: FC6_BIASES,
+            fc_gemm_weights: FC6_WEIGHTS,
         }
     }
 
     /// Restore the shipped values in place (tinymind (C++)'s `initTrainable`).
     pub fn reset(&mut self) {
-        self.fc6_biases = FC6_BIASES;
-        self.fc6_weights = FC6_WEIGHTS;
+        self.fc_gemm_biases = FC6_BIASES;
+        self.fc_gemm_weights = FC6_WEIGHTS;
     }
 }
 
@@ -1162,13 +1162,13 @@ pub fn backward(
     // [6] Dense fc_Gemm <- pw_Conv
     mask_clamped_deltas(&output[..], -128, 127, &mut deltas[0..10]);
     <QDensePerChannel<'static, 256, 10>>::update_biases(
-        &mut params.fc6_biases,
+        &mut params.fc_gemm_biases,
         &FC6_TRAIN_SCALES,
         view1::<_, 10>(&deltas[0..10]),
         learning_rate,
     );
     <QDensePerChannel<'static, 256, 10>>::update_weights(
-        &mut params.fc6_weights,
+        &mut params.fc_gemm_weights,
         view1::<_, 256>(&arena[0..256]),
         -128,
         &FC6_TRAIN_SCALES,
