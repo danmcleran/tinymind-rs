@@ -35,7 +35,7 @@ The data ships in the repository as `data/optdigits.tra` and `data/optdigits.tes
 
 ![Digit classifier training loss and test confusion matrix]({{ site.baseurl }}/assets/plots/optical_digits.png)
 
-The error falls from about 0.020 over the first 2,000 steps to about 0.001 by the end, and 1,729 of the 1,797 test images (96.2%) are classified correctly. Zeros and sixes are the easiest (98.9% each) and eights the hardest (90.8%); the most common mistakes are an 8 or a 7 read as a 9.
+The error falls from about 0.020 over the first 2,000 steps to about 0.001 by the end, and 1,728 of the 1,797 test images (96.2%) are classified correctly. Zeros are the easiest (99.4%) and eights the hardest (90.8%); the most common mistakes are an 8 read as a 1, and an 8 or a 7 read as a 9.
 
 ![Grid of sampled test digits with true and predicted labels]({{ site.baseurl }}/assets/plots/optical_digits_grid.png)
 

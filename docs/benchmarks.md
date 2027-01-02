@@ -334,9 +334,11 @@ The [XOR network]({{ site.baseurl }}/xor) (2-4-1, tanh and sigmoid, gradient des
 
 | | F411 Q16.16 | F411 Q8.8 | L031 Q16.16 | L031 Q8.8 | H753 Q16.16 | H753 Q8.8 |
 |---|---:|---:|---:|---:|---:|---:|
-| Cycles per training step | 1,260 | 439 | 4,749 | 2,169 | 710 | 291 |
-| Time per step | 12.6 µs | 4.4 µs | 148 µs | 68 µs | 1.8 µs | 0.7 µs |
-| Inference cycles | 1,119 | 315 | 3,758 | 1,543 | 623 | 226 |
+| Cycles per training step | 1,428 | 673 | 5,257 | 3,406 | 865 | 465 |
+| Time per step | 14.3 µs | 6.7 µs | 164 µs | 106 µs | 2.2 µs | 1.2 µs |
+| Inference cycles | 1,270 | 481 | 4,208 | 2,533 | 766 | 344 |
+
+Every weighted sum is exact and rounded once (see [Arithmetic]({{ site.baseurl }}/q-format#arithmetic)). That costs cycles: with the arithmetic of version 0.10.0 a step on the F411 took 1,260 and 439.
 
 Cycles per step are averages over all 20,000 steps. The example skips training while its error is within tolerance, and both networks solve XOR within about 2,000 steps.
 
@@ -346,9 +348,9 @@ The [anomaly-detection example]({{ site.baseurl }}/anomaly): an 8-4-8 autoencode
 
 | | F411 | L031 | H753 |
 |---|---:|---:|---:|
-| Training, 3,000 steps (signal generation included) | 0.27 s | 4.3 s | 30 ms |
-| One training step | 8,442 cycles | 39,065 cycles | 3,633 cycles |
-| One detection | 1,568 cycles | 8,213 cycles | 777 cycles |
+| Training, 3,000 steps (signal generation included) | 0.34 s | 4.9 s | 43 ms |
+| One training step | 10,531 cycles | 46,365 cycles | 5,481 cycles |
+| One detection | 2,114 cycles | 9,582 cycles | 1,359 cycles |
 
 ## Fine-tuning heads
 
@@ -356,12 +358,12 @@ The two [heads]({{ site.baseurl }}/fine-tuning) of the gas sensor example, `Dens
 
 | Median cycles | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust |
 |---|---:|---:|---:|---:|---:|
-| `DenseHead` training step | 11,380 (114 µs) | **7,391** | 59,873 (1.87 ms) | **52,223** | **5,826** (15 µs) |
-| the same, with the embedding's gradient | 14,332 | **9,190** | 76,794 | **68,591** | **6,922** |
-| `DenseHead` prediction | 3,675 | **2,247** | 17,686 | **15,864** | **1,265** |
+| `DenseHead` training step | 12,065 (121 µs) | **7,391** | 63,156 (1.97 ms) | **52,223** | **6,683** (17 µs) |
+| the same, with the embedding's gradient | 15,427 | **9,190** | 82,071 | **68,591** | **8,592** |
+| `DenseHead` prediction | 4,030 | **2,247** | 18,678 | **15,864** | **1,500** |
 | `PrototypeHead` update | **792** | - | **7,568** | - | **601** |
 | `PrototypeHead` prediction | **3,128** | - | **18,127** | - | **1,981** |
-| Whole adaptation, 30 epochs × 30 samples | 100 ms | **65 ms** | 1.66 s | **1.45 s** | **12.7 ms** |
+| Whole adaptation, 30 epochs × 30 samples | 106 ms | **65 ms** | 1.75 s | **1.45 s** | **14.7 ms** |
 
 The C++ figures are from 2026-11-13. Both libraries have since changed the arithmetic so that it works over the whole range of the format, which costs cycles, and the C++ has not been measured again. With the earlier arithmetic the Rust's `DenseHead` step took 9,350 cycles on the F411 and 51,224 on the L031.
 

@@ -10,7 +10,7 @@
 //! or a sawtooth with noise from glibc `rand()` seeded with 7), unless a
 //! `har.csv` file in the C++ example's long format is given. Network: 3 inputs
 //! -> 16 LSTM cells (tanh) -> 4 sigmoid outputs, Q16.16, gradients clipped to
-//! [-1, 1], learning rate 0.1 without momentum, trained toward the window's
+//! [-1, 1], learning rate 0.15 without momentum, trained toward the window's
 //! label at every step for 60 epochs. The program also prints a nearest-centroid
 //! baseline on per-axis mean and standard deviation, which ignores sample order.
 
@@ -306,7 +306,7 @@ fn process_window(
 
 /// The network with the C++ example's initial weights (`rand()` seeded with
 /// `WEIGHT_INIT_SEED`, each weight symmetric in [-0.25, 0.25]) and its
-/// `HarNetworkInitializer` rates: learning rate 0.1, no momentum.
+/// `HarNetworkInitializer` rates: learning rate 0.15, no momentum.
 pub fn new_network() -> Network {
     let mut init_rng = GlibcRand::new(WEIGHT_INIT_SEED);
     let quarter = 1 << 14;
@@ -315,7 +315,7 @@ pub fn new_network() -> Network {
     // GradientClipByValue<ValueType>: [-1, 1].
     nn.set_gradient_clip(Some((Q16_16::from_int(-1), Q16_16::ONE)))
         .unwrap();
-    nn.set_learning_rate(Q16_16::from_raw(6554)).unwrap(); // 0.1
+    nn.set_learning_rate(Q16_16::from_raw(9830)).unwrap(); // 0.15
     nn.set_momentum_rate(Q16_16::ZERO).unwrap();
     nn.set_acceleration_rate(Q16_16::ZERO).unwrap();
     nn

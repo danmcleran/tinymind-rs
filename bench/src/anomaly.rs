@@ -17,7 +17,7 @@ use anomaly_demo::{
 };
 
 /// The host run's hash (`cargo run --release --example anomaly`).
-const EXPECT_HASH: u32 = 0x7C07_4DAD;
+const EXPECT_HASH: u32 = 0x851A_0FA4;
 
 pub fn run(out: &mut Uart) {
     let _ = writeln!(out, "name=anomaly");

@@ -38,7 +38,8 @@ use crate::setting::{self, SettingError};
 /// ([`Scalar::mul_round_nearest`]), so steps below one LSB do not drift one
 /// way, and the momentum and acceleration products round toward zero
 /// ([`Scalar::mul_round_toward_zero`]), so a delta weight no gradient
-/// refreshes decays to 0.
+/// refreshes decays to 0. The change and the weight stop at the ends of the
+/// format.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sgd;
 

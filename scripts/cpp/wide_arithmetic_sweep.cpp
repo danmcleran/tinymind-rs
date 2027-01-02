@@ -1,12 +1,15 @@
-// tinymind's detail::RoundedOnce (cpp/widearithmetic.hpp): the steps of Adam,
-// RMSprop, weight decay and Q-learning, each formed at full width, rounded to
-// nearest once and limited to the format. Nine formats that fill their
+// tinymind's cpp/widearithmetic.hpp, each operation formed at full width,
+// rounded to nearest once and limited to the format: detail::RoundedOnce (the
+// steps of Adam, RMSprop, weight decay and Q-learning), detail::LimitedProduct,
+// detail::LimitedAddition, detail::MomentumStep and detail::ExactSum (the sums
+// of products of the networks, here with 0 to 40 of them, a start value and a
+// second sum merged in). Nine formats that fill their
 // storage, from Q1.15 to Q31.1, with both rounding policies and both
 // saturation policies for the two common ones.
 //
 // A third of the operands are the ends of the format and the values around 0
 // and 1, a third are small, the rest are anywhere. Each line is an FNV-1a hash
-// of 20,000 results of one operation, and how many of them are an end of the
+// of the results of one operation, 20,000 (sums: 4,000), and how many of them are an end of the
 // format. tests/golden/wide_arithmetic/stdout.txt is this program's output;
 // tests/wide_arithmetic_sweep.rs does the same with the Rust operations.
 #include <cstddef>
@@ -66,12 +69,13 @@ struct Line
 };
 
 static const int COUNT = 20000;
+static const int SUMS = 4000;
 
 template<typename V>
 static void run(const char* format)
 {
     typedef tinymind::detail::RoundedOnce<V> Rounded;
-    Line product, over, sum, blend;
+    Line product, over, sum, blend, nearest, addition, momentum, sums, larger;
     gState = 0x5EED0011u;
     for (int i = 0; i < COUNT; ++i)
     {
@@ -82,11 +86,45 @@ static void run(const char* format)
         over.add(Rounded::productOver(a, b, c));
         sum.add(Rounded::sumWithProduct(a, b, c));
         blend.add(Rounded::blend(a, b, c));
+        nearest.add(tinymind::detail::LimitedProduct<V>::of(a, b));
+        addition.add(tinymind::detail::LimitedAddition<V>::of(a, b));
+        const V d = value<V>();
+        const V e = value<V>();
+        const V f = value<V>();
+        momentum.add(tinymind::detail::MomentumStep<V>::of(a, b, c, d, e, f));
+    }
+    for (int i = 0; i < SUMS; ++i)
+    {
+        // Every fourth sum has one pair only, over and over: the largest ones.
+        const bool same = (draw() % 4u) == 0;
+        const unsigned count = draw() % 41u;
+        tinymind::detail::ExactSum<V> first(value<V>());
+        tinymind::detail::ExactSum<V> second;
+        V a = value<V>();
+        V b = value<V>();
+        for (unsigned n = 0; n < count; ++n)
+        {
+            ((n % 3u) ? first : second).add(a, b);
+            if (!same)
+            {
+                a = value<V>();
+                b = value<V>();
+            }
+        }
+        larger.add(V(static_cast<typename V::FullWidthFieldType>(first > second)));
+        sums.add(second.value());
+        first.add(second);
+        sums.add(first.value());
     }
     product.print(format, "product");
     over.print(format, "product_over");
     sum.print(format, "sum_with_product");
     blend.print(format, "blend");
+    nearest.print(format, "nearest_product");
+    addition.print(format, "limited_sum");
+    momentum.print(format, "momentum_step");
+    sums.print(format, "exact_sum");
+    larger.print(format, "larger_sum");
 }
 
 template<unsigned I, unsigned F>

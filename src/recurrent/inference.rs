@@ -5,7 +5,7 @@ use core::marker::PhantomData;
 #[cfg(doc)]
 use super::ElmanNetwork;
 use crate::activation::Activation;
-use crate::qformat::Scalar;
+use crate::qformat::{ExactSum, Scalar, sum_fits};
 
 /// An inference-only Elman network: `IN` inputs -> `HID` hidden neurons
 /// (activation `H`), each also fed the previous step's hidden outputs -> `OUT`
@@ -97,28 +97,34 @@ where
     /// leaves this step's there, and returns the output-layer activations.
     /// Start a new sequence with a `state` of zeros.
     pub fn feed_forward(&self, inputs: &[V; IN], state: &mut [V; HID]) -> [V; OUT] {
-        // The same sums, in the same order, as the trainable network: the bias
-        // neuron's output (1) times its weight, plus each layer's sum from zero.
-        let mut input_sums = [V::ZERO; HID];
+        const {
+            assert!(
+                sum_fits(IN) && sum_fits(HID),
+                "a layer has fewer than 2^32 neurons"
+            );
+            // The bias input is 1.0. Does not compile in a format without it, as in the C++.
+            let _ = V::ONE;
+        };
+        // The same sums, in the same order, as the trainable network.
+        let mut input_sums = [V::EMPTY_SUM; HID];
         accumulate_rows(inputs, &self.input_weights, &mut input_sums);
-        let mut recurrent_sums = [V::ZERO; HID];
+        let mut recurrent_sums = [V::EMPTY_SUM; HID];
         accumulate_rows(state, &self.recurrent_weights, &mut recurrent_sums);
         let sums = input_sums.into_iter().zip(recurrent_sums);
-        for ((h, &bias), (inputs, recurrent)) in
+        for ((h, &bias), (mut sum, recurrent)) in
             state.iter_mut().zip(&self.input_bias_weights).zip(sums)
         {
-            let mut sum = V::ONE * bias;
-            sum += inputs;
-            sum += recurrent;
-            *h = H::activate(sum);
+            sum.add(bias);
+            sum.merge(recurrent);
+            *h = H::activate(sum.value());
         }
 
+        let mut sums = [V::EMPTY_SUM; OUT];
+        accumulate_rows(state, &self.hidden_weights, &mut sums);
         let mut output = [V::ZERO; OUT];
-        accumulate_rows(state, &self.hidden_weights, &mut output);
-        for (out, &bias) in output.iter_mut().zip(&self.hidden_bias_weights) {
-            let mut sum = V::ONE * bias;
-            sum += *out;
-            *out = O::activate(sum);
+        for ((out, mut sum), &bias) in output.iter_mut().zip(sums).zip(&self.hidden_bias_weights) {
+            sum.add(bias);
+            *out = O::activate(sum.value());
         }
         output
     }
@@ -175,11 +181,11 @@ impl<V: core::fmt::Debug, H, O, const IN: usize, const HID: usize, const OUT: us
 fn accumulate_rows<V: Scalar, const N: usize>(
     sources: &[V],
     weights: &[[V; N]],
-    sums: &mut [V; N],
+    sums: &mut [V::Sum; N],
 ) {
     for (&x, row) in sources.iter().zip(weights) {
         for (sum, &w) in sums.iter_mut().zip(row) {
-            *sum += x * w;
+            sum.add_product(x, w);
         }
     }
 }

@@ -170,6 +170,8 @@ pub use network::{
 pub use optimizer::{Adam, Optimizer, RmsProp, Sgd};
 #[cfg(any(feature = "std", feature = "libm"))]
 pub use optimizer::{AdamFloat, RmsPropFloat};
+#[doc(hidden)]
+pub use qformat::ExactSum;
 #[allow(deprecated)]
 pub use qformat::Fixed;
 pub use qformat::{Q8_8, Q16_16, QFormat, QValue, QValueRoundUp, Saturating, Scalar, Sqrt};

@@ -1,6 +1,7 @@
-//! The steps of Adam, RMSprop, weight decay and Q-learning on values anywhere in a Q format:
-//! products of three values, a product over a divisor, `start + a * b` and the blend of two
-//! values, each rounded to nearest once and limited to the format.
+//! What the networks and optimizers compute with, on values anywhere in a Q format, each
+//! rounded once and limited to the format: sums of products, products of two and of three
+//! values, a product over a divisor, `start + a * b`, the blend of two values and the
+//! momentum step.
 //!
 //! - Against tinymind (C++)'s output (`scripts/cpp/wide_arithmetic_sweep.cpp`, which
 //!   describes the lines).
@@ -8,7 +9,7 @@
 
 use std::fmt::Write;
 
-use tinymind::{Q8_8, Q16_16, QFormat, QValue, QValueRoundUp, Saturating};
+use tinymind::{ExactSum, Q8_8, Q16_16, QFormat, QValue, QValueRoundUp, Saturating};
 
 struct Lcg(u32);
 
@@ -121,38 +122,108 @@ fn exact<V: Raw>(a: i128, b: i128, c: i128) -> [i128; 4] {
 }
 
 const COUNT: usize = 20_000;
+const SUMS: usize = 4_000;
+
+const OPERATIONS: [&str; 9] = [
+    "product",
+    "product_over",
+    "sum_with_product",
+    "blend",
+    "nearest_product",
+    "limited_sum",
+    "momentum_step",
+    "exact_sum",
+    "larger_sum",
+];
+
+/// What the C++ program prints for one operation.
+#[derive(Clone, Copy)]
+struct Line {
+    hash: u32,
+    ends: u32,
+}
+
+impl Line {
+    fn add<V: Raw>(&mut self, raw: i128) {
+        for byte in (raw as i32).to_le_bytes() {
+            self.hash = (self.hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+        }
+        self.ends += u32::from(raw == V::MAX || raw == V::MIN);
+    }
+}
+
+/// `a * b` in LSBs, toward zero.
+fn truncated<V: Raw>(a: i128, b: i128) -> i128 {
+    a * b / (1 << V::FRACTION)
+}
 
 fn run<V: Raw>(format: &str, out: &mut String) {
     let mut rng = Lcg(0x5EED_0011);
-    let mut lines = [(0x811C_9DC5u32, 0u32); 4];
+    let mut lines = [Line {
+        hash: 0x811C_9DC5,
+        ends: 0,
+    }; 9];
+    let one = 1i128 << V::FRACTION;
+    let limited = |raw: i128| raw.clamp(V::MIN, V::MAX);
     for _ in 0..COUNT {
-        let [a, b, c] = core::array::from_fn(|_| value::<V>(&mut rng));
+        let x: [V; 3] = core::array::from_fn(|_| value(&mut rng));
+        let y: [V; 3] = core::array::from_fn(|_| value(&mut rng));
+        let ([a, b, c], [d, e, f]) = (x, y);
         let got = [
             a.product_of_three(b, c),
             a.product_over(b, c),
             a.plus_product(b, c),
             a.blend(b, c),
+            a.nearest_product(b),
+            a.limited_sum(b),
+            V::momentum_step((a, c, e), b, d, f),
         ]
         .map(V::word);
-        assert_eq!(
-            got,
-            exact::<V>(a.word(), b.word(), c.word()),
-            "{format}: {} {} {}",
-            a.word(),
-            b.word(),
-            c.word()
-        );
+        let ([a, b, c], [d, e, f]) = (x.map(V::word), y.map(V::word));
+        assert_eq!(got[..4], exact::<V>(a, b, c), "{format}: {a} {b} {c}");
+        // A product so large that it cannot be limited at the end is limited first, in the
+        // one format where that matters.
+        let term = |v: i128| if V::FRACTION >= 2 { v } else { limited(v) };
+        let rounded = (a * b).signum() * (((a * b).abs() + one / 2) / one);
+        let step = term(rounded) + term(truncated::<V>(c, d)) + term(truncated::<V>(e, f));
+        let expected = [limited(rounded), limited(a + b), limited(step)];
+        assert_eq!(got[4..], expected, "{format}: {a} {b} {c} {d} {e} {f}");
         for (line, raw) in lines.iter_mut().zip(got) {
-            for byte in (raw as i32).to_le_bytes() {
-                line.0 = (line.0 ^ u32::from(byte)).wrapping_mul(0x0100_0193);
-            }
-            line.1 += u32::from(raw == V::MAX || raw == V::MIN);
+            line.add::<V>(raw);
         }
     }
-    for (operation, (hash, ends)) in ["product", "product_over", "sum_with_product", "blend"]
-        .iter()
-        .zip(lines)
-    {
+    for _ in 0..SUMS {
+        let same = rng.draw() % 4 == 0;
+        let count = rng.draw() % 41;
+        let start: V = value(&mut rng);
+        let (mut first, mut second) = (V::EMPTY_SUM, V::EMPTY_SUM);
+        first.add(start);
+        let (mut exact_first, mut exact_second) = (start.word() * one, 0);
+        let (mut a, mut b): (V, V) = (value(&mut rng), value(&mut rng));
+        for n in 0..count {
+            if n % 3 > 0 {
+                first.add_product(a, b);
+                exact_first += a.word() * b.word();
+            } else {
+                second.add_product(a, b);
+                exact_second += a.word() * b.word();
+            }
+            if !same {
+                (a, b) = (value(&mut rng), value(&mut rng));
+            }
+        }
+        assert_eq!(first > second, exact_first > exact_second, "{format}");
+        lines[8].add::<V>(i128::from(first > second));
+        lines[7].add::<V>(second.value().word());
+        let y: V = second.value();
+        assert_eq!(y.word(), nearest::<V>(exact_second, one), "{format}");
+        first.merge(second);
+        lines[7].add::<V>(first.value().word());
+        let whole = exact_first + exact_second;
+        let y: V = first.value();
+        assert_eq!(y.word(), nearest::<V>(whole, one), "{format}");
+    }
+    for (operation, Line { hash, ends }) in OPERATIONS.iter().zip(lines) {
         writeln!(out, "{format} {operation} ends={ends} hash=0x{hash:08X}").unwrap();
     }
 }

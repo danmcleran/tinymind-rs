@@ -27,6 +27,22 @@ break the API).
 - The importers take a model that starts with any supported layer. They used to refuse one
   that starts with, for example, an activation or an addition.
 
+- **Different results**, as in tinymind (C++): in a Q format, the networks (perceptrons, LSTM,
+  GRU and Elman, for inference too) and `DenseHead` add up each weighted sum exactly and round
+  it once, to nearest. They used to round every product down before adding it, so that a sum of
+  100 products was about 50 LSBs too low. `f32` and `f64` networks compute as before. What
+  changes:
+  - A sum, delta, gradient or weight that does not fit the format is held at its end. In
+    `QValue` it used to wrap to the other sign. With plain SGD a network now gives the same
+    results in `QValue` and in `Saturating`. `Adam` and `RmsProp` still add their step to the
+    weight with `+`.
+  - A network that you trained before computes slightly different outputs with the same weights,
+    closer to those of the same network in `f64`.
+  - The hidden trait `ExactSum` and the hidden type `WideSum` hold such a sum.
+  - Training costs more cycles on a microcontroller. A step of the XOR network takes 13% more on a
+    Cortex-M4F in Q16.16 and 53% more in Q8.8, one of the anomaly example 25% more.
+  - In the examples: `har_activity` uses a learning rate of 0.15 and classifies all 200 test
+    windows correctly (76.5% before), and `air_quality` stops after 26 epochs instead of 28.
 - **Different results**, as in tinymind (C++): in a Q format, `Adam`, `RmsProp`, `WeightDecay`
   and `QLearner` form each step at full width, round it to nearest once and limit it to the
   format. They used to multiply with `*`, which rounds every product down. `f32` and `f64`

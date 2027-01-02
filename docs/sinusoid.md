@@ -33,11 +33,11 @@ Each takes an optional output directory and writes the same files as the C++ exa
 | `lstm_sinusoid_float` | stdout | The RMS error of each network in each mode |
 | `lstm_sinusoid_float` | `lstm_sinusoid_float.csv` | The true signal and the four predictions |
 
-On the held-out wave, the Q16.16 network's one-step RMS error is 0.0076, against 0.111 for persistence, and its free-run error is 0.0111 over two periods.
+On the held-out wave, the Q16.16 network's one-step RMS error is 0.0081, against 0.111 for persistence, and its free-run error is 0.0082 over two periods.
 
 ![LSTM sinusoid prediction in Q16.16]({{ site.baseurl }}/assets/plots/lstm_sinusoid.png)
 
-Side by side, the fixed-point network is no worse than `f64` here: one-step RMS error 0.0044 in Q16.16 against 0.0058 in `f64`, free-run 0.0116 against 0.0142.
+Side by side, the fixed-point network is no worse than `f64` here: one-step RMS error 0.0051 in Q16.16 against 0.0058 in `f64`, free-run 0.0083 against 0.0142.
 
 ![LSTM sinusoid, f64 against Q16.16]({{ site.baseurl }}/assets/plots/lstm_sinusoid_float.png)
 

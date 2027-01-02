@@ -13,6 +13,8 @@ for spec in "q16.16 16 16_16" "q8.8 8 8_8"; do
   # sets both bit counts; everything else is tinymind's code unchanged.
   # Glob, not a file list: older tinymind revisions also have examples/xor/xornet.cpp.
   cp "$TINYMIND_DIR"/examples/xor/*.cpp "$TINYMIND_DIR"/examples/xor/*.h "$TMP/$format/src/"
+  # Not part of the program: `make size` compiles it to measure memory, for Q16.16 only.
+  rm -f "$TMP/$format/src/xornet_size.cpp"
   hdr="$TMP/$format/src/xornet.h"
   sed -i -E "s/^(static const size_t NUMBER_OF_(FIXED|FRACTIONAL)_BITS = )16;$/\1$bits;/" "$hdr"
   n="$(grep -cE "^static const size_t NUMBER_OF_(FIXED|FRACTIONAL)_BITS = $bits;$" "$hdr")"

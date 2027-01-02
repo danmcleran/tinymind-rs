@@ -293,32 +293,43 @@ pub trait Scalar:
         self - rhs
     }
 
-    // What `head::DenseHead` computes with (C++ `LimitedDot`, `LimitedStep`).
-    // The Q formats add products up in the `i64` of an `(i64, Self)`, exactly,
-    // and limit only the finished sum, so neither a product nor a partial sum
-    // has to fit the format. Comparing two such sums with `>` compares the
-    // half in use, as above.
+    // Every weighted sum of the networks and of `head::DenseHead`, and the
+    // products and sums of a training step (C++ `ExactSum`, `LimitedProduct`,
+    // `LimitedAddition`, `MomentumStep`, `LimitedStep`).
 
-    /// `start + sum a * b` over at most `N` pairs, each product rounded as `*`
-    /// rounds it.
+    /// A sum of products of two values. In a Q format it is exact: no product is
+    /// rounded and no partial sum can overflow. Only the finished sum is rounded,
+    /// to nearest, and limited to the format.
     #[doc(hidden)]
-    fn dot_sum<const N: usize>(
-        start: Self,
-        pairs: impl Iterator<Item = (Self, Self)>,
-    ) -> (i64, Self) {
-        let mut sum = start;
-        for (a, b) in pairs {
-            sum += a * b;
-        }
-        (0, sum)
-    }
-    /// A [`dot_sum`](Self::dot_sum) as a value, or the nearest one the format
-    /// has.
+    type Sum: ExactSum<Self>;
+    /// The sum of nothing.
     #[doc(hidden)]
-    fn from_dot_sum(sum: (i64, Self)) -> Self {
-        sum.1
+    const EMPTY_SUM: Self::Sum = <Self::Sum as ExactSum<Self>>::ZERO;
+
+    /// `self * rhs` rounded to nearest, or the nearest value the format has.
+    #[doc(hidden)]
+    fn nearest_product(self, rhs: Self) -> Self {
+        self * rhs
     }
-    /// `self * rhs`, or the nearest value the format has.
+    /// `self + rhs`, or the nearest value the format has.
+    #[doc(hidden)]
+    fn limited_sum(self, rhs: Self) -> Self {
+        self + rhs
+    }
+    /// `rate * gradient + momentum * current + acceleration * previous`, the
+    /// change of a weight. In a Q format the first product rounds to nearest, the
+    /// other two toward zero, so that they die out, and the sum is limited to the
+    /// format.
+    #[doc(hidden)]
+    fn momentum_step(
+        (rate, momentum, acceleration): (Self, Self, Self),
+        gradient: Self,
+        current: Self,
+        previous: Self,
+    ) -> Self {
+        rate * gradient + momentum * current + acceleration * previous
+    }
+    /// `self * rhs`, rounded as `*` rounds it, or the nearest value the format has.
     #[doc(hidden)]
     fn limited_product(self, rhs: Self) -> Self {
         self * rhs
@@ -396,6 +407,7 @@ macro_rules! impl_fixed_float {
         impl Scalar for $t {
             const ZERO: Self = 0.0;
             const ONE: Self = 1.0;
+            type Sum = $t;
 
             fn from_f64(x: f64) -> Self {
                 x as $t
@@ -437,7 +449,7 @@ pub trait Sqrt {
 /// `DivisionResultFullWidthValueType` for it (twice the width), `$uwide` its
 /// unsigned counterpart.
 macro_rules! impl_qvalue {
-    ($name:ident, $round_up:literal, $s:ty, $wide:ty, $uwide:ty) => {
+    ($name:ident, $round_up:literal, $s:ty, $wide:ty, $uwide:ty, $sum:ty) => {
         impl<const FRAC: u32> $name<$s, FRAC> {
             /// Compile-time format check, evaluated once per instantiated format.
             /// The C++ library does the same job with `static_assert`. Every method
@@ -670,51 +682,12 @@ macro_rules! impl_qvalue {
                 self.0 == 0 || (self.0 < tolerance && self.0 > -tolerance)
             }
 
-            /// The sum of `Scalar::dot_sum`: exact, or for a sum that could
-            /// leave `i64` held at its ends after every product.
-            #[inline(always)]
-            fn dot<const N: usize>(start: Self, pairs: impl Iterator<Item = (Self, Self)>) -> i64 {
-                let () = Self::FORMAT_OK;
-                let half: $wide = if $round_up { 1 << (FRAC - 1) } else { 0 };
-                let products = pairs.map(|(a, b)| <$wide>::from(a.0) * <$wide>::from(b.0) + half);
-                // A rounded product is at most 2^(2 * storage bits - 2 - FRAC),
-                // and so is `start`. The wide type has twice the storage bits,
-                // so 2^(1 + FRAC) - 1 of them fit it, and 2^32 times as many
-                // 16-bit ones fit i64.
-                let wide_fits = (N as u64) < (2u64 << FRAC) - 1;
-                if <$s>::BITS == 32 && (N as u64) <= (1 << FRAC) {
-                    // `p >> FRAC` is `(high << (32 - FRAC)) + (low >> FRAC)`
-                    // of the product's two words. Added up apart, they need no
-                    // 64-bit shift per product, and N low parts below
-                    // 2^(32 - FRAC) fit 32 bits.
-                    let (mut high, mut low) = (0i64, 0u32);
-                    for p in products {
-                        let p = i64::from(p);
-                        high = high.wrapping_add(i64::from((p >> 32) as i32));
-                        low = low.wrapping_add((p as u32) >> FRAC);
-                    }
-                    (high << (32 - FRAC)) + i64::from(low) + i64::from(start.0)
-                } else if wide_fits {
-                    let mut sum = <$wide>::from(start.0);
-                    for p in products {
-                        sum = sum.wrapping_add(p >> FRAC);
-                    }
-                    i64::from(sum)
-                } else {
-                    let mut sum = i64::from(start.0);
-                    for p in products {
-                        sum = sum.saturating_add(i64::from(p >> FRAC));
-                    }
-                    sum
-                }
-            }
-
             /// The nearest value the format has.
             #[inline(always)]
-            fn limited(raw: i64) -> Self {
+            fn limited(raw: $wide) -> Self {
                 // One comparison for a value that fits.
                 let narrow = raw as $s;
-                if i64::from(narrow) == raw {
+                if <$wide>::from(narrow) == raw {
                     Self(narrow)
                 } else if raw < 0 {
                     Self(<$s>::MIN)
@@ -737,7 +710,48 @@ macro_rules! impl_qvalue {
             /// format instead of wrapped.
             #[inline(always)]
             fn product_limited(self, rhs: Self) -> Self {
-                Self::limited(self.product_rounded(rhs))
+                // It fits: the product's own type holds the shifted product.
+                Self::limited(self.product_rounded(rhs) as $wide)
+            }
+
+            /// `self * rhs` rounded to nearest, ties away from zero, and limited to
+            /// the format.
+            #[inline(always)]
+            fn product_nearest(self, rhs: Self) -> Self {
+                Self(0).step_limited(self, rhs)
+            }
+
+            /// `Scalar::momentum_step` (C++ `MomentumStep`). Never inlined: every
+            /// weight of every layer is updated by it.
+            #[inline(always)]
+            fn step_with_momentum(
+                (rate, momentum, acceleration): (Self, Self, Self),
+                gradient: Self,
+                current: Self,
+                previous: Self,
+            ) -> Self {
+                let () = Self::FORMAT_OK;
+                // Three products shifted by two bits or more always fit the wide
+                // type. With one fractional bit each is limited first.
+                let term = |shifted: $wide| {
+                    if FRAC >= 2 {
+                        shifted
+                    } else {
+                        <$wide>::from(Self::limited(shifted).0)
+                    }
+                };
+                let toward_zero = |a: Self, b: Self| {
+                    let product = <$wide>::from(a.0) * <$wide>::from(b.0);
+                    // As in `mul_round_toward_zero`.
+                    let bias = (product >> (<$wide>::BITS - 1)) & ((1 << FRAC) - 1);
+                    term((product + bias) >> FRAC)
+                };
+                let product = <$wide>::from(rate.0) * <$wide>::from(gradient.0);
+                let sign = product >> (<$wide>::BITS - 1);
+                let nearest = term((product + (1 << (FRAC - 1)) + sign) >> FRAC);
+                Self::limited(
+                    nearest + toward_zero(momentum, current) + toward_zero(acceleration, previous),
+                )
             }
 
             /// `self + rate * gradient`, the product rounded to nearest (as in
@@ -752,7 +766,7 @@ macro_rules! impl_qvalue {
                 let half = (1 << (FRAC - 1)) + sign;
                 let change = (product + <$wide>::from(half)) >> FRAC;
                 // |change| <= 2^(2 * storage bits - 3): one more value fits.
-                Self::limited(i64::from(<$wide>::from(self.0) + change))
+                Self::limited(<$wide>::from(self.0) + change)
             }
 
             /// `magnitude` LSBs with a sign, or the nearer end of the format.
@@ -810,7 +824,7 @@ macro_rules! impl_qvalue {
                 let sum = (one - weight) * <$wide>::from(self.0) + weight * <$wide>::from(to.0);
                 // To nearest, ties away from zero, as in `mul_round_nearest`.
                 let sign = sum >> (<$wide>::BITS - 1);
-                Self::limited(i64::from((sum + (one >> 1) + sign) >> FRAC))
+                Self::limited((sum + (one >> 1) + sign) >> FRAC)
             }
 
             /// The bound a quotient by zero saturates to: max for a positive dividend,
@@ -1077,17 +1091,23 @@ macro_rules! impl_qvalue {
             fn move_toward(self, to: Self, count: u16) -> Self {
                 Saturating(self.0.toward(to.0, count))
             }
-            // The C++ `LimitedDot` and `LimitedStep` do not use the format's
-            // saturation either: they limit once, at the end.
-            fn dot_sum<const N: usize>(
-                start: Self,
-                pairs: impl Iterator<Item = (Self, Self)>,
-            ) -> (i64, Self) {
-                let pairs = pairs.map(|(a, b)| (a.0, b.0));
-                ($name::<$s, FRAC>::dot::<N>(start.0, pairs), Self::ZERO)
+            // The C++ sums and steps do not use the format's saturation
+            // either: they limit once, at the end.
+            type Sum = $sum;
+            fn nearest_product(self, rhs: Self) -> Self {
+                Saturating(self.0.product_nearest(rhs.0))
             }
-            fn from_dot_sum(sum: (i64, Self)) -> Self {
-                Saturating($name::<$s, FRAC>::limited(sum.0))
+            // `limited_sum` is the default: `+` saturates here.
+            fn momentum_step(
+                rates: (Self, Self, Self),
+                gradient: Self,
+                current: Self,
+                previous: Self,
+            ) -> Self {
+                let rates = (rates.0.0, rates.1.0, rates.2.0);
+                Saturating($name::<$s, FRAC>::step_with_momentum(
+                    rates, gradient.0, current.0, previous.0,
+                ))
             }
             fn limited_product(self, rhs: Self) -> Self {
                 Saturating(self.0.product_limited(rhs.0))
@@ -1167,14 +1187,20 @@ macro_rules! impl_qvalue {
             fn limited_difference(self, rhs: Self) -> Self {
                 Self(self.0.saturating_sub(rhs.0))
             }
-            fn dot_sum<const N: usize>(
-                start: Self,
-                pairs: impl Iterator<Item = (Self, Self)>,
-            ) -> (i64, Self) {
-                (Self::dot::<N>(start, pairs), Self::ZERO)
+            type Sum = $sum;
+            fn nearest_product(self, rhs: Self) -> Self {
+                self.product_nearest(rhs)
             }
-            fn from_dot_sum(sum: (i64, Self)) -> Self {
-                Self::limited(sum.0)
+            fn limited_sum(self, rhs: Self) -> Self {
+                Self(self.0.saturating_add(rhs.0))
+            }
+            fn momentum_step(
+                rates: (Self, Self, Self),
+                gradient: Self,
+                current: Self,
+                previous: Self,
+            ) -> Self {
+                Self::step_with_momentum(rates, gradient, current, previous)
             }
             fn limited_product(self, rhs: Self) -> Self {
                 self.product_limited(rhs)
@@ -1228,6 +1254,191 @@ pub(crate) mod sealed {
     }
 }
 
+/// A sum of products of two `V` (C++ `ExactSum`), for fewer than 2^33 terms.
+/// Each layer refuses more at compile time (`sum_fits`).
+/// The Q formats add the full products up exactly; `f32` and `f64` in their own
+/// type, in the order of the calls. Comparing two sums compares the exact values.
+#[doc(hidden)]
+pub trait ExactSum<V>: Copy + PartialOrd {
+    /// The empty sum.
+    const ZERO: Self;
+    /// The sum of `v` alone. For a float that is `v` itself, and not `0 + v`, which
+    /// turns -0 into 0.
+    fn starting_at(v: V) -> Self {
+        let mut sum = Self::ZERO;
+        sum.add(v);
+        sum
+    }
+    /// Adds `a * b`.
+    fn add_product(&mut self, a: V, b: V);
+    /// Adds `v`.
+    fn add(&mut self, v: V);
+    /// Adds another sum.
+    fn merge(&mut self, other: Self);
+    /// The sum rounded to nearest, ties away from zero, or the nearest value the
+    /// format has.
+    fn value(self) -> V;
+}
+
+/// The sum of products of two `i32`, which can need 95 bits: the products' upper and
+/// lower words are added up apart. One sum of 96 bits would be smaller, but for it LLVM
+/// does every multiplication twice on a Cortex-M4. 2^32 terms fit.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct WideSum {
+    /// In units of 2^32.
+    pub(crate) high: i64,
+    pub(crate) low: u64,
+}
+
+/// Whether a layer's number of terms fits the sums above, with every term at the end of
+/// its range and a second layer as large in the same sum. Checked at compile time where
+/// the sums are formed.
+pub(crate) const fn sum_fits(terms: usize) -> bool {
+    terms as u64 <= u32::MAX as u64
+}
+
+use sealed::QFormatRaw;
+
+impl WideSum {
+    #[inline(always)]
+    pub(crate) fn plus(self, term: i64) -> Self {
+        Self {
+            high: self.high.wrapping_add(i64::from((term >> 32) as i32)),
+            low: self.low.wrapping_add(u64::from(term as u32)),
+        }
+    }
+
+    /// The same sum with a lower part below 2^32, which makes it unique.
+    #[inline(always)]
+    fn carried(self) -> (i64, u32) {
+        let high = self.high.wrapping_add((self.low >> 32) as i64);
+        (high, self.low as u32)
+    }
+
+    /// The sum in units of `2^FRAC`, rounded to nearest, ties away from zero, and
+    /// limited to `i32`. Never inlined: every layer would carry its own copy.
+    #[inline(never)]
+    fn rounded<V: QFormatRaw>(self) -> i32 {
+        let negative = self.carried().0 < 0;
+        let half = (1i64 << (V::FRAC - 1)) - i64::from(negative);
+        let (high, low) = self.plus(half).carried();
+        // The result's 32 bits. What is above them has to be their sign.
+        let narrow = ((low >> V::FRAC) | ((high as u32) << (32 - V::FRAC))) as i32;
+        if high >> V::FRAC == i64::from(narrow >> 31) {
+            narrow
+        } else if negative {
+            i32::MIN
+        } else {
+            i32::MAX
+        }
+    }
+}
+
+impl PartialEq for WideSum {
+    fn eq(&self, other: &Self) -> bool {
+        self.carried() == other.carried()
+    }
+}
+
+impl PartialOrd for WideSum {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        self.carried().partial_cmp(&other.carried())
+    }
+}
+
+/// The sums of the formats with `i32` storage.
+impl<V: QFormatRaw> ExactSum<V> for WideSum {
+    const ZERO: Self = Self { high: 0, low: 0 };
+
+    #[inline(always)]
+    fn add_product(&mut self, a: V, b: V) {
+        *self = self.plus(i64::from(a.raw_i32()) * i64::from(b.raw_i32()));
+    }
+
+    #[inline(always)]
+    fn add(&mut self, v: V) {
+        *self = self.plus(i64::from(v.raw_i32()) << V::FRAC);
+    }
+
+    #[inline(always)]
+    fn merge(&mut self, other: Self) {
+        self.high = self.high.wrapping_add(other.high);
+        self.low = self.low.wrapping_add(other.low);
+    }
+
+    #[inline(always)]
+    fn value(self) -> V {
+        V::from_raw_i32(self.rounded::<V>())
+    }
+}
+
+/// `sum` in units of `2^FRAC`, rounded to nearest, ties away from zero, and limited
+/// to `i16`. Never inlined, as above.
+#[inline(never)]
+fn rounded_to_i16<V: QFormatRaw>(sum: i64) -> i16 {
+    let whole = (sum + (1i64 << (V::FRAC - 1)) + (sum >> 63)) >> V::FRAC;
+    // One comparison for a value that fits.
+    let narrow = whole as i16;
+    if i64::from(narrow) == whole {
+        narrow
+    } else if whole < 0 {
+        i16::MIN
+    } else {
+        i16::MAX
+    }
+}
+
+/// The sums of the formats with `i16` storage: a product has at most 2^30 in
+/// magnitude.
+impl<V: QFormatRaw> ExactSum<V> for i64 {
+    const ZERO: Self = 0;
+
+    #[inline(always)]
+    fn add_product(&mut self, a: V, b: V) {
+        *self += i64::from(a.raw_i32()) * i64::from(b.raw_i32());
+    }
+
+    #[inline(always)]
+    fn add(&mut self, v: V) {
+        *self += i64::from(v.raw_i32()) << V::FRAC;
+    }
+
+    #[inline(always)]
+    fn merge(&mut self, other: Self) {
+        *self += other;
+    }
+
+    #[inline(always)]
+    fn value(self) -> V {
+        V::from_raw_i32(i32::from(rounded_to_i16::<V>(self)))
+    }
+}
+
+macro_rules! impl_float_sum {
+    ($($t:ty)*) => {$(
+        impl ExactSum<$t> for $t {
+            const ZERO: Self = 0.0;
+            fn starting_at(v: $t) -> Self {
+                v
+            }
+            fn add_product(&mut self, a: $t, b: $t) {
+                *self += a * b;
+            }
+            fn add(&mut self, v: $t) {
+                *self += v;
+            }
+            fn merge(&mut self, other: Self) {
+                *self += other;
+            }
+            fn value(self) -> $t {
+                self
+            }
+        }
+    )*};
+}
+impl_float_sum!(f32 f64);
+
 macro_rules! impl_qformat {
     ($name:ident, $s:ty) => {
         impl<const FRAC: u32> sealed::QFormatRaw for $name<$s, FRAC> {
@@ -1258,10 +1469,10 @@ macro_rules! impl_qformat {
     };
 }
 
-impl_qvalue!(QValue, false, i32, i64, u64);
-impl_qvalue!(QValue, false, i16, i32, u32);
-impl_qvalue!(QValueRoundUp, true, i32, i64, u64);
-impl_qvalue!(QValueRoundUp, true, i16, i32, u32);
+impl_qvalue!(QValue, false, i32, i64, u64, WideSum);
+impl_qvalue!(QValue, false, i16, i32, u32, i64);
+impl_qvalue!(QValueRoundUp, true, i32, i64, u64, WideSum);
+impl_qvalue!(QValueRoundUp, true, i16, i32, u32, i64);
 impl_qformat!(QValue, i32);
 impl_qformat!(QValue, i16);
 impl_qformat!(QValueRoundUp, i32);

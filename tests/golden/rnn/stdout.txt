@@ -1,168 +1,168 @@
-elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=250 trained=215 error=15421 hash=0x162BA153
-elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=500 trained=429 error=15300 hash=0x746E23D1
-elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=750 trained=643 error=14625 hash=0x39A65A3A
-elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1000 trained=858 error=8271 hash=0xD4D76C83
-elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1250 trained=1072 error=1192 hash=0xE630909F
-elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1500 trained=1274 error=180 hash=0x51CCD014
-elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1750 trained=1470 error=3477 hash=0x6D601A80
-elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=2000 trained=1656 error=2768 hash=0x7057E113
-elman q16.16 2-6-3 tanh/sigmoid step=250 trained=215 error=2831 hash=0xB73D6BA1
-elman q16.16 2-6-3 tanh/sigmoid step=500 trained=429 error=4373 hash=0xCB1A8C70
-elman q16.16 2-6-3 tanh/sigmoid step=750 trained=631 error=9855 hash=0xAB096254
-elman q16.16 2-6-3 tanh/sigmoid step=1000 trained=833 error=8109 hash=0xFC04D9DC
-elman q16.16 2-6-3 tanh/sigmoid step=1250 trained=999 error=187 hash=0x2B1B67A1
-elman q16.16 2-6-3 tanh/sigmoid step=1500 trained=1152 error=8815 hash=0xE38DB9CF
-elman q16.16 2-6-3 tanh/sigmoid step=1750 trained=1305 error=381 hash=0xD6BAD9DE
-elman q16.16 2-6-3 tanh/sigmoid step=2000 trained=1466 error=1636 hash=0x5E714C50
-elman q16.16 2-5-2 relu/linear clip[-1,1] step=250 trained=215 error=206343 hash=0x7F932F1D
-elman q16.16 2-5-2 relu/linear clip[-1,1] step=500 trained=429 error=55397 hash=0x79B90F73
-elman q16.16 2-5-2 relu/linear clip[-1,1] step=750 trained=642 error=204013 hash=0xE5B4B96A
-elman q16.16 2-5-2 relu/linear clip[-1,1] step=1000 trained=857 error=6273 hash=0xE0FC728A
-elman q16.16 2-5-2 relu/linear clip[-1,1] step=1250 trained=1070 error=31067 hash=0xC0DDF6E7
-elman q16.16 2-5-2 relu/linear clip[-1,1] step=1500 trained=1284 error=81569 hash=0x62032238
-elman q16.16 2-5-2 relu/linear clip[-1,1] step=1750 trained=1495 error=6142 hash=0xE3411C28
-elman q16.16 2-5-2 relu/linear clip[-1,1] step=2000 trained=1708 error=291163 hash=0x18F2FBF7
-elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=250 trained=215 error=54 hash=0x3C62C15B
-elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=500 trained=429 error=47 hash=0x42B0443C
-elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=750 trained=643 error=31 hash=0x39C4F6FF
-elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1000 trained=854 error=43 hash=0xA3C966CB
-elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1250 trained=1062 error=49 hash=0xC3666519
-elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1500 trained=1267 error=67 hash=0xE6A9428F
-elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1750 trained=1465 error=23 hash=0xFACFC142
-elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=2000 trained=1663 error=61 hash=0x5CDCD282
-elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=250 trained=215 error=44 hash=0x0D1CF73B
-elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=500 trained=429 error=122 hash=0xEDE46A47
-elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=750 trained=643 error=63 hash=0x09897AF1
-elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1000 trained=858 error=127 hash=0x9A005892
-elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1250 trained=1072 error=59 hash=0x4E678F97
-elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1500 trained=1284 error=46 hash=0xDBB95B4A
-elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1750 trained=1498 error=67 hash=0xFAD7DFCE
-elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=2000 trained=1713 error=48 hash=0x34472CD7
-elman q8.8r 2-3-2 tanh/linear step=250 trained=212 error=829 hash=0x6DC02607
-elman q8.8r 2-3-2 tanh/linear step=500 trained=426 error=100 hash=0xA561724A
-elman q8.8r 2-3-2 tanh/linear step=750 trained=640 error=1832 hash=0x09BF12B5
-elman q8.8r 2-3-2 tanh/linear step=1000 trained=851 error=351 hash=0xF5BF258E
-elman q8.8r 2-3-2 tanh/linear step=1250 trained=1065 error=56 hash=0xC13F9787
-elman q8.8r 2-3-2 tanh/linear step=1500 trained=1278 error=1287 hash=0x6DB94F4B
-elman q8.8r 2-3-2 tanh/linear step=1750 trained=1490 error=30 hash=0xB73F9BA6
-elman q8.8r 2-3-2 tanh/linear step=2000 trained=1704 error=481 hash=0xBA50C71B
-elman q16.16 1-1-1 tanh/sigmoid step=250 trained=215 error=8052 hash=0xCEACFA1A
-elman q16.16 1-1-1 tanh/sigmoid step=500 trained=429 error=12939 hash=0xD71FD8FE
-elman q16.16 1-1-1 tanh/sigmoid step=750 trained=643 error=9027 hash=0xFE1D64A6
-elman q16.16 1-1-1 tanh/sigmoid step=1000 trained=858 error=20923 hash=0xC613AD14
-elman q16.16 2-4-2 tanh/sigmoid adam step=250 trained=203 error=13893 hash=0x7FF84C87
-elman q16.16 2-4-2 tanh/sigmoid adam step=500 trained=415 error=14408 hash=0x66CA3559
-elman q16.16 2-4-2 tanh/sigmoid adam step=750 trained=627 error=16171 hash=0x918797A3
-elman q16.16 2-4-2 tanh/sigmoid adam step=1000 trained=842 error=10160 hash=0xF834447B
-elman q16.16 2-4-2 tanh/sigmoid adam step=1250 trained=1053 error=22075 hash=0x6F7204A8
-elman q16.16 2-4-2 tanh/sigmoid adam step=1500 trained=1263 error=17665 hash=0xD3E00A37
-elman q16.16 2-4-2 tanh/sigmoid adam step=1750 trained=1477 error=30182 hash=0x56C33DC6
-elman q16.16 2-4-2 tanh/sigmoid adam step=2000 trained=1692 error=25170 hash=0x2AB28152
-elman q16.16 2-6-3 tanh/sigmoid decay schedule step=250 trained=215 error=2384 hash=0x450CFDAB
-elman q16.16 2-6-3 tanh/sigmoid decay schedule step=500 trained=429 error=3402 hash=0x43705225
-elman q16.16 2-6-3 tanh/sigmoid decay schedule step=750 trained=643 error=2072 hash=0x65E5AB6F
-elman q16.16 2-6-3 tanh/sigmoid decay schedule step=1000 trained=858 error=6081 hash=0x1138766C
-elman q16.16 2-6-3 tanh/sigmoid decay schedule step=1250 trained=1072 error=13956 hash=0x42233F26
-elman q16.16 2-6-3 tanh/sigmoid decay schedule step=1500 trained=1286 error=12569 hash=0x7C270F84
-elman q16.16 2-6-3 tanh/sigmoid decay schedule step=1750 trained=1500 error=3790 hash=0xB6A8CB93
-elman q16.16 2-6-3 tanh/sigmoid decay schedule step=2000 trained=1715 error=3331 hash=0x9E69BE32
-elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=250 trained=215 error=7342 hash=0xEB4696F3
-elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=500 trained=426 error=2308 hash=0x97A01E3A
-elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=750 trained=638 error=14421 hash=0xA860B160
-elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1000 trained=847 error=22539 hash=0xCE7D7890
-elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1250 trained=1053 error=16773 hash=0xBD7FF536
-elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1500 trained=1253 error=14987 hash=0x1952E91A
-elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1750 trained=1458 error=23504 hash=0x78C4D1C0
-elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=2000 trained=1666 error=10655 hash=0x63E74EEA
-gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=250 trained=215 error=15273 hash=0x578F483B
-gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=500 trained=429 error=17031 hash=0x4052857A
-gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=750 trained=643 error=22007 hash=0xC3A6BCEC
-gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1000 trained=858 error=23416 hash=0x9C7DDE80
-gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1250 trained=1072 error=7965 hash=0x9CDF2193
-gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1500 trained=1286 error=7721 hash=0x5174F6D9
-gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1750 trained=1500 error=24245 hash=0xE7B48F00
-gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=2000 trained=1715 error=26771 hash=0x0340A3F7
-gru q16.16 2-6-3 tanh/sigmoid step=250 trained=215 error=15088 hash=0x8AD87040
-gru q16.16 2-6-3 tanh/sigmoid step=500 trained=429 error=7780 hash=0x26CDA29D
-gru q16.16 2-6-3 tanh/sigmoid step=750 trained=643 error=14108 hash=0x7BE21E32
-gru q16.16 2-6-3 tanh/sigmoid step=1000 trained=858 error=4356 hash=0x56C2E11D
-gru q16.16 2-6-3 tanh/sigmoid step=1250 trained=1072 error=989 hash=0xB17290CF
-gru q16.16 2-6-3 tanh/sigmoid step=1500 trained=1275 error=7815 hash=0x25F4953C
-gru q16.16 2-6-3 tanh/sigmoid step=1750 trained=1468 error=3343 hash=0x46D4F58F
-gru q16.16 2-6-3 tanh/sigmoid step=2000 trained=1649 error=4374 hash=0x24B71AF1
-gru q16.16 2-5-2 relu/linear clip[-1,1] step=250 trained=215 error=218812 hash=0x4A6850E0
-gru q16.16 2-5-2 relu/linear clip[-1,1] step=500 trained=429 error=109188 hash=0x7827E0C5
-gru q16.16 2-5-2 relu/linear clip[-1,1] step=750 trained=643 error=204451 hash=0xFD6DA25B
-gru q16.16 2-5-2 relu/linear clip[-1,1] step=1000 trained=858 error=10366 hash=0xCF353460
-gru q16.16 2-5-2 relu/linear clip[-1,1] step=1250 trained=1072 error=20441 hash=0xBE1FCAAB
-gru q16.16 2-5-2 relu/linear clip[-1,1] step=1500 trained=1286 error=156337 hash=0x5D867634
-gru q16.16 2-5-2 relu/linear clip[-1,1] step=1750 trained=1500 error=91285 hash=0xC238DC6A
-gru q16.16 2-5-2 relu/linear clip[-1,1] step=2000 trained=1715 error=156335 hash=0x4E512B6A
-gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=250 trained=215 error=63 hash=0x9174E37F
-gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=500 trained=429 error=84 hash=0xAC52BF29
-gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=750 trained=643 error=45 hash=0xE19933F8
-gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1000 trained=858 error=68 hash=0x57895EC2
-gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1250 trained=1072 error=75 hash=0xA79F71C8
-gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1500 trained=1286 error=59 hash=0x3AA0EA4B
-gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1750 trained=1500 error=59 hash=0x99A30C47
-gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=2000 trained=1715 error=52 hash=0x013E665E
-gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=250 trained=215 error=39 hash=0x9E93DF32
-gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=500 trained=429 error=111 hash=0x6E4C0BE0
-gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=750 trained=643 error=55 hash=0x666A1A33
-gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1000 trained=858 error=133 hash=0x6D637739
-gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1250 trained=1072 error=57 hash=0x4DEF84DA
-gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1500 trained=1286 error=45 hash=0x7BE20B2B
-gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1750 trained=1500 error=96 hash=0x9E032ABD
-gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=2000 trained=1715 error=37 hash=0xBC7FA6AB
-gru q8.8r 2-3-2 tanh/linear step=250 trained=214 error=497 hash=0xE03F4C5B
-gru q8.8r 2-3-2 tanh/linear step=500 trained=426 error=552 hash=0x5059F409
-gru q8.8r 2-3-2 tanh/linear step=750 trained=640 error=473 hash=0xECDB753D
-gru q8.8r 2-3-2 tanh/linear step=1000 trained=854 error=395 hash=0x3A81DCD3
-gru q8.8r 2-3-2 tanh/linear step=1250 trained=1068 error=219 hash=0x8D0F92EB
-gru q8.8r 2-3-2 tanh/linear step=1500 trained=1279 error=825 hash=0x9C3E8BE9
-gru q8.8r 2-3-2 tanh/linear step=1750 trained=1493 error=279 hash=0xF2F72368
-gru q8.8r 2-3-2 tanh/linear step=2000 trained=1707 error=453 hash=0x150AC802
-gru q16.16 1-1-1 tanh/sigmoid step=250 trained=215 error=7990 hash=0xCDB1FD0F
-gru q16.16 1-1-1 tanh/sigmoid step=500 trained=429 error=12369 hash=0xF31BA5B1
-gru q16.16 1-1-1 tanh/sigmoid step=750 trained=643 error=8227 hash=0x548B1BAA
-gru q16.16 1-1-1 tanh/sigmoid step=1000 trained=858 error=21387 hash=0x5F0AA592
-gru q16.16 2-4-2 tanh/sigmoid adam step=250 trained=188 error=110 hash=0x36F0DE91
-gru q16.16 2-4-2 tanh/sigmoid adam step=500 trained=384 error=62325 hash=0x2A2AF3A4
-gru q16.16 2-4-2 tanh/sigmoid adam step=750 trained=579 error=4780 hash=0xD241A28F
-gru q16.16 2-4-2 tanh/sigmoid adam step=1000 trained=783 error=28762 hash=0xA3D6D142
-gru q16.16 2-4-2 tanh/sigmoid adam step=1250 trained=981 error=23855 hash=0xDB884DE7
-gru q16.16 2-4-2 tanh/sigmoid adam step=1500 trained=1179 error=12600 hash=0x72F11313
-gru q16.16 2-4-2 tanh/sigmoid adam step=1750 trained=1376 error=1429 hash=0x250B82DF
-gru q16.16 2-4-2 tanh/sigmoid adam step=2000 trained=1578 error=22483 hash=0x66A34D7F
-gru q16.16 2-6-3 tanh/sigmoid decay schedule step=250 trained=215 error=7398 hash=0xFE41A0B7
-gru q16.16 2-6-3 tanh/sigmoid decay schedule step=500 trained=429 error=11299 hash=0x62CDA7DB
-gru q16.16 2-6-3 tanh/sigmoid decay schedule step=750 trained=643 error=3734 hash=0x0656A661
-gru q16.16 2-6-3 tanh/sigmoid decay schedule step=1000 trained=858 error=6578 hash=0x9DBA39A5
-gru q16.16 2-6-3 tanh/sigmoid decay schedule step=1250 trained=1072 error=14487 hash=0x30C851D3
-gru q16.16 2-6-3 tanh/sigmoid decay schedule step=1500 trained=1286 error=17129 hash=0x01DE67C5
-gru q16.16 2-6-3 tanh/sigmoid decay schedule step=1750 trained=1500 error=8994 hash=0xE3BEDB25
-gru q16.16 2-6-3 tanh/sigmoid decay schedule step=2000 trained=1715 error=5661 hash=0xFB4B6D5C
-gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=250 trained=209 error=8533 hash=0xA023C107
-gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=500 trained=423 error=13873 hash=0x01B50A36
-gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=750 trained=637 error=16709 hash=0xB3C1B9A2
-gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1000 trained=852 error=15019 hash=0xE4ABB931
-gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1250 trained=1066 error=17155 hash=0x7C2B0BA9
-gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1500 trained=1280 error=13012 hash=0xB2D3B661
-gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1750 trained=1494 error=14785 hash=0xED0780CE
-gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=2000 trained=1709 error=12125 hash=0xD777FC2D
-inference elman q8.8r 12-16-9 tanh/sigmoid trial=0 hash=0xA24FC384
-inference elman q8.8r 12-16-9 tanh/sigmoid trial=1 hash=0x463E3567
-inference elman q8.8r 12-16-9 tanh/sigmoid trial=2 hash=0x608FD8DA
-inference elman q8.8r 12-16-9 tanh/sigmoid trial=3 hash=0x5AD2C10A
-inference elman q16.16r 12-16-9 tanh/sigmoid trial=0 hash=0x06FBCBE4
-inference elman q16.16r 12-16-9 tanh/sigmoid trial=1 hash=0xBD2F920F
-inference elman q16.16r 12-16-9 tanh/sigmoid trial=2 hash=0x93533D4B
-inference elman q16.16r 12-16-9 tanh/sigmoid trial=3 hash=0xAFACD297
-inference elman q16.16 2-5-3 tanh/linear trial=0 hash=0x17D860E3
-inference elman q16.16 2-5-3 tanh/linear trial=1 hash=0x6D2FE50C
-inference elman q16.16 2-5-3 tanh/linear trial=2 hash=0xACC56791
-inference elman q16.16 2-5-3 tanh/linear trial=3 hash=0x20979431
-inference elman q8.8 3-6-2 relu/linear trial=0 hash=0x63C7E169
-inference elman q8.8 3-6-2 relu/linear trial=1 hash=0x6847819E
-inference elman q8.8 3-6-2 relu/linear trial=2 hash=0xA932E971
-inference elman q8.8 3-6-2 relu/linear trial=3 hash=0x0E543F79
+elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=250 trained=215 error=15421 hash=0x46FAF7B2
+elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=500 trained=429 error=15294 hash=0xAD61DCB4
+elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=750 trained=643 error=14618 hash=0xAD9DD9C4
+elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1000 trained=858 error=8275 hash=0x12BB2EF0
+elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1250 trained=1072 error=1197 hash=0x236F356A
+elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1500 trained=1274 error=181 hash=0x44F44578
+elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1750 trained=1470 error=3465 hash=0x7D4A6DF3
+elman q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=2000 trained=1656 error=2770 hash=0x39470BAA
+elman q16.16 2-6-3 tanh/sigmoid step=250 trained=215 error=2827 hash=0xBB74AA92
+elman q16.16 2-6-3 tanh/sigmoid step=500 trained=429 error=4358 hash=0xD2E39473
+elman q16.16 2-6-3 tanh/sigmoid step=750 trained=631 error=9808 hash=0xBA0CF799
+elman q16.16 2-6-3 tanh/sigmoid step=1000 trained=833 error=7810 hash=0xA8599B4A
+elman q16.16 2-6-3 tanh/sigmoid step=1250 trained=997 error=151 hash=0x541F17E0
+elman q16.16 2-6-3 tanh/sigmoid step=1500 trained=1148 error=6033 hash=0xD31B0A60
+elman q16.16 2-6-3 tanh/sigmoid step=1750 trained=1304 error=312 hash=0x0D7ADB8B
+elman q16.16 2-6-3 tanh/sigmoid step=2000 trained=1464 error=3185 hash=0x60D96D0E
+elman q16.16 2-5-2 relu/linear clip[-1,1] step=250 trained=215 error=206326 hash=0x926E7682
+elman q16.16 2-5-2 relu/linear clip[-1,1] step=500 trained=429 error=55394 hash=0xB1B2A09D
+elman q16.16 2-5-2 relu/linear clip[-1,1] step=750 trained=642 error=205027 hash=0x32EB9214
+elman q16.16 2-5-2 relu/linear clip[-1,1] step=1000 trained=857 error=8361 hash=0x4FAA7C82
+elman q16.16 2-5-2 relu/linear clip[-1,1] step=1250 trained=1070 error=22957 hash=0x717F8A2A
+elman q16.16 2-5-2 relu/linear clip[-1,1] step=1500 trained=1284 error=126752 hash=0xF36DE42A
+elman q16.16 2-5-2 relu/linear clip[-1,1] step=1750 trained=1493 error=9095 hash=0x3324A52D
+elman q16.16 2-5-2 relu/linear clip[-1,1] step=2000 trained=1708 error=285828 hash=0x5E8BD5E5
+elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=250 trained=215 error=49 hash=0xF2B66428
+elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=500 trained=429 error=54 hash=0xFEABF695
+elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=750 trained=643 error=26 hash=0xADD5E4E8
+elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1000 trained=858 error=40 hash=0x3A0D3802
+elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1250 trained=1072 error=34 hash=0xF24A1B65
+elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1500 trained=1286 error=31 hash=0x7FCCAC88
+elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1750 trained=1500 error=49 hash=0x736699FD
+elman q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=2000 trained=1715 error=109 hash=0x8691DA7F
+elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=250 trained=215 error=43 hash=0x67717F69
+elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=500 trained=429 error=128 hash=0xFAAEACFA
+elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=750 trained=643 error=64 hash=0x2911F179
+elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1000 trained=858 error=139 hash=0x5C673B35
+elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1250 trained=1072 error=46 hash=0x65ABA007
+elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1500 trained=1286 error=43 hash=0xBD9F20BC
+elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1750 trained=1500 error=60 hash=0xB63C0DA9
+elman q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=2000 trained=1715 error=24 hash=0xAD9902C6
+elman q8.8r 2-3-2 tanh/linear step=250 trained=214 error=593 hash=0x97BEC8AA
+elman q8.8r 2-3-2 tanh/linear step=500 trained=426 error=120 hash=0x8FB8D5D7
+elman q8.8r 2-3-2 tanh/linear step=750 trained=639 error=290 hash=0xF84F787F
+elman q8.8r 2-3-2 tanh/linear step=1000 trained=854 error=222 hash=0xB8571C28
+elman q8.8r 2-3-2 tanh/linear step=1250 trained=1068 error=51 hash=0xD5522884
+elman q8.8r 2-3-2 tanh/linear step=1500 trained=1280 error=1685 hash=0x58E1F555
+elman q8.8r 2-3-2 tanh/linear step=1750 trained=1490 error=118 hash=0xC2E9CDE1
+elman q8.8r 2-3-2 tanh/linear step=2000 trained=1703 error=802 hash=0x5CB2DC0E
+elman q16.16 1-1-1 tanh/sigmoid step=250 trained=215 error=8055 hash=0xB53BC82F
+elman q16.16 1-1-1 tanh/sigmoid step=500 trained=429 error=12939 hash=0xA20F62B4
+elman q16.16 1-1-1 tanh/sigmoid step=750 trained=643 error=9028 hash=0xCA88EBE8
+elman q16.16 1-1-1 tanh/sigmoid step=1000 trained=858 error=20913 hash=0x522965E1
+elman q16.16 2-4-2 tanh/sigmoid adam step=250 trained=147 error=0 hash=0x466E3CDA
+elman q16.16 2-4-2 tanh/sigmoid adam step=500 trained=323 error=47200 hash=0x48DB6B76
+elman q16.16 2-4-2 tanh/sigmoid adam step=750 trained=516 error=32584 hash=0xDEAC2D3B
+elman q16.16 2-4-2 tanh/sigmoid adam step=1000 trained=716 error=2608 hash=0xA99888C0
+elman q16.16 2-4-2 tanh/sigmoid adam step=1250 trained=920 error=16378 hash=0xAAA1DCDD
+elman q16.16 2-4-2 tanh/sigmoid adam step=1500 trained=1128 error=38734 hash=0x8B4647DE
+elman q16.16 2-4-2 tanh/sigmoid adam step=1750 trained=1335 error=8879 hash=0xF777A1C1
+elman q16.16 2-4-2 tanh/sigmoid adam step=2000 trained=1543 error=34439 hash=0x4F55FA42
+elman q16.16 2-6-3 tanh/sigmoid decay schedule step=250 trained=215 error=2383 hash=0xA34B3B02
+elman q16.16 2-6-3 tanh/sigmoid decay schedule step=500 trained=429 error=3396 hash=0x1607A0C3
+elman q16.16 2-6-3 tanh/sigmoid decay schedule step=750 trained=643 error=2070 hash=0x075A8479
+elman q16.16 2-6-3 tanh/sigmoid decay schedule step=1000 trained=858 error=6084 hash=0x9DAD6DC2
+elman q16.16 2-6-3 tanh/sigmoid decay schedule step=1250 trained=1072 error=14014 hash=0x69CC10BE
+elman q16.16 2-6-3 tanh/sigmoid decay schedule step=1500 trained=1286 error=12603 hash=0x639A2252
+elman q16.16 2-6-3 tanh/sigmoid decay schedule step=1750 trained=1500 error=3801 hash=0xD4C7F8B8
+elman q16.16 2-6-3 tanh/sigmoid decay schedule step=2000 trained=1715 error=3333 hash=0xAC9715F9
+elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=250 trained=215 error=7342 hash=0xFF320809
+elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=500 trained=426 error=2308 hash=0x460CD90F
+elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=750 trained=638 error=14419 hash=0x689B5798
+elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1000 trained=847 error=22545 hash=0xFE68F4FB
+elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1250 trained=1053 error=16775 hash=0xE4B91895
+elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1500 trained=1253 error=14984 hash=0x69308E4F
+elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1750 trained=1458 error=23506 hash=0xD8C449FC
+elman q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=2000 trained=1666 error=10656 hash=0x0BAB0340
+gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=250 trained=215 error=15272 hash=0x3DB8DF2D
+gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=500 trained=429 error=17030 hash=0x07936355
+gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=750 trained=643 error=22006 hash=0xAA7164A2
+gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1000 trained=858 error=23420 hash=0x0777E9B5
+gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1250 trained=1072 error=7968 hash=0x915216E8
+gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1500 trained=1286 error=7721 hash=0x8AD31B8D
+gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=1750 trained=1500 error=24242 hash=0x32B7A02A
+gru q16.16r 1-8-1 tanh/sigmoid clip[-1,1] step=2000 trained=1715 error=26773 hash=0xCBBE5E69
+gru q16.16 2-6-3 tanh/sigmoid step=250 trained=215 error=15085 hash=0x6F641B48
+gru q16.16 2-6-3 tanh/sigmoid step=500 trained=429 error=7779 hash=0x85D59FFB
+gru q16.16 2-6-3 tanh/sigmoid step=750 trained=643 error=14077 hash=0x7F08055F
+gru q16.16 2-6-3 tanh/sigmoid step=1000 trained=858 error=4368 hash=0xBEC0D5E2
+gru q16.16 2-6-3 tanh/sigmoid step=1250 trained=1072 error=976 hash=0x898A03F3
+gru q16.16 2-6-3 tanh/sigmoid step=1500 trained=1275 error=7961 hash=0xE7A7CFE2
+gru q16.16 2-6-3 tanh/sigmoid step=1750 trained=1467 error=3303 hash=0x2505A78F
+gru q16.16 2-6-3 tanh/sigmoid step=2000 trained=1645 error=4247 hash=0x07D75521
+gru q16.16 2-5-2 relu/linear clip[-1,1] step=250 trained=215 error=218796 hash=0x24AFEF14
+gru q16.16 2-5-2 relu/linear clip[-1,1] step=500 trained=429 error=109203 hash=0x60DA1055
+gru q16.16 2-5-2 relu/linear clip[-1,1] step=750 trained=643 error=204438 hash=0x283484C4
+gru q16.16 2-5-2 relu/linear clip[-1,1] step=1000 trained=858 error=10377 hash=0xF2059BEF
+gru q16.16 2-5-2 relu/linear clip[-1,1] step=1250 trained=1072 error=20437 hash=0x6C629C42
+gru q16.16 2-5-2 relu/linear clip[-1,1] step=1500 trained=1286 error=156416 hash=0x709685AD
+gru q16.16 2-5-2 relu/linear clip[-1,1] step=1750 trained=1500 error=91378 hash=0xF36DDC7F
+gru q16.16 2-5-2 relu/linear clip[-1,1] step=2000 trained=1715 error=155852 hash=0xA514FE2D
+gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=250 trained=215 error=62 hash=0xCFD71D4F
+gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=500 trained=429 error=70 hash=0xBDC5331E
+gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=750 trained=643 error=40 hash=0x9A04D529
+gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1000 trained=858 error=79 hash=0x8EF9A24E
+gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1250 trained=1072 error=62 hash=0x48489F7C
+gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1500 trained=1286 error=29 hash=0xEEEF1734
+gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=1750 trained=1500 error=50 hash=0xA988975A
+gru q8.8 2-4-2 tanh/sigmoid clip[-1,1] step=2000 trained=1715 error=70 hash=0xEDA14C1C
+gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=250 trained=215 error=39 hash=0xB1601C87
+gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=500 trained=429 error=111 hash=0xBE7BF52C
+gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=750 trained=643 error=56 hash=0x4C1B20F6
+gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1000 trained=858 error=132 hash=0x86089EB2
+gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1250 trained=1072 error=57 hash=0x19199315
+gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1500 trained=1286 error=46 hash=0x5C471A52
+gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=1750 trained=1500 error=97 hash=0x340B1641
+gru q8.8r 3-6-3 relu/sigmoid clip[-1.5,2.5] step=2000 trained=1715 error=38 hash=0xD1B2EA05
+gru q8.8r 2-3-2 tanh/linear step=250 trained=214 error=483 hash=0x02625E08
+gru q8.8r 2-3-2 tanh/linear step=500 trained=428 error=551 hash=0xFD006F32
+gru q8.8r 2-3-2 tanh/linear step=750 trained=641 error=462 hash=0xB5BF9A9B
+gru q8.8r 2-3-2 tanh/linear step=1000 trained=855 error=402 hash=0x35E1BCA1
+gru q8.8r 2-3-2 tanh/linear step=1250 trained=1069 error=215 hash=0xD7501016
+gru q8.8r 2-3-2 tanh/linear step=1500 trained=1278 error=826 hash=0x7C6D7517
+gru q8.8r 2-3-2 tanh/linear step=1750 trained=1492 error=282 hash=0x2F3F5899
+gru q8.8r 2-3-2 tanh/linear step=2000 trained=1705 error=471 hash=0xB9AF9E91
+gru q16.16 1-1-1 tanh/sigmoid step=250 trained=215 error=7991 hash=0xB099A899
+gru q16.16 1-1-1 tanh/sigmoid step=500 trained=429 error=12360 hash=0xDB561081
+gru q16.16 1-1-1 tanh/sigmoid step=750 trained=643 error=8205 hash=0xEDBC9DC7
+gru q16.16 1-1-1 tanh/sigmoid step=1000 trained=858 error=21383 hash=0xC555F05E
+gru q16.16 2-4-2 tanh/sigmoid adam step=250 trained=212 error=14989 hash=0x3F953B87
+gru q16.16 2-4-2 tanh/sigmoid adam step=500 trained=417 error=15298 hash=0x0046E0A9
+gru q16.16 2-4-2 tanh/sigmoid adam step=750 trained=627 error=19372 hash=0x48D140A5
+gru q16.16 2-4-2 tanh/sigmoid adam step=1000 trained=838 error=12456 hash=0x359F178F
+gru q16.16 2-4-2 tanh/sigmoid adam step=1250 trained=1046 error=24328 hash=0x54A1A6C0
+gru q16.16 2-4-2 tanh/sigmoid adam step=1500 trained=1258 error=15590 hash=0x376D7E29
+gru q16.16 2-4-2 tanh/sigmoid adam step=1750 trained=1470 error=21924 hash=0x64779A33
+gru q16.16 2-4-2 tanh/sigmoid adam step=2000 trained=1682 error=19886 hash=0x44ED89AE
+gru q16.16 2-6-3 tanh/sigmoid decay schedule step=250 trained=215 error=7395 hash=0xF6866AD1
+gru q16.16 2-6-3 tanh/sigmoid decay schedule step=500 trained=429 error=11294 hash=0x867D479D
+gru q16.16 2-6-3 tanh/sigmoid decay schedule step=750 trained=643 error=3710 hash=0x33CAD8D1
+gru q16.16 2-6-3 tanh/sigmoid decay schedule step=1000 trained=858 error=6569 hash=0xB46DAB4F
+gru q16.16 2-6-3 tanh/sigmoid decay schedule step=1250 trained=1072 error=14485 hash=0xC8E79453
+gru q16.16 2-6-3 tanh/sigmoid decay schedule step=1500 trained=1286 error=17109 hash=0x604CE179
+gru q16.16 2-6-3 tanh/sigmoid decay schedule step=1750 trained=1500 error=9003 hash=0x21FD7C41
+gru q16.16 2-6-3 tanh/sigmoid decay schedule step=2000 trained=1715 error=5669 hash=0x81DC94D6
+gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=250 trained=197 error=5971 hash=0x3EDDA835
+gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=500 trained=411 error=10767 hash=0xD284B824
+gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=750 trained=625 error=19433 hash=0x180C1D9A
+gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1000 trained=840 error=13930 hash=0xBCD61A56
+gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1250 trained=1054 error=46730 hash=0x1127D2A3
+gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1500 trained=1268 error=18970 hash=0xA52D53C5
+gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=1750 trained=1482 error=9242 hash=0x550667AA
+gru q16.16r 2-4-2 tanh/sigmoid adam decay schedule step=2000 trained=1697 error=17933 hash=0xC7D98FF3
+inference elman q8.8r 12-16-9 tanh/sigmoid trial=0 hash=0xBA86D2EC
+inference elman q8.8r 12-16-9 tanh/sigmoid trial=1 hash=0x75BD1CB9
+inference elman q8.8r 12-16-9 tanh/sigmoid trial=2 hash=0x452FCAD6
+inference elman q8.8r 12-16-9 tanh/sigmoid trial=3 hash=0xAFF51A72
+inference elman q16.16r 12-16-9 tanh/sigmoid trial=0 hash=0x82DC228D
+inference elman q16.16r 12-16-9 tanh/sigmoid trial=1 hash=0x6BEAF597
+inference elman q16.16r 12-16-9 tanh/sigmoid trial=2 hash=0x82546692
+inference elman q16.16r 12-16-9 tanh/sigmoid trial=3 hash=0x156C3B75
+inference elman q16.16 2-5-3 tanh/linear trial=0 hash=0x7EA83333
+inference elman q16.16 2-5-3 tanh/linear trial=1 hash=0xEB9FAFB6
+inference elman q16.16 2-5-3 tanh/linear trial=2 hash=0x640224A2
+inference elman q16.16 2-5-3 tanh/linear trial=3 hash=0xAF0AF333
+inference elman q8.8 3-6-2 relu/linear trial=0 hash=0x2AF928BE
+inference elman q8.8 3-6-2 relu/linear trial=1 hash=0xE7BCE978
+inference elman q8.8 3-6-2 relu/linear trial=2 hash=0x7DE951BF
+inference elman q8.8 3-6-2 relu/linear trial=3 hash=0xD6FB81C9

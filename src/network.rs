@@ -92,7 +92,7 @@ use core::marker::PhantomData;
 use crate::activation::Activation;
 use crate::connection::Connection;
 use crate::optimizer::{Optimizer, Sgd};
-use crate::qformat::Scalar;
+use crate::qformat::{ExactSum, Scalar, sum_fits};
 use crate::setting::{self, SettingError};
 use crate::training::decay_weights;
 
@@ -177,20 +177,14 @@ impl<V: Scalar, A, const IN: usize, const OUT: usize> Dense<V, A, IN, OUT> {
         core::array::from_fn(|o| self.pre_activation(input, o))
     }
 
-    /// Neuron `o`'s sum before the activation, `1 * bias[o] + (0 + in[0] *
-    /// w[0][o] + ...)`. Shared by the forward pass and
+    /// Neuron `o`'s sum before the activation, `in[0] * w[0][o] + ... + bias[o]`. Shared by the forward pass and
     /// [`NeuralNetwork::output_pre_activations`], so the two agree bit for bit.
     fn pre_activation(&self, input: &[V; IN], o: usize) -> V {
         // Callers pass o < OUT; the lookups are total anyway so that no
         // bounds-check panic survives when this is not inlined.
         let weight = |c: Option<&Connection<V>>| c.map_or(V::ZERO, |c| c.weight);
-        let mut sum = V::ONE * weight(self.bias.get(o));
-        let mut layer_sum = V::ZERO;
-        for (&x, row) in input.iter().zip(&self.weights) {
-            layer_sum += x * weight(row.get(o));
-        }
-        sum += layer_sum;
-        sum
+        let weights = self.weights.iter().map(|row| weight(row.get(o)));
+        weighted_sum::<V, IN>(input, weights, weight(self.bias.get(o)))
     }
 }
 
@@ -213,8 +207,7 @@ impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> Dense<V, A,
         }
     }
 
-    /// `out[o] = A(1 * bias[o] + (0 + in[0] * w[0][o] + in[1] * w[1][o] + ...))`,
-    /// the C++ sum order.
+    /// `out[o] = A(in[0] * w[0][o] + in[1] * w[1][o] + ... + bias[o])`.
     fn forward(&mut self, input: &[V; IN]) {
         for o in 0..OUT {
             let sum = self.pre_activation(input, o);
@@ -232,7 +225,9 @@ impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> Dense<V, A,
     /// Output-layer deltas: `(target - out) * A'(out)`.
     fn output_deltas(&mut self, targets: &[V; OUT]) {
         for ((delta, &out), &target) in self.deltas.iter_mut().zip(&self.outputs).zip(targets) {
-            *delta = target.limited_difference(out) * A::derivative(out);
+            *delta = target
+                .limited_difference(out)
+                .nearest_product(A::derivative(out));
         }
     }
 
@@ -240,19 +235,20 @@ impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> Dense<V, A,
     /// `signal * A'(out)`.
     fn hidden_deltas(&mut self, signal: &[V; OUT]) {
         for ((delta, &out), &s) in self.deltas.iter_mut().zip(&self.outputs).zip(signal) {
-            *delta = s * A::derivative(out);
+            *delta = s.nearest_product(A::derivative(out));
         }
     }
 
     /// The error this layer sends back to each input: `sum_o w[i][o] *
-    /// delta[o]`, summed from zero in neuron order (C++ `calculateAndSetNodeDeltas`).
+    /// delta[o]`, in neuron order (C++ `calculateAndSetNodeDeltas`).
     fn back_signal(&self) -> [V; IN] {
+        const { assert!(sum_fits(OUT), "a layer has fewer than 2^32 neurons") };
         self.weights.map(|row| {
-            let mut sum = V::ZERO;
+            let mut sum = V::EMPTY_SUM;
             for (c, &delta) in row.iter().zip(&self.deltas) {
-                sum += c.weight * delta;
+                sum.add_product(c.weight, delta);
             }
-            sum
+            sum.value()
         })
     }
 
@@ -260,11 +256,11 @@ impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> Dense<V, A,
     fn gradients(&mut self, input: &[V; IN]) {
         for (row, &x) in self.weights.iter_mut().zip(input) {
             for (c, &delta) in row.iter_mut().zip(&self.deltas) {
-                c.gradient = x * delta;
+                c.gradient = x.nearest_product(delta);
             }
         }
         for (c, &delta) in self.bias.iter_mut().zip(&self.deltas) {
-            c.gradient = V::ONE * delta;
+            c.gradient = delta;
         }
     }
 
@@ -288,6 +284,27 @@ impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> Dense<V, A,
         crate::optimizer::update_all(optimizer, self.weights.as_flattened_mut(), rates, clip);
         crate::optimizer::update_all(optimizer, &mut self.bias, rates, clip);
     }
+}
+
+/// `x[0] * w[0] + x[1] * w[1] + ... + bias`. In a Q format the sum is exact, and is rounded
+/// to nearest and limited to the format once, at the end.
+#[inline(always)]
+fn weighted_sum<V: Scalar, const IN: usize>(
+    input: &[V; IN],
+    weights: impl Iterator<Item = V>,
+    bias: V,
+) -> V {
+    const {
+        assert!(sum_fits(IN), "a layer has fewer than 2^32 inputs");
+        // The bias input is 1.0. Does not compile in a format without it, as in the C++.
+        let _ = V::ONE;
+    };
+    let mut sum = V::EMPTY_SUM;
+    for (&x, w) in input.iter().zip(weights) {
+        sum.add_product(x, w);
+    }
+    sum.add(bias);
+    sum.value()
 }
 
 /// A fully connected layer holding only its weights: the inference-only form
@@ -345,18 +362,14 @@ impl<V, A, const IN: usize, const OUT: usize> InferenceDense<V, A, IN, OUT> {
 }
 
 impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> InferenceDense<V, A, IN, OUT> {
-    /// `out[o] = A(1 * bias[o] + (0 + in[0] * w[0][o] + in[1] * w[1][o] + ...))`,
-    /// the C++ sum order, as [`Dense`] computes it.
+    /// `out[o] = A(in[0] * w[0][o] + in[1] * w[1][o] + ... + bias[o])`, as [`Dense`]
+    /// computes it.
     pub fn feed_forward(&self, input: &[V; IN]) -> [V; OUT] {
         let mut out = [V::ZERO; OUT];
-        for (o, y) in out.iter_mut().enumerate() {
-            let mut sum = V::ONE * self.bias_weights[o];
-            let mut layer_sum = V::ZERO;
-            for (&x, row) in input.iter().zip(&self.weights) {
-                layer_sum += x * row[o];
-            }
-            sum += layer_sum;
-            *y = A::activate(sum);
+        for (o, (y, &bias)) in out.iter_mut().zip(&self.bias_weights).enumerate() {
+            let weights = self.weights.iter();
+            let weights = weights.map(|row| row.get(o).copied().unwrap_or(V::ZERO));
+            *y = A::activate(weighted_sum::<V, IN>(input, weights, bias));
         }
         out
     }
@@ -863,7 +876,7 @@ mod tests {
     /// The inference network built from a trainable one gives the trainable
     /// network's outputs bit for bit, for random weights and inputs. `raw` maps
     /// a random `i32` to a value; `wide` draws from the whole storage range, so
-    /// the sums wrap too.
+    /// that sums leave the format too.
     fn same_outputs<V, H, O, const IN: usize, const HID: usize, const OUT: usize>(
         raw: impl Fn(i32) -> V,
         seed: u32,
@@ -1021,7 +1034,7 @@ mod tests {
 
     #[test]
     fn pre_activations_reproduce_outputs_for_every_depth() {
-        // Weights over the whole storage range, so the sums wrap.
+        // Weights over the whole storage range, so that sums leave the format.
         let wide = |r: i32| Q16_16::from_raw(r.wrapping_mul(2_654_435_761u32 as i32));
         let q8 = |r: i32| Q8_8::from_raw(unit(r, 4 << 8) as i16);
         let mut w = GlibcRand::new(21);

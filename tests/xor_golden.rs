@@ -75,9 +75,9 @@ fn xor_q16_16_matches_cpp_golden() {
         "q16.16",
         "q16_16",
         NnFile {
-            len: 2_587_746,
+            len: 2_587_643,
             lines: 20_001,
-            fnv1a: 0x8a50_d6f1_cf71_9974,
+            fnv1a: 0x01c6_c709_a129_5bda,
         },
     );
 }
@@ -88,9 +88,9 @@ fn xor_q8_8_matches_cpp_golden() {
         "q8.8",
         "q8_8",
         NnFile {
-            len: 1_703_057,
+            len: 1_540_583,
             lines: 20_001,
-            fnv1a: 0xffc4_9f9d_ce58_fb3f,
+            fnv1a: 0x4a10_9bd4_bb2b_032d,
         },
     );
 }
