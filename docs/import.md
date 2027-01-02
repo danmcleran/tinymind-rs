@@ -20,8 +20,10 @@ Tools in the repository turn a trained model into one Rust file: weights as cons
 To try one, the repository has a small TensorFlow Lite model that reads handwritten digits:
 
 ```bash
-python3 tools/import_tflite/tinymind_import_tflite.py data/digits_int8.tflite src/model.rs model
+python3 tools/import_tflite/tinymind_import_tflite.py data/digits_int8.tflite model.rs model
 ```
+
+Move `model.rs` into your own project's `src/`, and `mod model;` makes it part of it.
 
 The examples that run imported models are under [Run a trained model]({{ site.baseurl }}/trained-models). The importers are ports of tinymind (C++)'s, and both projects' importers give the same integers. [How it is checked]({{ site.baseurl }}/equivalence) has the details.
 

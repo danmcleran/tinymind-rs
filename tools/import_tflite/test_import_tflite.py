@@ -293,11 +293,33 @@ def rounding_dependent(layers) -> list:
         and tt.ti.build_softmax(l.input_scale, l.beta) != tt.ti.build_softmax(l.input_scale, l.beta, True))]
 
 
+def input_residual():
+    """The model's input read again by later layers that add it, multiply by it and subtract from
+    it. The planner then lets each of them write over its other operand."""
+    g = tb.Graph(51, (1, 6, 5, 3), 0.03, 4)
+    y = g.conv(g.input, 3, 3, act="relu")
+    y = g.add(y, g.input)
+    y = g.conv(y, 3, 1)
+    y = g.mul(g.input, y)
+    y = g.conv(y, 3, 1)
+    y = g.sub(g.input, y)
+    return g, g.dense(y, 4), {}
+
+
+def input_slice():
+    """A model that starts and ends with a SLICE of rows and columns: each views its map as a
+    flat run of values, and `Input` and `Output` are still the model's own dimensions."""
+    g = tb.Graph(52, (1, 8, 8, 4), 0.03, -3)
+    y = g.slice(g.input, [0, 1, 0, 0], [1, 7, -1, -1])
+    y = g.conv(y, 5, 3, act="relu")
+    return g, g.slice(y, [0, 0, 2, 0], [1, -1, 5, -1]), {}
+
+
 MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu),
           ("elu", elu),
           ("onechan", onechan), ("elementwise", elementwise), ("constants", constants),
           ("resizes", resizes), ("layout", layout), ("overlap", overlap), ("fomo", fomo),
-          ("rounding", rounding)]
+          ("rounding", rounding), ("input_residual", input_residual), ("input_slice", input_slice)]
 
 # The decoder settings the FOMO check runs (threshold, minimum cells,
 # diagonals), the C++ test's.
@@ -2007,7 +2029,7 @@ def main():
             int_in = (layers[0].input_scale, layers[0].input_zp)
             int_out = (layers[-1].output_scale, layers[-1].output_zp)
             # A sequence's [1, T, n] is a map (1, T, n) in the Rust module.
-            out_map = len(g.tensors[out].shape) >= 3 or layers[-1].op_type in ("ReduceMax", "ArgMax")
+            out_map = len(g.tensors[out].shape) >= 3
             info[name] = [l.op_type for l in layers]
             xs = g.samples
             if streaming:

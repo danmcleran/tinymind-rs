@@ -305,8 +305,8 @@ vs golden, Rust vs golden, 12 regenerated modules (+14; golden 854 lines). Plant
 dilation H/W swapped, transposed PT dropped, pool pad order, constant operand
 reversed, Mul zps swapped, requantized slice zp 0, copied slice offset - 1.
 Unreached: a padded pool with kernel = input taken as global (no fixture).
-Not exercised: `forward_in_place_b` for an element-wise Mul (the planner
-picked a both times), QLinearMul/QLinearConcat (QOperator; parser-level).
+Not exercised there: `forward_in_place_b` for an element-wise Mul (the planner
+picked a both times; `input_residual` of test_import_tflite.py does), QLinearMul/QLinearConcat (QOperator; parser-level).
 panic-never: all ten forwards (planted reachable asserts in se.rs and
 bcadd_arena.rs fail the link). MSRV job skips `onnx_layers_golden` (arena,
 1.88). g++ 15 (CI's Ubuntu 26.04) false positives in tinymind headers
@@ -1231,3 +1231,27 @@ class that should not change the output, record the same.
 `tinymind_import_tflite.py` the import of it stands after the verbatim part (`model_io`).
 `tools/test_command_lines.py` runs both, in `compare-with-cpp.sh`'s `onnx` group. A generated weight-blob
 binder reads `weight_blob::read_f32(p, off)`, an `Option` since the same day.
+
+## The model's input read by any layer, `Input` and `Output` from the file (2027-01-01)
+
+Found by an independent review on models of its own: `view_mut` of operand b while
+it was also read (`AssertionError: ('add1', 0)`), and `Input` with a slice's view
+dims (`[[[i8; 32]; 8]; 1]` for an 8x8x4 map), which then did not compile.
+
+- `_ModuleWriter.input_dims`/`output_dims` are the file's (TFLite tensors;
+  `onnx_boundary_dims`, NCHW -> NHWC). `start()` uses them when a reader of the
+  input is not in `_SIZED_READERS`; `type_output()` when the last layer has only a
+  view of its own (`_VIEW_WRITERS`). A model that only a Dense reads keeps a vector.
+- C++ rule kept: some layer that reads the input must give its size
+  (`input_size()`, verbatim), else a `ValueError`.
+- `_banded_layer` got `shapes[j]` where it needed `dims(j, i)`: the same fault hit
+  slices in the middle of a model that run in place.
+- Same tensor as both operands, in place: value by value over copies.
+- A softmax on a grid too fine for its table (multiplier below 1): both libraries
+  give equal shares; tinymind's importer stops with "negative shift count", ours
+  writes multiplier 0, as `build_softmax` does.
+- `Params<'a>` without a borrowed field has a `PhantomData`.
+- `command_line.py`: `FLAGS` turns Python argument names into options; any exception
+  but a refusal ends with a request to report it. `tools/test_command_lines.py` tests it.
+Check: models `input_residual`, `input_slice` of test_import_tflite.py; both fail on
+the importer before this.

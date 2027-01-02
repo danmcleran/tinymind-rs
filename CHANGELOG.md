@@ -14,6 +14,27 @@ break the API).
   Every output equals TFLite Micro's. The heartbeats are extracts of the MIT-BIH
   Arrhythmia Database (ODC Attribution License; see `NOTICE`).
 
+### Changed
+
+- A module from the TFLite or ONNX importer now gives `Input` and `Output` the dimensions
+  that the model file has, also when the model starts or ends with a layer that sees its map
+  in another shape (a slice, a transpose, a padding along the channels, a maximum over an
+  axis). Those modules used to have that other shape. Nothing changes for a module that you
+  have already.
+- The importers' commands name their options as you type them (`--no-overlap`, not
+  `overlap=False`). If an importer fails on a model instead of refusing it, the command says
+  that this is a mistake in the importer and asks you to report it.
+
+### Fixed
+
+- The importers failed with an `AssertionError` on a model in which a later layer adds,
+  multiplies or subtracts the model's input again (a residual connection around the first
+  layers).
+- A module did not compile, or the importer refused the model, when the first layer was a
+  slice of a map and when a slice had to write over its own input.
+- With `--weights-blob`, a model without any weights gave a module that did not compile.
+- The module of a model of one layer gave warnings about an unused `arena`.
+
 ## [0.10.0] - 2026-12-31
 
 Entries marked **Breaking** need a change in code that uses the item. The fields

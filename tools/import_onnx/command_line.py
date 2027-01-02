@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import struct
 import sys
 
@@ -109,17 +110,46 @@ def write_blob_only(args: argparse.Namespace, layers, write_weights_blob) -> Non
           f"model version {blob.model_version}")
 
 
+# The options as the importers' messages name them, which are the arguments of their Python
+# functions, and as a command takes them.
+FLAGS = [
+    (r"\brow_stream must be True, False or ", "--row-stream takes "),
+    (r"\boverlap=False\b", "--no-overlap"),
+    (r"\blut_palettes=False\b", "--decode-luts"),
+    (r"\bactivation_bits=(\d+)", r"--activation-bits \1"),
+    (r"\brow_stream=(\d+)", r"--row-stream \1"),
+    (r"\b(uncertainty|reconstruction|fomo|adapt)=", r"--\1"),
+    (r"\b(row_stream|weights_blob|int4_dense|int4_conv)\b",
+     lambda m: "--" + m.group(1).replace("_", "-")),
+    (r"\btrainable\b(?=[,: ]| or)", "--train"),
+]
+
+
+def as_command(message: str, kind: str) -> str:
+    """An importer's message with its Python arguments written as the command's options."""
+    for argument, flag in FLAGS:
+        message = re.sub(argument, flag, message)
+    arena = "--arena" if kind == "ONNX" else "the arena (run it without --no-arena)"
+    return message.replace("the arena option", arena)
+
+
 def run(main, kind: str) -> None:
-    """Run `main` as a command. A model that is refused, damaged or missing ends it with one line.
-    Set TINYMIND_TRACEBACK=1 for the traceback."""
+    """Run `main` as a command. A model that is refused, damaged or missing ends it with one line,
+    and so does a mistake in the importer. Set TINYMIND_TRACEBACK=1 for the traceback."""
     if os.environ.get("TINYMIND_TRACEBACK"):
         sys.exit(main())
     try:
         sys.exit(main())
     except (ValueError, OSError) as e:
-        sys.exit(f"error: {e}")
+        sys.exit(f"error: {as_command(str(e), kind)}")
+    except ModuleNotFoundError as e:
+        sys.exit(f"error: the importer needs the Python package {e.name}, which this Python does not have "
+                 f"(python3 -m pip install {e.name}, in a virtual environment)")
     except Exception as e:
         # DecodeError is protobuf's, which only the ONNX importer loads.
         if not isinstance(e, (struct.error, IndexError)) and type(e).__name__ != "DecodeError":
-            raise
+            sys.exit(f"error: the importer failed on this model ({type(e).__name__}: {e}). That is a mistake in the "
+                     "importer, not in the model: please report it, with the model if you can share it, at "
+                     "https://github.com/danmcleran/tinymind-rs/issues. TINYMIND_TRACEBACK=1 shows where it failed, "
+                     f"and {'leaving out --arena' if kind == 'ONNX' else '--no-arena'} may avoid it")
         sys.exit(f"error: not a complete {kind} file ({e})")

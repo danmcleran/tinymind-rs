@@ -74,6 +74,7 @@ fn arithmetic() {
         a.is_within_zero_tolerance(),
         a.to_f64(),
         Q16_16::from_f64_trunc(black_box(0.5)),
+        Q16_16::from_f64(black_box(0.5)),
     ));
     let mut c = a;
     c += b;
@@ -104,6 +105,7 @@ fn arithmetic() {
         a.is_within_zero_tolerance(),
         a.to_f64(),
         Q8_8::from_f64_trunc(black_box(0.5)),
+        Q8_8::from_f64(black_box(0.5)),
     ));
 }
 
@@ -306,6 +308,9 @@ fn deep_network<V: Scalar, H: Activation<V>, O: Activation<V>>(raw: fn(i32) -> V
 /// tinymind (C++)'s floating-point Adam and RMSprop on f32 and f64 networks
 /// (libm's pow and sqrt).
 fn adaptive_float() {
+    let float_adam = black_box(AdamFloat::default());
+    black_box((float_adam.beta1(), float_adam.beta2(), float_adam.epsilon()));
+    black_box(black_box(RmsPropFloat::default()).epsilon());
     let mut rng = GlibcRand::new(black_box(3));
     let mut adam =
         NeuralNetwork::<(Dense<f32, Tanh, 2, 4>, Dense<f32, Sigmoid, 4, 1>), _>::with_optimizer(
@@ -349,7 +354,15 @@ where
     ) else {
         return;
     };
+    black_box((adam.beta1(), adam.beta2(), adam.epsilon()));
+    black_box((rmsprop.epsilon(), decay.lambda()));
+    black_box((
+        schedule.interval(),
+        schedule.factor(),
+        schedule.steps_since_decay(),
+    ));
     let mut rng = GlibcRand::new(black_box(1));
+    black_box(Dense::<V, Relu, 4, 8>::default().pre_activations(&black_box([raw(1); 4])));
     let mut mlp = MultilayerPerceptron::<V, Relu, Linear, 4, 8, 3, _>::with_optimizer(
         || raw(rng.next_i32()),
         adam,
@@ -2437,6 +2450,7 @@ fn int8_uncertainty<
     } = tracker.observe(&values, black_box(None), black_box(Some(70000)));
     black_box(tracker.held());
     tracker.reset();
+    tracker.init(black_box(i32::MIN), black_box(i32::MAX));
     black_box((
         m.into(),
         pm,
@@ -3330,7 +3344,7 @@ pub extern "C" fn _start() -> ! {
     ));
     let mut ecg_arena: tflite_ecg::Arena = [0; tflite_ecg::ARENA_BYTES];
     black_box(tflite_ecg::forward(
-        &black_box([[[0; 1]; 165]; 1]),
+        &black_box([0; 165]),
         black_box(&mut ecg_arena),
     ));
     let mut published_arena: tflite_eegnet_published::Arena =

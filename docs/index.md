@@ -29,7 +29,7 @@ nav_exclude: true
 - **Small and self-contained.** `no_std`, no allocation, no `unsafe`, no required dependency. Networks are fixed-size arrays, so a size that does not fit is a compile error. It is most useful on microcontrollers, but runs almost anywhere Rust compiles, desktops and servers included.
 - **Fixed point and floating point.** Train and run networks in Q16.16 or Q8.8 without a floating-point unit, or in `f32` and `f64`, and run int8 models with integers alone.
 - **The same bits as the C++.** Every ported path is compared with tinymind (C++) bit for bit on every pull request, and [fuzzed against it every night]({{ site.baseurl }}/equivalence#how-it-is-checked).
-- **Proved.** 99% of its functions have a proved contract on what they return or change, in an adapted copy built with a verified language: [what that means, and what not]({{ site.baseurl }}/rattle).
+- **Proved, in an adapted copy.** In a copy adapted to a verified language, 99% of the functions have a proved contract on what they return or change: [what that means, and what not]({{ site.baseurl }}/rattle).
 - **Run on boards.** An STM32F411, an STM32H753 and an STM32L031 give the C++'s results, [with timings]({{ site.baseurl }}/benchmarks).
 
 ## Use it
@@ -49,8 +49,10 @@ The [importers]({{ site.baseurl }}/import) are Python scripts in the repository 
 
 ```bash
 git clone --branch v0.10.0 https://github.com/danmcleran/tinymind-rs && cd tinymind-rs
-python3 tools/import_tflite/tinymind_import_tflite.py data/digits_int8.tflite src/model.rs model
+python3 tools/import_tflite/tinymind_import_tflite.py data/digits_int8.tflite model.rs model
 ```
+
+Move `model.rs` into your own project's `src/`, and `mod model;` makes it part of it.
 
 A network trained with this crate needs no Python: [From a trained network to int8]({{ site.baseurl }}/float-to-int8).
 
@@ -99,7 +101,7 @@ All of them, by what they do:
 
 ## Status
 
-tinymind-rs is a partial port of tinymind (C++). It is on [crates.io](https://crates.io/crates/tinymind); the API is not stable yet: before 1.0, a minor version may break it, a patch version will not. It needs Rust 1.85 or later, and a few examples and the modules that the ONNX and TensorFlow Lite importers write need 1.88.
+tinymind-rs is a partial port of tinymind (C++). It is on [crates.io](https://crates.io/crates/tinymind); the API is not stable yet: before 1.0, a minor version may break it, a patch version will not. It needs Rust 1.85 or later, and a few examples need 1.88, as do the modules that the TensorFlow Lite importer writes, and the ONNX importer with `--arena`.
 
 | Area | What it covers |
 |---|---|
