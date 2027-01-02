@@ -15,6 +15,12 @@ echo "== output_error"
 # golden, so the golden must still be what the C++ prints.
 sweep output_error output_error_sweep output_error_sweep "$LUTS" -O2 -DENABLE_STD -DENABLE_HOSTED_RAND -DUSE_SIGMOID_16_16 -DUSE_TANH_16_16 -DUSE_SIGMOID_8_8 -DUSE_TANH_8_8
 
+echo "== wide_arithmetic"
+# The once-rounded steps of Adam, RMSprop, weight decay and Q-learning on values
+# anywhere in nine formats. tests/wide_arithmetic_sweep.rs checks the Rust
+# operations against the committed golden and against exact arithmetic.
+sweep wide_arithmetic wide_arithmetic_sweep wide_arithmetic_sweep -O2
+
 echo "== saturating"
 # QValue under MinMaxSaturatePolicy (seven formats, both rounding policies) and
 # the tanh and sigmoid policies in saturating Q8.8 and Q16.16;

@@ -40,27 +40,27 @@ q16.16 1-1-1 tanh/sigmoid step=250 trained=215 error=14020 hash=0xE0FE8FEA
 q16.16 1-1-1 tanh/sigmoid step=500 trained=429 error=24619 hash=0x90A6EB9B
 q16.16 1-1-1 tanh/sigmoid step=750 trained=643 error=11047 hash=0x2B9A999F
 q16.16 1-1-1 tanh/sigmoid step=1000 trained=858 error=19337 hash=0x9FB77B5E
-q16.16 2-4-2 tanh/sigmoid adam step=250 trained=170 error=32606 hash=0x07CA2DC7
-q16.16 2-4-2 tanh/sigmoid adam step=500 trained=308 error=0 hash=0x8CCF6487
-q16.16 2-4-2 tanh/sigmoid adam step=750 trained=485 error=4 hash=0xB2EA0C13
-q16.16 2-4-2 tanh/sigmoid adam step=1000 trained=644 error=0 hash=0x4A13E781
-q16.16 2-4-2 tanh/sigmoid adam step=1250 trained=790 error=32606 hash=0xC3D542FC
-q16.16 2-4-2 tanh/sigmoid adam step=1500 trained=956 error=65190 hash=0x8FC9A167
-q16.16 2-4-2 tanh/sigmoid adam step=1750 trained=1108 error=0 hash=0x642D810D
-q16.16 2-4-2 tanh/sigmoid adam step=2000 trained=1275 error=65212 hash=0x5ABCB4EC
-q16.16 2-6-3 tanh/sigmoid decay schedule step=250 trained=215 error=12956 hash=0x536EFE8A
-q16.16 2-6-3 tanh/sigmoid decay schedule step=500 trained=429 error=17074 hash=0x8470D0B1
-q16.16 2-6-3 tanh/sigmoid decay schedule step=750 trained=643 error=11442 hash=0x8C3ACFB2
-q16.16 2-6-3 tanh/sigmoid decay schedule step=1000 trained=858 error=15542 hash=0xFDC6A529
-q16.16 2-6-3 tanh/sigmoid decay schedule step=1250 trained=1072 error=17433 hash=0x701B7286
-q16.16 2-6-3 tanh/sigmoid decay schedule step=1500 trained=1286 error=18022 hash=0xA8D5F109
-q16.16 2-6-3 tanh/sigmoid decay schedule step=1750 trained=1500 error=20269 hash=0xC8DA8AF9
-q16.16 2-6-3 tanh/sigmoid decay schedule step=2000 trained=1715 error=16324 hash=0x59512A89
-q16.16 2-4-2 tanh/sigmoid adam decay schedule step=250 trained=149 error=0 hash=0x6A44F6F9
-q16.16 2-4-2 tanh/sigmoid adam decay schedule step=500 trained=298 error=0 hash=0xBBB7914E
-q16.16 2-4-2 tanh/sigmoid adam decay schedule step=750 trained=455 error=32606 hash=0x41A4FFC0
-q16.16 2-4-2 tanh/sigmoid adam decay schedule step=1000 trained=604 error=0 hash=0x62E1F9F0
-q16.16 2-4-2 tanh/sigmoid adam decay schedule step=1250 trained=765 error=32606 hash=0x84144B67
-q16.16 2-4-2 tanh/sigmoid adam decay schedule step=1500 trained=912 error=65190 hash=0x460281E7
-q16.16 2-4-2 tanh/sigmoid adam decay schedule step=1750 trained=1057 error=32584 hash=0x0CEA91CD
-q16.16 2-4-2 tanh/sigmoid adam decay schedule step=2000 trained=1208 error=32606 hash=0x8FC4F178
+q16.16 2-4-2 tanh/sigmoid adam step=250 trained=207 error=14261 hash=0xFB19CFE4
+q16.16 2-4-2 tanh/sigmoid adam step=500 trained=416 error=7340 hash=0xEF56416E
+q16.16 2-4-2 tanh/sigmoid adam step=750 trained=630 error=17702 hash=0x6AB4CB53
+q16.16 2-4-2 tanh/sigmoid adam step=1000 trained=845 error=13555 hash=0x75424C6C
+q16.16 2-4-2 tanh/sigmoid adam step=1250 trained=1059 error=15918 hash=0xA601C31A
+q16.16 2-4-2 tanh/sigmoid adam step=1500 trained=1273 error=15384 hash=0x2303E491
+q16.16 2-4-2 tanh/sigmoid adam step=1750 trained=1487 error=14837 hash=0xB41A730A
+q16.16 2-4-2 tanh/sigmoid adam step=2000 trained=1702 error=18001 hash=0x3BB15701
+q16.16 2-6-3 tanh/sigmoid decay schedule step=250 trained=215 error=12946 hash=0xBCEBA9D9
+q16.16 2-6-3 tanh/sigmoid decay schedule step=500 trained=429 error=17080 hash=0xC61FFC43
+q16.16 2-6-3 tanh/sigmoid decay schedule step=750 trained=643 error=11412 hash=0xAEE2BCE3
+q16.16 2-6-3 tanh/sigmoid decay schedule step=1000 trained=858 error=15553 hash=0x9A2C0819
+q16.16 2-6-3 tanh/sigmoid decay schedule step=1250 trained=1072 error=17445 hash=0xBED040E8
+q16.16 2-6-3 tanh/sigmoid decay schedule step=1500 trained=1286 error=18033 hash=0xF50A469C
+q16.16 2-6-3 tanh/sigmoid decay schedule step=1750 trained=1500 error=20268 hash=0xE907B933
+q16.16 2-6-3 tanh/sigmoid decay schedule step=2000 trained=1715 error=16340 hash=0x7BE1B8B3
+q16.16 2-4-2 tanh/sigmoid adam decay schedule step=250 trained=205 error=11380 hash=0x1C04A100
+q16.16 2-4-2 tanh/sigmoid adam decay schedule step=500 trained=397 error=2467 hash=0xBD91D2F8
+q16.16 2-4-2 tanh/sigmoid adam decay schedule step=750 trained=572 error=0 hash=0x9C905416
+q16.16 2-4-2 tanh/sigmoid adam decay schedule step=1000 trained=754 error=2509 hash=0x56D16602
+q16.16 2-4-2 tanh/sigmoid adam decay schedule step=1250 trained=936 error=10925 hash=0x0BBC0FED
+q16.16 2-4-2 tanh/sigmoid adam decay schedule step=1500 trained=1116 error=21547 hash=0x690724F1
+q16.16 2-4-2 tanh/sigmoid adam decay schedule step=1750 trained=1309 error=10205 hash=0x85DB11A7
+q16.16 2-4-2 tanh/sigmoid adam decay schedule step=2000 trained=1503 error=11 hash=0x2366C06E

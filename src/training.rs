@@ -79,8 +79,13 @@ use crate::qformat::Scalar;
 use crate::setting::{self, SettingError};
 
 /// L2 weight decay around an optimizer: before each update every connection weight, but no
-/// bias weight, becomes `w - (learning rate * lambda) * w`, then `optimizer` takes its
+/// bias weight, becomes `w - learning rate * lambda * w`, then `optimizer` takes its
 /// step.
+///
+/// In a Q format the product of the three is formed at full width and rounded to nearest
+/// once, so `learning rate * lambda` may be far below one LSB. A weight smaller than
+/// `LSB / (2 * learning rate * lambda)` stays as it is: 0.76 in Q16.16 at a learning rate of
+/// 0.01 with the lambda below. So the decay limits large weights rather than shrinking all.
 ///
 /// tinymind (C++)'s default lambda is 0.001 rounded to the format and kept at
 /// one LSB or more: `Q16_16::from_raw(66)` and `Q8_8::from_raw(1)` (0.001 is
@@ -474,14 +479,12 @@ impl ScheduledSampling {
 }
 
 /// C++ `L2WeightDecay::applyDecay` on every connection of `connections`:
-/// `w - (learning rate * lambda) * w`, where `factor` is the product
-/// `learning rate * lambda` (the C++ evaluates it left to right, so it is the
-/// same value for every weight). Never inlined, so a network has one copy
-/// however many layers call it.
+/// `w - learning rate * lambda * w`, the product of the three rounded once.
+/// Never inlined, so a network has one copy however many layers call it.
 #[inline(never)]
-pub(crate) fn decay_weights<V: Scalar>(connections: &mut [Connection<V>], factor: V) {
+pub(crate) fn decay_weights<V: Scalar>(connections: &mut [Connection<V>], rate: V, lambda: V) {
     for c in connections {
-        c.weight = c.weight - factor * c.weight;
+        c.weight = c.weight - rate.product_of_three(lambda, c.weight);
     }
 }
 
@@ -749,15 +752,15 @@ mod tests {
 
     #[test]
     fn weight_decay_matches_the_cpp_expression() {
-        // lr 1/4, lambda 0.01 (655 raw): factor (1/4 * 655/65536) = 163 raw,
-        // floored; w = 2: 2 - 163/65536 * 2 = 131072 - 326.
-        let factor = Q16_16::from_raw(1 << 14) * Q16_16::from_raw(655);
-        assert_eq!(factor.raw(), 163);
-        let mut c = [Connection {
-            weight: Q16_16::from_int(2),
+        // lr 1/4, lambda 0.01 (655 raw), w = 2 or -2: 1/4 * 655/65536 * 2 is 327.5
+        // raw, rounded away from zero once. Rounded after each product it was 326.
+        let (rate, lambda) = (Q16_16::from_raw(1 << 14), Q16_16::from_raw(655));
+        let mut c = [2, -2].map(|weight| Connection {
+            weight: Q16_16::from_int(weight),
             ..Connection::default()
-        }];
-        decay_weights(&mut c, factor);
-        assert_eq!(c[0].weight.raw(), 131_072 - 326);
+        });
+        decay_weights(&mut c, rate, lambda);
+        assert_eq!(c[0].weight.raw(), 131_072 - 328);
+        assert_eq!(c[1].weight.raw(), -131_072 + 328);
     }
 }

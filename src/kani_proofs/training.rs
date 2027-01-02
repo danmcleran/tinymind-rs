@@ -1,7 +1,7 @@
 //! The training controls (`crate::training`).
 
 use crate::connection::Connection;
-use crate::qformat::{Q8_8, Q16_16};
+use crate::qformat::{Q8_8, Q16_16, Scalar};
 use crate::training::{EarlyStopping, ScheduledSampling, StepDecay, decay_weights};
 
 /// Weight decay with lambda 0 leaves every weight as it is, for any
@@ -15,7 +15,7 @@ fn zero_weight_decay_is_identity_q16_16() {
         weight: w,
         ..Connection::default()
     }];
-    decay_weights(&mut c, lr * Q16_16::ZERO);
+    decay_weights(&mut c, lr, Q16_16::ZERO);
     assert!(c[0].weight == w);
 }
 
@@ -27,7 +27,7 @@ fn zero_weight_decay_is_identity_q8_8() {
         weight: w,
         ..Connection::default()
     }];
-    decay_weights(&mut c, lr * Q8_8::ZERO);
+    decay_weights(&mut c, lr, Q8_8::ZERO);
     assert!(c[0].weight == w);
 }
 
@@ -88,4 +88,32 @@ fn scheduled_sampling_never_panics() {
     }
     s.step();
     assert!(s.current_step <= s.total_decay_steps);
+}
+
+/// The steps of Adam, RMSprop, weight decay and Q-learning never overflow, for any
+/// values, and a divisor that is not above 0 gives an end of the format.
+#[kani::proof]
+fn once_rounded_steps_never_panic_q16_16() {
+    let [a, b, c] = [(); 3].map(|()| Q16_16::from_raw(kani::any()));
+    let _ = a.product_of_three(b, c);
+    let _ = a.plus_product(b, c);
+    let _ = a.blend(b, c);
+    let quotient = a.product_over(b, c).raw();
+    if c.raw() <= 0 && a.raw() != 0 && b.raw() != 0 {
+        let negative = (a.raw() < 0) != (b.raw() < 0);
+        assert!(quotient == if negative { i32::MIN } else { i32::MAX });
+    }
+}
+
+/// The blend of two values is their exact average rounded to nearest, ties away from zero,
+/// for any rate: one outside 0 to 1 counts as its nearer end.
+#[kani::proof]
+fn blend_is_the_nearest_average_q8_8() {
+    let [from, to, rate] = [(); 3].map(|()| Q8_8::from_raw(kani::any()));
+    let weight = i32::from(rate.raw()).clamp(0, 256);
+    let exact = (256 - weight) * i32::from(from.raw()) + weight * i32::from(to.raw());
+    let nearest = (exact.abs() + 128) >> 8;
+    let expected = if exact < 0 { -nearest } else { nearest };
+    let expected = expected.clamp(i32::from(i16::MIN), i32::from(i16::MAX));
+    assert!(i32::from(from.blend(to, rate).raw()) == expected);
 }

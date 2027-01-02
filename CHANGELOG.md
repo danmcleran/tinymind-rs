@@ -27,6 +27,19 @@ break the API).
 - The importers take a model that starts with any supported layer. They used to refuse one
   that starts with, for example, an activation or an addition.
 
+- **Different results**, as in tinymind (C++): in a Q format, `Adam`, `RmsProp`, `WeightDecay`
+  and `QLearner` form each step at full width, round it to nearest once and limit it to the
+  format. They used to multiply with `*`, which rounds every product down. `f32` and `f64`
+  networks train as before. What changes:
+  - `Adam`: a first moment of a few negative LSBs never reached 0, so that one negative gradient
+    kept pushing its weight down on every later step.
+  - `RmsProp`: gradients that cancel each other moved a weight down. It now learns in Q8.8 too, at
+    learning rates of about 0.03 and more. `Adam` does at about 0.25.
+  - `WeightDecay`: `learning rate * lambda` was rounded first, to 0 at ordinary settings in Q16.16,
+    and then no weight shrank.
+  - `QLearner`: values settled below their targets, further below at a smaller learning rate. In
+    the maze example the largest error falls from 0.0007 to 0.0002.
+
 ### Fixed
 
 - The importers failed with an `AssertionError` on a model in which a later layer adds,

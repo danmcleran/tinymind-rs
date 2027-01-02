@@ -54,7 +54,7 @@ The program writes the same files the C++ example writes, byte for byte:
 
 ![Moves per training episode, and moves per test episode against the shortest path]({{ site.baseurl }}/assets/plots/maze_paths.png)
 
-While it explores at random, the learner takes 6.2 moves per episode on average, and up to 56. Over the last 50 training episodes the average falls to 1.9. Every learned Q value is within 0.0007 of Q\* (RMS 0.00067): 5.0 for the moves outside, 4.0 one move further away, and so on down by the discount of 0.8. In all 100 test episodes the learner leaves by the shortest path from its starting room: 4-5 and 1-5 in one move, 0-4-5 and 3-1-5 in two, 2-3-1-5 in three, and from outside, 5-5.
+While it explores at random, the learner takes 6.2 moves per episode on average, and up to 56. Over the last 50 training episodes the average falls to 1.9. Every learned Q value is within 0.0002 of Q\* (RMS 0.00018): 5.0 for the moves outside, 4.0 one move further away, and so on down by the discount of 0.8. In all 100 test episodes the learner leaves by the shortest path from its starting room: 4-5 and 1-5 in one move, 0-4-5 and 3-1-5 in two, 2-3-1-5 in three, and from outside, 5-5.
 
 The figure is drawn from this port's output with tinymind (C++)'s plotting style (`scripts/plot-examples.py`).
 
@@ -79,6 +79,6 @@ It writes `dqn_maze_training.csv`, `dqn_maze_qtable.csv` and `dqn_maze_test.csv`
 
 ![Moves per training episode, and moves per test episode against the shortest path, for the deep Q-network]({{ site.baseurl }}/assets/plots/dqn_maze_paths.png)
 
-The network's Q values end within 0.00064 of Q\* (RMS 0.00047), and all 100 test episodes take the shortest path. `tests/dqn_maze_golden.rs` compares every output with the C++ example's; a Kani proof shows the network's reads and training steps never panic, whatever the weights, rates, states and actions.
+The network's Q values end within 0.00026 of Q\* (RMS 0.00013), and all 100 test episodes take the shortest path. `tests/dqn_maze_golden.rs` compares every output with the C++ example's; a Kani proof shows the network's reads and training steps never panic, whatever the weights, rates, states and actions.
 
 [Source on GitHub](https://github.com/danmcleran/tinymind-rs/blob/master/examples/maze.rs), and for the deep Q-network version, [dqn_maze](https://github.com/danmcleran/tinymind-rs/blob/master/examples/common/dqn_maze_driver.rs)

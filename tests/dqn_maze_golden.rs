@@ -66,7 +66,7 @@ fn dqn_maze_matches_cpp_golden() {
 const STDOUT: Pinned = Pinned {
     len: 1_123_651,
     lines: 70_157,
-    fnv1a: 0xb96f_bed8_d861_4e23,
+    fnv1a: 0x10de_4483_50b0_9659,
 };
 
 const TRAINING: Pinned = Pinned {

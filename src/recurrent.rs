@@ -622,15 +622,15 @@ where
         // and hidden->output alike, as the C++ gated and plain updaters do),
         // before the steps: no update reads the weight.
         if let Some(lambda) = self.optimizer.weight_decay() {
-            let factor = self.learning_rate * lambda;
+            let rate = self.learning_rate;
             for cell in &mut self.hidden {
-                decay_weights(&mut cell.connections, factor);
+                decay_weights(&mut cell.connections, rate, lambda);
             }
             for r in &mut self.recurrent {
-                decay_weights(r.connections.as_flattened_mut(), factor);
+                decay_weights(r.connections.as_flattened_mut(), rate, lambda);
             }
             for n in &mut self.input {
-                decay_weights(n.connections.as_flattened_mut(), factor);
+                decay_weights(n.connections.as_flattened_mut(), rate, lambda);
             }
         }
 
