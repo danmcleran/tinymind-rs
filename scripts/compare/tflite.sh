@@ -341,6 +341,10 @@ echo "== import_tflite (TFLite importer)"
 # against tinymind's hashes.
 tool "TFLite importer, every supported operator, SSD detection, hooks, forward_layer and step(): output = tinymind's importer (model.hpp)" "$TMP/tflite_import.txt" \
   "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_import_tflite.py"
+# How the operators are put together, which the models above do not vary: random graphs from a
+# fixed seed, through both projects' importers.
+tool "TFLite and ONNX importers on 600 random models: every layer's output = tinymind's importers'" "$TMP/random_models.txt" \
+  "$PYTHON" -I -B "$ROOT/tools/import_tflite/test_random_models.py" --models 600
 for m in kws ic; do
   label="keyword spotting (DS-CNN)"
   [ "$m" = ic ] && label="image classification (ResNet-8)"

@@ -1255,3 +1255,11 @@ dims (`[[[i8; 32]; 8]; 1]` for an 8x8x4 map), which then did not compile.
   but a refusal ends with a request to report it. `tools/test_command_lines.py` tests it.
 Check: models `input_residual`, `input_slice` of test_import_tflite.py; both fail on
 the importer before this.
+
+`test_random_models.py` (600 models, seed 0, in `compare/tflite.sh`): random
+TFLite and ONNX graphs through both importers, options default / no_overlap /
+overlap_all / row_stream / blob / palette, every layer hashed. After a change of an
+importer run other ranges too (`--seed 10000 --models 600`, 15 s). It found the
+`Output` dims, the blob without weights, the unused `arena`, a Concat that reads
+the model's input and the softmax shift above. Not covered: 16x8, int4, train,
+adapt, streaming, sequence layers, detection.

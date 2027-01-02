@@ -47,7 +47,7 @@ It must also make the same number of draws. An output neuron in the C++ has one 
 
 [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence) describes every check. This is the short version.
 
-On every pull request, CI builds the C++ examples from a pinned commit, runs the Rust ports beside them and compares every result: 475 checks today. For the XOR example that includes every weight after each of 20,000 training steps, in Q16.16 and in Q8.8.
+On every pull request, CI builds the C++ examples from a pinned commit, runs the Rust ports beside them and compares every result: 476 checks today. For the XOR example that includes every weight after each of 20,000 training steps, in Q16.16 and in Q8.8.
 
 The stored reference files are copied from the C++ runs. If the Rust code wrote them, a test could pass by agreeing with itself. Two examples have no C++ counterpart, and their reference files only guard against changes.
 

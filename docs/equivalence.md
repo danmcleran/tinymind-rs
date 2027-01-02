@@ -20,7 +20,7 @@ Every part of this crate that is ported from tinymind (C++) has to give the same
 | **Layers and networks** | Small programs run the C++ classes over many sizes, parameters and inputs, extreme ones included. The Rust types run the same cases, called *sweeps* here, and must give the same results. |
 | **Training** | For networks and fine-tuning heads, every weight is compared after every training step, usually as a hash. |
 | **Calibration** | The builders that turn real numbers into a layer's integer settings must give the same settings. |
-| **Importers** | The same model goes through the importer here and through tinymind (C++)'s. The two generated programs must give the same outputs. |
+| **Importers** | The same model goes through the importer here and through tinymind (C++)'s. The two generated programs must give the same outputs. 600 random models do this too, which join the operators in ways that nobody wrote down. |
 | **Fuzzing inputs** | The inputs that tinymind (C++)'s fuzzers have collected are replayed through both libraries. |
 
 [`tests/README.md`](https://github.com/danmcleran/tinymind-rs/blob/master/tests/README.md) lists every test suite and the cases it covers. [What is ported]({{ site.baseurl }}/ported) lists the source files.
@@ -62,7 +62,7 @@ This crate and tinymind (C++) round twice when they rescale, and can be compiled
 
 ## How a comparison works
 
-**Live comparison.** `scripts/compare-with-cpp.sh` builds the C++ examples and the small C++ programs in `scripts/cpp/`, runs both sides and compares the results: 475 checks today. They include the data files and the Python code that this repository copies from tinymind (C++), which must still be the same.
+**Live comparison.** `scripts/compare-with-cpp.sh` builds the C++ examples and the small C++ programs in `scripts/cpp/`, runs both sides and compares the results: 476 checks today. They include the data files and the Python code that this repository copies from tinymind (C++), which must still be the same.
 
 **Golden tests.** The output of the C++ runs is stored in `tests/golden/`, and `cargo test --all-features` compares the Rust output with it. This needs no C++ compiler. Large files are stored as a hash.
 
