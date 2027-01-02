@@ -1259,7 +1259,20 @@ the importer before this.
 `test_random_models.py` (600 models, seed 0, in `compare/tflite.sh`): random
 TFLite and ONNX graphs through both importers, options default / no_overlap /
 overlap_all / row_stream / blob / palette, every layer hashed. After a change of an
-importer run other ranges too (`--seed 10000 --models 600`, 15 s). It found the
+importer run other ranges too (`--seed 10000 --models 600`, 30 s). It found the
 `Output` dims, the blob without weights, the unused `arena`, a Concat that reads
-the model's input and the softmax shift above. Not covered: 16x8, int4, train,
+the model's input and the softmax shift above.
+Against the references (2027-01-01), since the C++ importer shares our parser and so its
+mistakes (#492): LiteRT's `BUILTIN_REF` equals the default build exactly unless the model
+has a Dense or LeakyRelu, which it rounds once; ONNX's `ReferenceEvaluator` equals the
+single-rounding build exactly (389 of 389 at first), but for ties in `f32`. Hence the
+strict rules, with the few explained seeds in `EXPLAINED`. Left out: palettes (other
+weights), maps of zeros (`x - x`: LiteRT aborts in a softmax of one), LOGISTIC / TANH from
+input scale 4 on (TFLite Micro's saturation rule), blobs in the single-rounding build.
+Planted: dense columns in the wrong order after a Flatten, 32 models off the reference; the
+5-D weight of a dilated depthwise with a multiplier over one channel does not compile
+(seed 456, and `onechan_dilated` of test_import_tflite.py). Known faults not generated until
+tinymind #492 is ported: a constant, or the output, after an ONNX Flatten.
+A model may start with any layer (`start()` takes the size from the file); tinymind's
+importer refuses those, so only the reference checks them. Not covered: 16x8, int4, train,
 adapt, streaming, sequence layers, detection.

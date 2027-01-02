@@ -166,7 +166,8 @@ grids, clamps, biases and requantizers (`CONV_2D`, `DEPTHWISE_CONV_2D` and
 and the arena hold `i16`. A depthwise convolution with int32 biases is
 refused (TFLite Micro reads them as int64), and so are GELU, ELU, hard-swish,
 `MUL`, `CONCATENATION`, broadcast or constant `ADD`, palettes, weight blobs
-and streaming in a 16x8 model.
+and streaming in a 16x8 model. A dilated or grouped convolution, or one with a
+depth multiplier above 1, takes no 16x8, int4, palette or streaming.
 
 An **SSD detector** that ends in TensorFlow Lite's
 `TFLite_Detection_PostProcess` (a box head and a class head, each behind a
@@ -326,7 +327,9 @@ softmax covers more than one frame.
   ones passes, because the two agree on every grid tried (444).
 - `test_random_models.py` imports random TFLite and ONNX graphs with these
   importers and with tinymind (C++)'s, and compares every layer's output and
-  the arena. Each model comes from its seed alone: a failure names the seed, and
+  the arena. It also runs the models in TensorFlow Lite's reference kernels and
+  ONNX's reference evaluator and compares the outputs (`tests/README.md` has the
+  rules). Each model comes from its seed alone: a failure names the seed, and
   `--seed S --models 1 --keep DIR` repeats it. Use `--seed` and `--models` to
   try others after a change of an importer.
 - `examples/tflite_mobilenet_v3_int8.rs` runs tinymind (C++)'s 30-layer

@@ -35,15 +35,10 @@ rounding (README.md, "Rounding").
 Everything from `from __future__` to the end of `model_io` is tinymind (C++)'s
 code, unchanged (scripts/compare-with-cpp.sh checks it): the TFLite Micro
 integer arithmetic every constant is derived with, and `parse_tflite_model`,
-which supports CONV_2D, DEPTHWISE_CONV_2D (depth multiplier 1),
-FULLY_CONNECTED, ADD (no broadcasting), MAX_POOL_2D and AVERAGE_POOL_2D (no
-padding), MEAN over H and W, SOFTMAX (the model's output), LOGISTIC, TANH,
-RELU, RESHAPE / SQUEEZE / EXPAND_DIMS, QUANTIZE / DEQUANTIZE at a float input
-or output, and the SHAPE arithmetic Keras' Flatten emits, with the fused
-activations NONE, RELU, RELU6 and RELU_N1_TO_1, and refuses anything else
-with an error naming the operator. tflite_flatbuffer.py (tinymind (C++)'s,
-unchanged) reads the flatbuffer with numpy alone, so importing needs no
-TensorFlow.
+which takes the operators listed in README.md ("Supported models") under the
+conditions given there, and refuses anything else with an error naming the
+operator. tflite_flatbuffer.py (tinymind (C++)'s, unchanged) reads the
+flatbuffer with numpy alone, so importing needs no TensorFlow.
 
 A model with a float input and output (QUANTIZE first, DEQUANTIZE last) is
 imported from the int8 tensors behind them: quantize the input with the

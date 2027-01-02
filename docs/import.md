@@ -80,7 +80,12 @@ A model with a float input or output is imported from the int8 values behind it,
 
 It also reads models compressed with TensorFlow Lite Micro's own tool (its lookup-table method) and keeps their weights at the compressed size.
 
-**What it refuses.** Any other operator stops the import with an error that names it. So does a layer whose 32-bit sum some input could overflow, which takes about 66,000 inputs of full-scale weights.
+**What it refuses.** Each of these stops the import with an error that names the operator:
+
+- any other operator;
+- uint8 tensors, and dynamic-range or float models: every operator has to work on int8 (or 16x8) tensors;
+- a model with two inputs, or with two outputs other than a detector's;
+- a layer whose 32-bit sum some input could overflow, which takes about 66,000 inputs of full-scale weights.
 
 A 16x8 model can use fewer operators: convolutions, dense layers, pools, `MEAN`, `ADD` of two feature maps, `RELU`, `LOGISTIC`, `TANH` and `SOFTMAX`. The [importer's README](https://github.com/danmcleran/tinymind-rs/tree/master/tools/import_tflite) has the conditions for each operator.
 
@@ -149,7 +154,7 @@ This writes a module without an arena. Add `--arena` for one. Some layers and mo
 
 - any other operator;
 - uint8 tensors, and weights with a zero point other than 0;
-- a model with two inputs or two outputs;
+- a model with two inputs or two outputs, and one whose input has no fixed size (only the batch may be open);
 - a value that is rescaled between two layers, and a layer whose output nothing reads;
 - a sum that could overflow, as for TensorFlow Lite, and a bias that does not fit 32 bits.
 

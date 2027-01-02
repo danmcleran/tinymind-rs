@@ -520,7 +520,9 @@ Each suite runs an example and compares what it writes, stdout included, with th
   Runtime (within one step; softmax probabilities within 2/256) and the
   importer's refusals.
 
-- **Random models** (`tools/import_tflite/test_random_models.py`). It builds 600 random TFLite and ONNX graphs from a fixed seed and imports each with this crate's importer and with tinymind (C++)'s, with one of six sets of options. Both modules must give the same output of every layer and need the same arena, `forward_layer` and the form without an arena must agree with `forward`, and `Input` and `Output` must have the model file's dimensions. A model that only one of the two importers takes is an error.
+- **Random models** (`tools/import_tflite/test_random_models.py`). It builds 600 random TFLite and ONNX graphs from a fixed seed and imports each with this crate's importer and with tinymind (C++)'s, with one of six sets of options. Both modules must give the same output of every layer and need the same arena, `forward_layer` and the form without an arena must agree with `forward`, and `Input` and `Output` must have the model file's dimensions. A model that only one of the two importers takes is an error, apart from two known kinds.
+
+  Both importers read a model with much the same code, so about 435 of the models also run in the formats' own reference programs: TensorFlow Lite's reference kernels and ONNX's reference evaluator. The outputs must be equal, with two exceptions. TensorFlow Lite rounds a dense layer and a leaky ReLU once, and this crate twice by default, so a model with one of those may be up to 4 steps away. And three models have a value at a tie or one amplified by a later layer; the script lists them with the reason. The ONNX models are compared in a build that [rounds once](../docs/import.md#which-tflite-micro-build), as ONNX does.
 
 - **TFLite importer** (`tools/import_tflite/test_import_tflite.py`). It builds small int8 models and imports each with this importer and with tinymind (C++)'s, whose `model.hpp` it builds.
 
@@ -684,7 +686,7 @@ The crate, `ci/fuzz-diff`, uses `unsafe` for the FFI only and is never published
 
 **No reachable panics.** `ci/panic-never` is a Cortex-M firmware image whose panic handler is an undefined symbol, so CI fails to link it if any panic path survives optimisation (Cortex-M0+ and Cortex-M4F, three optimisation levels). It calls
 
-- every public function, the training passes of `int8::train` included;
+- every public function that runs on a device, the training passes of `int8::train` included (`scripts/panic-never-coverage.py` lets the linker name the functions that the image reaches, and fails if one is missing);
 - every generated inference example model's `forward`, the streaming model's `reset` and `step`, the hooks and `forward_layer`, a weight-blob module's `bind_weights`, and an adaptive model's `calibrate` and `forward_adapted`.
 
 **In QEMU.** `scripts/qemu-bench.sh` runs the checks in `bench/` on a Cortex-M4 and a Cortex-M0 (the boards' instruction sets), at three optimisation levels, on every pull request. The boards themselves are still needed for timings.

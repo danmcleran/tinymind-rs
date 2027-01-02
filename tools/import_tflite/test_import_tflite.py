@@ -165,6 +165,13 @@ def onechan():
     return g, g.dense(x, 5, gain=0.1), {}
 
 
+def onechan_dilated():
+    """A dilated depthwise convolution with a depth multiplier over a one-channel input: the
+    parser writes its filters with an axis more than other ones."""
+    g = tb.Graph(53, (1, 9, 8, 1), 0.04, -3)
+    return g, g.depthwise(g.input, 3, act="relu", multiplier=2, dilation=2), {}
+
+
 def elementwise():
     """tinymind (C++)'s elementwise_ops test model, built without Keras: SUB
     of two maps and of a map from its own pooled [1, 1, 1, C] mean (the
@@ -317,7 +324,7 @@ def input_slice():
 
 MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu),
           ("elu", elu),
-          ("onechan", onechan), ("elementwise", elementwise), ("constants", constants),
+          ("onechan", onechan), ("onechan_dilated", onechan_dilated), ("elementwise", elementwise), ("constants", constants),
           ("resizes", resizes), ("layout", layout), ("overlap", overlap), ("fomo", fomo),
           ("rounding", rounding), ("input_residual", input_residual), ("input_slice", input_slice)]
 
@@ -2125,6 +2132,8 @@ def main():
                 # Palettized weights (2-bit, so most channels are clustered;
                 # per tensor for the mlp): against the C++ importer's model,
                 # not TFLite Micro, whose codes those are not.
+                if any(tt.ti._is_general_conv(l) for l in layers):
+                    continue   # a dilated or grouped convolution takes no palette
                 key = f"{name}_palette"
                 per_channel = name != "mlp"
                 rs = os.path.join(tmp, f"{key}.rs")

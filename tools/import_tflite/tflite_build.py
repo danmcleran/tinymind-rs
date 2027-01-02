@@ -104,20 +104,28 @@ class Graph:
         self.ops.append((self.opcodes.index(code), list(inputs), list(outputs), options_type, options))
 
     def conv(self, x: int, filters: int, k: int, padding: str = "same", act: str = "none",
-             stride: int = 1, kw: int = None) -> int:
-        """CONV_2D, per-channel weights; a k x kw kernel (kw defaults to k)."""
+             stride: int = 1, kw: int = None, dilation: int = 1, groups: int = 1) -> int:
+        """CONV_2D, per-channel weights; a k x kw kernel (kw defaults to k). Filters
+        split into groups, which must divide them and the input's channels."""
         _, H, W, C = self.tensors[x].shape
         kh, kw = k, k if kw is None else kw
-        w = self.rng.integers(-127, 128, (filters, kh, kw, C)).astype(np.int8)
+        w = self.rng.integers(-127, 128, (filters, kh, kw, C // groups)).astype(np.int8)
         ws = (self.rng.uniform(0.005, 0.03, filters)).astype(np.float32)
         s_in, _ = self._q(x)
         b = self.rng.integers(-2000, 2000, filters).astype(self.bias_np)
         bs = (np.float64(s_in) * ws.astype(np.float64)).astype(np.float32)
         wt = self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * filters, w, 0, "w"))
         bt = self._add(_Tensor(b.shape, self.bias_type, [float(v) for v in bs], [0] * filters, b, 0, "b"))
+        # Every filter over every input channel, with zeros for the channels of other
+        # groups and between the taps of a dilated kernel.
+        taps, c = w.astype(np.float64) * ws[:, None, None, None], C // groups
+        kh, kw = dilation * (kh - 1) + 1, dilation * (kw - 1) + 1
+        wf = np.zeros((filters, kh, kw, C))
+        for f in range(filters):
+            group = f // (filters // groups)
+            wf[f, ::dilation, ::dilation, group * c:(group + 1) * c] = taps[f]
         xr = self._pad_same(self._real(x), kh, stride, kw) if padding == "same" else self._real(x)
         OH, OW = (xr.shape[1] - kh) // stride + 1, (xr.shape[2] - kw) // stride + 1
-        wf = w.astype(np.float64) * ws[:, None, None, None]
         y = np.zeros((xr.shape[0], OH, OW, filters))
         for i in range(OH):
             for j in range(OW):
@@ -129,8 +137,38 @@ class Graph:
         # fused ReLU changes nothing).
         out = self._activation(_apply_act(y, act), "conv", cover=y)
         opts = {"padding": tflite.Padding.SAME if padding == "same" else tflite.Padding.VALID,
-                "act": _ACT[act], "stride": stride}
+                "act": _ACT[act], "stride": stride, "dilation": dilation}
         self._op(tflite.BuiltinOperator.CONV_2D, [x, wt, bt], [out], tflite.BuiltinOptions.Conv2DOptions, opts)
+        return out
+
+    def transpose_conv(self, x: int, filters: int, k: int, stride: int = 1, padding: str = "same",
+                       act: str = "none") -> int:
+        """TRANSPOSE_CONV, a square kernel (at least as large as the stride) with per-channel
+        weights, and a constant output shape."""
+        _, H, W, C = self.tensors[x].shape
+        w = self.rng.integers(-127, 128, (filters, k, k, C)).astype(np.int8)
+        ws = (self.rng.uniform(0.005, 0.03, filters)).astype(np.float32)
+        b = self.rng.integers(-2000, 2000, filters).astype(self.bias_np)
+        bs = (np.float64(self._q(x)[0]) * ws.astype(np.float64)).astype(np.float32)
+        wt = self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * filters, w, 0, "tc_w"))
+        bt = self._add(_Tensor(b.shape, self.bias_type, [float(v) for v in bs], [0] * filters, b, 0, "tc_b"))
+        xr, full = self._real(x), [(n - 1) * stride + k for n in (H, W)]
+        size = [H * stride, W * stride] if padding == "same" else full
+        y = np.zeros((xr.shape[0], *full, filters))
+        taps = w.astype(np.float64) * ws[:, None, None, None]
+        for i in range(H):
+            for j in range(W):
+                y[:, i * stride:i * stride + k, j * stride:j * stride + k] += np.einsum(
+                    "nc,fhwc->nhwf", xr[:, i, j], taps)
+        before = (k - stride) // 2 if padding == "same" else 0
+        y = y[:, before:before + size[0], before:before + size[1]] + b * bs.astype(np.float64)
+        shape = np.array([1, *size, filters], np.int32)
+        st = self._add(_Tensor((4,), _INT32, data=shape, name="tc_shape"))
+        out = self._activation(_apply_act(y, act), "tconv", cover=y)
+        opts = {"padding": tflite.Padding.SAME if padding == "same" else tflite.Padding.VALID,
+                "act": _ACT[act], "stride": stride}
+        self._op(tflite.BuiltinOperator.TRANSPOSE_CONV, [st, wt, x, bt], [out],
+                 tflite.BuiltinOptions.TransposeConvOptions, opts)
         return out
 
     @staticmethod
@@ -145,7 +183,7 @@ class Graph:
         return np.pad(xr, ((0, 0), pads[0], pads[1], (0, 0)))
 
     def depthwise(self, x: int, k: int, padding: str = "same", act: str = "none", stride: int = 1,
-                  per_channel: bool = True, kw: int = None, multiplier: int = 1) -> int:
+                  per_channel: bool = True, kw: int = None, multiplier: int = 1, dilation: int = 1) -> int:
         """DEPTHWISE_CONV_2D; a k x kw kernel (kw defaults to k) and a depth
         multiplier (output channel o reads input channel o // multiplier)."""
         _, H, W, C_in = self.tensors[x].shape
@@ -159,10 +197,13 @@ class Graph:
         bs = (np.float64(s_in) * np.resize(ws, C).astype(np.float64)).astype(np.float32)
         wt = self._add(_Tensor(w.shape, _INT8, [float(v) for v in ws], [0] * n_scales, w, 3, "dw_w"))
         bt = self._add(_Tensor(b.shape, self.bias_type, [float(v) for v in bs], [0] * C, b, 0, "dw_b"))
+        taps = w[0].astype(np.float64) * np.resize(ws, C)[None, None, :]
+        kh, kw = dilation * (kh - 1) + 1, dilation * (kw - 1) + 1
+        wf = np.zeros((kh, kw, C))
+        wf[::dilation, ::dilation] = taps
         xr = self._pad_same(self._real(x), kh, stride, kw) if padding == "same" else self._real(x)
         xr = np.repeat(xr, multiplier, axis=3)
         OH, OW = (xr.shape[1] - kh) // stride + 1, (xr.shape[2] - kw) // stride + 1
-        wf = w[0].astype(np.float64) * np.resize(ws, C)[None, None, :]
         y = np.zeros((xr.shape[0], OH, OW, C))
         for i in range(OH):
             for j in range(OW):
@@ -171,7 +212,8 @@ class Graph:
         y += b * bs.astype(np.float64)
         out = self._activation(_apply_act(y, act), "dwconv", cover=y)
         opts = {"padding": tflite.Padding.SAME if padding == "same" else tflite.Padding.VALID,
-                "act": _ACT[act], "stride": stride, "multiplier": multiplier}
+                "act": _ACT[act], "stride": stride, "multiplier": multiplier,
+                "dilation": dilation}
         self._op(tflite.BuiltinOperator.DEPTHWISE_CONV_2D, [x, wt, bt], [out],
                  tflite.BuiltinOptions.DepthwiseConv2DOptions, opts)
         return out
@@ -790,9 +832,16 @@ class Graph:
                 tflite.Conv2DOptionsAddStrideW(b, o.get("stride", 1))
                 tflite.Conv2DOptionsAddStrideH(b, o.get("stride", 1))
                 tflite.Conv2DOptionsAddFusedActivationFunction(b, o["act"])
-                tflite.Conv2DOptionsAddDilationWFactor(b, 1)
-                tflite.Conv2DOptionsAddDilationHFactor(b, 1)
+                tflite.Conv2DOptionsAddDilationWFactor(b, o["dilation"])
+                tflite.Conv2DOptionsAddDilationHFactor(b, o["dilation"])
                 opt = tflite.Conv2DOptionsEnd(b)
+            elif otype == tflite.BuiltinOptions.TransposeConvOptions:
+                tflite.TransposeConvOptionsStart(b)
+                tflite.TransposeConvOptionsAddPadding(b, o["padding"])
+                tflite.TransposeConvOptionsAddStrideW(b, o["stride"])
+                tflite.TransposeConvOptionsAddStrideH(b, o["stride"])
+                tflite.TransposeConvOptionsAddFusedActivationFunction(b, o["act"])
+                opt = tflite.TransposeConvOptionsEnd(b)
             elif otype == tflite.BuiltinOptions.MulOptions:
                 tflite.MulOptionsStart(b)
                 tflite.MulOptionsAddFusedActivationFunction(b, o["act"])
@@ -825,8 +874,8 @@ class Graph:
                 tflite.DepthwiseConv2DOptionsAddStrideH(b, o["stride"])
                 tflite.DepthwiseConv2DOptionsAddDepthMultiplier(b, o.get("multiplier", 1))
                 tflite.DepthwiseConv2DOptionsAddFusedActivationFunction(b, o["act"])
-                tflite.DepthwiseConv2DOptionsAddDilationWFactor(b, 1)
-                tflite.DepthwiseConv2DOptionsAddDilationHFactor(b, 1)
+                tflite.DepthwiseConv2DOptionsAddDilationWFactor(b, o["dilation"])
+                tflite.DepthwiseConv2DOptionsAddDilationHFactor(b, o["dilation"])
                 opt = tflite.DepthwiseConv2DOptionsEnd(b)
             elif otype == tflite.BuiltinOptions.FullyConnectedOptions:
                 tflite.FullyConnectedOptionsStart(b)

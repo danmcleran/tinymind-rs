@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The TFLite and ONNX importers on random small models, against tinymind (C++)'s importers.
+"""The TFLite and ONNX importers on random small models, against tinymind (C++)'s importers and the
+formats' own reference programs.
 
   python3 -I -B tools/import_tflite/test_random_models.py [--models N] [--seed S] [--only tflite|onnx] [--keep DIR]
-                                         (needs numpy, tflite, flatbuffers, onnx, cargo, g++)
+                                         (needs numpy, tflite, flatbuffers, onnx, ai-edge-litert, cargo, g++)
 
 test_import_tflite.py and the scripts of tools/import_onnx check each operator in models written
 for it. This one checks how the operators are put together: which tensor a layer may write over,
@@ -11,6 +12,10 @@ it was written with, a model that starts or ends with any operator. Every model 
 with random weights, from its seed alone, and goes through both importers with one set of options:
 the default, --no-overlap, --overlap-all, --row-stream, --weights-blob, --palette-bits, and the
 form without an arena beside the default one.
+
+tinymind (C++)'s importers share most of their reading of a model with this project's, so a mistake
+there is in both. TensorFlow Lite's reference kernels and ONNX's reference evaluator do not share it:
+they run the model file itself.
 
 It fails when
 
@@ -21,7 +26,12 @@ It fails when
   * an output, a layer's output, the size of the arena or the form without an arena differs from
     tinymind (C++)'s, or forward_layer() from forward();
   * this project's importer takes a model that tinymind (C++)'s refuses, except for
-    KNOWN_CPP_REFUSALS: nothing here would check its results;
+    KNOWN_CPP_REFUSALS;
+  * a TFLite model's output differs from TensorFlow Lite's reference kernels', by more than
+    ROUNDED_ONCE_STEPS after a layer that those round once, and by anything in every other model;
+  * an ONNX model's output, in a build with --cfg tinymind_single_rounding, differs from ONNX's
+    reference evaluator's. That one computes in 32-bit floats, so a value at a tie between two
+    integers can go the other way (51.49999 for 51.5, in 1 of 400 models): see EXPLAINED;
   * too few models were compared, so that a change of this file cannot make it check nothing.
 
 A failure names the seed; --seed S --models 1 --keep DIR repeats that model and keeps its files.
@@ -53,14 +63,49 @@ OPTIONS = [("default", {}), ("no_overlap", dict(overlap=False)), ("overlap_all",
 
 # What this project's importers refuse although tinymind (C++)'s take it, as in the messages.
 KNOWN_REFUSALS = []
-# What tinymind (C++)'s importers refuse although this project's take it: a softmax over logits
-# whose grid is too fine for its table, where both libraries give every class the same share.
-KNOWN_CPP_REFUSALS = ["negative shift count"]
+# What tinymind (C++)'s importers refuse although this project's take it. TOO_FINE: a softmax over
+# logits whose grid is too fine for its table, where both libraries give every class the same share;
+# TensorFlow Lite's kernel stops the program. The other: a model that starts with layers which do not
+# say how large their input is; this project's importers read that from the model file.
+TOO_FINE = "negative shift count"
+KNOWN_CPP_REFUSALS = [TOO_FINE, "no layer that reads the model's input gives its size"]
 
-# What the generators start a model with: both importers refuse one where no layer that reads the
-# input gives its size.
-SIZED = {"conv", "conv2", "conv3", "depthwise", "dense", "pool", "pool2", "resize", "pad", "slice", "split",
-         "transpose", "reduce_max", "max", "average"}
+# What four in five models start with: the other operators do not say how large their input is, so
+# tinymind (C++)'s importers refuse them there and only the reference checks the module.
+SIZED = {"conv", "conv2", "conv3", "depthwise", "depthwise2", "transposed", "dense", "pool", "pool2", "resize",
+         "pad", "slice", "split", "transpose", "reduce_max", "max", "average"}
+
+# TensorFlow Lite's reference kernels round these layers' products once: FULLY_CONNECTED and
+# LEAKY_RELU. The default build rounds twice, so a value can be one step away after such a layer, and a
+# later layer can multiply that. Every other model has to give the reference's outputs.
+ROUNDED_ONCE_STEPS = 4
+
+# From this input scale on, the int8 LOGISTIC and TANH of TensorFlow Lite Micro, which the importers
+# follow, saturate for every input but the smallest; the reference kernels do not.
+STEEP = 4.0
+
+# Seeds among the default ones whose larger difference was looked into and is no fault. A new one needs
+# the same: print the layers of --keep's model and find the first value that differs.
+EXPLAINED = {
+    18: "a GELU value of 101.49999 rounds up here and down there, and a SUB multiplies the step by 34",
+    211: "one step after FULLY_CONNECTED, whose grid of 0.33 is that wide in the softmax",
+    560: "a value of 72.50000 that the integers round up and the evaluator rounds to even",
+}
+
+# What four in five models start with: the other operators do not say how large their input is, so
+# tinymind (C++)'s importers refuse them there and only the reference checks the module.
+SIZED = {"conv", "conv2", "conv3", "depthwise", "depthwise2", "transposed", "dense", "pool", "pool2", "resize",
+         "pad", "slice", "split", "transpose", "reduce_max", "max", "average"}
+
+# TensorFlow Lite's reference kernels round these layers' products once: FULLY_CONNECTED and
+# LEAKY_RELU. The default build rounds twice, so a value can be one step away after such a layer, and a
+# later layer can multiply that. Every other model has to give the reference's outputs.
+ROUNDED_ONCE_STEPS = 4
+
+# The share of the ONNX models that may differ by as many steps: the evaluator computes in 32-bit
+# floats, so a value at a tie between two integers can go the other way (51.49999 for 51.5). Measured
+# 1 in 400.
+NEAR_TIES = 0.01
 
 SAMPLES = 6
 PARTS = 4   # programs each side is built as, at the same time
@@ -102,8 +147,23 @@ def random_tflite(seed: int):
     def convolution(x):
         h, w, c = dims(x)[1:]
         filters = c if rng.random() < 0.5 else int(rng.integers(1, 6))
-        return g.conv(x, filters, int(rng.integers(1, 4)), stride=1 + (rng.random() < 0.25 and min(h, w) > 3),
-                      act=str(rng.choice(["none", "none", "relu", "relu6"])))
+        groups = int(rng.choice([n for n in range(1, c + 1) if c % n == 0])) if rng.random() < 0.3 else 1
+        dilation = 1 + (rng.random() < 0.25)
+        stride = 1 + (dilation == 1 and rng.random() < 0.25 and min(h, w) > 3)
+        return g.conv(x, filters * groups if filters % groups else filters, int(rng.integers(1, 4)), stride=stride,
+                      dilation=dilation, groups=groups, act=str(rng.choice(["none", "none", "relu", "relu6"])))
+
+    def depthwise(x):
+        few = dims(x)[3] <= 4
+        return g.depthwise(x, 1 + 2 * below(2), multiplier=1 + (few and rng.random() < 0.4),
+                           dilation=1 + (rng.random() < 0.3), per_channel=bool(rng.random() < 0.7))
+
+    def transposed(x):
+        stride = 1 + below(2)
+        if max(dims(x)[1:3]) > 10:
+            return None
+        return g.transpose_conv(x, int(rng.integers(1, 5)), stride + below(3), stride,
+                                str(rng.choice(["same", "valid"])))
 
     def pair(x, same_grid=False):
         """Another tensor of x's shape, sometimes x itself."""
@@ -159,7 +219,7 @@ def random_tflite(seed: int):
     }
     on_maps = {
         "conv": convolution, "conv2": convolution, "conv3": convolution,
-        "depthwise": lambda x: g.depthwise(x, 1 + 2 * below(2)), "pool": pool, "pool2": pool, "resize": resize,
+        "depthwise": depthwise, "depthwise2": depthwise, "transposed": transposed, "pool": pool, "pool2": pool, "resize": resize,
         "pad": lambda x: g.pad(x, below(2), below(2), 1, 0),
         "concat": lambda x: two(x, g.concat, same_grid=True),
         "prelu": lambda x: g.prelu(x, (1, 1, dims(x)[3])),
@@ -171,7 +231,7 @@ def random_tflite(seed: int):
         # Mostly the newest tensor, sometimes an older one, which is then read twice.
         x = values[-1] if rng.random() < 0.75 else values[below(len(values))]
         ops = {**anywhere, **(on_maps if len(dims(x)) == 4 else on_vectors)}
-        if step == 0:
+        if step == 0 and rng.random() < 0.8:
             ops = {k: f for k, f in ops.items() if k in SIZED}
         kind = str(rng.choice(sorted(ops)))
         y = ops[kind](x)
@@ -255,12 +315,37 @@ def random_onnx(seed: int):
         kernel = [int(rng.integers(1, min(h, 3) + 1)), int(rng.integers(1, min(w, 3) + 1))]
         same = rng.random() < 0.6
         kernel = [k | 1 if same else k for k in kernel]
-        pads = [k // 2 if same else 0 for k in kernel]
-        depthwise = rng.random() < 0.3
-        filters = c if depthwise or rng.random() < 0.5 else int(rng.integers(1, 6))
-        weight, bias = m.weights((filters, 1 if depthwise else c, *kernel), 0.4, 0, x)
-        y = m.op("Conv", [x, weight, bias], kernel_shape=kernel, pads=pads * 2, group=c if depthwise else 1)
-        return m.quantized(y, m.new_grid(0.03), (1, filters, *(d + 2 * p - k + 1 for d, p, k in zip((h, w), pads, kernel))))
+        dilations = [1 + int(rng.random() < 0.25 and 2 * k - 1 <= d) for k, d in zip(kernel, (h, w))]
+        pads = [d * (k // 2) if same else 0 for k, d in zip(kernel, dilations)]
+        strides = [1 + int(rng.random() < 0.15) for _ in kernel]
+        groups = int(rng.choice([n for n in range(1, c + 1) if c % n == 0])) if rng.random() < 0.5 else 1
+        filters = groups * int(rng.integers(1, 3)) if groups > 1 else int(rng.integers(1, 6))
+        weight, bias = m.weights((filters, c // groups, *kernel), 0.4, 0, x)
+        y = m.op("Conv", [x, weight, bias], kernel_shape=kernel, pads=pads * 2, group=groups, strides=strides,
+                 dilations=dilations)
+        size = [(d + 2 * p - e * (k - 1) - 1) // t + 1
+                for d, p, e, k, t in zip((h, w), pads, dilations, kernel, strides)]
+        return m.quantized(y, m.new_grid(0.03), (1, filters, *size))
+
+    def transposed(x):
+        _, c, h, w = m.shape[x]
+        stride, filters = int(rng.integers(1, 3)), int(rng.integers(1, 5))
+        kernel = stride + int(rng.integers(0, 3))
+        pad = (kernel - stride) // 2 if rng.random() < 0.5 else 0
+        size = [(d - 1) * stride + kernel - 2 * pad for d in (h, w)]
+        if max(h, w) > 10 or min(size) < 1:
+            return None
+        weight, bias = m.weights((c, filters, kernel, kernel), 0.4, 1, x)
+        y = m.op("ConvTranspose", [x, weight, bias], kernel_shape=[kernel] * 2, strides=[stride] * 2, pads=[pad] * 4)
+        return m.quantized(y, m.new_grid(0.03), (1, filters, *size))
+
+    def constant(x, kind):
+        """An operand that the model holds: of the map's size, one value per channel, or one value."""
+        _, c, h, w = m.shape[x]
+        size = [(1, c, h, w), (1, c, 1, 1), (1, 1, 1, 1)][int(rng.integers(3))]
+        stored = rng.integers(-127, 128, size).astype(np.int8)
+        k = m.op("DequantizeLinear", [m.init(stored), m.init(np.float32(0.01)), m.init(np.int8(0))])
+        return m.quantized(m.op(kind, [x, k]), m.new_grid(0.03), m.shape[x])
 
     def pair(x, kind):
         others = [t for t in values if m.shape[t] == m.shape[x]]
@@ -294,7 +379,8 @@ def random_onnx(seed: int):
         return m.quantized(m.op("Slice", [x, *bounds]), m.grid[x],
                            [size if d == axis else v for d, v in enumerate(m.shape[x])])
 
-    ops = {"conv": conv, "conv2": conv, "conv3": conv, "slice": part,
+    ops = {"conv": conv, "conv2": conv, "conv3": conv, "slice": part, "transposed": transposed,
+           "constant": lambda x: constant(x, "Add"), "constant2": lambda x: constant(x, "Mul"),
            "add": lambda x: pair(x, "Add"), "sub": lambda x: pair(x, "Sub"), "mul": lambda x: pair(x, "Mul"),
            "concat": lambda x: pair(x, "Concat"), "max": lambda x: pool(x, "MaxPool"),
            "average": lambda x: pool(x, "AveragePool"), "sigmoid": lambda x: table(x, "Sigmoid"),
@@ -303,7 +389,7 @@ def random_onnx(seed: int):
                                               [m.shape[x][d] for d in (0, 1, 3, 2)])}
     for step in range(int(rng.integers(2, 8))):
         x = values[-1] if rng.random() < 0.75 else values[int(rng.integers(len(values)))]
-        kind = str(rng.choice(sorted(ops if step else SIZED & set(ops))))
+        kind = str(rng.choice(sorted(SIZED & set(ops) if step == 0 and rng.random() < 0.8 else ops)))
         y = ops[kind](x)
         if y is not None and np.prod(m.shape[y]) <= 3000:
             values.append(y)
@@ -407,6 +493,13 @@ def rust_import(m: dict, tmp: str) -> None:
         options["blob_path"] = os.path.join(tmp, "rust", f"{m['name']}.bin")
     m["module"] = os.path.join(tmp, "rust", f"{m['name']}.rs")
     layers, m["error"] = quietly(take, m["path"], m["module"], m["name"], arena=True, **options)
+    if layers:
+        # Where the reference cannot follow: a map of zeros, such as x - x, whose grid is so fine that
+        # a softmax of it stops TensorFlow Lite's kernel; and a steep table.
+        m["unlike"] = any(layer.output_scale < 1e-6 or layer.op_type in ("Sigmoid", "Tanh")
+                          and layer.input_scale >= STEEP for layer in layers)
+        m["rounded_once"] = any(layer.op_type in ("Dense", "LeakyRelu") for layer in layers)
+        m["grids"] = [(layers[0].input_scale, layers[0].input_zp), (layers[-1].output_scale, layers[-1].output_zp)]
     if layers and all(layer.op_type == "Dense" for layer in layers if -1 in layer.sources):
         # A map that only a dense layer reads is taken as the vector that layer sees.
         m["dims"][0] = [int(np.prod(m["dims"][0]))]
@@ -467,8 +560,9 @@ def rust_program(models: list) -> str:
     return "\n".join(out + ["fn main() {"] + body + ["}"]) + "\n"
 
 
-def run_rust(models: list, tmp: str) -> dict:
-    proj = os.path.join(tmp, "rust_project")
+def run_rust(models: list, tmp: str, flags: str = "", folder: str = "") -> dict:
+    """{model: its output lines}, of a build of the crate with these compiler flags."""
+    proj = os.path.join(tmp, "rust_project", folder)
     os.makedirs(os.path.join(proj, "src", "bin"), exist_ok=True)
     with open(os.path.join(proj, "Cargo.toml"), "w") as f:
         f.write(f'[package]\nname = "random-models"\nversion = "0.0.0"\nedition = "2024"\n\n'
@@ -477,8 +571,8 @@ def run_rust(models: list, tmp: str) -> dict:
         with open(os.path.join(proj, "src", "bin", f"part{part}.rs"), "w") as f:
             f.write(rust_program(models[part::PARTS]))
     # A debug build: it compiles faster, and an overflow or a wrong index stops it.
-    target = os.environ.get("CARGO_TARGET_DIR", os.path.join(ROOT, "target", "random-models"))
-    flags = (os.environ.get("RUSTFLAGS", "") + " -D warnings").strip()
+    target = os.path.join(os.environ.get("CARGO_TARGET_DIR", os.path.join(ROOT, "target", "random-models")), folder)
+    flags = f"{os.environ.get('RUSTFLAGS', '')} -D warnings {flags}".strip()
     build = subprocess.run(["cargo", "build", "--quiet", "--offline"], cwd=proj,
                            env=dict(os.environ, CARGO_TARGET_DIR=target, RUSTFLAGS=flags), capture_output=True,
                            text=True)
@@ -515,6 +609,56 @@ def cpp_program(models: list) -> str:
                 "            std::printf(\"] %llu\\n\", static_cast<unsigned long long>(trace.h));", "        }",
                 "        std::fclose(f);", "    }"]
     return "\n".join(out + ["    return 0;", "}"]) + "\n"
+
+
+def reference_worker(jobs_path: str) -> None:
+    """In a process of its own: each job's outputs from TensorFlow Lite's or ONNX's reference kernels."""
+    for job in json.load(open(jobs_path)):
+        print(job["path"], flush=True)
+        ins, outs = job["dims"]
+        xs = np.fromfile(job["samples"], np.int8).reshape(-1, 1, *ins)
+        if job["kind"] == "tflite":
+            from ai_edge_litert.interpreter import Interpreter, OpResolverType
+
+            run = Interpreter(job["path"], experimental_op_resolver_type=OpResolverType.BUILTIN_REF)
+            run.allocate_tensors()
+            source, sink = run.get_input_details()[0], run.get_output_details()[0]
+            ys = []
+            for x in xs:
+                run.set_tensor(source["index"], x.reshape(source["shape"]))
+                run.invoke()
+                ys.append(run.get_tensor(sink["index"]).copy())
+        else:
+            import onnx
+            from onnx.reference import ReferenceEvaluator
+
+            # The reference computes in float between the grids: in and out through the integers.
+            run = ReferenceEvaluator(onnx.load(job["path"]))
+            (s_in, z_in), (s_out, z_out) = job["grids"]
+            ys = []
+            for x in xs:
+                y = run.run(None, {"x": ((x.transpose(0, 3, 1, 2).astype(np.float32) - z_in) * np.float32(s_in))})[0]
+                y = np.round(y / np.float32(s_out)) + z_out
+                ys.append((y.transpose(0, 2, 3, 1) if y.ndim == 4 else y).astype(np.int8))
+        np.stack(ys).tofile(job["reference"])
+
+
+def run_references(models: list, tmp: str) -> dict:
+    """{model: its outputs, a row per sample}, by the format's own reference."""
+    def run(part):
+        jobs = os.path.join(tmp, f"reference{part}.json")
+        with open(jobs, "w") as f:
+            json.dump([{k: m.get(k) for k in ("kind", "path", "samples", "reference", "grids")}
+                       | {"dims": m["file_dims"]} for m in models[part::PARTS]], f)
+        done = subprocess.run([sys.executable, "-I", "-B", os.path.abspath(__file__), "--reference-worker", jobs],
+                              capture_output=True, text=True)
+        if done.returncode:
+            sys.exit(f"the reference stopped with {done.returncode} in {done.stdout.splitlines()[-1:]}:\n"
+                     + done.stderr[-3000:])
+
+    with concurrent.futures.ThreadPoolExecutor(PARTS) as pool:
+        list(pool.map(run, range(PARTS)))
+    return {m["name"]: np.fromfile(m["reference"], np.int8).reshape(SAMPLES, -1) for m in models}
 
 
 def run_cpp(models: list, tmp: str) -> dict:
@@ -559,9 +703,13 @@ def main() -> int:
     ap.add_argument("--only", choices=("tflite", "onnx"), help="one importer (default: every third model is ONNX)")
     ap.add_argument("--keep", help="write the models, modules and programs here, and keep them")
     ap.add_argument("--cpp-worker", help=argparse.SUPPRESS)
+    ap.add_argument("--reference-worker", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.cpp_worker:
         cpp_worker(args.cpp_worker)
+        return 0
+    if args.reference_worker:
+        reference_worker(args.reference_worker)
         return 0
     with tempfile.TemporaryDirectory() as made:
         tmp = os.path.abspath(args.keep) if args.keep else made
@@ -583,11 +731,12 @@ def check(args, tmp: str) -> int:
             f.write(data)
         m = dict(name=name, kind=kind, form=form, options=options, path=path, samples=samples, ops=log)
         m["dims"] = boundary(path, kind)
+        m["file_dims"], m["reference"] = list(m["dims"]), os.path.join(tmp, "models", name + ".reference")
         np.random.default_rng(seed).integers(-128, 128, (SAMPLES, *m["dims"][0])).astype(np.int8).tofile(samples)
         models.append(m)
     for m in models:
         rust_import(m, tmp)
-    bad, counts, compared = 0, collections.Counter(), []
+    bad, counts, taken, compared = 0, collections.Counter(), [], []
 
     def what(m):
         return f"seed {m['name'][1:]} ({m['kind']}, {m['form']}: {' '.join(m['ops'])})"
@@ -597,9 +746,13 @@ def check(args, tmp: str) -> int:
         if ours is not None and not ours.startswith("ValueError: "):
             bad += 1
             print(f"{what(m)}: the importer FAILED: {ours}")
-        elif ours is None and theirs is None:
-            compared.append(m)
         elif ours is None:
+            taken.append(m)
+            # A palette changes the weights, so such a model is not the file's any more.
+            m["referred"] = "palette_bits" not in m["options"] and not m["unlike"]
+            if theirs is None:
+                compared.append(m)
+                continue
             counts["taken here only"] += 1
             if not any(k in theirs for k in KNOWN_CPP_REFUSALS):
                 bad += 1
@@ -612,9 +765,16 @@ def check(args, tmp: str) -> int:
                 print(f"{what(m)}: REFUSED, and tinymind (C++)'s importer takes it: {ours}")
         else:
             counts["refused by both"] += 1
-    with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        cpp, rust = pool.submit(run_cpp, compared, tmp), pool.submit(run_rust, compared, tmp)
-        cpp, rust = cpp.result(), rust.result()
+    referred = [m for m in taken if m["referred"]]
+    # Against the references: TensorFlow Lite's rounds as the default build does, and ONNX's once.
+    # A weight blob holds the constants for two roundings, so those ONNX models are left out.
+    lite = [m for m in taken if m["referred"] and m["kind"] == "tflite"]
+    once = [m for m in taken if m["referred"] and m["kind"] == "onnx" and m["form"] != "blob"]
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        runs = [pool.submit(run_cpp, compared, tmp), pool.submit(run_rust, taken, tmp),
+                pool.submit(run_rust, once, tmp, "--cfg tinymind_single_rounding", "single"),
+                pool.submit(run_references, lite + once, tmp)]
+        cpp, rust, single, reference = (run.result() for run in runs)
     for m in compared:
         name = m["name"]
         arena = (constant(m["module"], r"pub const ARENA_BYTES: usize = (\d+);"),
@@ -624,6 +784,23 @@ def check(args, tmp: str) -> int:
         if wrong:
             bad += 1
             print(f"{what(m)}: {' and '.join(wrong)} DIFFER from tinymind (C++)'s")
+    exact = 0
+    for m in lite + once:
+        lines = (rust if m["kind"] == "tflite" else single).get(m["name"], [])
+        ours = np.array([json.loads(line[:line.index("]") + 1]) for line in lines], int)
+        theirs = reference[m["name"]].astype(int)
+        off = int(np.abs(ours - theirs).max()) if ours.shape == theirs.shape else 256
+        exact += off == 0
+        allowed = ROUNDED_ONCE_STEPS if m["kind"] == "tflite" and m["rounded_once"] else 0
+        if off > allowed and int(m["name"][1:]) not in EXPLAINED:
+            bad += 1
+            by = "TensorFlow Lite" if m["kind"] == "tflite" else "ONNX"
+            print(f"{what(m)}: the outputs are up to {off} steps from {by}'s reference")
+    print(f"{len(lite)} against TensorFlow Lite's reference kernels and {len(once)} against ONNX's reference "
+          f"evaluator: {exact} equal, {len(lite) + len(once) - exact} within {ROUNDED_ONCE_STEPS} steps, explained or reported above")
+    if args.models >= 100 and (len(lite) + len(once) < 0.6 * len(models) or exact < 0.9 * (len(lite) + len(once))):
+        bad += 1
+        print("too few models were compared with the references, or equal to them")
     forms = collections.Counter((m["kind"], m["form"]) for m in compared)
     locals_ = sum("local" in m for m in compared)
     print(f"{len(models)} random models: {len(compared)} compared with tinymind (C++)'s ({locals_} also without an "
