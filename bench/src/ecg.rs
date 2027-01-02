@@ -32,10 +32,10 @@ const BEATS: usize = if cfg!(feature = "l031") {
 static INPUT: [model::Input; BEATS] = {
     let all = include_bytes!("../../data/ecg_beats.bin");
     assert!(all.len() == reference::BEATS * INPUTS);
-    let mut beats: [model::Input; BEATS] = [[[[0; 1]; INPUTS]; 1]; BEATS];
+    let mut beats: [model::Input; BEATS] = [[0; INPUTS]; BEATS];
     let mut i = 0;
     while i < BEATS * INPUTS {
-        beats[i / INPUTS][0][i % INPUTS][0] = all[i] as i8;
+        beats[i / INPUTS][i % INPUTS] = all[i] as i8;
         i += 1;
     }
     beats

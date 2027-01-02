@@ -21,8 +21,8 @@
 
 use tinymind::int8::*;
 
-/// The input: 1 x 165 x 1 (height x width x channels, NHWC).
-pub type Input = [[[i8; 1]; 165]; 1];
+/// The input vector.
+pub type Input = [i8; 165];
 /// The output vector.
 pub type Output = [i8; 3];
 /// Scale of the input tensor.
@@ -1236,7 +1236,10 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     {
         let (_, rest) = arena.split_at_mut(320);
         let (y, _) = rest.split_at_mut(160);
-        SLICE0.forward(input, view_mut::<_, 1, 160, 1>(y));
+        SLICE0.forward(
+            view::<_, 1, 165, 1>(&input[..]),
+            view_mut::<_, 1, 160, 1>(y),
+        );
     }
     hook.after(0, &arena[320..480]);
     hook.before(1);
@@ -1305,7 +1308,7 @@ pub fn forward_with_hook<H: Hook>(input: &Input, arena: &mut Arena, hook: &mut H
     {
         let (_, rest) = arena.split_at_mut(0);
         let (y, _) = rest.split_at_mut(5);
-        SLICE9.forward(input, view_mut::<_, 1, 5, 1>(y));
+        SLICE9.forward(view::<_, 1, 165, 1>(&input[..]), view_mut::<_, 1, 5, 1>(y));
     }
     hook.after(9, &arena[0..5]);
     hook.before(10);
@@ -1353,7 +1356,10 @@ pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mu
         0 => {
             let (_, rest) = arena.split_at_mut(320);
             let (y, _) = rest.split_at_mut(160);
-            SLICE0.forward(input, view_mut::<_, 1, 160, 1>(y));
+            SLICE0.forward(
+                view::<_, 1, 165, 1>(&input[..]),
+                view_mut::<_, 1, 160, 1>(y),
+            );
         }
         1 => {
             let (_, rest) = arena.split_at_mut(0);
@@ -1404,7 +1410,7 @@ pub fn forward_layer(layer: usize, input: &Input, arena: &mut Arena, output: &mu
         9 => {
             let (_, rest) = arena.split_at_mut(0);
             let (y, _) = rest.split_at_mut(5);
-            SLICE9.forward(input, view_mut::<_, 1, 5, 1>(y));
+            SLICE9.forward(view::<_, 1, 165, 1>(&input[..]), view_mut::<_, 1, 5, 1>(y));
         }
         10 => {
             let (lo, rest) = arena.split_at_mut(8);

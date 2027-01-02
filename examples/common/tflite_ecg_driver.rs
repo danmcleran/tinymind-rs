@@ -50,7 +50,7 @@ fn load(path: &Path) -> io::Result<Vec<u8>> {
 
 /// The model's outputs for one heartbeat.
 fn classify(beat: &[u8], arena: &mut model::Arena) -> model::Output {
-    let input: model::Input = [core::array::from_fn(|i| [beat[i] as i8])];
+    let input: model::Input = core::array::from_fn(|i| beat[i] as i8);
     model::forward(&input, arena)
 }
 

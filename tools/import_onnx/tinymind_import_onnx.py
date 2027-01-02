@@ -2249,6 +2249,9 @@ def build_softmax(input_scale: float, beta: float = 1.0, single: bool = False) -
     real_multiplier = min(beta * _f32(input_scale) * float(1 << (31 - input_integer_bits)),
                           float((1 << (30 if single else 31)) - 1))
     multiplier, shift = quantize_multiplier(real_multiplier)
+    if shift > 0:
+        # No difference of two logits is worth a step of the exponent's argument.
+        multiplier, shift = 0, 0
     left_shift = -shift
     max_input_rescaled = (float((1 << input_integer_bits) - 1)
                           * float(1 << (31 - input_integer_bits))
@@ -2582,6 +2585,39 @@ def _flat(expr: str, is_map: bool) -> str:
     return f"{expr}.as_flattened().as_flattened()" if is_map else f"&{expr}[..]"
 
 
+def _flat_mut(expr: str, is_map: bool) -> str:
+    return f"{expr}.as_flattened_mut().as_flattened_mut()" if is_map else f"&mut {expr}[..]"
+
+
+def _boundary_shape(dims) -> Optional[tuple]:
+    """The type of a model's input or output from the dimensions its file gives
+    it, in memory order with the batch axis first: a feature map, a vector, or
+    None when the file does not say or the batch is not one."""
+    dims = [int(d) for d in dims or []]
+    if not dims or min(dims) < 1:
+        return None
+    if len(dims) == 4 and dims[0] == 1:
+        return ("map", *dims[1:])
+    if len(dims) == 3:
+        return ("map", *dims)
+    if len(dims) == 2 and dims[0] == 1:
+        return ("vec", dims[1])
+    return ("vec", dims[0]) if len(dims) == 1 else None
+
+
+# The records whose geometry gives the dimensions of the tensor they read. Any
+# other record gives only a count (a table, an Add) or its own view of the values
+# (a Slice: what lies before, along and after its axis), so the model's input
+# takes its type from the model file when one of those reads it.
+_SIZED_READERS = ("Conv", "DepthwiseConv", "ConvTranspose", "AveragePool", "MaxPool", "AvgPool2D", "Mean", "Pad",
+                  "ResizeNearest", "ResizeBilinear", "Dense", "LSTMSequence", "SVDF")
+# The records that write their output with their own view of it, and those that
+# write with the dimensions of what they read.
+_VIEW_WRITERS = ("Slice", "Transpose", "ReduceMax", "ArgMax", "BatchMatMul")
+_SHAPE_KEEPERS = ("Add", "Sub", "Mul", "Maximum", "Minimum", "PRelu", "Concat", "Softmax", "Sigmoid", "Tanh", "Relu",
+                  "HardSwish", "HardSigmoid", "Gelu", "LeakyRelu", "Elu", "Lookup")
+
+
 def _arena_plan(layers, shapes, elem: int, stream=None, keep: frozenset = frozenset(), overlap=None,
                 row_stream: int = 0):
     """tinymind (C++)'s arena plan for an arena module (emit_model_header's
@@ -2605,7 +2641,7 @@ def _arena_plan(layers, shapes, elem: int, stream=None, keep: frozenset = frozen
 
 def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int, grids, stream=None,
                    keep: frozenset = frozenset(), flat_reads=None, overlap=None, static_types=None,
-                   row_stream: int = 0):
+                   row_stream: int = 0, written=None):
     """The plan constants and the per-layer code of an arena module (see
     emit_rust_module's arena and streaming options): tinymind (C++)'s
     plan_memory over the same byte sizes its generator uses (elements times
@@ -2623,6 +2659,10 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
     row_stream: the first `row_stream` layers run as one row-streamed stage
     (_row_stage), in layer 0's block; the outputs inside it never exist in
     full, so the hook gets none for them.
+
+    flat_reads: (layer, tensor) -> the dimensions the layer reads the tensor
+    with, where they are not the tensor's own. written: the dimensions the last
+    layer writes with, where they are not the model's output's (None: they are).
 
     Returns (plan lines, per-layer code blocks, per-layer output slices for
     the hook)."""
@@ -2671,6 +2711,11 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
     def typed(d, s, mut=False):
         f = ("view" if d[0] == "map" else "view1") + ("_mut" if mut else "")
         return f"{f}::<_, {', '.join(str(v) for v in d[1:])}>({s})"
+
+    def whole_input(reader):
+        """The model's input, with the dimensions `reader` reads it with."""
+        d = dims(-1, reader)
+        return "input" if d == shapes[-1] else typed(d, _flat("input", shapes[-1][0] == "map"))
 
     names = [sanitize(l.name) for l in layers]
     lines = [f"/// Bytes of activation memory `{'step' if stream is not None else 'forward'}` uses: "
@@ -2749,7 +2794,7 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
             def read(j, reader=i):
                 b, a, m = loc(j, reader)
                 if b == "input":
-                    return "input"
+                    return whole_input(reader)
                 return typed(dims(j, reader), f"&{b}[{a}..{a + m}]")
 
             def read_flat(j, count):
@@ -2758,16 +2803,20 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
                     return _flat_input(shapes, count)
                 return f"view1::<_, {count}>(&{b}[{a}..{a + count}])"
 
+            # The output has the model's dimensions; the layer may write it with its own.
+            y = "output"
+            if written is not None and written != shapes[i]:
+                y = typed(written, _flat_mut("output", shapes[i][0] == "map"), mut=True)
             if kind == "into":
                 if "{x0flat}" in call:
                     call = call.replace("{x0flat}", read_flat(srcs[0], extra))
-                code.append(call.replace("{x0}", read(srcs[0])).replace("{y}", "output") + ";")
+                code.append(call.replace("{x0}", read(srcs[0])).replace("{y}", y) + ";")
             elif kind == "add":
                 b = f"&{extra}" if extra else read(srcs[1])
-                code.append(f"{call}.forward({read(srcs[0])}, {b}, output);")
+                code.append(f"{call}.forward({read(srcs[0])}, {b}, {y});")
             elif kind == "concat":
                 for k, j in enumerate(srcs):
-                    code.append(f"{call}_{k}.forward({read(j)}, output);")
+                    code.append(f"{call}_{k}.forward({read(j)}, {y});")
             elif kind == "detect":
                 stride, ncb, nb = extra
 
@@ -2780,7 +2829,7 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
                 chunks[i] = code
                 continue
             else:  # elementwise
-                code.append(f"*output = *{read(srcs[0])};")
+                code.append(f"*{y} = *{read(srcs[0])};")
                 code.append("for x in " + ("output.as_flattened_mut().as_flattened_mut()"
                                            if shapes[i][0] == "map" else "output.iter_mut()") + " {")
                 code.append(f"    *x = {extra('*x')};")
@@ -2795,7 +2844,7 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
                 raise AssertionError(f"{layer.name}: an overlapped layer must write a map")
             j = srcs[0]
             _, a, mj = loc(j, i)
-            code += _banded_layer(layer, call, static_types or {}, shapes[j], shapes[i], a, o,
+            code += _banded_layer(layer, call, static_types or {}, dims(j, i), shapes[i], a, o,
                                   overlapped[i] // elem, typed(dims(j, i), f"&{tb}[{a}..{a + mj}]"), tb)
             out_slices[i] = f"&{tb}[{o}..{o + m}]"
             chunks[i] = code
@@ -2811,14 +2860,15 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
             if oj + mj <= o:
                 used.add("lo")
                 return f"&lo[{oj}..{oj + mj}]"
-            assert oj >= o + m, (layer.name, j)
+            if oj < o + m:
+                raise AssertionError(f"{layer.name}: {names[j]}'s output and its own share bytes of the arena")
             used.add("hi")
             return f"&hi[{oj - o - m}..{oj - o - m + mj}]"
 
         def read(j, reader=i):
             s = part(j)
             if s is None:
-                return "input"
+                return whole_input(reader)
             return typed(dims(j, reader), s)
 
         def read_flat(j, count):
@@ -2838,14 +2888,20 @@ def _arena_forward(layers, steps, shapes, act: str, elem: int, weight_bytes: int
             # A broadcast or constant operand b is smaller than the output, so
             # the planner only ever writes over a (or over b when both are as
             # large: QAdd, QMul).
-            a = srcs[0]
-            b = f"&{extra}" if extra else read(srcs[1])
-            if in_place and in_place[0] == a:
-                stmt = f"{call}.forward_in_place({y}, {b});"
-            elif in_place:
+            # An operand that the layer writes over is `y` itself: it has no
+            # view of its own.
+            a, b = srcs[0], None if extra else srcs[1]
+            if in_place and a == b:
+                # Both operands are the tensor it writes over, which Rust cannot
+                # borrow twice: one value at a time.
+                stmt = (f"for v in y.iter_mut() {{ let x = [*v]; "
+                        f"{call}.forward(&x, &x, core::array::from_mut(v)); }}")
+            elif in_place and in_place[0] == b:
                 stmt = f"{call}.forward_in_place_b({read(a)}, {y});"
             else:
-                stmt = f"{call}.forward({read(a)}, {b}, {y});"
+                operand = f"&{extra}" if extra else read(b)
+                stmt = (f"{call}.forward_in_place({y}, {operand});" if in_place
+                        else f"{call}.forward({read(a)}, {operand}, {y});")
         elif kind == "concat":
             stmt = " ".join(f"{call}_{k}.forward({read(j)}, {y});" for k, j in enumerate(srcs))
         else:  # elementwise: flat, in place or from its input
@@ -3396,6 +3452,10 @@ def _blob_parts(layers, decls: list, decl_start: list, chunks: list, palette_bit
         params.append(f"    /// `{f.name}` ({f.kind}, {f.count}), at payload byte {off}.")
         params.append(f"    pub {m}: {ty},")
         binds.append(f"        {m}: field({get})?,")
+    if not any("'a" in p for p in params[6:]):
+        params += ["    /// The model has no weights to borrow from the blob.",
+                   "    pub borrows: core::marker::PhantomData<&'a [i8]>,"]
+        binds.append("        borrows: core::marker::PhantomData,")
     params += ["}", ""]
     params += ["/// The architecture this module was generated for: a blob for any other is refused",
                "/// (tinymind (C++)'s `kModelLayoutHash`).",
@@ -4014,6 +4074,8 @@ class _ModuleWriter:
     uncertainty: bool
     row_stream: object
     reconstruction: bool
+    input_dims: Optional[tuple]
+    output_dims: Optional[tuple]
 
     def write(self):
         """Check the options, write the module and return what emit_rust_module returns."""
@@ -4024,6 +4086,7 @@ class _ModuleWriter:
         self.start()
         for i, layer in enumerate(self.layers):
             self.write_layer(i, layer)
+        self.type_output()
         self.finish_body()
         if self.arena:
             self.plan_arena()
@@ -4242,6 +4305,19 @@ class _ModuleWriter:
         if self.stream is not None:
             # One frame in per call; plan_stream has checked every windowed read.
             self.shapes[-1] = ("vec", self.stream.frame_size[-1])
+        else:
+            readers = [layer for layer in self.layers if -1 in layer.sources]
+            kinds = {layer.op_type for layer in readers}
+            size = next((n for n in map(_codegen().input_size, readers) if n is not None), None)
+            if size is None:
+                # Also tinymind (C++)'s rule, whose generator has only the records.
+                raise ValueError("no layer that reads the model's input gives its size: start the model with a "
+                                 f"layer that has weights, a pool or a layout operator, not with {self.layers[0].op_type}")
+            declared = _boundary_shape(self.input_dims)
+            # A model that flattens its input and only then reads it keeps a vector.
+            if (declared is not None and math.prod(declared[1:]) == size
+                    and (not kinds <= set(_SIZED_READERS) or ("Dense" in kinds and len(kinds) > 1))):
+                self.shapes[-1] = declared
 
     def ref(self, j: int) -> str:
         """A reference to value j."""
@@ -4272,7 +4348,7 @@ class _ModuleWriter:
             return
         if j < 0 and -1 not in self.shapes:
             self.shapes[-1] = shape
-        if (self.arena and j >= 0 and self.shapes[j] != shape
+        if (self.arena and self.shapes[j] != shape
                 and int(np.prod(self.shapes[j][1:])) == int(np.prod(shape[1:]))):
             # The arena views a tensor with its reader's dimensions (as
             # tinymind (C++)'s flat pointers do): only the count must agree.
@@ -4281,6 +4357,16 @@ class _ModuleWriter:
         if self.shapes[j] != shape:
             raise ValueError(f"{layer.name}: {what} over {_shape_text(self.shapes[j]) or self.shapes[j]}, "
                              f"expected {_shape_text(shape)}")
+
+    def read_input(self, i: int, in_dims) -> None:
+        """Layer i reads the model's input with the dimensions in_dims, through a view
+        where they are not the input's own."""
+        shape = self.shapes.setdefault(-1, in_dims)
+        if math.prod(shape[1:]) != math.prod(in_dims[1:]):
+            raise ValueError(f"{self.layers[i].name}: reads the model's input {_shape_text(shape)} as "
+                             f"{_shape_text(in_dims)}")
+        if shape != in_dims:
+            self.flat_reads[(i, -1)] = in_dims
 
     def label(self, j: int) -> str:
         return "the input" if j < 0 else f"`{self.layers[j].name}`"
@@ -4500,8 +4586,11 @@ class _ModuleWriter:
             shape = self.shapes[x]
         elif y is not None and y >= 0:
             shape = self.shapes[y]
+        elif -1 in self.shapes:
+            shape = self.shapes[-1]
         else:
-            raise ValueError(f"{layer.name}: an {layer.op_type} of the model's input to itself is not supported")
+            raise ValueError(f"{layer.name}: an {layer.op_type} reads the model's input first, and the model does "
+                             "not give the input's dimensions")
         size = int(np.prod(shape[1:]))
         nb = (g or {}).get("BroadcastSize", size)
         broadcast = nb != size or layer.weight is not None
@@ -4625,7 +4714,7 @@ class _ModuleWriter:
         chans, out_c = g["InputChannels"], g["OutputChannels"]
         if len(chans) != len(layer.sources) or sum(chans) != out_c:
             raise ValueError(f"{layer.name}: a Concat of {chans} channels into {out_c}")
-        if g["Pixels"] == 1 and not all(j >= 0 and self.shapes.get(j) == ("map", 1, 1, c)
+        if g["Pixels"] == 1 and not all(self.shapes.get(j) == ("map", 1, 1, c)
                                         for j, c in zip(layer.sources, chans)):
             # A join along the anchors of [1, N, k] tensors (TFLite's
             # CONCATENATION along axis 1 of an SSD's heads): each input
@@ -4633,7 +4722,7 @@ class _ModuleWriter:
             if not self.arena:
                 raise ValueError(f"{layer.name}: a concatenation of whole tensors needs the arena option")
             for j, c in zip(layer.sources, chans):
-                if j < 0 or j not in self.shapes or int(np.prod(self.shapes[j][1:])) != c:
+                if j not in self.shapes or int(np.prod(self.shapes[j][1:])) != c:
                     raise ValueError(f"{layer.name}: input {self.label(j)} does not hold {c} values")
                 self.flat_reads[(i, j)] = ("map", 1, 1, c)
         if self.arena:
@@ -4641,18 +4730,18 @@ class _ModuleWriter:
             # pixel (a channel slice, H*W x C x 1) is viewed on the
             # concatenation's pixel grid, as tinymind (C++)'s flat
             # pointers read it.
-            hw = next(((s_[1], s_[2]) for s_ in (self.shapes.get(j) for j in layer.sources if j >= 0)
+            hw = next(((s_[1], s_[2]) for s_ in (self.shapes.get(j) for j in layer.sources)
                        if s_ is not None and s_[0] == "map" and s_[1] * s_[2] == g["Pixels"]),
                       (1, g["Pixels"]))
             for j, c in zip(layer.sources, chans):
-                if (j >= 0 and j in self.shapes and (i, j) not in self.flat_reads and self.shapes[j] != ("map", *hw, c)
+                if (j in self.shapes and (i, j) not in self.flat_reads and self.shapes[j] != ("map", *hw, c)
                         and int(np.prod(self.shapes[j][1:])) == g["Pixels"] * c):
                     self.flat_reads[(i, j)] = ("map", *hw, c)
-        first = self.shapes.get(layer.sources[0]) if layer.sources[0] >= 0 else None
+        first = self.shapes.get(layer.sources[0])
         if (i, layer.sources[0]) in self.flat_reads:
             first = self.flat_reads[(i, layer.sources[0])]
         if first is None or first[0] != "map" or first[1] * first[2] != g["Pixels"]:
-            raise ValueError(f"{layer.name}: only a channel Concat of layers' feature maps is supported")
+            raise ValueError(f"{layer.name}: only a channel Concat of feature maps is supported")
         h, w = first[1], first[2]
         tag = f"CONCAT{i}"
         self.decls.append(f"/// {what}: channel concatenation, {' + '.join(str(c) for c in chans)} -> {out_c} "
@@ -4660,8 +4749,6 @@ class _ModuleWriter:
                           "rescaled.")
         offset = 0
         for k, (j, c, sc, zp) in enumerate(zip(layer.sources, chans, g["InputScales"], g["InputZeroPoints"])):
-            if j < 0:
-                raise ValueError(f"{layer.name}: only a channel Concat of layers' feature maps is supported")
             if (i, j) not in self.flat_reads:
                 self.reads(layer, j, ("map", h, w, c), "a Concat")
             if _f32(sc) == _f32(layer.output_scale) and int(zp) == int(layer.output_zp):
@@ -4763,7 +4850,8 @@ class _ModuleWriter:
         if self.wide and layer.op_type in ("LeakyRelu", "Elu", "Lookup"):
             raise ValueError(f"{layer.name}: activation_bits=16 does not cover a {layer.op_type}")
         if x not in self.shapes:
-            raise ValueError(f"{layer.name}: the model must start with a layer that has weights")
+            raise ValueError(f"{layer.name}: reads the model's input first, and the model does not give the "
+                             "input's dimensions")
         if layer.op_type == "Relu":
             # A native 16x8 Relu is max(x, 0) as the C++ writes it, which
             # does not look at the grids.
@@ -4869,11 +4957,7 @@ class _ModuleWriter:
             out_shape = ("map", g["OutputHeight"], g["OutputWidth"], g["InputChannels"])
         for j, in_dims in operands:
             if j < 0:
-                if -1 not in self.shapes:
-                    self.shapes[-1] = in_dims
-                elif self.shapes[-1] != in_dims:
-                    raise ValueError(f"{layer.name}: reads the model's input {_shape_text(self.shapes[-1])} as "
-                                     f"{_shape_text(in_dims)}")
+                self.read_input(i, in_dims)
             else:
                 if j not in self.shapes or int(np.prod(self.shapes[j][1:])) != int(np.prod(in_dims[1:])):
                     raise ValueError(f"{layer.name}: {self.label(j)} does not hold "
@@ -4963,11 +5047,7 @@ class _ModuleWriter:
             outer, axis, inner = g["Outer"], g["AxisIn"], g["Inner"]
             in_dims, out_shape = ("map", outer, axis, inner), ("map", outer, g["Length"], inner)
         if x < 0:
-            if -1 not in self.shapes:
-                self.shapes[-1] = in_dims
-            elif self.shapes[-1] != in_dims:
-                raise ValueError(f"{layer.name}: reads the model's input {_shape_text(self.shapes[-1])} as "
-                                 f"{_shape_text(in_dims)}")
+            self.read_input(i, in_dims)
         else:
             if x not in self.shapes or int(np.prod(self.shapes[x][1:])) != int(np.prod(in_dims[1:])):
                 raise ValueError(f"{layer.name}: {self.label(x)} does not hold {int(np.prod(in_dims[1:]))} values")
@@ -5309,6 +5389,22 @@ class _ModuleWriter:
         self.decls.append(f"static {tag}: {ty}<'static, {dims}> = {ty} {{ weights: &{tag}_WEIGHTS, "
                           f"biases: {biases}, input_zero_point: {layer.input_zp}, {rq_field} }};\n")
 
+    def type_output(self):
+        """Give the output the dimensions the model file gives it, where the last
+        layer has only its own view of them (a slice's, say)."""
+        last = self.layer_count - 1
+        self.written = self.shapes[last]
+        declared = _boundary_shape(self.output_dims)
+
+        def own_view(i):
+            layer = self.layers[i]
+            return layer.op_type in _VIEW_WRITERS or (
+                layer.op_type in _SHAPE_KEEPERS and any(own_view(j) for j in layer.sources if j >= 0))
+
+        if (self.arena and self.stream is None and declared is not None and own_view(last)
+                and math.prod(declared[1:]) == math.prod(self.written[1:])):
+            self.shapes[last] = declared
+
     def finish_body(self):
         """End `forward` with its value and start it with its buffers."""
         # The last value is the function's value (clippy::let_and_return).
@@ -5383,7 +5479,7 @@ class _ModuleWriter:
         """_arena_forward for these layers."""
         return _arena_forward(self.layers, steps, self.shapes, self.act, 2 if self.wide else 1, self.weight_bytes,
                               self.output_grids(), self.stream, flat_reads=self.flat_reads, overlap=overlaps,
-                              static_types=static_types, **options)
+                              static_types=static_types, written=self.written, **options)
 
     def plan_arena(self):
         """Place every tensor in the arena and write the calls that work there."""
@@ -5752,6 +5848,10 @@ class _ModuleWriter:
             arguments.append(("scratch", "&mut DetectionScratch"))
         declared = ", ".join(f"{name}: {type_}" for name, type_ in arguments)
         passed = ", ".join(name for name, _ in arguments)
+        # A model of one layer puts nothing in the arena, and one without weights reads no params.
+        unread = [name for name in ("params", "arena")
+                  if name in passed.split(", ") and not re.search(rf"\b{name}\b", "\n".join(hooked))]
+        unread = [f"    let _ = {unread[0] if len(unread) == 1 else '(' + ', '.join(unread) + ')'};"] if unread else []
         if self.weights_blob:
             lines = ["/// Run the network with the bound `params` on an input on their input grid, with",
                      "/// every intermediate activation in `arena` (its contents need not be kept between",
@@ -5779,13 +5879,13 @@ class _ModuleWriter:
                   ["/// [`forward`], calling `hook` around every layer."])
         lines += [f"pub fn forward_with_hook<H: Hook>({declared}, hook: &mut H) -> Output {{",
                   f"    let mut out = {self.output_zeros()};",
-                  "    let output = &mut out;"] + hooked + ["    out", "}", ""]
+                  "    let output = &mut out;"] + unread + hooked + ["    out", "}", ""]
         lines += ["/// Run one layer of [`forward`]: calling it for layer 0, 1, ..., `LAYER_NAMES.len() - 1`",
                   "/// in turn computes what `forward` does, the last layer writing `output`, so the",
                   "/// work can be spread across ticks or between other tasks. `arena` must be left",
                   "/// alone between the calls, and `input` must stay the same until layer",
                   "/// `INPUT_LAST_READER` has run. A layer index out of range does nothing.",
-                  f"pub fn forward_layer(layer: usize, {declared}, output: &mut Output) {{",
+                  f"pub fn forward_layer(layer: usize, {declared}, output: &mut Output) {{"] + unread + [
                   "    match layer {"]
         for i in range(self.layer_count):
             lines += [f"        {i} => {{"] + _indented(self.chunks[i], "            ") + ["        }"]
@@ -5861,7 +5961,8 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
                      adapt: Optional[list] = None, adapt_pixel_step: int = 1, overlap=True,
                      overlap_band_rows: int = 1, lut_palettes: bool = True,
                      fomo: Optional[int] = None, uncertainty: bool = False, row_stream=False,
-                     reconstruction: bool = False):
+                     reconstruction: bool = False, input_dims: Optional[tuple] = None,
+                     output_dims: Optional[tuple] = None):
     """Write the Rust module for the parsed layers (see check_graph): statics
     for every layer and `forward(&Input) -> Output`.
 
@@ -6004,7 +6105,12 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     tinymind_model_codegen.py, computes the same scores on the host). The
     output must have the input's size and, where the records give them, its
     height, width and channels; a softmax, an argmax, detections, streaming
-    and weights_blob are refused."""
+    and weights_blob are refused.
+
+    input_dims, output_dims: the dimensions the model file gives its input and
+    output, batch axis first and channels last. They type `Input` when a layer
+    that reads it does not say what its dimensions are (a slice, an activation),
+    and `Output` when the last layer does not say what its are."""
     return _ModuleWriter(
         path=path,
         name=name,
@@ -6029,7 +6135,31 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
         fomo=fomo,
         uncertainty=uncertainty,
         row_stream=row_stream,
-        reconstruction=reconstruction).write()
+        reconstruction=reconstruction,
+        input_dims=input_dims,
+        output_dims=output_dims).write()
+
+
+def onnx_boundary_dims(model_path: str) -> tuple:
+    """The dimensions of an ONNX model's input and output as the module holds them
+    (emit_rust_module's input_dims and output_dims): a 4-D NCHW tensor as NHWC, and
+    a dynamic dimension as 1, as the parser takes it. None for an output whose
+    dimensions the file leaves open."""
+    import onnx
+
+    graph = onnx.load(model_path, load_external_data=False).graph
+    constants = {i.name for i in graph.initializer}
+
+    def dims(value, dynamic):
+        d = [x.dim_value if x.HasField("dim_value") and x.dim_value > 0 else dynamic
+             for x in value.type.tensor_type.shape.dim]
+        if None in d[1:]:
+            return None
+        d[:1] = [1 if x is None else x for x in d[:1]]
+        return [d[0], d[2], d[3], d[1]] if len(d) == 4 else d
+
+    return (next((dims(v, 1) for v in graph.input if v.name not in constants), None),
+            dims(graph.output[0], None) if graph.output else None)
 
 
 def import_onnx_model(model_path: str, output_path: str, name: str,
@@ -6052,13 +6182,14 @@ def import_onnx_model(model_path: str, output_path: str, name: str,
         check_reconstruction_order(model_path)
     layers = parse_onnx_model(model_path)
     check_graph(model_path, layers)
+    input_dims, output_dims = onnx_boundary_dims(model_path)
     emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
                      activation_bits=activation_bits, arena=arena, palette_bits=palette_bits,
                      palette_per_channel=palette_per_channel, weights_blob=weights_blob,
                      trainable=trainable, train_value_type=train_value_type, adapt=adapt,
                      adapt_pixel_step=adapt_pixel_step, overlap=overlap, overlap_band_rows=overlap_band_rows,
                      fomo=fomo, uncertainty=uncertainty, row_stream=row_stream,
-                     reconstruction=reconstruction)
+                     reconstruction=reconstruction, input_dims=input_dims, output_dims=output_dims)
     if weights_blob and blob_path is not None:
         write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return layers

@@ -48,8 +48,10 @@ with numpy, not TensorFlow. The clone has a small model to try, which reads 8x8 
 handwritten digits:
 
 ```bash
-python3 tools/import_tflite/tinymind_import_tflite.py data/digits_int8.tflite src/model.rs model
+python3 tools/import_tflite/tinymind_import_tflite.py data/digits_int8.tflite model.rs model
 ```
+
+Move `model.rs` into your own project's `src/` and call it:
 
 ```rust,ignore
 mod model;
@@ -332,7 +334,7 @@ they pass:
 | **Golden tests** | The examples write the same files as the C++ examples, byte for byte |
 | **Sweeps** | The layers give the C++ layers' results on random and extreme inputs, sizes and parameters |
 | **Live comparison** | `scripts/compare-with-cpp.sh` builds the C++, runs both sides and compares every file: 475 checks today |
-| **Importers** | The model importers give what tinymind (C++)'s importers give, and the TFLite one also gives the outputs of a TFLite Micro that rounds twice |
+| **Importers** | The model importers give what tinymind (C++)'s importers give, and the networks of the `tflite_*` examples also give outputs recorded from TFLite Micro |
 | **Arithmetic oracle** | Every `QValue` operation matches exact arithmetic, on every pair of operands in Q8.8 |
 | **Kani proofs** | For every input, with layers of small sizes: no panics in the layers and networks, and exact rounding and limits in the arithmetic (`src/kani_proofs/`) |
 | **No reachable panics** | A Cortex-M image that calls every public function that runs on a device links without a panic handler (`ci/panic-never`) |

@@ -149,6 +149,9 @@ for doc in $(grep -l "git clone .*danmcleran/tinymind-rs" README.md docs/*.md st
   fi
 done
 
+# 12c. The docs say that the panic-free image calls every public function.
+python3 -I scripts/panic-never-coverage.py >&2 || fail "ci/panic-never leaves out a public function"
+
 # 13. The starter firmware's model and samples are the generated ones.
 python3 -I scripts/starter-files.py || fail "starter/nucleo-f411re/src is stale"
 

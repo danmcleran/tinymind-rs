@@ -1967,13 +1967,16 @@ def import_tflite_model(model_path: str, output_path: str, name: str, model_note
     # A 16x8 model's records carry their int16 grids; generate them as such
     # (as tinymind (C++)'s import_tflite_model does).
     bits = 16 if layers[0].activation_bits == 16 else 8
+    file = fb.read_tflite(model_path)
+    input_dims, output_dims = (file.tensors[t[0]].shape for t in (file.inputs, file.outputs))
     generated = ti.emit_rust_module(output_path, name, layers, model_note, int4_dense=int4_dense, int4_conv=int4_conv,
                         arena=arena, source="tflite", streaming=streaming, palette_bits=palette_bits,
                         palette_per_channel=palette_per_channel, weights_blob=weights_blob,
                         activation_bits=bits, trainable=trainable, train_value_type=train_value_type,
                         adapt=adapt, adapt_pixel_step=adapt_pixel_step, overlap=overlap,
                         overlap_band_rows=overlap_band_rows, lut_palettes=lut_palettes, fomo=fomo,
-                        uncertainty=uncertainty, row_stream=row_stream, reconstruction=reconstruction)
+                        uncertainty=uncertainty, row_stream=row_stream, reconstruction=reconstruction,
+                        input_dims=input_dims, output_dims=output_dims)
     if weights_blob and blob_path is not None:
         ti.write_weights_blob(blob_path, layers, palette_bits, palette_per_channel, model_version)
     return (layers, generated) if return_generated else layers

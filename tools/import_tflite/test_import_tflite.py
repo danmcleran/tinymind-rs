@@ -293,11 +293,33 @@ def rounding_dependent(layers) -> list:
         and tt.ti.build_softmax(l.input_scale, l.beta) != tt.ti.build_softmax(l.input_scale, l.beta, True))]
 
 
+def input_residual():
+    """The model's input read again by later layers that add it, multiply by it and subtract from
+    it. The planner then lets each of them write over its other operand."""
+    g = tb.Graph(51, (1, 6, 5, 3), 0.03, 4)
+    y = g.conv(g.input, 3, 3, act="relu")
+    y = g.add(y, g.input)
+    y = g.conv(y, 3, 1)
+    y = g.mul(g.input, y)
+    y = g.conv(y, 3, 1)
+    y = g.sub(g.input, y)
+    return g, g.dense(y, 4), {}
+
+
+def input_slice():
+    """A model that starts and ends with a SLICE of rows and columns: each views its map as a
+    flat run of values, and `Input` and `Output` are still the model's own dimensions."""
+    g = tb.Graph(52, (1, 8, 8, 4), 0.03, -3)
+    y = g.slice(g.input, [0, 1, 0, 0], [1, 7, -1, -1])
+    y = g.conv(y, 5, 3, act="relu")
+    return g, g.slice(y, [0, 0, 2, 0], [1, -1, 5, -1]), {}
+
+
 MODELS = [("cnn", cnn), ("pools", pools), ("mlp", mlp), ("strided", strided), ("gelu", gelu),
           ("elu", elu),
           ("onechan", onechan), ("elementwise", elementwise), ("constants", constants),
           ("resizes", resizes), ("layout", layout), ("overlap", overlap), ("fomo", fomo),
-          ("rounding", rounding)]
+          ("rounding", rounding), ("input_residual", input_residual), ("input_slice", input_slice)]
 
 # The decoder settings the FOMO check runs (threshold, minimum cells,
 # diagonals), the C++ test's.
@@ -1980,6 +2002,47 @@ def rounding_checks(tmp: str) -> int:
     return bad
 
 
+def command_line_checks(tmp: str) -> int:
+    """What the command prints when it refuses a model or fails: one line, with the options as a
+    command takes them, and for a mistake in the importer a request to report it."""
+    command = os.path.join(HERE, "tinymind_import_tflite.py")
+    model = os.path.join(tmp, "mlp.tflite")
+    onnx_model = os.path.join(ROOT, "tools", "import_onnx", "models", "se.onnx")
+    onnx_command = os.path.join(ROOT, "tools", "import_onnx", "tinymind_import_onnx.py")
+    # An importer whose own check fails.
+    broken = os.path.join(tmp, "broken.py")
+    with open(broken, "w") as f:
+        f.write("import sys\n"
+                f"sys.path[:0] = [{HERE!r}, {os.path.join(ROOT, 'tools', 'import_onnx')!r}]\n"
+                "import command_line\n"
+                "def main():\n"
+                "    raise AssertionError('add1: operand 0')\n"
+                "command_line.run(main, 'TFLite')\n")
+    cases = [([command, model, "x.rs", "x", "--no-arena", "--weights-blob"],
+              "error: --weights-blob needs the arena (run it without --no-arena)"),
+             ([command, model, "x.rs", "x", "--row-stream", "1"],
+              "error: --row-stream takes a layer count of at least 2, not 1"),
+             ([command, model, "x.rs", "x", "--fomo", "2"], ": --fomo needs "),
+             ([broken], "error: the importer failed on this model (AssertionError: add1: operand 0). That is a "
+                        "mistake in the importer, not in the model: please report it")]
+    try:
+        import onnx  # noqa: F401
+        cases += [([onnx_command, onnx_model, "x.rs", "x", "--weights-blob"], "error: --weights-blob needs --arena"),
+                  ([onnx_command, onnx_model, "x.rs", "x", "--arena", "--activation-bits", "16"],
+                   "--activation-bits 16 does not cover ")]
+    except ImportError:
+        print("command line: onnx is not installed, its importer's messages are not checked")
+    bad = 0
+    for arguments, expected in cases:
+        ran = subprocess.run([sys.executable, "-I", "-B", *arguments], cwd=tmp, capture_output=True, text=True)
+        said = ran.stderr.strip()
+        if ran.returncode == 0 or expected not in said or "\n" in said:
+            bad += 1
+            print(f"command line {arguments[3:]}: expected {expected!r}, got {ran.returncode}: {said!r}")
+    print(f"command line messages: {len(cases) - bad} of {len(cases)}")
+    return bad
+
+
 def main():
     bad = 0
     clamped = []
@@ -2007,7 +2070,7 @@ def main():
             int_in = (layers[0].input_scale, layers[0].input_zp)
             int_out = (layers[-1].output_scale, layers[-1].output_zp)
             # A sequence's [1, T, n] is a map (1, T, n) in the Rust module.
-            out_map = len(g.tensors[out].shape) >= 3 or layers[-1].op_type in ("ReduceMax", "ArgMax")
+            out_map = len(g.tensors[out].shape) >= 3
             info[name] = [l.op_type for l in layers]
             xs = g.samples
             if streaming:
@@ -2123,6 +2186,7 @@ def main():
         bad += fomo_checks(tmp, got["fomo"])
         bad += uncertainty_checks(tmp, got)
         bad += reconstruction_checks(tmp)
+        bad += command_line_checks(tmp)
         bad += row_stream_refusals(tmp)
         bad += wide_mean_checks(tmp)
         bad += weighted_sum_checks()
