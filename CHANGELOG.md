@@ -32,6 +32,11 @@ break the API).
   that this is a mistake in the importer and asks you to report it.
 - The importers take a model that starts with any supported layer. They used to refuse one
   that starts with, for example, an activation or an addition.
+- The TFLite importer takes more models: a dense layer on every step of a sequence, the mean
+  over a sequence (Keras' `GlobalAveragePooling1D`), `TILE` along one axis (`UpSampling1D` and
+  `UpSampling2D`), `RELU6`, a `RELU` with an output grid of its own, a maximum pool with an
+  activation that clamps, and a constant as the first operand of `SUB`, `MAXIMUM` and
+  `MINIMUM`. The ONNX importer takes `ReduceMean` over the height and width.
 
 - **Different results**, as in tinymind (C++): in a Q format, the networks (perceptrons, LSTM,
   GRU and Elman, for inference too) and `DenseHead` add up each weighted sum exactly and round
@@ -71,6 +76,19 @@ break the API).
   - the `divisor_override` of an `AvgPool2d` and the `return_indices` of a `MaxPool2d` were
     ignored. They are refused now;
   - an LSTM bias too large for an `i32` wrapped and changed its sign. It is refused now.
+- **The ONNX and TFLite importers wrote modules with wrong results for some models. Both are
+  fixed as in tinymind (C++). If you imported one of these up to version 0.10.0, import it
+  again:**
+  - ONNX, a flattened feature map with an addition, a subtraction, a multiplication, a maximum
+    or a minimum by a constant that has one value for each of the map's, or with such a `PRelu`
+    slope: the constant was in another order than the map. Three cases whose order no module can
+    hold are refused: a flattened map as the model's output, an operation on a flattened map and
+    a dense layer's output, and a `Reshape` to rows;
+  - TFLite, a size that is known only when the model runs, as in a Keras model whose batch is
+    left open and that reshapes a sequence: the file has a 1 in its place, and the module
+    computed with it. Such a model is refused, with the way to fix it;
+  - with `--row-stream`, a `RESHAPE` between two of the first convolutions or pools (0.4.2 to
+    0.10.0).
 - **The tree importer gave a wrong model or a wrong description of its output. If you
   exported a model with one of these, export it again or read the new note:**
   - after early stopping, a module from XGBoost's scikit-learn classes had the trees after
@@ -83,6 +101,7 @@ break the API).
   (`num_parallel_tree`, `XGBRFClassifier`). It refuses categorical splits, `dart` and LightGBM's
   `zero_as_missing` with a message that says so, and XGBoost's `binary:logitraw`, whose `predict()` does not give a
   class.
+- The tree importer failed on an XGBoost `Booster` trained on named columns.
 - The importers refuse `fomo=True` and other numeric options given as `True`, and a 16x8 module
   no longer has an import that it does not use.
 - The compiler's message for `Tanh` or `Sigmoid` on `f32` or `f64` without the `std` or `libm`

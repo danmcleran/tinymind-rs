@@ -173,6 +173,9 @@ class OnnxQuantizedLayer:
                    index width when the codes fit it losslessly.
     weight_lut_per_channel : with weight_lut_bits, whether the source kept
                    one value table per channel (True) or one for the tensor.
+    model_input_size : on a layer that reads the model's input, how many
+                   values the input has, for layers whose geometry does not
+                   say it (a table, a concatenation).
     """
 
     op_type: str
@@ -206,6 +209,13 @@ class OnnxQuantizedLayer:
     time_weight: object = None   # SVDF only: the time weights [filters][memory], int8 or int16
     weight_lut_bits: object = None   # Conv / DepthwiseConv / Dense: the source's LUT index width
     weight_lut_per_channel: bool = True
+    model_input_size: object = None   # the model's input values, on the layers that read them
+
+
+def set_model_input_size(layers: list, size: int) -> None:
+    for layer in layers:
+        if -1 in layer.sources:
+            layer.model_input_size = size
 
 
 # The weight an average pool's depthwise record gives every tap. With weight
@@ -371,8 +381,15 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         if vi.name in inits:
             continue
         dims = []
-        for d in vi.type.tensor_type.shape.dim:
-            dims.append(d.dim_value if d.HasField("dim_value") and d.dim_value > 0 else 1)
+        for axis, d in enumerate(vi.type.tensor_type.shape.dim):
+            if d.HasField("dim_value") and d.dim_value > 0:
+                dims.append(d.dim_value)
+            elif axis == 0:
+                dims.append(1)      # the batch
+            else:
+                raise ValueError(f"model input {vi.name}: axis {axis} has no fixed size"
+                                 f"{f' ({d.dim_param})' if d.dim_param else ''}; a tinymind model has one size. Fix "
+                                 "the shape first, for example with onnxruntime.tools.make_dynamic_shape_fixed")
         shapes[vi.name] = dims
 
     def same_shape(dst, src):
@@ -380,6 +397,24 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             shapes[dst] = list(shapes[src])
         if src in flat_chw:
             flat_chw[dst] = flat_chw[src]
+
+    def channels_last(tensor):
+        """The channel count C of a [C, H, W] map, flattened or not, whose
+        values tinymind holds in another order than ONNX (H, W, C instead of
+        C, H, W); None when the two orders are the same. The order depends on
+        C and H * W only."""
+        shape = shapes.get(tensor) or []
+        chw = tuple(shape[1:]) if len(shape) == 4 else flat_chw.get(tensor)
+        if chw is None or chw[0] == 1 or chw[1] * chw[2] == 1:
+            return None
+        return int(chw[0])
+
+    def same_order(label, kind, a, b):
+        """Refuses an element-wise op of two activations of one size whose
+        values tinymind holds in different orders."""
+        if channels_last(a) != channels_last(b):
+            raise ValueError(f"{label}: a {kind} of a map, which tinymind holds in H, W, C order, and a tensor in "
+                             "another order is not supported")
 
     def flatten_to_2d(dst, src):
         shape = shapes.get(src)
@@ -431,6 +466,8 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         depthwise = group != 1 and group == c and f == c and (dh, dw) == (1, 1)
         oh = (h + pads[0] + pads[2] - eh) // strides[0] + 1
         ow = (w + pads[1] + pads[3] - ew) // strides[1] + 1
+        if oh < 1 or ow < 1:
+            raise ValueError(f"{node.name}: a {eh}x{ew} kernel does not fit its {h}x{w} input; the output is empty")
         geometry = {"InputHeight": h, "InputWidth": w, "InputChannels": c,
                     "KernelHeight": kh, "KernelWidth": kw,
                     "StrideH": strides[0], "StrideW": strides[1], "NumFilters": f,
@@ -507,6 +544,8 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
                 raise ValueError(f"{label}: a padding of a whole window or more is not supported")
         oh = (h + pads[0] + pads[2] - kh) // sh + 1
         ow = (w + pads[1] + pads[3] - kw) // sw + 1
+        if oh < 1 or ow < 1:
+            raise ValueError(f"{label}: a {kh}x{kw} window does not fit its {h}x{w} input; the output is empty")
         return {"InputHeight": h, "InputWidth": w, "InputChannels": c,
                 "KernelHeight": kh, "KernelWidth": kw, "StrideH": sh, "StrideW": sw,
                 "NumFilters": c, "PadTop": pads[0], "PadLeft": pads[1], "PadBottom": pads[2], "PadRight": pads[3],
@@ -873,7 +912,15 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
 
     def parse_avgpool(node):
         label = node_label(node)
-        global_pool = node.op_type in ("GlobalAveragePool", "QLinearGlobalAveragePool")
+        global_pool = node.op_type in ("GlobalAveragePool", "QLinearGlobalAveragePool", "ReduceMean")
+        keepdims = True
+        if node.op_type == "ReduceMean":
+            # PyTorch's x.mean((2, 3)): a global average pool.
+            axes, keepdims = reduce_axes(node, label)
+            shape = shapes.get(node.input[0]) or []
+            if len(shape) != 4 or sorted(int(k) % 4 for k in axes) != [2, 3]:
+                raise ValueError(f"{label}: ReduceMean over axes {sorted(axes)} of {shape} is not supported; only over "
+                                 "the H and W of a [1, C, H, W] map")
         if node.op_type.startswith("QLinear"):  # (X, Xs, Xz, Ys, Yz)
             x = node.input[0]
             x_scale, x_zp = qop_activation_params(node, 1, 2, label)
@@ -886,6 +933,8 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
                 raise ValueError(f"{label}: {node.op_type} output is not quantized by a single QuantizeLinear")
             y_scale, y_zp, y_name = q_out
         geometry, out_shape = pool_geometry(node, x, global_pool)
+        if not keepdims:
+            out_shape = out_shape[:2]
         c, kh, kw = geometry["InputChannels"], geometry["KernelHeight"], geometry["KernelWidth"]
         shapes[y_name] = out_shape
         padded = any(geometry[k] for k in ("PadTop", "PadLeft", "PadBottom", "PadRight"))
@@ -939,8 +988,10 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         if nb == na:
             if list(sa) != list(sb):
                 raise ValueError(f"{label}: {kind} of shapes {sa} and {sb} is not supported")
-            if b_values is not None and len(sa) == 4:
-                b_values = np.transpose(b_values.reshape(sa), (0, 2, 3, 1))  # NCHW -> NHWC
+            if b_values is not None:
+                b_values = nhwc_constant(b_values, a, na)
+            else:
+                same_order(label, kind, a, b)
         elif nb != 1:
             channel_vector = (len(sa) == 4 and len(sb) in (3, 4) and int(sa[1]) == nb
                               and [int(d) for d in sb[-2:]] == [1, 1])
@@ -1085,15 +1136,18 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             raise ValueError(f"{label}: a {node.op_type} of two constants is not supported")
         return out
 
-    def broadcast_layout(label, kind, sa, sb):
+    def broadcast_layout(label, kind, sa, sb, a, b=None):
         """(len(a), len(b)) for an element-wise op whose operand b is the
         same shape as a, a scalar, or a channel vector ([1, C, 1, 1] or
         [C, 1, 1]) over an NCHW map; tinymind pairs a[i] with b[i % len(b)]
-        over NHWC, which is a channel vector's broadcast."""
+        over NHWC, which is a channel vector's broadcast. b is the operand's
+        tensor, or None for a constant."""
         na, nb = int(np.prod(sa)), int(np.prod(sb))
         if nb == na:
             if [d for d in sa if d != 1] != [d for d in sb if d != 1]:
                 raise ValueError(f"{label}: {kind} of shapes {sa} and {sb} is not supported")
+            if b is not None:
+                same_order(label, kind, a, b)
         elif nb != 1:
             channel_vector = (len(sa) == 4 and int(sa[1]) == nb and len(sb) in (3, 4)
                               and [int(d) for d in sb[-2:]] == [1, 1])
@@ -1102,12 +1156,15 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
                                  "[1, C, 1, 1] channel vector only")
         return na, nb
 
-    def nhwc_constant(values, sa, na):
-        """A constant operand's values in tinymind's order: a full-size one
-        transposed from NCHW to NHWC, a scalar or channel vector as is."""
+    def nhwc_constant(values, a, na):
+        """A constant operand's values in the order in which tinymind holds
+        activation a, of na values: one value for each of a map's, flattened
+        or not, moved from C, H, W to H, W, C order; a scalar or channel
+        vector as is."""
         v = np.asarray(values).reshape(-1)
-        if v.size == na and len(sa) == 4:
-            v = np.transpose(v.reshape(sa), (0, 2, 3, 1)).reshape(-1)
+        c = channels_last(a)
+        if v.size == na and c is not None:
+            v = v.reshape(shapes[a][0], c, -1).transpose(0, 2, 1).reshape(-1)
         return v
 
     lookup_count = [0]
@@ -1146,12 +1203,12 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         shape_b = list(k.shape) if k is not None else shapes.get(b)
         if shape_a is None or shape_b is None:
             raise ValueError(f"{label}: {node.op_type} operand shapes are unknown")
-        na, nb = broadcast_layout(label, node.op_type, shape_a, shape_b)
+        na, nb = broadcast_layout(label, node.op_type, shape_a, shape_b, a, b)
         if np.float32(sa_) != np.float32(y_scale) or za != y_zp:
             a = lookup_record(label, a, sa_, za, y_scale, y_zp, requantize_lut(sa_, za, y_scale, y_zp), "a")
         weight = None
         if k is not None:
-            weight = np.clip(np.rint(nhwc_constant(k, shape_a, na) / np.float32(y_scale)) + y_zp,
+            weight = np.clip(np.rint(nhwc_constant(k, a, na) / np.float32(y_scale)) + y_zp,
                              -128, 127).astype(np.int8)
         elif np.float32(sb_) != np.float32(y_scale) or zb != y_zp:
             b = lookup_record(label, b, sb_, zb, y_scale, y_zp, requantize_lut(sb_, zb, y_scale, y_zp), "b")
@@ -1183,7 +1240,7 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         shape_b = list(k.shape) if k is not None else shapes.get(b)
         if shape_a is None or shape_b is None:
             raise ValueError(f"{label}: Sub operand shapes are unknown")
-        na, nb = broadcast_layout(label, "Sub", shape_a, shape_b)
+        na, nb = broadcast_layout(label, "Sub", shape_a, shape_b, a, b)
         same_shape(y_name, a)
         if k is not None and k.size == 1:
             kv = np.float32(k.reshape(-1)[0])
@@ -1196,7 +1253,7 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             return
         weight, b_scale, b_zp = None, sb_, zb
         if k is not None:
-            kv = nhwc_constant(k, shape_a, na).astype(np.float64)
+            kv = nhwc_constant(k, a, na).astype(np.float64)
             peak = float(np.max(np.abs(kv)))
             b_scale, b_zp = (peak / 127.0 if peak > 0 else 1.0), 0
             weight = np.clip(np.rint(kv / b_scale), -127, 127).astype(np.int8)
@@ -1225,8 +1282,8 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         shape_x = shapes.get(x)
         if shape_x is None:
             raise ValueError(f"{label}: PRelu input shape is unknown")
-        n, nb = broadcast_layout(label, "PRelu", shape_x, list(slope.shape))
-        sv = nhwc_constant(slope, shape_x, n).astype(np.float64)
+        n, nb = broadcast_layout(label, "PRelu", shape_x, list(slope.shape), x)
+        sv = nhwc_constant(slope, x, n).astype(np.float64)
         peak = float(np.max(np.abs(sv)))
         s_al = peak / 127.0 if peak > 0 else 1.0
         alpha = np.clip(np.rint(sv / s_al), -127, 127).astype(np.int8)
@@ -1780,6 +1837,12 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             if target.size != 2:
                 raise ValueError(f"{node_label(node)}: only a Reshape to 2D (a flatten) is supported")
             flatten_to_2d(node.output[0], node.input[0])
+            rows, columns = shapes[node.output[0]]
+            first = shapes[node.input[0]][0] if int(target[0]) == 0 and not attrs(node).get("allowzero", 0) \
+                else int(target[0])
+            if first not in (rows, -1) or int(target[1]) not in (columns, -1):
+                raise ValueError(f"{node_label(node)}: a Reshape of {shapes[node.input[0]]} to {target.tolist()} is "
+                                 f"not a flatten ([{rows}, {columns}])")
             continue
         if op == "MatMul" and not is_constant(node.input[1]):
             parse_activation_matmul(node)
@@ -1849,7 +1912,7 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
         if op == "MaxPool":
             parse_maxpool(node)
             continue
-        if op in ("AveragePool", "GlobalAveragePool", "QLinearAveragePool", "QLinearGlobalAveragePool"):
+        if op in ("AveragePool", "GlobalAveragePool", "QLinearAveragePool", "QLinearGlobalAveragePool", "ReduceMean"):
             parse_avgpool(node)
             continue
         if op == "Add":
@@ -1872,11 +1935,16 @@ def parse_onnx_model(model_path: str) -> list[OnnxQuantizedLayer]:
             continue
         raise ValueError(f"unsupported ONNX op {op} (node {node.name or node.output[0]}); "
                          "tinymind_import_onnx maps Conv (depthwise too), Gemm, MatMul(+Add), Add, "
-                         "Mul, Sub, Max, Min, Concat, MaxPool, AveragePool, GlobalAveragePool, Relu, Sigmoid, "
+                         "Mul, Sub, Max, Min, Concat, MaxPool, AveragePool, GlobalAveragePool, ReduceMean over H and W, Relu, Sigmoid, "
                          "Tanh, Softmax, HardSigmoid, HardSwish, LeakyRelu, PRelu, Elu, Gelu (opset 20), Pad, "
                          "Resize, Split, Slice, Transpose, ReduceMax, ArgMax, MatMul of two activations, "
                          "Flatten, Reshape-to-2D and their QOperator forms")
+    for o in graph.output:
+        if len(shapes.get(o.name) or []) != 4 and channels_last(o.name) is not None:
+            raise ValueError(f"model output {o.name} is a flattened [C, H, W] map, which tinymind holds in H, W, C "
+                             "order, unlike ONNX; end the model before the Flatten, at the map, whose output is NHWC")
     check_layer_graph(graph, inits, layers)
+    set_model_input_size(layers, next(int(np.prod(shapes[vi.name])) for vi in graph.input if vi.name not in inits))
     return layers
 
 
@@ -2018,9 +2086,9 @@ def fold_shape_arithmetic(model, inits: dict) -> set:
             if tt.HasField("shape"):
                 static[vi.name] = [d.dim_value if d.HasField("dim_value") and d.dim_value > 0 else None
                                    for d in tt.shape.dim]
-        for vi in model.graph.input:   # a dynamic model-input dimension is 1, as the parser takes it
-            if vi.name in static:
-                static[vi.name] = [1 if d is None else d for d in static[vi.name]]
+        for vi in model.graph.input:   # a dynamic batch is 1, as the parser takes it
+            if static.get(vi.name) and static[vi.name][0] is None:
+                static[vi.name][0] = 1
         progress = False
         for node in nodes:
             if node.op_type not in FOLDABLE_OPS or node.output[0] in folded:
@@ -4352,9 +4420,12 @@ class _ModuleWriter:
             declared = _boundary_shape(self.input_dims)
             if size is None and declared is None:
                 raise ValueError("no layer that reads the model's input gives its size, and neither does the model")
-            # A model that flattens its input and only then reads it keeps a vector.
+            # A model that flattens its input and only then reads it keeps a vector. One
+            # that reads a map as another map, such as the rows of a dense layer on a
+            # sequence, keeps the file's map.
             if (declared is not None and size in (None, math.prod(declared[1:]))
-                    and (not kinds <= set(_SIZED_READERS) or ("Dense" in kinds and len(kinds) > 1))):
+                    and (not kinds <= set(_SIZED_READERS) or ("Dense" in kinds and len(kinds) > 1)
+                         or (self.arena and declared[0] == "map" and "Dense" not in kinds))):
                 self.shapes[-1] = declared
 
     def ref(self, j: int) -> str:
@@ -5446,7 +5517,10 @@ class _ModuleWriter:
             return layer.op_type in (*_VIEW_WRITERS, "Mean") or (
                 layer.op_type in _SHAPE_KEEPERS and any(own_view(j) for j in layer.sources if j >= 0))
 
-        if declared is None or not own_view(last) or math.prod(declared[1:]) != math.prod(self.written[1:]):
+        def other_map():
+            return self.arena and declared[0] == self.written[0] == "map"
+
+        if declared is None or not (own_view(last) or other_map()) or math.prod(declared[1:]) != math.prod(self.written[1:]):
             return
         if self.arena and (self.stream is None or self.layers[last].op_type == "Mean"):
             self.shapes[last] = declared
@@ -6168,7 +6242,9 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
     input_dims, output_dims: the dimensions the model file gives its input and
     output, batch axis first and channels last. They type `Input` when a layer
     that reads it does not say what its dimensions are (a slice, an activation),
-    and `Output` when the last layer does not say what its are."""
+    and `Output` when the last layer does not say what its are. With an arena they
+    also do when that layer sees the map with other dimensions (a dense layer on the
+    rows of a sequence); without one the module has the layer's."""
     return _ModuleWriter(
         path=path,
         name=name,
@@ -6201,27 +6277,23 @@ def emit_rust_module(path: str, name: str, layers: list[OnnxQuantizedLayer],
 def onnx_boundary_dims(model_path: str) -> tuple:
     """The dimensions of an ONNX model's input and output as the module holds them
     (emit_rust_module's input_dims and output_dims): a 4-D NCHW tensor as NHWC, and
-    a dynamic batch as 1. None for an output whose dimensions the file leaves open;
-    a ValueError for such an input, whose sizes the parser would take as 1."""
+    a dynamic batch as 1. None when the file leaves another dimension open: the parser
+    refuses such an input."""
     import onnx
 
     graph = onnx.load(model_path, load_external_data=False).graph
     constants = {i.name for i in graph.initializer}
 
-    def dims(value, required):
+    def dims(value):
         sizes = value.type.tensor_type.shape.dim
         d = [x.dim_value if x.HasField("dim_value") and x.dim_value > 0 else None for x in sizes]
         if None in d[1:]:
-            if required:
-                written = ", ".join(str(n) if n else x.dim_param or "?" for n, x in zip(d, sizes))
-                raise ValueError(f"{value.name}: the model's input is [{written}]; a module needs fixed sizes, so "
-                                 "export the model with them (only the batch may be open)")
             return None
         d[:1] = [1 if x is None else x for x in d[:1]]
         return [d[0], d[2], d[3], d[1]] if len(d) == 4 else d
 
-    return (next((dims(v, True) for v in graph.input if v.name not in constants), None),
-            dims(graph.output[0], False) if graph.output else None)
+    return (next((dims(v) for v in graph.input if v.name not in constants), None),
+            dims(graph.output[0]) if graph.output else None)
 
 
 def import_onnx_model(model_path: str, output_path: str, name: str,

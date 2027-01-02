@@ -87,7 +87,7 @@ of tinymind (C++)'s code generator.
 | `DEPTHWISE_CONV_2D` (depth multiplier 1) | `QDepthwiseConv2D` |
 | `CONV_2D` / `DEPTHWISE_CONV_2D` with dilation, groups (a filter depth that divides the input's) or a depth multiplier above 1; the `SPACE_TO_BATCH_ND` -> convolution -> `BATCH_TO_SPACE_ND` the converter writes for a Keras dilated convolution | `QConv2DGeneral` |
 | `TRANSPOSE_CONV` (a constant or run-time-computed output shape, SAME or VALID, an optional bias) | `QConvTranspose2D` |
-| `FULLY_CONNECTED` | `QDense`, or `QDensePerChannel` for per-channel weights |
+| `FULLY_CONNECTED` | `QDense`, or `QDensePerChannel` for per-channel weights; on a sequence or a map (a Keras `Dense` on `[1, T, C]`), a 1x1 convolution over its rows |
 | `ADD` (same shapes) | `QAdd`, in place over an input that dies there |
 | `ADD` with a constant (scalar or channel vector) or a broadcast `[1, 1, 1, C]` operand | `QAddBroadcast` |
 | `MUL` element-wise | `QMul` |
@@ -95,12 +95,14 @@ of tinymind (C++)'s code generator.
 | `CONCATENATION` along the channels | one `QConcatSlice` per input (`QConcatSliceRequantized` for an input on another grid) |
 | `HARD_SWISH` | a 256-entry table of TFLite Micro's int16 fixed-point results |
 | `GELU` (exact or `approximate`; int8 only) | a 256-entry table as TensorFlow Lite's int8 GELU kernel builds it (TFLite Micro has no GELU kernel) |
-| `MAX_POOL_2D`, `AVERAGE_POOL_2D` (VALID or SAME) | `QMaxPool2D`; `QAvgPool2D`, or `QGlobalAvgPool2D` over the whole map; a padded window covers its input taps only, and an average divides by their count, as TFLite Micro's do |
-| `MEAN` over height and width | TFLite Micro's integer mean: the window sum through one requantizer; past 8,421,504 positions (65,536 at 16x8), where TFLite Micro's 32-bit sum can overflow, the sum and the requantizer are 64-bit |
+| `MAX_POOL_2D`, `AVERAGE_POOL_2D` (VALID or SAME) | `QMaxPool2D`, with a table after it for a fused activation that clamps; `QAvgPool2D`, or `QGlobalAvgPool2D` over the whole map; a padded window covers its input taps only, and an average divides by their count, as TFLite Micro's do |
+| `MEAN` over height and width, or over other neighboring axes with only 1s before them (Keras' `GlobalAveragePooling1D`) | TFLite Micro's integer mean: the window sum through one requantizer; past 8,421,504 positions (65,536 at 16x8), where TFLite Micro's 32-bit sum can overflow, the sum and the requantizer are 64-bit |
 | `SOFTMAX` (the model's output) | `QSoftmax`, with the model's beta |
 | `LOGISTIC`, `TANH` | a 256-entry table of TFLite Micro's results |
-| `RELU` | `qrelu` |
-| `RESHAPE`, `SQUEEZE`, `EXPAND_DIMS` | nothing: the output is the input |
+| `RELU` | `qrelu` when input and output share a grid, otherwise a 256-entry table of TFLite Micro's results |
+| `RELU6` | a 256-entry table of TensorFlow Lite's results; TFLite Micro's kernel does not rescale, so it is wrong when the grids differ |
+| `TILE` along one axis that has size 1 or only 1s before it (Keras' `UpSampling1D` and `UpSampling2D`) | `QResizeNearest2D`; TFLite Micro has no `TILE` |
+| `RESHAPE`, `SQUEEZE`, `EXPAND_DIMS` between sizes that the model fixes | nothing: the output is the input |
 | `QUANTIZE` / `DEQUANTIZE` at a float input / output | dropped (see above) |
 | `SHAPE` arithmetic feeding a `RESHAPE` (Keras' Flatten) | ignored |
 | `SUB` (same shapes, or a constant or broadcast operand on either side) | `QSub` / `QSubBroadcast` |
@@ -121,6 +123,21 @@ of tinymind (C++)'s code generator.
 with the fused activations `NONE`, `RELU`, `RELU6` and `RELU_N1_TO_1`, which
 become the clamps of the layer's requantizers. Anything else is refused with
 an error naming the operator.
+
+### A fixed batch size
+
+Every size but the batch's has to be fixed. The converter writes a size that it does not know
+as 1, and as -1 in the tensor's shape signature, so a model with one is refused. A Keras model
+whose batch size is open can compute shapes when it runs (`UpSampling2D`, a `Reshape` with a
+free size, a dense layer on a sequence), which leaves such sizes inside the model. Give it a
+batch of 1, which fixes every size. For a model that is already trained:
+
+```python
+x = tf.keras.Input(batch_shape=(1, *model.input_shape[1:]))
+converter = tf.lite.TFLiteConverter.from_keras_model(tf.keras.Model(x, model(x)))
+```
+
+A new model can say so itself: `tf.keras.Input(shape, batch_size=1)`.
 
 A model **compressed by TFLite Micro's tool**
 (`tflite_micro.compression.compress`, LUT method) stores a constant as

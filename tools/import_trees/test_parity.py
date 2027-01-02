@@ -259,7 +259,10 @@ def library_predictions(tmp):
             ("XGBRegressor categorical", xgb.XGBRegressor(enable_categorical=True, feature_types=["c", "q", "q", "q"],
                                                           tree_method="hist", **kw), s, "refused: XGBoost categorical", {}),
             ("Booster count:poisson", lambda: xgb.train({"objective": "count:poisson"},
-                                                        xgb.DMatrix(X, np.round(positive)), 8), None, "exp", {})]
+                                                        xgb.DMatrix(X, np.round(positive)), 8), None, "exp", {}),
+            ("Booster with named features", lambda: xgb.train(
+                {"objective": "count:poisson"}, xgb.DMatrix(X, np.round(positive), feature_names=list("abcd")), 8),
+             None, "exp", {})]
     try:
         import lightgbm as lgb
     except ImportError:
@@ -282,7 +285,7 @@ def library_predictions(tmp):
             with contextlib.redirect_stdout(io.StringIO()), np.errstate(all="ignore"):
                 if callable(model) and y is None:
                     model = model()
-                    predict = lambda v: model.predict(xgb.DMatrix(v))
+                    predict = lambda v: model.predict(xgb.DMatrix(v, feature_names=model.feature_names))
                 else:
                     model.fit(x, y, **fit)
                     predict = model.predict

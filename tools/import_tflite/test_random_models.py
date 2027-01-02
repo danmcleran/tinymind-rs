@@ -65,21 +65,16 @@ OPTIONS = [("default", {}), ("no_overlap", dict(overlap=False)), ("overlap_all",
 KNOWN_REFUSALS = []
 # What tinymind (C++)'s importers refuse although this project's take it. TOO_FINE: a softmax over
 # logits whose grid is too fine for its table, where both libraries give every class the same share;
-# TensorFlow Lite's kernel stops the program. The other: a model that starts with layers which do not
-# say how large their input is; this project's importers read that from the model file.
+# TensorFlow Lite's kernel stops the program.
 TOO_FINE = "negative shift count"
-KNOWN_CPP_REFUSALS = [TOO_FINE, "no layer that reads the model's input gives its size"]
-
-# What four in five models start with: the other operators do not say how large their input is, so
-# tinymind (C++)'s importers refuse them there and only the reference checks the module.
-SIZED = {"conv", "conv2", "conv3", "depthwise", "depthwise2", "transposed", "dense", "pool", "pool2", "resize",
-         "pad", "slice", "split", "transpose", "reduce_max", "max", "average", "mean"}
+KNOWN_CPP_REFUSALS = [TOO_FINE]
 
 # TensorFlow Lite's reference kernels round these layers' products once: FULLY_CONNECTED and
 # LEAKY_RELU. The default build rounds twice, so a value can be one step away after such a layer, and a
 # later layer can multiply that. PRELU is here too: TensorFlow Lite divides its two scales in float and
-# TensorFlow Lite Micro, which the importers follow, in double, which goes the other way at a tie. Every
-# other model has to give the reference's outputs.
+# TensorFlow Lite Micro, which the importers follow, in double, which goes the other way at a tie. So
+# it is for a RELU onto another grid, whose table equals TensorFlow Lite Micro's. Every other model has
+# to give the reference's outputs.
 ROUNDED_ONCE_STEPS = 4
 
 # From this input scale on, the int8 LOGISTIC and TANH of TensorFlow Lite Micro, which the importers
@@ -90,8 +85,8 @@ STEEP = 4.0
 # and why. A new one needs the same: print the layers of --keep's model and find the first value that
 # differs.
 EXPLAINED = {
-    18: (25, "a GELU value of 101.49999 rounds up here and down there, and a SUB multiplies the step"),
-    560: (1, "a value of 72.50000 that the integers round up and the evaluator rounds to even"),
+    510: (16, "a RELU onto another grid one step from the reference, as TensorFlow Lite Micro's, and a "
+              "SUB multiplies the step"),
 }
 
 SAMPLES = 6
@@ -187,7 +182,8 @@ def random_tflite(seed: int):
     def pool(x):
         if min(dims(x)[1:3]) < 2:
             return None
-        return (g.max_pool if rng.random() < 0.5 else g.avg_pool)(x, 2, stride=1 + below(2))
+        return (g.max_pool if rng.random() < 0.5 else g.avg_pool)(x, 2, stride=1 + below(2),
+                                                                  act=str(rng.choice(["none", "none", "relu", "relu6"])))
 
     def resize(x):
         h, w, _ = dims(x)[1:]
@@ -203,14 +199,35 @@ def random_tflite(seed: int):
         return op(*(operands if rng.random() < 0.5 else operands[::-1]))
 
     def constant(x):
-        c = g.constant(rng.uniform(-1, 1, (dims(x)[-1],)))
-        return (g.add if rng.random() < 0.5 else g.mul)(x, c)
+        """An operand that the model holds: one value per channel, or one for every value of x."""
+        whole = rng.random() < 0.4
+        c = g.constant(rng.uniform(-1, 1, dims(x) if whole else (dims(x)[-1],)))
+        op = (g.add, g.mul, g.sub)[below(3)]
+        return op(c, x) if whole and rng.random() < 0.5 else op(x, c)
+
+    def sequence(x):
+        """What Keras makes of a sequence: the map as [1, rows, channels], then a dense layer on
+        every row, every row twice, or the mean of the rows."""
+        h, w, c = dims(x)[1:]
+        rows = g.reshape(x, [1, h * w, c])
+        if rng.random() < 0.3:
+            return g.mean(rows, over=(1,))
+        rows = g.dense(rows, c, rows=True, per_channel=bool(rng.random() < 0.5))
+        return g.reshape(rows, [1, h, w, c])
+
+    def repeated(x):
+        """Each row twice, as UpSampling2D does it."""
+        h, w, c = dims(x)[1:]
+        if h > 6:
+            return None
+        return g.reshape(g.tile(g.reshape(x, [1, h, 1, w * c]), (1, 1, 2, 1)), [1, 2 * h, w, c])
 
     anywhere = {
         "add": lambda x: two(x, g.add), "sub": lambda x: two(x, g.sub), "mul": lambda x: two(x, g.mul),
         "maximum": lambda x: two(x, g.maximum, same_grid=True),
         "minimum": lambda x: two(x, g.minimum, same_grid=True),
         "logistic": g.logistic, "tanh": g.tanh, "relu": g.relu, "leaky": lambda x: g.leaky_relu(x, 0.2),
+        "relu_to": lambda x: g.relu_to(x, six=bool(rng.random() < 0.5)),
         "gelu": g.gelu, "slice": part, "split": halves, "constant": constant,
     }
     on_maps = {
@@ -221,14 +238,13 @@ def random_tflite(seed: int):
         "prelu": lambda x: g.prelu(x, (1, 1, dims(x)[3])),
         "transpose": lambda x: g.transpose(x, (0, 2, 1, 3)),
         "reduce_max": lambda x: g.reduce_max(x, (1 + below(2),), keep_dims=True), "mean": mean, "excite": excite,
+        "sequence": sequence, "repeated": repeated,
     }
     on_vectors = {"dense": lambda x: g.dense(x, int(rng.integers(4, 20)))}
     for step in range(int(rng.integers(2, 9))):
         # Mostly the newest tensor, sometimes an older one, which is then read twice.
         x = values[-1] if rng.random() < 0.75 else values[below(len(values))]
         ops = {**anywhere, **(on_maps if len(dims(x)) == 4 else on_vectors)}
-        if step == 0 and rng.random() < 0.8:
-            ops = {k: f for k, f in ops.items() if k in SIZED}
         kind = str(rng.choice(sorted(ops)))
         y = ops[kind](x)
         if y is not None and np.prod(dims(y)) <= 3000:
@@ -362,7 +378,9 @@ def random_onnx(seed: int):
 
     def mean(x):
         n, c, _, _ = m.shape[x]
-        return m.quantized(m.op("GlobalAveragePool", [x]), m.new_grid(0.02), (n, c, 1, 1))
+        y = (m.op("GlobalAveragePool", [x]) if rng.random() < 0.5
+             else m.op("ReduceMean", [x, m.init(np.array([2, 3], np.int64))]))
+        return m.quantized(y, m.new_grid(0.02), (n, c, 1, 1))
 
     def excite(x):
         """A map and its mean over height and width, as squeeze-and-excitation has them."""
@@ -396,7 +414,7 @@ def random_onnx(seed: int):
                                               [m.shape[x][d] for d in (0, 1, 3, 2)])}
     for step in range(int(rng.integers(2, 8))):
         x = values[-1] if rng.random() < 0.75 else values[int(rng.integers(len(values)))]
-        kind = str(rng.choice(sorted(SIZED & set(ops) if step == 0 and rng.random() < 0.8 else ops)))
+        kind = str(rng.choice(sorted(ops)))
         y = ops[kind](x)
         if y is not None and np.prod(m.shape[y]) <= 3000:
             values.append(y)
@@ -405,6 +423,15 @@ def random_onnx(seed: int):
     if rng.random() < 0.7 or out == values[0]:
         n, units = int(np.prod(m.shape[out])), int(rng.integers(2, 6))
         flat = m.quantized(m.op("Flatten", [out]), m.grid[out], (1, n))
+        if rng.random() < 0.3:
+            # A constant for every value of the flattened map, whose order the two projects change.
+            stored = rng.integers(-127, 128, (1, n)).astype(np.int8)
+            stored[0, 0] = 127   # a Sub's constant is scaled to its largest value, here by one
+            k = m.op("DequantizeLinear", [m.init(stored), m.init(np.float32(0.01)), m.init(np.int8(0))])
+            kind = ("Add", "Mul", "Sub")[int(rng.integers(3))]
+            operands = [flat, k] if kind != "Sub" or rng.random() < 0.5 else [k, flat]
+            flat = m.quantized(m.op(kind, operands), m.new_grid(0.03), (1, n))
+            log.append("flat_constant")
         weight, bias = m.weights((n, units), 0.1, 1, flat)
         out = m.quantized(m.op("Gemm", [flat, weight, bias]), m.new_grid(0.01 * n ** 0.5), (1, units))
         log.append("dense")
@@ -505,17 +532,24 @@ def rust_import(m: dict, tmp: str) -> None:
         # a softmax of it stops TensorFlow Lite's kernel; and a steep table.
         m["unlike"] = any(layer.output_scale < 1e-6 or layer.op_type in ("Sigmoid", "Tanh")
                           and layer.input_scale >= STEEP for layer in layers)
-        m["rounded_once"] = any(layer.op_type in ("Dense", "LeakyRelu", "PRelu") for layer in layers)
+        m["rounded_once"] = (any(layer.op_type in ("Dense", "LeakyRelu", "PRelu") for layer in layers)
+                             # a dense layer on every row, which runs as a convolution, and a RELU's table
+                             or not {"sequence", "relu_to"}.isdisjoint(m["ops"]))
         m["grids"] = [(layers[0].input_scale, layers[0].input_zp), (layers[-1].output_scale, layers[-1].output_zp)]
     if layers and all(layer.op_type == "Dense" for layer in layers if -1 in layer.sources):
         # A map that only a dense layer reads is taken as the vector that layer sees.
         m["dims"][0] = [int(np.prod(m["dims"][0]))]
+    if layers and layers[-1].op_type == "Dense":
+        m["dims"][1] = [int(np.prod(m["dims"][1]))]   # and what it writes is a vector too
     if m["error"] is None and not m["options"]:
         # Layers that need the arena refuse this form; a refusal is a ValueError.
         local = os.path.join(tmp, "rust", f"{m['name']}_local.rs")
         _, error = quietly(take, m["path"], local, m["name"], arena=False)
         if error is None:
             m["local"] = local
+            # Without views, the input has the dimensions of the layer that reads it.
+            kind = constant(local, r"pub type Input = ([^;]+(?:; \d+\])+);")
+            m["local_dims"] = [int(n) for n in re.findall(r"; (\d+)\]", kind)][::-1]
         elif not error.startswith("ValueError: "):
             m["error"] = f"without an arena: {error}"
 
@@ -562,7 +596,12 @@ def rust_program(models: list) -> str:
                  f"        assert_eq!(layered, y, \"{name}: forward_layer\");"]
         if "local" in m:
             out += [f"#[path = {json.dumps(m['local'])}]", f"mod {name}_local;"]
-            body.append(f"        assert_eq!({name}_local::forward(&input), y, \"{name}: without an arena\");")
+            own = m["local_dims"]
+            body += [f"        let mut same: {name}_local::Input = {_nested(own, '0')};",
+                     f"        same{'.as_flattened_mut()' * (len(own) - 1)}.copy_from_slice("
+                     f"{'&input' if len(ins) == 1 else 'input' + '.as_flattened()' * (len(ins) - 1)});",
+                     f"        let z = format!(\"{{:?}}\", {name}_local::forward(&same)).replace(['[', ']'], \"\");",
+                     f"        assert_eq!(z, format!(\"{{y:?}}\").replace(['[', ']'], \"\"), \"{name}: without an arena\");"]
         body += [f"        show(&y{flat_out}, trace.0);", "    }", "}"]
     return "\n".join(out + ["fn main() {"] + body + ["}"]) + "\n"
 
