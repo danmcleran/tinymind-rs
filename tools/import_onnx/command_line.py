@@ -142,6 +142,9 @@ def run(main, kind: str) -> None:
         sys.exit(main())
     except (ValueError, OSError) as e:
         sys.exit(f"error: {as_command(str(e), kind)}")
+    except ModuleNotFoundError as e:
+        sys.exit(f"error: the importer needs the Python package {e.name}, which this Python does not have "
+                 f"(python3 -m pip install {e.name}, in a virtual environment)")
     except Exception as e:
         # DecodeError is protobuf's, which only the ONNX importer loads.
         if not isinstance(e, (struct.error, IndexError)) and type(e).__name__ != "DecodeError":
