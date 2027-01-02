@@ -55,7 +55,7 @@ fn maze_matches_cpp_golden() {
 const STDOUT: Pinned = Pinned {
     len: 571_672,
     lines: 35_730,
-    fnv1a: 0xb264_24d4_6535_08d4,
+    fnv1a: 0xc913_095b_1a43_bf04,
 };
 
 const TRAINING: Pinned = Pinned {

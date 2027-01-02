@@ -330,6 +330,35 @@ pub trait Scalar:
     fn limited_step(self, rate: Self, gradient: Self) -> Self {
         self + rate.mul_round_nearest(gradient)
     }
+
+    // The steps of the adaptive optimizers, weight decay and Q-learning (C++
+    // `RoundedOnce`). The Q formats form each at full width, round it to
+    // nearest once, ties away from zero, and give the nearest value the format
+    // has. With `*` alone, every product of a step is floored: a small negative
+    // one becomes a whole -1 LSB, a small positive one 0.
+
+    /// `self * b * c`.
+    #[doc(hidden)]
+    fn product_of_three(self, b: Self, c: Self) -> Self {
+        self * b * c
+    }
+    /// `self * b / divisor`. In a Q format a divisor of 0 or less gives the end
+    /// of the format that a very small positive one would.
+    #[doc(hidden)]
+    fn product_over(self, b: Self, divisor: Self) -> Self {
+        self * b / divisor
+    }
+    /// `self + a * b`.
+    #[doc(hidden)]
+    fn plus_product(self, a: Self, b: Self) -> Self {
+        self + a * b
+    }
+    /// `self + rate * (to - self)` for a rate from 0 to 1; a Q format takes one
+    /// outside that range as its nearer end.
+    #[doc(hidden)]
+    fn blend(self, to: Self, rate: Self) -> Self {
+        (Self::ONE - rate) * self + rate * to
+    }
 }
 
 /// The name of [`Scalar`] up to 0.1.5, kept so that bounds written `V: Fixed`
@@ -726,6 +755,64 @@ macro_rules! impl_qvalue {
                 Self::limited(i64::from(<$wide>::from(self.0) + change))
             }
 
+            /// `magnitude` LSBs with a sign, or the nearer end of the format.
+            fn with_sign(magnitude: $uwide, negative: bool) -> Self {
+                if negative {
+                    // The smallest value's magnitude is one above the largest value's.
+                    let word = magnitude.min(<$uwide>::from(<$s>::MIN.unsigned_abs()));
+                    Self((0 as $s).wrapping_sub(word as $s))
+                } else {
+                    Self(magnitude.min(<$s>::MAX as $uwide) as $s)
+                }
+            }
+
+            /// `Scalar::product_of_three` (C++ `RoundedOnce::product`).
+            fn exact_product_of_three(self, b: Self, c: Self) -> Self {
+                let () = Self::FORMAT_OK;
+                // Far above every format's range, with room for the sums below.
+                const LARGEST: $uwide = <$uwide>::MAX >> 2;
+                let one: $uwide = 1 << FRAC;
+                let first =
+                    <$uwide>::from(self.0.unsigned_abs()) * <$uwide>::from(b.0.unsigned_abs());
+                let factor = <$uwide>::from(c.0.unsigned_abs());
+                let negative = (self.0 ^ b.0 ^ c.0) < 0;
+                // The first product is split at the binary point, because the product of three
+                // words does not fit. Each part times `factor` does, unless the result is far
+                // outside the format.
+                let (whole, rest) = (first >> FRAC, first & (one - 1));
+                let result = if factor > one && whole > LARGEST / factor {
+                    LARGEST
+                } else {
+                    (whole * factor + ((rest * factor) >> FRAC) + (one >> 1)) >> FRAC
+                };
+                Self::with_sign(result, negative)
+            }
+
+            /// `Scalar::product_over` (C++ `RoundedOnce::productOver`).
+            fn exact_product_over(self, b: Self, divisor: Self) -> Self {
+                let () = Self::FORMAT_OK;
+                let product =
+                    <$uwide>::from(self.0.unsigned_abs()) * <$uwide>::from(b.0.unsigned_abs());
+                if product == 0 {
+                    return Self(0);
+                }
+                let by = <$uwide>::from(divisor.0.max(0).unsigned_abs());
+                let quotient = (product + (by >> 1)).checked_div(by);
+                Self::with_sign(quotient.unwrap_or(<$uwide>::MAX), (self.0 ^ b.0) < 0)
+            }
+
+            /// `Scalar::blend` (C++ `RoundedOnce::blend`): an average, so that the
+            /// difference, which may not fit the format, is never formed.
+            fn exact_blend(self, to: Self, rate: Self) -> Self {
+                let () = Self::FORMAT_OK;
+                let one: $wide = 1 << FRAC;
+                let weight = <$wide>::from(rate.0).clamp(0, one);
+                let sum = (one - weight) * <$wide>::from(self.0) + weight * <$wide>::from(to.0);
+                // To nearest, ties away from zero, as in `mul_round_nearest`.
+                let sign = sum >> (<$wide>::BITS - 1);
+                Self::limited(i64::from((sum + (one >> 1) + sign) >> FRAC))
+            }
+
             /// The bound a quotient by zero saturates to: max for a positive dividend,
             /// min for a negative one, 0 for 0 (C++ `WrapPolicy` division case).
             const fn div_by_zero(dividend: $s) -> Self {
@@ -1008,6 +1095,18 @@ macro_rules! impl_qvalue {
             fn limited_step(self, rate: Self, gradient: Self) -> Self {
                 Saturating(self.0.step_limited(rate.0, gradient.0))
             }
+            fn product_of_three(self, b: Self, c: Self) -> Self {
+                Saturating(self.0.exact_product_of_three(b.0, c.0))
+            }
+            fn product_over(self, b: Self, divisor: Self) -> Self {
+                Saturating(self.0.exact_product_over(b.0, divisor.0))
+            }
+            fn plus_product(self, a: Self, b: Self) -> Self {
+                Saturating(self.0.step_limited(a.0, b.0))
+            }
+            fn blend(self, to: Self, rate: Self) -> Self {
+                Saturating(self.0.exact_blend(to.0, rate.0))
+            }
             // `limited_difference` is the default: `-` saturates here.
             fn mean_squared_error<const N: usize>(
                 targets: &[Self; N],
@@ -1082,6 +1181,18 @@ macro_rules! impl_qvalue {
             }
             fn limited_step(self, rate: Self, gradient: Self) -> Self {
                 self.step_limited(rate, gradient)
+            }
+            fn product_of_three(self, b: Self, c: Self) -> Self {
+                self.exact_product_of_three(b, c)
+            }
+            fn product_over(self, b: Self, divisor: Self) -> Self {
+                self.exact_product_over(b, divisor)
+            }
+            fn plus_product(self, a: Self, b: Self) -> Self {
+                self.step_limited(a, b)
+            }
+            fn blend(self, to: Self, rate: Self) -> Self {
+                self.exact_blend(to, rate)
             }
         }
     };

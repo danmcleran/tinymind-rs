@@ -131,6 +131,9 @@ Each suite runs an example and compares what it writes, stdout included, with th
   to three hidden layers, in five configurations (both formats; tanh and ReLU
   hidden layers; sigmoid and linear outputs).
 
+- `tests/wide_arithmetic_sweep.rs` checks the steps of Adam, RMSprop, weight
+  decay and Q-learning, each rounded once, on values anywhere in 13 Q formats:
+  against tinymind (C++)'s results and against exact ones in `i128`.
 - `tests/output_error_sweep.rs` trains the MLP, a network with two hidden
   layers and the Elman, GRU and LSTM networks on targets anywhere in the
   format, in Q8.8 (truncating, round-up and saturating) and Q16.16, against

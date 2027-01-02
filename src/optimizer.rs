@@ -97,10 +97,14 @@ pub(crate) use training_settings;
 /// `Adam::<Q16_16>::default()` and `Adam::<Q8_8>::default()` are the
 /// defaults of tinymind (C++) for those formats: beta1 0.9, beta2 0.99 and epsilon
 /// `sqrt(LSB / (1 - beta2))`, each rounded to the format. Not the textbook
-/// 0.999 and 1e-8: in fixed point `(1 - beta2) * g * g` rounds to zero for
+/// 0.999 and 1e-8: in fixed point `(1 - beta2) * g * g` is below one LSB for
 /// gradients below that epsilon, and a smaller epsilon then lets steps grow
-/// far beyond the learning rate. Q8.8 has too few fractional bits for Adam
-/// (its default epsilon is 0.625).
+/// far beyond the learning rate. Prefer Q16.16 or wider: in Q8.8 (default
+/// epsilon 0.625) Adam learns only at learning rates of about 0.25.
+///
+/// In fixed point the decayed first moment rounds toward zero, so that it reaches 0 and its
+/// weight stops when no gradient comes any more. The new second moment and the step are each
+/// formed at full width and rounded to nearest once.
 #[doc(alias = "AdamOptimizer")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Adam<V> {
@@ -192,8 +196,9 @@ impl Default for Adam<crate::Q8_8> {
 ///
 /// That epsilon is not the textbook 1e-8. Squares of small gradients round to zero in fixed
 /// point, and an epsilon of one LSB then lets a step grow far beyond the learning rate: `Q16_16`
-/// networks learned little or nothing with it. In Q8.8, which has too few fractional bits for the
-/// squares, no epsilon that was tried helped: use [`Sgd`] there.
+/// networks learned little or nothing with it. Each step is formed at full width and rounded to
+/// nearest once. In Q8.8 RMSprop learns at learning rates of about 0.03 and more; at 0.01 most
+/// steps round to 0.
 #[doc(alias = "RmsPropOptimizer")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RmsProp<V> {
@@ -324,8 +329,13 @@ impl<V: Scalar + Sqrt> Adam<V> {
     fn compute_update(&self, c: &mut Connection<V>, gradient: V, lr: V) -> V {
         let one = V::ONE;
         // First moment in the delta-weight slot, second in the previous one.
-        let m = self.beta1 * c.delta_weight + (one - self.beta1) * gradient;
-        let v = self.beta2 * c.previous_delta_weight + (one - self.beta2) * gradient * gradient;
+        // The decayed first moment rounds toward zero, so that it reaches
+        // exactly 0 when no gradient refreshes it, and its weight stops.
+        // Everything else rounds to nearest, so neither direction is favored.
+        let m = self.beta1.mul_round_toward_zero(c.delta_weight)
+            + (one - self.beta1).mul_round_nearest(gradient);
+        let square = V::ZERO.plus_product(gradient, gradient);
+        let v = c.previous_delta_weight.blend(square, one - self.beta2);
         c.delta_weight = m;
         c.previous_delta_weight = v;
 
@@ -342,7 +352,7 @@ impl<V: Scalar + Sqrt> Adam<V> {
         if beta2_correction > V::ZERO {
             v_hat = v / beta2_correction;
         }
-        lr * m_hat / (v_hat.sqrt() + self.epsilon)
+        lr.product_over(m_hat, v_hat.sqrt() + self.epsilon)
     }
 }
 
@@ -363,9 +373,11 @@ impl<V: Scalar + Sqrt> RmsProp<V> {
     /// C++ `RmsPropOptimizer::computeUpdate`: the running mean of squared
     /// gradients in the second-moment slot, and `lr * g / (sqrt(v) + epsilon)`.
     fn compute_update(&self, c: &mut Connection<V>, gradient: V, lr: V) -> V {
-        let v = self.decay * c.previous_delta_weight + (V::ONE - self.decay) * gradient * gradient;
+        // Rounded as in `Adam::compute_update`.
+        let square = V::ZERO.plus_product(gradient, gradient);
+        let v = c.previous_delta_weight.blend(square, V::ONE - self.decay);
         c.previous_delta_weight = v;
-        lr * gradient / (v.sqrt() + self.epsilon)
+        lr.product_over(gradient, v.sqrt() + self.epsilon)
     }
 }
 

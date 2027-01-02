@@ -47,7 +47,7 @@ It must also make the same number of draws. An output neuron in the C++ has one 
 
 [Equivalence with tinymind (C++)]({{ site.baseurl }}/equivalence) describes every check. This is the short version.
 
-On every pull request, CI builds the C++ examples from a pinned commit, runs the Rust ports beside them and compares every result: 476 checks today. For the XOR example that includes every weight after each of 20,000 training steps, in Q16.16 and in Q8.8.
+On every pull request, CI builds the C++ examples from a pinned commit, runs the Rust ports beside them and compares every result: 478 checks today. For the XOR example that includes every weight after each of 20,000 training steps, in Q16.16 and in Q8.8.
 
 The stored reference files are copied from the C++ runs. If the Rust code wrote them, a test could pass by agreeing with itself. Two examples have no C++ counterpart, and their reference files only guard against changes.
 
@@ -55,7 +55,7 @@ The examples use only some of the paths through the library, so there are more c
 
 - **Sweeps** run the layers of both libraries on many sizes, random inputs and extreme parameters.
 - **An arithmetic oracle** compares each fixed-point operation with an exact result. For Q8.8 it tries every pair of values, about four billion, in about a minute.
-- **Kani proofs** (265 harnesses) show properties for every input instead of a sample: that the arithmetic rounds, wraps and saturates as specified, and that layers of small sizes never panic, whatever their parameters.
+- **Kani proofs** (267 harnesses) show properties for every input instead of a sample: that the arithmetic rounds, wraps and saturates as specified, and that layers of small sizes never panic, whatever their parameters.
 - **Differential fuzzing** gives both libraries the same generated input every night and fails if they differ. It also runs the Rust alone on inputs that the C++ does not allow. That found a real panic, in the code that reads the output of an object detector.
 
 ### Lessons from the checks

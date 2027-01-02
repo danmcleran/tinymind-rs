@@ -1,5 +1,4 @@
-//! Every optimizer learns, with the settings its documentation gives, and the known
-//! exceptions stay as documented.
+//! Every optimizer learns, with the settings its documentation gives.
 //!
 //! The other suites compare training with tinymind (C++) bit for bit, which says
 //! nothing about a setting that is as poor in both libraries. Here a 2-12-2 network
@@ -109,16 +108,16 @@ fn rmsprop_learns() {
     assert!(fixed > 90.0);
 }
 
-/// In Q8.8 plain SGD learns, and the optimizers that square a gradient do not: another
-/// known limit that the documentation states.
+/// In Q8.8 every optimizer learns at a large learning rate, Adam at a larger one than the
+/// others. At a small one most steps round to 0.
 #[test]
-fn q8_8_is_for_sgd() {
+fn q8_8_learns_at_large_rates() {
     let q8 = |x: f64| Q8_8::from_raw((x * 256.0).round() as i16);
     let sgd = lowest(q8, || Sgd, 0.1);
-    let adam = lowest(q8, Adam::<Q8_8>::default, 0.1);
+    let adam = lowest(q8, Adam::<Q8_8>::default, 0.25);
     let rmsprop = lowest(q8, RmsProp::<Q8_8>::default, 0.1);
     println!("Q8.8: SGD {sgd}%, Adam {adam}%, RMSprop {rmsprop}%");
-    assert!(sgd > 88.0 && adam < 70.0 && rmsprop < 70.0);
+    assert!(sgd > 88.0 && adam > 88.0 && rmsprop > 90.0);
 }
 
 #[cfg(any(feature = "std", feature = "libm"))]

@@ -279,11 +279,11 @@ impl<V: Scalar, A: Activation<V>, const IN: usize, const OUT: usize> Dense<V, A,
         decay: Option<V>,
         optimizer: &mut Opt,
     ) {
-        // Weight decay (`decay` = learning rate * lambda) on the weights, not
+        // Weight decay (`decay` is lambda) on the weights, not
         // the bias weights, before the step: the C++ decays each weight just
         // before adding its step, and no update reads the weight.
-        if let Some(factor) = decay {
-            decay_weights(self.weights.as_flattened_mut(), factor);
+        if let Some(lambda) = decay {
+            decay_weights(self.weights.as_flattened_mut(), rates.0, lambda);
         }
         crate::optimizer::update_all(optimizer, self.weights.as_flattened_mut(), rates, clip);
         crate::optimizer::update_all(optimizer, &mut self.bias, rates, clip);
@@ -693,9 +693,7 @@ impl<V: Scalar, L: Layers<Value = V>, Opt: Optimizer<V>> NeuralNetwork<L, Opt> {
             targets,
             rates,
             self.gradient_clip,
-            self.optimizer
-                .weight_decay()
-                .map(|lambda| self.learning_rate * lambda),
+            self.optimizer.weight_decay(),
             &mut self.optimizer,
         );
         // C++ stepLearningRate, after the update.

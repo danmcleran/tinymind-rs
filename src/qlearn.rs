@@ -497,12 +497,14 @@ impl<V: Scalar, E: Environment<ACTIONS>, const STATES: usize, const ACTIONS: usi
     pub fn update_from_experience(&mut self, experience: &Experience<V>) {
         let learning_rate = self.learning_rate;
         if learning_rate > V::ZERO && experience.state < STATES && experience.action < ACTIONS {
-            let one_minus_learning_rate = V::ONE - learning_rate;
             let discount_factor = self.discount_factor;
             let old_q_value = self.q_values.q_value(experience.state, experience.action);
             let future_q_value = self.future_q_value(experience.new_state);
-            let q_value = (one_minus_learning_rate * old_q_value)
-                + (learning_rate * (experience.reward + (discount_factor * future_q_value)));
+            // Each of the two steps rounds to nearest once and stays in the format.
+            let target = experience
+                .reward
+                .plus_product(discount_factor, future_q_value);
+            let q_value = old_q_value.blend(target, learning_rate);
             self.q_values
                 .set_q_value(experience.state, experience.action, q_value);
         }
