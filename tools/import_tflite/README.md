@@ -324,6 +324,11 @@ softmax covers more than one frame.
   added instead of subtracted, the softmax's beta ignored) each fail it;
   ignoring the parser's LOGISTIC / TANH tables for tinymind (C++)'s float-built
   ones passes, because the two agree on every grid tried (444).
+- `test_random_models.py` imports random TFLite and ONNX graphs with these
+  importers and with tinymind (C++)'s, and compares every layer's output and
+  the arena. Each model comes from its seed alone: a failure names the seed, and
+  `--seed S --models 1 --keep DIR` repeats it. Use `--seed` and `--models` to
+  try others after a change of an importer.
 - `examples/tflite_mobilenet_v3_int8.rs` runs tinymind (C++)'s 30-layer
   MobileNetV3 (hard-swish, two squeeze-excite gates, stride-2 and 5x5
   depthwise convolutions with SAME padding, a residual add) from its

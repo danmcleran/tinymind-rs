@@ -520,6 +520,8 @@ Each suite runs an example and compares what it writes, stdout included, with th
   Runtime (within one step; softmax probabilities within 2/256) and the
   importer's refusals.
 
+- **Random models** (`tools/import_tflite/test_random_models.py`). It builds 600 random TFLite and ONNX graphs from a fixed seed and imports each with this crate's importer and with tinymind (C++)'s, with one of six sets of options. Both modules must give the same output of every layer and need the same arena, `forward_layer` and the form without an arena must agree with `forward`, and `Input` and `Output` must have the model file's dimensions. A model that only one of the two importers takes is an error.
+
 - **TFLite importer** (`tools/import_tflite/test_import_tflite.py`). It builds small int8 models and imports each with this importer and with tinymind (C++)'s, whose `model.hpp` it builds.
 
   *The models use* every operator and fused activation the importer takes: stride 2, SAME and VALID padding, per-channel and per-tensor weights, MEAN with and without kept dimensions, a softmax with beta 0.5, float inputs and outputs. Also:
