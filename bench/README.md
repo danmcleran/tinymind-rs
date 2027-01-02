@@ -322,7 +322,7 @@ CNN).
 | int8 MLP output hash = tinymind (C++)'s (`0x85BDD037` / `0x06CE0530`) | match | match | match |
 | xor Q16.16 training trajectory (20,000 steps) = golden | match | match | match |
 | xor Q8.8 training trajectory (20,000 steps) = golden | match | match | match |
-| anomaly demo: report and hash = host run (`0x7C074DAD`) | match | match | match |
+| anomaly demo: report and hash = host run (`0x851A0FA4`) | match | match | match |
 | KWS CNN output hash = tinymind (C++)'s (`0x6B1854D3`) | match | match | match |
 | 256-point FFT, forward: spectrum hash = tinymind (C++)'s (`0xEFABBA1C`) | match | match | match |
 | 256-point real-input FFT: spectrum hash = tinymind (C++)'s (`0x316EE142`) | match | match | match |
@@ -406,12 +406,20 @@ L031 and 784 B on the F411 (a second copy of each loop).
 
 | | F411 Q16.16 | F411 Q8.8 | L031 Q16.16 | L031 Q8.8 |
 |---|---:|---:|---:|---:|
-| Cycles per training step | 1,260 | 439 | 4,749 | 2,169 |
-| Time per step | 12.6 us | 4.4 us | 148 us | 68 us |
-| Inference cycles (median) | 1,119 | 315 | 3,758 | 1,543 |
+| Cycles per training step | 1,428 | 673 | 5,257 | 3,406 |
+| Time per step | 14.3 us | 6.7 us | 164 us | 106 us |
+| Inference cycles (median) | 1,270 | 481 | 4,208 | 2,533 |
 
-Since 0.9.0 the network is smaller, and so are its images (by 1.1 to 3.0 KB).
-On the L031 a step takes 20% (Q16.16) and 29% (Q8.8) fewer cycles than before,
+Measured 2027-01-02, with tinymind (C++) #494: every weighted sum is exact and rounded
+once, and every delta, gradient and weight is rounded to nearest and held at the ends of
+the format. With the arithmetic of 0.10.0 a step took 1,260, 439, 4,749 and 2,169 cycles,
+and an inference 1,119, 315, 3,758 and 1,543. Q8.8 pays most, since its sums used to fit
+32 bits and now take 64. In Q16.16 the sum is kept as two: the products' upper words and
+their lower words. As one sum of 96 bits, LLVM did every multiplication twice on the F411
+(1,505 cycles a step, and 13,233 instead of 11,167 for the anomaly demo's training).
+
+With 0.9.0 the network became smaller, and so did its images (by 1.1 to 3.0 KB).
+On the L031 a step took 20% (Q16.16) and 29% (Q8.8) fewer cycles than before,
 on the F411 9% fewer in Q8.8 and 2% more in Q16.16, and on the H753 6% fewer and
 3% more. The exact mean squared error (tinymind (C++) #422, #424) had added
 0.2 to 1%. First measured 2026-11-10, after tinymind (C++) #267 made the SGD
@@ -429,14 +437,15 @@ plus peak stack, each minus the baseline's, as tinymind (C++) counts them.
 
 | | F411 | L031 |
 |---|---:|---:|
-| Training, 3,000 steps, signal generation included | 27,178,751 cycles (0.27 s) | 136,270,991 cycles (4.3 s) |
-| One training step (median) | 8,442 | 39,065 |
-| One detection: forward pass + error (median) | 1,568 | 8,213 |
-| Stack (peak) / over baseline | 4,120 B / +3,608 B | 4,136 B / +3,524 B |
-| Flash (text) / over baseline | 31,828 B / +18,204 B | 29,848 B / +17,176 B |
+| Training, 3,000 steps, signal generation included | 33,502,773 cycles (0.34 s) | 158,094,710 cycles (4.9 s) |
+| One training step (median) | 10,531 | 46,365 |
+| One detection: forward pass + error (median) | 2,114 | 9,582 |
+| Stack (peak) / over baseline | 4,032 B / +3,520 B | 4,360 B / +3,748 B |
+| Flash (text) / over baseline | 29,608 B / +15,984 B | 26,716 B / +14,044 B |
 
-On the F411 the step is 33% slower with `target-cpu=cortex-m4` (6,334 cycles
-without it on 2026-12-26): LLVM's scheduler spills the unrolled Q16.16 products to the stack,
+With the arithmetic of 0.10.0 a step took 8,442 and 39,065 cycles and a detection 1,568
+and 8,213; the exact sums are in the xor section above. That step was 33% slower on the
+F411 with `target-cpu=cortex-m4` (6,334 cycles without it on 2026-12-26): LLVM's scheduler spills the unrolled Q16.16 products to the stack,
 see Build settings. Measured
 2026-11-10, a training step already cost more than before (F411 4,250, L031
 35,336 cycles): tinymind (C++) #266 and #267 round the momentum products toward
@@ -445,7 +454,7 @@ one shared, never-inlined update function, which keeps the L031 image inside
 its 32 KB (F411 +10%).
 
 The flash delta includes the demo's signal generator and its formatted report.
-The L031 image leaves about 2.9 KB of the part's 32 KB free; the training step
+The L031 image leaves about 6.0 KB of the part's 32 KB free; the training step
 and the scorer are `#[inline(never)]` so the training and timing loops share
 one copy (inlined twice at `opt-level = 3` it did not fit), and so is the
 library's per-layer update loop (`optimizer::update_all`).
@@ -856,23 +865,24 @@ again: its figures are for the earlier arithmetic, which takes fewer cycles.
 
 | | F411 Rust | F411 C++ | L031 Rust | L031 C++ | H753 Rust |
 |---|---:|---:|---:|---:|---:|
-| `DenseHead` training step | 11,380 (114 us) | **7,391** | 59,873 (1.87 ms) | **52,223** | 5,826 (15 us) |
-| the same, with the embedding's gradient | 14,332 | **9,190** | 76,794 | **68,591** | 6,922 |
-| `DenseHead` prediction | 3,675 | **2,247** | 17,686 | **15,864** | 1,265 |
+| `DenseHead` training step | 12,065 (121 us) | **7,391** | 63,156 (1.97 ms) | **52,223** | 6,683 (17 us) |
+| the same, with the embedding's gradient | 15,427 | **9,190** | 82,071 | **68,591** | 8,592 |
+| `DenseHead` prediction | 4,030 | **2,247** | 18,678 | **15,864** | 1,500 |
 | `PrototypeHead` update | **792** | - | **7,568** | - | 601 |
 | `PrototypeHead` prediction | **3,128** | - | **18,127** | - | 1,981 |
-| Whole adaptation, 30 epochs x 30 samples | 9,987,067 (100 ms) | **6,453,948** | 53,003,043 (1.66 s) | **46,510,967** | 5,097,407 (12.7 ms) |
+| Whole adaptation, 30 epochs x 30 samples | 10,600,375 (106 ms) | **6,453,948** | 55,981,839 (1.75 s) | **46,510,967** | 5,860,712 (14.7 ms) |
 
 With the earlier arithmetic (0.4.12, measured the same day) the Rust took
 9,350, 51,224 and 4,396 cycles for a dense step (F411, L031, H753), 2,866,
 15,580 and 900 for a prediction, and 8,165,254, 45,181,023 and 3,785,413 for
 a whole adaptation: like for like, 27% more cycles than the C++ for the step
-on the M4F and 2% fewer on the M0+. The step now takes 22%, 17% and 33% more,
-since it limits every product and every new weight, and a prediction 28%, 14%
-and 41% more, since it compares sums wider than the format. Part of the M4F's
+on the M4F and 2% fewer on the M0+. Version 0.10.0 took 11,380, 59,873 and 5,826
+for the step, since it limited every product and every new weight, and 3,675,
+17,686 and 1,265 for a prediction, since it compared sums wider than the format.
+The rest is what the exact sums cost (2027-01-02). Part of the M4F's
 figures is LLVM's machine scheduler under `target-cpu=cortex-m4` (see Build
-settings): with `-C llvm-args=-enable-misched=false` the step takes 10,310
-cycles and the prediction 2,907.
+settings): with `-C llvm-args=-enable-misched=false` the step of 0.10.0 took
+10,310 cycles and the prediction 2,907.
 
 The prototype head sums its distances in 64 bits, so that none wraps. Before,
 in the format's 32, an update took 501, 7,760 and 432 cycles (F411, L031, H753)
@@ -887,9 +897,9 @@ row. With the cheaper multiply alone, LLVM unrolled the
 six rows at `opt-level = 3`, which cost 1.5 KB of flash on both boards and
 made the L031 slower (51,804 cycles) than the rolled loop (51,252).
 
-The heads hold 792 and 784 bytes; the image's stack (3,080 B on the F411,
-3,364 B on the L031, +2,568 B and +2,752 B over baseline) is mostly the
-copies the timing loops make. Flash over baseline, 17,096 B and 16,900 B,
+The heads hold 792 and 784 bytes; the image's stack (3,008 B on the F411,
+3,364 B on the L031, +2,496 B and +2,752 B over baseline) is mostly the
+copies the timing loops make. Flash over baseline, 17,048 B and 17,220 B,
 includes the 4.6 KB of workload data and the report's formatting.
 
 ### Quantized FFT, 256 points
@@ -1360,17 +1370,17 @@ Gaussian score 1.1% more, with the library unchanged.
 | Autoencoder / its reconstruction error | **15,705** / **530** | 20,117 / 1,026 | 12,923 / - | 37,842 / 1,015 | 2.41 / 1.92 |
 | 256-point FFT / real FFT | **25,301** / **12,465** | 27,117 / 12,969 | - | 41,989 / 23,083 | 1.66 / 1.85 |
 | FFT squared magnitudes, 256 bins | 1,743 | - | - | 2,701 | 1.55 |
-| Fine-tuning: `DenseHead` step / with gradient / prediction | 5,826 / 6,922 / 1,265 | - | - | 11,380 / 14,332 / 3,675 | 1.95 / 2.07 / 2.91 |
+| Fine-tuning: `DenseHead` step / with gradient / prediction | 6,683 / 8,592 / 1,500 | - | - | 12,065 / 15,427 / 4,030 | 1.81 / 1.80 / 2.69 |
 | Fine-tuning: `PrototypeHead` update / prediction | 601 / 1,981 | - | - | 792 / 3,128 | 1.32 / 1.58 |
-| Fine-tuning: whole adaptation, 900 steps | 5,097,407 | - | - | 9,987,067 | 1.96 |
+| Fine-tuning: whole adaptation, 900 steps | 5,860,712 | - | - | 10,600,375 | 1.81 |
 | Gradient-boosting trees: pool from flash / nested `if`s | 5,432 / 814 | - | - | 8,943 / 1,679 | 1.65 / 2.06 |
 | Random forest: pool / nested `if`s | 1,265 / 252 | - | - | 2,050 / 461 | 1.62 / 1.83 |
 | Gradient boosting / random forest: packed trees | 4,587 / 1,405 | - | - | 6,861 / 1,938 | 1.50 / 1.38 |
 | Trees: input quantisation | 472 | - | - | 537 | 1.14 |
 | Trees: 36-tree subset from flash / from an SRAM copy | 2,359 / 2,396 | - | - | 3,958 / 3,363 | 1.68 / 1.40 |
-| Anomaly demo: training step / detection | 3,633 / 777 | - | - | 8,442 / 1,568 | 2.32 / 2.02 |
-| xor Q16.16: training step / inference | 710 / 623 | - | - | 1,260 / 1,119 | 1.77 / 1.80 |
-| xor Q8.8: training step / inference | 291 / 226 | - | - | 439 / 315 | 1.51 / 1.39 |
+| Anomaly demo: training step / detection | 5,481 / 1,359 | - | - | 10,531 / 2,114 | 1.92 / 1.56 |
+| xor Q16.16: training step / inference | 865 / 766 | - | - | 1,428 / 1,270 | 1.65 / 1.66 |
+| xor Q8.8: training step / inference | 465 / 344 | - | - | 673 / 481 | 1.45 / 1.40 |
 
 On-device training of the digits model, H753 (C++ `-O3` scalar in
 brackets; F411 Rust in the last column):

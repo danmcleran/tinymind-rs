@@ -32,7 +32,7 @@ Two optional arguments after the output directory set the learning rate and the 
 
 ![GRU XOR learning curve and decision surface]({{ site.baseurl }}/assets/plots/gru_xor.png)
 
-All four cases are classified correctly: 0.047 for 0 XOR 0, 0.933 and 0.934 for the mixed cases, and 0.084 for 1 XOR 1.
+All four cases are classified correctly: 0.047 for 0 XOR 0, 0.933 and 0.935 for the mixed cases, and 0.084 for 1 XOR 1.
 
 ## How it is checked
 

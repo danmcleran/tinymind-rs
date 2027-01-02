@@ -33,9 +33,9 @@ Fixed-point arithmetic is deterministic. Two implementations of the same network
 
 It is also harder than it sounds. Three things that it took:
 
-**The order of operations.** A fixed-point multiplication cuts off the last bits, so `(a * b) * c` and `a * (b * c)` can differ in the last bit. Every expression in the port keeps the shape it has in the C++. The weight update, for example, is `(lr * g + momentum * dw) + accel * prev_dw`, and each product is rounded as the C++ rounds it.
+**Where a result is rounded.** A fixed-point multiplication loses the last bits, so `(a * b) * c` and `a * (b * c)` can differ, and a sum of rounded products is not the rounded sum. Every expression in the port rounds where the C++ does. A layer's weighted sum is added up exactly and rounded once. In the weight update `lr * g + momentum * dw + accel * prev_dw`, the first product is rounded to nearest and the other two toward zero.
 
-The order of a plain sum does not matter, because these additions wrap, and wrapping addition gives the same result in any order. It helps to know which operations depend on the order and which do not.
+The order of an exact sum does not matter. It helps to know which operations depend on the order and which do not.
 
 **The random numbers.** The C++ examples draw weights and training samples with `rand()`. The port has its own version of glibc's `rand()`, checked against the real one for 212 seeds.
 
@@ -55,7 +55,7 @@ The examples use only some of the paths through the library, so there are more c
 
 - **Sweeps** run the layers of both libraries on many sizes, random inputs and extreme parameters.
 - **An arithmetic oracle** compares each fixed-point operation with an exact result. For Q8.8 it tries every pair of values, about four billion, in about a minute.
-- **Kani proofs** (267 harnesses) show properties for every input instead of a sample: that the arithmetic rounds, wraps and saturates as specified, and that layers of small sizes never panic, whatever their parameters.
+- **Kani proofs** (272 harnesses) show properties for every input instead of a sample: that the arithmetic rounds, wraps and saturates as specified, and that layers of small sizes never panic, whatever their parameters.
 - **Differential fuzzing** gives both libraries the same generated input every night and fails if they differ. It also runs the Rust alone on inputs that the C++ does not allow. That found a real panic, in the code that reads the output of an object detector.
 
 ### Lessons from the checks

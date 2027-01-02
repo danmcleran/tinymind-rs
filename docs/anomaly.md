@@ -46,14 +46,14 @@ The boards run the same program and print the same report. Its hash covers every
 
 | | NUCLEO-F411RE (Cortex-M4F, 100 MHz) | NUCLEO-L031K6 (Cortex-M0+, 32 MHz) |
 |---|---:|---:|
-| Training, 3,000 steps (signal generation included) | 0.27 s | 4.3 s |
-| One training step | 8,442 cycles (84 µs) | 39,065 cycles (1.2 ms) |
-| One detection (forward pass and error) | 1,568 cycles (16 µs) | 8,213 cycles (257 µs) |
-| Stack, over the empty harness | 3.6 KB | 3.5 KB |
-| Flash, over the empty harness | 18.2 KB | 17.2 KB |
+| Training, 3,000 steps (signal generation included) | 0.34 s | 4.9 s |
+| One training step | 10,531 cycles (105 µs) | 46,365 cycles (1.4 ms) |
+| One detection (forward pass and error) | 2,114 cycles (21 µs) | 9,582 cycles (299 µs) |
+| Stack, over the empty harness | 3.5 KB | 3.7 KB |
+| Flash, over the empty harness | 16.0 KB | 14.0 KB |
 
-The F411 figures are built with `-C target-cpu=cortex-m4`, like the other on-board results. Without it a training step took 6,334 cycles and a detection 1,380 on 2026-12-26: with that setting, LLVM's instruction scheduler moves the demo's small layers' products to the stack ([Settings for your own build]({{ site.baseurl }}/benchmarks#settings-for-your-own-build) has the options and what they cost other networks).
+The F411 figures are built with `-C target-cpu=cortex-m4`, like the other on-board results. With the arithmetic of 0.10.0 a training step took 8,430 cycles and a detection 1,556, and without that setting 6,334 and 1,380 (2026-12-26): with it, LLVM's instruction scheduler moves the demo's small layers' products to the stack ([Settings for your own build]({{ site.baseurl }}/benchmarks#settings-for-your-own-build) has the options and what they cost other networks).
 
-The flash figures include the demo's signal generator and its text report, not only the network. The L031 image leaves about 2.9 KB of its 32 KB of flash free.
+The flash figures include the demo's signal generator and its text report, not only the network. The L031 image leaves about 6.0 KB of its 32 KB of flash free.
 
 [Source on GitHub](https://github.com/danmcleran/tinymind-rs/blob/master/examples/common/anomaly_demo.rs)

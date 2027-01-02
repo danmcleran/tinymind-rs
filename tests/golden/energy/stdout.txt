@@ -21,5 +21,5 @@ iter  36000   avg|err| = 0.0021
 iter  38000   avg|err| = 0.0020
 iter  40000   avg|err| = 0.0020
 
-Heating load (Y1):  MAE=1.7431  R2=0.9541
-Cooling load (Y2):  MAE=1.8393  R2=0.9263
+Heating load (Y1):  MAE=1.7444  R2=0.9541
+Cooling load (Y2):  MAE=1.8444  R2=0.9261

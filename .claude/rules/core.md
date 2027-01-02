@@ -139,6 +139,22 @@ harnesses. Goldens that changed: the adaptive and decay lines of deep_mlp, lstm 
 maze, dqn_maze. Q8.8 over 10 seeds (2-12-2, worst median of two tasks): RMSprop 94% at 0.03 and
 97% at 0.1, Adam 50%, 84% and 95% at 0.03, 0.1 and 0.25, SGD 94% to 96% from 0.03 on; all at chance at 0.01.
 
+### Exact sums (tinymind #494, ported 2027-01-02)
+
+`ExactSum<V>` (hidden trait): `i64` for `i16` storage, `WideSum` (`high: i64`, `low: u64`, the
+products' two words added up apart) for `i32`, the float itself for floats. `Scalar::Sum` names
+it. A first version held 96 bits (`high: i32, low: u64`, carry by `overflowing_add`): LLVM did
+every product twice on the M4 (`smull` and `smlal`): F411 anomaly training 13,233 cycles a step
+against 11,167, head adaptation 11.9M against 10.6M. `rounded` is generic over the format, so the
+shift is a constant. `momentum_step` inlined: -10% anomaly training for 900 B. `SSAT` needs no help.
+Wrapping and `Saturating` networks now train identically with SGD (`tests/deep_mlp.rs` asserts
+it). Adam and RMSprop still end in a wrapping `weight + update`, as the C++ at 14eec2d; reported
+2027-01-02 (fix coming upstream, then port: `limited_sum`). `gas_sensor_drift`'s own backbone loop
+still floors each product in both languages, so 130,011 hidden values differ from the network's
+(reported too). Networks in Q1.15 no longer needed `ONE` in the forward pass; a `const` block
+keeps refusing them, as the C++ does (`src/format_limits.rs`). Plants and proofs:
+`verification.md`, `mod sums`.
+
 Optimizer = type parameter (`Opt = Sgd`, zero-sized, so no size cost; `new` exists for `Sgd` only, `with_optimizer` for any). Sealed `OptimizerImpl` (allow `private_interfaces`: it takes the crate-private `Connection`). Since tinymind #264 (`a40979f`, ported 2026-11-10): `begin_step` once per `train` before any update (C++ `beginTrainingStep`; was `step()` per layer), Adam/RMSprop/AdamFloat/RmsPropFloat update biases through the optimizer (`update_bias` takes `clip`), SGD clips bias gradients too, fixed Adam keeps `powers: Option<(b1^t, b2^t)>` (None = t 0, so `const fn new` needs no `V::ONE`) and corrects when `1 - b^t > 0` (no t<100 cut-off, no epsilon threshold), AdamFloat keeps f64 products (`pow` gone from `float_math`). Weight decay under Adam: see `src/training.rs`. `Default` for `Adam`/`RmsProp` on `Q16_16`/`Q8_8` = C++ `QFractionLsbs`/`QAdamEpsilonLsbs` (Q16.16 Adam 58982/64881/2560, Q8.8 230/253/160; RMSprop 58982/1, 230/1; printed by a C++ program and pinned by a unit test; deep_mlp's Q8.8 runs use C++ `AdamOptimizer<Q8>`/`RmsPropOptimizer<Q8>` defaults and Rust `Default`). `GradientClipByValue<V, I, F>` is now `[-b, b]` with b = QValue(I, F), so the harnesses' asymmetric `[-1.5, 2.5]` runs use their own `AsymmetricClip` policy. Moments live in the delta-weight slots. `(1 - beta2) * g * g` is left-associative. Checked by the adaptive runs in `tests/deep_mlp.rs`, `tests/lstm_sweep.rs`, `tests/float_mlp.rs`; plants that fail (2026-11-10): t per layer, Adam/RMSprop/AdamFloat bias not updated, SGD bias not clipped, t<100 cut-off, epsilon threshold, AdamFloat via pow
 
 ## `src/training.rs`

@@ -24,15 +24,15 @@ pub struct Expect {
 }
 #[cfg(feature = "xor-q16")]
 pub const Q16_EXPECT: Expect = Expect {
-    len: 2_587_746,
+    len: 2_587_643,
     lines: 20_001,
-    fnv: 0x8a50_d6f1_cf71_9974,
+    fnv: 0x01c6_c709_a129_5bda,
 };
 #[cfg(feature = "xor-q8")]
 pub const Q8_EXPECT: Expect = Expect {
-    len: 1_703_057,
+    len: 1_540_583,
     lines: 20_001,
-    fnv: 0xffc4_9f9d_ce58_fb3f,
+    fnv: 0x4a10_9bd4_bb2b_032d,
 };
 
 /// What the example needs from a format (examples/common/xor_driver.rs).

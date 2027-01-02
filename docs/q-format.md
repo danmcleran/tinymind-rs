@@ -52,6 +52,8 @@ The port implements tinymind (C++)'s default policies, `TruncatePolicy` and `Wra
 | comparisons | On the raw integer |
 | `a.sqrt()` (trait `Sqrt`) | Floor of the exact root: integer Newton iteration on `raw << FRAC` in the wide type; 0 for zero and negative values |
 
+**Sums in networks.** The networks and the fine-tuning heads do not add up products that `*` has rounded. They add the full products exactly, round the finished sum to nearest once, and hold it at the end of the format if it does not fit. Deltas, gradients and weights are rounded to nearest and held there too. So with plain SGD a network gives the same results in `QValue` and in `Saturating`.
+
 Real numbers and the stored integer:
 
 | Function | Result |

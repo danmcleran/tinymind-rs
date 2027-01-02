@@ -101,7 +101,7 @@ use crate::activation::Activation;
 use crate::connection::{Connection, Neuron};
 use crate::network::argmax;
 use crate::optimizer::{Optimizer, Sgd, update_all};
-use crate::qformat::Scalar;
+use crate::qformat::{ExactSum, Scalar, sum_fits};
 use crate::setting::{self, SettingError};
 use crate::training::decay_weights;
 
@@ -279,10 +279,10 @@ impl<V: Scalar, const HID: usize, const G: usize> GatedNeuron<V, HID, G> {
     /// Adds this neuron's contribution to every gate's sum, `output * weight`,
     /// in the C++ order (each target's sum runs over the source neurons in
     /// order, so iterating sources on the outside keeps it).
-    fn accumulate(&self, sums: &mut [[V; G]; HID]) {
+    fn accumulate(&self, sums: &mut [[V::Sum; G]; HID]) {
         for (cell_sums, cell_connections) in sums.iter_mut().zip(&self.connections) {
             for (sum, c) in cell_sums.iter_mut().zip(cell_connections) {
-                *sum += self.output * c.weight;
+                sum.add_product(self.output, c.weight);
             }
         }
     }
@@ -296,7 +296,7 @@ impl<V: Scalar, const HID: usize, const G: usize> GatedNeuron<V, HID, G> {
         let output = self.output;
         for (cell_connections, cell_deltas) in self.connections.iter_mut().zip(deltas) {
             for (c, delta) in cell_connections.iter_mut().zip(cell_deltas) {
-                c.gradient = output * delta;
+                c.gradient = output.nearest_product(delta);
             }
         }
     }
@@ -464,28 +464,31 @@ where
             r.output = cell.output;
         }
 
-        let mut input_sums = [[V::ZERO; G]; HID];
+        const {
+            assert!(
+                sum_fits(IN) && sum_fits(HID),
+                "a layer has fewer than 2^32 neurons"
+            )
+        };
+        let mut input_sums = [[V::EMPTY_SUM; G]; HID];
         for neuron in &self.input {
             neuron.accumulate(&mut input_sums);
         }
-        let mut recurrent_sums = [[V::ZERO; G]; HID];
+        let mut recurrent_sums = [[V::EMPTY_SUM; G]; HID];
         for neuron in &self.recurrent {
             neuron.accumulate(&mut recurrent_sums);
         }
 
-        let bias = self.input_bias.output;
-        for (((cell, bias_connections), input_sums), &recurrent) in self
+        for (((cell, bias_connections), mut sums), recurrent) in self
             .hidden
             .iter_mut()
             .zip(&self.input_bias.connections)
-            .zip(&input_sums)
-            .zip(&recurrent_sums)
+            .zip(input_sums)
+            .zip(recurrent_sums)
         {
-            // Each gate's sum: bias term, then the inputs. The cell adds h[t-1].
-            let mut sums = [V::ZERO; G];
-            for ((sum, c), &x) in sums.iter_mut().zip(bias_connections).zip(input_sums) {
-                *sum = bias * c.weight;
-                *sum += x;
+            // Each gate's sum: the inputs, then the bias. The cell adds h[t-1].
+            for (sum, c) in sums.iter_mut().zip(bias_connections) {
+                sum.add(c.weight);
             }
             cell.output = C::step(&mut cell.state, cell.output, sums, recurrent);
         }
@@ -504,7 +507,7 @@ where
     }
 
     /// The output layer's pre-activations (the logits) for the latest
-    /// [`feed_forward`](Self::feed_forward): `bias term + (0 + sum of h * w)`, the sum
+    /// [`feed_forward`](Self::feed_forward): the sum of `h * w` and the bias, as
     /// `feed_forward` forms (it calls this), recomputed from the hidden outputs at no memory
     /// cost.
     ///
@@ -512,19 +515,23 @@ where
     /// is recomputed from.
     #[doc(alias = "getOutputPreActivations")]
     pub fn output_pre_activations(&self) -> [V; OUT] {
-        let mut layer_sums = [V::ZERO; OUT];
+        const { assert!(sum_fits(HID), "a layer has fewer than 2^32 neurons") };
+        let mut sums = [V::EMPTY_SUM; OUT];
         for cell in &self.hidden {
-            for (sum, c) in layer_sums.iter_mut().zip(&cell.connections) {
-                *sum += cell.output * c.weight;
+            for (sum, c) in sums.iter_mut().zip(&cell.connections) {
+                sum.add_product(cell.output, c.weight);
             }
         }
-        let bias = self.hidden_bias.output;
-        for (sum, c) in layer_sums.iter_mut().zip(&self.hidden_bias.connections) {
-            let mut total = bias * c.weight;
-            total += *sum;
-            *sum = total;
+        let mut outputs = [V::ZERO; OUT];
+        for ((out, mut sum), c) in outputs
+            .iter_mut()
+            .zip(sums)
+            .zip(&self.hidden_bias.connections)
+        {
+            sum.add(c.weight);
+            *out = sum.value();
         }
-        layer_sums
+        outputs
     }
 
     /// The index of the largest [output pre-activation](Self::output_pre_activations) for the
@@ -567,16 +574,17 @@ where
     }
 
     fn calculate_deltas(&mut self, targets: &[V; OUT]) {
+        const { assert!(sum_fits(OUT), "a layer has fewer than 2^32 neurons") };
         for (neuron, &target) in self.output.iter_mut().zip(targets) {
             let error = target.limited_difference(neuron.output);
-            neuron.node_delta = error * O::derivative(neuron.output);
+            neuron.node_delta = error.nearest_product(O::derivative(neuron.output));
         }
         for cell in &mut self.hidden {
-            let mut error = V::ZERO;
+            let mut error = V::EMPTY_SUM;
             for (c, o) in cell.connections.iter().zip(&self.output) {
-                error += c.weight * o.node_delta;
+                error.add_product(c.weight, o.node_delta);
             }
-            cell.gate_deltas = C::gate_deltas(&cell.state, cell.output, error);
+            cell.gate_deltas = C::gate_deltas(&cell.state, cell.output, error.value());
         }
         // The C++ also computes node deltas for the recurrent layer and the
         // input layer. Nothing reads them, so they are skipped.
@@ -587,12 +595,12 @@ where
         for cell in &mut self.hidden {
             let out = cell.output;
             for (c, o) in cell.connections.iter_mut().zip(&self.output) {
-                c.gradient = out * o.node_delta;
+                c.gradient = out.nearest_product(o.node_delta);
             }
         }
         let bias = self.hidden_bias.output;
         for (c, o) in self.hidden_bias.connections.iter_mut().zip(&self.output) {
-            c.gradient = bias * o.node_delta;
+            c.gradient = bias.nearest_product(o.node_delta);
         }
 
         // h[t-1] -> gates, then the inputs and the input bias -> gates.

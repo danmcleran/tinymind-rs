@@ -1,145 +1,145 @@
-q16.16 2-4-4-1 step=500 error=507 hash=0x6D274134
-q16.16 2-4-4-1 step=1000 error=74 hash=0xFD63F9FA
-q16.16 2-4-4-1 step=1500 error=42 hash=0xBA805C97
-q16.16 2-4-4-1 step=2000 error=10 hash=0xBF470879
-q16.16 2-4-4-1 step=2500 error=8 hash=0xEC515798
-q16.16 2-4-4-1 step=3000 error=16 hash=0x9E63F45B
-q16.16 2-4-4-1 step=3500 error=13 hash=0xE19EC792
-q16.16 2-4-4-1 step=4000 error=5 hash=0xE1E12F09
-q16.16 2-4-4-1 final0 586
-q16.16 2-4-4-1 final1 586
+q16.16 2-4-4-1 step=500 error=513 hash=0x4BE21A44
+q16.16 2-4-4-1 step=1000 error=75 hash=0xBF947F27
+q16.16 2-4-4-1 step=1500 error=42 hash=0xD4317406
+q16.16 2-4-4-1 step=2000 error=11 hash=0xB00504C3
+q16.16 2-4-4-1 step=2500 error=9 hash=0xC372B6EB
+q16.16 2-4-4-1 step=3000 error=16 hash=0x9C1DC2C1
+q16.16 2-4-4-1 step=3500 error=14 hash=0xC6BCFD79
+q16.16 2-4-4-1 step=4000 error=5 hash=0x2BC92287
+q16.16 2-4-4-1 final0 610
+q16.16 2-4-4-1 final1 610
 q16.16 2-4-4-1 final2 64637
-q16.16 2-4-4-1 final3 879
-q8.8 2-4-4-1 step=500 error=15 hash=0x0FA91A89
-q8.8 2-4-4-1 step=1000 error=1 hash=0x745574E4
-q8.8 2-4-4-1 step=1500 error=1 hash=0xCD029E14
-q8.8 2-4-4-1 step=2000 error=1 hash=0xCE33E3C4
-q8.8 2-4-4-1 step=2500 error=1 hash=0x74B82BF4
-q8.8 2-4-4-1 step=3000 error=0 hash=0x55ABF8A4
-q8.8 2-4-4-1 step=3500 error=1 hash=0x5F9777D4
-q8.8 2-4-4-1 step=4000 error=0 hash=0x61F43C84
-q8.8 2-4-4-1 final0 237
-q8.8 2-4-4-1 final1 239
-q8.8 2-4-4-1 final2 237
-q8.8 2-4-4-1 final3 17
-q16.16 4-8-6-5-3 step=500 error=21531 hash=0x90386960
-q16.16 4-8-6-5-3 step=1000 error=1899 hash=0xEA39545D
-q16.16 4-8-6-5-3 step=1500 error=0 hash=0xBFC9D901
-q16.16 4-8-6-5-3 step=2000 error=0 hash=0x3C992AA4
-q16.16 4-8-6-5-3 step=2500 error=24732 hash=0x855DBCB6
-q16.16 4-8-6-5-3 step=3000 error=3474 hash=0x153D94D9
-q16.16 4-8-6-5-3 final0 15571 28425 6859
-q16.16 4-8-6-5-3 final1 23346 14937 14048
+q16.16 2-4-4-1 final3 893
+q8.8 2-4-4-1 step=500 error=49 hash=0x39CD6B51
+q8.8 2-4-4-1 step=1000 error=5 hash=0x2851B288
+q8.8 2-4-4-1 step=1500 error=1 hash=0x63EFF47D
+q8.8 2-4-4-1 step=2000 error=1 hash=0xDA456075
+q8.8 2-4-4-1 step=2500 error=0 hash=0x13914DED
+q8.8 2-4-4-1 step=3000 error=1 hash=0x02C5CCA5
+q8.8 2-4-4-1 step=3500 error=1 hash=0xD4D91E1D
+q8.8 2-4-4-1 step=4000 error=1 hash=0x66DCC515
+q8.8 2-4-4-1 final0 236
+q8.8 2-4-4-1 final1 245
+q8.8 2-4-4-1 final2 236
+q8.8 2-4-4-1 final3 20
+q16.16 4-8-6-5-3 step=500 error=17440 hash=0x1296422B
+q16.16 4-8-6-5-3 step=1000 error=482 hash=0xEDC8CFF3
+q16.16 4-8-6-5-3 step=1500 error=38 hash=0x374A243B
+q16.16 4-8-6-5-3 step=2000 error=0 hash=0xAE9E906C
+q16.16 4-8-6-5-3 step=2500 error=0 hash=0x36ED355B
+q16.16 4-8-6-5-3 step=3000 error=1267 hash=0xD213C5FE
+q16.16 4-8-6-5-3 final0 162 65352 162
+q16.16 4-8-6-5-3 final1 162 65352 162
 q16.16 4-8-6-5-3 final2 162 65352 162
-q16.16 4-8-6-5-3 final3 31849 8294 19119
-q8.8 4-8-6-3 step=500 error=53 hash=0x4F4C7518
-q8.8 4-8-6-3 step=1000 error=0 hash=0x379D6343
-q8.8 4-8-6-3 step=1500 error=4 hash=0x7DAF23EC
-q8.8 4-8-6-3 step=2000 error=0 hash=0x7702180D
-q8.8 4-8-6-3 step=2500 error=4 hash=0xB08DDB47
-q8.8 4-8-6-3 step=3000 error=0 hash=0x03E99BA0
-q8.8 4-8-6-3 final0 7 1 239
-q8.8 4-8-6-3 final1 7 1 239
-q8.8 4-8-6-3 final2 118 9 87
-q8.8 4-8-6-3 final3 213 35 18
-q16.16 3-6-4-2 linear clip[-1,1] step=500 error=917 hash=0xA9264650
-q16.16 3-6-4-2 linear clip[-1,1] step=1000 error=22 hash=0xDE8EDD2C
-q16.16 3-6-4-2 linear clip[-1,1] step=1500 error=71 hash=0xE86384B0
-q16.16 3-6-4-2 linear clip[-1,1] step=2000 error=254 hash=0xDEE2C206
-q16.16 3-6-2 linear clip[-1.5,2.5] step=500 error=57 hash=0x0BCF6847
-q16.16 3-6-2 linear clip[-1.5,2.5] step=1000 error=16 hash=0x0B958EDD
-q16.16 3-6-2 linear clip[-1.5,2.5] step=1500 error=23 hash=0xE33558EE
-q16.16 3-6-2 linear clip[-1.5,2.5] step=2000 error=10 hash=0xAEE69329
-q8.8 2-4-4-1 adam step=500 error=52 hash=0x1635DD20
-q8.8 2-4-4-1 adam step=1000 error=70 hash=0x836A463F
-q8.8 2-4-4-1 adam step=1500 error=68 hash=0xE0747B07
-q8.8 2-4-4-1 adam step=2000 error=58 hash=0x96D3FCA4
-q16.16 4-8-6-5-3 adam step=500 error=18869 hash=0xCDE3666D
-q16.16 4-8-6-5-3 adam step=1000 error=13962 hash=0x9053F650
-q16.16 4-8-6-5-3 adam step=1500 error=10866 hash=0x76FF0D81
-q16.16 4-8-6-5-3 adam step=2000 error=14023 hash=0x3873050A
-q16.16 2-4-1 adam step=500 error=42 hash=0x6D020C28
-q16.16 2-4-1 adam step=1000 error=17 hash=0x5325D53A
-q16.16 2-4-1 adam step=1500 error=2137 hash=0xE5CD1B4D
-q16.16 2-4-1 adam step=2000 error=35 hash=0x28C34BC3
-q16.16 2-4-4-1 rmsprop step=500 error=380 hash=0xB83D1114
-q16.16 2-4-4-1 rmsprop step=1000 error=50 hash=0x601FE442
-q16.16 2-4-4-1 rmsprop step=1500 error=2 hash=0x318AF551
-q16.16 2-4-4-1 rmsprop step=2000 error=13 hash=0xF88AA6E8
-q8.8 4-8-6-3 rmsprop step=500 error=59 hash=0x7572B249
-q8.8 4-8-6-3 rmsprop step=1000 error=46 hash=0xFB40A5EC
-q8.8 4-8-6-3 rmsprop step=1500 error=57 hash=0x7609C55A
-q8.8 4-8-6-3 rmsprop step=2000 error=14 hash=0x246DEF65
-q16.16 3-6-4-2 linear clip[-1,1] adam step=500 error=8415 hash=0x4E995308
-q16.16 3-6-4-2 linear clip[-1,1] adam step=1000 error=7961 hash=0x4CFF9205
-q16.16 3-6-4-2 linear clip[-1,1] adam step=1500 error=5484 hash=0x06647F01
-q16.16 3-6-4-2 linear clip[-1,1] adam step=2000 error=1395 hash=0xFBDEE26A
-q16.16 2-4-4-1 decay schedule step=500 error=11437 lr=13107 hash=0x07454C84
-q16.16 2-4-4-1 decay schedule step=1000 error=20338 lr=8388 hash=0x65608CB8
-q16.16 2-4-4-1 decay schedule step=1500 error=19330 lr=5368 hash=0x7D847904
-q16.16 2-4-4-1 decay schedule step=2000 error=17037 lr=4294 hash=0xA7B8924D
-q16.16 2-4-4-1 decay schedule stop first=305 count=1540 best=6834
-q8.8 4-8-6-3 decay schedule step=500 error=15 lr=36 hash=0xDFA30CAE
-q8.8 4-8-6-3 decay schedule step=1000 error=59 lr=20 hash=0x15E417C0
-q8.8 4-8-6-3 decay schedule step=1500 error=1 lr=11 hash=0x0DC4EAC2
-q8.8 4-8-6-3 decay schedule step=2000 error=0 lr=6 hash=0xEAE8B9CD
-q8.8 4-8-6-3 decay schedule stop first=652 count=1349 best=0
-q16.16 4-8-6-5-3 adam decay schedule step=500 error=13338 lr=1843 hash=0x822226B9
-q16.16 4-8-6-5-3 adam decay schedule step=1000 error=18473 lr=1658 hash=0x91DDD3BD
-q16.16 4-8-6-5-3 adam decay schedule step=1500 error=12266 lr=1492 hash=0xB20793C6
-q16.16 4-8-6-5-3 adam decay schedule step=2000 error=14237 lr=1207 hash=0xA69B314E
-q16.16 4-8-6-5-3 adam decay schedule stop first=447 count=1554 best=8502
-q16.16 2-4-4-1 rmsprop decay schedule step=500 error=29 lr=819 hash=0x9BD88283
-q16.16 2-4-4-1 rmsprop decay schedule step=1000 error=14 lr=524 hash=0xCDA2A4D4
-q16.16 2-4-4-1 rmsprop decay schedule step=1500 error=22 lr=335 hash=0x08B7DAB0
-q16.16 2-4-4-1 rmsprop decay schedule step=2000 error=23 lr=268 hash=0xA8C57DCD
-q16.16 2-4-4-1 rmsprop decay schedule stop first=774 count=873 best=10
-q16.16 2-4-1 decay schedule step=500 error=11245 lr=14785 hash=0x13627F31
-q16.16 2-4-1 decay schedule step=1000 error=11745 lr=12674 hash=0x99D4E0F0
-q16.16 2-4-1 decay schedule step=1500 error=12835 lr=11437 hash=0x37F94146
-q16.16 2-4-1 decay schedule step=2000 error=10705 lr=9804 hash=0x3D4FD508
-q16.16 2-4-1 decay schedule stop first=207 count=1338 best=7995
-q8.8 3-8-2 big targets wrap step=250 error=32767 hash=0xF519190A
-q8.8 3-8-2 big targets wrap step=500 error=32767 hash=0x70D8D1D2
-q8.8 3-8-2 big targets wrap step=750 error=32767 hash=0x9925FDFE
-q8.8 3-8-2 big targets wrap step=1000 error=32767 hash=0x22E652A3
-q8.8 3-8-2 big targets wrap step=1250 error=32767 hash=0x5FF3E154
-q8.8 3-8-2 big targets wrap step=1500 error=32767 hash=0x55BB9C1D
-q8.8 3-8-2 big targets wrap step=1750 error=32767 hash=0xF583EE01
-q8.8 3-8-2 big targets wrap step=2000 error=32767 hash=0xAFCDB1F9
-q8.8 3-8-2 big targets saturate step=250 error=32767 hash=0x2786BD4D
-q8.8 3-8-2 big targets saturate step=500 error=32767 hash=0x1CDA5409
-q8.8 3-8-2 big targets saturate step=750 error=32767 hash=0x929A2968
-q8.8 3-8-2 big targets saturate step=1000 error=32767 hash=0x019484C7
-q8.8 3-8-2 big targets saturate step=1250 error=32767 hash=0x2211D450
-q8.8 3-8-2 big targets saturate step=1500 error=32767 hash=0xF895B040
-q8.8 3-8-2 big targets saturate step=1750 error=32767 hash=0x4BF56855
-q8.8 3-8-2 big targets saturate step=2000 error=2655 hash=0xD342618A
-q16.16 3-8-2 big targets wrap step=250 error=2147483647 hash=0x903C0F69
-q16.16 3-8-2 big targets wrap step=500 error=2147483647 hash=0x07942FD1
-q16.16 3-8-2 big targets wrap step=750 error=2147483647 hash=0xFAA431ED
-q16.16 3-8-2 big targets wrap step=1000 error=2147483647 hash=0x6497DB91
-q16.16 3-8-2 big targets wrap step=1250 error=2147483647 hash=0x344B46B1
-q16.16 3-8-2 big targets wrap step=1500 error=2147483647 hash=0x8541C927
-q16.16 3-8-2 big targets wrap step=1750 error=2147483647 hash=0xD6C4F45E
-q16.16 3-8-2 big targets wrap step=2000 error=2147483647 hash=0x35359F00
-q16.16 3-8-2 big targets saturate step=250 error=2147483647 hash=0xB12F7584
-q16.16 3-8-2 big targets saturate step=500 error=2147483647 hash=0x20698513
-q16.16 3-8-2 big targets saturate step=750 error=2147483647 hash=0x0DD647E9
-q16.16 3-8-2 big targets saturate step=1000 error=2147483647 hash=0x4C0EFFDD
-q16.16 3-8-2 big targets saturate step=1250 error=2147483647 hash=0xC0E4A5B8
-q16.16 3-8-2 big targets saturate step=1500 error=2147483647 hash=0x3330F7AA
-q16.16 3-8-2 big targets saturate step=1750 error=2147483647 hash=0xBE47AACB
-q16.16 3-8-2 big targets saturate step=2000 error=2147483647 hash=0x05A673D9
-q8.8 2-4-4-1 saturate step=500 error=15 hash=0x0FA91A89
-q8.8 2-4-4-1 saturate step=1000 error=1 hash=0x745574E4
-q8.8 2-4-4-1 saturate step=1500 error=1 hash=0xCD029E14
-q8.8 2-4-4-1 saturate step=2000 error=1 hash=0xCE33E3C4
-q8.8 2-4-4-1 saturate step=2500 error=1 hash=0x74B82BF4
-q8.8 2-4-4-1 saturate step=3000 error=0 hash=0x55ABF8A4
-q8.8 2-4-4-1 saturate step=3500 error=1 hash=0x5F9777D4
-q8.8 2-4-4-1 saturate step=4000 error=0 hash=0x61F43C84
-q8.8 2-4-4-1 saturate final0 237
-q8.8 2-4-4-1 saturate final1 239
-q8.8 2-4-4-1 saturate final2 237
-q8.8 2-4-4-1 saturate final3 17
+q16.16 4-8-6-5-3 final3 62373 162 242
+q8.8 4-8-6-3 step=500 error=32 hash=0x1D2560F5
+q8.8 4-8-6-3 step=1000 error=0 hash=0x1B730EB7
+q8.8 4-8-6-3 step=1500 error=0 hash=0x9FE01153
+q8.8 4-8-6-3 step=2000 error=0 hash=0x897B55AE
+q8.8 4-8-6-3 step=2500 error=0 hash=0x7AD6A710
+q8.8 4-8-6-3 step=3000 error=0 hash=0x3502A9A3
+q8.8 4-8-6-3 final0 1 4 255
+q8.8 4-8-6-3 final1 1 7 254
+q8.8 4-8-6-3 final2 173 36 70
+q8.8 4-8-6-3 final3 255 1 0
+q16.16 3-6-4-2 linear clip[-1,1] step=500 error=2336 hash=0x0E44BA11
+q16.16 3-6-4-2 linear clip[-1,1] step=1000 error=270 hash=0x4BE9D4EF
+q16.16 3-6-4-2 linear clip[-1,1] step=1500 error=218 hash=0xF13EA08B
+q16.16 3-6-4-2 linear clip[-1,1] step=2000 error=199 hash=0xFE3DFD02
+q16.16 3-6-2 linear clip[-1.5,2.5] step=500 error=57 hash=0xD5747343
+q16.16 3-6-2 linear clip[-1.5,2.5] step=1000 error=16 hash=0x82488588
+q16.16 3-6-2 linear clip[-1.5,2.5] step=1500 error=24 hash=0x30DC4798
+q16.16 3-6-2 linear clip[-1.5,2.5] step=2000 error=10 hash=0x9F92CBBA
+q8.8 2-4-4-1 adam step=500 error=51 hash=0xA791A788
+q8.8 2-4-4-1 adam step=1000 error=71 hash=0x4C5B5D3D
+q8.8 2-4-4-1 adam step=1500 error=67 hash=0x86328051
+q8.8 2-4-4-1 adam step=2000 error=58 hash=0xD6100D05
+q16.16 4-8-6-5-3 adam step=500 error=17466 hash=0x86A52EBF
+q16.16 4-8-6-5-3 adam step=1000 error=13918 hash=0x0D8BE9A6
+q16.16 4-8-6-5-3 adam step=1500 error=10879 hash=0xB5B6D674
+q16.16 4-8-6-5-3 adam step=2000 error=14012 hash=0x26B6742C
+q16.16 2-4-1 adam step=500 error=41 hash=0x30011BDC
+q16.16 2-4-1 adam step=1000 error=17 hash=0xE3F4DD07
+q16.16 2-4-1 adam step=1500 error=2135 hash=0x596CC10C
+q16.16 2-4-1 adam step=2000 error=35 hash=0x8AE9D8DE
+q16.16 2-4-4-1 rmsprop step=500 error=195 hash=0x19096757
+q16.16 2-4-4-1 rmsprop step=1000 error=24 hash=0xE9DF9F1B
+q16.16 2-4-4-1 rmsprop step=1500 error=7 hash=0xBA385D35
+q16.16 2-4-4-1 rmsprop step=2000 error=7 hash=0xF388EC9A
+q8.8 4-8-6-3 rmsprop step=500 error=56 hash=0xA1BFA6C3
+q8.8 4-8-6-3 rmsprop step=1000 error=49 hash=0x29F3AEE4
+q8.8 4-8-6-3 rmsprop step=1500 error=56 hash=0x5DD6127C
+q8.8 4-8-6-3 rmsprop step=2000 error=9 hash=0xFFB2EA0C
+q16.16 3-6-4-2 linear clip[-1,1] adam step=500 error=4848 hash=0xA9708CFE
+q16.16 3-6-4-2 linear clip[-1,1] adam step=1000 error=1680 hash=0x38CD609D
+q16.16 3-6-4-2 linear clip[-1,1] adam step=1500 error=2474 hash=0xA8D4613E
+q16.16 3-6-4-2 linear clip[-1,1] adam step=2000 error=1894 hash=0x832A2D42
+q16.16 2-4-4-1 decay schedule step=500 error=11434 lr=13107 hash=0xA77C4C27
+q16.16 2-4-4-1 decay schedule step=1000 error=20341 lr=8388 hash=0x25EFDA69
+q16.16 2-4-4-1 decay schedule step=1500 error=19329 lr=5368 hash=0x1E0B0E75
+q16.16 2-4-4-1 decay schedule step=2000 error=17034 lr=4294 hash=0x08A514F1
+q16.16 2-4-4-1 decay schedule stop first=305 count=1540 best=6833
+q8.8 4-8-6-3 decay schedule step=500 error=6 lr=36 hash=0xA36300AA
+q8.8 4-8-6-3 decay schedule step=1000 error=28 lr=20 hash=0x84A2F1AD
+q8.8 4-8-6-3 decay schedule step=1500 error=0 lr=11 hash=0xADB73289
+q8.8 4-8-6-3 decay schedule step=2000 error=0 lr=6 hash=0x43187BA1
+q8.8 4-8-6-3 decay schedule stop first=476 count=1525 best=0
+q16.16 4-8-6-5-3 adam decay schedule step=500 error=13338 lr=1843 hash=0xEA3E55EE
+q16.16 4-8-6-5-3 adam decay schedule step=1000 error=18472 lr=1658 hash=0x81026EE8
+q16.16 4-8-6-5-3 adam decay schedule step=1500 error=12267 lr=1492 hash=0xB9C5A893
+q16.16 4-8-6-5-3 adam decay schedule step=2000 error=14238 lr=1207 hash=0x06AD0CC9
+q16.16 4-8-6-5-3 adam decay schedule stop first=447 count=1554 best=8501
+q16.16 2-4-4-1 rmsprop decay schedule step=500 error=29 lr=819 hash=0x77930333
+q16.16 2-4-4-1 rmsprop decay schedule step=1000 error=15 lr=524 hash=0x34B5EBB1
+q16.16 2-4-4-1 rmsprop decay schedule step=1500 error=22 lr=335 hash=0x0F534D03
+q16.16 2-4-4-1 rmsprop decay schedule step=2000 error=23 lr=268 hash=0x13198419
+q16.16 2-4-4-1 rmsprop decay schedule stop first=774 count=880 best=10
+q16.16 2-4-1 decay schedule step=500 error=11248 lr=14785 hash=0x541FDB24
+q16.16 2-4-1 decay schedule step=1000 error=11743 lr=12674 hash=0x9EB7C4B7
+q16.16 2-4-1 decay schedule step=1500 error=12832 lr=11437 hash=0x88E8FFD2
+q16.16 2-4-1 decay schedule step=2000 error=10709 lr=9804 hash=0x82F71CCB
+q16.16 2-4-1 decay schedule stop first=207 count=1338 best=8001
+q8.8 3-8-2 big targets wrap step=250 error=32767 hash=0xC3053181
+q8.8 3-8-2 big targets wrap step=500 error=32767 hash=0x815C259B
+q8.8 3-8-2 big targets wrap step=750 error=32767 hash=0xC988D11D
+q8.8 3-8-2 big targets wrap step=1000 error=32767 hash=0x1B689F45
+q8.8 3-8-2 big targets wrap step=1250 error=32767 hash=0x4210A451
+q8.8 3-8-2 big targets wrap step=1500 error=32767 hash=0x8E607506
+q8.8 3-8-2 big targets wrap step=1750 error=32767 hash=0x50F86E00
+q8.8 3-8-2 big targets wrap step=2000 error=32767 hash=0x97A8BC27
+q8.8 3-8-2 big targets saturate step=250 error=32767 hash=0xC3053181
+q8.8 3-8-2 big targets saturate step=500 error=32767 hash=0x815C259B
+q8.8 3-8-2 big targets saturate step=750 error=32767 hash=0xC988D11D
+q8.8 3-8-2 big targets saturate step=1000 error=32767 hash=0x1B689F45
+q8.8 3-8-2 big targets saturate step=1250 error=32767 hash=0x4210A451
+q8.8 3-8-2 big targets saturate step=1500 error=32767 hash=0x8E607506
+q8.8 3-8-2 big targets saturate step=1750 error=32767 hash=0x50F86E00
+q8.8 3-8-2 big targets saturate step=2000 error=32767 hash=0x97A8BC27
+q16.16 3-8-2 big targets wrap step=250 error=2147483647 hash=0xF4019728
+q16.16 3-8-2 big targets wrap step=500 error=2147483647 hash=0xEEC5DFAF
+q16.16 3-8-2 big targets wrap step=750 error=2147483647 hash=0xF799D340
+q16.16 3-8-2 big targets wrap step=1000 error=2147483647 hash=0x3A44A5D3
+q16.16 3-8-2 big targets wrap step=1250 error=2147483647 hash=0xAAEC882E
+q16.16 3-8-2 big targets wrap step=1500 error=2147483647 hash=0xAD470E9C
+q16.16 3-8-2 big targets wrap step=1750 error=2147483647 hash=0xA29B3679
+q16.16 3-8-2 big targets wrap step=2000 error=2147483647 hash=0xD427FCD3
+q16.16 3-8-2 big targets saturate step=250 error=2147483647 hash=0xF4019728
+q16.16 3-8-2 big targets saturate step=500 error=2147483647 hash=0xEEC5DFAF
+q16.16 3-8-2 big targets saturate step=750 error=2147483647 hash=0xF799D340
+q16.16 3-8-2 big targets saturate step=1000 error=2147483647 hash=0x3A44A5D3
+q16.16 3-8-2 big targets saturate step=1250 error=2147483647 hash=0xAAEC882E
+q16.16 3-8-2 big targets saturate step=1500 error=2147483647 hash=0xAD470E9C
+q16.16 3-8-2 big targets saturate step=1750 error=2147483647 hash=0xA29B3679
+q16.16 3-8-2 big targets saturate step=2000 error=2147483647 hash=0xD427FCD3
+q8.8 2-4-4-1 saturate step=500 error=49 hash=0x39CD6B51
+q8.8 2-4-4-1 saturate step=1000 error=5 hash=0x2851B288
+q8.8 2-4-4-1 saturate step=1500 error=1 hash=0x63EFF47D
+q8.8 2-4-4-1 saturate step=2000 error=1 hash=0xDA456075
+q8.8 2-4-4-1 saturate step=2500 error=0 hash=0x13914DED
+q8.8 2-4-4-1 saturate step=3000 error=1 hash=0x02C5CCA5
+q8.8 2-4-4-1 saturate step=3500 error=1 hash=0xD4D91E1D
+q8.8 2-4-4-1 saturate step=4000 error=1 hash=0x66DCC515
+q8.8 2-4-4-1 saturate final0 236
+q8.8 2-4-4-1 saturate final1 245
+q8.8 2-4-4-1 saturate final2 236
+q8.8 2-4-4-1 saturate final3 20

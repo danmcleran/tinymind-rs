@@ -29,6 +29,7 @@ mod qlearn;
 mod recurrent;
 mod sequence;
 mod ssm;
+mod sums;
 mod train;
 mod training;
 mod transformer;

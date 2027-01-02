@@ -53,13 +53,14 @@ impl<V: Scalar, const N: usize> Neuron<V, N> {
 
 /// SGD with momentum and "acceleration" (C++ `updateConnectionWeightsImpl`, SGD path):
 /// `dw = lr * g + momentum * dw[t-1] + acceleration * dw[t-2]`, `w += dw`, the
-/// step `lr * g` rounded to nearest and the two momentum products toward zero.
+/// step `lr * g` rounded to nearest and the two momentum products toward zero. `dw` and
+/// `w` stop at the ends of a Q format.
 ///
 /// `clip` is the gradient clipping range, `(min, max)` (C++
 /// `GradientClipByValue`), applied to weights and bias weights alike.
 pub(crate) fn update_connection<V: Scalar>(
     c: &mut Connection<V>,
-    (lr, momentum, acceleration): (V, V, V),
+    rates: (V, V, V),
     clip: Option<(V, V)>,
 ) {
     let gradient = match clip {
@@ -69,12 +70,10 @@ pub(crate) fn update_connection<V: Scalar>(
     // The step rounds to nearest, so steps below one LSB do not drift one way;
     // the momentum terms round toward zero, so an undriven delta weight decays
     // to 0.
-    let new_delta_weight = lr.mul_round_nearest(gradient)
-        + momentum.mul_round_toward_zero(c.delta_weight)
-        + acceleration.mul_round_toward_zero(c.previous_delta_weight);
-    let current_weight = c.weight;
+    let new_delta_weight =
+        V::momentum_step(rates, gradient, c.delta_weight, c.previous_delta_weight);
     c.set_delta_weight(new_delta_weight);
-    c.weight = current_weight + new_delta_weight;
+    c.weight = c.weight.limited_sum(new_delta_weight);
 }
 
 /// C++ `GradientClipByValue::clip`: two tests, max first, so a range with

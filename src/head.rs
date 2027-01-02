@@ -59,7 +59,7 @@ use core::marker::PhantomData;
 
 use crate::activation::lookup;
 use crate::lut::{EXP_Q8_8, EXP_Q16_16};
-use crate::qformat::{Q8_8, Q16_16, Scalar};
+use crate::qformat::{ExactSum, Q8_8, Q16_16, Scalar, sum_fits};
 
 /// `exp(x)` for the softmax's shifted logits, `x <= 0`.
 ///
@@ -354,7 +354,7 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L> DenseHead<V, IN, OUT, L> {
     /// value a Q format has.
     pub fn feed_forward(&self, input: &[V; IN]) -> [V; OUT] {
         let mut logits = [V::ZERO; OUT];
-        self.evaluate(input, |z, sum| *z = V::from_dot_sum(sum), &mut logits);
+        self.evaluate(input, |z, sum| *z = sum.value(), &mut logits);
         logits
     }
 
@@ -369,11 +369,11 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L> DenseHead<V, IN, OUT, L> {
     fn evaluate<T>(
         &self,
         input: &[V; IN],
-        each: impl Fn(&mut T, (i64, V)),
+        each: impl Fn(&mut T, V::Sum),
         outputs: &mut [T; OUT],
     ) -> usize {
         let mut best = 0;
-        let mut largest = (0, V::ZERO);
+        let mut largest = V::EMPTY_SUM;
         let rows = self.weights.iter().zip(&self.biases).zip(outputs);
         for (o, ((row, &bias), output)) in rows.enumerate() {
             let sum = row_sum(bias, row, input);
@@ -392,13 +392,13 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L> DenseHead<V, IN, OUT, L> {
     /// convention), for a caller that also adapts what lies in front of the
     /// head. Call it before [`update`](Self::update).
     pub fn backward(&self, output_deltas: &[V; OUT]) -> [V; IN] {
+        const { assert!(sum_fits(OUT), "a head has fewer than 2^32 outputs") };
         core::array::from_fn(|i| {
-            let column = self
-                .weights
-                .iter()
-                .map(|row| row.get(i).copied().unwrap_or(V::ZERO));
-            let pairs = column.zip(output_deltas.iter().copied());
-            V::from_dot_sum(V::dot_sum::<OUT>(V::ZERO, pairs))
+            let mut sum = V::EMPTY_SUM;
+            for (row, &delta) in self.weights.iter().zip(output_deltas) {
+                sum.add_product(row.get(i).copied().unwrap_or(V::ZERO), delta);
+            }
+            sum.value()
         })
     }
 
@@ -438,7 +438,7 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L: HeadLoss<V>> DenseHead<V, 
         input_deltas: Option<&mut [V; IN]>,
     ) -> usize {
         let mut logits = [V::ZERO; OUT];
-        let predicted = self.evaluate(input, |z, sum| *z = V::from_dot_sum(sum), &mut logits);
+        let predicted = self.evaluate(input, |z, sum| *z = sum.value(), &mut logits);
         let deltas = L::output_deltas(&logits, targets);
         if let Some(input_deltas) = input_deltas {
             *input_deltas = self.backward(&deltas);
@@ -464,11 +464,16 @@ impl<V: Scalar, const IN: usize, const OUT: usize, L: HeadLoss<V>> DenseHead<V, 
     }
 }
 
-/// `bias + sum weight x input`, not yet limited to the format. Kept out of
-/// line: `forward`, `predict` and `train` would each carry an unrolled copy.
+/// `bias + sum weight x input`, not rounded yet. Kept out of line: `forward`,
+/// `predict` and `train` would each carry an unrolled copy.
 #[inline(never)]
-fn row_sum<V: Scalar, const IN: usize>(bias: V, row: &[V; IN], input: &[V; IN]) -> (i64, V) {
-    V::dot_sum::<IN>(bias, row.iter().copied().zip(input.iter().copied()))
+fn row_sum<V: Scalar, const IN: usize>(bias: V, row: &[V; IN], input: &[V; IN]) -> V::Sum {
+    const { assert!(sum_fits(IN), "a head has fewer than 2^32 inputs") };
+    let mut sum = V::Sum::starting_at(bias);
+    for (&w, &x) in row.iter().zip(input) {
+        sum.add_product(w, x);
+    }
+    sum
 }
 
 /// One row of [`DenseHead::update`]. Never inlined: inlined, LLVM unrolls
@@ -482,7 +487,7 @@ fn update_row<V: Scalar, const IN: usize>(
     learning_rate: V,
 ) {
     for (w, &x) in row.iter_mut().zip(input) {
-        *w = w.limited_step(learning_rate, delta.limited_product(x));
+        *w = w.limited_step(learning_rate, delta.nearest_product(x));
     }
 }
 
@@ -690,6 +695,14 @@ impl<V: Scalar, const IN: usize, const CLASSES: usize, D: Distance<V>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A logit of -0 keeps its sign, as in tinymind (C++): the sum starts at the
+    /// bias, and not at 0. `heads` under `scripts/fuzz-diff.sh` found it.
+    #[test]
+    fn dense_head_keeps_a_negative_zero() {
+        let head = DenseHead::<f32, 1, 1, SquaredErrorLoss>::from_weights([[-1.0]], [-0.0]);
+        assert_eq!(head.feed_forward(&[0.0])[0].to_bits(), (-0.0_f32).to_bits());
+    }
 
     /// tinymind (C++)'s `test_case_dense_head_values_beyond_the_format`: a logit
     /// of 200 must not become -56, which would give another class.

@@ -199,7 +199,7 @@ The third column is the notes file in `.claude/rules/`.
 | `src/lut.rs` | `cpp/lookupTables.cpp` | `core.md` |
 | `src/network.rs`, `src/connection.rs` | `cpp/neuralnet.hpp` (`NeuralNetwork`, chain path: `InnerLayerChainBuilder`, `ChainNetworkDeltasCalculator`, `ChainNetworkGradientsCalculator`, `ChainBackPropConnectionWeightUpdater`) | `core.md` |
 | `Scalar::mean_squared_error`, `Scalar::limited_difference` in `src/qformat.rs`, `tests/output_error_sweep.rs`, `scripts/cpp/output_error_sweep.cpp` | `cpp/widearithmetic.hpp` (`WideArithmetic`, `LimitedDifference`), `cpp/error.hpp` (`MeanSquaredErrorCalculator`) | `core.md` |
-| `src/optimizer.rs`, `Scalar::{product_of_three,product_over,plus_product,blend}` in `src/qformat.rs`, `tests/wide_arithmetic_sweep.rs`, `scripts/cpp/wide_arithmetic_sweep.cpp` | `cpp/adam.hpp`, `cpp/rmsprop.hpp`, `cpp/widearithmetic.hpp` (`RoundedOnce`) (`SquareRootApproximation` -> `qformat::Sqrt`; `AdamOptimizerFloat`/`RmsPropOptimizerFloat` -> `AdamFloat`/`RmsPropFloat`, see Floating point below) | `core.md` |
+| `src/optimizer.rs`, `Scalar::{product_of_three,product_over,plus_product,blend,nearest_product,limited_sum,momentum_step}`, `ExactSum` in `src/qformat.rs`, `src/kani_proofs/sums.rs`, `tests/wide_arithmetic_sweep.rs`, `scripts/cpp/wide_arithmetic_sweep.cpp` | `cpp/adam.hpp`, `cpp/rmsprop.hpp`, `cpp/widearithmetic.hpp` (`RoundedOnce`, `ExactSum`, `LimitedProduct`, `LimitedAddition`, `MomentumStep`) (`SquareRootApproximation` -> `qformat::Sqrt`; `AdamOptimizerFloat`/`RmsPropOptimizerFloat` -> `AdamFloat`/`RmsPropFloat`, see Floating point below) | `core.md` |
 | `src/qlearn.rs`, `examples/maze.rs`, `examples/common/maze_driver.rs` | `cpp/qlearn.hpp` (`QLearner`, `QValueTablePolicy`, `ArgMaxPolicy`, `DefaultLearningPolicy`, `QLearningEnvironment`), `examples/maze` | `qlearn.md` |
 | (same, `QNetwork`), `examples/dqn_maze.rs`, `examples/common/dqn_maze_driver.rs` | `cpp/qlearn.hpp` (`QValueNeuralNetworkPolicy`), `examples/dqn_maze` | `qlearn.md` |
 | `src/recurrent.rs`, `src/recurrent/{cells,inference}.rs`, `examples/har_activity.rs`, `examples/common/har_driver.rs` | `cpp/neuralnet.hpp` (`LstmNeuralNetwork`, `LstmHiddenLayer`, `TrainableLstmHiddenLayerNeuron`, `ChainBackPropagationThruTimePolicy` and the recurrent chain calculators), `examples/har_activity` | `recurrent.md` |
@@ -308,23 +308,22 @@ calls C through FFI is the exception: `tests/glibc_rand.rs` and `ci/fuzz-diff`
 
 Bit-exactness against the C++ is the acceptance test. These details all matter:
 
-1. **Operation order.** Fixed-point multiply truncates, so `(a*b)*c != a*(b*c)` in
-   general. Keep the C++ expression shape exactly, e.g. the weighted sum is
-   `bias_term + (0 + t0 + t1 + ...)` and the weight update is
-   `(lr*g + momentum*dw) + accel*prev_dw`, where since tinymind #266 the two
-   momentum products round toward zero (`mul_round_toward_zero`, C++
-   `multiplyRoundTowardZero`; plain `*` for floats), and since #267 the step
-   `lr*g` rounds to nearest, ties away from zero (`mul_round_nearest`, C++
-   `multiplyRoundNearest`). #266 alone left the Q8.8 xor build at 3/4 (the
-   floored step drifted weights down half an LSB per step); #267 fixed that
-   (4/4, and har_activity's learning rate went 0.05 -> 0.1).
+1. **Where a result is rounded.** Fixed-point multiply truncates, so `(a*b)*c != a*(b*c)`
+   in general. Round where the C++ does. Since tinymind #494 every weighted sum of a
+   network or head is exact (`Scalar::Sum`, C++ `ExactSum`), rounded to nearest once and
+   limited; deltas and gradients are `nearest_product` (`LimitedProduct`), products of
+   three `product_of_three` (`RoundedOnce`), and the weight change is `momentum_step`
+   (`MomentumStep`): `lr*g` to nearest plus both momentum products toward zero, limited
+   once. For floats the order of the additions still counts. Never use `*` and `+=` for
+   a sum of products in a network: that floors every product.
 2. **Multiply** = product in the wide type (`i64` for `i32` storage, `i32` for `i16`),
    arithmetic `>> FRAC` (floors toward -inf), wrap to the storage type.
    **Divide** = `(a as wide * 2^FRAC) / b` truncating toward zero; divide-by-zero gives
    the storage type's MAX/MIN/0 by dividend sign. `QValue / int` (`div_int`, always
    via `i64`, like C++ `applyInteger`) is a different operation from
    `QValue / QValue::from_int(n)`.
-3. **Add/sub wrap** (`wrapping_add`) at the storage width; comparisons are on the raw value.
+3. **The operators `+` and `-` wrap** (`wrapping_add`) at the storage width; the networks'
+   sums and weights do not (rule 1). Comparisons are on the raw value.
 4. **Two seeds.** The C++ example seeds the initial weights with `WEIGHT_INIT_SEED = 1`,
    builds the network, then re-seeds with 7 for the training samples. The Rust driver
    uses two generators. History: the C++ network used to be a global, built before

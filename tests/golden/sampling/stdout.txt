@@ -14,16 +14,16 @@ total=1001 seed=5 | step=0 ratio=1.000000 truths=227 | step=252 ratio=0.748252 t
 total=1001 reset step=0 ratio=1.000000
 total=4321 seed=13 | step=0 ratio=1.000000 truths=938 | step=1082 ratio=0.749595 truths=688 | step=2164 ratio=0.499190 truths=401 | step=3246 ratio=0.248785 truths=148 end=4321 next_rand=1521892193
 total=4321 reset step=0 ratio=1.000000
-lstm decay=3000 step=600 truths=521 trained=572 error=11421 hash=0x34DA8DBC
-lstm decay=3000 step=1200 truths=927 trained=1079 error=8851 hash=0xF095F8ED
-lstm decay=3000 step=1800 truths=1208 trained=1585 error=12892 hash=0x682AC252
-lstm decay=3000 step=2400 truths=1375 trained=2099 error=12917 hash=0x00F4F088
-lstm decay=3000 step=3000 truths=1440 trained=2628 error=13072 hash=0xD2291E60
-lstm decay=3000 step=3600 truths=1440 trained=3191 error=12854 hash=0x7A2462C2
-lstm decay=3000 step=4200 truths=1440 trained=3740 error=12814 hash=0xF6C64AA4
-lstm decay=3000 step=4800 truths=1440 trained=4283 error=12767 hash=0x643729A3
-lstm decay=3000 step=5400 truths=1440 trained=4824 error=12767 hash=0x3983B0E3
-lstm decay=3000 step=6000 truths=1440 trained=5381 error=12749 hash=0x6DFE5C5A
+lstm decay=3000 step=600 truths=521 trained=569 error=11443 hash=0x628D8C62
+lstm decay=3000 step=1200 truths=927 trained=1076 error=8781 hash=0xDBC5D6A1
+lstm decay=3000 step=1800 truths=1208 trained=1582 error=12846 hash=0x075EF851
+lstm decay=3000 step=2400 truths=1375 trained=2095 error=12817 hash=0x3820ED2E
+lstm decay=3000 step=3000 truths=1440 trained=2617 error=13129 hash=0x2191FB44
+lstm decay=3000 step=3600 truths=1440 trained=3181 error=12867 hash=0x52F2711A
+lstm decay=3000 step=4200 truths=1440 trained=3731 error=12739 hash=0x00FCE83F
+lstm decay=3000 step=4800 truths=1440 trained=4274 error=12693 hash=0x3C2D3516
+lstm decay=3000 step=5400 truths=1440 trained=4816 error=12762 hash=0xAD7ABBD5
+lstm decay=3000 step=6000 truths=1440 trained=5365 error=12731 hash=0x973713F9
 long max/1000 truths=998 truths=1000 truths=1000 next_rand=357203723
 long max/1000+1 truths=998 truths=1000 truths=1000 next_rand=357203723
 long max/2 truths=998 truths=1000 truths=1000 next_rand=357203723

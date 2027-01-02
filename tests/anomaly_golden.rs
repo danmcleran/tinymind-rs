@@ -23,7 +23,7 @@ fn anomaly_demo_output_is_unchanged() {
     assert_eq!(report, golden);
     assert_eq!(scores, 256 + 4 * 64);
     assert!(
-        report.contains("hash=0x7C074DAD"),
+        report.contains("hash=0x851A0FA4"),
         "bench/src/anomaly.rs EXPECT_HASH must match"
     );
 }

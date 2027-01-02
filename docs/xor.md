@@ -47,11 +47,11 @@ tinymind (C++) ships this example in Q16.16 only. The Q8.8 run is the same progr
 
 ![XOR learning curve, Q8.8]({{ site.baseurl }}/assets/plots/xor_q8_8_learning_curve.png)
 
-With 1/256 resolution the error stays near 0.5 for about 600 steps, then falls to 0.086 by step 1,600 and stays there. All four cases are classified correctly, with predictions of 0.086 and 0.914 (22 and 234 in raw Q8.8 units).
+With 1/256 resolution the error stays near 0.5 for about 900 steps, falls to 0.10 by step 2,000 and ends at 0.086. All four cases are classified correctly, with predictions of 0.086 and 0.914 (22 and 234 in raw Q8.8 units).
 
 ![XOR decision surface, Q8.8]({{ site.baseurl }}/assets/plots/xor_q8_8_decision_surface.png)
 
-The network separates the two classes with a diagonal band: about 82% of the input square is above 0.5, and only the corners around (0, 0) and (1, 1) fall below it. tinymind (C++)'s notes on this example say that Q8.8 with three hidden neurons lurched through plateaus before snapping to a solution, which is why its example uses Q16.16 with four; they add that with four it learns XOR in Q8.8 too, from 100 of 100 random seeds.
+The network separates the two classes with a diagonal band: about 76% of the input square is above 0.5, and only the corners around (0, 0) and (1, 1) fall below it. tinymind (C++)'s notes on this example say that Q8.8 with three hidden neurons lurched through plateaus before snapping to a solution, which is why its example uses Q16.16 with four; they add that with four it learns XOR in Q8.8 too, from 100 of 100 random seeds.
 
 ## Shipping a trained network
 

@@ -1,9 +1,9 @@
 autoencoder 8-4-8 (tanh, linear), Q16.16, 3000 training steps on normal windows
 training error, mean of the last 500 steps=17 (raw Q16.16)
-threshold=128 (2 x the largest error on 256 normal windows, raw Q16.16)
+threshold=124 (2 x the largest error on 256 normal windows, raw Q16.16)
 normal: flagged 0/256 (false alarms)
 frequency: flagged 64/64
 harmonic: flagged 64/64
 spike: flagged 64/64
 stall: flagged 46/64
-hash=0x7C074DAD
+hash=0x851A0FA4

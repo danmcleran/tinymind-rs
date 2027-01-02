@@ -55,23 +55,23 @@ Metal-oxide gas sensors age: their baseline and gain shift over weeks and months
 
 ![Training loss, the drift curve and the batch-1 confusion matrix]({{ site.baseurl }}/assets/plots/gas_drift.png)
 
-The network classifies all 180 batch-1 validation samples correctly, and its accuracy falls from batch 4 on, to 79.3% on batch 10.
+The network classifies all 180 batch-1 validation samples correctly, and its accuracy falls from batch 4 on, to 81.4% on batch 10.
 
-The example then splits the trained network into a frozen backbone (the 128-to-32 layer) and a head (the 32-to-6 layer); the split reproduces the network's hidden values exactly on all 9,000 samples, and picks the same class for each. On each drifted batch it draws 1, 2, 5, 10 or 20 labelled samples per class and tests on the rest of the batch, averaging over 10 draws, with seven methods, each starting from the shipped model:
+The example then splits the trained network into a frozen backbone (the 128-to-32 layer) and a head (the 32-to-6 layer); the split network picks the same class as the whole one for all 9,000 samples. On each drifted batch it draws 1, 2, 5, 10 or 20 labelled samples per class and tests on the rest of the batch, averaging over 10 draws, with seven methods, each starting from the shipped model:
 
 | Method | What adapts | Batch 10, 1 sample per class | 5 per class | 20 per class |
 |---|---|---|---|---|
-| None | nothing | 0.794 | 0.794 | 0.791 |
-| Re-normalize | the input statistics, from the samples (labels unused) | 0.889 | 0.923 | 0.938 |
-| Re-normalize, whole batch | the input statistics, from the whole batch | 0.937 | 0.936 | 0.937 |
-| `PrototypeHead` | one mean embedding per class | 0.987 | 0.999 | 1.000 |
-| `DenseHead` | the head, 30 epochs of SGD | 0.953 | 0.995 | 0.997 |
-| Backbone biases | the frozen layer's 32 biases, through `backward` | 0.848 | 0.967 | 0.990 |
-| Biases and `DenseHead` | both | 0.961 | 0.995 | 0.998 |
+| None | nothing | 0.814 | 0.815 | 0.813 |
+| Re-normalize | the input statistics, from the samples (labels unused) | 0.886 | 0.918 | 0.934 |
+| Re-normalize, whole batch | the input statistics, from the whole batch | 0.936 | 0.935 | 0.936 |
+| `PrototypeHead` | one mean embedding per class | 0.985 | 0.999 | 1.000 |
+| `DenseHead` | the head, 30 epochs of SGD | 0.962 | 0.988 | 0.997 |
+| Backbone biases | the frozen layer's 32 biases, through `backward` | 0.873 | 0.974 | 0.989 |
+| Biases and `DenseHead` | both | 0.961 | 0.986 | 0.997 |
 
 ![Accuracy per batch, batch 10 against the number of samples, and batch 1 after adapting]({{ site.baseurl }}/assets/plots/gas_adapt.png)
 
-The `PrototypeHead` is the most accurate here from a single sample per class. The `DenseHead` keeps what it knew: after adapting to batch 10 it still classifies batch 1 perfectly, while the `PrototypeHead`, which moves its class means, gets 76.8% of batch 1 right after one sample per class and 97.5% after twenty. Re-normalizing to batch 10's statistics leaves batch 1 at chance. The data is synthetic; tinymind (C++)'s page reports the same comparison averaged over 10 data seeds.
+The `PrototypeHead` is the most accurate here from a single sample per class. The `DenseHead` keeps what it knew: after adapting to batch 10 it still classifies at least 99.9% of batch 1, while the `PrototypeHead`, which moves its class means, gets 76.4% of batch 1 right after one sample per class and 98.0% after twenty. Re-normalizing to batch 10's statistics leaves batch 1 at chance. The data is synthetic; tinymind (C++)'s page reports the same comparison averaged over 10 data seeds.
 
 The heads' RAM against training the whole network, for this example's network in Q16.16 (Rust sizes):
 
@@ -90,8 +90,8 @@ Both heads run on an STM32F411 (Cortex-M4F, 100 MHz) and an STM32L031 (Cortex-M0
 
 | In Q16.16, 32 inputs, 6 classes | Cortex-M4F | Cortex-M0+ |
 |---|---:|---:|
-| `DenseHead`, one training step | 114 µs | 1.87 ms |
-| `DenseHead`, a whole adaptation (30 epochs over 30 labelled samples) | 100 ms | 1.66 s |
+| `DenseHead`, one training step | 121 µs | 1.97 ms |
+| `DenseHead`, a whole adaptation (30 epochs over 30 labelled samples) | 106 ms | 1.75 s |
 | `PrototypeHead`, learning one sample | 8 µs | 237 µs |
 
 [On-board results]({{ site.baseurl }}/benchmarks#fine-tuning-heads) has the cycles, a Cortex-M7 and the C++ figures.

@@ -18,7 +18,7 @@ The network has 3 inputs (the x, y and z accelerations), 16 LSTM cells and 4 sig
 - `tinymind::recurrent::LstmNetwork` is tinymind (C++)'s `LstmNeuralNetwork` with one hidden layer. Each cell has four gates (cell candidate, input, forget, output), each with its own weights from the inputs, a bias and the previous step's 16 cell outputs: 1,348 trainable weights in all, 1,024 of them recurrent.
 - Each `feed_forward` takes one sample and updates every cell from it and from the previous step's outputs. `reset_state` clears the cells before each window, so windows do not leak into each other.
 - The prediction is read at the window's last sample: the output with the largest logit (its sum before the sigmoid), from `predicted_class()`.
-- The example trains toward the window's activity at every sample, not only the last. Training goes one step back in time, as in the C++, with plain SGD (learning rate 0.1, no momentum) and gradients clipped to [-1, 1].
+- The example trains toward the window's activity at every sample, not only the last. Training goes one step back in time, as in the C++, with plain SGD (learning rate 0.15, no momentum) and gradients clipped to [-1, 1].
 - The 800 training and 200 test windows are synthesized. A `har.csv` file in the C++ example's format (`window,t,ax,ay,az,label`) can be given instead.
 
 In the synthesized windows the three gait classes share a step rate, a sideways sway and gravity on the x axis. They differ only in the vertical waveform, scaled to the same mean and spread:
@@ -54,15 +54,15 @@ The program writes the same files the C++ example writes, byte for byte:
 
 ![Training loss, test confusion matrix and one window per activity]({{ site.baseurl }}/assets/plots/har_activity.png)
 
-**Training.** The mean error at a window's last sample stays near 0.09 for 30 epochs, then falls within about seven epochs and stays between about 0.001 and 0.006.
+**Training.** The mean error at a window's last sample stays near 0.09 for 38 epochs, then falls within about three epochs and stays at 0.003 or below.
 
-**Accuracy.** The network classifies 153 of the 200 test windows correctly (76.5%): every upstairs, downstairs and sitting window, but only 3 of the 50 walking windows. It takes 45 of those for upstairs.
+**Accuracy.** The network classifies all 200 test windows correctly.
 
-**It depends on the data seed.** Recurrent training in Q16.16 is noisy on this task, and seed 7 is a weak one. The network's accuracy over data seeds 1 to 10, with the same initial weights, and the baselines:
+**It depends on the data seed.** Recurrent training is noisy on this task, in `double` as well as in Q16.16. The network's accuracy over data seeds 1 to 10, with the same initial weights, as tinymind (C++) measured it, and the baselines:
 
 | Classifier | Test accuracy |
 |---|---|
-| The LSTM network | 89.6% on average, from 73.5% to 100% |
+| The LSTM network | 87.0% on average: eight seeds reach 84.5% to 100%, two stay at 50% |
 | `--readout-only` | 50.0% on every seed |
 | Nearest centroid on each axis's mean and standard deviation, which ignores the order (seed 7) | 52.5% |
 | Chance | 25% |

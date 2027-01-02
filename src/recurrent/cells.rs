@@ -2,8 +2,8 @@
 //!
 //! [`RecurrentNetwork`](super::RecurrentNetwork) forms the sums of each cell's gates and
 //! trains the weights; a [`Cell`] turns the sums into the cell's output, and the output's
-//! error into an error for each gate. The products keep the order in which tinymind (C++)
-//! writes them, because fixed-point multiplication truncates.
+//! error into an error for each gate. In a Q format each of these values is rounded to
+//! nearest once and limited to the format.
 //!
 //! There are three traits because they hold under different conditions. [`CellKind`] is all
 //! that the network's type and its weight getters need, for any value type. [`Cell`] needs
@@ -13,7 +13,7 @@
 use core::marker::PhantomData;
 
 use crate::activation::{Activation, Sigmoid, Tanh};
-use crate::qformat::Scalar;
+use crate::qformat::{ExactSum, Scalar};
 
 mod sealed {
     pub trait Sealed {}
@@ -38,10 +38,15 @@ pub trait Cell<V: Scalar, const G: usize>: CellKind {
     #[doc(hidden)]
     fn reset(state: &mut Self::State<V>);
 
-    /// One time step: this step's output. `sums` holds each gate's bias term plus its
-    /// inputs, `recurrent` its sum over h[t-1], and `previous` is the cell's own h[t-1].
+    /// One time step: this step's output. `sums` holds each gate's sum over the inputs and
+    /// its bias, `recurrent` its sum over h[t-1], and `previous` is the cell's own h[t-1].
     #[doc(hidden)]
-    fn step(state: &mut Self::State<V>, previous: V, sums: [V; G], recurrent: [V; G]) -> V;
+    fn step(
+        state: &mut Self::State<V>,
+        previous: V,
+        sums: [V::Sum; G],
+        recurrent: [V::Sum; G],
+    ) -> V;
 
     /// Each gate's delta, from the cell's `output` and `error`, the weighted sum of the
     /// output layer's deltas.
@@ -117,13 +122,13 @@ where
     fn step(
         cell: &mut LstmState<V>,
         _previous: V,
-        mut sums: [V; LSTM_GATES],
-        recurrent: [V; LSTM_GATES],
+        mut sums: [V::Sum; LSTM_GATES],
+        recurrent: [V::Sum; LSTM_GATES],
     ) -> V {
         for (sum, r) in sums.iter_mut().zip(recurrent) {
-            *sum += r;
+            sum.merge(r);
         }
-        let [candidate, input, forget, output] = sums;
+        let [candidate, input, forget, output] = sums.map(V::Sum::value);
         *cell = LstmState {
             state: V::ZERO,
             previous_state: cell.state,
@@ -132,20 +137,23 @@ where
             forget_gate: Sigmoid::activate(forget),
             output_gate: Sigmoid::activate(output),
         };
-        cell.state = (cell.forget_gate * cell.previous_state) + (cell.candidate * cell.input_gate);
-        Tanh::activate(cell.state) * cell.output_gate
+        let mut state = V::EMPTY_SUM;
+        state.add_product(cell.forget_gate, cell.previous_state);
+        state.add_product(cell.candidate, cell.input_gate);
+        cell.state = state.value();
+        Tanh::activate(cell.state).nearest_product(cell.output_gate)
     }
 
     /// C++ `computeGateDeltas`.
     fn gate_deltas(cell: &LstmState<V>, _output: V, error: V) -> [V; LSTM_GATES] {
         let tanh_c = Tanh::activate(cell.state);
-        let dl_do = error * tanh_c;
-        let dl_dc = error * cell.output_gate * Tanh::derivative(tanh_c);
+        let dl_do = error.nearest_product(tanh_c);
+        let dl_dc = error.product_of_three(cell.output_gate, Tanh::derivative(tanh_c));
         [
-            dl_dc * cell.input_gate * H::derivative(cell.candidate),
-            dl_dc * cell.candidate * Sigmoid::derivative(cell.input_gate),
-            dl_dc * cell.previous_state * Sigmoid::derivative(cell.forget_gate),
-            dl_do * Sigmoid::derivative(cell.output_gate),
+            dl_dc.product_of_three(cell.input_gate, H::derivative(cell.candidate)),
+            dl_dc.product_of_three(cell.candidate, Sigmoid::derivative(cell.input_gate)),
+            dl_dc.product_of_three(cell.previous_state, Sigmoid::derivative(cell.forget_gate)),
+            dl_do.nearest_product(Sigmoid::derivative(cell.output_gate)),
         ]
     }
 }
@@ -204,15 +212,16 @@ where
     fn step(
         cell: &mut GruState<V>,
         previous: V,
-        [mut update, mut reset, mut candidate]: [V; GRU_GATES],
-        [update_recurrent, reset_recurrent, recurrent_sum]: [V; GRU_GATES],
+        [mut update, mut reset, mut candidate]: [V::Sum; GRU_GATES],
+        [update_recurrent, reset_recurrent, recurrent_sum]: [V::Sum; GRU_GATES],
     ) -> V {
-        update += update_recurrent;
-        reset += reset_recurrent;
-        let update_gate = Sigmoid::activate(update);
-        let reset_gate = Sigmoid::activate(reset);
-        candidate += reset_gate * recurrent_sum;
-        let candidate = Tanh::activate(candidate);
+        update.merge(update_recurrent);
+        reset.merge(reset_recurrent);
+        let update_gate = Sigmoid::activate(update.value());
+        let reset_gate = Sigmoid::activate(reset.value());
+        let recurrent_sum = recurrent_sum.value();
+        candidate.add_product(reset_gate, recurrent_sum);
+        let candidate = Tanh::activate(candidate.value());
         *cell = GruState {
             previous_output: previous,
             update_gate,
@@ -221,16 +230,17 @@ where
             recurrent_sum,
         };
         // (1 - z) h[t-1] + z n, written as the C++ writes it.
-        previous + update_gate * (candidate - previous)
+        previous.plus_product(update_gate, candidate.limited_difference(previous))
     }
 
     /// C++ `computeGateDeltas`.
     fn gate_deltas(cell: &GruState<V>, _output: V, error: V) -> [V; GRU_GATES] {
         let (z, r, n) = (cell.update_gate, cell.reset_gate, cell.candidate);
-        let dl_dn = error * z * Tanh::derivative(n);
+        let dl_dn = error.product_of_three(z, Tanh::derivative(n));
+        let change = n.limited_difference(cell.previous_output);
         [
-            error * (n - cell.previous_output) * Sigmoid::derivative(z),
-            dl_dn * cell.recurrent_sum * Sigmoid::derivative(r),
+            error.product_of_three(change, Sigmoid::derivative(z)),
+            dl_dn.product_of_three(cell.recurrent_sum, Sigmoid::derivative(r)),
             dl_dn,
         ]
     }
@@ -240,7 +250,7 @@ where
         cell: &GruState<V>,
         [update, reset, candidate]: [V; GRU_GATES],
     ) -> [V; GRU_GATES] {
-        [update, reset, candidate * cell.reset_gate]
+        [update, reset, candidate.nearest_product(cell.reset_gate)]
     }
 }
 
@@ -260,12 +270,12 @@ impl<H> CellKind for Elman<H> {
 impl<V: Scalar, H: Activation<V>> Cell<V, 1> for Elman<H> {
     fn reset(_: &mut ()) {}
 
-    fn step(_: &mut (), _previous: V, [mut sum]: [V; 1], [recurrent]: [V; 1]) -> V {
-        sum += recurrent;
-        H::activate(sum)
+    fn step(_: &mut (), _previous: V, [mut sum]: [V::Sum; 1], [recurrent]: [V::Sum; 1]) -> V {
+        sum.merge(recurrent);
+        H::activate(sum.value())
     }
 
     fn gate_deltas(_: &(), output: V, error: V) -> [V; 1] {
-        [error * H::derivative(output)]
+        [error.nearest_product(H::derivative(output))]
     }
 }
